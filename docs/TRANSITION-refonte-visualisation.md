@@ -288,7 +288,7 @@ les box sont concernées, y compris celles sans fiche (Grid, Cerbo GX).
 - **Chaîne** : topics `N/<portail>/inverter/0/…` (bridge `contrib/mosquitto/mosquitto.conf`) →
   energy-manager `logic::inverter_rs` (liste `PATHS`, publication ≤ 1/s) →
   `santuario/inverter_rs/venus` → daly-bms-server (`/api/v1/venus/inverter-rs`, séries
-  `venus_inverter_rs_*`, dashboard Grafana 23). Instance : `victron.inverter_rs_instance`
+  `venus_inverter_rs_*` dont la puissance PV couplée AC, dashboard Grafana 23). Instance : `victron.inverter_rs_instance`
   (0 par défaut).
 - **Box** : badge de fréquence, « Inverter RS 48/6000 » (modèle tiré de `product_name`), état
   Venus, bande « S/N … · VRM … » + mode, AC Out et DC. Une alarme active remplace la bande
@@ -349,9 +349,12 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 ### 3.1 Inverter RS : réglages VictronConnect
 
-- **PV sur la sortie AC** : le RS publie `Ac/PvInverterAvailable = 0` et sa fréquence reste à
-  50,0 Hz. Les réglages du RS (VictronConnect) sont à relire sur les copies d'écran de
-  l'utilisateur, pour que le RS décale sa fréquence et règle la production des DEYE.
+- **Proposition** : [inverter-rs-reglages.md](./inverter-rs-reglages.md) (absorption/float
+  55,30/54,30 V pour brider les DEYE avant les MPPT, coupure basse alignée sur les BMS). À
+  appliquer par l'utilisateur dans VictronConnect. Le couplage AC ne demande aucun réglage.
+- **MPPT 273 et 288** : batterie tenue à 56,12–56,18 V le 28/11 alors qu'ils étaient seuls en
+  absorption ; tensions de charge à relire (§4 du document).
+- **DEYE** : pas encore raccordés au réseau AC-2.
 
 ### 3.2 BMS 360 Ah (0x01) : trames RS485 altérées
 
