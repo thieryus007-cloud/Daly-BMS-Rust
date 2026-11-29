@@ -500,7 +500,7 @@ NEW_METRICS=(
     venus_shunt_soc_percent venus_shunt_energy_in_kwh venus_shunt_energy_out_kwh
     venus_inverter_ac_output_power_w venus_inverter_ac_output_voltage_v
     venus_inverter_ac_output_current_a venus_inverter_ac_freq_hz
-    venus_inverter_rs_ac_output_power_w venus_inverter_rs_ac_freq_hz
+    venus_inverter_rs_ac_output_power_w venus_inverter_rs_ac_freq_hz venus_inverter_rs_ac_pv_power_w
     venus_heatpump_power_w venus_heatpump_temp_c venus_heatpump_energy_kwh
     shelly_current_a shelly_output shelly_energy_wh
     pi5_cpu_percent pi5_memory_percent pi5_cpu_temp_c pi5_uptime_secs

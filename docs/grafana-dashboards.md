@@ -964,12 +964,14 @@ qui alimente le réseau AC-2 et l'entrée II de l'ATS. Même structure que le da
 
 Panels :
 - **Identité** (texte) : modèle, n° de série, instance, raccordement.
-- **État** (codes Venus : 0 Off, 1 Low Power, 2 Fault, 9 Inverting…), **Mode** (2 On, 4 Off,
-  5 Eco), **Fréquence AC sortie**, **Puissance AC sortie**, **Alarmes** (niveau le plus élevé :
+- **État** (codes Venus : 0 Off, 1 Low Power, 2 Fault, 9 Inverting…), **Mode** (1 Chargeur
+  seul, 2 Onduleur seul, 3 On, 4 Off), **Fréquence AC sortie**, **Puissance AC sortie**, **Alarmes** (niveau le plus élevé :
   0 aucune, 1 avertissement, 2 alarme), **Code erreur**.
 - **Côté DC** : tension, courant, puissance (< 0 = le RS tire sur les batteries).
 - **Côté AC** : tension, courant, puissance de sortie.
 - **Fréquence AC** : Inverter RS (AC-2) et MultiPlus (AC-1) sur le même graphique.
+- **Couplage AC (DEYE) et divers** : puissance PV couplée AC vue par le RS (avec la puissance AC
+  de sortie), courant de charge maximal réglé, relais, ondulation de la tension DC.
 
 ---
 

@@ -1079,6 +1079,10 @@ fn parse_inverter_rs(json: &Value) -> crate::state::VenusInverterRs {
         ac_output_power_w: f("AcPower"),
         ac_out_frequency_hz: f("AcFrequency"),
         nominal_power_w: f("NominalPower"),
+        ac_pv_power_w: f("AcCoupledPvPower"),
+        ripple_v: f("DcRippleVoltage"),
+        relay_closed: i("RelayState").map(|r| r != 0),
+        charge_current_limit_a: f("ChargeCurrentLimit"),
         energy_to_ac_out_kwh: f("EnergyInverterToAcOut"),
         energy_from_ac_out_kwh: f("EnergyOutToInverter"),
         alarms,
@@ -1222,6 +1226,8 @@ mod inverter_rs_tests {
             "DcVoltage": 53.25, "DcCurrent": -0.5, "DcPower": -26,
             "AcVoltage": 229.9, "AcCurrent": 0.0, "AcPower": 6.0, "AcFrequency": 50.0,
             "NominalPower": 5100.0, "EnergyInverterToAcOut": null,
+            "AcCoupledPvPower": 0.0, "DcRippleVoltage": 0.02, "RelayState": 1,
+            "ChargeCurrentLimit": 100.0,
             "Alarms": { "Overload": 0, "LowVoltage": 1, "Ripple": null }
         }));
         assert_eq!(rs.instance, 0);
@@ -1233,6 +1239,10 @@ mod inverter_rs_tests {
         assert_eq!(rs.power_w, Some(-26.0));
         assert_eq!(rs.ac_out_frequency_hz, Some(50.0));
         assert_eq!(rs.energy_to_ac_out_kwh, None);
+        assert_eq!(rs.ac_pv_power_w, Some(0.0));
+        assert_eq!(rs.ripple_v, Some(0.02));
+        assert_eq!(rs.relay_closed, Some(true));
+        assert_eq!(rs.charge_current_limit_a, Some(100.0));
         assert_eq!(rs.alarms.len(), 2);
         assert_eq!(rs.alarm_level, 1);
     }

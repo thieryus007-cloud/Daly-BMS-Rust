@@ -338,10 +338,14 @@ venus_mppt_pv_voltage_v
 | `venus_inverter_rs_ac_output_power_w`      | W     | Puissance AC sortie |
 | `venus_inverter_rs_ac_freq_hz`             | Hz    | Fréquence AC sortie |
 | `venus_inverter_rs_state`                  | code  | Code Venus : 0=Off, 1=Low Power, 2=Fault, 9=Inverting (3-8, 10, 11 : états de charge VE.Bus) |
-| `venus_inverter_rs_mode`                   | code  | Code Venus : 2=On, 4=Off, 5=Eco |
+| `venus_inverter_rs_mode`                   | code  | Code Venus (onduleur-chargeur) : 1=Chargeur seul, 2=Onduleur seul, 3=On, 4=Off |
 | `venus_inverter_rs_error_code`             | code  | 0 = aucune erreur |
 | `venus_inverter_rs_alarm`                  | 0-2   | Niveau d'alarme le plus élevé (0 aucune, 1 avertissement, 2 alarme) |
 | `venus_inverter_rs_connected`              | 0/1   | Appareil connecté (Venus `/Connected`) |
+| `venus_inverter_rs_ac_pv_power_w`          | W     | Puissance des onduleurs PV couplés sur la sortie AC (DEYE), vue par le RS (Venus `Pv/L1/AcCoupledPower`) |
+| `venus_inverter_rs_ripple_v`               | V     | Ondulation de la tension DC (Venus `Dc/0/RippleVoltage`) |
+| `venus_inverter_rs_relay`                  | 0/1   | Relais programmable du RS (1 = fermé) |
+| `venus_inverter_rs_charge_current_limit_a` | A     | Courant de charge maximal réglé dans le RS (plafond de la charge par le PV couplé AC) |
 | `venus_inverter_rs_energy_to_ac_out_kwh`   | kWh   | Compteur Venus `Energy/InverterToAcOut` |
 | `venus_inverter_rs_energy_from_ac_out_kwh` | kWh   | Compteur Venus `Energy/OutToInverter` |
 

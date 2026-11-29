@@ -41,6 +41,10 @@ pub const PATHS: &[&str] = &[
     "Dc/0/Voltage",
     "Dc/0/Current",
     "Dc/0/Power",
+    "Dc/0/RippleVoltage",
+    "Pv/L1/AcCoupledPower",
+    "Relay/0/State",
+    "Settings/ChargeCurrentLimit",
     "State",
     "Mode",
     "ErrorCode",
@@ -89,6 +93,14 @@ pub struct RsSnapshot {
     pub ac_power: Option<f64>,
     pub ac_frequency: Option<f64>,
     pub nominal_power: Option<f64>,
+    /// Ondulation de la tension DC (V).
+    pub dc_ripple_voltage: Option<f64>,
+    /// Puissance des onduleurs PV couplés sur la sortie AC (DEYE), vue par le RS (W).
+    pub ac_coupled_pv_power: Option<f64>,
+    /// Relais programmable : 1 fermé, 0 ouvert.
+    pub relay_state: Option<i64>,
+    /// Courant de charge maximal réglé (A) — plafonne la charge par le PV couplé AC.
+    pub charge_current_limit: Option<f64>,
     /// Compteurs d'énergie Venus (kWh).
     pub energy_inverter_to_ac_out: Option<f64>,
     pub energy_out_to_inverter: Option<f64>,
@@ -135,6 +147,10 @@ impl RsSnapshot {
             "Dc/0/Voltage"                   => self.dc_voltage = num(value),
             "Dc/0/Current"                   => self.dc_current = num(value),
             "Dc/0/Power"                     => self.dc_power = num(value),
+            "Dc/0/RippleVoltage"             => self.dc_ripple_voltage = num(value),
+            "Pv/L1/AcCoupledPower"           => self.ac_coupled_pv_power = num(value),
+            "Relay/0/State"                  => self.relay_state = int(value),
+            "Settings/ChargeCurrentLimit"    => self.charge_current_limit = num(value),
             "State"                          => self.state = int(value),
             "Mode"                           => self.mode = int(value),
             "ErrorCode"                      => self.error_code = int(value),
@@ -231,6 +247,14 @@ mod tests {
         assert!(s.apply_payload("State", br#"{"value": 9}"#));
         assert!(s.apply_payload("Serial", br#"{"value": "0795405 HQ2634DFG72"}"#));
         assert!(s.apply_payload("Alarms/Overload", br#"{"value": 1}"#));
+        assert!(s.apply_payload("Pv/L1/AcCoupledPower", br#"{"value": 0}"#));
+        assert!(s.apply_payload("Relay/0/State", br#"{"max": 1.0, "min": 0.0, "value": 1}"#));
+        assert!(s.apply_payload("Settings/ChargeCurrentLimit", br#"{"value": 100.0}"#));
+        assert!(s.apply_payload("Dc/0/RippleVoltage", br#"{"value": 0.02}"#));
+        assert_eq!(s.ac_coupled_pv_power, Some(0.0));
+        assert_eq!(s.relay_state, Some(1));
+        assert_eq!(s.charge_current_limit, Some(100.0));
+        assert_eq!(s.dc_ripple_voltage, Some(0.02));
         assert_eq!(s.ac_frequency, Some(50.0));
         assert_eq!(s.dc_power, Some(-26.0));
         assert_eq!(s.state, Some(9));
@@ -289,6 +313,10 @@ mod tests {
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["Instance"], json!(0));
         assert_eq!(v["AcFrequency"], json!(50.0));
+        assert_eq!(v["AcCoupledPvPower"], Value::Null);
+        assert_eq!(v["DcRippleVoltage"], Value::Null);
+        assert_eq!(v["RelayState"], Value::Null);
+        assert_eq!(v["ChargeCurrentLimit"], Value::Null);
         assert_eq!(v["EnergyInverterToAcOut"], Value::Null);
         assert!(v["Alarms"].is_object());
     }

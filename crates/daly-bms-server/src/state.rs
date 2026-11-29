@@ -182,7 +182,8 @@ pub struct VenusInverterRs {
     /// Code d'état Venus (0 Off, 1 Low Power, 2 Fault, 9 Inverting…) et son libellé.
     pub state_code: Option<i64>,
     pub state: String,
-    /// Code de mode Venus (2 On, 4 Off, 5 Eco) et son libellé.
+    /// Code de mode Venus (onduleur-chargeur : 1 Chargeur seul, 2 Onduleur seul, 3 On, 4 Off)
+    /// et son libellé.
     pub mode_code: Option<i64>,
     pub mode: String,
     pub error_code: Option<i64>,
@@ -195,6 +196,14 @@ pub struct VenusInverterRs {
     pub ac_output_power_w: Option<f32>,
     pub ac_out_frequency_hz: Option<f32>,
     pub nominal_power_w: Option<f32>,
+    /// Puissance des onduleurs PV couplés sur la sortie AC (DEYE), vue par le RS.
+    pub ac_pv_power_w: Option<f32>,
+    /// Ondulation de la tension DC (V).
+    pub ripple_v: Option<f32>,
+    /// Relais programmable du RS (true = fermé).
+    pub relay_closed: Option<bool>,
+    /// Courant de charge maximal réglé dans le RS (A).
+    pub charge_current_limit_a: Option<f32>,
     /// Compteurs d'énergie Venus (kWh).
     pub energy_to_ac_out_kwh: Option<f32>,
     pub energy_from_ac_out_kwh: Option<f32>,

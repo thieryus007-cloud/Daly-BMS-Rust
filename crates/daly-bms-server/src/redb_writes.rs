@@ -652,6 +652,10 @@ pub fn write_venus_inverter_rs(writer: &Writer, rl: &RateLimiter, rs: &VenusInve
     put("venus_inverter_rs_error_code",          MIN_WRITE_INTERVAL, rs.error_code.map(|c| c as f64));
     put("venus_inverter_rs_alarm",               MIN_WRITE_INTERVAL, Some(rs.alarm_level as f64));
     put("venus_inverter_rs_connected",           MIN_WRITE_INTERVAL, rs.connected.map(|c| if c { 1.0 } else { 0.0 }));
+    put("venus_inverter_rs_ac_pv_power_w",       MIN_WRITE_INTERVAL, f(rs.ac_pv_power_w));
+    put("venus_inverter_rs_ripple_v",            MIN_WRITE_INTERVAL, f(rs.ripple_v));
+    put("venus_inverter_rs_relay",               MIN_WRITE_INTERVAL, rs.relay_closed.map(|c| if c { 1.0 } else { 0.0 }));
+    put("venus_inverter_rs_charge_current_limit_a", MIN_WRITE_INTERVAL, f(rs.charge_current_limit_a));
     put("venus_inverter_rs_energy_to_ac_out_kwh",   ENERGY_WRITE_INTERVAL, f(rs.energy_to_ac_out_kwh));
     put("venus_inverter_rs_energy_from_ac_out_kwh", ENERGY_WRITE_INTERVAL, f(rs.energy_from_ac_out_kwh));
 }
