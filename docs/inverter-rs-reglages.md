@@ -1,11 +1,11 @@
-# Inverter RS 48/6000 230 — réglages VictronConnect (proposition)
+# Inverter RS 48/6000 230 — réglages VictronConnect
 
 Appareil : Inverter RS 48V/6000VA/100A 230V, N° de série 0795405 HQ2634DFG72, firmware v1.30,
 instance VRM 0, VE.Can. Il forme le réseau **AC-2** (groupe II, entrée II de l'ATS) ; les
 micro-onduleurs **DEYE** se raccordent sur sa sortie (couplage AC).
 
-Ce document compare les réglages relevés dans VictronConnect le 29/11/2026 à une proposition.
-Rien n'est appliqué tant que l'utilisateur ne l'a pas fait dans VictronConnect.
+Réglages en service, relevés dans VictronConnect le 29/11/2026. Venus ne publie pas les
+tensions de charge du RS : les relire dans VictronConnect après toute intervention.
 
 ## 1. Principes
 
@@ -29,22 +29,21 @@ Rien n'est appliqué tant que l'utilisateur ne l'a pas fait dans VictronConnect.
 - **Réglages MPPT** (identiques sur les 6) : absorption 55,50 V, float 54,50 V, égalisation
   56,70 V (automatique désactivée), sans compensation de température.
 
-## 2. Proposition
+## 2. Réglages ajustés pour l'installation
 
-| Menu | Réglage | Actuel | Proposé | Raison |
-|---|---|---|---|---|
-| Batterie | Tension d'absorption | 55,50 V | **55,30 V** | Déclenche le décalage de fréquence. En absorption, les MPPT tiennent la batterie à 55,40–55,45 V (consigne 55,50 V à leurs bornes, mesure SmartShunt). Avec la même consigne, le RS ne briderait pas les DEYE : ce sont les MPPT qui céderaient. À 55,30 V, le RS bride les DEYE avant que les MPPT n'atteignent leur consigne. |
-| Batterie | Tension float | 54,50 V | **54,30 V** | Même raison en float : les DEYE ne maintiennent pas la batterie à la place des MPPT. |
-| Batterie | Arrêt en cas de batterie faible | 37,20 V | **48,0 V** | 37,20 V = 2,33 V par cellule, sous la plage du LiFePO4 et sous les alarmes BMS. 48,0 V = alarme pack bas niveau 2 (3,00 V par cellule). |
-| Batterie | Redémarrage et alarme de batterie faible | 43,60 V | **50,0 V** | Alarme affichée sous ce seuil, redémarrage au-dessus (3,125 V par cellule). |
-| Batterie | Détection de charge | 56,00 V | **52,0 V** | Seuil de redémarrage après des arrêts répétés : 56,00 V n'est atteint qu'en fin de charge. |
-| Batterie | Coupure sur SOC faible | Désactivée (10 % / 20 %) | **Activée, 10 % / 20 %** | Le RS reçoit le SOC du système (identique au SmartShunt) ; la coupure en tension reste en secours. |
+| Menu | Réglage | Valeur | Raison |
+|---|---|---|---|
+| Batterie | Tension d'absorption | **55,30 V** | Déclenche le décalage de fréquence. En absorption, les MPPT tiennent la batterie à 55,40–55,45 V (consigne 55,50 V à leurs bornes, mesure SmartShunt). Avec la même consigne que les MPPT, le RS ne briderait pas les DEYE : ce sont les MPPT qui céderaient. À 55,30 V, le RS bride les DEYE avant que les MPPT n'atteignent leur consigne. |
+| Batterie | Tension float | **54,30 V** | Même raison en float : les DEYE ne maintiennent pas la batterie à la place des MPPT. |
+| Batterie | Arrêt en cas de batterie faible | **48,00 V** | Alarme pack bas niveau 2 des BMS (3,00 V par cellule), au-dessus de toute coupure BMS. |
+| Batterie | Redémarrage et alarme de batterie faible | **50,00 V** | Alarme affichée sous ce seuil, redémarrage au-dessus (3,125 V par cellule). |
+| Batterie | Détection de charge | **52,00 V** | Seuil de redémarrage après des arrêts répétés (3,25 V par cellule, batterie en charge). |
+| Batterie | Coupure sur SOC faible | **Activée, 10 % / 20 %** | Le RS reçoit le SOC du système (identique au SmartShunt) ; la coupure en tension reste en secours. |
 
-Les seuils bas (arrêt, redémarrage, SOC) restent un choix de l'utilisateur : ils fixent
-l'ordre d'arrêt entre l'AC-2 (RS) et l'AC-1 (MultiPlus), et l'AC-2 secourt le groupe I via
-l'ATS.
+Les seuils bas (arrêt, redémarrage, SOC) fixent l'ordre d'arrêt entre l'AC-2 (RS) et l'AC-1
+(MultiPlus) ; l'AC-2 secourt le groupe I via l'ATS.
 
-## 3. Inchangé
+## 3. Réglages d'origine conservés
 
 | Menu | Réglage | Valeur | Commentaire |
 |---|---|---|---|

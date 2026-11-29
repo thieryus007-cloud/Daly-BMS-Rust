@@ -349,9 +349,9 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 ### 3.1 Inverter RS : réglages VictronConnect
 
-- **Proposition** : [inverter-rs-reglages.md](./inverter-rs-reglages.md) (absorption/float
-  55,30/54,30 V pour brider les DEYE avant les MPPT, coupure basse alignée sur les BMS). À
-  appliquer par l'utilisateur dans VictronConnect. Le couplage AC ne demande aucun réglage.
+- **Réglages en service** : [inverter-rs-reglages.md](./inverter-rs-reglages.md) (absorption/float
+  55,30/54,30 V pour brider les DEYE avant les MPPT, coupure basse 48/50/52 V et SOC 10/20 %).
+  Le couplage AC ne demande aucun réglage.
 - **MPPT 273 et 288** : batterie tenue à 56,12–56,18 V le 28/11 alors qu'ils étaient seuls en
   absorption ; tensions de charge à relire (§4 du document).
 - **DEYE** : pas encore raccordés au réseau AC-2.
