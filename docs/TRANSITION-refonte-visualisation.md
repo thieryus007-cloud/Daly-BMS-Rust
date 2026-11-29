@@ -352,9 +352,11 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 - **Réglages en service** : [inverter-rs-reglages.md](./inverter-rs-reglages.md) (absorption/float
   55,30/54,30 V pour brider les DEYE avant les MPPT, coupure basse 48/50/52 V et SOC 10/20 %).
   Le couplage AC ne demande aucun réglage.
-- **MPPT 273 et 288** : batterie tenue à 56,12–56,18 V le 28/11 alors qu'ils étaient seuls en
-  absorption ; tensions de charge à relire (§4 du document).
-- **DEYE** : pas encore raccordés au réseau AC-2.
+- **MPPT 288** : compensation de température à −64,80 mV/°C, à désactiver ; elle explique le
+  palier à 56,12–56,18 V du 28/11 (§4 du document). Champ à relire sur les 290 et 292.
+- **DEYE** (2 × 2000 W) : pas raccordés pour l'instant ; 4000 W tiennent sous la limite de
+  5000 W du RS.
+- **MPPT 289** : chaîne PV débranchée, transférée sur le 273.
 
 ### 3.2 BMS 360 Ah (0x01) : trames RS485 altérées
 

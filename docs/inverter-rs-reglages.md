@@ -7,6 +7,8 @@ micro-onduleurs **DEYE** se raccordent sur sa sortie (couplage AC).
 Réglages en service, relevés dans VictronConnect le 29/11/2026. Venus ne publie pas les
 tensions de charge du RS : les relire dans VictronConnect après toute intervention.
 
+Les DEYE (2 micro-onduleurs de 2000 W, soit 4000 W) ne sont pas raccordés pour l'instant.
+
 ## 1. Principes
 
 - **Couplage AC : aucun réglage.** Le RS décale lui-même sa fréquence de sortie quand la
@@ -26,8 +28,18 @@ tensions de charge du RS : les relire dans VictronConnect après toute intervent
   | Cellule haute | 3,55 V | 3,60 V |
   | Cellule basse | 2,90 V | 2,85 V |
 
-- **Réglages MPPT** (identiques sur les 6) : absorption 55,50 V, float 54,50 V, égalisation
-  56,70 V (automatique désactivée), sans compensation de température.
+- **Réglages MPPT** (captures VictronConnect du 29/11) : absorption 55,50 V et float 54,50 V
+  partout.
+
+  | MPPT | Courant max | Égalisation | Compensation de température | Coupure température basse |
+  |---|---|---|---|---|
+  | 273 — 250/100 Sud (VE.Can) | 95 A | Désactivée | Désactivée | 0 °C |
+  | 288 — 150/70 Toiture | 70 A | 56,70 V, automatique désactivée | **−64,80 mV/°C** (voir §4) | Désactivée |
+  | 291 — 150/35 T.Sud | 35 A | 56,70 V, automatique désactivée | Désactivée | Désactivée |
+  | 290, 292 — 150/35 T.Nord, T.milieu | 35 A | — | à relire | — |
+
+  Le 289 (150/35 Toit montagne) reste relié au Cerbo mais sa chaîne PV est débranchée : elle
+  passe sur le 273.
 
 ## 2. Réglages ajustés pour l'installation
 
@@ -60,16 +72,25 @@ Les seuils bas (arrêt, redémarrage, SOC) fixent l'ordre d'arrêt entre l'AC-2 
 
 ## 4. Points à vérifier hors du RS
 
-- **MPPT 273 (250/100 VE.Can) et 288 (150/70).** Le 28/11 de 11:50 à 12:40, la batterie est
-  restée à 56,12–56,18 V (SmartShunt) avec un courant quasi nul, alors que seuls ces deux MPPT
-  étaient encore en absorption (les 150/35 étaient en float). Ce palier dépasse l'alarme pack
-  haut niveau 1 (56,0 V) et ne correspond pas à une consigne de 55,50 V. Relire leurs tensions
-  de charge dans VictronConnect.
-- **Puissance totale des DEYE** à leur raccordement : ≤ 5000 W (manuel du RS).
-- **Courant de charge total possible** : MPPT 95 + 70 + 4 × 35 = 305 A, plus 100 A par le RS.
-  Sans DVCC, rien ne le plafonne globalement : à comparer aux limites de charge des BMS.
+- **MPPT 288 (150/70 Toiture) : désactiver la compensation de température.** Réglée à
+  −64,80 mV/°C (pente plomb-acide, référence 25 °C), elle relève ses consignes quand il fait
+  froid. Le 28/11, le 288 a tenu la batterie à 56,12–56,18 V en absorption (consigne 55,50 V)
+  puis à 55,21–55,24 V en float (consigne 54,50 V), soit +0,65 à +0,7 V : il débitait seul
+  (13–14 A), le 273 était à 0 A. Ce palier dépasse l'alarme pack haut niveau 1 des BMS
+  (56,0 V) ; avec la même pente, 10 °C de moins ajoutent encore 0,65 V (56,80 V, au-dessus du
+  niveau 2 à 56,5 V). Le 273 et le 291 sont déjà sans compensation.
+- **MPPT 290 et 292** : relire le champ « Compensation de température » (Désactivé attendu).
+- **Puissance des DEYE** : 2 × 2000 W = 4000 W, sous la limite de 5000 W du RS : les deux
+  peuvent être raccordés sur l'AC-2.
+- **Courant de charge total possible** : MPPT 95 + 70 + 3 × 35 = 270 A (289 hors service),
+  plus 100 A par le RS une fois les DEYE raccordés. Sans DVCC, rien ne le plafonne
+  globalement : à comparer aux limites de charge des BMS.
 
 ## 5. Contrôle après application
+
+Après désactivation de la compensation du 288, un jour où la batterie atteint l'absorption :
+palier SmartShunt à 55,40–55,50 V en absorption et vers 54,4–54,5 V en float
+(`venus_shunt_voltage_v`), sans palier au-dessus de 56 V.
 
 Venus ne publie pas les tensions de charge du RS ; seul le courant de charge maximal remonte
 (`venus_inverter_rs_charge_current_limit_a`). Une fois les DEYE raccordés, un jour de soleil

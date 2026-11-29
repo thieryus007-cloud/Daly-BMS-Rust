@@ -338,7 +338,7 @@ com.victronenergy.meteo                   Irradiance PRALRAN + TodaysYield (inst
 
 Services Victron natifs du GX (Cerbo GX MK3) : `vebus.ttyS4` (MultiPlus-II, inst. **276**),
 `solarcharger.*` 273 (250/100 Sud) + 288 (150/70 Toiture) + 289–292 (150/35 Toit montagne,
-T.Nord, T.Sud, T.milieu), `battery.ttyS2` 274 (SmartShunt 300A, moniteur batterie système),
+T.Nord, T.Sud, T.milieu ; le 289 n'a plus de chaîne PV, transférée sur le 273), `battery.ttyS2` 274 (SmartShunt 300A, moniteur batterie système),
 `inverter.socketcan_vecan0_vi0_uc795405` 0 (Inverter RS 48/6000 230, S/N 0795405 HQ2634DFG72,
 VE.Can — réseau AC-2), `switch.HQ2518CFAPP` 50 (GX IO extender 150), `acload.shelly_EC62608840A4_0/1` 50/51
 (Shelly Pro 2PM des DEYE : canal 0 = « DEYE-2 », canal 1 = « DEYE-1 »).
