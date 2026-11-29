@@ -5,22 +5,30 @@
 //! `santuario/inverter_rs/venus`, publié au plus une fois par seconde. Consommateur :
 //! daly-bms-server (page Visualisation, séries redb `venus_inverter_rs_*`, Grafana 23).
 //!
+//! La fréquence AC-Out est aussi recopiée dans `EnergyState` (`rs_ac_frequency_hz` +
+//! horodatage) à chaque message : c'est l'entrée fréquence de la coupure DEYE
+//! (`deye.freq_source = "inverter_rs"`, les DEYE étant sur le réseau AC-2).
+//!
 //! Une valeur `null` côté Venus (appareil absent ou déconnecté) remet le champ à `null`,
 //! affiché « — » par la page. Lecture seule : aucune commande n'est envoyée au RS.
 
+use chrono::Utc;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, RwLock};
 use tokio::time::MissedTickBehavior;
 use tracing::warn;
 
 use crate::bus::AppBus;
 use crate::config::VictronConfig;
 use crate::mqtt::topics::publish;
-use crate::types::{LiveEvent, MqttIncoming, MqttOutgoing};
+use crate::types::{EnergyState, LiveEvent, MqttIncoming, MqttOutgoing};
+
+/// Chemin de la fréquence AC-Out, recopiée dans `EnergyState` pour la coupure DEYE.
+const FREQ_PATH: &str = "Ac/Out/L1/F";
 
 /// Chemins D-Bus suivis, relatifs au service. À garder alignés sur le bridge
 /// `contrib/mosquitto/mosquitto.conf` (bloc « inverter »).
@@ -152,11 +160,11 @@ impl RsSnapshot {
     }
 }
 
-pub async fn spawn(cfg: Arc<VictronConfig>, bus: AppBus) {
-    crate::supervise::spawn_critical(run(cfg, bus));
+pub async fn spawn(cfg: Arc<VictronConfig>, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
+    crate::supervise::spawn_critical(run(cfg, bus, state));
 }
 
-async fn run(cfg: Arc<VictronConfig>, bus: AppBus) {
+async fn run(cfg: Arc<VictronConfig>, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
     let inst = cfg.inverter_rs_instance;
     let prefix = format!("N/{}/inverter/{inst}/", cfg.portal_id);
     let mut snap = RsSnapshot::new(inst);
@@ -172,8 +180,11 @@ async fn run(cfg: Arc<VictronConfig>, bus: AppBus) {
         tokio::select! {
             r = rx.recv() => match r {
                 Ok(msg) => {
-                    if handle(&msg, &prefix, &mut snap) {
+                    if let Some(path) = handle(&msg, &prefix, &mut snap) {
                         dirty = true;
+                        if path == FREQ_PATH {
+                            record_frequency(&state, snap.ac_frequency).await;
+                        }
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(n)) => {
@@ -192,11 +203,19 @@ async fn run(cfg: Arc<VictronConfig>, bus: AppBus) {
     }
 }
 
-fn handle(msg: &MqttIncoming, prefix: &str, snap: &mut RsSnapshot) -> bool {
-    match msg.topic.strip_prefix(prefix) {
-        Some(path) => snap.apply_payload(path, &msg.payload),
-        None => false,
-    }
+/// Applique `msg` s'il concerne l'instance suivie. Retourne le chemin appliqué.
+fn handle<'m>(msg: &'m MqttIncoming, prefix: &str, snap: &mut RsSnapshot) -> Option<&'m str> {
+    let path = msg.topic.strip_prefix(prefix)?;
+    snap.apply_payload(path, &msg.payload).then_some(path)
+}
+
+/// Recopie la fréquence RS dans l'état partagé. Chaque message (y compris la
+/// republication complète de Venus à chaque keepalive) rafraîchit l'horodatage ; une
+/// valeur `null` (RS absent) l'efface → la coupure DEYE voit la fréquence périmée.
+async fn record_frequency(state: &Arc<RwLock<EnergyState>>, hz: Option<f64>) {
+    let mut s = state.write().await;
+    s.rs_ac_frequency_hz = hz;
+    s.rs_ac_frequency_last_ts = hz.map(|_| Utc::now());
 }
 
 #[cfg(test)]
@@ -241,10 +260,26 @@ mod tests {
             payload: bytes::Bytes::from_static(br#"{"value": 51.2}"#),
             retain: false,
         };
-        assert!(!handle(&msg("N/pid/inverter/1/Ac/Out/L1/F"), "N/pid/inverter/0/", &mut s));
-        assert!(!handle(&msg("N/pid/vebus/276/Ac/Out/L1/F"), "N/pid/inverter/0/", &mut s));
-        assert!(handle(&msg("N/pid/inverter/0/Ac/Out/L1/F"), "N/pid/inverter/0/", &mut s));
+        assert_eq!(handle(&msg("N/pid/inverter/1/Ac/Out/L1/F"), "N/pid/inverter/0/", &mut s), None);
+        assert_eq!(handle(&msg("N/pid/vebus/276/Ac/Out/L1/F"), "N/pid/inverter/0/", &mut s), None);
+        let m = msg("N/pid/inverter/0/Ac/Out/L1/F");
+        assert_eq!(handle(&m, "N/pid/inverter/0/", &mut s), Some(FREQ_PATH));
         assert_eq!(s.ac_frequency, Some(51.2));
+    }
+
+    #[tokio::test]
+    async fn frequency_feeds_deye_state_and_null_clears_it() {
+        let state = Arc::new(RwLock::new(EnergyState::default()));
+        record_frequency(&state, Some(50.4)).await;
+        {
+            let s = state.read().await;
+            assert_eq!(s.rs_ac_frequency_hz, Some(50.4));
+            assert!(s.rs_ac_frequency_last_ts.is_some());
+        }
+        record_frequency(&state, None).await;
+        let s = state.read().await;
+        assert_eq!(s.rs_ac_frequency_hz, None);
+        assert_eq!(s.rs_ac_frequency_last_ts, None);
     }
 
     #[test]

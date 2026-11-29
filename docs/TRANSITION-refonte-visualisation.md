@@ -296,8 +296,9 @@ les box sont concernées, y compris celles sans fiche (Grid, Cerbo GX).
   n° de série complet, instance, firmware, puissance nominale.
 - **Fraîcheur** : Venus republie tous les topics à chaque keepalive (30 s). Sans relevé depuis
   90 s (`RS_STALE_S`) ou si `/Connected` = 0 : « Hors ligne », valeurs « — », liaison DC à l'arrêt.
-- **Aperçu** : tant que daly-bms-server n'est pas redéployé, le Pi5 ne sert pas
-  `/api/v1/venus/inverter-rs` ; la box reste « En attente » dans `viz-preview.py`.
+- **Coupure DEYE** : energy-manager lit la fréquence de sortie du RS
+  (`[energy_manager.deye] freq_source = "inverter_rs"`, défaut ; `"vebus"` = MultiPlus). Le
+  widget « Relais DEYE » de `/dashboard/monitor` affiche « Fréquence AC-2 (RS) ».
 
 ## 2. État de l'installation (référence)
 
@@ -346,13 +347,11 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 ## 3. Points ouverts
 
-### 3.1 Inverter RS : source de fréquence de la coupure DEYE
+### 3.1 Inverter RS : réglages VictronConnect
 
-- **Coupure DEYE (energy-manager, `logic/deye_command`)** : elle lit toujours la fréquence de
-  sortie du MultiPlus (`N/<portail>/vebus/276/Ac/Out/L1/F`). Comme les DEYE sont sur l'AC-2,
-  elle devra lire celle de l'Inverter RS : `N/<portail>/inverter/0/Ac/Out/L1/F`, déjà reçue par
-  energy-manager (`logic::inverter_rs`). Changement de comportement : décision de
-  l'utilisateur.
+- **PV sur la sortie AC** : le RS publie `Ac/PvInverterAvailable = 0` et sa fréquence reste à
+  50,0 Hz. Les réglages du RS (VictronConnect) sont à relire sur les copies d'écran de
+  l'utilisateur, pour que le RS décale sa fréquence et règle la production des DEYE.
 
 ### 3.2 BMS 360 Ah (0x01) : trames RS485 altérées
 

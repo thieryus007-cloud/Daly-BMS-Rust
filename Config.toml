@@ -688,6 +688,8 @@ pv_excess_threshold_w = 50.0          # W minimum pour déclencher l'excédent
 # --- Commande relais DEYE (via Shelly) ---
 [energy_manager.deye]
 # Décision DEYE : Fréquence AC + état des MPPT UNIQUEMENT (ni réseau, ni SmartShunt/SOC/irradiance).
+# Fréquence lue : celle du réseau des DEYE (AC-2) = Inverter RS. "vebus" = MultiPlus (AC-1).
+freq_source                = "inverter_rs" # "inverter_rs" (défaut, absent → idem) | "vebus"
 # Seuil de fréquence UNIQUE (pas de zone morte) : ≥ freq_high_hz → coupe ; < freq_high_hz → restaure.
 freq_high_hz               = 51.0     # Hz — seuil unique coupe/restaure (sous l'auto-trip DEYE 51.5)
 freq_hard_hz               = 51.3     # Hz — coupure immédiate (filet pré-trip)

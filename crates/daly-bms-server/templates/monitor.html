@@ -176,7 +176,7 @@
             </div>
           </div>
           <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
-            <div style="font-size:0.6rem;color:#64748b;">Fréquence AC</div>
+            <div id="deye-freq-lbl" style="font-size:0.6rem;color:#64748b;">Fréquence AC</div>
             <div id="deye-freq-val" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#94a3b8;">—</div>
           </div>
           <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
@@ -647,6 +647,12 @@ async function fetchRulesStatus() {
     const deyeAcCon = deye?.ac_connected ?? null;     // 1=connecté, 0=panne réseau
     const deyeMpptFull = deye?.mppt_full ?? false;    // l'état MPPT signale batterie pleine
     const deyeFreqStale = deye?.freq_stale ?? false;  // topic fréquence muet → traité nominal
+    // Réseau dont la fréquence pilote la coupure : Inverter RS (AC-2, celui des DEYE) ou MultiPlus (AC-1).
+    const FREQ_SRC   = { inverter_rs: 'AC-2 · Inverter RS', vebus: 'AC-1 · MultiPlus' };
+    const FREQ_SHORT = { inverter_rs: 'AC-2 (RS)', vebus: 'AC-1 (MP)' };
+    const deyeFreqSrc = FREQ_SRC[deye?.freq_source] ?? null;
+    const freqLbl = document.getElementById('deye-freq-lbl');
+    if (freqLbl) freqLbl.textContent = 'Fréquence ' + (FREQ_SHORT[deye?.freq_source] ?? 'AC');
     const deyeMpptStale = deye?.mppt_stale ?? false;  // topic état MPPT muet → traité pas-plein
     const mpptStates = Object.values(deye?.mppt_states ?? {});   // un état par MPPT suivi (instance croissante)
     // Real per-channel relay state from the Shelly Pro 2PM (daly-bms-server). output=true ⇒
@@ -711,7 +717,8 @@ async function fetchRulesStatus() {
       const rows = [
         // Réseau : purement informatif — n'intervient plus dans la décision DEYE (Fréq + MPPT).
         statusRow('Réseau (info)', resVal, resColor, resDetail),
-        statusRow('Fréquence AC', deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—',
+        statusRow(deyeFreqSrc ? 'Fréquence ' + deyeFreqSrc : 'Fréquence AC',
+                  deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—',
                   deyeFreqStale ? RED : fColor,
                   deyeFreqStale ? '⚠ télémétrie périmée → traitée nominale (restaure)' : 'coupe ≥ 51,0 · dure ≥ 51,3'),
         statusRow('MPPT (charge)', mpptLabels,

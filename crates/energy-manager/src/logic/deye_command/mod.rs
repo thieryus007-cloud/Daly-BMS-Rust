@@ -8,7 +8,9 @@
 //! converges, so it can never be stranded.
 //!
 //! The 4 things the decision depends on:
-//!   1. AC-Out frequency   → cut at/above `freq_high_hz`, restore below.
+//!   1. AC-Out frequency   → cut at/above `freq_high_hz`, restore below. Read from the device
+//!      forming the DEYE's AC network (`freq_source`): Inverter RS by default (AC-2), or the
+//!      MultiPlus (`vebus`, AC-1).
 //!   2. MPPT charge stage  → cut while any charger is full (Float/Absorption/Storage).
 //!   3. the current relay state.
 //!   4. time (two debounce timers: `cut_delay_secs`, `reenable_delay_secs`).
@@ -25,7 +27,7 @@ use tokio::time::{interval, sleep, Duration};
 use tracing::{info, warn};
 
 use crate::bus::AppBus;
-use crate::config::{DeyeConfig, VictronConfig};
+use crate::config::{DeyeConfig, DeyeFreqSource, VictronConfig};
 use crate::mqtt::topics::publish;
 use crate::types::{EnergyState, MqttOutgoing};
 
@@ -97,10 +99,27 @@ impl DeyeController {
 
 /// Inputs read from shared state for one evaluation, with their freshness.
 struct Inputs {
+    /// Frequency fed to the decision (nominal when stale).
     freq_hz: f64,
+    /// Last value actually received from the source (observability), even if stale.
+    freq_raw: Option<f64>,
     freq_stale: bool,
     mppt_full: bool,
     mppt_stale: bool,
+}
+
+/// Frequency part of the DEYE inputs, from the configured source's last value + timestamp.
+/// Returns `(freq_for_decision, stale)`: a value older than `max_age_secs` (or never
+/// received) is stale and replaced by the nominal 50 Hz.
+fn freq_input(
+    hz: Option<f64>,
+    last_ts: Option<DateTime<Utc>>,
+    max_age_secs: i64,
+    now: DateTime<Utc>,
+) -> (f64, bool) {
+    let stale = last_ts.map(|t| (now - t).num_seconds() > max_age_secs).unwrap_or(true);
+    let freq = if stale { NOMINAL_FREQ_HZ } else { hz.unwrap_or(NOMINAL_FREQ_HZ) };
+    (freq, stale)
 }
 
 /// MPPT part of the DEYE inputs, over every followed charger:
@@ -125,21 +144,24 @@ fn mppt_inputs<'a>(
     (!any_fresh, any_full)
 }
 
-/// Reads freq + MPPT from shared state, applying freshness guards so a frozen telemetry
-/// value can never strand the relay:
+/// Reads freq (from `cfg.freq_source`) + MPPT from shared state, applying freshness guards
+/// so a frozen telemetry value can never strand the relay:
 /// - stale frequency → treated as nominal (50 Hz) → restore allowed, no frequency cut;
 /// - stale MPPT state → treated as NOT full → does not hold the relay off.
 async fn read_inputs(state: &Arc<RwLock<EnergyState>>, cfg: &DeyeConfig, now: DateTime<Utc>) -> Inputs {
     let s = state.read().await;
     let max = cfg.input_max_age_secs as i64;
 
-    let freq_stale = s.ac_frequency_last_ts.map(|t| (now - t).num_seconds() > max).unwrap_or(true);
-    let freq_hz = if freq_stale { NOMINAL_FREQ_HZ } else { s.ac_frequency_hz.unwrap_or(NOMINAL_FREQ_HZ) };
+    let (freq_raw, freq_ts) = match cfg.freq_source {
+        DeyeFreqSource::InverterRs => (s.rs_ac_frequency_hz, s.rs_ac_frequency_last_ts),
+        DeyeFreqSource::Vebus      => (s.ac_frequency_hz, s.ac_frequency_last_ts),
+    };
+    let (freq_hz, freq_stale) = freq_input(freq_raw, freq_ts, max, now);
 
     let (mppt_stale, any_full) = mppt_inputs(s.mppts.values(), &cfg.mppt_full_states, max, now);
     let mppt_full = cfg.mppt_cut_enabled && !mppt_stale && any_full;
 
-    Inputs { freq_hz, freq_stale, mppt_full, mppt_stale }
+    Inputs { freq_hz, freq_raw, freq_stale, mppt_full, mppt_stale }
 }
 
 // ---------------------------------------------------------------------------
@@ -177,7 +199,10 @@ async fn run(
         info!("DEYE control disabled — shelly_deye_id not configured");
         return;
     }
-    info!("DEYE control: shelly={shelly_id} channels={channels:?}");
+    info!(
+        "DEYE control: shelly={shelly_id} channels={channels:?} freq_source={}",
+        cfg.freq_source.label()
+    );
 
     // Restore persisted relay state — wait up to 3s for the retained MQTT message,
     // so restarting while DEYE is cut doesn't spuriously power it back on.
@@ -254,8 +279,9 @@ async fn apply(
         send_shelly(bus, shelly_id, channels, on).await;
         persist_relay(bus, on).await;
         info!(
-            "DEYE: relais → {} (freq={:.2} Hz, mppt_full={})",
-            if on { "ON" } else { "OFF" }, inputs.freq_hz, inputs.mppt_full
+            "DEYE: relais → {} (freq={:.2} Hz [{}{}], mppt_full={})",
+            if on { "ON" } else { "OFF" }, inputs.freq_hz, cfg.freq_source.label(),
+            if inputs.freq_stale { ", périmée → nominale" } else { "" }, inputs.mppt_full
         );
     }
 
@@ -266,6 +292,8 @@ async fn apply(
     s.deye_restore_blocked = !controller.relay_on && inputs.mppt_full;
     s.deye_mppt_full       = inputs.mppt_full;
     s.deye_freq_stale      = inputs.freq_stale;
+    s.deye_freq_hz         = inputs.freq_raw;
+    s.deye_freq_source     = cfg.freq_source.label();
     s.deye_mppt_stale      = inputs.mppt_stale;
     s.deye_lockout_until   = None; // no latching lockout state anymore
     if changed.is_some() {
@@ -396,6 +424,54 @@ mod tests {
         assert_eq!(step(&mut c, 51.5, false, t(0), &cfg), Some(false)); // spike → cut
         assert_eq!(step(&mut c, 50.0, false, t(10), &cfg), None);
         assert_eq!(step(&mut c, 50.0, false, t(55), &cfg), Some(true)); // restore
+    }
+
+    #[test]
+    fn freq_source_defaults_to_inverter_rs() {
+        assert_eq!(cfg().freq_source, DeyeFreqSource::InverterRs);
+        let parsed: DeyeConfig = toml::from_str("freq_high_hz = 51.0").unwrap();
+        assert_eq!(parsed.freq_source, DeyeFreqSource::InverterRs);
+        let parsed: DeyeConfig = toml::from_str(r#"freq_source = "vebus""#).unwrap();
+        assert_eq!(parsed.freq_source, DeyeFreqSource::Vebus);
+        assert!(toml::from_str::<DeyeConfig>(r#"freq_source = "multiplus""#).is_err());
+    }
+
+    /// RS (AC-2) at 51.4 Hz, MultiPlus (AC-1) at 50.0 Hz, both fresh.
+    fn two_networks(now: DateTime<Utc>, rs_age_secs: i64) -> Arc<RwLock<EnergyState>> {
+        let s = EnergyState {
+            ac_frequency_hz: Some(50.0),
+            ac_frequency_last_ts: Some(now),
+            rs_ac_frequency_hz: Some(51.4),
+            rs_ac_frequency_last_ts: Some(now - chrono::Duration::seconds(rs_age_secs)),
+            ..Default::default()
+        };
+        Arc::new(RwLock::new(s))
+    }
+
+    #[tokio::test]
+    async fn decision_reads_the_configured_network() {
+        let now = t(0);
+        let state = two_networks(now, 5);
+
+        let rs = read_inputs(&state, &cfg(), now).await;
+        assert_eq!((rs.freq_hz, rs.freq_stale, rs.freq_raw), (51.4, false, Some(51.4)));
+
+        let vebus = DeyeConfig { freq_source: DeyeFreqSource::Vebus, ..cfg() };
+        let mp = read_inputs(&state, &vebus, now).await;
+        assert_eq!((mp.freq_hz, mp.freq_stale, mp.freq_raw), (50.0, false, Some(50.0)));
+    }
+
+    #[tokio::test]
+    async fn silent_rs_frequency_is_stale_and_nominal() {
+        let now = t(0);
+        // Beyond input_max_age_secs (90 s): the last 51.4 Hz must not hold the DEYE off.
+        let state = two_networks(now, 120);
+        let rs = read_inputs(&state, &cfg(), now).await;
+        assert_eq!((rs.freq_hz, rs.freq_stale, rs.freq_raw), (NOMINAL_FREQ_HZ, true, Some(51.4)));
+        // Never received (RS absent) → stale too.
+        assert_eq!(freq_input(None, None, 90, now), (NOMINAL_FREQ_HZ, true));
+        // One missed keepalive (60 s) is still fresh.
+        assert_eq!(freq_input(Some(50.0), Some(t(-60)), 90, now), (50.0, false));
     }
 }
 

@@ -254,8 +254,11 @@ struct DeyeCard {
     /// Combined islanding predicate (ac_ignore != 1 && ac_connected != 0).
     /// INFORMATIONAL ONLY — no longer part of the DEYE decision (Fréquence + MPPT).
     grid_connected:  bool,
-    /// AC-out frequency driving the cut/restore thresholds (Hz)
+    /// AC-out frequency driving the cut/restore thresholds (Hz): last value received from
+    /// `freq_source` (shown even when stale — `freq_stale` then flags it).
     freq_hz:         Option<f64>,
+    /// Device whose AC-out frequency drives the decision: "inverter_rs" (AC-2) or "vebus" (AC-1).
+    freq_source:     &'static str,
     /// Physical grid connection (ActiveIn/Connected): 1=connected, 0=outage
     ac_connected:    Option<i64>,
     /// MPPT charge stage signals a full battery (the MPPT-based cut driver)
@@ -331,7 +334,8 @@ async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
             last_change:     s.deye_last_change,
             restore_blocked: s.deye_restore_blocked,
             grid_connected:  crate::logic::deye_command::is_grid_connected(s.ac_ignore, s.ac_connected),
-            freq_hz:         s.ac_frequency_hz,
+            freq_hz:         s.deye_freq_hz,
+            freq_source:     s.deye_freq_source,
             ac_connected:    s.ac_connected,
             mppt_full:       s.deye_mppt_full,
             mppt_states:     s.mppts.iter().map(|(i, m)| (*i, m.state)).collect(),

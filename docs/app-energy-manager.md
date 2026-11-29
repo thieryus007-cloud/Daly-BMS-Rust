@@ -221,7 +221,7 @@ Les modules sont démarrés séquentiellement dans `main.rs`, chacun recevant un
 | `smartshunt.rs` | Données batterie SmartShunt + intégration Ah | `N/.../system/0/Dc/Battery/...` | EnergyState, LiveEvent `battery`, MQTT `santuario/system/venus` |
 | `irradiance.rs` | Capteur irradiance PRALRAN | HTTP GET daly-bms-server (30s) | EnergyState, LiveEvent `irradiance` |
 | `tasmota.rs` | Relais chauffe-eau Tasmota | `stat/{id}/POWER`, `tele/{id}/SENSOR` | EnergyState, LiveEvent `tasmota_wh*` |
-| `deye_command.rs` | Coupure DEYE — fréquence AC + état MPPT (seuil unique 51,0) | `N/.../vebus/.../Ac/Out/L1/F`, état MPPT | MQTT Shelly RPC, EnergyState |
+| `deye_command.rs` | Coupure DEYE — fréquence AC + état MPPT (seuil unique 51,0) | fréquence Inverter RS (`rs_ac_frequency_hz`, `freq_source`), état MPPT | MQTT Shelly RPC, EnergyState |
 | `water_heater.rs` | Contrôle mode chauffe-eau LG ThinQ | état partagé (SOC, solaire, grid) | MQTT `santuario/heatpump/1/venus`, API LG ThinQ |
 | `charge_current.rs` | Courant de charge VEBus | `IgnoreAcIn1`, PV power, consumption | MQTT `W/.../MaxChargeCurrent`, `W/.../PowerAssistEnabled` |
 | `switch_ats.rs` | ⚠️ Keepalive ATS CHINT (ne lit JAMAIS MQTT) | aucune (timer 60s) | MQTT `santuario/switch/1/venus` |
@@ -364,7 +364,7 @@ ac_ignore == 1 ?
 > 📘 **Contexte — curtailment PV : AC-couplé vs DC-couplé**
 > L'installation a deux sources PV avec deux mécanismes de bridage **distincts** :
 > - **DC-couplé** (MPPT Victron sur Lynx, inst. 273, 288–292) : bridage **continu et progressif** par la régulation de charge du MPPT (Bulk → Absorption → Float). Batterie pleine ⇒ le MPPT tient sa tension de consigne en **sortant du point de puissance maximale (MPP)** → courant réduit, **sans à-coup**. DVCC (désactivé ici) n'ajouterait qu'un contrôle centralisé CVL/CCL depuis le GX ; il **n'est pas requis** pour ce bridage ni pour publier l'état.
-> - **AC-couplé** (micro-onduleurs DEYE sur AC Out) : onduleurs réseau **non pilotables en courant**. Seul levier = le **décalage de fréquence** du MultiPlus (≈ 50,2 → 51,5 Hz), avec un **trip dur et brutal à 51,5 Hz** → micro-coupures. D'où ce module + le relais Shelly.
+> - **AC-couplé** (micro-onduleurs DEYE sur AC Out) : onduleurs réseau **non pilotables en courant**. Seul levier = le **décalage de fréquence** de l'onduleur qui forme leur réseau, l'**Inverter RS** (réseau AC-2) (≈ 50,2 → 51,5 Hz), avec un **trip dur et brutal à 51,5 Hz** → micro-coupures. D'où ce module + le relais Shelly.
 >
 > Conséquence : le Victron a un levier **fin et continu** sur le DC-couplé (courant), mais seulement un levier **grossier et discret** sur l'AC-couplé (fréquence).
 >
@@ -412,7 +412,7 @@ restaurer (ON)  si  freq < freq_high_hz (51,0)  ET  !mppt_full
 
 Mapping pur : `if relay_on { !(hard_cut || cut_debounced) } else { restore_debounced }`. Soit : un relais ON coupe sur `hard_cut` OU `cut_debounced` ; un relais OFF restaure sur `restore_debounced` ; sinon inchangé. Garde de non-régression : table de vérité exhaustive sur les **16 combinaisons** (`rules.rs::matches_truth_table_on_all_combos`).
 
-- **`freq`** : autorité de coupure (mesure Victron). Lue depuis la valeur partagée `ac_frequency_hz` (maintenue par le module `inverter`, **identique au widget**), avec garde de fraîcheur (cf. ci-dessous).
+- **`freq`** : autorité de coupure (mesure Victron), lue sur l'appareil qui forme le réseau des DEYE, choisi par `freq_source` : `"inverter_rs"` (défaut) → `rs_ac_frequency_hz`, recopiée par le module `inverter_rs` depuis `N/{pid}/inverter/{inverter_rs_instance}/Ac/Out/L1/F` (réseau AC-2) ; `"vebus"` → `ac_frequency_hz` du module `inverter` (MultiPlus, réseau AC-1). Même valeur que le widget, avec garde de fraîcheur (cf. ci-dessous).
 - **`mppt_full`** : au moins un MPPT suivi **et frais** (State reçu depuis ≤ `input_max_age_secs`) dans `mppt_full_states` — l'état d'un chargeur muet est ignoré, un Float figé ne peut pas maintenir le relais coupé (défaut `[4,5,6]` = Absorption/Float/Storage), désactivable via `mppt_cut_enabled`. **Bulk (3) ⇒ pas plein ⇒ restauration autorisée.** But : couper les DEYE dès le palier d'absorption pour finir la charge sur le seul MPPT (DC-couplé), avant toute montée en fréquence.
 - **Anti-rebattement** : purement temporel via les deux débounces. `reenable_delay_secs` (45 s de clair continu) garantit qu'un relais coupé ne rebascule pas en rafale ; `cut_delay_secs` (3 s) filtre les pics brefs (la coupure dure ≥ 51,3 reste immédiate).
 
@@ -424,9 +424,9 @@ Mapping pur : `if relay_on { !(hard_cut || cut_debounced) } else { restore_debou
 > tourne, le relais **converge toujours** → impossible de rester coincé. Test de non-régression :
 > `never_stuck_off_when_conditions_allow_restore` (5 min de conditions claires → restaure forcément).
 
-**Driver unique = ticker 1 Hz.** À chaque tick : `read_inputs()` (freq + MPPT depuis l'état partagé, avec fraîcheur) → `DeyeController::flags()` (met à jour les minuteries, pré-calcule les booléens) → `rules::decide()` → si l'état du relais change, commande Shelly + persistance ; les champs d'observabilité (`deye_on`, `deye_state` = `"On"`/`"Off"`, `deye_restore_blocked`, `deye_mppt_full`, `freq_stale`, `mppt_stale`) sont rafraîchis **à chaque tick**. L'abonnement MQTT n'est conservé que pour `ac_connected` (info widget « Réseau »).
+**Driver unique = ticker 1 Hz.** À chaque tick : `read_inputs()` (freq + MPPT depuis l'état partagé, avec fraîcheur) → `DeyeController::flags()` (met à jour les minuteries, pré-calcule les booléens) → `rules::decide()` → si l'état du relais change, commande Shelly + persistance ; les champs d'observabilité (`deye_on`, `deye_state` = `"On"`/`"Off"`, `deye_restore_blocked`, `deye_mppt_full`, `freq_stale`, `deye_freq_hz`, `deye_freq_source`, `mppt_stale`) sont rafraîchis **à chaque tick**. L'abonnement MQTT n'est conservé que pour `ac_connected` (info widget « Réseau »).
 
-**Gardes de fraîcheur (anti-blocage sur télémétrie figée)** : `read_inputs` n'utilise jamais une entrée périmée. Chaque source est horodatée (`ac_frequency_last_ts` par `inverter`, `mppt_*.state_last_ts` par `solar_power`). Au-delà de `input_max_age_secs` (90 s, 3× le keepalive Venus 30 s, topic muet) :
+**Gardes de fraîcheur (anti-blocage sur télémétrie figée)** : `read_inputs` n'utilise jamais une entrée périmée. Chaque source est horodatée (`rs_ac_frequency_last_ts` par `inverter_rs`, `ac_frequency_last_ts` par `inverter`, `mppt_*.state_last_ts` par `solar_power`). Une fréquence RS stable n'est republiée qu'au keepalive (toutes les 30 s), ce qui suffit ; une valeur `null` (RS absent) efface l'horodatage → fréquence périmée. Au-delà de `input_max_age_secs` (90 s, 3× le keepalive Venus 30 s, topic muet) :
 - **MPPT périmé** → traité **NON plein** → ne bloque pas la restauration ;
 - **fréquence périmée** → traitée **nominale (50 Hz)** → restauration permise, aucune coupure fréquence ; le filet est l'**auto-trip matériel DEYE à 51,5 Hz**.
 
@@ -452,7 +452,7 @@ Payload (pour chaque canal de shelly_deye_channels) :
 - `"On"` — DEYE alimentés (relais fermé)
 - `"Off"` — DEYE coupés (relais ouvert)
 
-**Config** (`[energy_manager.deye]`) : `freq_high_hz=51.0` (seuil unique coupe/restaure), `freq_hard_hz=51.3` (coupe immédiate), `cut_delay_secs=3`, `reenable_delay_secs=45` (= anti-rebattement restauration), `relay_resync_secs=60`, `mppt_cut_enabled=true`, `mppt_full_states=[4,5,6]`, `input_max_age_secs=90` (garde de fraîcheur freq + MPPT). *(Retirés : `lockout_secs` et `mppt_cut_delay_secs` — l'anti-rebattement est désormais `cut_delay_secs`/`reenable_delay_secs` ; ainsi que `freq_low_hz`, `restore_soc_pct`, `restore_irradiance_wm2`, `corroboration_max_age_secs`, `mppt_charging_states`.)*
+**Config** (`[energy_manager.deye]`) : `freq_source="inverter_rs"` (source de la fréquence ; `"vebus"` = MultiPlus), `freq_high_hz=51.0` (seuil unique coupe/restaure), `freq_hard_hz=51.3` (coupe immédiate), `cut_delay_secs=3`, `reenable_delay_secs=45` (= anti-rebattement restauration), `relay_resync_secs=60`, `mppt_cut_enabled=true`, `mppt_full_states=[4,5,6]`, `input_max_age_secs=90` (garde de fraîcheur freq + MPPT). *(Retirés : `lockout_secs` et `mppt_cut_delay_secs` — l'anti-rebattement est désormais `cut_delay_secs`/`reenable_delay_secs` ; ainsi que `freq_low_hz`, `restore_soc_pct`, `restore_irradiance_wm2`, `corroboration_max_age_secs`, `mppt_charging_states`.)*
 Canaux : `[energy_manager.victron] shelly_deye_channels = [0, 1]` (un canal par DEYE ; fallback mono-canal `shelly_deye_channel` si la liste est vide).
 
 ---
@@ -506,7 +506,7 @@ TURBO/HEAT_PUMP manuel).
 en absorption/float/storage (`State` 4/5/6) avec `MppOperationMode` = 1 (limité en tension),
 mesures fraîches (≤ 120 s), et SOC ≥ `full_battery_soc_pct` (98 %). Batterie pleine, les MPPT
 régulent sur leur tension de charge (le DVCC est désactivé sur le GX : chaque MPPT régule
-seul) et le MultiPlus décale la fréquence (DEYE à 0) : la batterie, au-dessus de cette tension,
+seul) et les DEYE ne produisent plus (DEYE à 0) : la batterie, au-dessus de cette tension,
 fournit la consommation (−40 à −150 W en régime établi, −130 W avec la maison seule) alors que
 du solaire est disponible. Cette décharge de régulation n'est pas imputée au chauffe-eau : elle
 a lieu avec ou sans lui, jusqu'à ce que la batterie redescende à la tension de régulation. Le
@@ -1096,7 +1096,8 @@ websocat ws://192.168.1.141:8081/live
     "last_change": null,
     "restore_blocked": false,
     "grid_connected": true,
-    "freq_hz": 50.01,
+    "freq_hz": 50.0,
+    "freq_source": "inverter_rs",
     "ac_connected": 1,
     "mppt_full": false,
     "mppt_states": { "273": 3, "288": 3, "289": 3, "290": 3, "291": 3, "292": 3 },
@@ -1113,7 +1114,8 @@ Champs `deye` :
 - `state` — état du relais : `On` (alimenté) / `Off` (coupé). (Plus de machine à 5 états : le modèle stateless n'a que ces deux états.)
 - `restore_blocked` — restauration différée car la batterie est pleine côté MPPT (un MPPT en `mppt_full_states` = 4/5/6). Seul gate de restauration (plus de garde SmartShunt).
 - `grid_connected` — prédicat d'îlotage combiné (`ac_ignore != 1` **et** `ac_connected != 0`). **Informatif uniquement** : n'intervient plus dans la décision DEYE.
-- `freq_hz` — fréquence AC-Out pilotant le seuil unique (≥51,0 coupe / <51,0 restaure).
+- `freq_hz` — fréquence AC-Out pilotant le seuil unique (≥51,0 coupe / <51,0 restaure) : dernière valeur reçue de la source, affichée même périmée (`freq_stale` le signale).
+- `freq_source` — appareil lu : `inverter_rs` (Inverter RS, réseau AC-2 des DEYE) ou `vebus` (MultiPlus, AC-1).
 - `ac_connected` — connexion physique réseau (`1`=connecté, `0`=panne). **Informatif.**
 - `mppt_full` — au moins un MPPT signale « batterie pleine » (état dans `mppt_full_states`) → pilote la coupe anticipée et bloque la restauration.
 - `mppt_states` — code State de chaque MPPT suivi (clé = instance) (`3`=Bulk, `4`=Absorption, `5`=Float, `6`=Storage, etc. — liste non exhaustive ; aussi `0`=Off, `2`=Fault, `7`=Equalize…).
@@ -1543,7 +1545,7 @@ mosquitto_sub -h 127.0.0.1 -p 1883 -t 'N/d81d13b31a8b/#' -C 5 -v
 | Dashboard affiche cumul brut (pvinv) | Baseline MQTT absente ou incorrecte | Vérifier `pvinv_baseline` retained MQTT : `mosquitto_sub -h 127.0.0.1 -t 'santuario/persist/pvinv_baseline' -C 1` |
 | Données Venus OS absentes (N/... silencieux) | Keepalive non reçu par le GX | Vérifier energy-manager actif ; forcer keepalive : `mosquitto_pub -h 127.0.0.1 -p 1883 -t 'R/d81d13b31a8b/keepalive' -m ''` |
 | Mode PAC LG ne change pas | Cooldown (900 s) non expiré, ou irradiance/SOC non mis à jour | Vérifier `/api/rules-status` ; vérifier logs `journalctl -u energy-manager -f` |
-| DEYE ne se coupe pas malgré fréquence haute | Fréquence lue sur mauvais topic VEBus | Vérifier `vebus_instance` dans Config.toml et topic `N/{pid}/vebus/{vb}/Ac/Out/L1/F` |
+| DEYE ne se coupe pas malgré fréquence haute | Fréquence lue sur un autre appareil ou une autre instance | `/api/rules-status` → `deye.freq_source` et `deye.freq_hz` ; vérifier `freq_source` (`[energy_manager.deye]`) et `inverter_rs_instance` (topic `N/{pid}/inverter/{rs}/Ac/Out/L1/F`) dans Config.toml |
 | `panic=abort` → redémarrage systemd | Comportement normal (supervision fail-fast) | Inspecter les logs avant l'arrêt pour identifier la cause |
 
 ---

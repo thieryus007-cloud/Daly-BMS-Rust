@@ -137,9 +137,15 @@ pub struct EnergyState {
     // --- Grid / AC ---
     pub ac_ignore: Option<i64>,         // IgnoreAcIn1: 0=grid, 1=off-grid
     pub ac_connected: Option<i64>,      // ActiveIn/Connected
+    /// Fréquence AC-Out du MultiPlus (VE.Bus, réseau AC-1).
     pub ac_frequency_hz: Option<f64>,
-    /// Timestamp of the last AC-Out frequency update — freshness guard for the DEYE decision.
+    /// Horodatage de la dernière fréquence MultiPlus reçue — garde de fraîcheur DEYE (source `vebus`).
     pub ac_frequency_last_ts: Option<DateTime<Utc>>,
+    /// Fréquence AC-Out de l'Inverter RS (réseau AC-2, celui des DEYE).
+    pub rs_ac_frequency_hz: Option<f64>,
+    /// Horodatage de la dernière fréquence RS reçue — garde de fraîcheur DEYE (source
+    /// `inverter_rs`). None quand Venus publie `null` (RS absent) → télémétrie périmée.
+    pub rs_ac_frequency_last_ts: Option<DateTime<Utc>>,
 
     // --- VEBus (inverter) ---
     pub dc_voltage_v: Option<f64>,
@@ -179,6 +185,10 @@ pub struct EnergyState {
     /// AC-Out frequency telemetry is stale (topic silent > input_max_age_secs) — observability.
     /// On stale freq the decision treats it as nominal (restore allowed; DEYE 51.5 Hz auto-trip is the net).
     pub deye_freq_stale: bool,
+    /// Dernière fréquence reçue de la source qui pilote la décision (Hz) — observabilité.
+    pub deye_freq_hz: Option<f64>,
+    /// Source de cette fréquence (`DeyeFreqSource::label`) — observabilité.
+    pub deye_freq_source: &'static str,
     /// MPPT State telemetry is stale (topic silent > input_max_age_secs) — observability.
     /// On stale MPPT the decision treats the battery as NOT full (does not strand the relay off).
     pub deye_mppt_stale: bool,

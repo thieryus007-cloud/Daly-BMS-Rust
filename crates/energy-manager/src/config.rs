@@ -291,8 +291,34 @@ impl Default for ChargeCurrent {
 // DEYE command logic
 // ---------------------------------------------------------------------------
 
+/// Appareil dont la fréquence AC-Out pilote la coupure DEYE : celui qui forme le réseau
+/// sur lequel les DEYE sont raccordés.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeyeFreqSource {
+    /// Inverter RS (`N/{portal}/inverter/{inverter_rs_instance}/Ac/Out/L1/F`) — réseau AC-2,
+    /// celui des DEYE.
+    #[default]
+    InverterRs,
+    /// MultiPlus (`N/{portal}/vebus/{vebus_instance}/Ac/Out/L1/F`) — réseau AC-1.
+    Vebus,
+}
+
+impl DeyeFreqSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::InverterRs => "inverter_rs",
+            Self::Vebus => "vebus",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeyeConfig {
+    /// Source de la fréquence AC-Out lue par la décision (`"inverter_rs"` par défaut,
+    /// `"vebus"` = MultiPlus).
+    #[serde(default)]
+    pub freq_source: DeyeFreqSource,
     /// Single frequency boundary (Hz): freq ≥ this → cut side (debounced by `cut_delay_secs`,
     /// or immediate at `freq_hard_hz`); freq < this → restore side. No dead band. Set below
     /// the DEYE's own 51.5 Hz self-trip so the Shelly relay pre-empts it.
@@ -343,6 +369,7 @@ fn default_input_max_age_secs() -> u64 { 90 }
 impl Default for DeyeConfig {
     fn default() -> Self {
         Self {
+            freq_source: DeyeFreqSource::default(),
             freq_high_hz: default_freq_high(),
             freq_hard_hz: default_freq_hard(),
             cut_delay_secs: default_cut_delay_secs(),
