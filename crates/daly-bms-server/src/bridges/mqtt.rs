@@ -1021,11 +1021,14 @@ fn inverter_rs_state_label(code: i64) -> String {
     .to_string()
 }
 
-/// Libellé de mode Venus de l'Inverter RS.
+/// Libellé de mode Venus de l'Inverter RS. Le RS est un onduleur-chargeur
+/// (`IsInverterCharger` = 1) : codes VE.Bus, les mêmes que le menu « Mode » de la
+/// console (On / Charger only / Inverter only / Off). 2 = onduleur seul, pas « On ».
 fn inverter_rs_mode_label(code: i64) -> String {
     match code {
-        1 => "Chargeur",
-        2 | 3 => "On",
+        1 => "Chargeur seul",
+        2 => "Onduleur seul",
+        3 => "On",
         4 => "Off",
         5 => "Eco",
         _ => return format!("Mode {code}"),
@@ -1226,7 +1229,7 @@ mod inverter_rs_tests {
         assert_eq!(rs.firmware.as_deref(), Some("v1.30"));
         assert_eq!(rs.connected, Some(true));
         assert_eq!(rs.state, "Inverting");
-        assert_eq!(rs.mode, "On");
+        assert_eq!(rs.mode, "Onduleur seul");
         assert_eq!(rs.power_w, Some(-26.0));
         assert_eq!(rs.ac_out_frequency_hz, Some(50.0));
         assert_eq!(rs.energy_to_ac_out_kwh, None);
@@ -1241,6 +1244,15 @@ mod inverter_rs_tests {
         assert_eq!(rs.mode, "—");
         assert_eq!(rs.alarm_level, 0);
         assert_eq!(rs.ac_out_frequency_hz, None);
+    }
+
+    #[test]
+    fn mode_labels_follow_inverter_charger_codes() {
+        let mode = |m: i64| parse_inverter_rs(&json!({ "Instance": 0, "Mode": m, "Alarms": {} })).mode;
+        assert_eq!(mode(1), "Chargeur seul");
+        assert_eq!(mode(2), "Onduleur seul");
+        assert_eq!(mode(3), "On");
+        assert_eq!(mode(4), "Off");
     }
 
     #[test]

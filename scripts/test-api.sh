@@ -23,6 +23,12 @@ case "$HOST" in
 esac
 [[ "${2:-}" == "-v" || "${2:-}" == "--verbose" ]] && VERBOSE=true
 
+# Corps des réponses : fichier propre à cette exécution. Un chemin fixe dans /tmp,
+# laissé par une exécution sous un autre utilisateur (root), fait échouer curl
+# (code 23) après un 200 → statut lu « 200000 ».
+BODY=$(mktemp /tmp/test-api.XXXXXX) || { echo "mktemp impossible" >&2; exit 2; }
+trap 'rm -f "$BODY"' EXIT
+
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; CYAN='\033[0;36m'; NC='\033[0m'
 
 PASS=0
@@ -39,7 +45,7 @@ section() { echo ""; echo -e "${CYAN}── $* ──${NC}"; }
 http() {
     local path="$1"; shift
     local out
-    out=$(curl -s -o /tmp/test-api.body -w '%{http_code}' --max-time 10 \
+    out=$(curl -s -o "$BODY" -w '%{http_code}' --max-time 10 \
         "http://${HOST}${path}" "$@" 2>/dev/null || echo "000")
     echo "$out"
 }
@@ -50,7 +56,7 @@ assert_200() {
     local code; code=$(http "$path")
     if [[ "$code" == "200" ]]; then
         ok "$name → 200"
-        $VERBOSE && head -c 200 /tmp/test-api.body && echo
+        $VERBOSE && head -c 200 "$BODY" && echo
     else
         ko "$name" "$path → HTTP $code"
     fi
@@ -63,12 +69,12 @@ assert_json_field() {
         ko "$name" "$path → HTTP $code (attendu 200)"
         return
     fi
-    local value; value=$(jq -r "$jq_expr" /tmp/test-api.body 2>/dev/null || echo "PARSE_ERROR")
+    local value; value=$(jq -r "$jq_expr" "$BODY" 2>/dev/null || echo "PARSE_ERROR")
     if [[ "$value" == "$expected" ]]; then
         ok "$name → $jq_expr = $expected"
     else
         ko "$name" "$path : $jq_expr = '$value' (attendu '$expected')"
-        $VERBOSE && head -c 300 /tmp/test-api.body && echo
+        $VERBOSE && head -c 300 "$BODY" && echo
     fi
 }
 
@@ -79,12 +85,12 @@ assert_json_nonempty() {
         ko "$name" "$path → HTTP $code"
         return
     fi
-    local count; count=$(jq -r "$jq_expr" /tmp/test-api.body 2>/dev/null || echo 0)
+    local count; count=$(jq -r "$jq_expr" "$BODY" 2>/dev/null || echo 0)
     if [[ "$count" =~ ^[0-9]+$ ]] && [[ "$count" -gt 0 ]]; then
         ok "$name → $jq_expr = $count (non-vide)"
     else
         ko "$name" "$path : $jq_expr = $count (attendu >0)"
-        $VERBOSE && head -c 300 /tmp/test-api.body && echo
+        $VERBOSE && head -c 300 "$BODY" && echo
     fi
 }
 
@@ -128,11 +134,11 @@ assert_json_nonempty "GET /api/v1/query_range (résultat non-vide, 1h)" \
 
 # ── 4. Dispatcher PromQL — POST (Grafana httpMethod=POST par défaut) ────────
 section "4. Dispatcher PromQL (POST)"
-code=$(curl -s -o /tmp/test-api.body -w '%{http_code}' --max-time 10 \
+code=$(curl -s -o "$BODY" -w '%{http_code}' --max-time 10 \
     -X POST "http://${HOST}/api/v1/query" \
     --data-urlencode "query=${QUERY_BMS}" 2>/dev/null || echo "000")
 if [[ "$code" == "200" ]]; then
-    status=$(jq -r '.status' /tmp/test-api.body 2>/dev/null)
+    status=$(jq -r '.status' "$BODY" 2>/dev/null)
     if [[ "$status" == "success" ]]; then
         ok "POST /api/v1/query → status=success"
     else
@@ -142,14 +148,14 @@ else
     ko "POST /api/v1/query" "HTTP $code"
 fi
 
-code=$(curl -s -o /tmp/test-api.body -w '%{http_code}' --max-time 10 \
+code=$(curl -s -o "$BODY" -w '%{http_code}' --max-time 10 \
     -X POST "http://${HOST}/api/v1/query_range" \
     --data-urlencode "query=${QUERY_SOLAR}" \
     --data-urlencode "start=${FROM}" \
     --data-urlencode "end=${NOW}" \
     --data-urlencode "step=60" 2>/dev/null || echo "000")
 if [[ "$code" == "200" ]]; then
-    status=$(jq -r '.status' /tmp/test-api.body 2>/dev/null)
+    status=$(jq -r '.status' "$BODY" 2>/dev/null)
     [[ "$status" == "success" ]] \
         && ok "POST /api/v1/query_range → status=success" \
         || ko "POST /api/v1/query_range" "status='$status'"
@@ -181,8 +187,8 @@ assert_json_field "GET /api/v1/query_range (increase 1h, 2h window)" \
 section "7. Rejet de constructions non supportées"
 QM=$(printf '%s' 'histogram_quantile(0.95, foo)' | jq -sRr @uri 2>/dev/null)
 code=$(http "/api/v1/query?query=${QM}")
-status=$(jq -r '.status' /tmp/test-api.body 2>/dev/null || echo none)
-errtype=$(jq -r '.errorType // .error_type // "?"' /tmp/test-api.body 2>/dev/null)
+status=$(jq -r '.status' "$BODY" 2>/dev/null || echo none)
+errtype=$(jq -r '.errorType // .error_type // "?"' "$BODY" 2>/dev/null)
 if [[ "$status" == "error" && "$errtype" == "bad_data" ]]; then
     ok "histogram_quantile() correctement rejeté ($status / $errtype)"
 else

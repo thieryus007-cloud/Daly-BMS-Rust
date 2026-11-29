@@ -209,11 +209,10 @@
               "type": "value",
               "options": {
                 "1": {
-                  "text": "Chargeur"
+                  "text": "Chargeur seul"
                 },
                 "2": {
-                  "text": "On",
-                  "color": "green"
+                  "text": "Onduleur seul"
                 },
                 "3": {
                   "text": "On",
@@ -224,8 +223,7 @@
                   "color": "red"
                 },
                 "5": {
-                  "text": "Eco",
-                  "color": "blue"
+                  "text": "Eco"
                 }
               }
             }
