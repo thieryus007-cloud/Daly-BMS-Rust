@@ -509,7 +509,7 @@
     color: white; border-bottom: 2px solid #4338ca;
   }
   .inv-hdr-icon { font-size: 1.1rem; line-height: 1; }
-  .inv-hdr-title { font-size: 0.82rem; font-weight: 700; flex: 1; letter-spacing: 0.02em; }
+  .inv-hdr-title { font-size: 0.82rem; font-weight: 700; flex: 1; letter-spacing: 0.02em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .inv-state-badge {
     font-size: 0.59rem; font-weight: 700; padding: 2px 6px; border-radius: 9px;
     background: rgba(255,255,255,0.15); white-space: nowrap;
@@ -517,6 +517,7 @@
   .inv-state-badge.inverting { background: rgba(99,102,241,.3); color: #c7d2fe; }
   .inv-state-badge.charging  { background: rgba(22,163,74,.25); color: #4ade80; }
   .inv-state-badge.off       { background: rgba(148,163,184,.2); color: #cbd5e1; }
+  .inv-state-badge.fault     { background: rgba(220,38,38,.35); color: #fecaca; }
   .inv-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
   .inv-dot.live { background: #a5b4fc; box-shadow: 0 0 5px rgba(165,180,252,.6); animation: nd-blink 2.5s infinite; }
   .inv-ignore-bar {
@@ -528,6 +529,14 @@
   .inv-ignore-val { font-weight: 700; font-family: 'JetBrains Mono', monospace; }
   .inv-ignore-val.active { color: #dc2626; }
   .inv-ignore-val.normal { color: #16a34a; }
+  /* Inverter RS : bande d'identité (S/N, instance VRM, mode) ou des alarmes actives */
+  .inv-ignore-bar .inv-ignore-lbl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inv-ignore-bar.rs-id { background: #f1f5f9; border-bottom-color: #e2e8f0; }
+  .inv-ignore-bar.rs-id .inv-ignore-lbl { color: #475569; font-family: 'JetBrains Mono', monospace; }
+  .inv-ignore-bar.rs-id .inv-ignore-val { color: #0f172a; }
+  .inv-ignore-bar.rs-alarm .inv-ignore-lbl, .inv-ignore-bar.rs-alarm .inv-ignore-val { color: #92400e; }
+  .inv-ignore-bar.rs-alarm.crit { background: #fee2e2; border-bottom-color: #fecaca; }
+  .inv-ignore-bar.rs-alarm.crit .inv-ignore-lbl, .inv-ignore-bar.rs-alarm.crit .inv-ignore-val { color: #b91c1c; }
   .inv-section-hdr {
     font-size: 0.58rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
     color: #6b7280; padding: 3px 10px 1px; background: #f8fafc; border-bottom: 1px solid #f0f4f8;
@@ -715,6 +724,11 @@
   html.dark .inv-card { background: #1c2128; border-color: #30363d; }
   html.dark .inv-ignore-bar { background: #22272e; border-bottom-color: #30363d; }
   html.dark .inv-ignore-lbl { color: #8b949e; }
+  html.dark .inv-ignore-bar.rs-id .inv-ignore-val { color: #e6edf3; }
+  html.dark .inv-ignore-bar.rs-alarm { background: #3b2e0a; border-bottom-color: #5c4813; }
+  html.dark .inv-ignore-bar.rs-alarm .inv-ignore-lbl, html.dark .inv-ignore-bar.rs-alarm .inv-ignore-val { color: #e3b341; }
+  html.dark .inv-ignore-bar.rs-alarm.crit { background: #3d1418; border-bottom-color: #6e2328; }
+  html.dark .inv-ignore-bar.rs-alarm.crit .inv-ignore-lbl, html.dark .inv-ignore-bar.rs-alarm.crit .inv-ignore-val { color: #ff7b72; }
   html.dark .inv-section-hdr { background: #22272e; border-bottom-color: #30363d; color: #6e7681; }
   html.dark .inv-kpi-row { border-bottom-color: #30363d; }
   html.dark .inv-kpi { border-right-color: #30363d; }

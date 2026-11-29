@@ -72,7 +72,7 @@ Tous les endpoints sont servis par daly-bms-server, sur le port 8080.
 | I-AC-1 | `ats-onduleur` (`AtsOnduleurNode`) | idem | Sous l'ATS, à gauche, 270 de large (×1,5) |
 | II-AC-2 | `ats-reseau` (`AtsReseauNode`) | idem | Sous l'ATS, à droite, 270 de large (×1,5) |
 | Multiplus | `onduleur` (`InverterNode`) | `/api/v1/venus/inverter` | Titre « EasySolar-II » → « Multiplus » (`viz_nodes_ats.js`, 2 occurrences) |
-| Inverter RS | `inverter-rs` (`InverterRsNode`, « À venir ») | aucune tant qu'il n'est pas installé | Vrai bloc à la taille du Multiplus, toujours marqué « À venir » ; données branchées à l'installation (§3.1) |
+| Inverter RS | `inverter-rs` (`InverterRsNode`) | `/api/v1/venus/inverter-rs` | Gabarit du Multiplus (280 × 158) ; identité, mode, alarmes (§1.10) |
 | ET112-AC2 | `et112-reseau` (`Et112CardNode`, 0x09) | `/api/v1/et112/9/status` | Placer au-dessus de l'Inverter RS |
 | Tasmota AC2 | `tongou-ac2` (`TongouGroupNode`) | `/api/v1/tasmota`, filtré sur `network = "AC-2"` | Placer à droite de l'ET112-AC2 |
 | ET112-Micro | `micro-ond` (`Et112CardNode`, 0x07) | `/api/v1/et112/7/status` | Libellé « ET112-Micro » ; en haut, à droite de Tasmota AC2 |
@@ -96,14 +96,14 @@ pour un courant en ampères. Le sens s'inverse avec `reverse`.
 |---|---|---|
 | ET112-AC1 → Tasmota AC1 | `et8.power_w` | vers les charges |
 | ATS → ET112-AC1 | `et8.power_w` | vers les charges |
-| I-AC-1 ou II-AC-2 → ATS | arêtes `ats-e1` / `ats-e2` (type `tripleAts`) déjà calculées selon `sw1` / `sw2` / `middleOFF` | §1.5 |
+| I-AC-1 ou II-AC-2 → ATS | arêtes `ats-e1` / `ats-e2` (type `tripleAts`) calculées selon `sw1` / `sw2` / `middleOFF` ; `ats-e2` anime `et8.power_w` (sortie de l'ATS) | §1.5 |
 | Multiplus → I-AC-1 | `inverter.ac_output_current_a` (diviseur 5) | sortie AC du Multiplus |
-| Inverter RS → II-AC-2 | à brancher à l'installation (aujourd'hui : `et9.power_w`) | — |
+| Inverter RS → II-AC-2 | `et8.power_w` si la source II est sélectionnée (`sw2` fermé), sinon 0 | ET112-AC1 mesure la sortie de l'ATS |
 | Inverter RS → ET112-AC2 | `et9.power_w` | — |
 | ET112-AC2 → Tasmota AC2 | somme des prises AC-2, **hors** Tongou DEYE `tongou_0616E4` (il mesure une production) | — |
 | ET112-Micro → Tasmota AC2 | `et7.power_w` | production DEYE vers l'AC-2 |
 | Lynx ↔ Multiplus | `abs(inverter.power_w)` (DC) | inversé selon le signe |
-| Lynx ↔ Inverter RS | à brancher à l'installation | — |
+| Lynx ↔ Inverter RS | `abs(inverter_rs.power_w)` (DC), relevé frais seulement | inversé selon le signe |
 | MPPT → Lynx | total MPPT (`total_power_w`) | — |
 | Lynx ↔ SmartShunt | `shunt.power_w` | charge / décharge selon le signe |
 | SmartShunt ↔ BMS n | `Dc.Power` de chaque BMS | sens selon le signe (logique `e-hubBMS-bN` actuelle) |
@@ -231,11 +231,11 @@ ne dépend pas du zoom. En vue d'ensemble, la carte est affichée à 58 % sur un
 | Climatisation | puissance (Tongou) |
 | Shelly 2PM | puissance par canal (DEYE-1, DEYE-2) |
 | ATS ; I-AC-1 ; II-AC-2 | tension des deux sources ; tension de la source |
-| Lynx (fiche sans box) | puissances du bus DC : MPPT, Multiplus, batteries |
+| Inverter RS | puissance DC, puissance AC en sortie, fréquence AC en sortie, tension DC |
+| Lynx (fiche sans box) | puissances du bus DC : MPPT, Multiplus, Inverter RS, batteries |
 | Barre BMS (fiche sans box) | courant des 3 BMS |
 
-Grid, Cerbo GX et Inverter RS (à venir) n'ouvrent pas de fiche : ils n'ont pas d'entrée dans
-`NODE_DETAIL`.
+Grid et Cerbo GX n'ouvrent pas de fiche : ils n'ont pas d'entrée dans `NODE_DETAIL`.
 
 **Données** : `/api/v1/query_range` (PromQL du metrics-store, comme Grafana), une requête par
 courbe, avec des étiquettes qui désignent une seule série : `bms_id` (0x01 à 0x03), `address`
@@ -280,6 +280,25 @@ les box sont concernées, y compris celles sans fiche (Grid, Cerbo GX).
 
 ---
 
+### 1.10 Inverter RS (réseau AC-2)
+
+- **Appareil** : Inverter RS 48V/6000VA/100A 230V, N° de série 0795405 HQ2634DFG72, instance
+  VRM 0, raccordé au Cerbo en VE.Can (service Venus
+  `com.victronenergy.inverter.socketcan_vecan0_vi0_uc795405`).
+- **Chaîne** : topics `N/<portail>/inverter/0/…` (bridge `contrib/mosquitto/mosquitto.conf`) →
+  energy-manager `logic::inverter_rs` (liste `PATHS`, publication ≤ 1/s) →
+  `santuario/inverter_rs/venus` → daly-bms-server (`/api/v1/venus/inverter-rs`, séries
+  `venus_inverter_rs_*`, dashboard Grafana 23). Instance : `victron.inverter_rs_instance`
+  (0 par défaut).
+- **Box** : badge de fréquence, « Inverter RS 48/6000 » (modèle tiré de `product_name`), état
+  Venus, bande « S/N … · VRM … » + mode, AC Out et DC. Une alarme active remplace la bande
+  (jaune = avertissement, rouge = alarme) ; une erreur passe l'état en rouge. Survol : modèle,
+  n° de série complet, instance, firmware, puissance nominale.
+- **Fraîcheur** : Venus republie tous les topics à chaque keepalive (30 s). Sans relevé depuis
+  90 s (`RS_STALE_S`) ou si `/Connected` = 0 : « Hors ligne », valeurs « — », liaison DC à l'arrêt.
+- **Aperçu** : tant que daly-bms-server n'est pas redéployé, le Pi5 ne sert pas
+  `/api/v1/venus/inverter-rs` ; la box reste « En attente » dans `viz-preview.py`.
+
 ## 2. État de l'installation (référence)
 
 ### 2.1 Réseaux AC — installation 100 % hors réseau
@@ -287,10 +306,10 @@ les box sont concernées, y compris celles sans fiche (Grid, Cerbo GX).
 Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 - **AC-1** : MultiPlus → ATS entrée I → sortie ATS → ET112-Maison/AC1 (0x08) → groupe I.
-- **AC-2** : Inverter RS Smart → ET112-AC2 (0x09) → groupe II, et entrée II de l'ATS.
+- **AC-2** : Inverter RS 48/6000 230 (instance VRM 0, §1.10) → ET112-AC2 (0x09) → groupe II,
+  et entrée II de l'ATS.
 - **DEYE** : sur l'AC-2, via Tongou 0616E4 → ET112 0x07 → micro-onduleurs, plus le Shelly
   Pro 2PM.
-- **Avant l'installation de l'Inverter RS** : l'AC-2 est alimenté par l'AC-1.
 - **Batteries** : les deux réseaux partagent les mêmes (BMS 320 / 360 / 620 Ah).
 - **Comptage** : aucun compteur `grid`. Les ET112 0x08 et 0x09 sont des `acload`, et l'ESS
   tourne sans compteur réseau (`RunWithoutGridMeter = 1`). Le DVCC est désactivé sur le GX.
@@ -327,15 +346,13 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 ## 3. Points ouverts
 
-### 3.1 À l'installation de l'Inverter RS Smart
+### 3.1 Inverter RS : source de fréquence de la coupure DEYE
 
-- **Coupure DEYE (energy-manager, `logic/deye_command`)** : elle lit aujourd'hui la fréquence de
+- **Coupure DEYE (energy-manager, `logic/deye_command`)** : elle lit toujours la fréquence de
   sortie du MultiPlus (`N/<portail>/vebus/276/Ac/Out/L1/F`). Comme les DEYE sont sur l'AC-2,
-  elle devra lire la fréquence de sortie de l'Inverter RS. Commencer par relever son service et
-  son instance dans Venus (`dbus -y | grep -i inverter` sur le GX).
-- **Visualisation** : brancher les données du bloc Inverter RS (§1.3) et ses deux liaisons
-  (II-AC-2, Lynx).
-- **ATS** : l'entrée II sera alors réellement alimentée par l'Inverter RS.
+  elle devra lire celle de l'Inverter RS : `N/<portail>/inverter/0/Ac/Out/L1/F`, déjà reçue par
+  energy-manager (`logic::inverter_rs`). Changement de comportement : décision de
+  l'utilisateur.
 
 ### 3.2 BMS 360 Ah (0x01) : trames RS485 altérées
 

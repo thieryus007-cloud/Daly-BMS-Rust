@@ -655,6 +655,9 @@ tasmota_waterheater_id = "tongou_B459B8"  # Tongou « LG » (192.168.1.29) — r
 # SmartShunt device instance sur Venus OS — vérifier avec :
 #   ssh root@192.168.1.120 "dbus -y | grep battery"
 smartshunt_instance  = 274             # VRM ID 274 (Battery Monitor)
+# Inverter RS 48/6000 230 (S/N 0795405 HQ2634DFG72, réseau AC-2) : instance VRM du service
+# Venus `inverter` (VE.Can). Absent → 0.
+inverter_rs_instance = 0
 
 # --- Open-Meteo (météo locale) ---
 [energy_manager.open_meteo]

@@ -2,7 +2,7 @@
 
 > Guide complet de l'intégration Grafana sur le Raspberry Pi 5 : installation automatique
 > ou manuelle, configuration de la datasource PromQL vers `daly-bms-server` (redb,
-> UID `daly-metrics`), provisioning complet, catalogue des 22 dashboards, monitoring
+> UID `daly-metrics`), provisioning complet, catalogue des 23 dashboards, monitoring
 > PV solaire et dépannage.
 > Fait partie de l'[architecture documentaire](./ARCHITECTURE.md).
 > Dernière consolidation : 2026-06-07.
@@ -36,7 +36,7 @@
   - [6.2 Via fix-grafana.sh (import API — contourne bug Grafana 11+)](#62-via-fix-grafanash-import-api--contourne-bug-grafana-11)
   - [6.3 Copie manuelle](#63-copie-manuelle)
   - [6.4 Commandes Grafana de référence rapide](#64-commandes-grafana-de-reference-rapide)
-- [7. Catalogue des 22 dashboards](#7-catalogue-des-22-dashboards)
+- [7. Catalogue des 23 dashboards](#7-catalogue-des-23-dashboards)
   - [7.1 Dashboards 01 à 16 — Vue opérationnelle](#71-dashboards-01-a-16--vue-operationnelle)
   - [7.2 Dashboards 17 à 20 — PromQL avancé (Flotte, PV, Bilan, Alertes)](#72-dashboards-17-a-20--promql-avance-flotte-pv-bilan-alertes)
 - [8. Monitoring PV solaire — Dashboard comparaison 5 ans](#8-monitoring-pv-solaire--dashboard-comparaison-5-ans)
@@ -65,7 +65,7 @@ une datasource de type Prometheus (UID `daly-metrics`) pointant sur
 │   Grafana       │ ←────────────── │ daly-bms-server (redb :8080)         │
 │   (:3000)       │  /api/v1/query  │   (Stockage metrics-store — redb)    │
 │                 │  /query_range   │   Tiering raw 30 j / hourly 365 j /  │
-│   22 dashboards │  /labels        │   daily 5 ans                        │
+│   23 dashboards │  /labels        │   daily 5 ans                        │
 │   provisionnés  │                 │   Alimenté par :                     │
 └─────────────────┘                 │    - polling RS485 (BMS, ET112, ATS) │
                                     │    - MQTT (energy-manager, Victron)  │
@@ -76,7 +76,7 @@ une datasource de type Prometheus (UID `daly-metrics`) pointant sur
 les plugins sont stockés sur `/mnt/nvme/grafana` au lieu de la SD/eMMC — fortement
 recommandé en production.
 
-**22 dashboards provisionés** dans `/var/lib/grafana/dashboards/`, tous au format
+**23 dashboards provisionés** dans `/var/lib/grafana/dashboards/`, tous au format
 provisioning (pas export), tous utilisant l'UID datasource `daly-metrics`.
 
 > ⚠️ **Note architecture** : `daly-bms-server` embarque le metrics-store redb directement
@@ -150,7 +150,7 @@ Installation Grafana terminée
   URL          : http://192.168.1.141:3000
   Login        : admin / admin  (changer à la 1ʳᵉ connexion)
   Datasource   : Daly Metrics (redb) → http://127.0.0.1:8080  (provisionnée)
-  Dashboards   : 22 dashboards Grafana (dossier Daly-BMS)
+  Dashboards   : 23 dashboards Grafana (dossier Daly-BMS)
   Données NVMe : /mnt/nvme/grafana/
 
   Logs         : journalctl -u grafana-server -f
@@ -308,7 +308,7 @@ Paramètres clés :
 | `manageAlerts` | `false` | Ne pas déléguer les alertes à Grafana |
 
 > **IMPORTANT** : L'UID `daly-metrics` est la valeur de référence utilisée par les
-> 22 dashboards. Ne jamais utiliser `${datasource}` (format export) ni changer cet UID.
+> 23 dashboards. Ne jamais utiliser `${datasource}` (format export) ni changer cet UID.
 
 ### 4.2 Configuration manuelle via l'interface Grafana
 
@@ -388,7 +388,8 @@ contrib/grafana/
 │   ├── 19-bilan-energie.json
 │   ├── 20-alertes-avancees.json
 │   ├── 21-memoire-daly-bms.json
-│   └── 22-toshiba-clim.json
+│   ├── 22-toshiba-clim.json
+│   └── 23-inverter-rs.json
 └── provisioning/
     ├── datasources/
     │   └── daly-metrics.yaml        ← datasource PromQL → :8080
@@ -411,7 +412,8 @@ Déployé vers (sur le Pi5) :
 ... (20 fichiers)
 ├── 20-alertes-avancees.json
 ├── 21-memoire-daly-bms.json
-└── 22-toshiba-clim.json
+├── 22-toshiba-clim.json
+└── 23-inverter-rs.json
 ```
 
 ### 5.2 Provider dashboards (daly-bms.yaml)
@@ -487,7 +489,7 @@ print('OK — format provisioning correct')
 ### 6.1 Via deploy-pi5.sh (méthode standard)
 
 `scripts/deploy-pi5.sh` déploie l'ensemble (binaires + mosquitto.conf + Grafana) en une
-seule commande. Il inclut automatiquement le déploiement des 22 dashboards Grafana.
+seule commande. Il inclut automatiquement le déploiement des 23 dashboards Grafana.
 
 ```bash
 # Déploiement complet (binaires + dashboards)
@@ -578,7 +580,7 @@ sudo systemctl restart grafana-server
 
 ---
 
-## 7. Catalogue des 22 dashboards
+## 7. Catalogue des 23 dashboards
 
 Tous les dashboards sont dans le dossier Grafana **Daly-BMS**, provisionnés depuis
 `/var/lib/grafana/dashboards/`. Chaque JSON respecte les règles de format provisioning
@@ -949,6 +951,28 @@ Panels :
 
 ---
 
+### 7.4 Dashboard 23 — Inverter RS (réseau AC-2)
+
+#### Dashboard 23 — Inverter RS (AC-2)
+**Fichier** : `23-inverter-rs.json` | **UID** : `daly-inv-rs-23` | **Tags** : `daly-bms`, `inverter`, `inverter-rs`, `victron`
+
+Inverter RS 48V/6000VA/100A 230V (N° de série 0795405 HQ2634DFG72, instance VRM 0, VE.Can),
+qui alimente le réseau AC-2 et l'entrée II de l'ATS. Même structure que le dashboard 05
+(MultiPlus). Chaîne : service Venus `inverter/0` → energy-manager `logic::inverter_rs` →
+`santuario/inverter_rs/venus` → daly-bms-server → séries **`venus_inverter_rs_*`** (étiquette
+`instance`).
+
+Panels :
+- **Identité** (texte) : modèle, n° de série, instance, raccordement.
+- **État** (codes Venus : 0 Off, 1 Low Power, 2 Fault, 9 Inverting…), **Mode** (2 On, 4 Off,
+  5 Eco), **Fréquence AC sortie**, **Puissance AC sortie**, **Alarmes** (niveau le plus élevé :
+  0 aucune, 1 avertissement, 2 alarme), **Code erreur**.
+- **Côté DC** : tension, courant, puissance (< 0 = le RS tire sur les batteries).
+- **Côté AC** : tension, courant, puissance de sortie.
+- **Fréquence AC** : Inverter RS (AC-2) et MultiPlus (AC-1) sur le même graphique.
+
+---
+
 ## 8. Monitoring PV solaire — Dashboard comparaison 5 ans
 
 ### 8.1 Architecture des données PV
@@ -998,7 +1022,7 @@ copier le fichier `metrics.redb` pour archivage externe.
 
 Le dashboard `pv-solar-5y` (titre : *PV Solaire - Monitoring & Comparaison 5 Ans*) est
 un dashboard autonome disponible dans `docs/Solar_PV.json` et `docs/grafana-pv_dashboard.json`.
-Il est distinct des 22 dashboards provisionnés (il est orienté import manuel ou intégration
+Il est distinct des 23 dashboards provisionnés (il est orienté import manuel ou intégration
 dans une présentation PV).
 
 **Structure en sections (rows)** :
@@ -1026,7 +1050,7 @@ dans une présentation PV).
 | Variable template | `$datasource` (type datasource Prometheus) |
 
 > ⚠️ Ce dashboard utilise `${datasource}` comme variable de template (format import),
-> contrairement aux 22 dashboards provisionnés qui utilisent directement l'UID
+> contrairement aux 23 dashboards provisionnés qui utilisent directement l'UID
 > `daly-metrics`. Lors d'un import manuel, sélectionner la datasource "Daly Metrics (redb)".
 
 ### 8.3 Requêtes PromQL pour le monitoring PV

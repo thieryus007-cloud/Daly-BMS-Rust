@@ -1,6 +1,7 @@
 pub mod charge_current;
 pub mod deye_command;
 pub mod inverter;
+pub mod inverter_rs;
 pub mod irradiance;
 pub mod meteo;
 pub mod platform;

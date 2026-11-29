@@ -584,6 +584,7 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
     let topics = vec![
         ("santuario/meteo/venus", SUB_QOS),
         ("santuario/inverter/venus", SUB_QOS),
+        ("santuario/inverter_rs/venus", SUB_QOS),
         ("santuario/heat/+/venus", SUB_QOS),
         ("santuario/heatpump/+/venus", SUB_QOS),
         ("santuario/system/venus", SUB_QOS),
@@ -629,7 +630,7 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                     if state.console_bus.receiver_count() > 0 {
                         let ev_device = if topic.contains("/meteo/") {
                             EventDevice::Solar
-                        } else if topic.contains("/inverter/") {
+                        } else if topic.contains("/inverter/") || topic.contains("/inverter_rs/") {
                             EventDevice::Inverter
                         } else if topic.contains("/system/") {
                             EventDevice::SmartShunt
@@ -651,6 +652,8 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                         handle_system_topic(&state, &json).await;
                     } else if topic == "santuario/inverter/venus" {
                         handle_inverter_topic(&state, &json).await;
+                    } else if topic == "santuario/inverter_rs/venus" {
+                        state.on_venus_inverter_rs(parse_inverter_rs(&json)).await;
                     } else if topic == "santuario/em/metrics" {
                         handle_em_metrics_topic(&state, &json);
                     } else if topic == "santuario/em/water_heater" {
@@ -997,6 +1000,90 @@ async fn handle_inverter_topic(state: &AppState, json: &Value) {
     state.on_venus_inverter(inverter).await;
 }
 
+/// Libellé d'état Venus de l'Inverter RS (service `inverter`, VE.Can).
+fn inverter_rs_state_label(code: i64) -> String {
+    match code {
+        0   => "Off",
+        1   => "Low Power",
+        2   => "Fault",
+        3   => "Bulk",
+        4   => "Absorption",
+        5   => "Float",
+        6   => "Storage",
+        7   => "Equalize",
+        8   => "Passthru",
+        9   => "Inverting",
+        10  => "Power assist",
+        11  => "Power supply",
+        252 => "External control",
+        _   => return format!("État {code}"),
+    }
+    .to_string()
+}
+
+/// Libellé de mode Venus de l'Inverter RS.
+fn inverter_rs_mode_label(code: i64) -> String {
+    match code {
+        1 => "Chargeur",
+        2 | 3 => "On",
+        4 => "Off",
+        5 => "Eco",
+        _ => return format!("Mode {code}"),
+    }
+    .to_string()
+}
+
+/// Firmware Victron (ex. 78079 = 0x0130FF → « v1.30 » ; octet bas ≠ 0xFF = pré-version).
+fn victron_firmware_label(fw: i64) -> String {
+    let (major, minor, rel) = ((fw >> 16) & 0xFF, (fw >> 8) & 0xFF, fw & 0xFF);
+    if rel == 0xFF {
+        format!("v{major:x}.{minor:02x}")
+    } else {
+        format!("v{major:x}.{minor:02x}-{rel:02x}")
+    }
+}
+
+/// Décode `santuario/inverter_rs/venus` (energy-manager logic::inverter_rs, clés PascalCase).
+fn parse_inverter_rs(json: &Value) -> crate::state::VenusInverterRs {
+    let f = |k: &str| json.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
+    let i = |k: &str| json.get(k).and_then(|v| v.as_i64());
+    let s = |k: &str| json.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let alarms: std::collections::BTreeMap<String, i64> = json
+        .get("Alarms")
+        .and_then(|v| v.as_object())
+        .map(|o| o.iter().filter_map(|(k, v)| v.as_i64().map(|n| (k.clone(), n))).collect())
+        .unwrap_or_default();
+    let alarm_level = alarms.values().copied().max().unwrap_or(0);
+    let state_code = i("State");
+    let mode_code = i("Mode");
+    crate::state::VenusInverterRs {
+        instance: i("Instance").unwrap_or(0).max(0) as u32,
+        product_name: s("ProductName"),
+        custom_name: s("CustomName"),
+        serial: s("Serial"),
+        firmware: i("FirmwareVersion").map(victron_firmware_label),
+        connected: i("Connected").map(|c| c != 0),
+        state_code,
+        state: state_code.map(inverter_rs_state_label).unwrap_or_else(|| "—".to_string()),
+        mode_code,
+        mode: mode_code.map(inverter_rs_mode_label).unwrap_or_else(|| "—".to_string()),
+        error_code: i("ErrorCode"),
+        voltage_v: f("DcVoltage"),
+        current_a: f("DcCurrent"),
+        power_w: f("DcPower"),
+        ac_output_voltage_v: f("AcVoltage"),
+        ac_output_current_a: f("AcCurrent"),
+        ac_output_power_w: f("AcPower"),
+        ac_out_frequency_hz: f("AcFrequency"),
+        nominal_power_w: f("NominalPower"),
+        energy_to_ac_out_kwh: f("EnergyInverterToAcOut"),
+        energy_from_ac_out_kwh: f("EnergyOutToInverter"),
+        alarms,
+        alarm_level,
+        timestamp: Utc::now(),
+    }
+}
+
 /// Traite le topic `santuario/em/metrics` — métriques système energy-manager.
 ///
 /// Payload JSON attendu (tous champs optionnels) :
@@ -1116,4 +1203,49 @@ fn handle_wh_metrics_topic(state: &AppState, json: &Value) {
         mode:           i("mode"),
     };
     crate::redb_writes::write_wh_metrics(&store.writer(), &state.redb_rl, &payload);
+}
+
+#[cfg(test)]
+mod inverter_rs_tests {
+    use super::{parse_inverter_rs, victron_firmware_label};
+    use serde_json::json;
+
+    #[test]
+    fn decodes_energy_manager_payload() {
+        let rs = parse_inverter_rs(&json!({
+            "Instance": 0, "ProductName": "Inverter RS 48V/6000VA/100A 230V",
+            "Serial": "0795405 HQ2634DFG72", "FirmwareVersion": 78079, "Connected": 1,
+            "State": 9, "Mode": 2, "ErrorCode": 0,
+            "DcVoltage": 53.25, "DcCurrent": -0.5, "DcPower": -26,
+            "AcVoltage": 229.9, "AcCurrent": 0.0, "AcPower": 6.0, "AcFrequency": 50.0,
+            "NominalPower": 5100.0, "EnergyInverterToAcOut": null,
+            "Alarms": { "Overload": 0, "LowVoltage": 1, "Ripple": null }
+        }));
+        assert_eq!(rs.instance, 0);
+        assert_eq!(rs.serial.as_deref(), Some("0795405 HQ2634DFG72"));
+        assert_eq!(rs.firmware.as_deref(), Some("v1.30"));
+        assert_eq!(rs.connected, Some(true));
+        assert_eq!(rs.state, "Inverting");
+        assert_eq!(rs.mode, "On");
+        assert_eq!(rs.power_w, Some(-26.0));
+        assert_eq!(rs.ac_out_frequency_hz, Some(50.0));
+        assert_eq!(rs.energy_to_ac_out_kwh, None);
+        assert_eq!(rs.alarms.len(), 2);
+        assert_eq!(rs.alarm_level, 1);
+    }
+
+    #[test]
+    fn missing_fields_stay_empty() {
+        let rs = parse_inverter_rs(&json!({ "Instance": 0, "Alarms": {} }));
+        assert_eq!(rs.state, "—");
+        assert_eq!(rs.mode, "—");
+        assert_eq!(rs.alarm_level, 0);
+        assert_eq!(rs.ac_out_frequency_hz, None);
+    }
+
+    #[test]
+    fn firmware_labels() {
+        assert_eq!(victron_firmware_label(0x0130FF), "v1.30");
+        assert_eq!(victron_firmware_label(0x011704), "v1.17-04");
+    }
 }

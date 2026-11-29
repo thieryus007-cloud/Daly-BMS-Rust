@@ -103,6 +103,7 @@ correspondant (`santuario/<type>/<n>/venus`) ; il passe `Connected=0` après
 | Service | Instance | Appareil |
 |---|---|---|
 | `vebus.ttyS4` | 276 | MultiPlus-II 48/5000/70-50 (port VE.Bus du Cerbo) |
+| `inverter.socketcan_vecan0_vi0_uc795405` | 0 | Inverter RS 48/6000 230 (S/N 0795405 HQ2634DFG72, VE.Can) — réseau AC-2 |
 | `solarcharger.*` | 273 | SmartSolar MPPT VE.Can 250/100 « Sud » (HQ2506A3WX6) |
 | `solarcharger.*` | 288 | SmartSolar MPPT 150/70 « Toiture » (HQ2552DDAMU) |
 | `solarcharger.*` | 289 | SmartSolar MPPT 150/35 « Toit montagne » (HQ2506UHKWJ) |

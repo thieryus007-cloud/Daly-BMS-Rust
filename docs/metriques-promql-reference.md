@@ -324,6 +324,27 @@ venus_mppt_pv_voltage_v
 | `venus_inverter_state`         | code  | 0=Off, 1=On, 2=Inverting, 3=Charger, 4=Passthrough |
 | `venus_inverter_mode`          | code  | 0=Charger, 1=Inverter, 2=Passthrough |
 
+### 5.bis Venus / Victron — Inverter RS (réseau AC-2)
+
+**Labels :** `instance` (instance VRM du service Venus `inverter`, `"0"`). Dashboard 23.
+
+| Métrique                                   | Unité | Description |
+|--------------------------------------------|-------|-------------|
+| `venus_inverter_rs_voltage_v`              | V     | Tension DC entrée |
+| `venus_inverter_rs_current_a`              | A     | Courant DC entrée (< 0 = tire sur les batteries) |
+| `venus_inverter_rs_power_w`                | W     | Puissance DC entrée (< 0 = tire sur les batteries) |
+| `venus_inverter_rs_ac_output_voltage_v`    | V     | Tension AC sortie |
+| `venus_inverter_rs_ac_output_current_a`    | A     | Courant AC sortie |
+| `venus_inverter_rs_ac_output_power_w`      | W     | Puissance AC sortie |
+| `venus_inverter_rs_ac_freq_hz`             | Hz    | Fréquence AC sortie |
+| `venus_inverter_rs_state`                  | code  | Code Venus : 0=Off, 1=Low Power, 2=Fault, 9=Inverting (3-8, 10, 11 : états de charge VE.Bus) |
+| `venus_inverter_rs_mode`                   | code  | Code Venus : 2=On, 4=Off, 5=Eco |
+| `venus_inverter_rs_error_code`             | code  | 0 = aucune erreur |
+| `venus_inverter_rs_alarm`                  | 0-2   | Niveau d'alarme le plus élevé (0 aucune, 1 avertissement, 2 alarme) |
+| `venus_inverter_rs_connected`              | 0/1   | Appareil connecté (Venus `/Connected`) |
+| `venus_inverter_rs_energy_to_ac_out_kwh`   | kWh   | Compteur Venus `Energy/InverterToAcOut` |
+| `venus_inverter_rs_energy_from_ac_out_kwh` | kWh   | Compteur Venus `Energy/OutToInverter` |
+
 ---
 
 ### 6. Venus / Victron — Températures

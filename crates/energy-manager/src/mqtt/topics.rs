@@ -19,6 +19,7 @@ pub fn all_subscriptions(
     mppts: &[u32],
     pvinv: u32,
     shunt: u32,
+    inverter_rs: u32,
     tasmota_waterheater_id: &str,
 ) -> Vec<String> {
     let pid = portal_id;
@@ -60,6 +61,11 @@ pub fn all_subscriptions(
         n(pid, "battery/+/History/DischargedEnergy"),
 
     ];
+
+    // --- Inverter RS (réseau AC-2, service Venus `inverter`) — logic::inverter_rs ---
+    for path in crate::logic::inverter_rs::PATHS {
+        v.push(n(pid, &format!("inverter/{inverter_rs}/{path}")));
+    }
 
     // --- MPPT : every followed charger (VictronConfig::mppt_list) ---
     // Paths must match `logic::solar_power::mppt_topic_map`.
@@ -108,12 +114,22 @@ mod subscription_tests {
 
     #[test]
     fn water_heater_tasmota_follows_config() {
-        let v = all_subscriptions("pid", 276, &[273], 32, 274, "tongou_B459B8");
+        let v = all_subscriptions("pid", 276, &[273], 32, 274, 0, "tongou_B459B8");
         assert!(v.contains(&"stat/tongou_B459B8/POWER".to_string()));
         assert!(v.contains(&"tele/tongou_B459B8/SENSOR".to_string()));
         assert!(!v.iter().any(|t| t.contains("tongou_3BC764")));
-        let none = all_subscriptions("pid", 276, &[273], 32, 274, "");
+        let none = all_subscriptions("pid", 276, &[273], 32, 274, 0, "");
         assert!(!none.iter().any(|t| t.starts_with("stat/") || t.starts_with("tele/")));
+    }
+
+    #[test]
+    fn inverter_rs_follows_config() {
+        let v = all_subscriptions("pid", 276, &[273], 32, 274, 0, "");
+        assert!(v.contains(&"N/pid/inverter/0/Ac/Out/L1/F".to_string()));
+        assert!(v.contains(&"N/pid/inverter/0/Alarms/Overload".to_string()));
+        let other = all_subscriptions("pid", 276, &[273], 32, 274, 3, "");
+        assert!(other.contains(&"N/pid/inverter/3/State".to_string()));
+        assert!(!other.iter().any(|t| t.contains("/inverter/0/")));
     }
 }
 
@@ -157,6 +173,8 @@ pub mod publish {
     pub const HEAT_VENUS:     &str = "santuario/heat/1/venus";
     pub const METEO_VENUS:    &str = "santuario/meteo/venus";
     pub const INVERTER_VENUS: &str = "santuario/inverter/venus";
+    /// Inverter RS (réseau AC-2) → consommé par daly-bms-server (logic::inverter_rs).
+    pub const INVERTER_RS_VENUS: &str = "santuario/inverter_rs/venus";
     pub const SYSTEM_VENUS:   &str = "santuario/system/venus";
     /// Télémétrie solaire agrégée 1 Hz → consommée par daly-bms-server.
     /// Remplace l'ancien POST HTTP 1 Hz vers /api/v1/solar/mppt-yield : la

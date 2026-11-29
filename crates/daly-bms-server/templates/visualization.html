@@ -115,7 +115,7 @@ const NODES0 = [
   { id: 'grid',          type: 'box',         position: { x: COL_A, y: INV_Y }, data: { title: 'Grid', badge: 'Off-grid', variant: 'grid' } },
   // ── Onduleurs ──
   { id: 'onduleur',      type: 'inverter',    position: { x: MP_X, y: INV_Y }, data: { live: null } },
-  { id: 'inverter-rs',   type: 'inverterRs',  position: { x: RS_X, y: INV_Y }, data: { atsPct: RS_ATS_PCT, etPct: RS_ET_PCT } },
+  { id: 'inverter-rs',   type: 'inverterRs',  position: { x: RS_X, y: INV_Y }, data: { atsPct: RS_ATS_PCT, etPct: RS_ET_PCT, live: null, ageS: null } },
   { id: 'cerbo',         type: 'box',         position: { x: (MP_X + W_INV + RS_X) / 2 - 75, y: INV_Y + 80 }, data: { title: 'Cerbo GX', variant: 'cerbo' } },
   // ── DC ──
   { id: 'lynx',          type: 'lynx',        position: { x: LYNX_X, y: LYNX_Y }, data: { width: LYNX_W, mpPct: pctX(MP_C), rsPct: pctX(RS_C), shuntPct: 50 } },
@@ -164,6 +164,7 @@ const HIST_BMS_3  = { metric: 'bms_current', bms_id: '0x03', unit: 'A', sign: BA
 const HIST_MPPT   = { metric: 'solar_total_w',                    unit: 'W', label: 'Production solaire totale' };
 const HIST_INV_DC = { metric: 'venus_inverter_power_w',           unit: 'W', sign: BAT_SIGN, label: 'Puissance DC Multiplus' };
 const HIST_INV_AC = { metric: 'venus_inverter_ac_output_power_w', unit: 'W', label: 'Puissance AC en sortie du Multiplus' };
+const HIST_RS_DC  = { metric: 'venus_inverter_rs_power_w',        unit: 'W', sign: BAT_SIGN, label: 'Puissance DC Inverter RS' };
 const HIST_SHUNT  = { metric: 'venus_shunt_current_a',            unit: 'A', sign: BAT_SIGN, label: 'Courant batterie (SmartShunt)' };
 
 // Liaisons du schéma. Les arêtes ATS ↔ I-AC-1 / II-AC-2 (ats-e1 / ats-e2) sont ajoutées
@@ -180,7 +181,7 @@ const EDGES0 = [
   mkEdge('e-micro-ac2',      'micro-ond',    'tongou-ac2',   COLOR.ac,  { sourceHandle: 'sl', targetHandle: 'tr', type: 'customBezier', history: HIST_ET112_7 }),
   // DC : Multiplus, Inverter RS, MPPT ↔ Lynx Distributor ↔ SmartShunt ↔ barre BMS ↔ BMS
   mkEdge('e-ond-lynx',       'onduleur',     'lynx',         COLOR.dc,  { sourceHandle: 'sb', targetHandle: 'in-mp', history: HIST_INV_DC }),
-  mkEdge('e-rs-lynx',        'inverter-rs',  'lynx',         COLOR.dc,  { sourceHandle: 'sb', targetHandle: 'in-rs' }),
+  mkEdge('e-rs-lynx',        'inverter-rs',  'lynx',         COLOR.dc,  { sourceHandle: 'sb', targetHandle: 'in-rs', history: HIST_RS_DC }),
   mkEdge('e-mppt-lynx',      'mppt',         'lynx',         COLOR.dc,  { sourceHandle: 'sl', targetHandle: 'in-mppt', type: 'customBezier', history: HIST_MPPT }),
   mkEdge('e-lynx-shunt',     'lynx',         'smartshunt',   COLOR.dc,  { sourceHandle: 'out-shunt', targetHandle: 'tt', history: HIST_SHUNT }),
   mkEdge('e-shu-bus',        'bms-bus',      'smartshunt',   COLOR.bat, { sourceHandle: 'out', targetHandle: 'tl', type: 'customBezier', history: HIST_SHUNT }),
@@ -194,7 +195,7 @@ const EDGES0 = [
 // metrics-store (étiquettes vérifiées : bms_id 0x01-0x03, address 0x07-0x09, id des Tongou
 // et du Shelly, instance des MPPT, mqtt_index des pompes à chaleur). L'unité fixe les
 // décimales et l'énergie de la période (W → kWh, A → Ah) ; sign nomme les deux sens.
-// Sans entrée ici, une box n'ouvre pas de fiche (Grid, Cerbo GX, Inverter RS à venir).
+// Sans entrée ici, une box n'ouvre pas de fiche (Grid, Cerbo GX).
 const NODE_NAMES = {
   'chauffe-eau': 'Chauffe-eau', 'tongou-group': 'Groupe I · AC-1', 'et112-maison': 'ET112-AC1',
   'ats-main': 'ATS', 'ats-onduleur': 'I · AC-1 MultiPlus', 'ats-reseau': 'II · AC-2 Inverter RS',
@@ -240,7 +241,7 @@ const NODE_DETAIL = {
   lynx: { color: COLOR.dc, box: false, charts: () => [
     { title: 'Puissances sur le bus DC', unit: 'W', series: [
       serie('solar_total_w', 'MPPT'), serie('venus_inverter_power_w', 'Multiplus'),
-      serie('venus_shunt_power_w', 'Batteries (SmartShunt)')] }] },
+      serie('venus_inverter_rs_power_w', 'Inverter RS'), serie('venus_shunt_power_w', 'Batteries (SmartShunt)')] }] },
   mppt: { color: COLOR.dc, charts: n => [
     { title: 'Production totale', unit: 'W', series: [serie('solar_total_w', 'Production totale')] },
     { title: 'Production par chargeur', unit: 'W', series: (n.data.mppts || []).map(m =>
@@ -251,6 +252,11 @@ const NODE_DETAIL = {
     { title: 'Puissance DC', unit: 'W', sign: BAT_SIGN, series: [serie('venus_inverter_power_w', 'Puissance DC')] },
     { title: 'Puissance AC en sortie', unit: 'W', series: [serie('venus_inverter_ac_output_power_w', 'Puissance AC')] },
     { title: 'Tension DC', unit: 'V', series: [serie('venus_inverter_voltage_v', 'Tension DC')] }] },
+  'inverter-rs': { color: COLOR.dc, charts: () => [
+    { title: 'Puissance DC', unit: 'W', sign: BAT_SIGN, series: [serie('venus_inverter_rs_power_w', 'Puissance DC')] },
+    { title: 'Puissance AC en sortie', unit: 'W', series: [serie('venus_inverter_rs_ac_output_power_w', 'Puissance AC')] },
+    { title: 'Fréquence AC en sortie', unit: 'Hz', series: [serie('venus_inverter_rs_ac_freq_hz', 'Fréquence')] },
+    { title: 'Tension DC', unit: 'V', series: [serie('venus_inverter_rs_voltage_v', 'Tension DC')] }] },
   sankey: { color: COLOR.dc, charts: () => [
     { title: 'Production', unit: 'W', series: [
       serie('solar_total_w', 'Solaire (MPPT)'), serie('et112_power_w{address="0x07"}', 'Micro-onduleurs (ET112-Micro)')] },
@@ -430,7 +436,11 @@ const atsExecRef = useRef(null);
     const mpptTotalDcA    = d.mpptTotalDcA     ?? 0;
     const shunt = d.shunt;
     const inverter = d.inverter;
+    // Inverter RS : valeurs prises en compte seulement si le relevé est frais (rsFresh).
+    const inverterRs = d.inverterRs ?? null, inverterRsAge = d.inverterRsAge ?? null;
+    const rsLive = rsFresh(inverterRs, inverterRsAge) ? inverterRs : null;
     const ats = d.ats;
+    const sw2Closed = (ats?.sw2 || '').includes('Fermé');
     const tasmotaDevices = d.tasmotaDevices || [];
     const tasmotaAc1 = tasmotaDevices.filter(t => t.network !== 'AC-2');
     const tasmotaAc2 = tasmotaDevices.filter(t => t.network === 'AC-2');
@@ -454,13 +464,16 @@ const atsExecRef = useRef(null);
           case 'e-micro-ac2':       fv = Math.abs(et7?.power_w              ?? 0); break;
           // Courant AC sortie onduleur (A) — diviseur adapté aux ampères
           case 'e-onduleur-ats':    fv = Math.abs(inverter?.ac_output_current_a ?? 0); rev = true; speedDiv = 5; break;
-          // Inverter RS pas encore installé : ET112-AC2 en attendant (à brancher à son installation).
-          case 'e-rs-ats2':         fv = Math.abs(et9?.power_w              ?? 0); break;
+          // Inverter RS → II-AC-2 : ce que l'ATS tire sur la source II quand elle est sélectionnée
+          // (ET112-AC1 mesure la sortie de l'ATS) ; Inverter RS → ET112-AC2 : mesure d'ET112-AC2.
+          case 'e-rs-ats2':         fv = sw2Closed ? Math.abs(et8?.power_w ?? 0) : 0; break;
           case 'e-rs-ac2':          fv = Math.abs(et9?.power_w              ?? 0); rev = true; break;
           case 'e-ac2-switchs':     fv = sumOn(tasmotaAc2.filter(t => t.tasmota_id !== DEYE_TASMOTA)); break;
           case 'e-mppt-lynx':       fv = mpptTotalPowerW;                          break;
-          case 'e-rs-lynx':         fv = 0;                                        break;
-          // Multiplus : P DC < 0 en onduleur (Lynx → Multiplus), > 0 en charge.
+          // Multiplus et Inverter RS : P DC < 0 en onduleur (Lynx → onduleur), > 0 en charge.
+          case 'e-rs-lynx': {
+            const pw = rsLive?.power_w ?? 0; fv = Math.abs(pw); rev = pw < 0; break;
+          }
           case 'e-ond-lynx': {
             const pw = inverter?.power_w ?? 0; fv = Math.abs(pw); rev = pw < 0; break;
           }
@@ -502,7 +515,8 @@ const atsExecRef = useRef(null);
       const atsEdges = [];
       if (!midOff) {
         if (sw2C) {
-          const e2pwr = Math.abs(et9?.power_w ?? 0);
+          // Source II sélectionnée : la sortie de l'ATS (ET112-AC1) est fournie par l'Inverter RS.
+          const e2pwr = Math.abs(et8?.power_w ?? 0);
           atsEdges.push({
             id: 'ats-e2', source: 'ats-reseau', target: 'ats-main',
             sourceHandle: 'reseau-out', targetHandle: 'ats-in-reseau',
@@ -554,6 +568,7 @@ const atsExecRef = useRef(null);
         case 'et112-reseau': return { ...n, data: { ...n.data, live: et9 ?? null } };
         case 'et112-maison': return { ...n, data: { ...n.data, live: et8 ?? null } };
         case 'onduleur':    return { ...n, data: { ...n.data, live: inverter ?? null } };
+        case 'inverter-rs': return { ...n, data: { ...n.data, live: inverterRs, ageS: inverterRsAge } };
         case 'chauffe-eau':   return { ...n, data: { ...n.data, live: tasmotaLive(tasmotaDevices.find(t => t.tasmota_id === WH_TASMOTA)),   heatpump: hp1 } };
         case 'climatisation': return { ...n, data: { ...n.data, live: tasmotaLive(tasmotaDevices.find(t => t.tasmota_id === CLIM_TASMOTA)), heatpump: hp9 } };
         case 'mppt':        return { ...n, data: { ...n.data, mppts: mpptList, totalPowerW: mpptTotalPowerW, totalDcA: mpptTotalDcA } };
@@ -642,21 +657,24 @@ const atsExecRef = useRef(null);
       const mpptList        = venusResp?.mppts         ?? [];
       const mpptTotalPowerW = venusResp?.total_power_w  ?? 0;
       const mpptTotalDcA    = venusResp?.total_dc_current_a ?? 0;
-      const [shuntResp, inverterResp, heatpumpsResp, shellyResp] = await Promise.all([
+      const [shuntResp, inverterResp, inverterRsResp, heatpumpsResp, shellyResp] = await Promise.all([
         safe(fetch('/api/v1/venus/smartshunt').then(r => r.ok ? r.json() : null)),
         safe(fetch('/api/v1/venus/inverter').then(r => r.ok ? r.json() : null)),
+        safe(fetch('/api/v1/venus/inverter-rs').then(r => r.ok ? r.json() : null)),
         safe(fetch('/api/v1/venus/heatpumps').then(r => r.ok ? r.json() : null)),
         safe(fetch('/api/v1/shelly').then(r => r.ok ? r.json() : null)),
       ]);
       const shunt = shuntResp?.shunt ?? null;
       const inverter = inverterResp?.inverter ?? null;
+      const inverterRs = inverterRsResp?.inverter_rs ?? null;
+      const inverterRsAge = inverterRsResp?.age_s ?? null;
       const heatpumps = heatpumpsResp?.heatpumps ?? [];
       const ats = atsResp?.values ?? null;
       // Shelly Pro 2PM des DEYE (seul Shelly configuré) : dernier relevé, null si jamais reçu.
       const shelly = shellyResp?.shelly?.[0]?.snapshot ?? null;
       const shellyId = shellyResp?.shelly?.[0]?.id ?? null;
 
-      applyData({ bms1, bms2, bms3, et7, et8, et9, mpptList, mpptTotalPowerW, mpptTotalDcA, shunt, inverter, ats, tasmotaDevices, heatpumps, shelly, shellyId });
+      applyData({ bms1, bms2, bms3, et7, et8, et9, mpptList, mpptTotalPowerW, mpptTotalDcA, shunt, inverter, inverterRs, inverterRsAge, ats, tasmotaDevices, heatpumps, shelly, shellyId });
     }
     fetchAll();
     const timer = setInterval(fetchAll, 2000);

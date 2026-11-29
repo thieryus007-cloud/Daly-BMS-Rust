@@ -136,6 +136,10 @@ pub struct VictronConfig {
     /// SmartShunt device instance on Venus OS (VRM ID 274)
     #[serde(default = "default_smartshunt_instance")]
     pub smartshunt_instance: u32,
+    /// Inverter RS (réseau AC-2) : instance VRM du service Venus `inverter` (VE.Can).
+    /// 0 par défaut (instance attribuée par VRM au RS 48/6000 HQ2634DFG72).
+    #[serde(default)]
+    pub inverter_rs_instance: u32,
 }
 
 fn default_vebus_instance() -> u32 { 276 }

@@ -191,7 +191,7 @@ Pi5 (192.168.1.141, pi5compute)
     └── publication MQTT → consommée par daly-bms-server (writes metrics-store)
   grafana-server (systemd, :3000)
     ├── Datasource : "Daly Metrics (redb)" → http://127.0.0.1:8080 (UID: daly-metrics)
-    ├── 22 dashboards provisionés dans /var/lib/grafana/dashboards/
+    ├── 23 dashboards provisionés dans /var/lib/grafana/dashboards/
     └── Données NVMe optionnel (/mnt/nvme/grafana)
 
 GX Cerbo GX MK3 (192.168.1.120, root — aarch64 Cortex-A53, Venus OS v3.85, portal d81d13b31a8b)
@@ -273,11 +273,12 @@ contrib/energy-manager.service          ← unité systemd energy-manager
 contrib/journald/daly-bms.conf          ← drop-in journald (plafond journal : SystemMaxUse=200M)
                                           déployé par deploy-pi5.sh → /etc/systemd/journal.conf.d/
 contrib/grafana/                        ← provisioning Grafana complet
-  dashboards/01-bms.json … 22-toshiba-clim.json ← 22 dashboards JSON
+  dashboards/01-bms.json … 23-inverter-rs.json ← 23 dashboards JSON
     (17→20 = dashboards évolués PromQL avancé : flotte/SLO, rendement PV,
      bilan énergie J/J-1, alertes multi-critères — cf. docs/metriques-promql-reference.md §9 ;
      21 = mémoire process RSS/jemalloc — diagnostic fuite, cf. docs/diagnostic-depannage.md §17 ;
-     22 = climatiseurs Toshiba, séries toshiba_ac_* labellisées par zone — cf. docs/toshiba-suzumi-rs-plan.md §0.4)
+     22 = climatiseurs Toshiba, séries toshiba_ac_* labellisées par zone — cf. docs/toshiba-suzumi-rs-plan.md §0.4 ;
+     23 = Inverter RS (réseau AC-2), séries venus_inverter_rs_*)
   provisioning/datasources/daly-metrics.yaml        ← datasource PromQL → :8080
   provisioning/dashboards/daly-bms.yaml             ← provider → /var/lib/grafana/dashboards
 scripts/setup-grafana.sh                ← installation Grafana (première fois)
@@ -338,7 +339,8 @@ com.victronenergy.meteo                   Irradiance PRALRAN + TodaysYield (inst
 Services Victron natifs du GX (Cerbo GX MK3) : `vebus.ttyS4` (MultiPlus-II, inst. **276**),
 `solarcharger.*` 273 (250/100 Sud) + 288 (150/70 Toiture) + 289–292 (150/35 Toit montagne,
 T.Nord, T.Sud, T.milieu), `battery.ttyS2` 274 (SmartShunt 300A, moniteur batterie système),
-`switch.HQ2518CFAPP` 50 (GX IO extender 150), `acload.shelly_EC62608840A4_0/1` 50/51
+`inverter.socketcan_vecan0_vi0_uc795405` 0 (Inverter RS 48/6000 230, S/N 0795405 HQ2634DFG72,
+VE.Can — réseau AC-2), `switch.HQ2518CFAPP` 50 (GX IO extender 150), `acload.shelly_EC62608840A4_0/1` 50/51
 (Shelly Pro 2PM des DEYE : canal 0 = « DEYE-2 », canal 1 = « DEYE-1 »).
 Tableau complet : `nanoPi/README.md`.
 
@@ -372,7 +374,8 @@ ssh root@192.168.1.120 "dbus -y | grep victronenergy"
 Topics internes `santuario/em/*` (energy-manager → daly-bms-server, pas de D-Bus) :
 `em/metrics` (système EM), `em/water_heater` (LG ThinQ), `em/solar` (télémétrie
 solaire 1 Hz — remplace l'ancien POST HTTP `/api/v1/solar/mppt-yield`, conservé
-en fallback ; cf. docs/diagnostic-depannage.md §17).
+en fallback ; cf. docs/diagnostic-depannage.md §17). Venus agrégé par energy-manager :
+`inverter/venus` (MultiPlus) et `inverter_rs/venus` (Inverter RS, AC-2).
 
 ### Topics SCALAIRES (nombre nu, retain=true) — dashboards externes
 
@@ -409,7 +412,7 @@ POST /api/v1/solar/mppt-yield
 # Venus (lecture cache D-Bus / MQTT)
 GET  /api/v1/venus/mppt               GET  /api/v1/venus/smartshunt
 GET  /api/v1/venus/inverter           GET  /api/v1/venus/temperatures
-GET  /api/v1/venus/heatpumps
+GET  /api/v1/venus/heatpumps          GET  /api/v1/venus/inverter-rs
 
 # Monitor (RS485 health, logs)
 GET  /api/v1/monitor/status           GET  /api/v1/monitor/rs485-health
@@ -549,7 +552,7 @@ Dashboard SSR (Askama) : `/dashboard`, `/dashboard/bms/:id`,
 | Déployer (Pi5 + GX), procédures détaillées, restauration git | `docs/deploiement-exploitation.md` |
 | Architecture redb (schéma, tiering) + historique migration VM→redb | `docs/metriques-redb-architecture.md` |
 | Catalogue des métriques + requêtes & conformité PromQL | `docs/metriques-promql-reference.md` |
-| Grafana — 22 dashboards (liste, datasource, provisioning) | `docs/grafana-dashboards.md` |
+| Grafana — 23 dashboards (liste, datasource, provisioning) | `docs/grafana-dashboards.md` |
 | MQTT / Mosquitto (topics, bridge, anti-boucle, migration Docker→natif) | `docs/mqtt-mosquitto.md` |
 | Alertes (AlertEngine natif, règles, hysteresis, notifications) | `docs/alertes.md` |
 | Ajouter un appareil / BMS Daly, ATS CHINT, ET112, PRALRAN | `docs/integration-materiel.md` |

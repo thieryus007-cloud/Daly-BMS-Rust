@@ -253,29 +253,83 @@ function InverterNode({ data }) {
 }
 
 // ── INVERTER RS NODE — réseau AC-2 ────────────────────────────────────────────
-// Même gabarit que le Multiplus. Pas encore installé : « À venir », valeurs « — ».
+// Même gabarit et même hauteur que le Multiplus : fréquence de sortie, état, AC Out, DC.
+// La bande sous l'en-tête donne l'identité (n° de série, instance VRM) et le mode, ou les
+// alarmes actives. Survol : modèle, n° de série complet, instance, firmware, puissance
+// nominale. Sans relevé depuis RS_STALE_S (Venus republie tout toutes les 30 s) ou RS
+// déconnecté : « Hors ligne », valeurs « — ».
 // Poignées du haut : st-ats → II-AC-2 (data.atsPct), tt-et ← ET112-AC2 (data.etPct).
+const RS_STALE_S = 90;
+const RS_ALARM_NAMES = {
+  HighTemperature: 'Température haute', HighVoltage: 'Tension DC haute', HighVoltageAcOut: 'Tension AC haute',
+  LowSoc: 'SOC bas', LowVoltage: 'Tension DC basse', LowVoltageAcOut: 'Tension AC basse',
+  Overload: 'Surcharge', Ripple: 'Ondulation DC', ShortCircuit: 'Court-circuit',
+};
+// « Inverter RS 48V/6000VA/100A 230V » → « 48/6000 » ; « 0795405 HQ2634DFG72 » → « HQ2634DFG72 ».
+const rsModel  = p => { const m = /(\d+)V\/(\d+)VA/.exec(p || ''); return m ? `${m[1]}/${m[2]}` : null; };
+const rsSerial = s => (s || '').trim().split(/\s+/).pop() || null;
+const rsFresh  = (rs, ageS) => !!rs && (ageS ?? 0) <= RS_STALE_S && rs.connected !== false;
+
 function InverterRsNode({ data }) {
-  const dash = (lbl, cls) => h('div', { className: 'inv-kpi' },
+  const rs = data.live;
+  const fresh = rsFresh(rs, data.ageS);
+  const val = (x, dec, unit) => (fresh && x != null) ? `${x.toFixed(dec)}${unit}` : '—';
+  const model = rsModel(rs?.product_name), serial = rsSerial(rs?.serial);
+  const err = fresh ? (rs.error_code || 0) : 0;
+  const alarms = fresh ? Object.entries(rs.alarms || {}).filter(([, lvl]) => lvl > 0) : [];
+  const alarmLvl = alarms.reduce((m, [, lvl]) => Math.max(m, lvl), 0);
+
+  const state = !rs ? 'En attente' : !fresh ? 'Hors ligne' : err ? `Erreur ${err}` : (rs.state || '—');
+  const stateClass = (() => {
+    if (!fresh) return 'off';
+    const l = state.toLowerCase();
+    if (err || l.includes('fault')) return 'fault';
+    if (l.includes('invert')) return 'inverting';
+    if (l.includes('charg') || l.includes('bulk') || l.includes('absorb') || l.includes('float')) return 'charging';
+    return 'off';
+  })();
+
+  const tip = rs ? [
+    rs.product_name,
+    rs.serial ? `N° de série ${rs.serial}` : null,
+    `Instance VRM ${rs.instance}`,
+    rs.firmware ? `Firmware ${rs.firmware}` : null,
+    rs.nominal_power_w != null ? `Puissance nominale ${rs.nominal_power_w.toFixed(0)} W` : null,
+  ].filter(Boolean).join('\n') : undefined;
+
+  const ident = [serial ? `S/N ${serial}` : null, rs ? `VRM ${rs.instance}` : null].filter(Boolean).join(' · ');
+  const bar = alarms.length
+    ? h('div', { className: `inv-ignore-bar rs-alarm${alarmLvl >= 2 ? ' crit' : ''}` },
+        h('span', { className: 'inv-ignore-lbl' }, '⚠ ' + alarms.map(([k]) => RS_ALARM_NAMES[k] || k).join(', ')),
+        h('span', { className: 'inv-ignore-val' }, alarmLvl >= 2 ? 'Alarme' : 'Avertissement'))
+    : h('div', { className: 'inv-ignore-bar rs-id' },
+        h('span', { className: 'inv-ignore-lbl' }, ident || 'Réseau AC-2'),
+        h('span', { className: 'inv-ignore-val' }, fresh ? `Mode ${rs.mode}` : 'AC-2'));
+  const kpi = (lbl, cls, text) => h('div', { className: 'inv-kpi' },
     h('span', { className: 'inv-kpi-lbl' }, lbl),
-    h('span', { className: `inv-kpi-val ${cls}` }, '—'));
-  return h('div', { className: 'inv-card' },
+    h('span', { className: `inv-kpi-val ${cls}` }, text));
+
+  return h('div', { className: 'inv-card', title: tip },
+    h('div', { className: 'inv-freq-badge' }, (fresh && rs.ac_out_frequency_hz != null) ? `${rs.ac_out_frequency_hz.toFixed(2)} Hz` : '— Hz'),
     mkHandle('source', Position.Top,    'st-ats', { left: `${data.atsPct ?? 25}%` }),
     mkHandle('target', Position.Top,    'tt-et',  { left: `${data.etPct ?? 85}%` }),
     mkHandle('source', Position.Bottom, 'sb'),
     h('div', { className: 'inv-hdr' },
       h('span', { className: 'inv-hdr-icon' }, '⚡'),
-      h('span', { className: 'inv-hdr-title' }, 'Inverter RS'),
-      h('span', { className: 'inv-state-badge off' }, 'À venir'),
-      h('div', { className: 'inv-dot' })
+      h('span', { className: 'inv-hdr-title' }, model ? `Inverter RS ${model}` : 'Inverter RS'),
+      h('span', { className: `inv-state-badge ${stateClass}` }, state),
+      h('div', { className: `inv-dot${fresh ? ' live' : ''}` })
     ),
-    h('div', { className: 'inv-ignore-bar' },
-      h('span', { className: 'inv-ignore-lbl' }, 'Réseau'),
-      h('span', { className: 'inv-ignore-val' }, 'AC-2')
-    ),
+    bar,
     h('div', { className: 'inv-section-hdr' }, 'AC Out'),
-    h('div', { className: 'inv-kpi-row' }, dash('Tension', 'ac'), dash('Courant', 'ac'), dash('Puissance', 'ac')),
+    h('div', { className: 'inv-kpi-row' },
+      kpi('Tension', 'ac', val(rs?.ac_output_voltage_v, 1, 'V')),
+      kpi('Courant', 'ac', val(rs?.ac_output_current_a, 1, 'A')),
+      kpi('Puissance', 'ac', val(rs?.ac_output_power_w, 0, 'W'))),
     h('div', { className: 'inv-section-hdr' }, 'DC'),
-    h('div', { className: 'inv-kpi-row' }, dash('Tension', 'dc'), dash('Courant', 'dc'), dash('Puissance', 'dc'))
+    h('div', { className: 'inv-kpi-row' },
+      kpi('Tension', 'dc', val(rs?.voltage_v, 1, 'V')),
+      kpi('Courant', 'dc', val(rs?.current_a, 1, 'A')),
+      kpi('Puissance', 'dc', val(rs?.power_w, 0, 'W')))
   );
 }

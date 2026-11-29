@@ -165,6 +165,45 @@ pub struct VenusInverter {
     pub mode: String,  // "charger", "inverter", "passthrough", etc.
     pub timestamp: DateTime<Utc>,
 }
+/// Snapshot Inverter RS (réseau AC-2) — service Venus `inverter` (VE.Can), agrégé par
+/// energy-manager sur `santuario/inverter_rs/venus` (logic::inverter_rs).
+#[derive(Clone, Serialize, Debug)]
+pub struct VenusInverterRs {
+    /// Instance VRM du service (0 pour le RS 48/6000 HQ2634DFG72).
+    pub instance: u32,
+    /// Modèle Venus, ex. « Inverter RS 48V/6000VA/100A 230V ».
+    pub product_name: Option<String>,
+    pub custom_name: Option<String>,
+    /// Numéro de série Venus, ex. « 0795405 HQ2634DFG72 ».
+    pub serial: Option<String>,
+    /// Firmware lisible, ex. « v1.30 ».
+    pub firmware: Option<String>,
+    pub connected: Option<bool>,
+    /// Code d'état Venus (0 Off, 1 Low Power, 2 Fault, 9 Inverting…) et son libellé.
+    pub state_code: Option<i64>,
+    pub state: String,
+    /// Code de mode Venus (2 On, 4 Off, 5 Eco) et son libellé.
+    pub mode_code: Option<i64>,
+    pub mode: String,
+    pub error_code: Option<i64>,
+    pub voltage_v: Option<f32>,
+    /// Côté DC : < 0 = le RS tire sur les batteries (onduleur).
+    pub current_a: Option<f32>,
+    pub power_w: Option<f32>,
+    pub ac_output_voltage_v: Option<f32>,
+    pub ac_output_current_a: Option<f32>,
+    pub ac_output_power_w: Option<f32>,
+    pub ac_out_frequency_hz: Option<f32>,
+    pub nominal_power_w: Option<f32>,
+    /// Compteurs d'énergie Venus (kWh).
+    pub energy_to_ac_out_kwh: Option<f32>,
+    pub energy_from_ac_out_kwh: Option<f32>,
+    /// Alarmes Venus par nom (`Overload`, `LowVoltage`…) : 0 aucune, 1 avertissement, 2 alarme.
+    pub alarms: BTreeMap<String, i64>,
+    /// Niveau d'alarme le plus élevé (0, 1 ou 2).
+    pub alarm_level: i64,
+    pub timestamp: DateTime<Utc>,
+}
 /// Snapshot Capteur Température (depuis D-Bus Venus OS via MQTT).
 #[derive(Clone, Serialize, Debug)]
 pub struct VenusTemperature {
@@ -359,6 +398,8 @@ pub struct AppState {
     pub shunt_ah_last_day:         Arc<RwLock<i32>>,
     /// Données Venus OS — Onduleur/Charger (Victron MultiPlus).
     pub venus_inverter: Arc<RwLock<Option<VenusInverter>>>,
+    /// Données Venus OS — Inverter RS (réseau AC-2).
+    pub venus_inverter_rs: Arc<RwLock<Option<VenusInverterRs>>>,
     /// Données Venus OS — Capteurs de température (indexés par instance).
     pub venus_temperatures: Arc<RwLock<BTreeMap<u32, VenusTemperature>>>,
     /// Données Venus OS — Pompes à chaleur / chauffe-eau (indexés par mqtt_index).
@@ -608,6 +649,7 @@ impl AppState {
             shunt_ah_last_ts:          Arc::new(RwLock::new(None)),
             shunt_ah_last_day:         Arc::new(RwLock::new(0)),
             venus_inverter: Arc::new(RwLock::new(None)),
+            venus_inverter_rs: Arc::new(RwLock::new(None)),
             venus_temperatures: Arc::new(RwLock::new(BTreeMap::new())),
             venus_heatpumps: Arc::new(RwLock::new(BTreeMap::new())),
             monitor_snapshot: Arc::new(RwLock::new(None)),
@@ -1012,6 +1054,18 @@ impl AppState {
     /// Retourne les données actuelles de l'onduleur Victron.
     pub async fn venus_inverter_get(&self) -> Option<VenusInverter> {
         self.venus_inverter.read().await.clone()
+    }
+    /// Enregistre/met à jour les données de l'Inverter RS (réseau AC-2).
+    pub async fn on_venus_inverter_rs(&self, rs: VenusInverterRs) {
+        self.freshness.touch("venus_inverter_rs");
+        if let Some(store) = self.metrics_store() {
+            crate::redb_writes::write_venus_inverter_rs(&store.writer(), &self.redb_rl, &rs);
+        }
+        *self.venus_inverter_rs.write().await = Some(rs);
+    }
+    /// Retourne les données actuelles de l'Inverter RS.
+    pub async fn venus_inverter_rs_get(&self) -> Option<VenusInverterRs> {
+        self.venus_inverter_rs.read().await.clone()
     }
     // ==========================================================================
     // Méthodes Heatpump

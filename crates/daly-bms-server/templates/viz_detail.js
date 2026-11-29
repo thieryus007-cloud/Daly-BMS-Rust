@@ -16,7 +16,7 @@ const detailStepS = min => (min <= 60 ? 20 : min <= 360 ? 60 : 180);   // 180 à
 const VD_SERIES_LIGHT = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
 const VD_SERIES_DARK  = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'];
 
-const VD_DEC = { W: 0, A: 1, V: 1, '%': 1, '°C': 1, 'W/m²': 0 };
+const VD_DEC = { W: 0, A: 1, V: 1, Hz: 2, '%': 1, '°C': 1, 'W/m²': 0 };
 const vdFmt = (v, unit, dec) => (v == null || !isFinite(v)) ? '—'
   : v.toLocaleString('fr-FR', { minimumFractionDigits: dec ?? VD_DEC[unit] ?? 1, maximumFractionDigits: dec ?? VD_DEC[unit] ?? 1 });
 // Énergie sur la période : intégrale de la courbe (W → kWh, A → Ah).

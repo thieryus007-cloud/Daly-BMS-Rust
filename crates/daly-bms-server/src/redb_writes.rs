@@ -32,7 +32,7 @@ use crate::ats::AtsSnapshot;
 use crate::et112::Et112Snapshot;
 use crate::irradiance::IrradianceSnapshot;
 use crate::shelly::ShellyEmSnapshot;
-use crate::state::{VenusHeatpump, VenusInverter, VenusMppt, VenusSmartShunt, VenusTemperature};
+use crate::state::{VenusHeatpump, VenusInverter, VenusInverterRs, VenusMppt, VenusSmartShunt, VenusTemperature};
 use crate::tasmota::TasmotaSnapshot;
 use daly_bms_core::types::BmsSnapshot;
 use metrics_store::{Sample, Writer};
@@ -625,6 +625,35 @@ pub fn write_venus_inverter(writer: &Writer, rl: &RateLimiter, inv: &VenusInvert
     let mode_code = inverter_mode_to_code(&inv.mode);
     push(writer, rl, MIN_WRITE_INTERVAL, format_args!("venus_inverter_mode"),
          || Sample::new("venus_inverter_mode", ts, mode_code as f64));
+}
+
+/// Inverter RS (réseau AC-2) : mêmes mesures que le Multiplus sous le préfixe
+/// `venus_inverter_rs_`, étiquette `instance` (instance VRM du RS). État et mode gardent
+/// les codes Venus bruts (pas de re-codage) ; `alarm` = niveau d'alarme le plus élevé.
+pub fn write_venus_inverter_rs(writer: &Writer, rl: &RateLimiter, rs: &VenusInverterRs) {
+    let ts = now_ms();
+    let inst = rs.instance.to_string();
+    let put = |name: &'static str, interval: Duration, v: Option<f64>| {
+        if let Some(v) = v {
+            push(writer, rl, interval, format_args!("{name}:{inst}"),
+                 || Sample::new(name, ts, v).with_label("instance", inst.clone()));
+        }
+    };
+    let f = |v: Option<f32>| v.map(f64::from);
+    put("venus_inverter_rs_voltage_v",           MIN_WRITE_INTERVAL, f(rs.voltage_v));
+    put("venus_inverter_rs_current_a",           MIN_WRITE_INTERVAL, f(rs.current_a));
+    put("venus_inverter_rs_power_w",             MIN_WRITE_INTERVAL, f(rs.power_w));
+    put("venus_inverter_rs_ac_output_voltage_v", MIN_WRITE_INTERVAL, f(rs.ac_output_voltage_v));
+    put("venus_inverter_rs_ac_output_current_a", MIN_WRITE_INTERVAL, f(rs.ac_output_current_a));
+    put("venus_inverter_rs_ac_output_power_w",   MIN_WRITE_INTERVAL, f(rs.ac_output_power_w));
+    put("venus_inverter_rs_ac_freq_hz",          MIN_WRITE_INTERVAL, f(rs.ac_out_frequency_hz));
+    put("venus_inverter_rs_state",               MIN_WRITE_INTERVAL, rs.state_code.map(|c| c as f64));
+    put("venus_inverter_rs_mode",                MIN_WRITE_INTERVAL, rs.mode_code.map(|c| c as f64));
+    put("venus_inverter_rs_error_code",          MIN_WRITE_INTERVAL, rs.error_code.map(|c| c as f64));
+    put("venus_inverter_rs_alarm",               MIN_WRITE_INTERVAL, Some(rs.alarm_level as f64));
+    put("venus_inverter_rs_connected",           MIN_WRITE_INTERVAL, rs.connected.map(|c| if c { 1.0 } else { 0.0 }));
+    put("venus_inverter_rs_energy_to_ac_out_kwh",   ENERGY_WRITE_INTERVAL, f(rs.energy_to_ac_out_kwh));
+    put("venus_inverter_rs_energy_from_ac_out_kwh", ENERGY_WRITE_INTERVAL, f(rs.energy_from_ac_out_kwh));
 }
 
 /// État inverter Victron : 0=off, 1=on, 2=inverting, 3=charger, 4=passthrough, 5=other.

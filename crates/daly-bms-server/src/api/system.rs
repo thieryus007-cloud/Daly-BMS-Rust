@@ -276,6 +276,34 @@ pub async fn get_venus_inverter(State(state): State<AppState>) -> impl IntoRespo
     }
 }
 
+/// GET /api/v1/venus/inverter-rs
+///
+/// Retourne les données de l'Inverter RS (réseau AC-2). `age_s` : secondes depuis le
+/// dernier message reçu d'energy-manager (Venus republie tout à chaque keepalive, 30 s).
+pub async fn get_venus_inverter_rs(State(state): State<AppState>) -> impl IntoResponse {
+    match state.venus_inverter_rs_get().await {
+        Some(rs) => {
+            let age_s = (chrono::Utc::now() - rs.timestamp).num_seconds();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "connected": true,
+                    "age_s": age_s,
+                    "inverter_rs": rs,
+                })),
+            )
+        }
+        None => (
+            StatusCode::OK,
+            Json(json!({
+                "connected": false,
+                "inverter_rs": Value::Null,
+                "message": "Inverter RS non disponible",
+            })),
+        ),
+    }
+}
+
 /// GET /api/v1/venus/temperatures
 ///
 /// Retourne tous les capteurs de température actuels (depuis D-Bus Venus OS).
