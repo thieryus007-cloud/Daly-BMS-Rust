@@ -34,12 +34,16 @@ Les DEYE (2 micro-onduleurs de 2000 W, soit 4000 W) ne sont pas raccordés pour 
   | MPPT | Courant max | Égalisation | Compensation de température | Coupure température basse |
   |---|---|---|---|---|
   | 273 — 250/100 Sud (VE.Can) | 95 A | Désactivée | Désactivée | 0 °C |
-  | 288 — 150/70 Toiture | 70 A | 56,70 V, automatique désactivée | **−64,80 mV/°C** (voir §4) | Désactivée |
+  | 288 — 150/70 Toiture | 70 A | 56,70 V, automatique désactivée | Désactivée | Désactivée |
   | 291 — 150/35 T.Sud | 35 A | 56,70 V, automatique désactivée | Désactivée | Désactivée |
   | 290, 292 — 150/35 T.Nord, T.milieu | 35 A | — | à relire | — |
 
   Le 289 (150/35 Toit montagne) reste relié au Cerbo mais sa chaîne PV est débranchée : elle
   passe sur le 273.
+
+  Batterie LiFePO4 : la compensation de température reste désactivée sur tous les MPPT. Avec
+  −64,80 mV/°C (pente plomb-acide, référence 25 °C), un MPPT qui se croit à 15 °C tient
+  56,15 V au lieu de 55,50 V, au-dessus de l'alarme pack haut niveau 1 des BMS (56,0 V).
 
 ## 2. Réglages ajustés pour l'installation
 
@@ -72,13 +76,6 @@ Les seuils bas (arrêt, redémarrage, SOC) fixent l'ordre d'arrêt entre l'AC-2 
 
 ## 4. Points à vérifier hors du RS
 
-- **MPPT 288 (150/70 Toiture) : désactiver la compensation de température.** Réglée à
-  −64,80 mV/°C (pente plomb-acide, référence 25 °C), elle relève ses consignes quand il fait
-  froid. Le 28/11, le 288 a tenu la batterie à 56,12–56,18 V en absorption (consigne 55,50 V)
-  puis à 55,21–55,24 V en float (consigne 54,50 V), soit +0,65 à +0,7 V : il débitait seul
-  (13–14 A), le 273 était à 0 A. Ce palier dépasse l'alarme pack haut niveau 1 des BMS
-  (56,0 V) ; avec la même pente, 10 °C de moins ajoutent encore 0,65 V (56,80 V, au-dessus du
-  niveau 2 à 56,5 V). Le 273 et le 291 sont déjà sans compensation.
 - **MPPT 290 et 292** : relire le champ « Compensation de température » (Désactivé attendu).
 - **Puissance des DEYE** : 2 × 2000 W = 4000 W, sous la limite de 5000 W du RS : les deux
   peuvent être raccordés sur l'AC-2.
@@ -88,7 +85,7 @@ Les seuils bas (arrêt, redémarrage, SOC) fixent l'ordre d'arrêt entre l'AC-2 
 
 ## 5. Contrôle après application
 
-Après désactivation de la compensation du 288, un jour où la batterie atteint l'absorption :
+Un jour où la batterie atteint l'absorption :
 palier SmartShunt à 55,40–55,50 V en absorption et vers 54,4–54,5 V en float
 (`venus_shunt_voltage_v`), sans palier au-dessus de 56 V.
 
@@ -102,5 +99,21 @@ batterie pleine, le dashboard Grafana 23 (« Inverter RS (AC-2) ») doit montrer
 - au-delà de 51,0 Hz pendant 3 s, la coupure des DEYE par le Shelly (widget « Relais DEYE » de
   `/dashboard/monitor`).
 
+## 6. Affichage dans VRM et la console Venus
+
+Le tableau de bord VRM et la vue d'ensemble de la console n'affichent qu'un seul
+onduleur-chargeur, que Venus choisit uniquement parmi les appareils VE.Bus
+(`/VebusService` = MultiPlus-II 276) : le RS n'y a pas de case. Il est compté ailleurs :
+
+- **Charges AC** = sortie AC du MultiPlus + sortie AC du RS + PV sur la sortie (ET112 0x07)
+  (`system/0/Ac/ConsumptionOnOutput`, Venus v3.85).
+- **Puissance DC** = estimation : puissance de la batterie (SmartShunt) moins la
+  consommation DC mesurée par le MultiPlus et par le RS. Une valeur négative de quelques
+  dizaines de watts vient de l'imprécision de ces mesures à faible charge, pas d'une source DC.
+
+Le détail du RS se lit dans la liste des appareils VRM, dans VictronConnect (à distance via
+VRM), sur `/visualization` et dans Grafana 23.
+
 Sources : manuel Inverter RS Smart (description générale, configuration) ; Victron,
-« AC-coupling and the Factor 1.0 rule ».
+« AC-coupling and the Factor 1.0 rule » ; code de Venus `dbus-systemcalc-py`
+(`delegates/multi.py`, `delegates/invertercharger.py`, `dbus_systemcalc.py`).
