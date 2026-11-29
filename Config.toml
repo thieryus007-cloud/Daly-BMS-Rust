@@ -714,11 +714,11 @@ heat_pump_target_c    = 60.0          # °C cible en HEAT_PUMP
 vacation_target_c     = 45.0          # °C cible en VACATION
 temp_set_delay_secs   = 15            # s — délai avant réglage temp
 keepalive_secs        = 25            # s — keepalive Venus OS watchdog
-irradiance_min_wm2    = 300         # W/m² — irradiance min pour activer HEAT_PUMP
+irradiance_min_wm2    = 200         # W/m² — irradiance min pour activer HEAT_PUMP
 temp_max_c            = 60.0          # °C — seuil « cuve à température cible » : si la temp. actuelle reste ≥…
 temp_max_hold_secs    = 600           # s — …pendant ≥ 10 min → on force VACATION (inutile de chauffer plus)
-turbo_soc_enter_pct   = 98.0          # % — batterie pleine : SOC > seuil → TURBO à la place de HEAT_PUMP
-turbo_soc_exit_pct    = 95.0          # % — une fois en TURBO, maintien tant que SOC ≥ seuil (hystérésis)
+turbo_soc_enter_pct   = 95.0          # % — batterie pleine : SOC > seuil → TURBO à la place de HEAT_PUMP
+turbo_soc_exit_pct    = 92.0          # % — une fois en TURBO, maintien tant que SOC ≥ seuil (hystérésis)
 turbo_target_c        = 60.0          # °C cible en TURBO
 discharge_block_w     = 50.0          # W — batterie en décharge (moyenne SmartShunt < −seuil) → un cran de moins :
                                       #     TURBO → HEAT_PUMP, HEAT_PUMP → VACATION ; vérifié sur la dernière minute

@@ -471,11 +471,11 @@ control task = cycle de décision (5 min) + coupure rapide (30 s).
 **Entrées de la décision** :
 - `grid_connected` ← `ac_ignore == 0` (réseau connecté)
 - `soc_low` ← `soc_pct < soc_min_pct` (90 %)
-- `irradiance_low` ← `irradiance_wm2 < irradiance_min_wm2` (300 W/m²) : solaire **disponible**
+- `irradiance_low` ← `irradiance_wm2 < irradiance_min_wm2` (200 W/m²) : solaire **disponible**
   insuffisant ; irradiance pas encore reçue → considérée faible
 - `temp_max_reached` ← cuve ≥ `temp_max_c` (60 °C) tenue `temp_max_hold_secs` (10 min)
-- `battery_full` ← `turbo_wanted` : SOC > `turbo_soc_enter_pct` (98 %), ou déjà en TURBO et
-  SOC ≥ `turbo_soc_exit_pct` (95 %) — hystérésis sur le mode LG relu
+- `battery_full` ← `turbo_wanted` : SOC > `turbo_soc_enter_pct` (95 %), ou déjà en TURBO et
+  SOC ≥ `turbo_soc_exit_pct` (92 %) — hystérésis sur le mode LG relu
 - `battery_discharging` ← décharge **imputable au chauffe-eau** (`rules::discharge_counts`) :
   puissance SmartShunt moyenne < −`discharge_block_w` (50 W), **hors production bridée** et
   **hors tolérance de démarrage** (voir plus bas). Échantillon toutes les 10 s, mesure fraîche
@@ -487,11 +487,11 @@ control task = cycle de décision (5 min) + coupure rapide (30 s).
 
 **Décision du cycle** (`rules::evaluate`, toutes les 5 min) :
 ```
-1. réseau connecté, SOC < 90 %, irradiance < 300 W/m² ou cuve à 60 °C tenue 10 min
+1. réseau connecté, SOC < 90 %, irradiance < 200 W/m² ou cuve à 60 °C tenue 10 min
                                               → VACATION (cible 45 °C)
 2. décharge imputable (moyenne du cycle < −50 W) → un cran sous le mode actuel :
        TURBO → HEAT_PUMP,  HEAT_PUMP → VACATION,  VACATION reste VACATION
-3. batterie pleine (SOC > 98 %, maintien ≥ 95 % une fois en TURBO)
+3. batterie pleine (SOC > 95 %, maintien ≥ 92 % une fois en TURBO)
                                               → TURBO (cible 60 °C)
 4. sinon                                      → HEAT_PUMP (cible 60 °C)
 puis plafonné par le verrou de décharge s'il est actif.
@@ -596,7 +596,7 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
   par la batterie). La carte « Gestion Chauffe-eau » de `monitor.html` affiche cette décision
   telle quelle (elle ne recalcule pas la règle).
 
-**Config** : `soc_min_pct=90`, `irradiance_min_wm2=300`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=98`, `turbo_soc_exit_pct=95`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`
+**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`
 
 **Rechargement à chaud** : après modification de `/etc/daly-bms/config.toml`,
 `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"water_heater"}'`
@@ -1065,9 +1065,9 @@ websocat ws://192.168.1.141:8081/live
     "temp_max_since": null,
     "temp_max_reached": false,
     "soc_min_pct": 90.0,
-    "irradiance_min_wm2": 300.0,
-    "turbo_soc_enter_pct": 98.0,
-    "turbo_soc_exit_pct": 95.0,
+    "irradiance_min_wm2": 200.0,
+    "turbo_soc_enter_pct": 95.0,
+    "turbo_soc_exit_pct": 92.0,
     "discharge_block_w": 50.0,
     "start_grace_secs": 300,
     "start_grace_max_wh": 40.0,
@@ -1196,11 +1196,11 @@ mode_change_min_secs   = 900      # Intervalle minimal entre changements de mode
 heat_pump_target_c     = 60.0     # Température cible mode HEAT_PUMP
 vacation_target_c      = 45.0     # Température cible mode VACATION
 soc_min_pct            = 90.0     # SOC minimum pour HEAT_PUMP/TURBO
-irradiance_min_wm2     = 300      # Irradiance minimale pour HEAT_PUMP/TURBO
+irradiance_min_wm2     = 200      # Irradiance minimale pour HEAT_PUMP/TURBO
 temp_max_c             = 60.0     # Seuil « cuve à température cible »
 temp_max_hold_secs     = 600      # Maintien ≥ ce seuil → VACATION (10 min)
-turbo_soc_enter_pct    = 98.0     # Batterie pleine : SOC > seuil → TURBO à la place de HEAT_PUMP
-turbo_soc_exit_pct     = 95.0     # Une fois en TURBO, maintien tant que SOC ≥ seuil (hystérésis)
+turbo_soc_enter_pct    = 95.0     # Batterie pleine : SOC > seuil → TURBO à la place de HEAT_PUMP
+turbo_soc_exit_pct     = 92.0     # Une fois en TURBO, maintien tant que SOC ≥ seuil (hystérésis)
 turbo_target_c         = 60.0     # Température cible mode TURBO
 discharge_block_w      = 50.0     # Batterie < −seuil (W) → un cran de moins (TURBO → HEAT_PUMP → VACATION)
 discharge_lockout_secs = 1800     # Après une descente, mode quitté interdit 30 min
