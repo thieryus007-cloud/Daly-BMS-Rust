@@ -764,7 +764,8 @@ Panels (6 panels) :
 - Température eau actuelle
 - Température cible
 - Mode opérationnel
-- Historique des températures
+- Historique des températures : actuelle, consigne relue sur le LG, consigne demandée par la
+  règle (un écart durable signale un LG qui n'applique pas la consigne)
 - Mode de fonctionnement (Eco, Boost, Normal…)
 
 #### Dashboard 14 — Pi5 Monitoring Système

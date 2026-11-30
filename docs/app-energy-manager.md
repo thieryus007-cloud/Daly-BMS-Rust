@@ -570,7 +570,8 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
   capacité avant que la décharge compte de nouveau.
 
 **Flux du cycle** (toutes les 5 min) :
-1. `lg.get_state()` → mode actuel, température, consigne
+1. `lg.get_state()` → mode actuel, température, consigne ; contrôle de la consigne (voir
+   « Consigne : relecture et renvoi »)
 2. Suivi « cuve à température cible »
 3. Moyenne batterie du cycle — moins de 6 échantillons → cycle sauté
 4. Données MQTT (ac_ignore, soc) — cycle sauté si absentes
@@ -578,12 +579,24 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
    `/api/rules-status`)
 6. Si cible ≠ mode actuel **et** `mode_change_min_secs` (900 s) écoulé depuis le dernier
    changement : `lg.set_mode(cible)` (synchrone), remise à zéro de la mesure batterie, puis
-   consigne après `temp_set_delay_secs` (15 s) dans une tâche Tokio séparée **non bloquante**
+   consigne après `temp_set_delay_secs` (15 s) dans une tâche Tokio séparée **non bloquante**,
+   relue 30 s plus tard
 7. Démarrage (mode qui consomme plus) → tolérance de démarrage ; descente pour décharge →
    verrou
 
 > Le délai de 15 min entre deux changements ne s'applique qu'au cycle ; la coupure rapide
 > passe outre (un changement par la coupure rapide relance aussi ce délai).
+
+**Consigne : relecture et renvoi.** Une réponse « OK » du cloud ThinQ ne garantit pas que le
+LG applique la consigne : un autre client ThinQ (intégration Home Assistant) peut la ramener
+à sa propre valeur en ~12 s. La règle ne considère donc que la consigne **relue** :
+- 30 s après chaque envoi, relecture du LG ; écart → avertissement dans le journal ;
+- à chaque cycle de 5 min (au moins 60 s après un envoi de mode), LG dans le mode demandé et
+  consigne relue ≠ demandée (à 0,5 °C près) → renvoi, au plus 3 fois
+  (`rules::target_check`) ; ensuite une seule erreur dans le journal et plus de renvoi
+  jusqu'au prochain envoi ;
+- l'état partagé, Venus et `wh_target_temp_c` portent toujours la consigne relue ;
+  `wh_target_requested_c` porte la consigne demandée.
 
 **Sorties** :
 - API LG ThinQ POST `/control` (mode + temp)
@@ -593,8 +606,10 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
 - `/api/rules-status` → `water_heater.rule` : cible et raison de la dernière décision,
   batterie (moyenne du cycle, moyenne de la dernière minute rafraîchie toutes les 30 s), verrou
   (mode maximal + échéance), production bridée, tolérance de démarrage (échéance + Wh fournis
-  par la batterie). La carte « Gestion Chauffe-eau » de `monitor.html` affiche cette décision
-  telle quelle (elle ne recalcule pas la règle).
+  par la batterie), consigne demandée (valeur, mode, depuis quand elle n'est pas appliquée,
+  renvois). La carte « Gestion Chauffe-eau » de `monitor.html` affiche cette décision
+  telle quelle (elle ne recalcule pas la règle) ; « Temp. cible » est la consigne relue,
+  en orange avec un avertissement si elle diffère de la consigne demandée.
 
 **Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`
 
@@ -1072,6 +1087,7 @@ websocat ws://192.168.1.141:8081/live
     "start_grace_secs": 300,
     "start_grace_max_wh": 40.0,
     "full_battery_soc_pct": 98.0,
+    "target_resends_max": 3,
     "rule": {
       "target": "TURBO",
       "reason": "batterie pleine",
@@ -1082,7 +1098,11 @@ websocat ws://192.168.1.141:8081/live
       "lock_until": null,
       "production_curtailed": true,
       "start_grace_until": "2026-11-21T12:11:19Z",
-      "start_used_wh": 12.0
+      "start_used_wh": 12.0,
+      "target_requested_c": 60.0,
+      "target_requested_mode": "TURBO",
+      "target_refused_since": null,
+      "target_resends": 0
     }
   },
   "charge_current": {
@@ -1545,6 +1565,7 @@ mosquitto_sub -h 127.0.0.1 -p 1883 -t 'N/d81d13b31a8b/#' -C 5 -v
 | Dashboard affiche cumul brut (pvinv) | Baseline MQTT absente ou incorrecte | Vérifier `pvinv_baseline` retained MQTT : `mosquitto_sub -h 127.0.0.1 -t 'santuario/persist/pvinv_baseline' -C 1` |
 | Données Venus OS absentes (N/... silencieux) | Keepalive non reçu par le GX | Vérifier energy-manager actif ; forcer keepalive : `mosquitto_pub -h 127.0.0.1 -p 1883 -t 'R/d81d13b31a8b/keepalive' -m ''` |
 | Mode PAC LG ne change pas | Cooldown (900 s) non expiré, ou irradiance/SOC non mis à jour | Vérifier `/api/rules-status` ; vérifier logs `journalctl -u energy-manager -f` |
+| Consigne LG relue ≠ demandée (avertissement orange, « renvois abandonnés ») | Un autre client ThinQ impose sa consigne (ex. intégration LG ThinQ de Home Assistant ou une de ses automatisations) | Désactiver cet autre client ; vérifier en réglant la consigne depuis l'appli ou l'écran du LG : elle doit tenir |
 | DEYE ne se coupe pas malgré fréquence haute | Fréquence lue sur un autre appareil ou une autre instance | `/api/rules-status` → `deye.freq_source` et `deye.freq_hz` ; vérifier `freq_source` (`[energy_manager.deye]`) et `inverter_rs_instance` (topic `N/{pid}/inverter/{rs}/Ac/Out/L1/F`) dans Config.toml |
 | `panic=abort` → redémarrage systemd | Comportement normal (supervision fail-fast) | Inspecter les logs avant l'arrêt pour identifier la cause |
 

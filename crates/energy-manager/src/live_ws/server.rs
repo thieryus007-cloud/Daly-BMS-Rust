@@ -229,8 +229,10 @@ struct WaterHeaterCard {
     start_grace_secs:    u64,
     start_grace_max_wh:  f64,
     full_battery_soc_pct: f64,
+    /// Renvois de consigne permis avant abandon (`rule.target_resends` au-delà : abandon).
+    target_resends_max:  u32,
     /// Dernière décision du control_task : cible, raison, batterie (cycle / minute), verrou,
-    /// production bridée, tolérance de démarrage.
+    /// production bridée, tolérance de démarrage, consigne demandée / écart avec la relue.
     rule:                WaterHeaterRuleStatus,
 }
 
@@ -321,6 +323,7 @@ async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
             start_grace_secs:    wh_cfg.start_grace_secs,
             start_grace_max_wh:  wh_cfg.start_grace_max_wh,
             full_battery_soc_pct: wh_cfg.full_battery_soc_pct,
+            target_resends_max:  crate::logic::water_heater::MAX_TARGET_RESENDS,
             rule:                s.water_heater_rule.clone(),
         },
         charge_current: ChargeCurrent {

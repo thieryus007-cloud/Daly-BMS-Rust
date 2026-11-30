@@ -329,6 +329,15 @@ pub struct WaterHeaterRuleStatus {
     /// …et énergie fournie par la batterie depuis le démarrage (Wh), comparée à
     /// `start_grace_max_wh`.
     pub start_used_wh: Option<f64>,
+    /// Consigne (°C) envoyée au LG par le dernier envoi réussi…
+    pub target_requested_c: Option<f64>,
+    /// …pour ce mode (HEAT_PUMP / TURBO / VACATION).
+    pub target_requested_mode: Option<String>,
+    /// Depuis quand la consigne relue sur le LG diffère de la consigne demandée, LG dans le
+    /// mode demandé (None : conforme ou pas encore relue).
+    pub target_refused_since: Option<DateTime<Utc>>,
+    /// Renvois de la consigne depuis le dernier envoi (au-delà du maximum : abandon).
+    pub target_resends: u32,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

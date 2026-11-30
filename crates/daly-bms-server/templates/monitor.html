@@ -152,6 +152,7 @@
           </div>
         </div>
         <div style="font-family:monospace;font-size:0.62rem;color:#475569;margin-bottom:0.35rem;">LG lu le : <span id="wh-read-ts">—</span></div>
+        <div id="wh-target-warn" style="display:none;font-family:monospace;font-size:0.65rem;color:#fb923c;margin-bottom:0.35rem;"></div>
         <div id="rule-grid" style="display:flex;flex-direction:column;gap:0.35rem;"></div>
         <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.35rem;">
           <span style="font-family:monospace;font-size:0.65rem;color:#475569;">→</span>
@@ -510,10 +511,32 @@ async function fetchRulesStatus() {
     if (modeEl) { modeEl.textContent = whMode; modeEl.style.color = modeColors ? modeColors[1] : '#f87171'; }
     const tempEl = document.getElementById('wh-temp-val');
     if (tempEl) tempEl.textContent = wh?.current_temp_c != null ? wh.current_temp_c.toFixed(1) + ' °C' : '—';
+    // Temp. cible = consigne RELUE sur le LG ; écart avec la consigne demandée par la règle
+    // (LG dans le mode demandé) → orange + avertissement (21–30/11 : ramenée à 45 °C par HA).
+    const whRule = wh?.rule ?? {};
+    const tgtRefused = whRule.target_refused_since ?? null;
     const tgtEl = document.getElementById('wh-target-val');
-    if (tgtEl) tgtEl.textContent = wh?.target_temp_c != null ? wh.target_temp_c.toFixed(1) + ' °C' : '—';
+    if (tgtEl) {
+      tgtEl.textContent = wh?.target_temp_c != null ? wh.target_temp_c.toFixed(1) + ' °C' : '—';
+      tgtEl.style.color = tgtRefused ? '#fb923c' : '#a78bfa';
+    }
     const readTs = document.getElementById('wh-read-ts');
     if (readTs) readTs.textContent = fmtTs(wh?.last_read_ts);
+    const tgtWarn = document.getElementById('wh-target-warn');
+    if (tgtWarn) {
+      if (tgtRefused && whRule.target_requested_c != null) {
+        const maxR = wh?.target_resends_max ?? 3;
+        const nR = whRule.target_resends ?? 0;
+        const relue = wh?.target_temp_c != null ? wh.target_temp_c.toFixed(0) + ' °C' : '—';
+        tgtWarn.textContent = `⚠ Consigne demandée ${whRule.target_requested_c.toFixed(0)} °C `
+          + `(${whRule.target_requested_mode ?? '—'}), relue ${relue} depuis ${fmtTs(tgtRefused)} — `
+          + (nR > maxR ? `renvois abandonnés après ${maxR} : un autre client ThinQ impose-t-il la consigne ?`
+                       : `renvoi ${nR}/${maxR}`);
+        tgtWarn.style.display = '';
+      } else {
+        tgtWarn.style.display = 'none';
+      }
+    }
 
     // ── Cuve à température cible : ≥ temp_max_c tenue ≥ temp_max_hold_secs → VACATION
     const tMaxC      = wh?.temp_max_c ?? 60;

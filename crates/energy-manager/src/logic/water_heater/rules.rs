@@ -151,6 +151,29 @@ pub fn fast_cut(
     (cut && current != WaterHeaterMode::Vacation).then(|| step_down(current))
 }
 
+/// Consigne relue sur le LG comparée à celle que la règle a demandée pour ce mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetCheck {
+    /// Consigne demandée ou relue inconnue : rien à juger.
+    Unknown,
+    /// Le LG applique la consigne demandée (à 0,5 °C près).
+    Confirmed,
+    /// Écart, et des renvois restent permis.
+    Resend,
+    /// Écart après `max_resends` renvois : on n'insiste plus (un autre client ThinQ peut
+    /// imposer sa propre consigne).
+    GiveUp,
+}
+
+pub fn target_check(requested: Option<f64>, read: Option<f64>, resends: u32, max_resends: u32) -> TargetCheck {
+    match (requested, read) {
+        (Some(req), Some(r)) if (req - r).abs() < 0.5 => TargetCheck::Confirmed,
+        (Some(_), Some(_)) if resends < max_resends => TargetCheck::Resend,
+        (Some(_), Some(_)) => TargetCheck::GiveUp,
+        _ => TargetCheck::Unknown,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +297,18 @@ mod tests {
         assert!(!battery_discharging(-50.0, 50.0)); // à la tolérance
         assert!(battery_discharging(-50.1, 50.0));
         assert!(battery_discharging(-2200.0, 50.0)); // Turbo non couvert par le solaire
+    }
+
+    #[test]
+    fn target_check_confirms_resends_then_gives_up() {
+        assert_eq!(target_check(Some(60.0), Some(60.0), 0, 3), TargetCheck::Confirmed);
+        assert_eq!(target_check(Some(60.0), Some(60.4), 3, 3), TargetCheck::Confirmed);
+        // LG ramené à 45 °C par un autre client (constaté du 21 au 30/11) : renvois bornés.
+        assert_eq!(target_check(Some(60.0), Some(45.0), 0, 3), TargetCheck::Resend);
+        assert_eq!(target_check(Some(60.0), Some(45.0), 2, 3), TargetCheck::Resend);
+        assert_eq!(target_check(Some(60.0), Some(45.0), 3, 3), TargetCheck::GiveUp);
+        assert_eq!(target_check(Some(60.0), Some(45.0), 4, 3), TargetCheck::GiveUp);
+        assert_eq!(target_check(None, Some(45.0), 0, 3), TargetCheck::Unknown);
+        assert_eq!(target_check(Some(60.0), None, 0, 3), TargetCheck::Unknown);
     }
 }

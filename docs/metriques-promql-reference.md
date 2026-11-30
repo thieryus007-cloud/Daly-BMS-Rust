@@ -518,7 +518,8 @@ pvinv_power_w
 | Métrique          | Unité | Description           |
 |-------------------|-------|-----------------------|
 | `wh_current_temp_c`| °C   | Température eau actuelle |
-| `wh_target_temp_c` | °C   | Température cible        |
+| `wh_target_temp_c` | °C   | Consigne relue sur le LG |
+| `wh_target_requested_c` | °C | Consigne demandée par la règle (écart durable avec `wh_target_temp_c` : LG qui n'applique pas la consigne) |
 | `wh_mode`          | code | Mode opérationnel        |
 
 ---

@@ -10,7 +10,7 @@ use tokio::time::{interval, sleep, Duration, MissedTickBehavior};
 use tracing::{debug, error, info, warn};
 use crate::bus::AppBus;
 use crate::config::WaterHeaterConfig;
-use crate::http_clients::lg_thinq::LgThinqClient;
+use crate::http_clients::lg_thinq::{LgSnapshot, LgThinqClient};
 use crate::mqtt::topics::publish;
 use crate::types::{EnergyState, LiveEvent, MqttOutgoing, WaterHeaterMode};
 
@@ -118,6 +118,14 @@ const SETTLE_SAMPLES: u32 = 2;
 /// Au-delà, `/State` ou `/MppOperationMode` d'un MPPT est périmé (Venus les republie toutes
 /// les ~25 s) : ce MPPT ne compte pas pour la production bridée.
 const MPPT_MAX_AGE_SECS: i64 = 120;
+/// Relecture de la consigne après son envoi. Mesuré le 30/11 : le cloud ThinQ renvoie la
+/// valeur demandée à +6 s ; une consigne écrasée par un autre client revient à +12 s.
+const TARGET_READBACK_SECS: u64 = 30;
+/// Renvois de la consigne (un par cycle de 5 min) avant abandon jusqu'au prochain envoi.
+pub(crate) const MAX_TARGET_RESENDS: u32 = 3;
+/// Le cycle de 5 min ne juge la consigne qu'à partir de ce délai après un envoi de mode
+/// (le temps de l'envoi différé de la consigne et de sa relecture).
+const TARGET_SETTLE_SECS: i64 = 60;
 
 /// Production solaire bridée batterie pleine, sur les MPPT aux mesures fraîches.
 fn production_curtailed_now(s: &EnergyState, now: DateTime<Utc>, full_soc_pct: f64) -> bool {
@@ -157,6 +165,87 @@ fn set_decision(s: &mut EnergyState, target: WaterHeaterMode, reason: &str, now:
     s.water_heater_rule.target = Some(target.to_lg_str().to_string());
     s.water_heater_rule.reason = Some(reason.to_string());
     s.water_heater_rule.decided_ts = Some(now);
+}
+
+/// État lu sur le LG → état partagé (valeurs relues, jamais les valeurs demandées).
+fn store_snapshot(s: &mut EnergyState, snap: &LgSnapshot, now: DateTime<Utc>) {
+    s.water_heater_mode = snap.mode;
+    s.water_heater_temp_c = snap.current_temp_c;
+    s.water_heater_target_c = snap.target_temp_c;
+    s.water_heater_last_read = Some(now);
+}
+
+/// Consigne relue sur le LG contre celle demandée pour ce mode : met à jour
+/// `target_refused_since` / `target_resends` et journalise. Renvoie la consigne à renvoyer
+/// (cycle de 5 min seulement : `may_resend`). LG dans un autre mode que celui de la consigne
+/// demandée : rien à juger (la règle de mode s'en charge).
+fn track_target(s: &mut EnergyState, snap: &LgSnapshot, now: DateTime<Utc>, may_resend: bool) -> Option<f64> {
+    let r = &mut s.water_heater_rule;
+    if r.target_requested_mode.as_deref() != Some(snap.mode.to_lg_str()) {
+        return None;
+    }
+    let requested = r.target_requested_c?;
+    let read = snap.target_temp_c;
+    let mode = snap.mode.to_lg_str();
+    match rules::target_check(Some(requested), read, r.target_resends, MAX_TARGET_RESENDS) {
+        rules::TargetCheck::Unknown => None,
+        rules::TargetCheck::Confirmed => {
+            if r.target_refused_since.take().is_some() {
+                info!("Water heater: consigne {requested:.0} °C ({mode}) de nouveau appliquée par le LG");
+            } else if !may_resend {
+                info!("Water heater: consigne {requested:.0} °C ({mode}) confirmée par le LG");
+            }
+            r.target_resends = 0;
+            None
+        }
+        rules::TargetCheck::Resend | rules::TargetCheck::GiveUp if !may_resend => {
+            r.target_refused_since.get_or_insert(now);
+            warn!(
+                "Water heater: consigne relue {read:?} °C au lieu de {requested:.0} °C ({mode}) \
+                 {TARGET_READBACK_SECS} s après l'envoi — renvoi au prochain cycle"
+            );
+            None
+        }
+        rules::TargetCheck::Resend => {
+            r.target_refused_since.get_or_insert(now);
+            r.target_resends += 1;
+            warn!(
+                "Water heater: consigne relue {read:?} °C au lieu de {requested:.0} °C ({mode}) — renvoi {}/{}",
+                r.target_resends, MAX_TARGET_RESENDS
+            );
+            Some(requested)
+        }
+        rules::TargetCheck::GiveUp => {
+            if r.target_resends == MAX_TARGET_RESENDS {
+                r.target_resends += 1; // une seule erreur journalisée
+                error!(
+                    "Water heater: consigne toujours relue {read:?} °C au lieu de {requested:.0} °C ({mode}) après \
+                     {MAX_TARGET_RESENDS} renvois — un autre client ThinQ (ex. Home Assistant) impose peut-être \
+                     la consigne ; plus de renvoi jusqu'au prochain envoi"
+                );
+            }
+            None
+        }
+    }
+}
+
+/// Relit le LG après un envoi de consigne : état partagé et Venus mis à jour avec les valeurs
+/// relues, écart signalé. Le renvoi éventuel est fait par le cycle de 5 min.
+async fn readback_target(lg: &LgThinqClient, bus: &AppBus, state: &Arc<RwLock<EnergyState>>) {
+    let snap = match lg.get_state().await {
+        Ok(snap) => snap,
+        Err(e) => {
+            warn!("Water heater: relecture de la consigne impossible : {e}");
+            return;
+        }
+    };
+    let now = Utc::now();
+    {
+        let mut s = state.write().await;
+        store_snapshot(&mut s, &snap, now);
+        track_target(&mut s, &snap, now, false);
+    }
+    publish_to_venus(bus, state).await;
 }
 
 /// Puissance batterie SmartShunt si la mesure est fraîche.
@@ -257,7 +346,13 @@ fn update_temp_max_tracking(
     }
 }
 
-async fn write_wh_metrics(vm_url: &str, mode: WaterHeaterMode, temp: Option<f64>, target: Option<f64>) {
+async fn write_wh_metrics(
+    vm_url: &str,
+    mode: WaterHeaterMode,
+    temp: Option<f64>,
+    target: Option<f64>,
+    requested: Option<f64>,
+) {
     let ts_ms = Utc::now().timestamp_millis();
     let mut lines = Vec::new();
     lines.push(format!("wh_mode{{}} {} {}", mode.to_venus_state(), ts_ms));
@@ -266,6 +361,11 @@ async fn write_wh_metrics(vm_url: &str, mode: WaterHeaterMode, temp: Option<f64>
     }
     if let Some(t) = target {
         lines.push(format!("wh_target_temp_c{{}} {} {}", t, ts_ms));
+    }
+    // Consigne demandée par la règle : un écart durable avec wh_target_temp_c (relue) signale
+    // un LG qui n'applique pas la consigne.
+    if let Some(t) = requested {
+        lines.push(format!("wh_target_requested_c{{}} {} {}", t, ts_ms));
     }
     let body = lines.join("\n");
     let url = format!("{}/api/v1/import/prometheus", vm_url);
@@ -321,11 +421,17 @@ async fn apply_mode(
             error!("LG set_target_temp error: {e}");
             return;
         }
+        // Réponse « OK » du cloud ThinQ ≠ consigne appliquée par le LG (21–30/11 : acceptée
+        // puis ramenée à 45 °C par un autre client) → on mémorise la demande et on relit.
         {
             let mut s = state2.write().await;
-            s.water_heater_target_c = Some(target_temp);
+            let r = &mut s.water_heater_rule;
+            r.target_requested_c = Some(target_temp);
+            r.target_requested_mode = Some(target_mode.to_lg_str().to_string());
+            r.target_resends = 0;
         }
-        publish_to_venus(&bus2, &state2).await;
+        sleep(Duration::from_secs(TARGET_READBACK_SECS)).await;
+        readback_target(&lg2, &bus2, &state2).await;
     });
     true
 }
@@ -450,18 +556,25 @@ async fn control_task(
                     "Water heater: LG get_state OK → mode={:?}, temp={:?}°C, target={:?}°C",
                     snap.mode, snap.current_temp_c, snap.target_temp_c
                 );
-                {
+                // Consigne relue contre consigne demandée, une fois l'envoi et sa relecture passés.
+                let settled = last_change.is_none_or(|t| (now - t).num_seconds() >= TARGET_SETTLE_SECS);
+                let (resend, requested) = {
                     let mut s = state.write().await;
-                    s.water_heater_mode     = snap.mode;
-                    s.water_heater_temp_c   = snap.current_temp_c;
-                    s.water_heater_target_c = snap.target_temp_c;
-                    s.water_heater_last_read = Some(now);
+                    store_snapshot(&mut s, &snap, now);
+                    let resend = if settled { track_target(&mut s, &snap, now, true) } else { None };
+                    (resend, s.water_heater_rule.target_requested_c)
+                };
+                if let Some(t) = resend {
+                    if let Err(e) = lg.set_target_temp(t).await {
+                        error!("LG set_target_temp (renvoi) error: {e}");
+                    }
                 }
                 write_wh_metrics(
                     &cfg.vm_url,
                     snap.mode,
                     snap.current_temp_c,
                     snap.target_temp_c,
+                    requested,
                 ).await;
                 Some(snap)
             }

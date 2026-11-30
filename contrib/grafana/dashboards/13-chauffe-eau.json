@@ -229,8 +229,17 @@
             "uid": "daly-metrics"
           },
           "expr": "wh_target_temp_c",
-          "legendFormat": "Temp. cible (°C)",
+          "legendFormat": "Consigne relue sur le LG (°C)",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "daly-metrics"
+          },
+          "expr": "wh_target_requested_c",
+          "legendFormat": "Consigne demandée par la règle (°C)",
+          "refId": "C"
         }
       ],
       "options": {
