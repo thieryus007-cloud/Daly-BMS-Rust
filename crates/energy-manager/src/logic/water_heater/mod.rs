@@ -652,8 +652,8 @@ async fn control_task(
             }
             None => {
                 warn!(
-                    "Water heater: irradiance_wm2=None (topic 'santuario/irradiance/raw' not received yet) \
-                     — treating as irradiance_low=true → target will be VACATION"
+                    "Water heater: irradiance inconnue (pas encore lue, ou capteur PRALRAN sans mesure \
+                     récente) — traitée comme irradiance faible → cible VACATION"
                 );
                 true
             }

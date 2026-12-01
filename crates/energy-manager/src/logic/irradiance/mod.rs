@@ -22,17 +22,25 @@ async fn http_poll_task(bms_server_url: String, state: Arc<RwLock<EnergyState>>,
             Ok(resp) if resp.status().is_success() => {
                 match resp.json::<serde_json::Value>().await {
                     Ok(json) => {
-                        if let Some(wm2) = json.get("irradiance_wm2").and_then(|v| v.as_f64()) {
-                            let connected = json.get("connected").and_then(|v| v.as_bool()).unwrap_or(true);
-
-                            debug!("Irradiance HTTP: raw={wm2}, connected={connected}");
-
-                            if !connected {
-                                warn!("Irradiance HTTP: sensor disconnected (connected=false), keeping last value");
-                                continue;
+                        // Capteur jamais lu, muet ou bus RS485 indisponible (mesure périmée côté
+                        // daly-bms-server) : irradiance inconnue. Garder la dernière valeur ferait
+                        // croire au soleil (01/12 : 672 W/m² figés 1 h 30 pendant une panne du bus).
+                        let connected = json.get("connected").and_then(|v| v.as_bool()).unwrap_or(true);
+                        if !connected {
+                            if state.write().await.irradiance_wm2.take().is_some() {
+                                warn!(
+                                    "Irradiance HTTP: capteur PRALRAN sans mesure récente (âge {:?} s) → irradiance inconnue",
+                                    json.get("age_s").and_then(|v| v.as_i64())
+                                );
                             }
+                            continue;
+                        }
+                        if let Some(wm2) = json.get("irradiance_wm2").and_then(|v| v.as_f64()) {
+                            debug!("Irradiance HTTP: raw={wm2}");
 
-                            state.write().await.irradiance_wm2 = Some(wm2);
+                            if state.write().await.irradiance_wm2.replace(wm2).is_none() {
+                                info!("Irradiance HTTP: mesure disponible ({wm2:.0} W/m²)");
+                            }
 
                             if rules::validate(wm2) {
                                 bus.emit_live(crate::types::LiveEvent::new(

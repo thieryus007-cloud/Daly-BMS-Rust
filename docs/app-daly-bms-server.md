@@ -394,7 +394,7 @@ Toutes les routes sont enregistrées dans `crates/daly-bms-server/src/api/mod.rs
 | `GET` | `/api/v1/system/logs` | Logs récents du serveur |
 | `GET` | `/api/v1/config` | Configuration active (sans secrets, champs sensibles masqués) |
 | `GET` | `/api/v1/discover` | Découverte live des adresses actives sur le bus RS485 |
-| `GET` | `/api/v1/irradiance/status` | État et dernière mesure du capteur PRALRAN (irradiance W/m²) |
+| `GET` | `/api/v1/irradiance/status` | État et dernière mesure du capteur PRALRAN (irradiance W/m²). Mesure de plus de 120 s → `connected: false`, `stale: true`, `irradiance_wm2: null` (valeur dans `last_irradiance_wm2`, âge dans `age_s`) ; elle n'est alors plus republiée sur `santuario/irradiance/raw` |
 | `POST` | `/api/v1/solar/mppt-yield` | Injecter / mettre à jour le yield MPPT (depuis energy-manager) |
 
 ### 6.2 Venus (cache D-Bus / MQTT)

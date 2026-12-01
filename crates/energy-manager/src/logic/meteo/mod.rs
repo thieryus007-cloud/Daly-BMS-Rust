@@ -55,7 +55,9 @@ pub async fn publish_all(bus: &AppBus, state: &Arc<RwLock<EnergyState>>) {
 
     // santuario/meteo/venus — irradiance + solar + wind
     let meteo_payload = json!({
-        "Irradiance":    s.irradiance_wm2,
+        // Irradiance inconnue → 0 : dbus-mqtt-venus attend un nombre (un null ferait
+        // rejeter tout le payload météo, production du jour et MPPT compris).
+        "Irradiance":    s.irradiance_wm2.unwrap_or(0.0),
         "TodaysYield":   s.total_yield_today_kwh,
         "YieldYesterday": s.yield_yesterday_kwh,
         "WindSpeed":     s.wind_speed_ms,

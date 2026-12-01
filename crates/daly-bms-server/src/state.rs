@@ -861,9 +861,13 @@ impl AppState {
         }
         *self.irradiance_value.write().await = Some(snap);
     }
-    /// Retourne la dernière mesure d'irradiance (None si jamais reçue).
+    /// Retourne la dernière mesure d'irradiance (None si jamais reçue), quel que soit son âge.
     pub async fn latest_irradiance(&self) -> Option<IrradianceSnapshot> {
         self.irradiance_value.read().await.clone()
+    }
+    /// Dernière mesure d'irradiance si elle est récente (voir `IrradianceSnapshot::is_fresh`).
+    pub async fn fresh_irradiance(&self) -> Option<IrradianceSnapshot> {
+        self.latest_irradiance().await.filter(IrradianceSnapshot::is_fresh)
     }
     /// Enregistre un snapshot Tasmota dans le ring buffer correspondant.
     pub async fn on_tasmota_snapshot(&self, snap: TasmotaSnapshot) {

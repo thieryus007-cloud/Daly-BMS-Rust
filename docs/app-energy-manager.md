@@ -708,6 +708,10 @@ fn validate(raw: f64) -> bool { (0.0..=2000.0).contains(&raw) } // W/m²
 **Comportement** :
 - `irradiance_wm2` toujours mis à jour dans EnergyState (même hors plage)
 - LiveEvent WebSocket `"irradiance"` émis uniquement si `valid==true`
+- Réponse `connected: false` (capteur jamais lu, ou dernière mesure de plus de 120 s : capteur
+  muet, bus RS485 indisponible) → `irradiance_wm2 = None` (« irradiance inconnue », un warn au
+  passage). La règle chauffe-eau traite l'inconnu comme une irradiance faible (VACATION) ; le
+  payload `santuario/meteo/venus` envoie alors `Irradiance: 0` (dbus-mqtt-venus attend un nombre).
 
 > ⚠️ **Note de correction** : Le topic MQTT `santuario/irradiance/raw` est **souscrit** dans `mqtt/topics.rs` mais **aucun module ne le traite** — dead code. La source réelle est le polling HTTP vers daly-bms-server.
 

@@ -85,7 +85,9 @@ pub async fn get_logs(
 
 /// GET /api/v1/irradiance/status
 ///
-/// Retourne la dernière mesure du capteur d'irradiance PRALRAN.
+/// Retourne la dernière mesure du capteur d'irradiance PRALRAN. Une mesure périmée
+/// (voir `IrradianceSnapshot::is_fresh`) donne `connected: false`, `stale: true` et
+/// `irradiance_wm2: null` ; la valeur reste lisible dans `last_irradiance_wm2`.
 pub async fn get_irradiance_status(State(state): State<AppState>) -> impl IntoResponse {
     let kwh    = *state.mppt_yield_kwh.read().await;
     let dc_pv  = *state.dc_pv_power_w.read().await;
@@ -96,10 +98,13 @@ pub async fn get_irradiance_status(State(state): State<AppState>) -> impl IntoRe
         Some(snap) => (
             StatusCode::OK,
             Json(json!({
-                "connected": true,
+                "connected": snap.is_fresh(),
+                "stale": !snap.is_fresh(),
+                "age_s": snap.age_secs(),
                 "address": format!("{:#04x}", snap.address),
                 "name": snap.name,
-                "irradiance_wm2": snap.irradiance_wm2,
+                "irradiance_wm2": snap.is_fresh().then_some(snap.irradiance_wm2),
+                "last_irradiance_wm2": snap.irradiance_wm2,
                 "timestamp": snap.timestamp.to_rfc3339(),
                 "total_yield_kwh": kwh,
                 "dc_pv_power_w":   dc_pv,

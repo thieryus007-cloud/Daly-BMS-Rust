@@ -155,7 +155,8 @@ pub async fn run_mqtt_bridge(state: AppState, cfg: MqttConfig, addr_map: HashMap
 
         // ── Irradiance PRALRAN → santuario/irradiance/raw ────────────────────
         // Même topic que l'ancien irradiance_reader.py → Node-RED inchangé.
-        if let Some(snap) = state.latest_irradiance().await {
+        // Mesure périmée (capteur muet, bus RS485 indisponible) : plus republiée.
+        if let Some(snap) = state.fresh_irradiance().await {
             if let Err(e) = publish_irradiance(&client, &cfg, snap.irradiance_wm2).await {
                 error!("MQTT publish irradiance erreur : {:?}", e);
             }
