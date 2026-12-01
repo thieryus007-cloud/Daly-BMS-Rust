@@ -45,6 +45,10 @@ askama         = "0.12"
 sd-notify     = { workspace = true }
 tokio-metrics = { workspace = true }
 
+# SocketCAN brut (lecture des cartes parallèles DL-WNT, module bms_can).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 # Allocator jemalloc — remplace glibc malloc pour éliminer la fragmentation
 # heap observée en prod (RSS qui croît à chaque burst dashboard sans
 # redescendre). jemalloc rend agressivement les pages au kernel.

@@ -322,7 +322,8 @@ async fn poll_device(
 // =============================================================================
 
 /// Calcule le temps estimé jusqu'à la décharge complète (secondes).
-fn compute_time_to_go(capacity_ah: f32, current_a: f32) -> u32 {
+/// Public : réutilisé par la lecture CAN des cartes parallèles (daly-bms-server).
+pub fn compute_time_to_go(capacity_ah: f32, current_a: f32) -> u32 {
     if current_a >= 0.0 || capacity_ah <= 0.0 {
         return 0;
     }
@@ -331,7 +332,8 @@ fn compute_time_to_go(capacity_ah: f32, current_a: f32) -> u32 {
 }
 
 /// Calcule la map TimeToSoC : SOC% → secondes pour atteindre ce palier.
-fn compute_time_to_soc(
+/// Public : réutilisé par la lecture CAN des cartes parallèles (daly-bms-server).
+pub fn compute_time_to_soc(
     current_soc: f32,
     current_a: f32,
     installed_ah: f32,

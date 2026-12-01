@@ -53,6 +53,12 @@ pub struct AppConfig {
     #[serde(default)]
     pub bms: Vec<BmsDeviceConfig>,
 
+    /// Lecture des BMS via le bus CAN des cartes parallèles DL-WNT (écoute seule).
+    /// Activée, elle remplace le polling RS485 des BMS (`serial.addresses` ignoré) ;
+    /// le bus RS485 reste utilisé pour les ET112, l'ATS et le PRALRAN.
+    #[serde(default)]
+    pub bms_can: BmsCanConfig,
+
     /// Configuration ET112 (compteurs Carlo Gavazzi RS485)
     #[serde(default)]
     pub et112: Et112Config,
@@ -170,6 +176,14 @@ impl AppConfig {
         if let Some(irr) = &self.irradiance {
             nz("irradiance.poll_interval_ms", irr.poll_interval_ms)?;
         }
+        if self.bms_can.enabled {
+            nz("bms_can.publish_interval_ms", self.bms_can.publish_interval_ms)?;
+            nz("bms_can.stale_after_ms", self.bms_can.stale_after_ms)?;
+            anyhow::ensure!(
+                !self.bms_can.interface.trim().is_empty(),
+                "config invalide : `bms_can.interface` est vide"
+            );
+        }
         anyhow::ensure!(
             !self.api.bind.trim().is_empty(),
             "config invalide : `api.bind` est vide"
@@ -249,6 +263,41 @@ pub struct SerialConfig {
     /// Liste explicite d'adresses BMS (ex: ["0x01", "0x02"])
     #[serde(default)]
     pub addresses: Vec<String>,
+}
+
+// =============================================================================
+// Configuration BMS via CAN (cartes parallèles DL-WNT)
+// =============================================================================
+
+/// Lecture passive du bus CAN des cartes parallèles Daly DL-WNT.
+///
+/// Le pack N (adresse DIP de sa carte) alimente le `[[bms]]` d'adresse N.
+///
+/// ```toml
+/// [bms_can]
+/// enabled             = true
+/// interface           = "can0"   # mise en écoute seule par can0-listen.service
+/// publish_interval_ms = 2000     # cadence de publication des snapshots
+/// stale_after_ms      = 10000    # pack non publié au-delà de ce silence
+/// ```
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct BmsCanConfig {
+    pub enabled: bool,
+    pub interface: String,
+    pub publish_interval_ms: u64,
+    pub stale_after_ms: u64,
+}
+
+impl Default for BmsCanConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interface: "can0".to_string(),
+            publish_interval_ms: 2000,
+            stale_after_ms: 10_000,
+        }
+    }
 }
 
 // =============================================================================

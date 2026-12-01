@@ -1,0 +1,24 @@
+# can0 en écoute seule à 500 kbit/s — bus CAN des cartes parallèles Daly DL-WNT.
+#
+# Le Pi5 lit les BMS sur ce bus SANS JAMAIS ÉMETTRE (listen-only : pas même
+# d'accusé de réception) ; daly-bms-server ([bms_can]) décode les trames.
+# Dongle USB : DSD TECH SH-C31G (candleLight / gs_usb), interrupteur BOOT sur
+# OFF, R120 sur ON. Rattachée au périphérique réseau can0 : relancée à chaque
+# (re)branchement du dongle.
+# NB : le firmware gs_usb de ce dongle refuse `restart-ms` et `berr-reporting`.
+
+[Unit]
+Description=CAN can0 en écoute seule 500 kbit/s (cartes parallèles Daly)
+BindsTo=sys-subsystem-net-devices-can0.device
+After=sys-subsystem-net-devices-can0.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/ip link set can0 down
+ExecStart=/usr/sbin/ip link set can0 type can bitrate 500000 listen-only on
+ExecStart=/usr/sbin/ip link set can0 up
+ExecStop=-/usr/sbin/ip link set can0 down
+
+[Install]
+WantedBy=sys-subsystem-net-devices-can0.device

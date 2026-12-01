@@ -63,21 +63,24 @@
 
 ---
 
-## 1. Vue d'ensemble du bus RS485
+## 1. Vue d'ensemble des bus RS485 et CAN
 
 ```
-Bus RS485 unifié /dev/ttyUSB0 (9600-8N1)
+Bus RS485 /dev/serial/by-id/…BG03CWA2 (9600-8N1) — Pi5 seul maître, Modbus RTU
 │
-├── 0x01 → BMS-360Ah (Daly)
-├── 0x02 → BMS-320Ah (Daly)
-├── 0x03 → BMS-620Ah (Daly)
-├── 0x05 → PRALRAN irradiance (Modbus RTU)
-├── 0x06 → ATS CHINT NXZB (Modbus RTU)
+├── 0x05 → PRALRAN irradiance
+├── 0x06 → ATS CHINT NXZB
 ├── 0x07 → ET112 Micro-Onduleurs (SN 119253X)
 ├── 0x08 → ET112 Maison (SN 119215X)
 └── 0x09 → ET112 Réseau (SN 061077X)
+
+Bus CAN parallèle Daly (500 kbit/s) — Pi5 en écoute seule (dongle USB SH-C31G, can0)
+│
+├── pack 1 → carte DL-WNT DIP 1 ─UART─ BMS-360Ah (+ écran tactile Daly)
+├── pack 2 → carte DL-WNT DIP 2 ─UART─ BMS-320Ah
+└── pack 3 → carte DL-WNT DIP 3 ─UART─ BMS-620Ah
                 │
-                │ Modbus RTU / Daly UART (polling)
+                │ Modbus RTU (polling) + CAN (écoute)
                 ▼
 daly-bms-server (Pi5 :8080)
   ├── REST API + WebSocket
@@ -92,6 +95,25 @@ dbus-mqtt-venus (GX 192.168.1.120)
 
 Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Venus OS et n'héberge que `dbus-mqtt-venus`. Voir [./app-daly-bms-server.md] pour le détail du serveur RS485/API et [./app-dbus-mqtt-venus.md] pour le bridge D-Bus.
 
+### 1.1 BMS sur le bus CAN des cartes parallèles DL-WNT
+
+- **Câblage** : chaque BMS est relié à sa carte parallèle DL-WNT par l'UART ; les
+  cartes sont chaînées par câble CAN (RJ45) ; l'écran tactile Daly est sur le port
+  écran d'une carte. Le dongle USB-CAN DSD TECH SH-C31G (BOOT sur OFF, R120 sur ON)
+  est relié à la prise CAN libre d'une carte : broche 5 → CAN-H, 4 → CAN-L,
+  3 → CAN-GND (CAN-5V non branché).
+- **Adressage** : le numéro de carte (« board number ») de **chaque BMS doit être 1**
+  (réglage logiciel PC Daly) — une carte DL-WNT n'obtient aucune donnée d'un BMS
+  réglé autrement. Le numéro de pack est l'adresse DIP de la carte (1, 2, 3) ; il
+  sert d'adresse `[[bms]]` côté Pi5 (pack N → `bms/N/venus`, instance 150 + N).
+- **Pi5** : `contrib/can0-listen.service` met `can0` en écoute seule à 500 kbit/s à
+  chaque branchement du dongle ; `daly-bms-server` (`[bms_can] enabled = true`)
+  décode les trames et publie les BMS à la place du polling RS485. Le Pi5 n'émet
+  jamais sur ce bus : pas d'écriture BMS depuis le Pi5 (calibration SOC, MOS → appli
+  ou écran Daly). Les alarmes et l'équilibrage ne sont pas encore décodés (publiés à 0).
+- **Vérification** : `ip -details -statistics link show can0` (état `LISTEN-ONLY`,
+  compteur RX qui augmente) et `journalctl -u daly-bms | grep CAN`.
+
 ---
 
 ## 2. Inventaire RS485 — table de référence
@@ -102,9 +124,9 @@ Bus `/dev/ttyUSB0` — paramètres : 9600 bauds, 8N1 :
 
 | Addr | Appareil | Type D-Bus | Topic MQTT (préfixe `santuario/`) | Instance D-Bus |
 |------|----------|-----------|-----------------------------------|---------------|
-| `0x01` | BMS-360Ah (Daly) | `battery.mqtt_1` | `bms/1/venus` | 151 |
-| `0x02` | BMS-320Ah (Daly) | `battery.mqtt_2` | `bms/2/venus` | 152 |
-| `0x03` | BMS-620Ah (Daly) | `battery.mqtt_3` | `bms/3/venus` | 153 |
+| pack 1 (CAN) | BMS-360Ah (Daly) | `battery.mqtt_1` | `bms/1/venus` | 151 |
+| pack 2 (CAN) | BMS-320Ah (Daly) | `battery.mqtt_2` | `bms/2/venus` | 152 |
+| pack 3 (CAN) | BMS-620Ah (Daly) | `battery.mqtt_3` | `bms/3/venus` | 153 |
 | `0x05` | PRALRAN irradiance | `meteo` (singleton) | `irradiance/raw` | 40 |
 | `0x06` | ATS CHINT NXZB | `switch.mqtt_1` | `switch/1/venus` | 60 |
 | `0x07` | ET112-Micro-Onduleurs (SN 119253X) | `pvinverter.mqtt_7` | `pvinverter/7/venus` | 32 |

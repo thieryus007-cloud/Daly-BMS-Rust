@@ -244,6 +244,26 @@ for svc in daly-bms energy-manager; do
     fi
 done
 
+# ── 5.ter can0 en écoute seule (bus CAN des cartes parallèles Daly) ──────────
+# Rattachée au périphérique can0 (WantedBy=…device) : active à chaque
+# (re)branchement du dongle. Sans effet tant que le dongle est absent.
+CAN_UNIT=can0-listen.service
+if [[ -f "contrib/$CAN_UNIT" ]]; then
+    if sudo diff -q "contrib/$CAN_UNIT" "/etc/systemd/system/$CAN_UNIT" >/dev/null 2>&1; then
+        info "Unité $CAN_UNIT à jour"
+    elif $DRY_RUN; then
+        warn "[dry-run] unité $CAN_UNIT modifiée → serait copiée + activée"
+    else
+        sudo cp "contrib/$CAN_UNIT" "/etc/systemd/system/$CAN_UNIT"
+        sudo systemctl daemon-reload
+        sudo systemctl enable "$CAN_UNIT" >/dev/null 2>&1 || true
+        if ip link show can0 >/dev/null 2>&1; then
+            sudo systemctl restart "$CAN_UNIT" || warn "$CAN_UNIT : échec de la mise en écoute de can0"
+        fi
+        info "Unité $CAN_UNIT installée et activée"
+    fi
+fi
+
 # ── 5.quater Sauvegarde redb : script + service oneshot + timer quotidien ─────
 # Copie périodique crash-consistent de metrics.redb (#3, incident 2026-07-09).
 # Protège contre une corruption AVÉRÉE (quarantaine auto → base recréée vide) :

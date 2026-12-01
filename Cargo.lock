@@ -772,6 +772,7 @@ dependencies = [
  "daly-bms-core",
  "futures",
  "lettre",
+ "libc",
  "metrics-store",
  "reqwest",
  "rs485-bus",

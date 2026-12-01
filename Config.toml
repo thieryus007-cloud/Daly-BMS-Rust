@@ -46,7 +46,19 @@ auto_discover_end   = 16
 
 # Liste explicite des BMS (recommandé en production)
 # Format : "0x01,0x02,0x03" ou tableau TOML ["0x01", "0x02"]
+# Ignorée quand [bms_can] est activé (BMS lus sur le CAN des cartes parallèles).
 addresses = ["0x01", "0x02", "0x03"]
+
+
+[bms_can]
+# Lecture des BMS sur le bus CAN des cartes parallèles Daly DL-WNT (écoute seule).
+# Activé : remplace le polling RS485 des BMS ; le bus RS485 ne sert plus qu'aux
+# ET112, à l'ATS et au PRALRAN. Le pack N (DIP de sa carte) = [[bms]] d'adresse N.
+# can0 est mis en écoute seule 500 kbit/s par contrib/can0-listen.service.
+enabled             = false
+interface           = "can0"
+publish_interval_ms = 2000    # cadence de publication des snapshots
+stale_after_ms      = 10000   # au-delà de ce silence, le pack n'est plus publié
 
 
 [api]

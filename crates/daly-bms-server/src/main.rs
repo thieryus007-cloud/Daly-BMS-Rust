@@ -9,6 +9,7 @@
 //! ```
 
 mod autodetect;
+mod bms_can;
 mod config;
 mod ats;
 mod console;
@@ -62,6 +63,21 @@ use tracing_appender::rolling;
 ///
 /// NB : à n'utiliser QUE pour les boucles externes longue durée — jamais pour
 /// les tâches transitoires par-snapshot (qui se terminent normalement).
+/// Paramètres d'un BMS : valeurs par défaut de `[serial]` + surcharges `[[bms]]`.
+/// Commun au polling RS485 et à la lecture CAN des cartes parallèles.
+fn bms_device_config(config: &AppConfig, addr: u8) -> BmsConfig {
+    let mut bms = BmsConfig::new(addr);
+    bms.cell_count        = config.serial.default_cell_count;
+    bms.temp_sensor_count = config.serial.default_temp_sensors;
+    if let Some(dev_cfg) = config.bms.iter().find(|b| b.parsed_address() == Some(addr)) {
+        if let Some(n)  = &dev_cfg.name          { bms.name = n.clone(); }
+        if let Some(c)  = dev_cfg.capacity_ah     { bms.installed_capacity_ah   = c; }
+        if let Some(mc) = dev_cfg.max_charge_a    { bms.max_charge_current_a    = mc; }
+        if let Some(md) = dev_cfg.max_discharge_a { bms.max_discharge_current_a = md; }
+    }
+    bms
+}
+
 fn spawn_critical<F>(fut: F)
 where
     F: std::future::Future<Output = ()> + Send + 'static,
@@ -219,6 +235,7 @@ async fn main() -> anyhow::Result<()> {
                 alerts:      config::AlertsConfig::default(),
                 read_only:   config::ReadOnlyConfig::default(),
                 bms:         Vec::new(),
+                bms_can:     config::BmsCanConfig::default(),
                 et112:       config::Et112Config::default(),
                 irradiance:  None,
                 ats:         None,
@@ -487,6 +504,27 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // ── BMS via CAN (cartes parallèles DL-WNT, écoute seule) ──────────────────
+    // Indépendant du port RS485 : le pack N alimente le [[bms]] d'adresse N.
+    if config.bms_can.enabled {
+        let devices: Vec<BmsConfig> = config
+            .bms
+            .iter()
+            .filter_map(|b| b.parsed_address())
+            .map(|addr| bms_device_config(&config, addr))
+            .collect();
+        info!(
+            interface = %config.bms_can.interface,
+            packs = ?devices.iter().map(|d| format!("{} = {}", d.address, d.name)).collect::<Vec<_>>(),
+            "Démarrage lecture BMS via CAN (cartes parallèles, écoute seule)"
+        );
+        let can_cfg = config.bms_can.clone();
+        let state_can = state.clone();
+        spawn_critical(async move {
+            bms_can::run(can_cfg, devices, state_can).await;
+        });
+    }
+
     // ── Mode HARDWARE ──────────────────────────────────────────────────────────
     // TEMPORAIRE — audit fuite mémoire phase 2.9 : flag DALY_DISABLE_RS485 pour
     // bypasser TOUT le polling RS485 (BMS + ET112 + ATS + irradiance). Permet
@@ -645,24 +683,21 @@ async fn main() -> anyhow::Result<()> {
                         config.bms_addresses()
                     };
 
+                    // BMS lus par le bus CAN des cartes parallèles : plus de polling RS485.
+                    let addresses = if config.bms_can.enabled {
+                        if !addresses.is_empty() {
+                            info!("BMS lus via CAN ([bms_can]) — polling RS485 des BMS désactivé, \
+                                   bus RS485 réservé aux ET112 / ATS / PRALRAN");
+                        }
+                        Vec::new()
+                    } else {
+                        addresses
+                    };
+
                     if !addresses.is_empty() {
                         let devices: Vec<BmsConfig> = addresses
                             .iter()
-                            .map(|&addr| {
-                                let mut bms = BmsConfig::new(addr);
-                                bms.cell_count        = config.serial.default_cell_count;
-                                bms.temp_sensor_count = config.serial.default_temp_sensors;
-                                // Surcharges depuis [[bms]] si présentes
-                                if let Some(dev_cfg) = config.bms.iter()
-                                    .find(|b| b.parsed_address() == Some(addr))
-                                {
-                                    if let Some(n)  = &dev_cfg.name           { bms.name = n.clone(); }
-                                    if let Some(c)  = dev_cfg.capacity_ah      { bms.installed_capacity_ah    = c; }
-                                    if let Some(mc) = dev_cfg.max_charge_a     { bms.max_charge_current_a    = mc; }
-                                    if let Some(md) = dev_cfg.max_discharge_a  { bms.max_discharge_current_a = md; }
-                                }
-                                bms
-                            })
+                            .map(|&addr| bms_device_config(&config, addr))
                             .collect();
 
                         info!("Polling de {} BMS : {:?}", devices.len(),
