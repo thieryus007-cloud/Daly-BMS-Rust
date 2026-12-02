@@ -61,8 +61,15 @@ bus CAN**.
 - **Procédure de secours** (vérifiée) : débrancher 10 s le câble de communication entre la carte
   en boucle et son BMS, puis le rebrancher. Le journal de `daly-bms` signale la carte fautive
   (`rafale anormale`, identifiant en cause).
-- **L'écran tactile ne peut modifier aucun paramètre** avec ces cartes (essais de l'utilisateur
-  sur la page DataSetting, avec et sans mot de passe : aucune trame d'écriture sur le bus).
+- **L'écran tactile n'écrit qu'au BMS de la carte sur laquelle il est branché (carte 1,
+  BMS-360), par la liaison série de cette carte, jamais par le CAN** (vérifié le 02/12/2026,
+  17 h 10 – 17 h 53) : pendant les essais de l'utilisateur sur la page DataSetting, aucune
+  trame d'écriture n'est passée sur le bus ; une modification demandée pour la carte 2 n'a eu
+  aucun effet, alors que l'écart d'ouverture d'équilibrage (BOVD) du BMS-360 est passé de
+  0,015 V (lu à 15 h 03) à 0,031 V (lu à 17 h 52). Les cartes ne relaient donc pas les écritures
+  entre elles. **Pour le port RS485 n° 2, il faut s'attendre à la même limite** : une écriture
+  pourrait n'atteindre que le BMS de la carte sur laquelle ce port est branché. À vérifier dès
+  l'étape 6.
 - **BMSTool n'écrit jamais à travers les cartes parallèles** : en « mode parallèle », il ne fait
   qu'afficher les autres packs ; il écrit au BMS auquel il est connecté (Bluetooth ou liaison
   série du BMS), en **Modbus RTU** (table complète : `C:\Daly-RE\src\PCMaster.Common\ModbusRegisterMap.cs`,
