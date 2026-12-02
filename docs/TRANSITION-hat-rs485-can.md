@@ -66,7 +66,9 @@ bus CAN**.
   17 h 10 – 17 h 53) : pendant les essais de l'utilisateur sur la page DataSetting, aucune
   trame d'écriture n'est passée sur le bus ; une modification demandée pour la carte 2 n'a eu
   aucun effet, alors que l'écart d'ouverture d'équilibrage (BOVD) du BMS-360 est passé de
-  0,015 V (lu à 15 h 03) à 0,031 V (lu à 17 h 52). Les cartes ne relaient donc pas les écritures
+  0,015 V (lu à 15 h 03) à 0,031 V (lu à 17 h 52), puis a été remis à 0,015 V par
+  l'utilisateur depuis l'écran (« set successful », relu sur le bus à 17 h 56 ; packs 2 et 3
+  inchangés à 0,030 V). Les cartes ne relaient donc pas les écritures
   entre elles. **Pour le port RS485 n° 2, il faut s'attendre à la même limite** : une écriture
   pourrait n'atteindre que le BMS de la carte sur laquelle ce port est branché. À vérifier dès
   l'étape 6.
