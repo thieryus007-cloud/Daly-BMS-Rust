@@ -456,7 +456,8 @@ utilisateur devant l'écran, script `can-l2-golive.sh`, journal
 `/mnt/nvme/can-sessions/l2-golive-20261202-115111.log`). `transmit = true` dans
 `/etc/daly-bms/config.toml` (sauvegarde `config.toml.bak-l2-20261202-115111`),
 `CAN0_LISTEN_ONLY=off` dans `/etc/daly-bms/can0.env`. Les 3 packs ont répondu aux 120 lectures
-chacun (0 sans réponse, 3,3 s par pack, 0 erreur sur le bus). Valeurs conformes aux valeurs
+chacun (0 sans réponse, 3,3 s par pack, 0 erreur sur le bus) ; l'utilisateur n'a rien observé
+d'anormal sur l'écran. Valeurs conformes aux valeurs
 connues (capacités 360/320/628 Ah, calibration SOC du pack 2 = 2900/3000/3500/3000, seuil de
 charge basse niveau 1 = 10/10/−10 °C). Le Pi5 n'émet que lorsqu'on ouvre la page Réglages.
 Constat pour le niveau 3 : les horloges des BMS avancent de 53 min (packs 1 et 2) et 22 min
