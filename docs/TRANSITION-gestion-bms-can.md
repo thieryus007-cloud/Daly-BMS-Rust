@@ -8,13 +8,16 @@ gestion des BMS sur le Pi5 en trois niveaux.
 valeurs de base (tension, courant, SOC, cellules, températures) sont décodées. Les alarmes,
 l'équilibrage et les paramètres ne le sont pas encore. Les écritures sont impossibles.
 L'étape 0 est en service depuis le commit `e2abf54` : les anciennes commandes RS485 des BMS
-répondent 409.
+répondent 409. BMSTool est décompilé dans `C:\Daly-RE\src` et le protocole est décrit dans
+`docs/protocole-can-dl-wnt.md` (alarmes, équilibrage, MOS, paramètres, écritures).
 
 **Pour reprendre** :
 
-1. Lire ce document en entier, puis `CLAUDE.md` à la racine du dépôt et
-   `docs/integration-materiel.md` §1.1.
-2. L'étape 0 (§4) est faite. Continuer par la phase de rétro-ingénierie (§5).
+1. Lire ce document en entier, puis `CLAUDE.md` à la racine du dépôt,
+   `docs/integration-materiel.md` §1.1 et `docs/protocole-can-dl-wnt.md`.
+2. L'étape 0 (§4) et les §5.1 à §5.4 sont faits. Les points encore ouverts sont listés au §6 de
+   `docs/protocole-can-dl-wnt.md`. Continuer par le niveau 1 (§6), en vérifiant par corrélation
+   (§5.5) les champs marqués « B » qu'il utilise.
 3. Les niveaux 1, 2 et 3 (§6 à §8) se font dans cet ordre : chacun s'appuie sur le précédent.
 
 ---
@@ -298,6 +301,13 @@ Points d'API concernés :
 ---
 
 ## 5. Phase de rétro-ingénierie : décompiler BMSTool et écrire la spécification
+
+**Statut** : §5.1 à §5.4 faits. `ilspycmd` 11.2 installé, copie conforme au SHA-256 dans
+`C:\Daly-RE\input\`, décompilation dans `C:\Daly-RE\src` (seules 9 méthodes Bluetooth n'ont pas
+été décompilées, hors périmètre). La prédiction du §5.3 est confirmée : BMSTool décode les
+échanges `0x16`/`0x17` et aussi les trames temps réel `0x04 MM`. Les trois points ouverts du
+§2.3 : `0x16BE` est une lecture (seuil de température de la carte) ; `0x80` est l'adresse hôte
+du protocole, que BMSTool utilise aussi ; le sens des octets 4–7 reste ouvert.
 
 ### 5.1 Préparation (PowerShell, sur le PC)
 
