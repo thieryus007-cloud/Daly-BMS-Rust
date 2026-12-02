@@ -97,11 +97,11 @@ pub struct ClockWrite {
     pub written: String,
     /// Octet 0 de l'accusé : 1 = accepté, 0 = refusé ; absent = pas d'accusé.
     pub ack: Option<u8>,
-    /// Heure relue après l'écriture.
+    /// Heure relue après l'écriture (dernière relecture).
     pub after: Option<String>,
-    /// Écart relu − écrit, en secondes.
+    /// Écart entre l'heure relue et l'heure attendue à cet instant, en secondes.
     pub difference_s: Option<i64>,
-    /// Accusé 1 et relecture à ±5 s de l'heure écrite.
+    /// Accusé 1 et relecture à ±5 s de l'heure attendue (relectures pendant 20 s au plus).
     pub verified: bool,
 }
 

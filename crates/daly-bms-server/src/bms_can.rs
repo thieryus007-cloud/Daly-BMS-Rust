@@ -65,6 +65,10 @@ const TEMP_OFFSET: i16 = 40;
 const CURRENT_OFFSET: f32 = 30_000.0;
 const ALARM_FRAME_LEN: usize = 7;
 const ALARM_BYTES: usize = 2 * ALARM_FRAME_LEN;
+/// Relectures de l'horloge après écriture (une par seconde).
+const CLOCK_READBACK_TRIES: u32 = 20;
+/// Écart toléré entre l'heure relue et l'heure attendue.
+const CLOCK_TOLERANCE_S: i64 = 5;
 
 // =============================================================================
 // Alarmes (trame 0x0E, 14 octets)
@@ -681,12 +685,27 @@ impl ParamClient {
             .ok_or_else(|| format!("Le pack {pack} ne répond pas à la lecture de l'horloge — rien n'a été écrit"))?;
         let before = params::clock_from_reply(&before);
         let ack = self.request(params::CLOCK_WRITE_ID, pack, data, None).await.map(|a| a[0]);
-        let after = self
-            .request(params::CLOCK_READ_ID, pack, [0; 8], None)
-            .await
-            .and_then(|d| params::clock_from_reply(&d));
-        let difference_s = after.map(|a| (a - now).num_seconds());
-        let verified = ack == Some(1) && difference_s.is_some_and(|d| d.abs() <= 5);
+        let written_at = Instant::now();
+        // La carte répond aux lectures depuis un cache qu'elle rafraîchit auprès du BMS :
+        // la nouvelle heure n'apparaît qu'après quelques secondes (constaté le 02/12/2026).
+        // Relecture chaque seconde, 20 s au plus, comparée à l'heure attendue à cet instant.
+        let mut after = None;
+        let mut difference_s = None;
+        if ack == Some(1) {
+            for _ in 0..CLOCK_READBACK_TRIES {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                after = self
+                    .request(params::CLOCK_READ_ID, pack, [0; 8], None)
+                    .await
+                    .and_then(|d| params::clock_from_reply(&d));
+                let expected = now + chrono::Duration::from_std(written_at.elapsed()).unwrap_or_default();
+                difference_s = after.map(|a| (a - expected).num_seconds());
+                if difference_s.is_some_and(|d| d.abs() <= CLOCK_TOLERANCE_S) {
+                    break;
+                }
+            }
+        }
+        let verified = ack == Some(1) && difference_s.is_some_and(|d| d.abs() <= CLOCK_TOLERANCE_S);
         let result = params::ClockWrite {
             pack,
             before: before.map(|t| t.to_string()),

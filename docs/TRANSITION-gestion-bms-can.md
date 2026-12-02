@@ -558,8 +558,18 @@ Le reset du BMS est à décider avec l'utilisateur.
 - Commencer par un paramètre sans effet sur la sécurité, par exemple l'horloge, sur un seul
   pack.
 - Puis la calibration du SOC.
-- Chaque nouveau type de commande : accord explicite de l'utilisateur, présent sur place, avec
-  BMSTool ouvert en Bluetooth pour contrôler le résultat.
+- Chaque nouveau type de commande : accord explicite de l'utilisateur, présent sur place.
+- **Vérification par relecture sur le bus CAN uniquement** (décision de l'utilisateur du
+  02/12/2026) : BMSTool n'est pas connecté et ne le sera pas, et l'écran Daly n'affiche pas
+  l'heure du BMS. La carte DL-WNT répond aux lectures depuis un cache qu'elle rafraîchit auprès
+  du BMS : la relecture doit être répétée pendant plusieurs secondes, pas faite aussitôt.
+
+**Premier essai (horloge), 02/12/2026 à 12 h 50** : pack 2 mis à l'heure du Pi5. L'accusé
+(`0x161A`, octet 0 = 1) arrive en 4 ms ; la relecture faite 25 ms après renvoyait encore
+l'ancienne heure (cache de la carte) et la session s'est arrêtée là, comme prévu pour un
+résultat non vérifié. Une relecture 30 s plus tard donnait l'heure du Pi5 à 1 s près :
+l'écriture était bien appliquée. Correction : relecture chaque seconde pendant 20 s au plus.
+Constat : l'horloge du pack 2 avançait d'environ 1,5 min en 48 min avant la mise à l'heure.
 
 ### 8.5 Raccordement aux pages existantes
 
