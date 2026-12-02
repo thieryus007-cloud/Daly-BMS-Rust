@@ -4,21 +4,14 @@ Document de reprise pour une nouvelle session de travail. Il décrit l'installat
 qui est déjà connu du protocole CAN des cartes parallèles Daly DL-WNT, et le plan pour amener la
 gestion des BMS sur le Pi5 en trois niveaux.
 
-**État** : les BMS sont lus en écoute seule sur le bus CAN depuis le commit `dd6903e`. Seules les
-valeurs de base (tension, courant, SOC, cellules, températures) sont décodées. Les alarmes,
-l'équilibrage et les paramètres ne le sont pas encore. Les écritures sont impossibles.
-L'étape 0 est en service depuis le commit `e2abf54` : les anciennes commandes RS485 des BMS
-répondent 409. BMSTool est décompilé dans `C:\Daly-RE\src` et le protocole est décrit dans
-`docs/protocole-can-dl-wnt.md` (alarmes, équilibrage, MOS, paramètres, écritures).
+**État au 02/12/2026, 17 h 30** : niveaux 1 et 2 en service (alarmes, équilibrage, SOH ;
+page « Paramétrages BMS » en lecture). **Écritures désactivées** après l'incident du §8.4 : elles
+ne sont pas sûres à travers les cartes parallèles. Protocole : `docs/protocole-can-dl-wnt.md`.
 
-**Pour reprendre** :
-
-1. Lire ce document en entier, puis `CLAUDE.md` à la racine du dépôt,
-   `docs/integration-materiel.md` §1.1 et `docs/protocole-can-dl-wnt.md`.
-2. L'étape 0 (§4) et les §5.1 à §5.4 sont faits. Les points encore ouverts sont listés au §6 de
-   `docs/protocole-can-dl-wnt.md`. Continuer par le niveau 1 (§6), en vérifiant par corrélation
-   (§5.5) les champs marqués « B » qu'il utilise.
-3. Les niveaux 1, 2 et 3 (§6 à §8) se font dans cet ordre : chacun s'appuie sur le précédent.
+**Pour reprendre : la suite du chantier est dans `docs/TRANSITION-hat-rs485-can.md`**
+(mise en service du HAT Waveshare RS485 CAN : CAN des cartes, RS485 des compteurs, RS485 dédié
+aux cartes Daly pour les écritures). Le présent document reste la référence de l'historique et
+des règles de travail (§3).
 
 ---
 
