@@ -215,6 +215,20 @@ pub async fn compare_all(State(state): State<AppState>) -> Json<Value> {
 /// Mot de passe Daly requis pour les commandes d'écriture (identique à l'app Daly).
 const DALY_WRITE_PASSWORD: &str = "12345678";
 
+/// Réponse des anciennes commandes RS485 des BMS quand `[bms_can]` est actif.
+const BMS_ON_CAN_MSG: &str =
+    "BMS lus via le bus CAN — commande indisponible tant que le niveau 2/3 n'est pas en service";
+
+/// Quand les BMS sont lus sur le bus CAN (`[bms_can] enabled = true`), ils ne sont plus
+/// raccordés au bus RS485 : une trame Daly A5 n'y trouve aucun destinataire et retarde
+/// le polling des ET112, de l'ATS et du PRALRAN. Les commandes BMS répondent alors
+/// `409 Conflict` sans rien émettre sur le port série.
+fn reject_if_bms_on_can(bms_can_enabled: bool) -> Option<Response> {
+    bms_can_enabled.then(|| {
+        (StatusCode::CONFLICT, Json(json!({ "error": BMS_ON_CAN_MSG, "bms_can": true }))).into_response()
+    })
+}
+
 /// Extrait le port série depuis l'état. Retourne une erreur HTTP si indisponible.
 async fn require_port(state: &AppState) -> Result<std::sync::Arc<daly_bms_core::bus::DalyPort>, Response> {
     let guard = state.port.read().await;
@@ -261,6 +275,9 @@ pub async fn set_soc(
     State(state): State<AppState>,
     Json(body): Json<SocCommand>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -309,6 +326,9 @@ pub async fn get_settings(
     Path(id): Path<String>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     let addr = match parse_addr(&id) {
         Some(a) => a,
         None => return (StatusCode::BAD_REQUEST, Json(json!({"error": "Adresse BMS invalide"}))).into_response(),
@@ -358,6 +378,9 @@ pub async fn set_cell_volt_alarms(
     State(state): State<AppState>,
     Json(body): Json<CellVoltAlarmsCmd>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -394,6 +417,9 @@ pub async fn set_pack_volt_alarms(
     State(state): State<AppState>,
     Json(body): Json<PackVoltAlarmsCmd>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -430,6 +456,9 @@ pub async fn set_current_alarms(
     State(state): State<AppState>,
     Json(body): Json<CurrentAlarmsCmd>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -466,6 +495,9 @@ pub async fn set_delta_alarms(
     State(state): State<AppState>,
     Json(body): Json<DeltaAlarmsCmd>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -500,6 +532,9 @@ pub async fn set_balancing(
     State(state): State<AppState>,
     Json(body): Json<BalancingCmd>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if body.password != DALY_WRITE_PASSWORD {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
     }
@@ -556,6 +591,9 @@ pub async fn reset_bms(
     State(state): State<AppState>,
     Json(body): Json<ResetCommand>,
 ) -> impl IntoResponse {
+    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
+        return r;
+    }
     if !body.confirm {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "confirm: true requis"}))).into_response();
     }
@@ -793,4 +831,16 @@ fn min_f32(vals: &[f32]) -> f32 { vals.iter().cloned().fold(f32::INFINITY, f32::
 fn max_f32(vals: &[f32]) -> f32 { vals.iter().cloned().fold(f32::NEG_INFINITY, f32::max) }
 fn avg_f32(vals: &[f32]) -> f32 {
     if vals.is_empty() { 0.0 } else { vals.iter().sum::<f32>() / vals.len() as f32 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bms_commands_conflict_when_read_on_can() {
+        let r = reject_if_bms_on_can(true).expect("409 attendu quand [bms_can] est actif");
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        assert!(reject_if_bms_on_can(false).is_none(), "RS485 : la commande doit passer");
+    }
 }

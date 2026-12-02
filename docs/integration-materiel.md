@@ -110,7 +110,9 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   chaque branchement du dongle ; `daly-bms-server` (`[bms_can] enabled = true`)
   décode les trames et publie les BMS à la place du polling RS485. Le Pi5 n'émet
   jamais sur ce bus : pas d'écriture BMS depuis le Pi5 (calibration SOC, MOS → appli
-  ou écran Daly). Les alarmes et l'équilibrage ne sont pas encore décodés (publiés à 0).
+  ou écran Daly). Les commandes BMS de l'API (`GET /settings`, `POST /soc`, `/reset`,
+  `/settings/*`) répondent `409 Conflict` et n'émettent rien sur le RS485. Les alarmes
+  et l'équilibrage ne sont pas encore décodés (publiés à 0).
 - **Vérification** : `ip -details -statistics link show can0` (état `LISTEN-ONLY`,
   compteur RX qui augmente) et `journalctl -u daly-bms | grep CAN`.
 

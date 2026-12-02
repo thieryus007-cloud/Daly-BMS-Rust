@@ -458,6 +458,13 @@ Format de réponse type (`/api/v1/venus/inverter`) :
 
 > Les endpoints d'écriture nécessitent le header `X-Api-Key: <api_key>` si `api_key` est configurée dans `Config.toml`. En l'absence de configuration `api_key`, les endpoints sont accessibles sans authentification.
 
+> **BMS lus sur le bus CAN** (`[bms_can] enabled = true`) : les BMS ne sont plus raccordés au
+> bus RS485. `GET /settings` (§6.4), `POST /soc`, `POST /reset` et les cinq
+> `POST /settings/*` (§6.6) répondent alors `409 Conflict`
+> (`{"error": "BMS lus via le bus CAN — commande indisponible tant que le niveau 2/3 n'est pas en service", "bms_can": true}`)
+> sans rien émettre sur le port série. Les pages Réglages et Détail BMS affichent ce message.
+> `POST /mos`, `/soc/full` et `/soc/empty` répondent `501` dans tous les cas.
+
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
 | `POST` | `/api/v1/bms/:id/mos` | Activer/désactiver MOS charge ou décharge. Body : `{"charge": true, "discharge": true}` |
