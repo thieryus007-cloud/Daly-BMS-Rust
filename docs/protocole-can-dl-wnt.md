@@ -23,7 +23,14 @@ température plus 40 (0 = −40 °C).
 - `0x80` est l'adresse de l'hôte (le « maître ») : les packs lui envoient leurs trames, et
   BMSTool l'utilise comme adresse source pour toutes ses requêtes (B). Les requêtes vues sur le
   bus partent aussi de `0x80` (V).
+- **Les cartes ne répondent qu'aux requêtes de source `0x80`** (V, essai du 02/12/2026 à
+  11 h 23 : une lecture `0x1601` de source `0x81` vers le pack 2 est restée sans réponse ; la
+  même de source `0x80` a reçu sa réponse en 4 ms). Le Pi5 émet donc avec la source `0x80`.
+- La carte du pack 1 répond elle aussi sur le bus (V, même essai : réponse en 7 ms), alors que
+  l'écran ne lui adresse jamais de requête visible.
 - L'adresse d'un pack est le numéro DIP de sa carte (1 à 16) (V).
+- Le pack 1 interrompt ses trames temps réel environ 6,3 s puis 2 s toutes les 68 s (V) ; le
+  seuil de péremption de 10 s de `daly-bms-server` couvre ce silence.
 
 | Type `TT` | Rôle | Sens |
 |---|---|---|
@@ -206,12 +213,15 @@ alarmes vers Victron.
 
 ### 4.1 Échange
 
-- **Lecture** : requête `0x16 RR PP 80`, `RR` impair, 8 octets à zéro ; réponse
-  `0x16 RR 80 PP` (V). Délai de réponse observé : environ 3 ms (V). L'écran espace ses
-  requêtes de 15 à 20 ms (V).
-- **Écriture** : `0x16 (RR−1) PP 80`, numéro pair juste en dessous de la lecture, avec la valeur
-  dans les données ; la réponse revient sur le même numéro pair, octet 0 = 1 si accepté, 0 si
-  refusé (B).
+- **Lecture** : requête `0x16 RR PP 80`, 8 octets à zéro ; réponse `0x16 RR 80 PP` (V).
+  Délai de réponse observé : environ 3 ms (V). L'écran espace ses requêtes de 15 à 20 ms (V).
+- **Écriture** : de `0x01` à `0x2D`, l'écriture d'un paramètre lu en `RR` (impair) se fait en
+  `0x16 (RR−1) PP 80`, avec la valeur dans les données ; la réponse revient sur le même numéro
+  pair, octet 0 = 1 si accepté, 0 si refusé (B).
+- **Attention, la règle « impair = lecture, pair = écriture » ne vaut que de `0x01` à `0x2D`.**
+  Au-delà, l'écran lit aussi des numéros pairs avec 8 octets à zéro : `0x1630`, `0x1640`,
+  `0x1642`, `0x1644`, `0x1646`, `0x1654` (V), et BMSTool lit `0x1700`. Un identifiant
+  d'écriture ne doit jamais être déduit d'un identifiant de lecture hors de la plage vérifiée.
 - Les paramètres `0x17` suivent le même schéma (B pour la numérotation, V pour `0x171D`).
 
 ### 4.2 Paramètres simples `0x16 RR`
@@ -223,11 +233,11 @@ alarmes vers Victron.
 | 0x05 | Nombre de BMU, puis nombre de sondes par BMU | u8 × 4 | B (observé `00 02`) |
 | 0x07 | Capacité nominale | mAh, u32 | V |
 | 0x09 | Capacité réelle | mAh, u32 | V |
-| 0x0B | Cumul de charge | mAh, u32 | B (ordre de grandeur cohérent, pack 2) |
-| 0x0D | Cumul de décharge | mAh, u32 | B |
+| 0x0B | Cumul de charge | mAh, u32 | V (pack 2 : 16 504 Ah, cohérent avec 51 cycles × 320 Ah) |
+| 0x0D | Cumul de décharge | mAh, u32 | V (pack 2 : 17 010 Ah) |
 | 0x0F | Chauffage : température de mise en marche | °C + 40 | V |
 | 0x11 | Chauffage : température d'arrêt | °C + 40 | V |
-| 0x13 | Courant d'équilibrage réglé | u16 × 0,1 | B |
+| 0x13 | Courant d'équilibrage réglé | u16 × 0,1 A | V (pack 2 : 1,0 A) |
 | 0x15 | Résistance de mesure du courant | u16 / 1000 | B |
 | 0x17 | Délai de mise en veille | u16 × 10 | B |
 | 0x19 | Seuil de courant de repos | u8 × 0,1 A | B |
@@ -333,12 +343,10 @@ CAN, le SOC se recale par la calibration en tension (0x171C).
 
 ## 6. Points ouverts
 
-1. **Adresse source du Pi5 (niveau 2)** : BMSTool n'utilise que `0x80`. Avec `0x80`, les
-   réponses vont aussi à l'écran ; avec une autre adresse, on ignore si les cartes répondent.
-   À trancher lors de la première émission, avec l'utilisateur présent.
-2. Trame `0x09`, octet 7 de `0x02`, octet 7 de `0x0D`, trame diffusée `0x0400FF80`.
-3. Unité du courant d'équilibrage (`0x0A`) : à comparer avec BMSTool en Bluetooth en fin de
+1. Trame `0x09`, octet 7 de `0x02`, octet 7 de `0x0D`, trame diffusée `0x0400FF80` (qui
+   alterne `02` et `03` en octet 0).
+2. Unité du courant d'équilibrage (`0x0A`) : à comparer avec BMSTool en Bluetooth en fin de
    charge.
-4. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
-5. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
+3. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
+4. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
    BMSTool (il émet dès que la file contient une trame).
