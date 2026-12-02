@@ -179,7 +179,8 @@ Pi5 (192.168.1.141, pi5compute)
   mosquitto-broker (systemd, :1883 + :9001 WS)
     └── bridge unique pi5-nanopi → GX 192.168.1.120:1883
   daly-bms-server (systemd, :8080)
-    ├── RS485 /dev/ttyUSB0 → 2 BMS + 3 ET112 + 1 PRALRAN
+    ├── RS485 (FTDI, /dev/serial/by-id) → 3 ET112 + ATS + PRALRAN
+    ├── CAN can0 (dongle SH-C31G, écoute seule, can0-listen.service) → 3 BMS via cartes DL-WNT
     ├── REST API + WebSocket :8080
     ├── PromQL compat (/api/v1/query, /api/v1/query_range) ← Grafana datasource
     ├── MQTT subscribe/publish → 127.0.0.1:1883 (broker local)
@@ -300,14 +301,22 @@ Tout changement HTML → `make build-arm` + redéploiement binaire obligatoire.
 
 ## 5. INVENTAIRE RS485 & D-BUS PRODUCTION
 
-Bus `/dev/ttyUSB0` :
+BMS sur le bus CAN des cartes parallèles DL-WNT (`[bms_can]`, écoute seule ; adresse = DIP
+de la carte ; protocole : `docs/protocole-can-dl-wnt.md`). Les 3 BMS ont le board number 1 :
+ne jamais le changer.
+
+| Pack | Appareil | Type D-Bus | Topic MQTT | Instance |
+|------|----------|-----------|------------|----------|
+| 1 | BMS-360Ah | `battery.mqtt_1` | `bms/1/venus` | 151 |
+| 2 | BMS-320Ah | `battery.mqtt_2` | `bms/2/venus` | 152 |
+| 3 | BMS-620Ah | `battery.mqtt_3` | `bms/3/venus` | 153 |
+
+Bus RS485 (`/dev/serial/by-id/…BG03CWA2`) :
 
 | Addr | Appareil | Type D-Bus | Topic MQTT | Instance |
 |------|----------|-----------|------------|----------|
-| 0x01 | BMS-360Ah | `battery.mqtt_1` | `bms/1/venus` | 151 |
-| 0x02 | BMS-320Ah | `battery.mqtt_2` | `bms/2/venus` | 152 |
-| 0x03 | BMS-620Ah | `battery.mqtt_3` | `bms/3/venus` | 153 |
 | 0x05 | PRALRAN irradiance | `meteo` | `irradiance/raw` | 40 |
+| 0x06 | ATS CHINT NXZB | `switch.mqtt_1` | `switch/1/venus` | 60 |
 | 0x07 | ET112-Micro-Onduleurs (SN 119253X) | `pvinverter.mqtt_7` | `pvinverter/7/venus` | 32 |
 | 0x08 | ET112-Maison (SN 119215X) | `acload.mqtt_8` | `grid/8/venus` | 30 |
 | 0x09 | ET112-AC2 — réseau AC-2 (SN 061077X) | `acload.mqtt_9` | `grid/9/venus` | 31 |

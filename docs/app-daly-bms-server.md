@@ -168,7 +168,8 @@ Comportement :
 ### 2.5 Flux de données BMS
 
 ```
-BMS UART  ──► daly_bms_core::poll_loop()   (mode hardware RS485/USB)
+BMS ─UART─ carte DL-WNT ─CAN─► bms_can::run()   ([bms_can] enabled = true, écoute seule)
+BMS UART  ──► daly_bms_core::poll_loop()         (sinon : polling RS485)
                     │
                     ▼  on_snapshot(snap)
              AppState::on_snapshot()
@@ -849,6 +850,28 @@ path = "/mnt/nvme/daly-bms/metrics.redb"
 ```
 
 > **Secrets** : ne jamais committer `.env`. Les tokens Telegram, clés API LG ThinQ sont dans `/etc/daly-bms/.env`, jamais dans `Config.toml` commité.
+
+### 12.1 BMS lus sur le bus CAN des cartes parallèles (`[bms_can]`)
+
+```toml
+[bms_can]
+enabled             = true     # BMS lus sur le CAN ; le polling RS485 des BMS est désactivé
+interface           = "can0"   # mise en écoute seule par contrib/can0-listen.service
+publish_interval_ms = 2000     # cadence de publication des snapshots
+stale_after_ms      = 10000    # pack non publié au-delà de ce silence
+```
+
+Le pack N (numéro DIP de sa carte) alimente le `[[bms]]` d'adresse N. Le module
+`bms_can.rs` décode, en écoute seule, les tensions, températures, courant, SOC, capacité,
+cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocole-can-dl-wnt.md`).
+
+- **Alarmes vers Victron** : 0/1 ; une alarme Daly de niveau 1 ou plus donne 1. Le pont Venus
+  transmet `LowVoltage`, `HighVoltage`, `LowSoc`, `HighTemperature`, `LowTemperature` et
+  `CellImbalance`.
+- **Détail** : le snapshot (`GET /api/v1/bms/:id/status`, topic `bms/N/status`, WebSocket)
+  contient `AlarmDetails`, la liste des alarmes et états actifs signalés par le BMS
+  (`Label`, `Level` pour une alarme à niveau, `IsState` pour un état informatif). Le champ est
+  absent quand la liste est vide, et toujours absent en lecture RS485.
 
 ---
 

@@ -389,6 +389,13 @@ BMS-320) servent déjà de référence pour le pack 2.
 
 ## 6. Niveau 1 — décodage complet en écoute seule
 
+**Statut** : en service depuis `94910cf` (02/12/2026, 11 h 10). Alarmes (0/1 vers Victron,
+détail dans `AlarmDetails`), équilibrage, SOH et chauffage décodés. Vérifié : API conforme à
+l'état des packs (température de charge basse niveau 1 sur les packs 1 et 2), alarmes du GX à 0
+sur les 6 champs transmis (le pont Venus ne transmet pas `LowChargeTemperature`). Reste à
+valider l'équilibrage sur une vraie fin de charge (§6.4) : une capture passive de 4 h a été
+lancée à 11 h 12 (`/mnt/nvme/can-sessions/session-20261202-111206.log`).
+
 ### 6.1 Contenu
 
 - **Alarmes** : tous les bits connus, avec leur niveau.
