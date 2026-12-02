@@ -670,6 +670,41 @@ impl ParamClient {
         info!(pack, unanswered, duration_ms, "CAN : paramètres lus");
         Ok(params::CanSettings { simple, protections, unanswered, duration_ms })
     }
+
+    /// Niveau 3 — met l'horloge du pack à `now` : lecture, écriture (0x161A), accusé,
+    /// relecture. Erreur (sans rien écrire) si le pack ne répond pas à la première lecture.
+    pub async fn set_clock(&self, pack: u8, now: chrono::NaiveDateTime) -> Result<params::ClockWrite, String> {
+        let data = params::clock_write_data(&now).ok_or_else(|| format!("heure du Pi5 hors plage : {now}"))?;
+        let before = self
+            .request(params::CLOCK_READ_ID, pack, [0; 8], None)
+            .await
+            .ok_or_else(|| format!("Le pack {pack} ne répond pas à la lecture de l'horloge — rien n'a été écrit"))?;
+        let before = params::clock_from_reply(&before);
+        let ack = self.request(params::CLOCK_WRITE_ID, pack, data, None).await.map(|a| a[0]);
+        let after = self
+            .request(params::CLOCK_READ_ID, pack, [0; 8], None)
+            .await
+            .and_then(|d| params::clock_from_reply(&d));
+        let difference_s = after.map(|a| (a - now).num_seconds());
+        let verified = ack == Some(1) && difference_s.is_some_and(|d| d.abs() <= 5);
+        let result = params::ClockWrite {
+            pack,
+            before: before.map(|t| t.to_string()),
+            written: now.to_string(),
+            ack,
+            after: after.map(|t| t.to_string()),
+            difference_s,
+            verified,
+        };
+        if verified {
+            info!(pack, before = ?result.before, written = %result.written, after = ?result.after,
+                "CAN : ÉCRITURE — horloge du BMS mise à l'heure (vérifiée par relecture)");
+        } else {
+            warn!(pack, before = ?result.before, written = %result.written, ack = ?ack, after = ?result.after,
+                "CAN : ÉCRITURE — mise à l'heure NON vérifiée");
+        }
+        Ok(result)
+    }
 }
 
 // =============================================================================

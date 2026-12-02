@@ -74,6 +74,53 @@ pub const SIMPLE_PARAMS: [SimpleParam; 14] = [
     p(0x162D, "Commande du MOS de décharge", "", Format::U8),
 ];
 
+// =============================================================================
+// Horloge (lecture 0x161B, écriture 0x161A — niveau 3)
+// =============================================================================
+
+pub const CLOCK_READ_ID: u16 = 0x161B;
+pub const CLOCK_WRITE_ID: u16 = 0x161A;
+
+/// Horloge lue : année − 2000, mois, jour, heure, minute, seconde.
+pub fn clock_from_reply(d: &[u8; 8]) -> Option<chrono::NaiveDateTime> {
+    chrono::NaiveDate::from_ymd_opt(2000 + i32::from(d[0]), u32::from(d[1]), u32::from(d[2]))?
+        .and_hms_opt(u32::from(d[3]), u32::from(d[4]), u32::from(d[5]))
+}
+
+/// Compte rendu d'une mise à l'heure.
+#[derive(Debug, Clone, Serialize)]
+pub struct ClockWrite {
+    pub pack: u8,
+    /// Heure du BMS avant l'écriture.
+    pub before: Option<String>,
+    /// Heure écrite (heure locale du Pi5).
+    pub written: String,
+    /// Octet 0 de l'accusé : 1 = accepté, 0 = refusé ; absent = pas d'accusé.
+    pub ack: Option<u8>,
+    /// Heure relue après l'écriture.
+    pub after: Option<String>,
+    /// Écart relu − écrit, en secondes.
+    pub difference_s: Option<i64>,
+    /// Accusé 1 et relecture à ±5 s de l'heure écrite.
+    pub verified: bool,
+}
+
+/// Données de l'écriture de l'horloge (même format que la lecture, octets 6–7 à zéro).
+pub fn clock_write_data(t: &chrono::NaiveDateTime) -> Option<[u8; 8]> {
+    use chrono::{Datelike, Timelike};
+    let year = u8::try_from(t.year() - 2000).ok()?;
+    Some([
+        year,
+        t.month() as u8,
+        t.day() as u8,
+        t.hour() as u8,
+        t.minute() as u8,
+        t.second() as u8,
+        0,
+        0,
+    ])
+}
+
 /// Calibration du SOC : 4 × u16 dans une seule réponse.
 pub const SOC_CALIBRATION_ID: u16 = 0x171D;
 const SOC_CALIBRATION_ITEMS: [(&str, &str); 4] = [
@@ -325,6 +372,17 @@ mod tests {
             Some(ParamValue::Text("2026-12-01 18:31:25".into()))
         );
         assert!(simple(0x1601).row(None).value.is_none(), "pas de réponse → valeur absente");
+    }
+
+    #[test]
+    fn clock_round_trip() {
+        // Lu sur le pack 2 le 2026-12-01 : 18:31:25.
+        let t = clock_from_reply(&hex("1a 0c 01 12 1f 19 00 00")).unwrap();
+        assert_eq!(t.to_string(), "2026-12-01 18:31:25");
+        assert_eq!(clock_write_data(&t), Some(hex("1a 0c 01 12 1f 19 00 00")));
+        assert!(clock_from_reply(&hex("1a 0d 01 12 1f 19 00 00")).is_none(), "mois 13 rejeté");
+        let old = chrono::NaiveDate::from_ymd_opt(1999, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        assert!(clock_write_data(&old).is_none(), "année hors plage");
     }
 
     #[test]

@@ -862,6 +862,7 @@ stale_after_ms      = 10000    # pack non publié au-delà de ce silence
 transmit            = false    # lecture des paramètres à la demande (le Pi5 émet)
 request_timeout_ms  = 250      # attente d'une réponse de paramètre
 request_gap_ms      = 20       # intervalle minimal entre deux requêtes (au moins 10)
+write_enabled       = false    # écritures manuelles dans les BMS (exige transmit = true)
 ```
 
 Le pack N (numéro DIP de sa carte) alimente le `[[bms]]` d'adresse N. Le module
@@ -885,6 +886,13 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   `/etc/daly-bms/can0.env` (`on` par défaut, sans fichier). `transmit = true` exige
   `CAN0_LISTEN_ONLY=off` puis `sudo systemctl restart can0-listen`. Retour arrière :
   `transmit = false`, `CAN0_LISTEN_ONLY=on`, restart de `can0-listen` et de `daly-bms`.
+- **Écritures (`write_enabled = true`)** : manuelles uniquement, un pack par requête, mot de
+  passe et `confirm: true` obligatoires. Disponible aujourd'hui :
+  `POST /api/v1/bms/:id/can/clock` (`{"password", "confirm": true}`) met l'horloge du BMS à
+  l'heure locale du Pi5 : lecture, écriture `0x161A`, accusé, relecture. Réponse 200 si
+  l'accusé vaut 1 et que la relecture est à ±5 s, 502 sinon, avec le compte rendu
+  (`before`, `written`, `ack`, `after`, `difference_s`). Chaque écriture est journalisée
+  (`journalctl -u daly-bms | grep ÉCRITURE`). Avec `write_enabled = false` : 409.
 - **Bus-off** : le dongle refuse `restart-ms` ; `can0-busoff-watch.service` relance
   `can0-listen` dès que `can0` passe en `BUS-OFF` (journal : `journalctl -t can0-busoff-watch`).
 

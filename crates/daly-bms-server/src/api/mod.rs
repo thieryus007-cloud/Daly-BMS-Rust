@@ -83,6 +83,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/bms/{id}/settings/current-alarms",          post(bms::set_current_alarms))
         .route("/api/v1/bms/{id}/settings/delta-alarms",            post(bms::set_delta_alarms))
         .route("/api/v1/bms/{id}/settings/balancing",               post(bms::set_balancing))
+        // Niveau 3 (bus CAN) : écriture manuelle, [bms_can] write_enabled = true
+        .route("/api/v1/bms/{id}/can/clock",                        post(bms::set_can_clock))
 
         // ── ATS CHINT ────────────────────────────────────────────────────────
         .route("/api/v1/ats/status",        get(ats::get_ats_status))

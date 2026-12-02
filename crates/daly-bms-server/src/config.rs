@@ -185,6 +185,10 @@ impl AppConfig {
                 "config invalide : `bms_can.interface` est vide"
             );
             anyhow::ensure!(
+                !self.bms_can.write_enabled || self.bms_can.transmit,
+                "config invalide : `bms_can.write_enabled = true` exige `bms_can.transmit = true`"
+            );
+            anyhow::ensure!(
                 self.bms_can.request_gap_ms >= 10,
                 "config invalide : `bms_can.request_gap_ms` doit valoir au moins 10 (l'écran Daly espace ses requêtes de 15 à 20 ms)"
             );
@@ -287,6 +291,7 @@ pub struct SerialConfig {
 /// transmit            = false    # lecture des paramètres à la demande (le Pi5 émet)
 /// request_timeout_ms  = 250      # attente d'une réponse de paramètre
 /// request_gap_ms      = 20       # intervalle minimal entre deux requêtes
+/// write_enabled       = false    # écritures manuelles dans les BMS (niveau 3)
 /// ```
 ///
 /// `transmit = true` exige que `can0` soit configurée sans `listen-only`
@@ -302,6 +307,8 @@ pub struct BmsCanConfig {
     pub transmit: bool,
     pub request_timeout_ms: u64,
     pub request_gap_ms: u64,
+    /// Écritures dans les BMS (niveau 3), toujours manuelles. Exige `transmit = true`.
+    pub write_enabled: bool,
 }
 
 impl Default for BmsCanConfig {
@@ -314,6 +321,7 @@ impl Default for BmsCanConfig {
             transmit: false,
             request_timeout_ms: 250,
             request_gap_ms: 20,
+            write_enabled: false,
         }
     }
 }
