@@ -132,6 +132,70 @@ donnant accès à chaque pack. Si elle ne donne pas accès aux paramètres, la s
 est une liaison directe avec le port RS485 propre de chaque BMS (une liaison par BMS, à cause
 du board number commun), qui demanderait d'autres ports.
 
+### 5.1 Câblage CAN + RS485 des cartes : ce que dit la documentation (recherche du 02/12/2026)
+
+Documentation Daly :
+
+- **Fiche technique DL-WNT V1.0** ([lien](https://communityarchive.victronenergy.com/storage/attachments/dl-wnt-v10-datasheet-of-collection-boarddocx.pdf)) :
+  chaque carte a 2 prises CAN et 2 prises RS485 (RJ45 ; les deux prises d'un même port sont
+  reliées entre elles, pour chaîner les cartes), une prise RS232 (RJ11, écran) et un contact
+  sec. Texte exact : « CAN and RS485 are dual parallel communication interfaces […]. When CAN
+  is the host, RS485 is used in parallel, and when RS485 is the host, CAN is in parallel. In
+  both cases, you need to flash the corresponding program. » **Un seul des deux ports relie les
+  cartes entre elles ; l'autre est le port « hôte » (onduleur ou PC). Le firmware de la carte
+  fixe ce choix.**
+- Brochage RS485 : broches 1 et 8 = B, 2 et 7 = A, 3 et 6 = GND, 4 et 5 non connectées (9–16 :
+  même chose sur la deuxième prise). CAN : 5 = CAN-H, 4 = CAN-L, 3 et 6 = GND, 1, 2, 7 et 8 non
+  connectées.
+- Débits : CAN 500 kbit/s, RS485 9600 bit/s, les deux utilisables par un PC. Fonction annoncée
+  du logiciel PC : « Configure information to each module through the host computer ».
+- **Page Daly** « [Interface board specifications](https://www.dalybms.com/news/interface-board-specifications/) » :
+  même règle (CAN vers l'onduleur → RS485 entre les cartes, et inversement, avec un firmware
+  différent) ; fonction « Set BMS parameters » annoncée ; RS232 et écran ne s'utilisent pas en
+  même temps.
+- **Manuel PC Master** ([lien](https://www.microcharge.de/anleitungen/PC_Master_Software_V1.0_manual.pdf)) :
+  le choix du « board number » donne les informations de chaque BMS en parallèle. Le manuel ne
+  dit pas si les écritures passent d'une carte à l'autre.
+- Aucune source (Daly, forums DIY Solar, Victron, onvolt.pl) ne décrit des cartes reliées
+  **à la fois** en CAN et en RS485, ni l'écriture d'un paramètre d'un pack esclave à travers les
+  cartes.
+
+État des BMS (écran Fabrication lu le 02/12/2026 sur les 3 packs) : `inverter_port = RS485`,
+`inverter_brand = NONE`. C'est cohérent avec le firmware actuel des cartes : CAN pour relier les
+cartes, RS485 pour le port hôte. `can_res` et `rs485_res` valent ON sur les packs 1 et 2, OFF sur
+le pack 3. Ce sont des réglages des BMS ; on ne sait pas s'ils commandent les résistances des
+cartes.
+
+Conséquences pour l'installation :
+
+- **RS485 n° 2 du Pi5 → port RS485 d'une carte** : c'est le rôle « hôte » que le firmware
+  actuel donne déjà à ce port. Pas de changement de firmware, chaînage CAN 1-2-3 inchangé.
+- **RS485 vers le Pi5 et CAN vers un onduleur en même temps** : pas possible avec 3 cartes en
+  parallèle, car l'un des deux ports doit relier les cartes entre elles. Le GX reçoit
+  aujourd'hui les batteries par le Pi5 (151–153) : aucune liaison CAN directe n'est nécessaire.
+- **Chaîner aussi le RS485 entre les 3 cartes** : non documenté. Les 3 ports hôtes se
+  retrouveraient sur la même paire. Si plusieurs cartes répondent à la même requête, les trames
+  entrent en collision (le RS485 n'a pas d'arbitrage, contrairement au CAN). Ne pas le faire
+  avant d'avoir testé la carte 1 seule.
+- **Hypothèse de l'utilisateur : les modifications ne passeraient que par la liaison RS485.**
+  Arguments pour : l'écran écrit par la liaison série de sa carte, jamais par le CAN (§3) ; la
+  fiche annonce la configuration de chaque module depuis le PC. Inconnu : si une écriture reçue
+  par la carte 1 atteint aussi les packs 2 et 3.
+
+Précision des étapes 5 et 6 : brancher le RS485 n° 2 sur une prise RS485 de la **carte 1
+seule**, écouter, puis lire.
+
+- **Résultat attendu**, sur la foi de la fiche et du manuel : la carte 1 répond à 9600 bit/s et
+  donne accès en lecture aux 3 packs selon l'adresse DIP, comme sur le CAN.
+- **Ce que chaque résultat décide** :
+  - (a) La carte 1 donne les 3 packs, avec les valeurs lues sur le CAN : une seule liaison, pas
+    de chaînage RS485. Les écritures se testent d'abord sur le pack 1, puis sur le pack 2.
+  - (b) La carte 1 ne donne que le pack 1 : ajouter la carte 2 sur la même paire, en lecture
+    seule, en vérifiant qu'une seule carte répond par adresse. Si deux cartes répondent : une
+    liaison par carte.
+  - (c) La carte 1 ne répond pas : le port attend un protocole d'onduleur. Repli : liaison
+    directe avec chaque BMS.
+
 ## 6. Points en suspens, hors de ce chantier
 
 - `api_key` n'est vérifiée nulle part dans le serveur (préexistant).
