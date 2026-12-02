@@ -859,6 +859,9 @@ enabled             = true     # BMS lus sur le CAN ; le polling RS485 des BMS e
 interface           = "can0"   # mise en écoute seule par contrib/can0-listen.service
 publish_interval_ms = 2000     # cadence de publication des snapshots
 stale_after_ms      = 10000    # pack non publié au-delà de ce silence
+transmit            = false    # lecture des paramètres à la demande (le Pi5 émet)
+request_timeout_ms  = 250      # attente d'une réponse de paramètre
+request_gap_ms      = 20       # intervalle minimal entre deux requêtes (au moins 10)
 ```
 
 Le pack N (numéro DIP de sa carte) alimente le `[[bms]]` d'adresse N. Le module
@@ -872,6 +875,18 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   contient `AlarmDetails`, la liste des alarmes et états actifs signalés par le BMS
   (`Label`, `Level` pour une alarme à niveau, `IsState` pour un état informatif). Le champ est
   absent quand la liste est vide, et toujours absent en lecture RS485.
+- **Paramètres (`transmit = true`)** : `GET /api/v1/bms/:id/settings` lit le pack sur le bus
+  CAN (module `bms_can_params.rs`, environ 120 requêtes de lecture, quelques secondes) et
+  répond `{"bms", "source": "can", "settings": {simple, protections, unanswered,
+  duration_ms}}`. La page Réglages les affiche en lecture seule. Une requête à la fois,
+  source `0x80` (la seule à laquelle les cartes répondent). Pack absent ou muet : 404 ou 504.
+  Avec `transmit = false` : 409. Aucune écriture n'est possible.
+- **Mode de `can0`** : `contrib/can0-listen.service` lit `CAN0_LISTEN_ONLY` dans
+  `/etc/daly-bms/can0.env` (`on` par défaut, sans fichier). `transmit = true` exige
+  `CAN0_LISTEN_ONLY=off` puis `sudo systemctl restart can0-listen`. Retour arrière :
+  `transmit = false`, `CAN0_LISTEN_ONLY=on`, restart de `can0-listen` et de `daly-bms`.
+- **Bus-off** : le dongle refuse `restart-ms` ; `can0-busoff-watch.service` relance
+  `can0-listen` dès que `can0` passe en `BUS-OFF` (journal : `journalctl -t can0-busoff-watch`).
 
 ---
 

@@ -106,16 +106,20 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   (réglage logiciel PC Daly) — une carte DL-WNT n'obtient aucune donnée d'un BMS
   réglé autrement. Le numéro de pack est l'adresse DIP de la carte (1, 2, 3) ; il
   sert d'adresse `[[bms]]` côté Pi5 (pack N → `bms/N/venus`, instance 150 + N).
-- **Pi5** : `contrib/can0-listen.service` met `can0` en écoute seule à 500 kbit/s à
-  chaque branchement du dongle ; `daly-bms-server` (`[bms_can] enabled = true`)
-  décode les trames et publie les BMS à la place du polling RS485. Le Pi5 n'émet
-  jamais sur ce bus : pas d'écriture BMS depuis le Pi5 (calibration SOC, MOS → appli
-  ou écran Daly). Les commandes BMS de l'API (`GET /settings`, `POST /soc`, `/reset`,
-  `/settings/*`) répondent `409 Conflict` et n'émettent rien sur le RS485. Les alarmes,
-  l'équilibrage, le SOH et le chauffage sont décodés ; vers Victron, une alarme Daly de
-  niveau 1 ou plus donne 1 (détail : `docs/app-daly-bms-server.md` §12.1).
-- **Vérification** : `ip -details -statistics link show can0` (état `LISTEN-ONLY`,
-  compteur RX qui augmente) et `journalctl -u daly-bms | grep CAN`.
+- **Pi5** : `contrib/can0-listen.service` configure `can0` à 500 kbit/s à chaque
+  branchement du dongle, en écoute seule par défaut ; `daly-bms-server`
+  (`[bms_can] enabled = true`) décode les trames et publie les BMS à la place du
+  polling RS485. Les alarmes, l'équilibrage, le SOH et le chauffage sont décodés ;
+  vers Victron, une alarme Daly de niveau 1 ou plus donne 1.
+- **Émission** : uniquement des requêtes de **lecture** de paramètres, à la demande
+  (page Réglages), quand `[bms_can] transmit = true` et `CAN0_LISTEN_ONLY=off` dans
+  `/etc/daly-bms/can0.env` ; source `0x80`. Aucune écriture BMS depuis le Pi5
+  (calibration SOC, MOS → appli ou écran Daly) : `POST /soc`, `/reset` et
+  `/settings/*` répondent `409 Conflict`. `can0-busoff-watch.service` relance `can0`
+  après un bus-off. Détail : `docs/app-daly-bms-server.md` §12.1.
+- **Vérification** : `ip -details -statistics link show can0` (`LISTEN-ONLY` en écoute
+  seule, état `ERROR-ACTIVE`, compteur RX qui augmente, erreurs à 0) et
+  `journalctl -u daly-bms | grep CAN`.
 
 ---
 
