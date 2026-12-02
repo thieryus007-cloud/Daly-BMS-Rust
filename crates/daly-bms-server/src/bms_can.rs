@@ -9,7 +9,7 @@
 //! lecture RS485 (`AppState::on_snapshot`) : le pack N est le `[[bms]]` d'adresse N,
 //! donc les topics MQTT `bms/N/venus` et les instances Victron restent identiques.
 //!
-//! Décodage établi par capture (cohérent avec les lectures RS485 et l'écran Daly) :
+//! Décodage (référence complète : `docs/protocole-can-dl-wnt.md`) :
 //!
 //! | MM   | Contenu                                                                    |
 //! |------|----------------------------------------------------------------------------|
@@ -18,10 +18,14 @@
 //! | 0x02 | tension u16 BE ×0,1 V, courant u16 BE (−30000) ×0,1 A, SOC u16 BE ×0,1 %   |
 //! | 0x04 | cellule max (u16 mV, n°), cellule min (u16 mV, n°)                         |
 //! | 0x05 | température max (+40, n°), température min (+40, n°)                      |
-//! | 0x06 | octet 0 = MOS charge, octet 1 = MOS décharge (1 = fermé)                   |
+//! | 0x06 | MOS charge, décharge, précharge, chauffage, ventilateur (1 = fermé)        |
 //! | 0x08 | nb cellules, nb sondes, capacité restante u32 BE mAh, cycles u16 BE        |
+//! | 0x0A | équilibrage : octets 4..7 = cellules 1–8, 9–16, 17–24, 25–32 (bit 0 = 1re) |
+//! | 0x0D | octets 3–4 = SOH u16 BE ×0,1 %                                             |
+//! | 0x0E | alarmes : octet 0 = n° de trame (1 ou 2), puis 7 des 14 octets d'alarme    |
 //!
-//! Non décodés à ce jour : alarmes et équilibrage — publiés à 0.
+//! Vers Victron, les alarmes restent en 0/1 : une alarme Daly de niveau 1 ou plus
+//! donne 1. Les états informatifs (chargeur connecté, ventilateur…) ne remontent pas.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -31,7 +35,7 @@ use chrono::Utc;
 use daly_bms_core::bus::BmsConfig;
 use daly_bms_core::poll::{compute_time_to_go, compute_time_to_soc};
 use daly_bms_core::types::{
-    Alarms, BmsSnapshot, DcData, HistoryData, InfoData, IoData, SystemData,
+    Alarms, BmsAlarmDetail, BmsSnapshot, DcData, HistoryData, InfoData, IoData, SystemData,
 };
 use tracing::{info, warn};
 
@@ -50,11 +54,188 @@ const MSG_CELL_MINMAX: u8 = 0x04;
 const MSG_TEMP_MINMAX: u8 = 0x05;
 const MSG_MOS: u8 = 0x06;
 const MSG_COUNTS: u8 = 0x08;
+const MSG_BALANCE: u8 = 0x0A;
+const MSG_LIMIT: u8 = 0x0D;
+const MSG_ALARMS: u8 = 0x0E;
 
 const CELLS_PER_FRAME: usize = 3;
 const TEMPS_PER_FRAME: usize = 7;
 const TEMP_OFFSET: i16 = 40;
 const CURRENT_OFFSET: f32 = 30_000.0;
+const ALARM_FRAME_LEN: usize = 7;
+const ALARM_BYTES: usize = 2 * ALARM_FRAME_LEN;
+
+// =============================================================================
+// Alarmes (trame 0x0E, 14 octets)
+// =============================================================================
+
+/// Alarmes à niveau, par numéro (protocole §3.2).
+const LEVEL_ALARMS: [&str; 18] = [
+    "Tension cellule haute",
+    "Tension cellule basse",
+    "Écart de tension entre cellules",
+    "Température de charge haute",
+    "Température de charge basse",
+    "Température de décharge haute",
+    "Température de décharge basse",
+    "Écart de température",
+    "Tension du pack haute",
+    "Tension du pack basse",
+    "Courant de charge élevé",
+    "Courant de décharge élevé",
+    "SOC bas",
+    "SOH bas",
+    "Température MOS haute",
+    "Emballement thermique",
+    "Température ambiante",
+    "Erreur 2",
+];
+
+/// Alarmes tout-ou-rien, par numéro (protocole §3.3). `None` = bit sans libellé.
+const FLAG_ALARMS: [Option<&str>; 58] = [
+    Some("Chargeur intelligent connecté"),
+    Some("Chargeur intelligent déconnecté"),
+    Some("Décharge intelligente connectée"),
+    Some("Décharge intelligente déconnectée"),
+    Some("Température MOS de charge haute"),
+    Some("Défaut de mesure de température MOS de charge"),
+    Some("Température MOS de décharge haute"),
+    Some("Défaut de mesure de température MOS de décharge"),
+    Some("Protection court-circuit"),
+    Some("Indicateur de mise à jour"),
+    Some("Charge interdite (tension basse)"),
+    Some("Décharge interdite (tension haute)"),
+    Some("Communication parallèle interne correcte"),
+    Some("Communication parallèle interne en défaut"),
+    Some("Erreur de communication Bluetooth"),
+    Some("Programme incohérent entre BMS"),
+    Some("Défaut de communication du module d'équilibrage"),
+    Some("Conditions d'équilibrage non remplies"),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some("Batterie pleine"),
+    Some("Défaut de température ambiante"),
+    Some("Chargeur branché à l'envers"),
+    Some("Charge branchée à l'envers"),
+    Some("MOS de décharge forcé fermé"),
+    Some("Mesure de la sonde de limitation anormale"),
+    None,
+    None,
+    Some("B− déconnecté"),
+    Some("Défaut du mode d'équilibrage"),
+    Some("Défaut du circuit AFE"),
+    Some("Défaut de communication AFE"),
+    Some("Défaut de conversion AFE"),
+    Some("Défaut de mesure de tension"),
+    Some("Fil de mesure de tension coupé"),
+    Some("Défaut de mesure de la tension totale"),
+    Some("Défaut de mesure du courant"),
+    Some("Défaut de mesure de température"),
+    Some("Fil de sonde de température coupé"),
+    Some("Défaut EEPROM"),
+    Some("Défaut FLASH"),
+    Some("Défaut d'horloge"),
+    Some("MOS de charge claqué"),
+    Some("MOS de décharge claqué"),
+    Some("Défaut du MOS de précharge ou charge complète (libellé ambigu)"),
+    Some("Échec de la précharge"),
+    Some("MOS de charge ouvert par commande"),
+    Some("MOS de décharge ouvert par commande"),
+    Some("MOS de charge ouvert par la clé"),
+    Some("MOS de décharge ouvert par la clé"),
+    Some("Ventilateur en marche"),
+    Some("Chauffage en marche"),
+    Some("Module de limitation de courant actif"),
+    Some("Défaut du chauffage"),
+];
+
+/// Alarmes tout-ou-rien qui décrivent un état, pas un défaut.
+const FLAG_STATES: [usize; 15] = [0, 1, 2, 3, 9, 12, 17, 24, 50, 51, 52, 53, 54, 55, 56];
+
+/// Numéro de l'alarme tout-ou-rien « protection court-circuit ».
+const FLAG_SHORT_CIRCUIT: usize = 8;
+
+/// Contenu décodé des 14 octets d'alarme.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct DalyAlarms {
+    /// Niveau (0 = aucune) de chaque alarme à niveau.
+    levels: [u8; 18],
+    /// Bit `n` = alarme tout-ou-rien `n`.
+    flags: u64,
+}
+
+/// Octets 0 à 8 : deux alarmes à niveau sur 3 bits (bits 0–2, 3–5) et deux alarmes
+/// tout-ou-rien (bits 6, 7). Octets 9 à 13 : alarmes tout-ou-rien 18 à 57.
+fn decode_alarms(raw: &[u8; ALARM_BYTES]) -> DalyAlarms {
+    let mut a = DalyAlarms::default();
+    for (i, &b) in raw[..9].iter().enumerate() {
+        a.levels[2 * i] = b & 0x07;
+        a.levels[2 * i + 1] = (b >> 3) & 0x07;
+        a.flags |= u64::from((b >> 6) & 1) << (2 * i);
+        a.flags |= u64::from(b >> 7) << (2 * i + 1);
+    }
+    for (j, &b) in raw[9..].iter().enumerate() {
+        a.flags |= u64::from(b) << (18 + 8 * j);
+    }
+    a
+}
+
+impl DalyAlarms {
+    fn flag(&self, n: usize) -> bool {
+        (self.flags >> n) & 1 == 1
+    }
+
+    /// Drapeaux 0/1 envoyés à Victron : niveau 1 ou plus → 1.
+    fn victron(&self) -> Alarms {
+        let lv = |n: usize| u8::from(self.levels[n] > 0);
+        Alarms {
+            high_voltage: lv(0) | lv(8),
+            low_voltage: lv(1) | lv(9),
+            low_cell_voltage: lv(1),
+            low_soc: lv(12),
+            high_charge_current: lv(10),
+            high_discharge_current: lv(11),
+            high_current: lv(10) | lv(11) | u8::from(self.flag(FLAG_SHORT_CIRCUIT)),
+            cell_imbalance: lv(2),
+            high_charge_temperature: lv(3),
+            low_charge_temperature: lv(4),
+            high_temperature: lv(5) | lv(14) | lv(15),
+            low_temperature: lv(6),
+            fuse_blown: 0,
+        }
+    }
+
+    /// Liste des alarmes et états actifs, avec leur libellé.
+    fn details(&self) -> Vec<BmsAlarmDetail> {
+        let leveled = self
+            .levels
+            .iter()
+            .zip(LEVEL_ALARMS)
+            .filter(|(lv, _)| **lv > 0)
+            .map(|(&lv, label)| BmsAlarmDetail {
+                label: label.to_string(),
+                level: Some(lv),
+                is_state: false,
+            });
+        let flags = FLAG_ALARMS
+            .iter()
+            .enumerate()
+            .filter(|&(n, _)| self.flag(n))
+            .map(|(n, label)| BmsAlarmDetail {
+                label: label.map_or_else(
+                    || format!("Code défaut octet {} bit {}", 9 + (n - 18) / 8, (n - 18) % 8),
+                    str::to_string,
+                ),
+                level: None,
+                is_state: FLAG_STATES.contains(&n),
+            });
+        leveled.chain(flags).collect()
+    }
+}
 
 // =============================================================================
 // Décodage (pur, testable)
@@ -75,6 +256,14 @@ struct PackCounts {
     cycles: u16,
 }
 
+/// État des MOS (trame 0x06), `true` = fermé.
+#[derive(Debug, Clone, Copy)]
+struct MosState {
+    charge: bool,
+    discharge: bool,
+    heat: bool,
+}
+
 /// Dernières valeurs reçues pour un pack.
 #[derive(Debug, Default)]
 struct PackState {
@@ -89,9 +278,27 @@ struct PackState {
     cell_minmax: Option<(u16, u8, u16, u8)>,
     /// (max °C, n° max, min °C, n° min)
     temp_minmax: Option<(i16, u8, i16, u8)>,
-    /// (MOS charge fermé, MOS décharge fermé)
-    mos: Option<(bool, bool)>,
+    mos: Option<MosState>,
     counts: Option<PackCounts>,
+    /// Cellules en équilibrage (bit 0 = cellule 1), trame 0x0A.
+    balancing_cells: Option<u32>,
+    /// SOH (%), trame 0x0D.
+    soh: Option<f32>,
+    /// Trames d'alarme 1 et 2 (7 octets chacune), trame 0x0E.
+    alarm_frames: [Option<[u8; ALARM_FRAME_LEN]>; 2],
+}
+
+impl PackState {
+    /// Les 14 octets d'alarme ; une trame pas encore reçue compte comme « aucune alarme ».
+    fn alarm_bytes(&self) -> [u8; ALARM_BYTES] {
+        let mut raw = [0u8; ALARM_BYTES];
+        for (chunk, frame) in raw.chunks_exact_mut(ALARM_FRAME_LEN).zip(&self.alarm_frames) {
+            if let Some(bytes) = frame {
+                chunk.copy_from_slice(bytes);
+            }
+        }
+        raw
+    }
 }
 
 /// Agrège les trames reçues, par numéro de pack.
@@ -151,7 +358,13 @@ impl CanDecoder {
                     data[3],
                 ));
             }
-            MSG_MOS => st.mos = Some((data[0] == 1, data[1] == 1)),
+            MSG_MOS => {
+                st.mos = Some(MosState {
+                    charge: data[0] == 1,
+                    discharge: data[1] == 1,
+                    heat: data[3] == 1,
+                });
+            }
             MSG_COUNTS => {
                 st.counts = Some(PackCounts {
                     cells: data[0],
@@ -159,6 +372,25 @@ impl CanDecoder {
                     remaining_mah: u32::from_be_bytes([data[2], data[3], data[4], data[5]]),
                     cycles: u16_be(data, 6),
                 });
+            }
+            MSG_BALANCE => {
+                // Octet 0 à 0xFF = trame de remplissage, pas un état d'équilibrage.
+                if data[0] != 0xFF {
+                    st.balancing_cells = Some(u32::from_le_bytes([data[4], data[5], data[6], data[7]]));
+                }
+            }
+            MSG_LIMIT => {
+                let raw = u16_be(data, 3);
+                if raw != 0xFFFF {
+                    st.soh = Some(f32::from(raw) / 10.0);
+                }
+            }
+            MSG_ALARMS => {
+                if let frame @ 1..=2 = data[0] {
+                    let mut bytes = [0u8; ALARM_FRAME_LEN];
+                    bytes.copy_from_slice(&data[1..8]);
+                    st.alarm_frames[usize::from(frame - 1)] = Some(bytes);
+                }
             }
             _ => {}
         }
@@ -220,8 +452,21 @@ impl CanDecoder {
             None => extremes(&temps_c),
         };
 
-        let (charge_mos, discharge_mos) = st.mos.unwrap_or((true, true));
+        let mos = st.mos.unwrap_or(MosState { charge: true, discharge: true, heat: false });
+        let (charge_mos, discharge_mos) = (mos.charge, mos.discharge);
         let capacity_ah = dev.installed_capacity_ah * status.soc / 100.0;
+        let alarms = decode_alarms(&st.alarm_bytes());
+        let balances: BTreeMap<String, u8> = st
+            .balancing_cells
+            .map(|mask| {
+                (1..=cell_count)
+                    .map(|i| {
+                        let on = mask.checked_shr((i - 1) as u32).unwrap_or(0) & 1;
+                        (format!("Cell{i}"), on as u8)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
         Some(BmsSnapshot {
             address: dev.address,
@@ -238,11 +483,12 @@ impl CanDecoder {
             capacity: capacity_ah,
             bms_reported_capacity_ah: st.counts.map_or(0.0, |c| c.remaining_mah as f32 / 1000.0),
             soc: status.soc,
-            soh: 100.0,
+            soh: st.soh.unwrap_or(100.0),
             time_to_go: compute_time_to_go(capacity_ah, status.current),
-            balancing: 0,
+            balancing: u8::from(balances.values().any(|&b| b == 1)),
             system_switch: u8::from(charge_mos || discharge_mos),
-            alarms: Alarms::default(),
+            alarms: alarms.victron(),
+            alarm_details: alarms.details(),
             info: InfoData {
                 max_charge_current: dev.max_charge_current_a,
                 max_discharge_current: dev.max_discharge_current_a,
@@ -273,7 +519,7 @@ impl CanDecoder {
                 .enumerate()
                 .map(|(i, &v)| (format!("Cell{}", i + 1), v))
                 .collect(),
-            balances: BTreeMap::new(),
+            balances,
             io: IoData {
                 allow_to_charge: u8::from(charge_mos),
                 allow_to_discharge: u8::from(discharge_mos),
@@ -281,7 +527,7 @@ impl CanDecoder {
                 allow_to_heat: 0,
                 external_relay: 0,
             },
-            heating: 0,
+            heating: u8::from(mos.heat),
             time_to_soc: compute_time_to_soc(status.soc, status.current, dev.installed_capacity_ah),
             firmware_sw: String::new(),
             firmware_hw: String::new(),
@@ -604,6 +850,106 @@ mod tests {
         dec.handle(0x0402_8003, &hex("02 13 75 1c 03 e1 c8 ff"), t0 + Duration::from_secs(20));
         let fresh = dec.fresh_packs(t0 + Duration::from_secs(25), Duration::from_secs(10));
         assert_eq!(fresh, vec![3], "pack 1 périmé (25 s), pack 3 frais (5 s)");
+    }
+
+    /// Pack 1 le 2026-12-02 vers 10 h 30 : cellules à 5 °C, seuil « charge basse »
+    /// niveau 1 à 10 °C → alarme de niveau 1, rien d'autre.
+    #[test]
+    fn decodes_live_alarm_balance_and_soh() {
+        let now = Instant::now();
+        let mut dec = CanDecoder::default();
+        for (id, data) in [
+            (0x0402_8001, "02 15 75 1f 03 e0 fa 00"),
+            (0x0406_8001, "01 01 00 00 00 00 00 00"),
+            (0x040A_8001, "00 00 75 30 00 00 00 00"),
+            (0x040D_8001, "00 75 30 03 e8 00 00 00"),
+            (0x040E_8001, "01 00 00 01 00 00 00 00"),
+            (0x040E_8001, "02 00 00 00 00 00 00 00"),
+        ] {
+            assert_eq!(dec.handle(id, &hex(data), now), Some(1));
+        }
+        let s = dec.snapshot(&dev(1, "BMS-360Ah", 360.0)).expect("snapshot");
+        assert_eq!(s.alarms.low_charge_temperature, 1);
+        let others = [
+            s.alarms.low_voltage, s.alarms.high_voltage, s.alarms.low_soc,
+            s.alarms.high_charge_current, s.alarms.high_discharge_current, s.alarms.high_current,
+            s.alarms.cell_imbalance, s.alarms.high_charge_temperature, s.alarms.low_cell_voltage,
+            s.alarms.low_temperature, s.alarms.high_temperature, s.alarms.fuse_blown,
+        ];
+        assert!(others.iter().all(|&a| a == 0), "une seule alarme active");
+        assert_eq!(
+            s.alarm_details,
+            vec![BmsAlarmDetail {
+                label: "Température de charge basse".into(),
+                level: Some(1),
+                is_state: false,
+            }]
+        );
+        assert_eq!(s.balancing, 0);
+        assert_eq!(s.balances.len(), 16);
+        assert!(s.balances.values().all(|&b| b == 0));
+        assert!((s.soh - 100.0).abs() < 1e-3);
+        assert_eq!(s.heating, 0);
+    }
+
+    /// Pack 3 au même moment : seuil à −10 °C, aucune alarme.
+    #[test]
+    fn no_alarm_when_frames_are_zero() {
+        let now = Instant::now();
+        let mut dec = CanDecoder::default();
+        dec.handle(0x0402_8003, &hex("02 13 75 1c 03 e8 c8 ff"), now);
+        dec.handle(0x040E_8003, &hex("01 00 00 00 00 00 00 00"), now);
+        dec.handle(0x040E_8003, &hex("02 00 00 00 00 00 00 00"), now);
+        let s = dec.snapshot(&dev(3, "BMS-620Ah", 628.0)).expect("snapshot");
+        assert!(!s.alarms.any_active());
+        assert!(s.alarm_details.is_empty());
+    }
+
+    #[test]
+    fn alarm_bit_positions() {
+        let mut raw = [0u8; ALARM_BYTES];
+        raw[0] = 0b1100_1010; // niveau 2 « cellule haute », niveau 1 « cellule basse », drapeaux 0 et 1
+        raw[4] = 0b0100_0000; // drapeau 8 : court-circuit
+        raw[9] = 0b0100_0001; // drapeaux 18 (sans libellé) et 24 (batterie pleine)
+        raw[13] = 0b1000_0000; // drapeau 57 : défaut du chauffage
+        let a = decode_alarms(&raw);
+        assert_eq!(&a.levels[..2], &[2, 1]);
+        assert!(a.levels[2..].iter().all(|&l| l == 0));
+
+        let v = a.victron();
+        assert_eq!((v.high_voltage, v.low_voltage, v.low_cell_voltage), (1, 1, 1));
+        assert_eq!(v.high_current, 1, "court-circuit → HighCurrent");
+        assert_eq!((v.high_charge_current, v.low_soc, v.fuse_blown), (0, 0, 0));
+
+        let d = a.details();
+        let find = |label: &str| d.iter().find(|x| x.label == label).cloned();
+        assert_eq!(find("Tension cellule haute").and_then(|x| x.level), Some(2));
+        assert_eq!(find("Tension cellule basse").and_then(|x| x.level), Some(1));
+        assert!(find("Chargeur intelligent connecté").is_some_and(|x| x.is_state));
+        assert!(find("Chargeur intelligent déconnecté").is_some_and(|x| x.is_state));
+        assert!(find("Protection court-circuit").is_some_and(|x| !x.is_state));
+        assert!(find("Code défaut octet 9 bit 0").is_some());
+        assert!(find("Batterie pleine").is_some_and(|x| x.is_state));
+        assert!(find("Défaut du chauffage").is_some_and(|x| !x.is_state));
+        assert_eq!(d.len(), 8, "2 alarmes à niveau + 6 drapeaux");
+    }
+
+    /// Équilibrage de la cellule 4 à 802 mA (comme sur la capture BMSTool du 04/03)
+    /// et chauffage en marche (synthétique).
+    #[test]
+    fn decodes_balancing_and_heating() {
+        let now = Instant::now();
+        let mut dec = CanDecoder::default();
+        dec.handle(0x0402_8002, &hex("02 14 75 25 03 d7 a4 ff"), now);
+        dec.handle(0x040A_8002, &hex("01 01 78 52 08 00 00 00"), now);
+        dec.handle(0x0406_8002, &hex("01 01 00 01 00 ff ff ff"), now);
+        dec.handle(0x040E_8002, &hex("03 ff ff ff ff ff ff ff"), now); // n° de trame invalide
+        let s = dec.snapshot(&dev(2, "BMS-320Ah", 320.0)).expect("snapshot");
+        assert_eq!(s.balancing, 1);
+        assert_eq!(s.balances["Cell4"], 1);
+        assert_eq!(s.balances.values().filter(|&&b| b == 1).count(), 1);
+        assert_eq!(s.heating, 1);
+        assert!(!s.alarms.any_active(), "trame d'alarme n° 3 ignorée");
     }
 
     #[test]

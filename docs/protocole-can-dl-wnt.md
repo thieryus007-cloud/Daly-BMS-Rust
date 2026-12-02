@@ -112,10 +112,10 @@ Trame diffusée `0x0400FF80` (`02/03 29 00 20 9c 16 01 20`) : non traitée par B
 - **Octets 9 à 13** : 40 alarmes tout-ou-rien, bit `k` de l'octet `j` = alarme
   `18 + 8 × (j − 9) + k`.
 
-Observation du 02/12/2026 à 10 h 30 (V) : octet 2 = `01` sur les packs 1 et 2, `00` sur le
-pack 3. D'après le §3.2, c'est « température de charge basse, niveau 1 ». Les trois packs étaient
-alors à 5 °C minimum : cette lecture n'est cohérente que si le seuil de niveau 1 du pack 3 est
-plus bas. **À confirmer** en lisant le paramètre `0x16B8` des trois packs.
+Vérification du 02/12/2026 à 10 h 30 (V) : octet 2 = `01` (« température de charge basse,
+niveau 1 ») sur les packs 1 et 2, `00` sur le pack 3, les trois packs à 5 °C minimum. Les seuils
+lus par l'écran (`0x16B8`, §4.3) expliquent exactement cet état : niveau 1 à 10 °C et niveau 2 à
+0 °C pour les packs 1 et 2, niveau 1 à −10 °C pour le pack 3.
 
 ### 3.2 Alarmes à niveau (B)
 
@@ -261,29 +261,36 @@ Un même identifiant sert à la lecture et à l'écriture ; les données disting
   sur ces paramètres.
 - Les délais sont en ms (V : 1000 et 500 ms sur `0x16BE`).
 
-| ID | Seuil | Échelle de la valeur | Statut |
-|---|---|---|---|
-| 0x16B0 | Tension cellule haute | mV | B |
-| 0x16B1 | Tension du pack haute | × 0,1 V | B |
-| 0x16B2 | Tension cellule basse | mV | B |
-| 0x16B3 | Tension du pack basse | × 0,1 V | B |
-| 0x16B4 | Courant de charge élevé | (30000 − u16) × 0,1 A | B |
-| 0x16B5 | Courant de décharge élevé | (u16 − 30000) × 0,1 A | B |
-| 0x16B6 | Température de charge haute | °C + 40 | B |
-| 0x16B7 | Température de décharge haute | °C + 40 | B |
-| 0x16B8 | Température de charge basse | °C + 40 | B |
-| 0x16B9 | Température de décharge basse | °C + 40 | B |
-| 0x16BA | Écart de tension entre cellules | mV | B |
-| 0x16BB | Écart de température | °C | B |
-| 0x16BC | SOC bas | × 0,1 % | B |
-| 0x16BD | Température MOS haute | °C + 40 | B |
-| 0x16BE | Température de la carte haute | °C + 40 | V (pack 2 : 90 / 100 / 110 °C, retour 95 °C) |
+Le statut V des lignes ci-dessous signifie que les réponses des trois packs (capture du
+01/12/2026, `can-parallele-3packs-1827.log`) donnent des valeurs cohérentes avec cette échelle.
+Les valeurs de niveau 1 et 2 sont indiquées pour les packs 1 et 2, puis le pack 3 s'il diffère.
+
+| ID | Seuil | Échelle de la valeur | Niveaux 1 / 2 relevés | Statut |
+|---|---|---|---|---|
+| 0x16B0 | Tension cellule haute | mV | 3550 / 3600 mV | V |
+| 0x16B1 | Tension du pack haute | × 0,1 V | 56,0 / 56,5 V | V |
+| 0x16B2 | Tension cellule basse | mV | 2900 / 2850 mV | V |
+| 0x16B3 | Tension du pack basse | × 0,1 V | 48,5 / 48,0 V | V |
+| 0x16B4 | Courant de charge élevé | (30000 − u16) × 0,1 A | 144 / 180 A | V |
+| 0x16B5 | Courant de décharge élevé | (u16 − 30000) × 0,1 A | 100 / 120 A | V |
+| 0x16B6 | Température de charge haute | °C + 40 | 40 / 50 °C ; pack 3 : 55 / 65 °C | V |
+| 0x16B7 | Température de décharge haute | °C + 40 | 55 / 60 °C ; pack 3 : 65 / 70 °C | V |
+| 0x16B8 | Température de charge basse | °C + 40 | 10 / 0 °C ; pack 3 : −10 / −20 °C | V |
+| 0x16B9 | Température de décharge basse | °C + 40 | 0 / −10 °C (pack 2 : 0 / 0 °C) ; pack 3 : −10 / −20 °C | V |
+| 0x16BA | Écart de tension entre cellules | mV | 150 / 250 mV | V |
+| 0x16BB | Écart de température | °C | 10 / 15 °C | V |
+| 0x16BC | SOC bas | × 0,1 % | 10 / 3 % | V |
+| 0x16BD | Température MOS haute | °C + 40 | 90 / 100 °C | V |
+| 0x16BE | Température de la carte haute | °C + 40 | 90 / 100 °C | V |
 | 0x16BF | Tension d'ouverture de l'équilibrage | mV | B (niveau 1, valeur uniquement) |
 | 0x16C0 | Écart d'ouverture de l'équilibrage | mV | B |
 | 0x16C1 | Court-circuit : courant et délai | — | B |
 | 0x16D1 | Température MOS basse | °C + 40 | B |
 
-Pour `0x16BE`, l'écran Daly lit les combinaisons `11`, `21`, `22`, `23`, `31` et `32` (V).
+L'écran Daly lit, pour chaque seuil `0x16B0` à `0x16BE`, les combinaisons `11`, `21`, `22`, `23`,
+`31`, `32` et `33` (V). Délais relevés : niveau 2 = 1000 ms (5000 ms pour les tensions basses,
+55 000 ms pour les courants) ; niveau 3 = 500 ms (3000 ms pour les tensions basses, 1000 ms
+pour les courants).
 
 ### 4.4 Paramètres `0x17 RR`
 
@@ -329,10 +336,9 @@ CAN, le SOC se recale par la calibration en tension (0x171C).
 1. **Adresse source du Pi5 (niveau 2)** : BMSTool n'utilise que `0x80`. Avec `0x80`, les
    réponses vont aussi à l'écran ; avec une autre adresse, on ignore si les cartes répondent.
    À trancher lors de la première émission, avec l'utilisateur présent.
-2. **Seuil 0x16B8 des trois packs**, pour confirmer la lecture de l'alarme du §3.1.
-3. Trame `0x09`, octet 7 de `0x02`, octet 7 de `0x0D`, trame diffusée `0x0400FF80`.
-4. Unité du courant d'équilibrage (`0x0A`) : à comparer avec BMSTool en Bluetooth en fin de
+2. Trame `0x09`, octet 7 de `0x02`, octet 7 de `0x0D`, trame diffusée `0x0400FF80`.
+3. Unité du courant d'équilibrage (`0x0A`) : à comparer avec BMSTool en Bluetooth en fin de
    charge.
-5. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
-6. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
+4. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
+5. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
    BMSTool (il émet dès que la file contient une trame).

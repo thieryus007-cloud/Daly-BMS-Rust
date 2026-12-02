@@ -75,6 +75,10 @@ pub struct BmsSnapshot {
     #[serde(rename = "Alarms")]
     pub alarms: Alarms,
 
+    /// Détail des alarmes et états signalés par le BMS (lecture CAN). Vide en RS485.
+    #[serde(rename = "AlarmDetails", default, skip_serializing_if = "Vec::is_empty")]
+    pub alarm_details: Vec<BmsAlarmDetail>,
+
     /// Informations de charge (limites, chauffage)
     #[serde(rename = "Info")]
     pub info: InfoData,
@@ -207,6 +211,20 @@ impl Alarms {
             | self.low_cell_voltage | self.low_temperature
             | self.high_temperature | self.fuse_blown != 0
     }
+}
+
+/// Alarme ou état signalé par le BMS, avec son niveau Daly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BmsAlarmDetail {
+    /// Libellé en français.
+    #[serde(rename = "Label")]
+    pub label: String,
+    /// Niveau Daly (1 à 7) d'une alarme à niveau ; absent pour une alarme tout-ou-rien.
+    #[serde(rename = "Level", default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// `true` pour un état informatif (chargeur connecté, ventilateur en marche…).
+    #[serde(rename = "IsState", default)]
+    pub is_state: bool,
 }
 
 /// Paramètres de charge et chauffage.

@@ -290,6 +290,7 @@ async fn poll_device(
         balancing:          balance_flags.flags.iter().any(|&f| f) as u8,
         system_switch:      u8::from(mos.charge_mos || mos.discharge_mos),
         alarms,
+        alarm_details:      Vec::new(),
         info:               InfoData {
             max_charge_current:    device.max_charge_current_a,
             max_discharge_current: device.max_discharge_current_a,
