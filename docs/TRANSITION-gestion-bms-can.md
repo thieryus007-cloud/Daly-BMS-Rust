@@ -445,7 +445,8 @@ Ne pas passer à l'option sans l'accord de l'utilisateur.
 **Statut** : premier essai d'émission fait le 02/12/2026 à 11 h 23, utilisateur devant l'écran,
 avec l'accord de l'utilisateur (script `/mnt/nvme/can-sessions/can-tx-test.sh`, journal
 `tx-test-20261202-112258.log`). 3 lectures `0x1601`, 0 erreur, état `ERROR-ACTIVE`, retour
-automatique en écoute seule. Résultats : les cartes ne répondent qu'à la source `0x80` (une
+automatique en écoute seule ; l'utilisateur n'a rien observé d'anormal sur l'écran. Résultats :
+les cartes ne répondent qu'à la source `0x80` (une
 requête de source `0x81` est restée sans réponse) ; les packs 1 et 2 ont répondu en 4 à 7 ms ;
 aucun effet sur les trames temps réel. **Le Pi5 émettra donc avec la source `0x80`**, comme
 BMSTool et l'écran. Le §7.1 ci-dessous est ainsi tranché pour l'adresse.

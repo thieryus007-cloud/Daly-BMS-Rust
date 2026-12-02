@@ -59,6 +59,12 @@ enabled             = false
 interface           = "can0"
 publish_interval_ms = 2000    # cadence de publication des snapshots
 stale_after_ms      = 10000   # au-delà de ce silence, le pack n'est plus publié
+# Lecture des paramètres à la demande (page Réglages) : le Pi5 ÉMET des requêtes
+# de lecture (source 0x80). Exige CAN0_LISTEN_ONLY=off dans /etc/daly-bms/can0.env
+# (voir contrib/can0-listen.service). Aucune écriture dans les BMS.
+transmit            = false
+request_timeout_ms  = 250     # attente d'une réponse de paramètre
+request_gap_ms      = 20      # intervalle minimal entre deux requêtes (écran Daly : 15-20 ms)
 
 
 [api]

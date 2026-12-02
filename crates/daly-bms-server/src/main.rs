@@ -10,6 +10,7 @@
 
 mod autodetect;
 mod bms_can;
+mod bms_can_params;
 mod config;
 mod ats;
 mod console;

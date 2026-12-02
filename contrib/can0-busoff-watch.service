@@ -1,0 +1,14 @@
+# Relance can0 après un bus-off (le dongle gs_usb refuse restart-ms).
+# Script : scripts/can0-busoff-watch.sh, installé dans /usr/local/bin par deploy-pi5.sh.
+
+[Unit]
+Description=Relance de can0 après un bus-off (cartes parallèles Daly)
+After=can0-listen.service
+
+[Service]
+ExecStart=/usr/local/bin/can0-busoff-watch.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

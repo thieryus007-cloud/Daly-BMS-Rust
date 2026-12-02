@@ -263,6 +263,25 @@ if [[ -f "contrib/$CAN_UNIT" ]]; then
         info "Unité $CAN_UNIT installée et activée"
     fi
 fi
+# Relance de can0 après un bus-off (utile seulement quand le Pi5 émet).
+CANW_SRC=scripts/can0-busoff-watch.sh
+CANW_DST=/usr/local/bin/can0-busoff-watch.sh
+CANW_UNIT=can0-busoff-watch.service
+if [[ -f "$CANW_SRC" && -f "contrib/$CANW_UNIT" ]]; then
+    if sudo cmp -s "$CANW_SRC" "$CANW_DST" 2>/dev/null \
+        && sudo diff -q "contrib/$CANW_UNIT" "/etc/systemd/system/$CANW_UNIT" >/dev/null 2>&1; then
+        info "Surveillance bus-off can0 à jour"
+    elif $DRY_RUN; then
+        warn "[dry-run] $CANW_DST / $CANW_UNIT modifiés → seraient installés + (re)démarrés"
+    else
+        sudo install -m 0755 "$CANW_SRC" "$CANW_DST"
+        sudo cp "contrib/$CANW_UNIT" "/etc/systemd/system/$CANW_UNIT"
+        sudo systemctl daemon-reload
+        sudo systemctl enable "$CANW_UNIT" >/dev/null 2>&1 || true
+        sudo systemctl restart "$CANW_UNIT" || warn "$CANW_UNIT : échec du démarrage"
+        info "Surveillance bus-off can0 installée et démarrée"
+    fi
+fi
 
 # ── 5.quater Sauvegarde redb : script + service oneshot + timer quotidien ─────
 # Copie périodique crash-consistent de metrics.redb (#3, incident 2026-07-09).

@@ -242,6 +242,14 @@
     font-size: 0.78rem; font-weight: 600; color: #fff;
     border: none; border-radius: 4px; padding: 0.35rem 0.9rem; cursor: pointer;
   }
+
+  /* ── Paramètres lus sur le bus CAN ─────────────────────────────────── */
+  .can-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+  .can-table th, .can-table td {
+    padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--surface2); text-align: left;
+  }
+  .can-table th { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+  .can-table td.num { font-family: monospace; font-weight: 600; text-align: right; }
 </style>
 
 <div class="settings-header">
@@ -323,6 +331,43 @@ function fmt(v, unit, decimals) {
   if (v === undefined || v === null) return '—';
   const n = typeof v === 'number' ? v : parseFloat(v);
   return isNaN(n) ? '—' : n.toFixed(decimals || 0) + ' ' + (unit || '');
+}
+
+// ─── Paramètres lus sur le bus CAN des cartes parallèles (lecture seule) ────
+function canVal(v) {
+  if (v === undefined || v === null) return '—';
+  if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
+  return String(v);
+}
+
+function renderCanSettings(addr, s) {
+  const body = document.getElementById('settings-body-' + addr);
+  if (!body) return;
+  const rows = s.simple.map(function(p) {
+    return '<tr><td>' + p.label + '</td><td class="num">' + canVal(p.value) + '</td><td>' + p.unit + '</td></tr>';
+  }).join('');
+  const prot = s.protections.map(function(p) {
+    return '<tr><td>' + p.label + '</td><td>' + p.unit + '</td>'
+      + [p.l1, p.l2, p.l2_delay_ms, p.l2_release, p.l3, p.l3_delay_ms, p.l3_release]
+          .map(function(v) { return '<td class="num">' + canVal(v) + '</td>'; }).join('')
+      + '</tr>';
+  }).join('');
+  body.className = '';
+  body.innerHTML = `
+    <div class="settings-section">
+      <div class="section-title"><span>Paramètres (lus sur le bus CAN — lecture seule)</span></div>
+      <table class="can-table"><tbody>${rows}</tbody></table>
+    </div>
+    <div class="settings-section">
+      <div class="section-title"><span>Seuils de protection</span></div>
+      <table class="can-table">
+        <thead><tr><th>Seuil</th><th>Unité</th><th>Niveau 1</th><th>Niveau 2</th><th>Délai 2 (ms)</th>
+          <th>Retour 2</th><th>Niveau 3</th><th>Délai 3 (ms)</th><th>Retour 3</th></tr></thead>
+        <tbody>${prot}</tbody>
+      </table>
+      <p class="info-note">Lu en ${(s.duration_ms / 1000).toFixed(1)} s${s.unanswered ? ' — ' + s.unanswered + ' requête(s) sans réponse (—)' : ''}. Modification depuis cette page : pas encore disponible.</p>
+    </div>
+  `;
 }
 
 function renderSettings(addr, s) {
@@ -506,6 +551,7 @@ function showError(addr, msg) {
     .then(function(r) { return r.json(); })
     .then(function(data) {
       if (data.error) { showError(bms.addr, data.error); }
+      else if (data.source === 'can') { renderCanSettings(bms.addr, data.settings); }
       else { renderSettings(bms.addr, data.settings); }
       loadNext(idx + 1);
     })

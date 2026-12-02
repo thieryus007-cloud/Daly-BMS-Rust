@@ -39,6 +39,7 @@ use daly_bms_core::types::{
 };
 use tracing::{info, warn};
 
+use crate::bms_can_params as params;
 use crate::config::BmsCanConfig;
 use crate::state::AppState;
 
@@ -556,6 +557,122 @@ fn extremes(values: &[f32]) -> (f32, u8, f32, u8) {
 }
 
 // =============================================================================
+// Lecture des paramètres à la demande (niveau 2 — le Pi5 émet)
+// =============================================================================
+
+/// Requête en attente de sa réponse.
+struct Pending {
+    id: u16,
+    pack: u8,
+    nt: Option<u8>,
+    reply: tokio::sync::oneshot::Sender<[u8; 8]>,
+}
+
+/// Client de lecture des paramètres : une seule requête à la fois, source 0x80,
+/// espacement minimal entre deux requêtes. N'existe que si `[bms_can] transmit = true`.
+pub struct ParamClient {
+    interface: String,
+    timeout: Duration,
+    gap: Duration,
+    /// Une requête à la fois, tous appelants confondus.
+    turn: tokio::sync::Mutex<()>,
+    pending: Mutex<Option<Pending>>,
+    #[cfg(target_os = "linux")]
+    tx: Mutex<Option<linux::CanSocket>>,
+}
+
+impl ParamClient {
+    pub fn new(cfg: &BmsCanConfig) -> Self {
+        Self {
+            interface: cfg.interface.clone(),
+            timeout: Duration::from_millis(cfg.request_timeout_ms),
+            gap: Duration::from_millis(cfg.request_gap_ms),
+            turn: tokio::sync::Mutex::new(()),
+            pending: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            tx: Mutex::new(None),
+        }
+    }
+
+    /// Appelé par la boucle de lecture pour chaque trame : remet la réponse attendue.
+    fn offer(&self, frame_id: u32, data: &[u8; 8]) {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = pending.take_if(|p| params::is_reply(frame_id, data, p.id, p.pack, p.nt)) {
+            let _ = p.reply.send(*data);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn send(&self, can_id: u32, data: &[u8; 8]) -> std::io::Result<()> {
+        let mut tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        if tx.is_none() {
+            *tx = Some(linux::CanSocket::open_tx(&self.interface)?);
+        }
+        let result = tx.as_ref().map_or(Ok(()), |s| s.write_frame(can_id, data));
+        if result.is_err() {
+            *tx = None; // rouverte à la requête suivante
+        }
+        result
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn send(&self, _can_id: u32, _data: &[u8; 8]) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SocketCAN indisponible"))
+    }
+
+    /// Envoie une requête et attend sa réponse (None : délai dépassé ou erreur d'émission).
+    async fn request(&self, id: u16, pack: u8, data: [u8; 8], nt: Option<u8>) -> Option<[u8; 8]> {
+        let _turn = self.turn.lock().await;
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { id, pack, nt, reply });
+        let answer = match self.send(params::request_id(id, pack), &data) {
+            Ok(()) => tokio::time::timeout(self.timeout, rx).await.ok().and_then(Result::ok),
+            Err(e) => {
+                warn!(interface = %self.interface, id = %format!("0x{id:04X}"), pack, error = %e,
+                    "CAN : échec d'émission d'une requête de paramètre");
+                None
+            }
+        };
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        tokio::time::sleep(self.gap).await;
+        answer
+    }
+
+    /// Lit le catalogue complet d'un pack (environ 120 requêtes, quelques secondes).
+    /// Erreur si le pack ne répond pas à la première requête (numéro de carte).
+    pub async fn read_settings(&self, pack: u8) -> Result<params::CanSettings, String> {
+        let start = Instant::now();
+        let mut unanswered = 0usize;
+        let mut simple = Vec::new();
+        for (i, param) in params::SIMPLE_PARAMS.iter().enumerate() {
+            let reply = self.request(param.id, pack, [0; 8], None).await;
+            if i == 0 && reply.is_none() {
+                warn!(pack, "CAN : le pack ne répond pas à la lecture du numéro de carte — lecture abandonnée");
+                return Err(format!("Le pack {pack} ne répond pas aux requêtes de paramètres sur le bus CAN"));
+            }
+            unanswered += usize::from(reply.is_none());
+            simple.push(param.row(reply.as_ref()));
+        }
+        let soc = self.request(params::SOC_CALIBRATION_ID, pack, [0; 8], None).await;
+        unanswered += usize::from(soc.is_none());
+        simple.extend(params::soc_calibration_rows(soc.as_ref()));
+
+        let mut protections = Vec::new();
+        for param in &params::LEVEL_PARAMS {
+            let mut replies = [None; 7];
+            for (slot, &nt) in replies.iter_mut().zip(&params::LEVEL_ITEMS) {
+                *slot = self.request(param.id, pack, params::level_request(nt), Some(nt)).await;
+                unanswered += usize::from(slot.is_none());
+            }
+            protections.push(param.row(&replies));
+        }
+        let duration_ms = start.elapsed().as_millis() as u64;
+        info!(pack, unanswered, duration_ms, "CAN : paramètres lus");
+        Ok(params::CanSettings { simple, protections, unanswered, duration_ms })
+    }
+}
+
+// =============================================================================
 // Boucles d'exécution
 // =============================================================================
 
@@ -563,7 +680,12 @@ fn extremes(values: &[f32]) -> (f32, u8, f32, u8) {
 /// snapshots. Ne se termine jamais (les erreurs d'interface sont réessayées).
 pub async fn run(cfg: BmsCanConfig, devices: Vec<BmsConfig>, state: AppState) {
     let decoder = Arc::new(Mutex::new(CanDecoder::default()));
-    let reader = tokio::spawn(read_loop(cfg.interface.clone(), decoder.clone()));
+    let params_client = cfg.transmit.then(|| Arc::new(ParamClient::new(&cfg)));
+    if let Some(client) = &params_client {
+        info!(interface = %cfg.interface, "CAN : lecture des paramètres à la demande activée (le Pi5 émet, source 0x80)");
+        state.set_can_params(client.clone()).await;
+    }
+    let reader = tokio::spawn(read_loop(cfg.interface.clone(), decoder.clone(), params_client));
     publish_loop(&cfg, &devices, &decoder, &state).await;
     reader.abort();
 }
@@ -623,7 +745,7 @@ async fn publish_loop(
 }
 
 #[cfg(target_os = "linux")]
-async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>) {
+async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>, params: Option<Arc<ParamClient>>) {
     use tokio::io::unix::AsyncFd;
 
     let mut last_err = String::new();
@@ -636,6 +758,9 @@ async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>) {
                 let mut guard = sock.readable().await?;
                 match guard.try_io(|s| s.get_ref().read_frame()) {
                     Ok(Ok((id, data))) => {
+                        if let Some(p) = &params {
+                            p.offer(id, &data);
+                        }
                         let mut dec = decoder.lock().unwrap_or_else(|e| e.into_inner());
                         dec.handle(id, &data, Instant::now());
                     }
@@ -657,7 +782,7 @@ async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>) {
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn read_loop(interface: String, _decoder: Arc<Mutex<CanDecoder>>) {
+async fn read_loop(interface: String, _decoder: Arc<Mutex<CanDecoder>>, _params: Option<Arc<ParamClient>>) {
     warn!(interface = %interface, "CAN : SocketCAN indisponible sur cette plateforme — lecture désactivée");
     std::future::pending::<()>().await;
 }
@@ -697,7 +822,50 @@ mod linux {
 
     pub struct CanSocket(OwnedFd);
 
+    const SOL_CAN_RAW: libc::c_int = 101;
+    const CAN_RAW_FILTER: libc::c_int = 1;
+
     impl CanSocket {
+        /// Socket d'émission : aucun filtre de réception, elle ne reçoit rien.
+        pub fn open_tx(ifname: &str) -> io::Result<Self> {
+            let sock = Self::open(ifname)?;
+            // SAFETY: setsockopt avec une liste de filtres vide (pointeur nul, longueur 0).
+            let rc = unsafe {
+                libc::setsockopt(sock.0.as_raw_fd(), SOL_CAN_RAW, CAN_RAW_FILTER, std::ptr::null(), 0)
+            };
+            if rc < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(sock)
+        }
+
+        /// Émet une trame de données étendue de 8 octets.
+        pub fn write_frame(&self, id: u32, data: &[u8; 8]) -> io::Result<()> {
+            let frame = CanFrame {
+                can_id: (id & CAN_EFF_MASK) | CAN_EFF_FLAG,
+                len: 8,
+                _pad: 0,
+                _res0: 0,
+                _len8_dlc: 0,
+                data: *data,
+            };
+            // SAFETY: écriture d'une structure de 16 octets dont la taille est passée au noyau.
+            let n = unsafe {
+                libc::write(
+                    self.0.as_raw_fd(),
+                    (&frame as *const CanFrame).cast::<libc::c_void>(),
+                    std::mem::size_of::<CanFrame>(),
+                )
+            };
+            if n < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if n as usize != std::mem::size_of::<CanFrame>() {
+                return Err(io::Error::new(io::ErrorKind::WriteZero, "trame CAN émise incomplète"));
+            }
+            Ok(())
+        }
+
         pub fn open(ifname: &str) -> io::Result<Self> {
             let name = CString::new(ifname)
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "nom d'interface invalide"))?;
@@ -950,6 +1118,22 @@ mod tests {
         assert_eq!(s.balances.values().filter(|&&b| b == 1).count(), 1);
         assert_eq!(s.heating, 1);
         assert!(!s.alarms.any_active(), "trame d'alarme n° 3 ignorée");
+    }
+
+    /// La boucle de lecture remet à la requête en attente sa réponse, et rien d'autre.
+    #[test]
+    fn param_reply_routed_to_pending_request() {
+        let client = ParamClient::new(&BmsCanConfig::default());
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        *client.pending.lock().unwrap() = Some(Pending { id: 0x16BE, pack: 2, nt: Some(0x21), reply });
+        let other_pack = hex("01 02 21 00 8c 00 00 00");
+        client.offer(0x16BE_8003, other_pack.as_slice().try_into().unwrap());
+        client.offer(0x16BE_0280, &[0xFF, 0x02, 0x21, 0, 0, 0, 0, 0]); // requête (écran ou Pi5)
+        client.offer(0x16BE_8002, &[0x01, 0x02, 0x11, 0x00, 0x82, 0, 0, 0]); // autre niveau
+        assert!(rx.try_recv().is_err(), "aucune de ces trames n'est la réponse attendue");
+        client.offer(0x16BE_8002, &[0x01, 0x02, 0x21, 0x00, 0x8C, 0, 0, 0]);
+        assert_eq!(rx.try_recv().unwrap()[4], 0x8C);
+        assert!(client.pending.lock().unwrap().is_none());
     }
 
     #[test]

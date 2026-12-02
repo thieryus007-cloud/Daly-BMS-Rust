@@ -371,6 +371,8 @@ pub struct AppState {
     /// Port série partagé.
     /// Partagé avec le poll_loop via le Mutex interne de DalyPort.
     pub port: Arc<RwLock<Option<Arc<DalyPort>>>>,
+    /// Client de lecture des paramètres BMS sur le bus CAN (`[bms_can] transmit = true`).
+    pub can_params: Arc<RwLock<Option<Arc<crate::bms_can::ParamClient>>>>,
     /// Buffer de logs pour l'interface web.
     pub log_buffer: LogBuffer,
     /// Ring buffers ET112 indexés par adresse Modbus.
@@ -641,6 +643,7 @@ impl AppState {
             ws_tx,
             polling_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             port: Arc::new(RwLock::new(None)),
+            can_params: Arc::new(RwLock::new(None)),
             log_buffer,
             et112_buffers: Arc::new(RwLock::new(et112_buffers)),
             irradiance_value: Arc::new(RwLock::new(None)),
@@ -703,6 +706,10 @@ impl AppState {
     /// Enregistre le port série ouvert (mode hardware uniquement).
     pub async fn set_port(&self, port: Arc<DalyPort>) {
         *self.port.write().await = Some(port);
+    }
+
+    pub async fn set_can_params(&self, client: Arc<crate::bms_can::ParamClient>) {
+        *self.can_params.write().await = Some(client);
     }
     /// Enregistre un nouveau snapshot dans le ring buffer et broadcast WebSocket.
     pub async fn on_snapshot(&self, snap: BmsSnapshot) {

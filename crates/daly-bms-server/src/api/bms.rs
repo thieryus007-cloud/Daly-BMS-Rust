@@ -320,14 +320,14 @@ pub async fn set_soc(
 
 /// GET /api/v1/bms/:id/settings
 ///
-/// Lit tous les paramètres de configuration du BMS (0x50, 0x5F, 0x59, 0x5A, 0x5B, 0x5E).
-/// Cette commande interroge directement le BMS sur le bus RS485.
+/// En RS485 : lit les paramètres du BMS (0x50, 0x5F, 0x59, 0x5A, 0x5B, 0x5E).
+/// BMS lus sur le CAN : lecture par le bus CAN si `[bms_can] transmit = true`, sinon 409.
 pub async fn get_settings(
     Path(id): Path<String>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
-        return r;
+    if state.config.bms_can.enabled {
+        return get_settings_can(&state, &id).await;
     }
     let addr = match parse_addr(&id) {
         Some(a) => a,
@@ -357,6 +357,29 @@ pub async fn get_settings(
     }
     let e = last_err.unwrap();
     (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{:?}", e)}))).into_response()
+}
+
+/// Lecture des paramètres d'un pack par le bus CAN (niveau 2, lecture seule).
+async fn get_settings_can(state: &AppState, id: &str) -> Response {
+    let client = state.can_params.read().await.clone();
+    let Some(client) = client else {
+        return (StatusCode::CONFLICT, Json(json!({
+            "error": "BMS lus via le bus CAN — lecture des paramètres désactivée ([bms_can] transmit = false)",
+            "bms_can": true,
+        }))).into_response();
+    };
+    let snap = match require_bms(state, id).await {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match client.read_settings(snap.address).await {
+        Ok(settings) => (StatusCode::OK, Json(json!({
+            "bms": format!("{:#04x}", snap.address),
+            "source": "can",
+            "settings": settings,
+        }))).into_response(),
+        Err(e) => (StatusCode::GATEWAY_TIMEOUT, Json(json!({ "error": e }))).into_response(),
+    }
 }
 
 // =============================================================================

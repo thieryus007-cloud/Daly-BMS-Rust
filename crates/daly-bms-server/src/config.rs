@@ -179,9 +179,14 @@ impl AppConfig {
         if self.bms_can.enabled {
             nz("bms_can.publish_interval_ms", self.bms_can.publish_interval_ms)?;
             nz("bms_can.stale_after_ms", self.bms_can.stale_after_ms)?;
+            nz("bms_can.request_timeout_ms", self.bms_can.request_timeout_ms)?;
             anyhow::ensure!(
                 !self.bms_can.interface.trim().is_empty(),
                 "config invalide : `bms_can.interface` est vide"
+            );
+            anyhow::ensure!(
+                self.bms_can.request_gap_ms >= 10,
+                "config invalide : `bms_can.request_gap_ms` doit valoir au moins 10 (l'écran Daly espace ses requêtes de 15 à 20 ms)"
             );
         }
         anyhow::ensure!(
@@ -269,17 +274,24 @@ pub struct SerialConfig {
 // Configuration BMS via CAN (cartes parallèles DL-WNT)
 // =============================================================================
 
-/// Lecture passive du bus CAN des cartes parallèles Daly DL-WNT.
+/// Lecture du bus CAN des cartes parallèles Daly DL-WNT.
 ///
 /// Le pack N (adresse DIP de sa carte) alimente le `[[bms]]` d'adresse N.
 ///
 /// ```toml
 /// [bms_can]
 /// enabled             = true
-/// interface           = "can0"   # mise en écoute seule par can0-listen.service
+/// interface           = "can0"   # mode fixé par can0-listen.service (/etc/daly-bms/can0.env)
 /// publish_interval_ms = 2000     # cadence de publication des snapshots
 /// stale_after_ms      = 10000    # pack non publié au-delà de ce silence
+/// transmit            = false    # lecture des paramètres à la demande (le Pi5 émet)
+/// request_timeout_ms  = 250      # attente d'une réponse de paramètre
+/// request_gap_ms      = 20       # intervalle minimal entre deux requêtes
 /// ```
+///
+/// `transmit = true` exige que `can0` soit configurée sans `listen-only`
+/// (`CAN0_LISTEN_ONLY=off` dans `/etc/daly-bms/can0.env`). Les requêtes partent
+/// avec la source 0x80, la seule à laquelle les cartes répondent.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct BmsCanConfig {
@@ -287,6 +299,9 @@ pub struct BmsCanConfig {
     pub interface: String,
     pub publish_interval_ms: u64,
     pub stale_after_ms: u64,
+    pub transmit: bool,
+    pub request_timeout_ms: u64,
+    pub request_gap_ms: u64,
 }
 
 impl Default for BmsCanConfig {
@@ -296,6 +311,9 @@ impl Default for BmsCanConfig {
             interface: "can0".to_string(),
             publish_interval_ms: 2000,
             stale_after_ms: 10_000,
+            transmit: false,
+            request_timeout_ms: 250,
+            request_gap_ms: 20,
         }
     }
 }
