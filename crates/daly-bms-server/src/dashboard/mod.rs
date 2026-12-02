@@ -1,9 +1,4 @@
-//! Da    let snaps = state.latest_snapshots().await;
-    let mut bms_list: Vec<SettingsBmsEntry> = snaps.iter().map(|s| SettingsBmsEntry {
-        address: s.address,
-        name:    s.name.clone(),
-    }).collect();
-    bms_list.sort_by_key(|b| b.address);hboard web — serveur de pages HTML + assets.
+//! Dashboard web — serveur de pages HTML + assets.
 //!
 //! Stack : Axum (SSR) + Askama (templates compilés) + Apache ECharts (JS côté navigateur).
 //! Aucune dépendance npm / React / Node.js — binaire unique auto-suffisant.
