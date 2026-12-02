@@ -175,10 +175,9 @@ function pbSelectScreen(screen) {
   ['act-read', 'act-save', 'act-load'].forEach(function(id) { document.getElementById(id).disabled = !paramScreen || !PB.catalog.transmit; });
   document.getElementById('act-write').disabled = !paramScreen || !PB.catalog.write_enabled;
   pbRender();
-  if (screen === 'monitoring' || screen === 'active_balancing' || screen === 'engineering') {
-    pbRefreshLive();
-    PB.liveTimer = setInterval(pbRefreshLive, 2000);
-  }
+  // Trames temps réel (aucune émission) : écrans de surveillance et heure du BMS en pied de page.
+  pbRefreshLive();
+  PB.liveTimer = setInterval(pbRefreshLive, 2000);
   if (paramScreen && PB.catalog.transmit && !PB.values[cacheKey()]) pbReadAll();
 }
 

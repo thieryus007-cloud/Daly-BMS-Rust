@@ -878,7 +878,7 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   absent quand la liste est vide, et toujours absent en lecture RS485.
 - **Page « Paramétrages BMS »** (`/dashboard/settings`) : un onglet par BMS et les 5 écrans
   de BMSTool (Surveillance, Équilibrage actif, Paramètres, Fabrication, Ingénierie), décrits
-  par le catalogue `bms_can_catalog.rs` (169 champs, 15 commandes ; identifiants et formats :
+  par le catalogue `bms_can_catalog.rs` (167 champs, 15 commandes ; identifiants et formats :
   `docs/protocole-can-dl-wnt.md` §5). Lien direct : `#bms=2&screen=parameter_rw`.
   - `GET /api/v1/bms/can/catalog` : champs, commandes, état de `transmit` et `write_enabled`.
   - `GET /api/v1/bms/:id/can/live` : données temps réel du pack (aucune émission).

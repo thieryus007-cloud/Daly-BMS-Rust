@@ -329,13 +329,13 @@ fn build() -> Vec<Field> {
     b.add("tc_protocol", S::Manufacturing, gc, "Protocole TC", "", 0x1713, Some(0x1712), C::Choice(OFF_ON), None, false);
     b.add("golf_car", S::Manufacturing, gc, "Voiturette de golf", "", 0x171B, Some(0x171A), C::Choice(GOLF_CAR), None, false);
     b.add("one_line", S::Manufacturing, gc, "Communication monofil", "", 0x1715, Some(0x1714), C::Choice(ONE_LINE), None, false);
-    // 0x1663 (lecture) : aucune réponse des cartes DL-WNT (02/12/2026) → non vérifiable.
-    b.add("cap_learn", S::Manufacturing, gc, "Apprentissage de capacité", "", 0, None, C::Unavailable, None, false);
+    // Apprentissage de capacité : la lecture 0x1663 reste sans réponse des cartes DL-WNT
+    // (02/12/2026) → commandes marche/arrêt de l'écran Ingénierie (`COMMANDS`).
 
     // ── Engineering : réglages (les commandes sont dans `COMMANDS`) ──────────
     let ge = "Réglages d'ingénierie";
-    // 0x165F (lecture) : aucune réponse des cartes DL-WNT (02/12/2026) → non vérifiable.
-    b.add("heat_force", S::Engineering, ge, "Chauffage forcé", "", 0, None, C::Unavailable, None, false);
+    // Chauffage forcé : la lecture 0x165F reste sans réponse des cartes DL-WNT (02/12/2026)
+    // → commandes marche/arrêt (`COMMANDS`).
     b.add("fan_force", S::Engineering, ge, "Ventilateur forcé", "", 0x1705, Some(0x1704), C::Choice(OFF_ON), None, false);
     b.add("sc_current", S::Engineering, ge, "Déclenchement court-circuit", "A", 0x16C1, Some(0x1691), C::Level { nt: 0x11, scale: L::Raw }, None, true);
     b.add("sc_delay", S::Engineering, ge, "Délai court-circuit", "µs", 0x16C1, Some(0x1691), C::Level { nt: 0x12, scale: L::Raw }, None, true);
