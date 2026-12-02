@@ -87,10 +87,10 @@ packs 2 et 3 par `ff` (V) : un octet `ff` de remplissage n'est donc pas une vale
 | | 2–5 | Capacité restante | mAh (u32) | V |
 | | 6–7 | Cycles | — | V |
 | 0x09 | — | Non traité par BMSTool. Pack 2 : `00 04 00 …`, pack 3 : zéros | — | ? |
-| 0x0A | 0 | Équilibrage actif | — | B |
+| 0x0A | 0 | État de l'équilibrage actif (module) | — | B (reste à 0 pendant l'équilibrage passif) |
 | | 1 | Type d'équilibrage | — | B |
-| | 2–3 | Courant d'équilibrage | u16 − 30000 (mA supposés) | B |
-| | 4, 5, 6, 7 | Cellules en équilibrage : 1–8, 9–16, 17–24, 25–32 (bit 0 = première cellule du groupe) | masque | B |
+| | 2–3 | Courant d'équilibrage actif | u16 − 30000 (mA supposés) | B (reste à 0 pendant l'équilibrage passif) |
+| | 4, 5, 6, 7 | Cellules en équilibrage : 1–8, 9–16, 17–24, 25–32 (bit 0 = première cellule du groupe) | masque | V (02/12/2026 : bit 5 de l'octet 5 = cellule 14, la plus haute du pack 3) |
 | 0x0B | 0–1 | Temps de charge restant | ? | B (`ffff` = indisponible) |
 | | 2 | Source de réveil | — | B |
 | 0x0C | 0–5 | Horloge : année − 2000, mois, jour, heure, minute, seconde | — | B (BMSTool corrige un mois 13 en 31/12 de l'année précédente) |
@@ -345,8 +345,8 @@ CAN, le SOC se recale par la calibration en tension (0x171C).
 
 1. Trame `0x09`, octet 7 de `0x02`, octet 7 de `0x0D`, trame diffusée `0x0400FF80` (qui
    alterne `02` et `03` en octet 0).
-2. Unité du courant d'équilibrage (`0x0A`) : à comparer avec BMSTool en Bluetooth en fin de
-   charge.
+2. Octets 0 à 3 de `0x0A` (état et courant de l'équilibrage actif) : toujours à 0 sur cette
+   installation, où l'équilibrage observé est passif ; sens non vérifiable ici.
 3. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
 4. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
    BMSTool (il émet dès que la file contient une trame).

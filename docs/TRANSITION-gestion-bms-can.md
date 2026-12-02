@@ -392,9 +392,11 @@ BMS-320) servent déjà de référence pour le pack 2.
 **Statut** : en service depuis `94910cf` (02/12/2026, 11 h 10). Alarmes (0/1 vers Victron,
 détail dans `AlarmDetails`), équilibrage, SOH et chauffage décodés. Vérifié : API conforme à
 l'état des packs (température de charge basse niveau 1 sur les packs 1 et 2), alarmes du GX à 0
-sur les 6 champs transmis (le pont Venus ne transmet pas `LowChargeTemperature`). Reste à
-valider l'équilibrage sur une vraie fin de charge (§6.4) : une capture passive de 4 h a été
-lancée à 11 h 12 (`/mnt/nvme/can-sessions/session-20261202-111206.log`).
+sur les 6 champs transmis (le pont Venus ne transmet pas `LowChargeTemperature`).
+Équilibrage validé par corrélation le 02/12/2026 vers 13 h 20 (capture passive
+`/mnt/nvme/can-sessions/session-20261202-111206.log`) : la cellule signalée en équilibrage sur
+le pack 3 est la cellule 14, la plus haute (3,459 V). L'équilibrage est passif : état et
+courant de `0x0A` restent à 0.
 
 ### 6.1 Contenu
 
@@ -570,6 +572,11 @@ l'ancienne heure (cache de la carte) et la session s'est arrêtée là, comme pr
 résultat non vérifié. Une relecture 30 s plus tard donnait l'heure du Pi5 à 1 s près :
 l'écriture était bien appliquée. Correction : relecture chaque seconde pendant 20 s au plus.
 Constat : l'horloge du pack 2 avançait d'environ 1,5 min en 48 min avant la mise à l'heure.
+
+**Packs 1 et 3, 13 h 15** (code `6dbdaa7`) : mis à l'heure et vérifiés par relecture (pack 1 :
++56 min → −2 s ; pack 3 : +22 min → −1 s), 0 erreur sur le bus. `write_enabled` n'est activé
+que le temps d'une session (`/mnt/nvme/can-sessions/can-l3-clock.sh HH:MM "packs"`), puis la
+configuration d'origine est restaurée. **Seule l'écriture de l'horloge est implémentée.**
 
 ### 8.5 Raccordement aux pages existantes
 
