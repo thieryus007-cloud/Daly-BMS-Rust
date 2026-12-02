@@ -846,12 +846,9 @@ impl ParamClient {
         let fields: Vec<&catalog::Field> = catalog::catalog().iter().filter(|f| f.screen == screen).collect();
         let mut replies: std::collections::HashMap<catalog::ReadKey, Option<catalog::Reply>> =
             std::collections::HashMap::new();
-        for f in &fields {
-            if let Some(key) = f.read_key() {
-                if !replies.contains_key(&key) {
-                    let reply = self.read_key(pack, key).await;
-                    replies.insert(key, reply);
-                }
+        for key in fields.iter().filter_map(|f| f.read_key()) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = replies.entry(key) {
+                slot.insert(self.read_key(pack, key).await);
             }
         }
         let live_soc = self.live_soc(pack);

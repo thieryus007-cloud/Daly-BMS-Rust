@@ -1,699 +1,542 @@
 {% extends "base.html" %}
 
-{% block title %}Paramètres — ESS Monitor{% endblock %}
-{% block page_title %}Paramètres{% endblock %}
+{% block title %}Paramétrages BMS — ESS Monitor{% endblock %}
+{% block page_title %}Paramétrages BMS{% endblock %}
 {% block nav_settings %}active{% endblock %}
 
 {% block content %}
 <style>
-  .settings-header {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    margin-bottom: 1.5rem;
-  }
-  .settings-header h1 { font-size: 1.3rem; font-weight: 700; }
+  .pb-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem; }
+  .pb-head h1 { font-size:1.25rem; margin:0; }
+  .pb-pwd { display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--muted); }
+  .pb-pwd input { width:9rem; padding:0.25rem 0.4rem; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text); }
+  .pb-banner { font-size:0.75rem; padding:0.45rem 0.7rem; border-radius:4px; margin-bottom:0.75rem; }
+  .pb-banner.off { background:rgba(207,34,46,0.08); color:var(--red); border:1px solid rgba(207,34,46,0.25); }
+  .pb-banner.on  { background:rgba(26,127,55,0.08); color:var(--green); border:1px solid rgba(26,127,55,0.25); }
 
-  /* ── Panneau BMS ──────────────────────────────────────────────────── */
-  .bms-settings-panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    margin-bottom: 1.5rem;
-    overflow: hidden;
-  }
-  .bms-settings-hdr {
-    background: #1a5f8a;
-    padding: 0.6rem 1rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .bms-settings-hdr-title {
-    font-weight: 700;
-    color: #fff;
-    font-size: 0.95rem;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .bms-settings-hdr-right {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    font-size: 0.72rem;
-    color: rgba(255,255,255,0.8);
-  }
-  .fw-badge {
-    background: rgba(255,255,255,0.15);
-    border: 1px solid rgba(255,255,255,0.25);
-    padding: 0.1rem 0.5rem;
-    border-radius: 3px;
-    font-family: monospace;
-    font-size: 0.68rem;
-  }
+  .pb-tabs { display:flex; gap:0.25rem; border-bottom:2px solid var(--border); }
+  .pb-tab { padding:0.5rem 1.1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0; background:var(--surface2); color:var(--muted); font-weight:600; font-size:0.85rem; }
+  .pb-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
 
-  /* ── Loading / Error ──────────────────────────────────────────────── */
-  .settings-loading {
-    padding: 1.5rem;
-    text-align: center;
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  .settings-error {
-    padding: 1rem 1.5rem;
-    color: var(--red);
-    font-size: 0.82rem;
-    background: rgba(207,34,46,0.05);
-    border-top: 1px solid rgba(207,34,46,0.2);
-  }
+  .pb-shell { display:grid; grid-template-columns:170px 1fr 120px; min-height:560px; border:1px solid var(--border); border-top:none; background:var(--surface); }
+  .pb-menu { border-right:1px solid var(--border); padding:0.5rem 0; display:flex; flex-direction:column; }
+  .pb-menu button { display:flex; align-items:center; gap:0.55rem; text-align:left; padding:0.65rem 0.8rem; border:none; background:none; color:var(--text); cursor:pointer; font-size:0.8rem; }
+  .pb-menu button .ic { font-size:1.15rem; width:1.4rem; text-align:center; }
+  .pb-menu button.active { background:#f5c400; color:#1b1b1b; font-weight:700; }
+  .pb-main { padding:0.75rem 1rem; overflow:auto; }
+  .pb-actions { border-left:1px solid var(--border); padding:0.6rem 0.5rem; display:flex; flex-direction:column; gap:0.6rem; }
+  .pb-actions button { display:flex; flex-direction:column; align-items:center; gap:0.2rem; padding:0.6rem 0.3rem; border:1px solid var(--border); border-radius:6px; background:var(--surface2); color:var(--text); cursor:pointer; font-size:0.72rem; }
+  .pb-actions button .ic { font-size:1.4rem; }
+  .pb-actions button:disabled { opacity:0.45; cursor:not-allowed; }
 
-  /* ── Sections de paramètres ───────────────────────────────────────── */
-  .settings-section {
-    padding: 1rem 1.25rem;
-    border-top: 1px solid var(--border);
-  }
-  .settings-section:first-of-type { border-top: none; }
-  .section-title {
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    margin-bottom: 0.75rem;
-    padding-bottom: 0.35rem;
-    border-bottom: 1px solid var(--surface2);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .edit-btn {
-    font-size: 0.68rem;
-    color: var(--accent);
-    background: none;
-    border: 1px solid var(--accent);
-    border-radius: 4px;
-    padding: 0.15rem 0.55rem;
-    cursor: pointer;
-    font-weight: 600;
-    transition: background 0.15s;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  .edit-btn:hover { background: rgba(88,166,255,0.1); }
+  .pb-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:0.4rem 1.6rem; }
+  .pb-group { margin-bottom:0.9rem; }
+  .pb-group h3 { text-align:center; font-size:0.85rem; font-weight:600; margin:0.4rem 0 0.35rem; }
+  .pb-row { display:grid; grid-template-columns:minmax(150px,1.5fr) minmax(70px,0.8fr) 2.6rem minmax(90px,1fr) 4.4rem; align-items:center; gap:0.4rem; padding:0.16rem 0; border-bottom:1px solid var(--surface2); font-size:0.76rem; }
+  .pb-row .cur { color:#1a9c3e; font-family:monospace; font-weight:600; text-align:right; }
+  .pb-row .unit { color:var(--muted); font-size:0.7rem; }
+  .pb-row input, .pb-row select { width:100%; padding:0.18rem 0.35rem; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:monospace; font-size:0.76rem; }
+  .pb-row input.changed, .pb-row select.changed { border-color:#f5c400; background:rgba(245,196,0,0.12); }
+  .pb-row .set { background:#f5c400; color:#1b1b1b; border:none; border-radius:3px; padding:0.22rem 0; cursor:pointer; font-weight:600; font-size:0.72rem; }
+  .pb-row .set:disabled { background:var(--surface2); color:var(--muted); cursor:not-allowed; }
+  .pb-row.locked .lbl::after { content:" 🔒"; }
+  .pb-row .res { grid-column:1 / -1; font-size:0.7rem; }
+  .pb-row .res.ok { color:var(--green); }
+  .pb-row .res.err { color:var(--red); }
+  .pb-note { font-size:0.72rem; color:var(--muted); margin:0.4rem 0; }
+  .pb-loading { color:var(--muted); font-size:0.8rem; padding:1rem 0; }
+  .pb-error { color:var(--red); font-size:0.8rem; padding:0.5rem 0; }
 
-  /* ── Grille de valeurs ──────────────────────────────────────────────── */
-  .params-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 0.5rem 1rem;
-  }
-  .param-item { display: flex; flex-direction: column; gap: 0.1rem; }
-  .param-label { font-size: 0.62rem; color: var(--muted); text-transform: uppercase; }
-  .param-value { font-size: 0.88rem; font-weight: 600; font-family: monospace; color: var(--text); }
+  /* ── Surveillance ── */
+  .mon-top { display:grid; grid-template-columns:2fr 1.2fr; gap:1rem; }
+  .mon-tiles { display:grid; grid-template-columns:repeat(4, 1fr); gap:0.6rem 1rem; }
+  .tile { display:flex; align-items:center; gap:0.55rem; }
+  .tile .ic { width:2.5rem; height:2.5rem; border:2px solid var(--text); border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1rem; }
+  .tile .t { font-size:0.7rem; color:var(--muted); }
+  .tile .v { font-size:1rem; font-weight:700; color:#1a9c3e; }
+  .mon-status { display:grid; grid-template-columns:repeat(3, auto); gap:0.2rem 1rem; font-size:0.72rem; }
+  .mon-status .k { color:var(--muted); text-align:right; }
+  .mon-status .v { color:#1a9c3e; font-weight:600; }
+  .mon-status .v.on { color:#d29922; }
+  .mon-sec { margin-top:0.9rem; border-top:1px solid var(--border); padding-top:0.6rem; }
+  .mon-sec h3 { text-align:center; font-size:0.8rem; margin:0 0 0.4rem; color:var(--muted); font-weight:600; }
+  .cells { display:grid; grid-template-columns:3.5rem repeat(10, 1fr); gap:0.25rem 0.4rem; font-size:0.74rem; font-family:monospace; }
+  .cells .rk { color:var(--muted); }
+  .cells .c { color:#1a9c3e; }
+  .cells .c.max { color:#1f6feb; font-weight:700; }
+  .cells .c.min { color:#d29922; font-weight:700; }
+  .cells .c.bal { text-decoration:underline; }
+  .mon-bottom { display:grid; grid-template-columns:1.3fr 1.6fr 1fr; gap:1rem; }
+  .alarm-list { font-size:0.74rem; }
+  .alarm-list .a { padding:0.12rem 0; }
+  .alarm-list .a.state { color:var(--muted); }
+  .alarm-list .a.fault { color:var(--red); }
+  .kv { display:grid; grid-template-columns:auto auto auto auto; gap:0.15rem 0.6rem; font-size:0.74rem; }
+  .kv .k { color:var(--muted); text-align:right; }
+  .kv .v { color:#1a9c3e; font-weight:600; }
+  .pb-footer { display:flex; gap:2rem; flex-wrap:wrap; font-size:0.72rem; color:var(--muted); border:1px solid var(--border); border-top:none; padding:0.35rem 0.8rem; background:var(--surface2); }
 
-  /* ── Formulaire d'édition inline ────────────────────────────────────── */
-  .edit-form {
-    display: none;
-    margin-top: 0.75rem;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.85rem 1rem;
-  }
-  .edit-form.visible { display: block; }
-  .form-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 0.5rem 1rem;
-    margin-bottom: 0.75rem;
-  }
-  .form-field { display: flex; flex-direction: column; gap: 0.2rem; }
-  .form-field label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; }
-  .form-field input {
-    font-size: 0.82rem;
-    font-family: monospace;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--text);
-    width: 100%;
-  }
-  .form-field input:focus { outline: none; border-color: var(--accent); }
-  .pwd-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-  .pwd-row input {
-    font-size: 0.82rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--text);
-    width: 140px;
-  }
-  .save-btn {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: #fff;
-    background: var(--accent);
-    border: none;
-    border-radius: 4px;
-    padding: 0.35rem 0.9rem;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-  .save-btn:hover { background: #0757ba; }
-  .cancel-btn {
-    font-size: 0.78rem;
-    color: var(--muted);
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0.35rem 0.75rem;
-    cursor: pointer;
-  }
-  .form-result {
-    margin-top: 0.5rem;
-    font-size: 0.78rem;
-    padding: 0.3rem 0.6rem;
-    border-radius: 4px;
-    display: none;
-  }
-  .form-result.ok   { background: rgba(26,127,55,0.1); color: var(--green); display: block; }
-  .form-result.err  { background: rgba(207,34,46,0.1); color: var(--red);   display: block; }
-
-  .info-note {
-    margin: 0.5rem 0 0;
-    font-size: 0.72rem;
-    color: var(--muted);
-    font-style: italic;
-  }
-
-  /* ── Bouton Reset ─────────────────────────────────────────────────── */
-  .btn-reset {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--red);
-    background: none;
-    border: 1px solid var(--red);
-    border-radius: 4px;
-    padding: 0.35rem 0.9rem;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-  .btn-reset:hover { background: rgba(207,34,46,0.08); }
-
-  /* ── Modal Reset ──────────────────────────────────────────────────── */
-  .modal-overlay {
-    position: fixed; inset: 0;
-    background: rgba(0,0,0,0.55);
-    display: flex; align-items: center; justify-content: center;
-    z-index: 1000;
-  }
-  .modal-box {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.35);
-    width: 100%; max-width: 420px;
-    padding: 1.25rem 1.5rem 1rem;
-  }
-  .modal-title { font-size: 1rem; font-weight: 700; margin-bottom: 1rem; }
-  .modal-label { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 0.25rem; }
-  .modal-input {
-    width: 100%; font-size: 0.85rem; font-family: monospace;
-    padding: 0.35rem 0.6rem;
-    border: 1px solid var(--border); border-radius: 4px;
-    background: var(--surface2); color: var(--text);
-  }
-  .modal-input:focus { outline: none; border-color: var(--accent); }
-  .modal-footer { display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1rem; }
-  .btn-modal-cancel {
-    font-size: 0.78rem; color: var(--muted); background: none;
-    border: 1px solid var(--border); border-radius: 4px; padding: 0.35rem 0.75rem; cursor: pointer;
-  }
-  .btn-modal-confirm {
-    font-size: 0.78rem; font-weight: 600; color: #fff;
-    border: none; border-radius: 4px; padding: 0.35rem 0.9rem; cursor: pointer;
-  }
-
-  /* ── Paramètres lus sur le bus CAN ─────────────────────────────────── */
-  .can-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
-  .can-table th, .can-table td {
-    padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--surface2); text-align: left;
-  }
-  .can-table th { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; font-weight: 600; }
-  .can-table td.num { font-family: monospace; font-weight: 600; text-align: right; }
+  /* ── Ingénierie ── */
+  .eng { display:grid; grid-template-columns:1fr 1.3fr; gap:1.2rem; }
+  .cmds { display:grid; grid-template-columns:1fr 1fr; gap:0.45rem 0.8rem; max-width:440px; margin:0 auto; }
+  .cmds button { padding:0.35rem 0.4rem; border:1px solid var(--border); border-radius:3px; background:var(--surface2); color:var(--text); cursor:pointer; font-size:0.75rem; }
+  .cmds button:disabled { opacity:0.45; cursor:not-allowed; }
+  .cmd-res { font-size:0.72rem; min-height:1.1em; text-align:center; margin-top:0.4rem; }
 </style>
 
-<div class="settings-header">
-  <h1>⚙️ Paramètres BMS</h1>
-  <span style="font-size:0.8rem;color:var(--muted)">Lecture et modification des seuils de protection</span>
+<div class="pb-head">
+  <h1>⚙️ Paramétrages BMS</h1>
+  <label class="pb-pwd">Mot de passe d'écriture
+    <input type="password" id="pb-password" autocomplete="off" placeholder="mot de passe Daly">
+  </label>
 </div>
+<div id="pb-banner" class="pb-banner off">Chargement…</div>
 
 {% if bms_list.is_empty() %}
-<div class="card" style="text-align:center;padding:3rem;color:var(--muted)">
-  <div style="font-size:2rem;margin-bottom:0.75rem">🔌</div>
-  <div>Aucun BMS détecté — démarrez le polling ou le simulateur.</div>
-</div>
+<div class="card" style="text-align:center;padding:3rem;color:var(--muted)">Aucun BMS détecté.</div>
 {% else %}
-
-{% for bms in bms_list %}
-<div class="bms-settings-panel">
-  {# ── En-tête ─────────────────────────────────────────────── #}
-  <div class="bms-settings-hdr">
-    <div class="bms-settings-hdr-title">🔋 {{ bms.name }}</div>
-    <div class="bms-settings-hdr-right">
-      {% if !bms.firmware_sw.is_empty() %}
-        <span class="fw-badge">SW: {{ bms.firmware_sw }}</span>
-      {% endif %}
-      {% if !bms.firmware_hw.is_empty() %}
-        <span class="fw-badge">HW: {{ bms.firmware_hw }}</span>
-      {% endif %}
-      <span style="color:rgba(255,255,255,0.5)">{{ bms.address_hex }}</span>
-    </div>
-  </div>
-
-  {# ── Corps : chargement JS ──────────────────────────────── #}
-  <div id="settings-body-{{ bms.address }}" class="settings-loading">
-    Chargement des paramètres…
-  </div>
+<div class="pb-tabs" id="pb-tabs">
+  {% for bms in bms_list %}
+  <div class="pb-tab" data-addr="{{ bms.address }}" onclick="pbSelectBms({{ bms.address }})">🔋 {{ bms.name }}</div>
+  {% endfor %}
 </div>
-{% endfor %}
-
-<p class="info-note">
-  💡 Mot de passe requis pour les modifications : <code>12345678</code> (mot de passe Daly par défaut).
-  Certains BMS n'envoient pas de confirmation — vérifiez la valeur après modification.
-</p>
+<div class="pb-shell">
+  <nav class="pb-menu" id="pb-menu">
+    <button data-screen="monitoring" onclick="pbSelectScreen('monitoring')"><span class="ic">📊</span>Surveillance des données</button>
+    <button data-screen="active_balancing" onclick="pbSelectScreen('active_balancing')"><span class="ic">⚖️</span>Équilibrage actif</button>
+    <button data-screen="parameter_rw" onclick="pbSelectScreen('parameter_rw')"><span class="ic">🎚️</span>Paramètres</button>
+    <button data-screen="manufacturing" onclick="pbSelectScreen('manufacturing')"><span class="ic">🏭</span>Fabrication</button>
+    <button data-screen="engineering" onclick="pbSelectScreen('engineering')"><span class="ic">🔧</span>Ingénierie</button>
+  </nav>
+  <main class="pb-main" id="pb-main"></main>
+  <aside class="pb-actions">
+    <button id="act-read" onclick="pbReadAll()"><span class="ic">🔍</span>Tout lire</button>
+    <button id="act-write" onclick="pbWriteChanged()"><span class="ic">✏️</span>Écrire les modifications</button>
+    <button id="act-load" onclick="document.getElementById('pb-file').click()"><span class="ic">📂</span>Charger un fichier</button>
+    <button id="act-save" onclick="pbSaveFile()"><span class="ic">💾</span>Enregistrer le fichier</button>
+    <input type="file" id="pb-file" accept=".json,application/json" style="display:none" onchange="pbLoadFile(this)">
+  </aside>
+</div>
+<div class="pb-footer" id="pb-footer">
+  <span>Maître : <b id="ft-master">—</b></span>
+  <span>Matériel : <b id="ft-hw">—</b></span>
+  <span>Plateforme : <b id="ft-platform">—</b></span>
+  <span>Heure du BMS : <b id="ft-rtc">—</b></span>
+</div>
 {% endif %}
 
-{# ─── Modal Reset BMS (partagé entre tous les BMS) ─────────────────────────── #}
-<div id="modal-reset-settings" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeResetModal()">
-  <div class="modal-box">
-    <div class="modal-title" style="color:var(--red)">⚠ Reset BMS</div>
-    <div>
-      <p style="color:var(--red);font-size:0.8rem;background:rgba(207,34,46,0.07);border:1px solid rgba(207,34,46,0.25);border-radius:4px;padding:0.6rem 0.75rem;margin-bottom:0.75rem">
-        Cette opération réinitialise le BMS. Les paramètres sont conservés mais la communication sera interrompue quelques secondes.
-      </p>
-      <label class="modal-label">Mot de passe Daly</label>
-      <input type="password" id="rst-password" value="12345678" class="modal-input" autocomplete="off">
-      <label class="modal-label" style="margin-top:0.75rem;display:flex;align-items:center;gap:0.5rem;cursor:pointer">
-        <input type="checkbox" id="rst-confirm" style="width:auto">
-        Je confirme le reset de ce BMS
-      </label>
-      <div id="rst-result" style="margin-top:0.6rem;min-height:1.2em;font-size:0.75rem"></div>
-    </div>
-    <div class="modal-footer">
-      <button onclick="closeResetModal()" class="btn-modal-cancel">Annuler</button>
-      <button onclick="submitReset()" class="btn-modal-confirm" style="background:var(--red)">Reset</button>
-    </div>
-  </div>
-</div>
-
-{% endblock %}
-
-{% block scripts %}
 <script>
-// ─── Chargement et affichage des paramètres ──────────────────────────────────
-const BMS_LIST = [
-{% for bms in bms_list %}
-  { addr: {{ bms.address }}, hex: "{{ bms.address_hex }}", name: "{{ bms.name }}" },
-{% endfor %}
+const PB_BMS = [
+  {% for bms in bms_list %}{ addr: {{ bms.address }}, name: "{{ bms.name }}" },{% endfor %}
 ];
+const PB = { catalog: null, bms: null, screen: 'monitoring', values: {}, liveTimer: null };
 
-function fmt(v, unit, decimals) {
-  if (v === undefined || v === null) return '—';
-  const n = typeof v === 'number' ? v : parseFloat(v);
-  return isNaN(n) ? '—' : n.toFixed(decimals || 0) + ' ' + (unit || '');
-}
-
-// ─── Paramètres lus sur le bus CAN des cartes parallèles (lecture seule) ────
-function canVal(v) {
+function esc(s) { return String(s).replace(/[&<>"]/g, function(c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+function fmtVal(v) {
   if (v === undefined || v === null) return '—';
   if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
   return String(v);
 }
+function cacheKey() { return PB.bms + ':' + PB.screen; }
 
-function renderCanSettings(addr, s) {
-  const body = document.getElementById('settings-body-' + addr);
-  if (!body) return;
-  const rows = s.simple.map(function(p) {
-    return '<tr><td>' + p.label + '</td><td class="num">' + canVal(p.value) + '</td><td>' + p.unit + '</td></tr>';
-  }).join('');
-  const prot = s.protections.map(function(p) {
-    return '<tr><td>' + p.label + '</td><td>' + p.unit + '</td>'
-      + [p.l1, p.l2, p.l2_delay_ms, p.l2_release, p.l3, p.l3_delay_ms, p.l3_release]
-          .map(function(v) { return '<td class="num">' + canVal(v) + '</td>'; }).join('')
-      + '</tr>';
-  }).join('');
-  body.className = '';
-  body.innerHTML = `
-    <div class="settings-section">
-      <div class="section-title"><span>Paramètres (lus sur le bus CAN — lecture seule)</span></div>
-      <table class="can-table"><tbody>${rows}</tbody></table>
-    </div>
-    <div class="settings-section">
-      <div class="section-title"><span>Seuils de protection</span></div>
-      <table class="can-table">
-        <thead><tr><th>Seuil</th><th>Unité</th><th>Niveau 1</th><th>Niveau 2</th><th>Délai 2 (ms)</th>
-          <th>Retour 2</th><th>Niveau 3</th><th>Délai 3 (ms)</th><th>Retour 3</th></tr></thead>
-        <tbody>${prot}</tbody>
-      </table>
-      <p class="info-note">Lu en ${(s.duration_ms / 1000).toFixed(1)} s${s.unanswered ? ' — ' + s.unanswered + ' requête(s) sans réponse (—)' : ''}. Modification depuis cette page : pas encore disponible.</p>
-    </div>
-  `;
+// ─── Catalogue et état des écritures ─────────────────────────────────────────
+function pbInit() {
+  fetch('/api/v1/bms/can/catalog').then(function(r) { return r.json(); }).then(function(c) {
+    PB.catalog = c;
+    const b = document.getElementById('pb-banner');
+    if (!c.enabled) { b.className = 'pb-banner off'; b.textContent = 'BMS non lus sur le bus CAN ([bms_can] enabled = false).'; }
+    else if (!c.transmit) { b.className = 'pb-banner off'; b.textContent = 'Lecture des paramètres désactivée ([bms_can] transmit = false) : seule la surveillance est disponible.'; }
+    else if (!c.write_enabled) { b.className = 'pb-banner off'; b.textContent = 'Lecture sur le bus CAN active. Écritures désactivées ([bms_can] write_enabled = false) : les boutons « Écrire » sont inactifs.'; }
+    else { b.className = 'pb-banner on'; b.textContent = 'Lecture et écriture actives sur le bus CAN. Chaque écriture demande le mot de passe et une confirmation, puis est vérifiée par relecture.'; }
+    if (PB_BMS.length) pbSelectBms(PB_BMS[0].addr);
+  }).catch(function(e) { document.getElementById('pb-banner').textContent = 'Erreur de chargement : ' + e; });
 }
 
-function renderSettings(addr, s) {
-  const body = document.getElementById('settings-body-' + addr);
-  if (!body) return;
-
-  const cap_ah = s.rated_capacity_mah ? (s.rated_capacity_mah / 1000).toFixed(1) + ' Ah' : '—';
-  const nom_mv = s.nominal_cell_mv ? s.nominal_cell_mv + ' mV' : '—';
-
-  body.innerHTML = `
-    <!-- ── Capacité nominale ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Capacité nominale (0x50 — lecture seule)</span>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Capacité pack</span><span class="param-value">${cap_ah}</span></div>
-        <div class="param-item"><span class="param-label">Tension nominale cellule</span><span class="param-value">${nom_mv}</span></div>
-      </div>
-    </div>
-
-    <!-- ── Balancing ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Seuils de balancing (0x5F)</span>
-        <button class="edit-btn" onclick="toggleForm('bal', ${addr})">Modifier</button>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Tension d'activation</span><span class="param-value" id="bal-act-${addr}">${fmt(s.balancing_activation_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Delta acceptable</span><span class="param-value" id="bal-dlt-${addr}">${fmt(s.balancing_delta_mv, 'mV')}</span></div>
-      </div>
-      <div class="edit-form" id="form-bal-${addr}">
-        <div class="form-grid">
-          <div class="form-field"><label>Activation (mV)</label><input type="number" id="inp-bal-act-${addr}" value="${s.balancing_activation_mv || 0}"></div>
-          <div class="form-field"><label>Delta (mV)</label><input type="number" id="inp-bal-dlt-${addr}" value="${s.balancing_delta_mv || 0}"></div>
-        </div>
-        <div class="pwd-row">
-          <input type="password" placeholder="Mot de passe" id="pwd-bal-${addr}">
-          <button class="save-btn" onclick="saveBalancing(${addr})">Enregistrer</button>
-          <button class="cancel-btn" onclick="toggleForm('bal', ${addr})">Annuler</button>
-        </div>
-        <div class="form-result" id="res-bal-${addr}"></div>
-      </div>
-    </div>
-
-    <!-- ── Alarmes tension cellule ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Seuils alarme tension cellule (0x59)</span>
-        <button class="edit-btn" onclick="toggleForm('cv', ${addr})">Modifier</button>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Sur-tension L1</span><span class="param-value" id="cv-h1-${addr}">${fmt(s.cell_high_v_l1_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Sur-tension L2</span><span class="param-value" id="cv-h2-${addr}">${fmt(s.cell_high_v_l2_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Sous-tension L1</span><span class="param-value" id="cv-l1-${addr}">${fmt(s.cell_low_v_l1_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Sous-tension L2</span><span class="param-value" id="cv-l2-${addr}">${fmt(s.cell_low_v_l2_mv, 'mV')}</span></div>
-      </div>
-      <div class="edit-form" id="form-cv-${addr}">
-        <div class="form-grid">
-          <div class="form-field"><label>Sur-tension L1 (mV)</label><input type="number" id="inp-cv-h1-${addr}" value="${s.cell_high_v_l1_mv || 0}"></div>
-          <div class="form-field"><label>Sur-tension L2 (mV)</label><input type="number" id="inp-cv-h2-${addr}" value="${s.cell_high_v_l2_mv || 0}"></div>
-          <div class="form-field"><label>Sous-tension L1 (mV)</label><input type="number" id="inp-cv-l1-${addr}" value="${s.cell_low_v_l1_mv || 0}"></div>
-          <div class="form-field"><label>Sous-tension L2 (mV)</label><input type="number" id="inp-cv-l2-${addr}" value="${s.cell_low_v_l2_mv || 0}"></div>
-        </div>
-        <div class="pwd-row">
-          <input type="password" placeholder="Mot de passe" id="pwd-cv-${addr}">
-          <button class="save-btn" onclick="saveCellVoltAlarms(${addr})">Enregistrer</button>
-          <button class="cancel-btn" onclick="toggleForm('cv', ${addr})">Annuler</button>
-        </div>
-        <div class="form-result" id="res-cv-${addr}"></div>
-      </div>
-    </div>
-
-    <!-- ── Alarmes tension pack ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Seuils alarme tension pack (0x5A)</span>
-        <button class="edit-btn" onclick="toggleForm('pv', ${addr})">Modifier</button>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Sur-tension L1</span><span class="param-value" id="pv-h1-${addr}">${fmt(s.pack_high_v_l1_dv, '', 0)} × 0.1V = ${s.pack_high_v_l1_dv ? (s.pack_high_v_l1_dv/10).toFixed(1)+'V' : '—'}</span></div>
-        <div class="param-item"><span class="param-label">Sur-tension L2</span><span class="param-value" id="pv-h2-${addr}">${s.pack_high_v_l2_dv ? (s.pack_high_v_l2_dv/10).toFixed(1)+'V' : '—'}</span></div>
-        <div class="param-item"><span class="param-label">Sous-tension L1</span><span class="param-value" id="pv-l1-${addr}">${s.pack_low_v_l1_dv ? (s.pack_low_v_l1_dv/10).toFixed(1)+'V' : '—'}</span></div>
-        <div class="param-item"><span class="param-label">Sous-tension L2</span><span class="param-value" id="pv-l2-${addr}">${s.pack_low_v_l2_dv ? (s.pack_low_v_l2_dv/10).toFixed(1)+'V' : '—'}</span></div>
-      </div>
-      <div class="edit-form" id="form-pv-${addr}">
-        <div class="form-grid">
-          <div class="form-field"><label>Sur-tension L1 (0.1V)</label><input type="number" id="inp-pv-h1-${addr}" value="${s.pack_high_v_l1_dv || 0}"></div>
-          <div class="form-field"><label>Sur-tension L2 (0.1V)</label><input type="number" id="inp-pv-h2-${addr}" value="${s.pack_high_v_l2_dv || 0}"></div>
-          <div class="form-field"><label>Sous-tension L1 (0.1V)</label><input type="number" id="inp-pv-l1-${addr}" value="${s.pack_low_v_l1_dv || 0}"></div>
-          <div class="form-field"><label>Sous-tension L2 (0.1V)</label><input type="number" id="inp-pv-l2-${addr}" value="${s.pack_low_v_l2_dv || 0}"></div>
-        </div>
-        <div class="pwd-row">
-          <input type="password" placeholder="Mot de passe" id="pwd-pv-${addr}">
-          <button class="save-btn" onclick="savePackVoltAlarms(${addr})">Enregistrer</button>
-          <button class="cancel-btn" onclick="toggleForm('pv', ${addr})">Annuler</button>
-        </div>
-        <div class="form-result" id="res-pv-${addr}"></div>
-      </div>
-    </div>
-
-    <!-- ── Alarmes courant ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Seuils alarme courant (0x5B)</span>
-        <button class="edit-btn" onclick="toggleForm('ci', ${addr})">Modifier</button>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Sur-courant CHG L1</span><span class="param-value" id="ci-c1-${addr}">${fmt(s.chg_high_a_l1, 'A', 1)}</span></div>
-        <div class="param-item"><span class="param-label">Sur-courant CHG L2</span><span class="param-value" id="ci-c2-${addr}">${fmt(s.chg_high_a_l2, 'A', 1)}</span></div>
-        <div class="param-item"><span class="param-label">Sur-courant DCH L1</span><span class="param-value" id="ci-d1-${addr}">${fmt(s.dch_high_a_l1, 'A', 1)}</span></div>
-        <div class="param-item"><span class="param-label">Sur-courant DCH L2</span><span class="param-value" id="ci-d2-${addr}">${fmt(s.dch_high_a_l2, 'A', 1)}</span></div>
-      </div>
-      <div class="edit-form" id="form-ci-${addr}">
-        <div class="form-grid">
-          <div class="form-field"><label>CHG max L1 (A)</label><input type="number" step="0.1" id="inp-ci-c1-${addr}" value="${s.chg_high_a_l1 || 0}"></div>
-          <div class="form-field"><label>CHG max L2 (A)</label><input type="number" step="0.1" id="inp-ci-c2-${addr}" value="${s.chg_high_a_l2 || 0}"></div>
-          <div class="form-field"><label>DCH max L1 (A)</label><input type="number" step="0.1" id="inp-ci-d1-${addr}" value="${s.dch_high_a_l1 || 0}"></div>
-          <div class="form-field"><label>DCH max L2 (A)</label><input type="number" step="0.1" id="inp-ci-d2-${addr}" value="${s.dch_high_a_l2 || 0}"></div>
-        </div>
-        <div class="pwd-row">
-          <input type="password" placeholder="Mot de passe" id="pwd-ci-${addr}">
-          <button class="save-btn" onclick="saveCurrentAlarms(${addr})">Enregistrer</button>
-          <button class="cancel-btn" onclick="toggleForm('ci', ${addr})">Annuler</button>
-        </div>
-        <div class="form-result" id="res-ci-${addr}"></div>
-      </div>
-    </div>
-
-    <!-- ── Alarmes delta ── -->
-    <div class="settings-section">
-      <div class="section-title">
-        <span>Seuils alarme déséquilibre (0x5E)</span>
-        <button class="edit-btn" onclick="toggleForm('da', ${addr})">Modifier</button>
-      </div>
-      <div class="params-grid">
-        <div class="param-item"><span class="param-label">Delta tension L1</span><span class="param-value" id="da-v1-${addr}">${fmt(s.cell_delta_v_l1_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Delta tension L2</span><span class="param-value" id="da-v2-${addr}">${fmt(s.cell_delta_v_l2_mv, 'mV')}</span></div>
-        <div class="param-item"><span class="param-label">Delta temp L1</span><span class="param-value" id="da-t1-${addr}">${fmt(s.temp_delta_l1, '°C')}</span></div>
-        <div class="param-item"><span class="param-label">Delta temp L2</span><span class="param-value" id="da-t2-${addr}">${fmt(s.temp_delta_l2, '°C')}</span></div>
-      </div>
-      <div class="edit-form" id="form-da-${addr}">
-        <div class="form-grid">
-          <div class="form-field"><label>Delta tension L1 (mV)</label><input type="number" id="inp-da-v1-${addr}" value="${s.cell_delta_v_l1_mv || 0}"></div>
-          <div class="form-field"><label>Delta tension L2 (mV)</label><input type="number" id="inp-da-v2-${addr}" value="${s.cell_delta_v_l2_mv || 0}"></div>
-          <div class="form-field"><label>Delta temp L1 (°C)</label><input type="number" id="inp-da-t1-${addr}" value="${s.temp_delta_l1 || 0}"></div>
-          <div class="form-field"><label>Delta temp L2 (°C)</label><input type="number" id="inp-da-t2-${addr}" value="${s.temp_delta_l2 || 0}"></div>
-        </div>
-        <div class="pwd-row">
-          <input type="password" placeholder="Mot de passe" id="pwd-da-${addr}">
-          <button class="save-btn" onclick="saveDeltaAlarms(${addr})">Enregistrer</button>
-          <button class="cancel-btn" onclick="toggleForm('da', ${addr})">Annuler</button>
-        </div>
-        <div class="form-result" id="res-da-${addr}"></div>
-      </div>
-    </div>
-
-    <!-- ── Actions BMS ── -->
-    <div class="settings-section">
-      <div class="section-title"><span>Actions BMS</span></div>
-      <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap">
-        <button class="btn-reset" onclick="openResetModalFor(${addr})">⚠ Reset BMS</button>
-        <span style="font-size:0.7rem;color:var(--muted)">Inopérant en mode simulateur</span>
-      </div>
-    </div>
-  `;
+function pbSelectBms(addr) {
+  PB.bms = addr;
+  document.querySelectorAll('.pb-tab').forEach(function(t) { t.classList.toggle('active', Number(t.dataset.addr) === addr); });
+  ['ft-master', 'ft-hw', 'ft-platform', 'ft-rtc'].forEach(function(id) { document.getElementById(id).textContent = '—'; });
+  pbReadVersions();
+  pbSelectScreen(PB.screen);
 }
 
-function showError(addr, msg) {
-  const body = document.getElementById('settings-body-' + addr);
-  if (body) body.innerHTML = `<div class="settings-error">⚠️ ${msg}</div>`;
-}
-
-// Charger les paramètres de chaque BMS séquentiellement.
-// Sur bus RS485 partagé, les requêtes parallèles provoquent de la contention
-// entre BMS et des timeouts sur le second BMS.
-(function loadNext(idx) {
-  if (idx >= BMS_LIST.length) return;
-  var bms = BMS_LIST[idx];
-  fetch('/api/v1/bms/' + bms.addr + '/settings')
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (data.error) { showError(bms.addr, data.error); }
-      else if (data.source === 'can') { renderCanSettings(bms.addr, data.settings); }
-      else { renderSettings(bms.addr, data.settings); }
-      loadNext(idx + 1);
-    })
-    .catch(function(e) {
-      showError(bms.addr, 'Erreur réseau : ' + e.message);
-      loadNext(idx + 1);
-    });
-}(0));
-
-// ─── Toggle formulaire d'édition ─────────────────────────────────────────────
-function toggleForm(type, addr) {
-  const form = document.getElementById('form-' + type + '-' + addr);
-  if (!form) return;
-  form.classList.toggle('visible');
-}
-
-// ─── Afficher résultat ────────────────────────────────────────────────────────
-function showResult(id, ok, msg) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.textContent = ok ? '✓ ' + msg : '✗ ' + msg;
-  el.className = 'form-result ' + (ok ? 'ok' : 'err');
-  if (ok) setTimeout(function() { el.className = 'form-result'; }, 4000);
-}
-
-// ─── Fonctions de sauvegarde ─────────────────────────────────────────────────
-function postSettings(addr, endpoint, body, resId) {
-  fetch('/api/v1/bms/' + addr + '/settings/' + endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  .then(function(r) { return r.json(); })
-  .then(function(data) {
-    if (data.ok) {
-      showResult(resId, true, data.warning || 'Paramètre enregistré');
-    } else {
-      showResult(resId, false, data.error || 'Erreur inconnue');
-    }
-  })
-  .catch(function(e) { showResult(resId, false, 'Erreur réseau : ' + e.message); });
-}
-
-function saveBalancing(addr) {
-  const pwd = document.getElementById('pwd-bal-' + addr).value;
-  postSettings(addr, 'balancing', {
-    activation_mv: parseInt(document.getElementById('inp-bal-act-' + addr).value),
-    delta_mv:      parseInt(document.getElementById('inp-bal-dlt-' + addr).value),
-    password: pwd,
-  }, 'res-bal-' + addr);
-}
-
-function saveCellVoltAlarms(addr) {
-  const pwd = document.getElementById('pwd-cv-' + addr).value;
-  postSettings(addr, 'cell-voltage-alarms', {
-    high_l1_mv: parseInt(document.getElementById('inp-cv-h1-' + addr).value),
-    high_l2_mv: parseInt(document.getElementById('inp-cv-h2-' + addr).value),
-    low_l1_mv:  parseInt(document.getElementById('inp-cv-l1-' + addr).value),
-    low_l2_mv:  parseInt(document.getElementById('inp-cv-l2-' + addr).value),
-    password: pwd,
-  }, 'res-cv-' + addr);
-}
-
-function savePackVoltAlarms(addr) {
-  const pwd = document.getElementById('pwd-pv-' + addr).value;
-  postSettings(addr, 'pack-voltage-alarms', {
-    high_l1_dv: parseInt(document.getElementById('inp-pv-h1-' + addr).value),
-    high_l2_dv: parseInt(document.getElementById('inp-pv-h2-' + addr).value),
-    low_l1_dv:  parseInt(document.getElementById('inp-pv-l1-' + addr).value),
-    low_l2_dv:  parseInt(document.getElementById('inp-pv-l2-' + addr).value),
-    password: pwd,
-  }, 'res-pv-' + addr);
-}
-
-function saveCurrentAlarms(addr) {
-  const pwd = document.getElementById('pwd-ci-' + addr).value;
-  postSettings(addr, 'current-alarms', {
-    chg_l1_a: parseFloat(document.getElementById('inp-ci-c1-' + addr).value),
-    chg_l2_a: parseFloat(document.getElementById('inp-ci-c2-' + addr).value),
-    dch_l1_a: parseFloat(document.getElementById('inp-ci-d1-' + addr).value),
-    dch_l2_a: parseFloat(document.getElementById('inp-ci-d2-' + addr).value),
-    password: pwd,
-  }, 'res-ci-' + addr);
-}
-
-function saveDeltaAlarms(addr) {
-  const pwd = document.getElementById('pwd-da-' + addr).value;
-  postSettings(addr, 'delta-alarms', {
-    cell_delta_l1_mv: parseInt(document.getElementById('inp-da-v1-' + addr).value),
-    cell_delta_l2_mv: parseInt(document.getElementById('inp-da-v2-' + addr).value),
-    temp_delta_l1:    parseInt(document.getElementById('inp-da-t1-' + addr).value),
-    temp_delta_l2:    parseInt(document.getElementById('inp-da-t2-' + addr).value),
-    password: pwd,
-  }, 'res-da-' + addr);
-}
-
-// ─── Reset BMS ───────────────────────────────────────────────────────────────
-var _resetAddr = null;
-
-function openResetModalFor(addr) {
-  _resetAddr = addr;
-  document.getElementById('rst-confirm').checked = false;
-  document.getElementById('rst-result').textContent = '';
-  document.getElementById('modal-reset-settings').style.display = 'flex';
-}
-function closeResetModal() {
-  document.getElementById('modal-reset-settings').style.display = 'none';
-}
-function submitReset() {
-  if (!_resetAddr) return;
-  var pwd     = document.getElementById('rst-password').value;
-  var confirm = document.getElementById('rst-confirm').checked;
-  var resEl   = document.getElementById('rst-result');
-  if (!confirm) {
-    resEl.style.color = 'var(--red)';
-    resEl.textContent = 'Cocher la case de confirmation';
-    return;
+function pbSelectScreen(screen) {
+  PB.screen = screen;
+  document.querySelectorAll('#pb-menu button').forEach(function(b) { b.classList.toggle('active', b.dataset.screen === screen); });
+  if (PB.liveTimer) { clearInterval(PB.liveTimer); PB.liveTimer = null; }
+  const paramScreen = screen !== 'monitoring';
+  ['act-read', 'act-save', 'act-load'].forEach(function(id) { document.getElementById(id).disabled = !paramScreen || !PB.catalog.transmit; });
+  document.getElementById('act-write').disabled = !paramScreen || !PB.catalog.write_enabled;
+  pbRender();
+  if (screen === 'monitoring' || screen === 'active_balancing' || screen === 'engineering') {
+    pbRefreshLive();
+    PB.liveTimer = setInterval(pbRefreshLive, 2000);
   }
-  resEl.style.color = 'var(--muted)';
-  resEl.textContent = 'Envoi du reset…';
-  fetch('/api/v1/bms/' + _resetAddr + '/reset', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true, password: pwd })
-  })
-  .then(function(r) { return r.json(); })
-  .then(function(data) {
-    if (data.ok) {
-      var msg = '✓ Reset envoyé — BMS redémarre (quelques secondes d\'interruption)';
-      if (data.warning) msg += '  (' + data.warning + ')';
-      resEl.style.color = 'var(--green)';
-      resEl.textContent = msg;
-      setTimeout(closeResetModal, 3000);
-    } else {
-      resEl.style.color = 'var(--red)';
-      resEl.textContent = '✗ ' + (data.error || 'Erreur inconnue');
+  if (paramScreen && PB.catalog.transmit && !PB.values[cacheKey()]) pbReadAll();
+}
+
+function fieldsOf(screen) { return PB.catalog.fields.filter(function(f) { return f.screen === screen; }); }
+
+// ─── Rendu ───────────────────────────────────────────────────────────────────
+function pbRender() {
+  const main = document.getElementById('pb-main');
+  if (PB.screen === 'monitoring') { main.innerHTML = monitoringHtml(); return; }
+  let html = '';
+  if (PB.screen === 'active_balancing') html += activeBalanceHeadHtml();
+  if (PB.screen === 'engineering') html += engineeringHeadHtml();
+  html += paramGroupsHtml(fieldsOf(PB.screen).filter(function(f) { return !(PB.screen === 'active_balancing' && f.key === 'ab.version'); }));
+  if (PB.screen === 'active_balancing') html += '<p class="pb-note">L\'équilibrage actif demande un module d\'équilibrage actif dans le BMS.</p>';
+  main.innerHTML = html;
+  pbFillValues();
+}
+
+function paramGroupsHtml(fields) {
+  const groups = [];
+  fields.forEach(function(f) {
+    let g = groups.find(function(x) { return x.name === f.group; });
+    if (!g) { g = { name: f.group, fields: [] }; groups.push(g); }
+    g.fields.push(f);
+  });
+  let html = '<div class="pb-grid">';
+  groups.forEach(function(g) {
+    html += '<div class="pb-group"><h3>' + esc(g.name) + '</h3>';
+    g.fields.forEach(function(f) { html += rowHtml(f); });
+    html += '</div>';
+  });
+  return html + '</div>';
+}
+
+function rowHtml(f) {
+  const id = 'f-' + f.key.replace(/\./g, '_');
+  const canWrite = f.writable && PB.catalog.write_enabled;
+  let input;
+  if (f.unavailable) {
+    input = '<span class="unit">non disponible par le CAN</span>';
+  } else if (f.key === 'rtc') {
+    input = '<span></span>';
+  } else if (f.choices && f.choices.length) {
+    input = '<select id="' + id + '-in" ' + (canWrite ? '' : 'disabled') + ' onchange="markChanged(this)"><option value=""></option>'
+      + f.choices.map(function(c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>';
+  } else if (f.writable || f.locked) {
+    const hint = (f.min !== null && f.max !== null) ? (f.min + ' à ' + f.max) : '';
+    input = '<input id="' + id + '-in" ' + (canWrite ? '' : 'disabled') + ' placeholder="' + esc(hint) + '" oninput="markChanged(this)">';
+  } else {
+    input = '<span></span>';
+  }
+  let btn = '<span></span>';
+  if (f.key === 'rtc') btn = '<button class="set" ' + (PB.catalog.write_enabled ? '' : 'disabled') + ' title="Mettre à l\'heure du Pi5" onclick="pbSetClock()">Heure Pi5</button>';
+  else if (!f.unavailable && (f.writable || f.locked)) btn = '<button class="set" ' + (canWrite ? '' : 'disabled') + ' onclick="pbWrite(\'' + f.key + '\')">Écrire</button>';
+  return '<div class="pb-row' + (f.locked ? ' locked' : '') + '" id="' + id + '">'
+    + '<span class="lbl">' + esc(f.label) + '</span><span class="cur" id="' + id + '-cur">—</span>'
+    + '<span class="unit">' + esc(f.unit) + '</span>' + input + btn
+    + '<span class="res" id="' + id + '-res"></span></div>';
+}
+
+function markChanged(el) { el.classList.toggle('changed', el.value !== '' && el.value !== el.dataset.current); }
+
+function pbFillValues() {
+  const vals = PB.values[cacheKey()];
+  if (!vals) return;
+  Object.keys(vals).forEach(function(key) {
+    const id = 'f-' + key.replace(/\./g, '_');
+    const cur = document.getElementById(id + '-cur');
+    if (cur) cur.textContent = fmtVal(vals[key]);
+    const inp = document.getElementById(id + '-in');
+    if (inp && !inp.classList.contains('changed')) {
+      inp.value = (vals[key] === null || vals[key] === undefined) ? '' : String(vals[key]);
+      inp.dataset.current = inp.value;
     }
-  })
-  .catch(function(e) {
-    resEl.style.color = 'var(--red)';
-    resEl.textContent = '✗ Erreur réseau : ' + e;
   });
 }
+
+// ─── Lecture ─────────────────────────────────────────────────────────────────
+function pbReadAll() {
+  if (PB.screen === 'monitoring') return;
+  const main = document.getElementById('pb-main');
+  const key = cacheKey(), bms = PB.bms, screen = PB.screen;
+  const note = document.createElement('div');
+  note.className = 'pb-loading'; note.textContent = 'Lecture sur le bus CAN…';
+  main.prepend(note);
+  document.getElementById('act-read').disabled = true;
+  fetch('/api/v1/bms/' + bms + '/can/screen/' + screen).then(function(r) { return r.json(); }).then(function(d) {
+    note.remove();
+    document.getElementById('act-read').disabled = false;
+    if (d.error) { const e = document.createElement('div'); e.className = 'pb-error'; e.textContent = d.error; main.prepend(e); return; }
+    const vals = {};
+    d.reading.values.forEach(function(v) { vals[v.key] = v.value; });
+    PB.values[key] = vals;
+    if (PB.bms === bms && PB.screen === screen) {
+      pbFillValues();
+      const n = document.createElement('div'); n.className = 'pb-note';
+      n.textContent = 'Lu en ' + (d.reading.duration_ms / 1000).toFixed(1) + ' s' + (d.reading.unanswered ? ' — ' + d.reading.unanswered + ' requête(s) sans réponse' : '') + '.';
+      main.prepend(n);
+      setTimeout(function() { n.remove(); }, 6000);
+    }
+  }).catch(function(e) { note.textContent = 'Erreur réseau : ' + e; document.getElementById('act-read').disabled = false; });
+}
+
+function pbReadVersions() {
+  if (!PB.catalog || !PB.catalog.transmit) return;
+  const bms = PB.bms;
+  fetch('/api/v1/bms/' + bms + '/can/screen/monitoring').then(function(r) { return r.json(); }).then(function(d) {
+    if (d.error || PB.bms !== bms) return;
+    d.reading.values.forEach(function(v) {
+      const id = { 'version.master': 'ft-master', 'version.hw': 'ft-hw', 'version.platform': 'ft-platform' }[v.key];
+      if (id) document.getElementById(id).textContent = fmtVal(v.value);
+    });
+  }).catch(function() {});
+}
+
+// ─── Écriture ────────────────────────────────────────────────────────────────
+function password() { return document.getElementById('pb-password').value; }
+
+function writeOne(f, value) {
+  const id = 'f-' + f.key.replace(/\./g, '_');
+  const res = document.getElementById(id + '-res');
+  if (res) { res.className = 'res'; res.textContent = 'Écriture et relecture…'; }
+  return fetch('/api/v1/bms/' + PB.bms + '/can/write', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: f.key, value: value, password: password(), confirm: true }),
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    const r = d.result;
+    if (d.ok) {
+      if (res) { res.className = 'res ok'; res.textContent = '✓ ' + fmtVal(r.before) + ' → ' + fmtVal(r.after) + ' (vérifié par relecture)'; }
+      const vals = PB.values[cacheKey()] || (PB.values[cacheKey()] = {});
+      vals[f.key] = r.after;
+      const inp = document.getElementById(id + '-in');
+      if (inp) inp.classList.remove('changed');
+      pbFillValues();
+      return true;
+    }
+    if (res) {
+      res.className = 'res err';
+      res.textContent = '✗ ' + (d.error || 'Erreur') + (r ? ' — accusé : ' + fmtVal(r.ack) + ', relu : ' + fmtVal(r.after) : '');
+    }
+    return false;
+  }).catch(function(e) { if (res) { res.className = 'res err'; res.textContent = '✗ Erreur réseau : ' + e; } return false; });
+}
+
+function pbWrite(key) {
+  const f = PB.catalog.fields.find(function(x) { return x.key === key; });
+  const inp = document.getElementById('f-' + key.replace(/\./g, '_') + '-in');
+  if (!f || !inp || inp.value === '') return;
+  if (!password()) { alert('Saisir le mot de passe d\'écriture en haut de la page.'); return; }
+  const bmsName = (PB_BMS.find(function(b) { return b.addr === PB.bms; }) || {}).name;
+  const cur = (PB.values[cacheKey()] || {})[key];
+  if (!confirm('Écrire dans ' + bmsName + ' :\n\n' + f.group + ' — ' + f.label + '\n' + fmtVal(cur) + ' → ' + inp.value + ' ' + f.unit + '\n\nConfirmer ?')) return;
+  writeOne(f, inp.value);
+}
+
+function changedFields() {
+  return fieldsOf(PB.screen).filter(function(f) {
+    const inp = document.getElementById('f-' + f.key.replace(/\./g, '_') + '-in');
+    return f.writable && inp && inp.classList.contains('changed');
+  });
+}
+
+async function pbWriteChanged() {
+  const list = changedFields();
+  if (!list.length) { alert('Aucune valeur modifiée sur cet écran.'); return; }
+  if (!password()) { alert('Saisir le mot de passe d\'écriture en haut de la page.'); return; }
+  const bmsName = (PB_BMS.find(function(b) { return b.addr === PB.bms; }) || {}).name;
+  const lines = list.map(function(f) {
+    const inp = document.getElementById('f-' + f.key.replace(/\./g, '_') + '-in');
+    return '• ' + f.group + ' — ' + f.label + ' : ' + fmtVal((PB.values[cacheKey()] || {})[f.key]) + ' → ' + inp.value + ' ' + f.unit;
+  });
+  if (!confirm('Écrire ' + list.length + ' valeur(s) dans ' + bmsName + ', une par une, chacune vérifiée par relecture :\n\n' + lines.join('\n') + '\n\nConfirmer ?')) return;
+  for (const f of list) {
+    const inp = document.getElementById('f-' + f.key.replace(/\./g, '_') + '-in');
+    const ok = await writeOne(f, inp.value);
+    if (!ok) { alert('Arrêt : « ' + f.label + ' » n\'a pas été confirmé. Les valeurs suivantes n\'ont pas été écrites.'); return; }
+  }
+}
+
+function pbSetClock() {
+  if (!password()) { alert('Saisir le mot de passe d\'écriture en haut de la page.'); return; }
+  if (!confirm('Mettre l\'horloge du BMS à l\'heure du Pi5 ?')) return;
+  const res = document.getElementById('f-rtc-res');
+  res.className = 'res'; res.textContent = 'Écriture et relecture…';
+  fetch('/api/v1/bms/' + PB.bms + '/can/clock', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: password(), confirm: true }),
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    const r = d.result;
+    if (d.ok) { res.className = 'res ok'; res.textContent = '✓ ' + r.before + ' → ' + r.after; document.getElementById('f-rtc-cur').textContent = r.after; }
+    else { res.className = 'res err'; res.textContent = '✗ ' + (d.error || 'Erreur'); }
+  }).catch(function(e) { res.className = 'res err'; res.textContent = '✗ ' + e; });
+}
+
+// ─── Fichiers ────────────────────────────────────────────────────────────────
+function pbSaveFile() {
+  const vals = PB.values[cacheKey()];
+  if (!vals) { alert('Lire l\'écran avant de l\'enregistrer.'); return; }
+  const bmsName = (PB_BMS.find(function(b) { return b.addr === PB.bms; }) || {}).name;
+  const data = { bms: bmsName, address: PB.bms, screen: PB.screen, date: new Date().toISOString(), values: vals };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = 'parametres-' + bmsName + '-' + PB.screen + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+}
+
+function pbLoadFile(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  file.text().then(function(txt) {
+    const data = JSON.parse(txt);
+    if (data.screen !== PB.screen) { alert('Ce fichier concerne l\'écran « ' + data.screen + ' ».'); return; }
+    let n = 0;
+    fieldsOf(PB.screen).forEach(function(f) {
+      const inp = document.getElementById('f-' + f.key.replace(/\./g, '_') + '-in');
+      const v = data.values[f.key];
+      if (f.writable && inp && !inp.disabled && v !== undefined && v !== null) { inp.value = String(v); markChanged(inp); if (inp.classList.contains('changed')) n++; }
+    });
+    alert(n + ' valeur(s) différente(s) chargée(s), surlignée(s) en jaune. Rien n\'est écrit tant que vous n\'utilisez pas « Écrire ».');
+  }).catch(function(e) { alert('Fichier illisible : ' + e); });
+}
+
+// ─── Données temps réel ──────────────────────────────────────────────────────
+function onOff(v) { return v === null || v === undefined ? '—' : (v ? 'ON' : 'OFF'); }
+function stateName(s) { return ({ 0: 'Repos', 1: 'Charge', 2: 'Décharge' })[s] || '—'; }
+
+function pbRefreshLive() {
+  const bms = PB.bms, screen = PB.screen;
+  fetch('/api/v1/bms/' + bms + '/can/live').then(function(r) { return r.json(); }).then(function(d) {
+    if (PB.bms !== bms || PB.screen !== screen || !d.live) return;
+    PB.live = d.live;
+    document.getElementById('ft-rtc').textContent = d.live.rtc || '—';
+    if (screen === 'monitoring') document.getElementById('pb-main').innerHTML = monitoringHtml();
+    if (screen === 'active_balancing') fillActiveBalanceHead();
+    if (screen === 'engineering') fillEngineeringHead();
+  }).catch(function() {});
+}
+
+function monitoringHtml() {
+  const l = PB.live;
+  if (!l) return '<div class="pb-loading">Lecture des trames temps réel…</div>';
+  const tile = function(ic, t, v) { return '<div class="tile"><div class="ic">' + ic + '</div><div><div class="t">' + t + '</div><div class="v">' + v + '</div></div></div>'; };
+  const power = l.power_w === null ? '—' : (l.power_w / 1000).toFixed(3) + ' kW';
+  let html = '<div class="mon-top"><div class="mon-tiles">'
+    + tile('V', 'Tension totale', fmtVal(l.voltage) + ' V') + tile('%', 'SOC', fmtVal(l.soc) + ' %')
+    + tile('⚡', 'MOS charge', onOff(l.chg_mos)) + tile('W', 'Puissance', power)
+    + tile('A', 'Courant', fmtVal(l.current) + ' A') + tile('♥', 'SOH', fmtVal(l.soh) + ' %')
+    + tile('⚡', 'MOS décharge', onOff(l.dsg_mos)) + tile('∿', 'Vie', fmtVal(l.life))
+    + '</div><div class="mon-status">';
+  const st = function(k, v, on) { return '<span class="k">' + k + ' :</span><span class="v' + (on ? ' on' : '') + '">' + v + '</span>'; };
+  const bit = function(mask, i) { return mask === null || mask === undefined ? null : ((mask >> i) & 1) === 1; };
+  const rows = [
+    ['Ventilateur', onOff(l.fan_mos), l.fan_mos], ['Chauffage', onOff(l.heat_mos), l.heat_mos],
+    ['Limite courant', fmtVal(l.limit_current) + ' A', false], ['Limitation', l.limit_state === null ? '—' : (l.limit_state ? 'ON' : 'OFF'), l.limit_state],
+    ['Chargeur détecté', onOff(l.charger_detected), l.charger_detected], ['Charge détectée', onOff(l.load_detected), l.load_detected],
+    ['MOS précharge', onOff(l.precharge_mos), l.precharge_mos], ['État batterie', stateName(l.battery_state), false],
+  ];
+  for (let i = 0; i < 7; i++) rows.push(['DI' + (i + 1), onOff(bit(l.di_mask, i)), bit(l.di_mask, i)], ['DO' + (i + 1), onOff(bit(l.do_mask, i)), bit(l.do_mask, i)]);
+  rows.forEach(function(r) { html += st(r[0], r[1], r[2]); });
+  html += '</div></div>';
+  // Cellules
+  html += '<div class="mon-sec"><h3>Tensions des cellules</h3><div class="cells">';
+  for (let r = 0; r < Math.ceil(l.cells_mv.length / 10); r++) {
+    html += '<span class="rk">' + (r * 10 + 1) + '–' + Math.min(l.cells_mv.length, r * 10 + 10) + '</span>';
+    for (let c = 0; c < 10; c++) {
+      const i = r * 10 + c, v = l.cells_mv[i];
+      if (v === undefined) { html += '<span></span>'; continue; }
+      let cls = 'c';
+      if (i + 1 === l.max_cell_no) cls += ' max';
+      if (i + 1 === l.min_cell_no) cls += ' min';
+      if (l.balancing_cells.indexOf(i + 1) >= 0) cls += ' bal';
+      html += '<span class="' + cls + '">' + (v / 1000).toFixed(3) + ' V</span>';
+    }
+  }
+  html += '</div><h3 style="margin-top:0.6rem">Températures</h3><div class="cells">';
+  for (let r = 0; r < Math.max(1, Math.ceil(l.temps_c.length / 10)); r++) {
+    html += '<span class="rk">' + (r * 10 + 1) + '–' + Math.min(Math.max(l.temps_c.length, 1), r * 10 + 10) + '</span>';
+    for (let c = 0; c < 10; c++) { const v = l.temps_c[r * 10 + c]; html += '<span class="c">' + (v === undefined ? '' : v + ' °C') + '</span>'; }
+  }
+  html += '</div></div>';
+  // Alarmes, extrêmes
+  html += '<div class="mon-sec mon-bottom"><div><h3>⚠ Liste des alarmes</h3><div class="alarm-list">';
+  if (!l.alarms.length) html += '<div class="a state">Aucune alarme</div>';
+  l.alarms.forEach(function(a) {
+    html += '<div class="a ' + (a.IsState ? 'state' : 'fault') + '">' + esc(a.Label) + (a.Level ? ' — niveau ' + a.Level : '') + '</div>';
+  });
+  html += '</div></div><div><h3>Extrêmes</h3><div class="kv">'
+    + '<span class="k">Tension max :</span><span class="v">' + (l.max_cell_mv ? (l.max_cell_mv / 1000).toFixed(3) + ' V' : '—') + '</span>'
+    + '<span class="k">Température max :</span><span class="v">' + fmtVal(l.max_temp) + ' °C</span>'
+    + '<span class="k">Position :</span><span class="v">' + fmtVal(l.max_cell_no) + '</span>'
+    + '<span class="k">Position :</span><span class="v">' + fmtVal(l.max_temp_no) + '</span>'
+    + '<span class="k">Tension min :</span><span class="v">' + (l.min_cell_mv ? (l.min_cell_mv / 1000).toFixed(3) + ' V' : '—') + '</span>'
+    + '<span class="k">Température min :</span><span class="v">' + fmtVal(l.min_temp) + ' °C</span>'
+    + '<span class="k">Position :</span><span class="v">' + fmtVal(l.min_cell_no) + '</span>'
+    + '<span class="k">Position :</span><span class="v">' + fmtVal(l.min_temp_no) + '</span>'
+    + '<span class="k">Écart :</span><span class="v">' + fmtVal(l.cell_diff_mv) + ' mV</span>'
+    + '<span class="k">Écart :</span><span class="v">' + fmtVal(l.temp_diff) + ' °C</span>'
+    + '<span class="k">Cycles :</span><span class="v">' + fmtVal(l.cycles) + '</span><span></span><span></span>'
+    + '<span class="k">Capacité restante :</span><span class="v">' + fmtVal(l.remaining_ah) + ' Ah</span><span></span><span></span>'
+    + '</div></div><div><h3>État</h3><div class="kv" style="grid-template-columns:auto auto">'
+    + '<span class="k">Clé :</span><span class="v">' + (l.key === null ? '—' : (l.key ? 'ON' : 'OFF')) + '</span>'
+    + '<span class="k">Température MOS :</span><span class="v">' + fmtVal(l.mos_temp) + ' °C</span>'
+    + '<span class="k">Rapport PWM :</span><span class="v">' + fmtVal(l.pwm_duty) + ' %</span>'
+    + '</div></div></div>';
+  return html;
+}
+
+function activeBalanceHeadHtml() {
+  return '<div class="mon-tiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:0.8rem">'
+    + '<div class="tile"><div class="ic">⚖</div><div><div class="t">État de l\'équilibrage actif</div><div class="v" id="ab-state">—</div></div></div>'
+    + '<div class="tile"><div class="ic">A</div><div><div class="t">Courant d\'équilibrage</div><div class="v" id="ab-current">—</div></div></div>'
+    + '<div class="tile"><div class="ic">⌖</div><div><div class="t">Cellules en équilibrage</div><div class="v" id="ab-cells">—</div></div></div>'
+    + '</div><p class="pb-note">Version du module : <b id="ab-version">—</b></p>';
+}
+
+function fillActiveBalanceHead() {
+  const l = PB.live; if (!l || !document.getElementById('ab-state')) return;
+  document.getElementById('ab-state').textContent = l.balance_state ? 'ON' : 'OFF';
+  document.getElementById('ab-current').textContent = fmtVal(l.balance_current_ma) + ' mA';
+  document.getElementById('ab-cells').textContent = l.balancing_cells.length ? l.balancing_cells.join(', ') : 'aucune';
+  const v = (PB.values[cacheKey()] || {})['ab.version'];
+  if (v) document.getElementById('ab-version').textContent = v;
+}
+
+function engineeringHeadHtml() {
+  let cmds = '';
+  PB.catalog.commands.forEach(function(c) {
+    cmds += '<button ' + (PB.catalog.write_enabled ? '' : 'disabled') + ' onclick="pbCommand(\'' + c.key + '\')">' + esc(c.label) + '</button>';
+  });
+  cmds += '<button disabled title="Jamais exposé">Calibration du courant 1 🔒</button><button disabled title="Jamais exposé">Calibration du courant 2 🔒</button>';
+  return '<div class="eng"><div><h3 style="text-align:center;font-size:0.9rem">Données de mise au point</h3><div class="kv" id="eng-debug" style="grid-template-columns:auto auto auto auto"></div>'
+    + '<p class="pb-note">Courant de calibration, offset, facteur et convertisseur de l\'AFE : non transmis sur le bus CAN.</p></div>'
+    + '<div><h3 style="text-align:center;font-size:0.9rem">Commandes BMS</h3><div class="cmds">' + cmds + '</div><div class="cmd-res" id="cmd-res"></div></div></div>'
+    + '<div class="mon-sec"></div>';
+}
+
+function fillEngineeringHead() {
+  const l = PB.live, el = document.getElementById('eng-debug'); if (!l || !el) return;
+  const kv = function(k, v) { return '<span class="k">' + k + ' :</span><span class="v">' + v + '</span>'; };
+  el.innerHTML = kv('Tension totale', fmtVal(l.voltage) + ' V') + kv('Vie', fmtVal(l.life))
+    + kv('Courant', fmtVal(l.current) + ' A') + kv('SOC', fmtVal(l.soc) + ' %')
+    + kv('MOS décharge', onOff(l.dsg_mos)) + kv('MOS charge', onOff(l.chg_mos))
+    + kv('Rapport PWM', fmtVal(l.pwm_duty) + ' %') + kv('Limitation', l.limit_state === null ? '—' : (l.limit_state ? 'ON' : 'OFF'))
+    + kv('Courant limité', fmtVal(l.limit_current) + ' A') + kv('Température MOS', fmtVal(l.mos_temp) + ' °C')
+    + kv('NTC de limitation', fmtVal(l.limit_ntc_temp) + ' °C') + '<span></span><span></span>';
+}
+
+function pbCommand(key) {
+  const c = PB.catalog.commands.find(function(x) { return x.key === key; });
+  if (!c) return;
+  if (!password()) { alert('Saisir le mot de passe d\'écriture en haut de la page.'); return; }
+  const bmsName = (PB_BMS.find(function(b) { return b.addr === PB.bms; }) || {}).name;
+  if (!confirm('Commande pour ' + bmsName + ' :\n\n' + c.label + (c.warning ? '\n\n' + c.warning : '') + '\n\nConfirmer ?')) return;
+  const res = document.getElementById('cmd-res');
+  res.style.color = 'var(--muted)'; res.textContent = 'Envoi…';
+  fetch('/api/v1/bms/' + PB.bms + '/can/command', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ command: key, password: password(), confirm: true }),
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    res.style.color = d.ok ? 'var(--green)' : 'var(--red)';
+    res.textContent = (d.ok ? '✓ ' : '✗ ') + c.label + (d.ok ? ' : accusé reçu' : ' : ' + (d.error || 'erreur'));
+  }).catch(function(e) { res.style.color = 'var(--red)'; res.textContent = '✗ ' + e; });
+}
+
+pbInit();
 </script>
 {% endblock %}

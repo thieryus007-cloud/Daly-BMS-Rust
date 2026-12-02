@@ -1,4 +1,9 @@
-//! Dashboard web — serveur de pages HTML + assets.
+//! Da    let snaps = state.latest_snapshots().await;
+    let mut bms_list: Vec<SettingsBmsEntry> = snaps.iter().map(|s| SettingsBmsEntry {
+        address: s.address,
+        name:    s.name.clone(),
+    }).collect();
+    bms_list.sort_by_key(|b| b.address);hboard web — serveur de pages HTML + assets.
 //!
 //! Stack : Axum (SSR) + Askama (templates compilés) + Apache ECharts (JS côté navigateur).
 //! Aucune dépendance npm / React / Node.js — binaire unique auto-suffisant.
@@ -253,14 +258,11 @@ struct LogsTemplate {}
 #[template(path = "visualization.html")]
 struct VisualizationTemplate {}
 
-/// Entrée BMS minimale pour la page Paramètres.
+/// Entrée BMS (un onglet) de la page « Paramétrages BMS ».
 #[derive(Debug, Clone)]
 pub struct SettingsBmsEntry {
-    pub address:     u8,
-    pub address_hex: String,
-    pub name:        String,
-    pub firmware_sw: String,
-    pub firmware_hw: String,
+    pub address: u8,
+    pub name:    String,
 }
 
 #[derive(Template)]
@@ -349,16 +351,14 @@ pub async fn dashboard_visualization() -> Response {
     render(VisualizationTemplate {})
 }
 
-/// Page des paramètres BMS (globale, tous BMS).
+/// Page « Paramétrages BMS » : un onglet par BMS (reproduction des écrans de BMSTool).
 pub async fn dashboard_settings(State(state): State<AppState>) -> Response {
     let snaps = state.latest_snapshots().await;
-    let bms_list = snaps.iter().map(|s| SettingsBmsEntry {
-        address:     s.address,
-        address_hex: format!("{:#04x}", s.address),
-        name:        s.name.clone(),
-        firmware_sw: s.firmware_sw.clone(),
-        firmware_hw: s.firmware_hw.clone(),
-    }).collect();
+    let mut bms_list: Vec<SettingsBmsEntry> = snaps
+        .iter()
+        .map(|s| SettingsBmsEntry { address: s.address, name: s.name.clone() })
+        .collect();
+    bms_list.sort_by_key(|b| b.address);
     render(SettingsTemplate { bms_list })
 }
 
