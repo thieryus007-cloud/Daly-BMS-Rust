@@ -76,7 +76,7 @@ packs 2 et 3 par `ff` (V) : un octet `ff` de remplissage n'est donc pas une vale
 | | 2 | MOS de précharge | — | B |
 | | 3 | MOS de chauffage | — | B |
 | | 4 | MOS du ventilateur | — | B |
-| 0x07 | 0 | État batterie : 1 = charge, 2 = décharge (0 = repos supposé) | — | V pour 1 et 2 |
+| 0x07 | 0 | État batterie : 0 = repos, 1 = charge, 2 = décharge | — | V |
 | | 1 | Chargeur détecté | — | B |
 | | 2 | Charge détectée | — | B |
 | | 3 | État des sorties | — | B |
@@ -259,16 +259,16 @@ alarmes vers Victron.
 
 ### 4.3 Seuils de protection multi-niveaux `0x16B0` à `0x16C1`, `0x16D1`
 
-Un même identifiant sert à la lecture et à l'écriture ; les données distinguent les deux.
-
 - Octet 2 = `niveau × 16 + type`, niveau 1 à 3, type 1 = valeur de protection, 2 = délai de
   protection, 3 = valeur de retour, 4 = délai de retour.
-- **Lecture** : `ff 02 NT 00 00 00 00 00` (V, pack 2, `0x16BE`).
+- **Lecture** : `0x16Bx`, données `ff 02 NT 00 00 00 00 00` (V, pack 2, `0x16BE`).
 - **Réponse** : `01 02 NT VV VV 00 00 00`, valeur sur les octets 3–4 (V).
-- **Écriture** : `ff LL NT` suivi de la valeur sur `LL` octets (B).
-- **Danger** : BMSTool complète toujours ses trames à 8 octets par des zéros. Une écriture de la
-  valeur 0 a donc exactement la même forme qu'une lecture. Le niveau 3 doit interdire la valeur 0
-  sur ces paramètres.
+- **Écriture** : sur un identifiant **distinct**, lecture − `0x30` (`0x16B0` → `0x1680` …
+  `0x16C0` → `0x1690`, `0x16D0` → `0x16A0`), données `ff 02 NT VV VV` (B). Lecture et écriture
+  ne peuvent donc pas être confondues.
+- Plages acceptées par BMSTool : délais de 100 à 65 535 ms ; courant de charge `30000 − A × 10`
+  (de 0 à 30000 exclus) ; courant de décharge `30000 + A × 10` (de 30000 exclus à 60000) ;
+  température `°C + 40` (de 0 à 165).
 - Les délais sont en ms (V : 1000 et 500 ms sur `0x16BE`).
 
 Le statut V des lignes ci-dessous signifie que les réponses des trois packs (capture du
@@ -322,22 +322,80 @@ pour les courants).
 
 ## 5. Écritures
 
-| ID | Commande | Données | Niveau 3 |
-|---|---|---|---|
-| 0x161A | Réglage de l'horloge | 6 octets, format de 0x161B (B) | Envisagé (premier essai) |
-| 0x171C | Calibration du SOC | octet 0 = élément (1 tension 0 %, 2 délai 0 %, 3 tension 100 %, 4 délai 100 %), octets 1–2 = valeur (B) | Envisagé |
-| 0x16B0–0x16C1 | Seuils de protection | §4.3 (B) | Envisagé, liste blanche, valeur 0 interdite |
-| 0x1612 | Courant d'équilibrage | u16 × 0,1 (B) | Envisagé |
-| 0x162A, 0x162C | MOS de charge, de décharge | 1 octet (B) | Seulement sur demande de l'utilisateur |
-| 0x1600 | Numéro de carte | — | **Jamais** |
-| 0x1602, 0x1604 | Nombre de cellules, de sondes | — | **Jamais** |
-| 0x1614 | Résistance de mesure | — | **Jamais** |
-| 0x161C | Type de batterie | — | **Jamais** |
-| 0x163C | Calibration du courant | étape + courant | **Jamais** |
-| Type `0x00` | Mise à jour du firmware | — | **Jamais** |
+Accusé de réception : réponse sur le même identifiant, octet 0 = 1 si accepté (V pour
+`0x161A` : la carte renvoie les données reçues avec l'octet 0 à 1, en 4 ms). La carte répond aux
+lectures depuis un cache rafraîchi auprès du BMS : une relecture faite moins de 1 s après une
+écriture peut renvoyer l'ancienne valeur (V, horloge du pack 2).
 
-Aucune commande « régler le SOC à X % » n'a été trouvée dans les fonctions CAN de BMSTool : en
-CAN, le SOC se recale par la calibration en tension (0x171C).
+### 5.1 Paramètres (lecture / écriture, format d'écriture d'après BMSTool)
+
+| Lecture | Écriture | Paramètre | Écriture | Statut |
+|---|---|---|---|---|
+| 0x1601 | 0x1600 | Numéro de carte | u8, 0–16 | **Jamais** |
+| 0x1603 | 0x1602 | Cellules par BMU | 4 octets (nombre de BMU, puis 3 × u8 ≤ 24) | **Jamais** |
+| 0x1605 | 0x1604 | Sondes par BMU | idem (≤ 16) | **Jamais** |
+| 0x1607 | 0x1606 | Capacité nominale | u32 mAh | Écriture |
+| 0x1609 | 0x1608 | Capacité réelle | u32 mAh | Écriture |
+| 0x160B | 0x160A | Cumul de charge | u32 mAh | Écriture |
+| 0x160D | 0x160C | Cumul de décharge | u32 mAh | Écriture |
+| 0x160F | 0x160E | Chauffage : marche | u8 °C + 40, de −40 à 80 °C | Écriture |
+| 0x1611 | 0x1610 | Chauffage : arrêt | idem | Écriture |
+| 0x1613 | 0x1612 | Courant d'équilibrage | u16 × 10 (A) | Écriture |
+| 0x1615 | 0x1614 | Résistance de mesure | u16 × 1000 (mΩ) | **Jamais** |
+| 0x1617 | 0x1616 | Mise en veille | u16, secondes / 10 ; `ffff` = jamais | Écriture |
+| 0x1619 | 0x1618 | Courant de repos (« Drift Current ») | u8 × 10, 0–10 A | Écriture |
+| 0x161B | 0x161A | Horloge | 6 octets | Écriture (V) |
+| 0x161D | 0x161C | Type de batterie | index : LiFePO4, ternaire, titanate, sodium, autre | **Jamais** |
+| (0x02) | 0x161E | SOC | u16 × 10, 0–100 % | Écriture |
+| 0x1621 | 0x1620 | Logique de la clé | `55` désactivée, `A5` décharge et veille, `5A` décharge, `AA` charge et décharge, `A6` charge, décharge et veille | Écriture |
+| 0x1623 | 0x1622 | Marque d'onduleur | index (24 marques, dernière = 255 « auto-identification ») | Écriture |
+| 0x1625 | 0x1624 | Port de l'onduleur | 0 RS485, 1 CAN | Écriture |
+| 0x1627 | 0x1626 | Coefficient SOH | u8 × 10 (%) | Écriture |
+| 0x1629 | 0x1628 | Courant de limitation | u8 × 10 (A) | Écriture |
+| 0x162F, 0x1630, 0x1631 | — | Versions matérielle, firmware maître, plateforme | texte, 2 trames (V) | Lecture |
+| 0x1633 | 0x1632 | Numéro de série | texte 5 trames ; écriture 32 octets avec CRC | **Jamais** |
+| 0x1635, 0x1637 | 0x1634, 0x1636 | Code batterie, IP | texte | Lecture seule |
+| 0x1640 | 0x163F | Résistance de fin de bus CAN | 0 OFF, 1 ON (V : ON) | Écriture |
+| 0x1642 | 0x1641 | Résistance de fin de bus RS485 | 0 OFF, 1 ON (V : ON) | Écriture |
+| 0x1644 | 0x1643 | Alarme sonore | 0 OFF, 1 ON | Écriture |
+| 0x1646 | 0x1645 | Équilibrage actif marche/arrêt | u8 | Écriture |
+| 0x1647 | — | Version du module (carte) | texte, 2 trames (V : « 10_260603_WNTK ») | Lecture |
+| 0x164B | 0x164A | Mesure du courant | 0 VADC, 1 CADC | Écriture |
+| 0x164F | 0x164E | Court-circuit accéléré | 0 OFF, 1 ON | **Jamais** |
+| 0x1657 | 0x1656 | Démarrage du ventilateur | u8 °C + 40 | Écriture |
+| 0x165B | 0x165A | Date de fabrication | année − 2000, mois, jour | Lecture seule |
+| 0x165D | 0x165C | Autoconsommation | u16 mA | Écriture |
+| 0x1663 | 0x1662 | Apprentissage de capacité | 0 OFF, 1 ON | Écriture |
+| 0x1705 | 0x1704 | Ventilateur forcé | 0 OFF, 1 ON | Écriture |
+| 0x1707 | 0x1706 | Module de limitation | 0 OFF, 1 ON | Écriture |
+| 0x1709 | 0x1708 | Module d'équilibrage actif | 0 OFF, 1 ON | Écriture |
+| 0x170D | 0x170C | Module parallèle | 0 OFF, 1 ON | Écriture |
+| 0x170F | 0x170E | Protocole TT | 0 NONE, 1 V2.1, 2 V2.4 | Écriture |
+| 0x1713 | 0x1712 | Protocole TC | 0 OFF, 1 ON | Écriture |
+| 0x1715 | 0x1714 | Communication monofil | 0 NONE, 1 JH#1, 2 XN#2, 3 JP#3, 4 XH#4 | Écriture |
+| 0x171B | 0x171A | Voiturette de golf | 0 NONE, 1 GOLF_ENPOWER, 2 GOLF_NV | Écriture |
+| 0x171D | 0x171C | Calibration du SOC | 1 élément par écriture (§4.4) | Écriture |
+| 0x16B0–0x16C0, 0x16D0 | − 0x30 | Seuils multi-niveaux | §4.3 | Écriture |
+| 0x16C1 | 0x1691 | Court-circuit : courant (100–5000 A) et délai | §4.3 | **Jamais** |
+
+Le nom Bluetooth (`0x1700`/`0x1701`), les réglages réseau (4G) et l'affichage (extinction,
+arrêt, buzzer, luminosité, langue, rétroéclairage) ne sont pas réglables par le CAN dans
+BMSTool (Modbus ou Bluetooth uniquement).
+
+### 5.2 Commandes (écran Engineering, 1 octet sauf mention)
+
+| ID | Commande | Statut |
+|---|---|---|
+| 0x162A | MOS de charge : 1 marche, 0 arrêt | Commande |
+| 0x162C | MOS de décharge : 1 marche, 0 arrêt | Commande |
+| 0x163E | Équilibrage : 1 marche, 0 arrêt | Commande |
+| 0x1649 | Limitation de courant : 1 marche, 0 arrêt | Commande |
+| 0x165E (état 0x165F) | Chauffage forcé : 1 marche, 0 arrêt | Commande |
+| 0x163A | Redémarrage du BMS (« Reboot ») | Commande |
+| 0x163B | Mise en veille du BMS (« Sleep ») | Commande |
+| 0x170A | Mode ingénieur | Commande |
+| 0x163C | Calibration du courant (étape + courant, 3 octets) | **Jamais** |
+| Type `0x00` | Mise à jour du firmware | **Jamais** |
 
 ---
 
@@ -347,6 +405,6 @@ CAN, le SOC se recale par la calibration en tension (0x171C).
    alterne `02` et `03` en octet 0).
 2. Octets 0 à 3 de `0x0A` (état et courant de l'équilibrage actif) : toujours à 0 sur cette
    installation, où l'équilibrage observé est passif ; sens non vérifiable ici.
-3. Valeur 0 de l'état batterie (`0x07`) en repos, non observée.
+3. Trame `0x0F` (calibration du courant, AFE) : jamais émise sur le bus ; ces données de l'écran Engineering ne sont pas disponibles par le CAN.
 4. Gestion des nouvelles tentatives et du nombre de requêtes simultanées : non déterminée dans
    BMSTool (il émet dès que la file contient une trame).
