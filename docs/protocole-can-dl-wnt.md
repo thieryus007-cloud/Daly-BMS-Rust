@@ -365,7 +365,7 @@ lectures depuis un cache rafraîchi auprès du BMS : une relecture faite moins d
 | 0x1657 | 0x1656 | Démarrage du ventilateur | u8 °C + 40 | Écriture |
 | 0x165B | 0x165A | Date de fabrication | année − 2000, mois, jour | Lecture seule |
 | 0x165D | 0x165C | Autoconsommation | u16 mA | Écriture |
-| 0x1663 | 0x1662 | Apprentissage de capacité | 0 OFF, 1 ON | Écriture |
+| 0x1663 | 0x1662 | Apprentissage de capacité | 0 OFF, 1 ON | Commande (§5.2) : la lecture `0x1663` reste sans réponse des cartes (V) |
 | 0x1705 | 0x1704 | Ventilateur forcé | 0 OFF, 1 ON | Écriture |
 | 0x1707 | 0x1706 | Module de limitation | 0 OFF, 1 ON | Écriture |
 | 0x1709 | 0x1708 | Module d'équilibrage actif | 0 OFF, 1 ON | Écriture |
@@ -390,7 +390,8 @@ BMSTool (Modbus ou Bluetooth uniquement).
 | 0x162C | MOS de décharge : 1 marche, 0 arrêt | Commande |
 | 0x163E | Équilibrage : 1 marche, 0 arrêt | Commande |
 | 0x1649 | Limitation de courant : 1 marche, 0 arrêt | Commande |
-| 0x165E (état 0x165F) | Chauffage forcé : 1 marche, 0 arrêt | Commande |
+| 0x165E | Chauffage forcé : 1 marche, 0 arrêt (la lecture d'état `0x165F` reste sans réponse des cartes, V) | Commande |
+| 0x1662 | Apprentissage de capacité : 1 marche, 0 arrêt | Commande |
 | 0x163A | Redémarrage du BMS (« Reboot ») | Commande |
 | 0x163B | Mise en veille du BMS (« Sleep ») | Commande |
 | 0x170A | Mode ingénieur | Commande |

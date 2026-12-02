@@ -38,10 +38,11 @@ Ils seront affichés « non disponible sur le bus CAN ».
 
 | # | Étape | Statut |
 |---|---|---|
-| 1 | Relevé complet, dans BMSTool décompilé, des identifiants de lecture et d'écriture, formats, plages et listes de choix de chaque champ ; mise à jour de `protocole-can-dl-wnt.md` | en cours |
-| 2 | Catalogue déclaratif côté serveur (`bms_can_params.rs`) : groupes par écran, lecture, écriture, plage, classe de sécurité | à faire |
-| 3 | API : lecture d'un écran entier (« Read All »), écriture d'un champ, commandes Engineering | à faire |
-| 4 | Page « Paramétrages BMS » : 3 onglets, menu latéral des 5 écrans, colonnes « valeur actuelle / unité / saisie / Set », boutons Read All, Set (modifiés), Save File, Load File | à faire |
-| 5 | Tests (trames réelles), clippy, déploiement avec `write_enabled = false` | à faire |
-| 6 | Validation des lectures sur les 3 packs ; validation des écritures par réécriture de la valeur actuelle (sans changement), avec l'accord de l'utilisateur | à faire |
-| 7 | Mise à jour de la documentation de référence | à faire |
+| 1 | Relevé complet, dans BMSTool décompilé, des identifiants de lecture et d'écriture, formats, plages et listes de choix de chaque champ ; mise à jour de `protocole-can-dl-wnt.md` | fait (`28b9cbc`) |
+| 2 | Catalogue déclaratif côté serveur (`bms_can_catalog.rs`) : groupes par écran, lecture, écriture, plage, classe de sécurité | fait (`b4c5be8`) |
+| 3 | API : lecture d'un écran entier (« Read All »), écriture d'un champ, commandes Engineering | fait (`b4c5be8`) |
+| 4 | Page « Paramétrages BMS » : 3 onglets, menu latéral des 5 écrans, colonnes « valeur actuelle / unité / saisie / Écrire », boutons Tout lire, Écrire les modifications, Enregistrer le fichier, Charger un fichier | fait (`ff4527b`) |
+| 5 | Tests (trames réelles), clippy, déploiement avec `write_enabled = false` | fait (`89561e2`, 49 tests) |
+| 6 | Validation des lectures sur les 3 packs | fait le 02/12/2026 : 5 écrans × 3 packs, écran Paramètres lu en 2,9 s, 0 sans réponse ; `0x1663` et `0x165F` sans réponse des cartes → passés en commandes |
+| 6 bis | Validation des écritures par réécriture de la valeur actuelle (sans changement), avec l'accord de l'utilisateur | à faire |
+| 7 | Mise à jour de la documentation de référence | fait |

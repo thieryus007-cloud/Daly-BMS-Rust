@@ -876,18 +876,32 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   contient `AlarmDetails`, la liste des alarmes et états actifs signalés par le BMS
   (`Label`, `Level` pour une alarme à niveau, `IsState` pour un état informatif). Le champ est
   absent quand la liste est vide, et toujours absent en lecture RS485.
-- **Paramètres (`transmit = true`)** : `GET /api/v1/bms/:id/settings` lit le pack sur le bus
-  CAN (module `bms_can_params.rs`, environ 120 requêtes de lecture, quelques secondes) et
-  répond `{"bms", "source": "can", "settings": {simple, protections, unanswered,
-  duration_ms}}`. La page Réglages les affiche en lecture seule. Une requête à la fois,
-  source `0x80` (la seule à laquelle les cartes répondent). Pack absent ou muet : 404 ou 504.
-  Avec `transmit = false` : 409. Aucune écriture n'est possible.
+- **Page « Paramétrages BMS »** (`/dashboard/settings`) : un onglet par BMS et les 5 écrans
+  de BMSTool (Surveillance, Équilibrage actif, Paramètres, Fabrication, Ingénierie), décrits
+  par le catalogue `bms_can_catalog.rs` (169 champs, 15 commandes ; identifiants et formats :
+  `docs/protocole-can-dl-wnt.md` §5). Lien direct : `#bms=2&screen=parameter_rw`.
+  - `GET /api/v1/bms/can/catalog` : champs, commandes, état de `transmit` et `write_enabled`.
+  - `GET /api/v1/bms/:id/can/live` : données temps réel du pack (aucune émission).
+  - `GET /api/v1/bms/:id/can/screen/:screen` (`monitoring`, `active_balancing`,
+    `parameter_rw`, `manufacturing`, `engineering`) : lit tous les champs de l'écran sur le
+    bus (`transmit = true`, sinon 409 ; écran Paramètres : environ 3 s).
+  - `POST /api/v1/bms/:id/can/write` (`{"key", "value", "password", "confirm": true}`) :
+    écrit un champ, puis relit chaque seconde jusqu'à concordance (10 s au plus). 200 si
+    vérifié, 502 sinon avec le compte rendu (`before`, `requested`, `ack`, `after`).
+  - `POST /api/v1/bms/:id/can/command` (`{"command", "password", "confirm": true}`) :
+    commandes de l'écran Ingénierie (MOS, équilibrage, limitation, chauffage forcé,
+    apprentissage de capacité, redémarrage, veille, mode ingénieur) ; 200 si accusé = 1.
+  - Champs verrouillés (lecture seule) : numéro de carte, cellules, sondes, type de batterie,
+    numéro de série, court-circuit, résistance de mesure. Non disponibles par le CAN :
+    affichage de l'écran Daly, Bluetooth, « Restore default ».
+  - `GET /api/v1/bms/:id/settings` (ancienne lecture groupée) reste disponible.
 - **Mode de `can0`** : `contrib/can0-listen.service` lit `CAN0_LISTEN_ONLY` dans
   `/etc/daly-bms/can0.env` (`on` par défaut, sans fichier). `transmit = true` exige
   `CAN0_LISTEN_ONLY=off` puis `sudo systemctl restart can0-listen`. Retour arrière :
   `transmit = false`, `CAN0_LISTEN_ONLY=on`, restart de `can0-listen` et de `daly-bms`.
-- **Écritures (`write_enabled = true`)** : manuelles uniquement, un pack par requête, mot de
-  passe et `confirm: true` obligatoires. Disponible aujourd'hui :
+- **Écritures (`write_enabled = true`)** : manuelles uniquement, un pack et un champ par
+  requête, mot de passe et `confirm: true` obligatoires (voir `can/write` et `can/command`
+  ci-dessus). Horloge :
   `POST /api/v1/bms/:id/can/clock` (`{"password", "confirm": true}`) met l'horloge du BMS à
   l'heure locale du Pi5 : lecture, écriture `0x161A`, accusé, relecture. Réponse 200 si
   l'accusé vaut 1 et que la relecture est à ±5 s, 502 sinon, avec le compte rendu

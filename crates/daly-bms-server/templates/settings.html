@@ -54,7 +54,8 @@
   .tile .ic { width:2.5rem; height:2.5rem; border:2px solid var(--text); border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1rem; }
   .tile .t { font-size:0.7rem; color:var(--muted); }
   .tile .v { font-size:1rem; font-weight:700; color:#1a9c3e; }
-  .mon-status { display:grid; grid-template-columns:repeat(3, auto); gap:0.2rem 1rem; font-size:0.72rem; }
+  .mon-status { display:grid; grid-template-columns:repeat(3, auto); gap:0 1.4rem; font-size:0.72rem; align-content:start; }
+  .mon-col { display:grid; grid-template-columns:auto auto; gap:0.2rem 0.5rem; align-content:start; }
   .mon-status .k { color:var(--muted); text-align:right; }
   .mon-status .v { color:#1a9c3e; font-weight:600; }
   .mon-status .v.on { color:#d29922; }
@@ -148,7 +149,12 @@ function pbInit() {
     else if (!c.transmit) { b.className = 'pb-banner off'; b.textContent = 'Lecture des paramètres désactivée ([bms_can] transmit = false) : seule la surveillance est disponible.'; }
     else if (!c.write_enabled) { b.className = 'pb-banner off'; b.textContent = 'Lecture sur le bus CAN active. Écritures désactivées ([bms_can] write_enabled = false) : les boutons « Écrire » sont inactifs.'; }
     else { b.className = 'pb-banner on'; b.textContent = 'Lecture et écriture actives sur le bus CAN. Chaque écriture demande le mot de passe et une confirmation, puis est vérifiée par relecture.'; }
-    if (PB_BMS.length) pbSelectBms(PB_BMS[0].addr);
+    // Lien direct : #bms=2&screen=parameter_rw
+    const h = new URLSearchParams(location.hash.slice(1));
+    const screens = ['monitoring', 'active_balancing', 'parameter_rw', 'manufacturing', 'engineering'];
+    if (screens.indexOf(h.get('screen')) >= 0) PB.screen = h.get('screen');
+    const hb = Number(h.get('bms'));
+    if (PB_BMS.length) pbSelectBms(PB_BMS.some(function(x) { return x.addr === hb; }) ? hb : PB_BMS[0].addr);
   }).catch(function(e) { document.getElementById('pb-banner').textContent = 'Erreur de chargement : ' + e; });
 }
 
@@ -162,6 +168,7 @@ function pbSelectBms(addr) {
 
 function pbSelectScreen(screen) {
   PB.screen = screen;
+  history.replaceState(null, '', '#bms=' + PB.bms + '&screen=' + screen);
   document.querySelectorAll('#pb-menu button').forEach(function(b) { b.classList.toggle('active', b.dataset.screen === screen); });
   if (PB.liveTimer) { clearInterval(PB.liveTimer); PB.liveTimer = null; }
   const paramScreen = screen !== 'monitoring';
@@ -422,17 +429,24 @@ function monitoringHtml() {
     + tile('A', 'Courant', fmtVal(l.current) + ' A') + tile('♥', 'SOH', fmtVal(l.soh) + ' %')
     + tile('⚡', 'MOS décharge', onOff(l.dsg_mos)) + tile('∿', 'Vie', fmtVal(l.life))
     + '</div><div class="mon-status">';
-  const st = function(k, v, on) { return '<span class="k">' + k + ' :</span><span class="v' + (on ? ' on' : '') + '">' + v + '</span>'; };
+  const col = function(rows) {
+    return '<div class="mon-col">' + rows.map(function(r) {
+      return '<span class="k">' + r[0] + ' :</span><span class="v' + (r[2] ? ' on' : '') + '">' + r[1] + '</span>';
+    }).join('') + '</div>';
+  };
   const bit = function(mask, i) { return mask === null || mask === undefined ? null : ((mask >> i) & 1) === 1; };
-  const rows = [
+  const states = [
     ['Ventilateur', onOff(l.fan_mos), l.fan_mos], ['Chauffage', onOff(l.heat_mos), l.heat_mos],
     ['Limite courant', fmtVal(l.limit_current) + ' A', false], ['Limitation', l.limit_state === null ? '—' : (l.limit_state ? 'ON' : 'OFF'), l.limit_state],
     ['Chargeur détecté', onOff(l.charger_detected), l.charger_detected], ['Charge détectée', onOff(l.load_detected), l.load_detected],
     ['MOS précharge', onOff(l.precharge_mos), l.precharge_mos], ['État batterie', stateName(l.battery_state), false],
   ];
-  for (let i = 0; i < 7; i++) rows.push(['DI' + (i + 1), onOff(bit(l.di_mask, i)), bit(l.di_mask, i)], ['DO' + (i + 1), onOff(bit(l.do_mask, i)), bit(l.do_mask, i)]);
-  rows.forEach(function(r) { html += st(r[0], r[1], r[2]); });
-  html += '</div></div>';
+  const di = [], dout = [];
+  for (let i = 0; i < 7; i++) {
+    di.push(['DI' + (i + 1), onOff(bit(l.di_mask, i)), bit(l.di_mask, i)]);
+    dout.push(['DO' + (i + 1), onOff(bit(l.do_mask, i)), bit(l.do_mask, i)]);
+  }
+  html += col(states) + col(di) + col(dout) + '</div></div>';
   // Cellules
   html += '<div class="mon-sec"><h3>Tensions des cellules</h3><div class="cells">';
   for (let r = 0; r < Math.ceil(l.cells_mv.length / 10); r++) {

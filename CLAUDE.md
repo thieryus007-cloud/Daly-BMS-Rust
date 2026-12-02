@@ -434,7 +434,7 @@ GET  /api/v1/bms/:id/mos              GET  /api/v1/bms/:id/history
 GET  /api/v1/bms/:id/history/summary  GET  /api/v1/bms/:id/export/csv
 GET  /api/v1/bms/compare              GET  /api/v1/bms/:id/settings
 
-# BMS — écriture (api_key requis si configurée)
+# BMS — écriture RS485 (409 quand les BMS sont lus sur le CAN ; api_key non vérifiée)
 POST /api/v1/bms/:id/mos              POST /api/v1/bms/:id/soc
 POST /api/v1/bms/:id/soc/full         POST /api/v1/bms/:id/soc/empty
 POST /api/v1/bms/:id/reset
@@ -443,6 +443,12 @@ POST /api/v1/bms/:id/settings/pack-voltage-alarms
 POST /api/v1/bms/:id/settings/current-alarms
 POST /api/v1/bms/:id/settings/delta-alarms
 POST /api/v1/bms/:id/settings/balancing
+
+# BMS — bus CAN, page « Paramétrages BMS » (docs/app-daly-bms-server.md §12.1)
+GET  /api/v1/bms/can/catalog          GET  /api/v1/bms/:id/can/live
+GET  /api/v1/bms/:id/can/screen/:screen
+POST /api/v1/bms/:id/can/write        POST /api/v1/bms/:id/can/command
+POST /api/v1/bms/:id/can/clock        (écritures : [bms_can] write_enabled)
 
 # ATS CHINT
 GET  /api/v1/ats/status
