@@ -281,8 +281,8 @@ Les valeurs de niveau 1 et 2 sont indiquées pour les packs 1 et 2, puis le pack
 | 0x16B1 | Tension du pack haute | × 0,1 V | 56,0 / 56,5 V | V |
 | 0x16B2 | Tension cellule basse | mV | 2900 / 2850 mV | V |
 | 0x16B3 | Tension du pack basse | × 0,1 V | 48,5 / 48,0 V | V |
-| 0x16B4 | Courant de charge élevé | (30000 − u16) × 0,1 A | 144 / 180 A | V |
-| 0x16B5 | Courant de décharge élevé | (u16 − 30000) × 0,1 A | 100 / 120 A | V |
+| 0x16B4 | Courant de charge élevé | (30000 − u16) × 0,1 A | 144 / 180 A (valeurs de retour à 0 : non renseignées) | V |
+| 0x16B5 | Courant de décharge élevé | (u16 − 30000) × 0,1 A | 100 / 120 A (valeurs de retour 0 ou 139 : sens inconnu) | V |
 | 0x16B6 | Température de charge haute | °C + 40 | 40 / 50 °C ; pack 3 : 55 / 65 °C | V |
 | 0x16B7 | Température de décharge haute | °C + 40 | 55 / 60 °C ; pack 3 : 65 / 70 °C | V |
 | 0x16B8 | Température de charge basse | °C + 40 | 10 / 0 °C ; pack 3 : −10 / −20 °C | V |

@@ -231,17 +231,20 @@ pub struct LevelRow {
 
 impl LevelParam {
     /// Valeur d'une réponse : les délais (types 2 et 4) sont en ms, sans échelle.
-    pub fn decode(&self, nt: u8, d: &[u8; 8]) -> f64 {
-        let raw = f64::from(u16_at(d, 3));
+    /// Un courant hors de sa plage (0 = non renseigné, ou du mauvais côté de 30000)
+    /// n'est pas affiché.
+    pub fn decode(&self, nt: u8, d: &[u8; 8]) -> Option<f64> {
+        let raw = u16_at(d, 3);
+        let v = f64::from(raw);
         if matches!(nt & 0x0F, 2 | 4) {
-            return raw;
+            return Some(v);
         }
         match self.scale {
-            LevelScale::Raw => raw,
-            LevelScale::Tenth => raw / 10.0,
-            LevelScale::Temp => raw - 40.0,
-            LevelScale::ChargeCurrent => (30_000.0 - raw) / 10.0,
-            LevelScale::DischargeCurrent => (raw - 30_000.0) / 10.0,
+            LevelScale::Raw => Some(v),
+            LevelScale::Tenth => Some(v / 10.0),
+            LevelScale::Temp => Some(v - 40.0),
+            LevelScale::ChargeCurrent => (raw != 0 && raw <= 30_000).then(|| (30_000.0 - v) / 10.0),
+            LevelScale::DischargeCurrent => (raw >= 30_000).then(|| (v - 30_000.0) / 10.0),
         }
     }
 
@@ -250,7 +253,7 @@ impl LevelParam {
         let v: Vec<Option<f64>> = LEVEL_ITEMS
             .iter()
             .zip(replies)
-            .map(|(&nt, r)| r.as_ref().map(|d| self.decode(nt, d)))
+            .map(|(&nt, r)| r.as_ref().and_then(|d| self.decode(nt, d)))
             .collect();
         LevelRow {
             id: format!("0x{:04X}", self.id),
@@ -353,10 +356,13 @@ mod tests {
 
         // Courant de charge : 28560 → 144 A ; courant de décharge : 31000 → 100 A.
         let chg = LEVEL_PARAMS.iter().find(|p| p.id == 0x16B4).unwrap();
-        assert!((chg.decode(0x11, &hex("01 02 11 6f 90 00 00 00")) - 144.0).abs() < 1e-9);
+        assert_eq!(chg.decode(0x11, &hex("01 02 11 6f 90 00 00 00")), Some(144.0));
         let dsg = LEVEL_PARAMS.iter().find(|p| p.id == 0x16B5).unwrap();
-        assert!((dsg.decode(0x11, &hex("01 02 11 79 18 00 00 00")) - 100.0).abs() < 1e-9);
+        assert_eq!(dsg.decode(0x11, &hex("01 02 11 79 18 00 00 00")), Some(100.0));
         // Délai de niveau 2 des courants : 55 000 ms, sans échelle de courant.
-        assert!((chg.decode(0x22, &hex("01 02 22 d6 d8 00 00 00")) - 55_000.0).abs() < 1e-9);
+        assert_eq!(chg.decode(0x22, &hex("01 02 22 d6 d8 00 00 00")), Some(55_000.0));
+        // Valeurs de retour non renseignées (lues le 02/12) : 0 en charge, 139 en décharge.
+        assert_eq!(chg.decode(0x23, &hex("01 02 23 00 00 00 00 00")), None);
+        assert_eq!(dsg.decode(0x23, &hex("01 02 23 00 8b 00 00 00")), None);
     }
 }
