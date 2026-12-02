@@ -44,5 +44,5 @@ Ils seront affichés « non disponible sur le bus CAN ».
 | 4 | Page « Paramétrages BMS » : 3 onglets, menu latéral des 5 écrans, colonnes « valeur actuelle / unité / saisie / Écrire », boutons Tout lire, Écrire les modifications, Enregistrer le fichier, Charger un fichier | fait (`ff4527b`) |
 | 5 | Tests (trames réelles), clippy, déploiement avec `write_enabled = false` | fait (`89561e2`, 49 tests) |
 | 6 | Validation des lectures sur les 3 packs | fait le 02/12/2026 : 5 écrans × 3 packs, écran Paramètres lu en 2,9 s, 0 sans réponse ; `0x1663` et `0x165F` sans réponse des cartes → passés en commandes |
-| 6 bis | Validation des écritures par réécriture de la valeur actuelle (sans changement), avec l'accord de l'utilisateur | à faire |
+| 6 bis | Validation des écritures par réécriture de la valeur actuelle (sans changement), avec l'accord de l'utilisateur | **arrêtée** : la première réécriture (seuil `0x1680`, pack 2) a bloqué la carte 2 en boucle pendant 37 min (`TRANSITION` §8.4). Écritures désactivées ; prochaine étape : observer une écriture faite depuis l'écran tactile (photo des réglages modifiables attendue de l'utilisateur) |
 | 7 | Mise à jour de la documentation de référence | fait |

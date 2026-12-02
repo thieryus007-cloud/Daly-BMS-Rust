@@ -322,6 +322,15 @@ pour les courants).
 
 ## 5. Écritures
 
+**Attention (V, 02/12/2026)** : une écriture de seuil `0x1680` (`ff 02 11 0d de`, source
+`0x80`) envoyée au pack 2 a été acceptée, puis a fait entrer la carte parallèle 2 dans une
+boucle (environ 560 trames/s `0x16800280` / `0x16808002`, données `01 00 11 0d de`) qui a
+bloqué les trames temps réel des packs 2 et 3 pendant 37 minutes ; seule la remise à zéro de la
+carte 2 l'a arrêtée. Les écritures d'horloge `0x161A` (3 fois) n'ont rien provoqué de tel. Les
+formats ci-dessous viennent de BMSTool, qui s'adresse au port CAN propre d'un BMS et non aux
+cartes parallèles : **ils ne sont pas sûrs sur le bus des cartes tant qu'une écriture faite par
+l'écran tactile n'a pas été observée**.
+
 Accusé de réception : réponse sur le même identifiant, octet 0 = 1 si accepté (V pour
 `0x161A` : la carte renvoie les données reçues avec l'octet 0 à 1, en 4 ms). La carte répond aux
 lectures depuis un cache rafraîchi auprès du BMS : une relecture faite moins de 1 s après une

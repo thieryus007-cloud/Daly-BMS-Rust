@@ -37,7 +37,7 @@ use daly_bms_core::poll::{compute_time_to_go, compute_time_to_soc};
 use daly_bms_core::types::{
     Alarms, BmsAlarmDetail, BmsSnapshot, DcData, HistoryData, InfoData, IoData, SystemData,
 };
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::bms_can_catalog as catalog;
 use crate::bms_can_params as params;
@@ -474,6 +474,12 @@ impl CanDecoder {
                 }
             }
             MSG_STATUS => {
+                // Carte qui ne dialogue plus avec son BMS : trame d'état vide (tension 0,
+                // constaté le 02/12/2026 sur la carte 3). Ignorée : le pack devient « sans
+                // données » au lieu de publier 0 V / SOC 0 % / −3000 A vers Victron.
+                if u16_be(data, 0) == 0 {
+                    return Some(pack);
+                }
                 st.status = Some(PackStatus {
                     voltage: f32::from(u16_be(data, 0)) / 10.0,
                     current: (f32::from(u16_be(data, 2)) - CURRENT_OFFSET) / 10.0,
@@ -1089,11 +1095,53 @@ async fn publish_loop(
     }
 }
 
+/// Signale une rafale anormale de trames de paramètres (une carte en boucle : 02/12/2026,
+/// carte 2, environ 560 trames/s pendant 37 min, à arrêter par remise à zéro de la carte).
+#[derive(Debug)]
+struct StormWatch {
+    window_start: Instant,
+    counts: BTreeMap<u32, u32>,
+    last_warn: Option<Instant>,
+}
+
+/// Au-delà, sur une seconde, pour un même identifiant de paramètre : rafale anormale
+/// (l'écran Daly et le Pi5 espacent leurs requêtes de 15 à 20 ms, soit 60/s au plus).
+const STORM_FRAMES_PER_S: u32 = 100;
+
+impl StormWatch {
+    fn new(now: Instant) -> Self {
+        Self { window_start: now, counts: BTreeMap::new(), last_warn: None }
+    }
+
+    /// Compte la trame ; renvoie (identifiant, trames/s) à signaler, au plus une fois par minute.
+    fn observe(&mut self, id: u32, now: Instant) -> Option<(u32, u32)> {
+        if !matches!(id >> 24, 0x16 | 0x17) {
+            return None;
+        }
+        *self.counts.entry(id).or_default() += 1;
+        if now.duration_since(self.window_start) < Duration::from_secs(1) {
+            return None;
+        }
+        let worst = self.counts.iter().max_by_key(|(_, &n)| n).map(|(&i, &n)| (i, n));
+        self.counts.clear();
+        self.window_start = now;
+        let quiet = self.last_warn.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60));
+        match worst {
+            Some((i, n)) if n > STORM_FRAMES_PER_S && quiet => {
+                self.last_warn = Some(now);
+                Some((i, n))
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>, params: Option<Arc<ParamClient>>) {
     use tokio::io::unix::AsyncFd;
 
     let mut last_err = String::new();
+    let mut storm = StormWatch::new(Instant::now());
     loop {
         let result: std::io::Result<()> = async {
             let sock = AsyncFd::new(linux::CanSocket::open(&interface)?)?;
@@ -1103,6 +1151,10 @@ async fn read_loop(interface: String, decoder: Arc<Mutex<CanDecoder>>, params: O
                 let mut guard = sock.readable().await?;
                 match guard.try_io(|s| s.get_ref().read_frame()) {
                     Ok(Ok((id, data))) => {
+                        if let Some((sid, n)) = storm.observe(id, Instant::now()) {
+                            error!(id = %format!("0x{sid:08X}"), frames_per_s = n,
+                                "CAN : rafale anormale de trames de paramètres — une carte DL-WNT est probablement en boucle (remise à zéro de la carte nécessaire)");
+                        }
                         if let Some(p) = &params {
                             p.offer(id, &data);
                         }
@@ -1496,6 +1548,40 @@ mod tests {
         client.offer(0x16BE_8002, &[0x01, 0x02, 0x21, 0x00, 0x8C, 0, 0, 0]);
         assert_eq!(rx.try_recv().unwrap()[4], 0x8C);
         assert!(client.pending.lock().unwrap().is_none());
+    }
+
+    /// Carte sans liaison avec son BMS (pack 3 pendant l'incident du 02/12/2026) :
+    /// trame d'état vide ignorée, pas de 0 V / SOC 0 % publié.
+    #[test]
+    fn empty_status_frame_ignored() {
+        let now = Instant::now();
+        let mut dec = CanDecoder::default();
+        dec.handle(0x0402_8003, &hex("00 00 00 00 00 00 00 ff"), now);
+        assert!(dec.snapshot(&dev(3, "BMS-620Ah", 628.0)).is_none());
+        assert!(dec.fresh_packs(now, Duration::from_secs(10)).is_empty());
+        dec.handle(0x0402_8003, &hex("02 19 75 1c 03 e6 c1 ff"), now);
+        assert_eq!(dec.fresh_packs(now, Duration::from_secs(10)), vec![3]);
+    }
+
+    /// Boucle d'une carte : environ 357 trames/s du même identifiant → signalée une fois par minute.
+    #[test]
+    fn storm_reported_once_per_minute() {
+        let t0 = Instant::now();
+        let mut w = StormWatch::new(t0);
+        let mut reports = Vec::new();
+        for i in 0..(3 * 400u32) {
+            let t = t0 + Duration::from_micros(u64::from(i) * 2_500);
+            if let Some(r) = w.observe(0x1680_0280, t) {
+                reports.push(r);
+            }
+            assert_eq!(w.observe(0x0402_8001, t), None, "trames temps réel ignorées");
+        }
+        assert_eq!(reports.len(), 1, "un seul signalement par minute");
+        assert_eq!(reports[0].0, 0x1680_0280);
+        assert!(reports[0].1 > STORM_FRAMES_PER_S);
+        // Débit normal (écran : une requête toutes les 20 ms) : rien à signaler.
+        let mut calm = StormWatch::new(t0);
+        assert!((0..200u64).all(|i| calm.observe(0x16B0_0280, t0 + Duration::from_millis(i * 20)).is_none()));
     }
 
     #[test]

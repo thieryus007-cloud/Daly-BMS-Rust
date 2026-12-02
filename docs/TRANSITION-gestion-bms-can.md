@@ -576,7 +576,23 @@ Constat : l'horloge du pack 2 avançait d'environ 1,5 min en 48 min avant la mis
 **Packs 1 et 3, 13 h 15** (code `6dbdaa7`) : mis à l'heure et vérifiés par relecture (pack 1 :
 +56 min → −2 s ; pack 3 : +22 min → −1 s), 0 erreur sur le bus. `write_enabled` n'est activé
 que le temps d'une session (`/mnt/nvme/can-sessions/can-l3-clock.sh HH:MM "packs"`), puis la
-configuration d'origine est restaurée. **Seule l'écriture de l'horloge est implémentée.**
+configuration d'origine est restaurée.
+
+**Incident du 02/12/2026, 16 h 20 – 16 h 58 — écritures désactivées.** Page « Paramétrages
+BMS » (`docs/PLAN-parametrages-bms.md`) : première réécriture de validation, sur le pack 2, du
+seuil « surtension cellule niveau 1 » à sa valeur actuelle (`0x1680`, `ff 02 11 0d de`).
+Accusé 1, relecture conforme, puis la **carte parallèle 2 est entrée en boucle** : environ 357
+trames/s `0x16800280` et 200/s `0x16808002`, données `01 00 11 0d de`, pendant 37 minutes.
+Effets : trames temps réel des packs 2 et 3 presque absentes, BMS 2 et 3 non publiés vers
+Victron, carte 3 envoyant des trames vides (0 V, SOC 0 %), écran indiquant la carte 1 en
+défaut puis « CMOS off » pour le BMS-620, et des milliers d'écritures de la même valeur dans
+le BMS-320. Le Pi5 repassé en écoute seule (16 h 22) n'a pas arrêté la boucle, ni l'écran
+débranché, ni la remise à zéro de la carte 1 ; la **remise à zéro de la carte 2** (câble
+carte ↔ BMS débranché 10 s) l'a arrêtée à 16 h 57 min 51 s. Retour à la normale vérifié
+(3 packs, MOS ON, GX). Corrections : trames d'état vides ignorées, détection des rafales
+(journal « rafale anormale »). **Écritures désactivées** (`write_enabled = false`) jusqu'à
+comprendre comment une carte DL-WNT attend une écriture ; lectures réactivées. Prochaine
+étape : observer sur le bus une écriture faite depuis l'écran tactile.
 
 ### 8.5 Raccordement aux pages existantes
 
