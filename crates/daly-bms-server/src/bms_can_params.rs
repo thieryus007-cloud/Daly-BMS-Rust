@@ -222,6 +222,44 @@ pub enum LevelScale {
     ChargeCurrent,
     /// (valeur − 30000) × 0,1 A.
     DischargeCurrent,
+    /// mV affichés en V (valeur / 1000).
+    Milli,
+}
+
+/// Valeur d'un seuil (octets 3–4 de la réponse). Les délais (types 2 et 4) sont en ms, sans
+/// échelle. Un courant hors de sa plage (0 = non renseigné, ou du mauvais côté de 30000)
+/// n'a pas de valeur.
+pub fn decode_level(scale: LevelScale, nt: u8, raw: u16) -> Option<f64> {
+    let v = f64::from(raw);
+    if matches!(nt & 0x0F, 2 | 4) {
+        return Some(v);
+    }
+    match scale {
+        LevelScale::Raw => Some(v),
+        LevelScale::Tenth => Some(v / 10.0),
+        LevelScale::Temp => Some(v - 40.0),
+        LevelScale::ChargeCurrent => (raw != 0 && raw <= 30_000).then(|| (30_000.0 - v) / 10.0),
+        LevelScale::DischargeCurrent => (raw >= 30_000).then(|| (v - 30_000.0) / 10.0),
+        LevelScale::Milli => Some(v / 1000.0),
+    }
+}
+
+/// Valeur brute d'un seuil à écrire (inverse de [`decode_level`]) ; None hors format.
+pub fn encode_level(scale: LevelScale, nt: u8, value: f64) -> Option<u16> {
+    let raw = if matches!(nt & 0x0F, 2 | 4) {
+        value
+    } else {
+        match scale {
+            LevelScale::Raw => value,
+            LevelScale::Tenth => value * 10.0,
+            LevelScale::Temp => value + 40.0,
+            LevelScale::ChargeCurrent => 30_000.0 - value * 10.0,
+            LevelScale::DischargeCurrent => 30_000.0 + value * 10.0,
+            LevelScale::Milli => value * 1000.0,
+        }
+    }
+    .round();
+    (0.0..=65535.0).contains(&raw).then_some(raw as u16)
 }
 
 pub struct LevelParam {
@@ -281,18 +319,7 @@ impl LevelParam {
     /// Un courant hors de sa plage (0 = non renseigné, ou du mauvais côté de 30000)
     /// n'est pas affiché.
     pub fn decode(&self, nt: u8, d: &[u8; 8]) -> Option<f64> {
-        let raw = u16_at(d, 3);
-        let v = f64::from(raw);
-        if matches!(nt & 0x0F, 2 | 4) {
-            return Some(v);
-        }
-        match self.scale {
-            LevelScale::Raw => Some(v),
-            LevelScale::Tenth => Some(v / 10.0),
-            LevelScale::Temp => Some(v - 40.0),
-            LevelScale::ChargeCurrent => (raw != 0 && raw <= 30_000).then(|| (30_000.0 - v) / 10.0),
-            LevelScale::DischargeCurrent => (raw >= 30_000).then(|| (v - 30_000.0) / 10.0),
-        }
+        decode_level(self.scale, nt, u16_at(d, 3))
     }
 
     /// Ligne complète à partir des réponses reçues, dans l'ordre de [`LEVEL_ITEMS`].

@@ -39,7 +39,9 @@ use daly_bms_core::types::{
 };
 use tracing::{info, warn};
 
+use crate::bms_can_catalog as catalog;
 use crate::bms_can_params as params;
+use crate::bms_can_params::ParamValue;
 use crate::config::BmsCanConfig;
 use crate::state::AppState;
 
@@ -69,6 +71,8 @@ const ALARM_BYTES: usize = 2 * ALARM_FRAME_LEN;
 const CLOCK_READBACK_TRIES: u32 = 20;
 /// Écart toléré entre l'heure relue et l'heure attendue.
 const CLOCK_TOLERANCE_S: i64 = 5;
+/// Relectures d'un paramètre après écriture (une par seconde).
+const WRITE_READBACK_TRIES: u32 = 10;
 
 // =============================================================================
 // Alarmes (trame 0x0E, 14 octets)
@@ -291,6 +295,128 @@ struct PackState {
     soh: Option<f32>,
     /// Trames d'alarme 1 et 2 (7 octets chacune), trame 0x0E.
     alarm_frames: [Option<[u8; ALARM_FRAME_LEN]>; 2],
+    /// Dernière trame reçue de chaque type MM (écran « Surveillance »).
+    raw: BTreeMap<u8, [u8; 8]>,
+}
+
+/// Données temps réel d'un pack, pour l'écran « Surveillance » (Data Monitoring de BMSTool).
+/// Un octet de remplissage `ff` (packs 2 et 3) donne une valeur absente.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct LiveData {
+    pub voltage: Option<f32>,
+    pub current: Option<f32>,
+    pub soc: Option<f32>,
+    pub soh: Option<f32>,
+    pub power_w: Option<u16>,
+    pub life: Option<u8>,
+    pub chg_mos: Option<bool>,
+    pub dsg_mos: Option<bool>,
+    pub precharge_mos: Option<bool>,
+    pub heat_mos: Option<bool>,
+    pub fan_mos: Option<bool>,
+    /// 0 repos, 1 charge, 2 décharge.
+    pub battery_state: Option<u8>,
+    pub charger_detected: Option<bool>,
+    pub load_detected: Option<bool>,
+    /// Bit n = sortie DO(n+1) / entrée DI(n+1).
+    pub do_mask: Option<u8>,
+    pub di_mask: Option<u8>,
+    pub key: Option<u8>,
+    pub limit_state: Option<u8>,
+    pub limit_current: Option<f32>,
+    pub pwm_duty: Option<f32>,
+    pub mos_temp: Option<i16>,
+    pub limit_ntc_temp: Option<i16>,
+    pub balance_state: Option<u8>,
+    pub balance_current_ma: Option<i32>,
+    pub balancing_cells: Vec<u8>,
+    pub cells_mv: Vec<u16>,
+    pub temps_c: Vec<i16>,
+    pub max_cell_mv: Option<u16>,
+    pub max_cell_no: Option<u8>,
+    pub min_cell_mv: Option<u16>,
+    pub min_cell_no: Option<u8>,
+    pub cell_diff_mv: Option<u16>,
+    pub max_temp: Option<i16>,
+    pub max_temp_no: Option<u8>,
+    pub min_temp: Option<i16>,
+    pub min_temp_no: Option<u8>,
+    pub temp_diff: Option<u8>,
+    pub cycles: Option<u16>,
+    pub remaining_ah: Option<f32>,
+    pub rtc: Option<String>,
+    pub alarms: Vec<BmsAlarmDetail>,
+}
+
+fn byte(raw: &BTreeMap<u8, [u8; 8]>, mm: u8, i: usize) -> Option<u8> {
+    raw.get(&mm).map(|d| d[i]).filter(|&b| b != 0xFF)
+}
+
+fn word(raw: &BTreeMap<u8, [u8; 8]>, mm: u8, i: usize) -> Option<u16> {
+    raw.get(&mm).map(|d| u16::from_be_bytes([d[i], d[i + 1]])).filter(|&w| w != 0xFFFF)
+}
+
+impl PackState {
+    fn live(&self) -> LiveData {
+        let r = &self.raw;
+        let temp = |mm: u8, i: usize| byte(r, mm, i).map(|b| i16::from(b) - TEMP_OFFSET);
+        let flag = |mm: u8, i: usize| byte(r, mm, i).map(|b| b == 1);
+        let cell_count = self.counts.map_or(0, |c| usize::from(c.cells));
+        let sensor_count = self.counts.map_or(0, |c| usize::from(c.sensors));
+        let balancing_cells = self
+            .balancing_cells
+            .map(|mask| (0..32u8).filter(|i| (mask >> i) & 1 == 1).map(|i| i + 1).collect())
+            .unwrap_or_default();
+        LiveData {
+            voltage: self.status.map(|s| s.voltage),
+            current: self.status.map(|s| s.current),
+            soc: self.status.map(|s| s.soc),
+            soh: self.soh,
+            power_w: word(r, 0x03, 0),
+            life: byte(r, MSG_STATUS, 6),
+            chg_mos: flag(MSG_MOS, 0),
+            dsg_mos: flag(MSG_MOS, 1),
+            precharge_mos: flag(MSG_MOS, 2),
+            heat_mos: flag(MSG_MOS, 3),
+            fan_mos: flag(MSG_MOS, 4),
+            battery_state: byte(r, 0x07, 0),
+            charger_detected: flag(0x07, 1),
+            load_detected: flag(0x07, 2),
+            do_mask: byte(r, 0x07, 3),
+            di_mask: byte(r, 0x07, 4),
+            key: byte(r, 0x07, 5),
+            limit_state: byte(r, MSG_LIMIT, 0),
+            limit_current: word(r, MSG_LIMIT, 1).map(|w| (f32::from(w) - CURRENT_OFFSET) / 10.0),
+            pwm_duty: word(r, MSG_LIMIT, 5).map(|w| f32::from(w) / 10.0),
+            mos_temp: temp(0x03, 4),
+            limit_ntc_temp: temp(MSG_TEMP_MINMAX, 5),
+            balance_state: byte(r, MSG_BALANCE, 0),
+            balance_current_ma: word(r, MSG_BALANCE, 2).map(|w| i32::from(w) - 30_000),
+            balancing_cells,
+            cells_mv: self.cells.values().flatten().copied().take(cell_count).collect(),
+            temps_c: self
+                .temps
+                .values()
+                .flatten()
+                .take(sensor_count)
+                .map(|&t| i16::from(t) - TEMP_OFFSET)
+                .collect(),
+            max_cell_mv: self.cell_minmax.map(|c| c.0),
+            max_cell_no: self.cell_minmax.map(|c| c.1),
+            min_cell_mv: self.cell_minmax.map(|c| c.2),
+            min_cell_no: self.cell_minmax.map(|c| c.3),
+            cell_diff_mv: self.cell_minmax.map(|c| c.0.saturating_sub(c.2)),
+            max_temp: self.temp_minmax.map(|t| t.0),
+            max_temp_no: self.temp_minmax.map(|t| t.1),
+            min_temp: self.temp_minmax.map(|t| t.2),
+            min_temp_no: self.temp_minmax.map(|t| t.3),
+            temp_diff: byte(r, MSG_TEMP_MINMAX, 4),
+            cycles: self.counts.map(|c| c.cycles),
+            remaining_ah: self.counts.map(|c| c.remaining_mah as f32 / 1000.0),
+            rtc: r.get(&0x0C).and_then(params::clock_from_reply).map(|t| t.to_string()),
+            alarms: decode_alarms(&self.alarm_bytes()).details(),
+        }
+    }
 }
 
 impl PackState {
@@ -329,6 +455,9 @@ impl CanDecoder {
         }
         let msg = ((id >> 16) & 0xFF) as u8;
         let st = self.packs.entry(pack).or_default();
+        if let Ok(frame) = <[u8; 8]>::try_from(&data[..8]) {
+            st.raw.insert(msg, frame);
+        }
         match msg {
             MSG_CELLS => {
                 let frame = data[0];
@@ -400,6 +529,11 @@ impl CanDecoder {
             _ => {}
         }
         Some(pack)
+    }
+
+    /// Données temps réel d'un pack (écran « Surveillance »).
+    pub fn live(&self, pack: u8) -> Option<LiveData> {
+        self.packs.get(&pack).map(PackState::live)
     }
 
     /// Packs dont la dernière trame 0x02 date de moins de `max_age`.
@@ -564,16 +698,18 @@ fn extremes(values: &[f32]) -> (f32, u8, f32, u8) {
 // Lecture des paramètres à la demande (niveau 2 — le Pi5 émet)
 // =============================================================================
 
-/// Requête en attente de sa réponse.
+/// Requête en attente de sa ou ses réponses.
 struct Pending {
     id: u16,
     pack: u8,
     nt: Option<u8>,
-    reply: tokio::sync::oneshot::Sender<[u8; 8]>,
+    /// Plusieurs trames attendues (texte) : la requête reste en attente après la première.
+    multi: bool,
+    reply: tokio::sync::mpsc::UnboundedSender<[u8; 8]>,
 }
 
-/// Client de lecture des paramètres : une seule requête à la fois, source 0x80,
-/// espacement minimal entre deux requêtes. N'existe que si `[bms_can] transmit = true`.
+/// Client des paramètres : une seule requête à la fois, source 0x80, espacement minimal
+/// entre deux requêtes. N'existe que si `[bms_can] transmit = true`.
 pub struct ParamClient {
     interface: String,
     timeout: Duration,
@@ -581,18 +717,21 @@ pub struct ParamClient {
     /// Une requête à la fois, tous appelants confondus.
     turn: tokio::sync::Mutex<()>,
     pending: Mutex<Option<Pending>>,
+    /// Trames temps réel (SOC relu après son écriture).
+    decoder: Arc<Mutex<CanDecoder>>,
     #[cfg(target_os = "linux")]
     tx: Mutex<Option<linux::CanSocket>>,
 }
 
 impl ParamClient {
-    pub fn new(cfg: &BmsCanConfig) -> Self {
+    pub fn new(cfg: &BmsCanConfig, decoder: Arc<Mutex<CanDecoder>>) -> Self {
         Self {
             interface: cfg.interface.clone(),
             timeout: Duration::from_millis(cfg.request_timeout_ms),
             gap: Duration::from_millis(cfg.request_gap_ms),
             turn: tokio::sync::Mutex::new(()),
             pending: Mutex::new(None),
+            decoder,
             #[cfg(target_os = "linux")]
             tx: Mutex::new(None),
         }
@@ -601,7 +740,13 @@ impl ParamClient {
     /// Appelé par la boucle de lecture pour chaque trame : remet la réponse attendue.
     fn offer(&self, frame_id: u32, data: &[u8; 8]) {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = pending.take_if(|p| params::is_reply(frame_id, data, p.id, p.pack, p.nt)) {
+        let multi = match pending.as_ref() {
+            Some(p) if params::is_reply(frame_id, data, p.id, p.pack, p.nt) => p.multi,
+            _ => return,
+        };
+        if multi {
+            let _ = pending.as_ref().map(|p| p.reply.send(*data));
+        } else if let Some(p) = pending.take() {
             let _ = p.reply.send(*data);
         }
     }
@@ -624,22 +769,170 @@ impl ParamClient {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SocketCAN indisponible"))
     }
 
-    /// Envoie une requête et attend sa réponse (None : délai dépassé ou erreur d'émission).
-    async fn request(&self, id: u16, pack: u8, data: [u8; 8], nt: Option<u8>) -> Option<[u8; 8]> {
+    /// Envoie une requête et attend ses réponses : une seule, ou jusqu'à `frames` trames
+    /// (texte), en s'arrêtant après 100 ms de silence. Vide : délai dépassé ou erreur d'émission.
+    async fn exchange(&self, id: u16, pack: u8, data: [u8; 8], nt: Option<u8>, frames: u8) -> Vec<[u8; 8]> {
         let _turn = self.turn.lock().await;
-        let (reply, rx) = tokio::sync::oneshot::channel();
-        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { id, pack, nt, reply });
-        let answer = match self.send(params::request_id(id, pack), &data) {
-            Ok(()) => tokio::time::timeout(self.timeout, rx).await.ok().and_then(Result::ok),
+        let (reply, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let multi = frames > 1;
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { id, pack, nt, multi, reply });
+        let mut received = Vec::new();
+        match self.send(params::request_id(id, pack), &data) {
+            Ok(()) => {
+                let mut wait = self.timeout;
+                while received.len() < usize::from(frames.max(1)) {
+                    match tokio::time::timeout(wait, rx.recv()).await {
+                        Ok(Some(frame)) => received.push(frame),
+                        _ => break,
+                    }
+                    wait = Duration::from_millis(100);
+                }
+            }
             Err(e) => {
                 warn!(interface = %self.interface, id = %format!("0x{id:04X}"), pack, error = %e,
                     "CAN : échec d'émission d'une requête de paramètre");
-                None
             }
-        };
+        }
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
         tokio::time::sleep(self.gap).await;
-        answer
+        received
+    }
+
+    /// Envoie une requête et attend sa réponse (None : délai dépassé ou erreur d'émission).
+    async fn request(&self, id: u16, pack: u8, data: [u8; 8], nt: Option<u8>) -> Option<[u8; 8]> {
+        self.exchange(id, pack, data, nt, 1).await.into_iter().next()
+    }
+
+    /// Lit une valeur du catalogue.
+    async fn read_key(&self, pack: u8, key: catalog::ReadKey) -> Option<catalog::Reply> {
+        match key {
+            catalog::ReadKey::Simple(id) => self.request(id, pack, [0; 8], None).await.map(catalog::Reply::Frame),
+            catalog::ReadKey::Level(id, nt) => self
+                .request(id, pack, params::level_request(nt), Some(nt))
+                .await
+                .map(catalog::Reply::Frame),
+            catalog::ReadKey::Text(id, frames) => {
+                let received = self.exchange(id, pack, [0; 8], None, frames).await;
+                (!received.is_empty()).then(|| catalog::Reply::Text(catalog::text_from_frames(&received)))
+            }
+        }
+    }
+
+    /// SOC des trames temps réel.
+    fn live_soc(&self, pack: u8) -> Option<f32> {
+        let dec = self.decoder.lock().unwrap_or_else(|e| e.into_inner());
+        dec.packs.get(&pack).and_then(|st| st.status).map(|s| s.soc)
+    }
+
+    /// Valeur actuelle d'un champ (None : pas de réponse).
+    async fn read_field(&self, pack: u8, field: &catalog::Field) -> Option<ParamValue> {
+        match field.codec {
+            catalog::Codec::LiveSoc => self.live_soc(pack).map(|s| ParamValue::Number((f64::from(s) * 10.0).round() / 10.0)),
+            _ => match field.read_key() {
+                Some(key) => self.read_key(pack, key).await.and_then(|r| catalog::decode(field, &r)),
+                None => None,
+            },
+        }
+    }
+
+    /// Lit tous les champs d'un écran (une requête par valeur distincte). Erreur si le pack
+    /// ne répond pas à la première requête (numéro de carte).
+    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen) -> Result<catalog::ScreenReading, String> {
+        let start = Instant::now();
+        if self.request(0x1601, pack, [0; 8], None).await.is_none() {
+            warn!(pack, "CAN : le pack ne répond pas à la lecture du numéro de carte — lecture abandonnée");
+            return Err(format!("Le pack {pack} ne répond pas aux requêtes de paramètres sur le bus CAN"));
+        }
+        let fields: Vec<&catalog::Field> = catalog::catalog().iter().filter(|f| f.screen == screen).collect();
+        let mut replies: std::collections::HashMap<catalog::ReadKey, Option<catalog::Reply>> =
+            std::collections::HashMap::new();
+        for f in &fields {
+            if let Some(key) = f.read_key() {
+                if !replies.contains_key(&key) {
+                    let reply = self.read_key(pack, key).await;
+                    replies.insert(key, reply);
+                }
+            }
+        }
+        let live_soc = self.live_soc(pack);
+        let values = fields
+            .iter()
+            .map(|f| catalog::FieldValue {
+                key: f.key.clone(),
+                value: match f.codec {
+                    catalog::Codec::LiveSoc => live_soc.map(|s| ParamValue::Number((f64::from(s) * 10.0).round() / 10.0)),
+                    _ => f
+                        .read_key()
+                        .and_then(|k| replies.get(&k).cloned().flatten())
+                        .and_then(|r| catalog::decode(f, &r)),
+                },
+            })
+            .collect();
+        let unanswered = replies.values().filter(|r| r.is_none()).count();
+        let duration_ms = start.elapsed().as_millis() as u64;
+        info!(pack, screen = ?screen, unanswered, duration_ms, "CAN : écran lu");
+        Ok(catalog::ScreenReading { values, unanswered, duration_ms })
+    }
+
+    /// Niveau 3 — écrit un champ : lecture de la valeur actuelle (abandon si le pack ne
+    /// répond pas), écriture, accusé, puis relecture chaque seconde jusqu'à concordance
+    /// (10 s au plus : la carte répond depuis un cache rafraîchi auprès du BMS).
+    pub async fn write_field(
+        &self,
+        pack: u8,
+        field: &catalog::Field,
+        input: &catalog::Input,
+    ) -> Result<catalog::WriteOutcome, String> {
+        let data = catalog::encode(field, input)?;
+        let write_id = field
+            .write_id
+            .ok_or_else(|| format!("« {} » n'a pas d'identifiant d'écriture", field.label))?;
+        if self.request(0x1601, pack, [0; 8], None).await.is_none() {
+            return Err(format!("Le pack {pack} ne répond pas — rien n'a été écrit"));
+        }
+        let before = self.read_field(pack, field).await;
+        let ack = self.request(write_id, pack, data, None).await.map(|a| a[0]);
+        let mut after = None;
+        let mut verified = false;
+        if ack == Some(1) {
+            for _ in 0..WRITE_READBACK_TRIES {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                after = self.read_field(pack, field).await;
+                if after.as_ref().is_some_and(|a| catalog::matches(field, input, a)) {
+                    verified = true;
+                    break;
+                }
+            }
+        }
+        let outcome = catalog::WriteOutcome {
+            key: field.key.clone(),
+            label: field.label.to_string(),
+            before,
+            requested: input.display(),
+            ack,
+            after,
+            verified,
+        };
+        if verified {
+            info!(pack, key = %outcome.key, before = ?outcome.before, requested = %outcome.requested,
+                after = ?outcome.after, "CAN : ÉCRITURE — paramètre écrit et vérifié par relecture");
+        } else {
+            warn!(pack, key = %outcome.key, before = ?outcome.before, requested = %outcome.requested,
+                ack = ?ack, after = ?outcome.after, "CAN : ÉCRITURE — paramètre NON vérifié");
+        }
+        Ok(outcome)
+    }
+
+    /// Niveau 3 — envoie une commande de l'écran Engineering (accusé attendu).
+    pub async fn send_command(&self, pack: u8, cmd: &catalog::Command) -> Result<catalog::CommandOutcome, String> {
+        if self.request(0x1601, pack, [0; 8], None).await.is_none() {
+            return Err(format!("Le pack {pack} ne répond pas — commande non envoyée"));
+        }
+        let mut data = [0u8; 8];
+        data[0] = cmd.data;
+        let ack = self.request(cmd.id, pack, data, None).await.map(|a| a[0]);
+        warn!(pack, command = cmd.key, ack = ?ack, "CAN : COMMANDE envoyée au BMS");
+        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack })
     }
 
     /// Lit le catalogue complet d'un pack (environ 120 requêtes, quelques secondes).
@@ -734,7 +1027,8 @@ impl ParamClient {
 /// snapshots. Ne se termine jamais (les erreurs d'interface sont réessayées).
 pub async fn run(cfg: BmsCanConfig, devices: Vec<BmsConfig>, state: AppState) {
     let decoder = Arc::new(Mutex::new(CanDecoder::default()));
-    let params_client = cfg.transmit.then(|| Arc::new(ParamClient::new(&cfg)));
+    state.set_can_decoder(decoder.clone()).await;
+    let params_client = cfg.transmit.then(|| Arc::new(ParamClient::new(&cfg, decoder.clone())));
     if let Some(client) = &params_client {
         info!(interface = %cfg.interface, "CAN : lecture des paramètres à la demande activée (le Pi5 émet, source 0x80)");
         state.set_can_params(client.clone()).await;
@@ -1175,11 +1469,28 @@ mod tests {
     }
 
     /// La boucle de lecture remet à la requête en attente sa réponse, et rien d'autre.
+    fn test_client() -> ParamClient {
+        ParamClient::new(&BmsCanConfig::default(), Arc::new(Mutex::new(CanDecoder::default())))
+    }
+
+    /// Texte : la requête reste en attente pour recevoir toutes ses trames.
+    #[test]
+    fn multi_frame_reply_kept_pending() {
+        let client = test_client();
+        let (reply, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        *client.pending.lock().unwrap() = Some(Pending { id: 0x1633, pack: 2, nt: None, multi: true, reply });
+        client.offer(0x1633_8002, &[1, b'2', b'2', b'7', b'L', b'A', b'0', b'8']);
+        client.offer(0x1633_8002, &[2, b'1', b'3', b'0', b'0', b'9', b'6', b'9']);
+        let frames = [rx.try_recv().unwrap(), rx.try_recv().unwrap()];
+        assert_eq!(catalog::text_from_frames(&frames), "227LA081300969");
+        assert!(client.pending.lock().unwrap().is_some(), "toujours en attente");
+    }
+
     #[test]
     fn param_reply_routed_to_pending_request() {
-        let client = ParamClient::new(&BmsCanConfig::default());
-        let (reply, mut rx) = tokio::sync::oneshot::channel();
-        *client.pending.lock().unwrap() = Some(Pending { id: 0x16BE, pack: 2, nt: Some(0x21), reply });
+        let client = test_client();
+        let (reply, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        *client.pending.lock().unwrap() = Some(Pending { id: 0x16BE, pack: 2, nt: Some(0x21), multi: false, reply });
         let other_pack = hex("01 02 21 00 8c 00 00 00");
         client.offer(0x16BE_8003, other_pack.as_slice().try_into().unwrap());
         client.offer(0x16BE_0280, &[0xFF, 0x02, 0x21, 0, 0, 0, 0, 0]); // requête (écran ou Pi5)

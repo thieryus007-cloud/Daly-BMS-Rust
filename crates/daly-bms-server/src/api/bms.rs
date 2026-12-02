@@ -28,7 +28,7 @@ fn parse_addr(s: &str) -> Option<u8> {
     }
 }
 
-async fn require_bms(state: &AppState, id: &str) -> Result<BmsSnapshot, Response> {
+pub(crate) async fn require_bms(state: &AppState, id: &str) -> Result<BmsSnapshot, Response> {
     let addr = parse_addr(id).ok_or_else(|| {
         (StatusCode::BAD_REQUEST, Json(json!({"error": "Adresse BMS invalide"}))).into_response()
     })?;
@@ -213,7 +213,7 @@ pub async fn compare_all(State(state): State<AppState>) -> Json<Value> {
 // =============================================================================
 
 /// Mot de passe Daly requis pour les commandes d'écriture (identique à l'app Daly).
-const DALY_WRITE_PASSWORD: &str = "12345678";
+pub(crate) const DALY_WRITE_PASSWORD: &str = "12345678";
 
 /// Réponse des anciennes commandes RS485 des BMS quand `[bms_can]` est actif.
 const BMS_ON_CAN_MSG: &str =

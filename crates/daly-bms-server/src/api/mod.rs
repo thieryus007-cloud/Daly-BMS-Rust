@@ -4,6 +4,7 @@
 
 pub mod system;
 pub mod bms;
+pub mod bms_can;
 pub mod ats;
 pub mod alerts;
 pub mod console;
@@ -85,6 +86,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/bms/{id}/settings/balancing",               post(bms::set_balancing))
         // Niveau 3 (bus CAN) : écriture manuelle, [bms_can] write_enabled = true
         .route("/api/v1/bms/{id}/can/clock",                        post(bms::set_can_clock))
+        // Page « Paramétrages BMS » (écrans de BMSTool sur le bus CAN)
+        .route("/api/v1/bms/can/catalog",                           get(bms_can::get_catalog))
+        .route("/api/v1/bms/{id}/can/live",                         get(bms_can::get_live))
+        .route("/api/v1/bms/{id}/can/screen/{screen}",              get(bms_can::get_screen))
+        .route("/api/v1/bms/{id}/can/write",                        post(bms_can::post_write))
+        .route("/api/v1/bms/{id}/can/command",                      post(bms_can::post_command))
 
         // ── ATS CHINT ────────────────────────────────────────────────────────
         .route("/api/v1/ats/status",        get(ats::get_ats_status))
