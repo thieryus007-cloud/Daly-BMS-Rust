@@ -1,5 +1,6 @@
-//! Page « Paramétrages BMS » : points d'API du bus CAN des cartes DL-WNT
-//! (reproduction des écrans de BMSTool). Catalogue : `bms_can_catalog.rs`.
+//! Page « Paramétrages BMS » : points d'API des paramètres des BMS, lus et écrits par la
+//! chaîne RS485 des cartes DL-WNT (Modbus, prioritaire) ou par leur bus CAN (reproduction des
+//! écrans de BMSTool). Catalogue : `bms_can_catalog.rs`.
 
 use axum::{
     Json,
@@ -7,24 +8,98 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use std::sync::Arc;
+
 use serde::Deserialize;
 use serde_json::json;
 
 use super::bms::{require_bms, DALY_WRITE_PASSWORD};
+use crate::bms_can::ParamClient;
 use crate::bms_can_catalog as catalog;
+use crate::bms_can_params::ClockWrite;
+use crate::bms_wnt::WntParams;
 use crate::state::AppState;
 
 fn conflict(msg: &str) -> Response {
     (StatusCode::CONFLICT, Json(json!({ "error": msg, "bms_can": true }))).into_response()
 }
 
+/// Accès aux paramètres des BMS : chaîne RS485 des cartes si configurée, sinon bus CAN
+/// (`[bms_can] transmit = true`).
+#[derive(Clone)]
+pub enum ParamBackend {
+    Wnt(Arc<WntParams>),
+    Can(Arc<ParamClient>),
+}
+
+impl ParamBackend {
+    pub async fn get(state: &AppState) -> Option<Self> {
+        if let Some(w) = state.wnt_params.read().await.clone() {
+            return Some(Self::Wnt(w));
+        }
+        state.can_params.read().await.clone().map(Self::Can)
+    }
+
+    pub fn transport(&self) -> &'static str {
+        match self {
+            Self::Wnt(_) => "rs485",
+            Self::Can(_) => "can",
+        }
+    }
+
+    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen) -> Result<catalog::ScreenReading, String> {
+        match self {
+            Self::Wnt(c) => c.read_screen(pack, screen).await,
+            Self::Can(c) => c.read_screen(pack, screen).await,
+        }
+    }
+
+    pub async fn write_field(
+        &self,
+        pack: u8,
+        field: &catalog::Field,
+        input: &catalog::Input,
+    ) -> Result<catalog::WriteOutcome, String> {
+        match self {
+            Self::Wnt(c) => c.write_field(pack, field, input).await,
+            Self::Can(c) => c.write_field(pack, field, input).await,
+        }
+    }
+
+    pub async fn send_command(&self, pack: u8, cmd: &catalog::Command) -> Result<catalog::CommandOutcome, String> {
+        match self {
+            Self::Wnt(c) => c.send_command(pack, cmd).await,
+            Self::Can(c) => c.send_command(pack, cmd).await,
+        }
+    }
+
+    pub async fn set_clock(&self, pack: u8, now: chrono::NaiveDateTime) -> Result<ClockWrite, String> {
+        match self {
+            Self::Wnt(c) => c.set_clock(pack, now).await,
+            Self::Can(c) => c.set_clock(pack, now).await,
+        }
+    }
+
+    /// Contrôle de format avant écriture (registres Modbus ou données CAN).
+    fn check(&self, field: &catalog::Field, input: &catalog::Input) -> Result<(), String> {
+        match self {
+            Self::Wnt(_) => catalog::encode_registers(field, input).map(|_| ()),
+            Self::Can(_) => catalog::encode(field, input).map(|_| ()),
+        }
+    }
+}
+
 /// GET /api/v1/bms/can/catalog — champs et commandes de la page, avec l'état des clés.
+/// `transmit` = paramètres lisibles ; `transport` = "rs485" (cartes) ou "can".
 pub async fn get_catalog(State(state): State<AppState>) -> Response {
     let cfg = &state.config.bms_can;
+    let backend = if cfg.enabled { ParamBackend::get(&state).await } else { None };
+    let readable = backend.is_some();
     Json(json!({
         "enabled": cfg.enabled,
-        "transmit": cfg.transmit,
-        "write_enabled": cfg.enabled && cfg.transmit && cfg.write_enabled && !state.config.read_only.enabled,
+        "transmit": readable,
+        "transport": backend.as_ref().map(ParamBackend::transport),
+        "write_enabled": readable && cfg.write_enabled && !state.config.read_only.enabled,
         "fields": catalog::catalog(),
         "commands": catalog::COMMANDS,
     }))
@@ -48,14 +123,13 @@ pub async fn get_live(Path(id): Path<String>, State(state): State<AppState>) -> 
     }
 }
 
-/// GET /api/v1/bms/:id/can/screen/:screen — lit tous les champs d'un écran sur le bus CAN.
+/// GET /api/v1/bms/:id/can/screen/:screen — lit tous les champs d'un écran.
 pub async fn get_screen(Path((id, screen)): Path<(String, String)>, State(state): State<AppState>) -> Response {
     let Some(screen) = catalog::Screen::parse(&screen) else {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Écran inconnu" }))).into_response();
     };
-    let client = state.can_params.read().await.clone();
-    let Some(client) = client else {
-        return conflict("Lecture des paramètres désactivée ([bms_can] transmit = false)");
+    let Some(client) = ParamBackend::get(&state).await else {
+        return conflict("Lecture des paramètres indisponible ([bms_can] : ni rs485_port, ni transmit = true)");
     };
     let snap = match require_bms(&state, &id).await {
         Ok(s) => s,
@@ -67,16 +141,11 @@ pub async fn get_screen(Path((id, screen)): Path<(String, String)>, State(state)
     }
 }
 
-/// Contrôles communs aux écritures et commandes. `Err` = réponse HTTP à renvoyer.
-async fn write_guard(
-    state: &AppState,
-    id: &str,
-    password: &str,
-    confirm: bool,
-) -> Result<(std::sync::Arc<crate::bms_can::ParamClient>, u8), Response> {
+/// Contrôles communs aux écritures, commandes et mise à l'heure. `Err` = réponse HTTP à renvoyer.
+pub async fn write_guard(state: &AppState, id: &str, password: &str, confirm: bool) -> Result<(ParamBackend, u8), Response> {
     let cfg = &state.config.bms_can;
-    if !(cfg.enabled && cfg.transmit && cfg.write_enabled) {
-        return Err(conflict("Écritures BMS sur le bus CAN désactivées ([bms_can] write_enabled = false)"));
+    if !(cfg.enabled && cfg.write_enabled) {
+        return Err(conflict("Écritures BMS désactivées ([bms_can] write_enabled = false)"));
     }
     if !confirm {
         return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "confirm: true requis" }))).into_response());
@@ -87,9 +156,8 @@ async fn write_guard(
     if state.config.read_only.enabled {
         return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "Mode lecture seule actif" }))).into_response());
     }
-    let client = state.can_params.read().await.clone();
-    let Some(client) = client else {
-        return Err(conflict("Client CAN indisponible"));
+    let Some(client) = ParamBackend::get(state).await else {
+        return Err(conflict("Accès aux paramètres des BMS indisponible"));
     };
     let snap = require_bms(state, id).await?;
     Ok((client, snap.address))
@@ -117,7 +185,7 @@ pub async fn post_write(Path(id): Path<String>, State(state): State<AppState>, J
     let Some(input) = catalog::Input::from_json(&body.value) else {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Valeur invalide" }))).into_response();
     };
-    if let Err(e) = catalog::encode(field, &input) {
+    if let Err(e) = client.check(field, &input) {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response();
     }
     match client.write_field(pack, field, &input).await {

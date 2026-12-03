@@ -1,9 +1,11 @@
-//! Catalogue des champs de la page « Paramétrages BMS » : reproduction, sur le bus CAN des
-//! cartes DL-WNT, des écrans de BMSTool (Active Balancing, Parameter RW, Manufacturing,
-//! Engineering). Identifiants et formats : `docs/protocole-can-dl-wnt.md` §4 et §5.
+//! Catalogue des champs de la page « Paramétrages BMS » : reproduction des écrans de BMSTool
+//! (Active Balancing, Parameter RW, Manufacturing, Engineering) par les cartes DL-WNT, sur
+//! leur bus CAN (`docs/protocole-can-dl-wnt.md` §4 et §5) ou par Modbus sur leur chaîne
+//! RS485 (registres 0x100 à 0x22F, [`Field::modbus`]).
 //!
 //! Ce module est pur : il décrit les champs, construit les données des requêtes et décode
-//! les réponses. Les échanges sur le bus sont faits par `bms_can::ParamClient`.
+//! les réponses. Les échanges sont faits par `bms_can::ParamClient` (CAN) et
+//! `bms_wnt::WntParams` (RS485).
 
 use std::sync::OnceLock;
 
@@ -93,6 +95,10 @@ pub struct Field {
     pub locked: bool,
     /// Non disponible par le bus CAN.
     pub unavailable: bool,
+    /// Registres Modbus relayés par la carte DL-WNT (premier registre, nombre) ; lus en FC03,
+    /// écrits au même endroit (FC06, ou FC16 si plusieurs registres).
+    #[serde(skip)]
+    pub modbus: Option<(u16, u16)>,
 }
 
 // ── Listes de choix ──────────────────────────────────────────────────────────
@@ -167,6 +173,7 @@ impl B {
             writable: write_id.is_some() && !locked && !unavailable,
             locked,
             unavailable,
+            modbus: if unavailable { None } else { modbus_location(key) },
         });
     }
 
@@ -284,7 +291,7 @@ fn build() -> Vec<Field> {
 
     // ── Manufacturing (colonne gauche puis droite, comme BMSTool) ────────────
     let gm = "Fabrication";
-    let gd = "Affichage (non réglable par le CAN)";
+    let gd = "Affichage (non réglable depuis cette page)";
     let gc = "Configuration";
     b.add("board_no", S::Manufacturing, gm, "Numéro de carte", "", 0x1601, Some(0x1600), u8s(1.0, 0.0), Some((0.0, 16.0)), true);
     b.add("rated_cap", S::Manufacturing, gm, "Capacité nominale", "Ah", 0x1607, Some(0x1606), C::U32 { scale: 0.001 }, Some((0.0, 10_000.0)), false);
@@ -355,6 +362,102 @@ pub fn field(key: &str) -> Option<&'static Field> {
 }
 
 // =============================================================================
+// Registres Modbus (chaîne RS485 des cartes DL-WNT)
+// =============================================================================
+
+/// Seuils multi-niveaux : registres dans l'ordre l1, l2, r2, d2, l3, r3, d3 (0 = absent : les
+/// courants n'ont pas de retour). Carte BMSTool (`ModbusRegisterMap`), valeurs vérifiées le
+/// 03/12/2026 contre celles lues sur le bus CAN les 01 et 02/12.
+const MB_LEVELS: &[(&str, [u16; 7])] = &[
+    ("cell_ov", [0x130, 0x131, 0x132, 0x133, 0x1C3, 0x1C4, 0x1C5]),
+    ("cell_uv", [0x134, 0x135, 0x136, 0x137, 0x1C6, 0x1C7, 0x1C8]),
+    ("pack_ov", [0x138, 0x139, 0x13A, 0x13B, 0x1C9, 0x1CA, 0x1CB]),
+    ("pack_uv", [0x13C, 0x13D, 0x13E, 0x13F, 0x1CC, 0x1CD, 0x1CE]),
+    ("chg_oc", [0x140, 0x141, 0, 0x142, 0x143, 0, 0x144]),
+    ("dsg_oc", [0x145, 0x146, 0, 0x147, 0x148, 0, 0x149]),
+    ("chg_ot", [0x14A, 0x14B, 0x14C, 0x14D, 0x1CF, 0x1D0, 0x1D1]),
+    ("chg_ut", [0x14E, 0x14F, 0x150, 0x151, 0x1D2, 0x1D3, 0x1D4]),
+    ("dsg_ot", [0x152, 0x153, 0x154, 0x155, 0x1D5, 0x1D6, 0x1D7]),
+    ("dsg_ut", [0x156, 0x157, 0x158, 0x159, 0x1D8, 0x1D9, 0x1DA]),
+    ("diff_v", [0x15A, 0x15B, 0x15C, 0x15D, 0x1DB, 0x1DC, 0x1DD]),
+    ("diff_t", [0x15E, 0x15F, 0x160, 0x161, 0x1DE, 0x1DF, 0x1E0]),
+    ("soc_low", [0x162, 0x163, 0x164, 0x165, 0x1E1, 0x1E2, 0x1E3]),
+    ("mos_ot", [0x166, 0x167, 0x168, 0x169, 0x1E4, 0x1E5, 0x1E6]),
+    ("amb_ot", [0x16A, 0x16B, 0x16C, 0x16D, 0x1E7, 0x1E8, 0x1E9]),
+];
+const LEVEL_SUFFIXES: [&str; 7] = ["l1", "l2", "r2", "d2", "l3", "r3", "d3"];
+
+/// Registres Modbus d'un champ (premier registre, nombre). Les registres 0x126 à 0x128 (mot
+/// de passe des paramètres de BMSTool) ne sont jamais exposés.
+fn modbus_location(key: &str) -> Option<(u16, u16)> {
+    if let Some((prefix, suffix)) = key.split_once('.') {
+        if let Some((_, regs)) = MB_LEVELS.iter().find(|(p, _)| *p == prefix) {
+            let reg = regs[LEVEL_SUFFIXES.iter().position(|s| *s == suffix)?];
+            return (reg != 0).then_some((reg, 1));
+        }
+    }
+    let reg = match key {
+        "version.master" => return Some((0x178, 7)),
+        "version.hw" => return Some((0x17F, 7)),
+        "version.platform" => return Some((0x186, 7)),
+        "sn" => return Some((0x18D, 14)),
+        "ab.version" => return Some((0x1EA, 7)),
+        "cells" => return Some((0x103, 3)),
+        "ntc" => return Some((0x106, 3)),
+        "rated_cap" => return Some((0x109, 2)),
+        "actual_cap" => return Some((0x10B, 2)),
+        "total_chg" => return Some((0x10D, 2)),
+        "total_dsg" => return Some((0x10F, 2)),
+        "rtc" => return Some((0x123, 3)),
+        "battery_pd" => return Some((0x129, 2)),
+        "board_no" => 0x100,
+        "heat_on" => 0x111,
+        "heat_off" => 0x112,
+        "battery_type" => 0x113,
+        "sleep" | "ab.sleep" => 0x115,
+        "soc" => 0x116,
+        "soh_coef" => 0x118,
+        "ab.switch" => 0x119,
+        "ab.open_volt" | "pb.open_volt" => 0x11A,
+        "ab.open_diff" | "pb.open_diff" => 0x11B,
+        "ab.current" => 0x11C,
+        "limit_current" => 0x11D,
+        "sampling_res" => 0x11E,
+        "drift_current" => 0x11F,
+        "key_logic" => 0x120,
+        "inverter_port" => 0x12B,
+        "inverter_brand" => 0x12C,
+        "ab.cell_ov" => 0x131,
+        "ab.cell_uv" => 0x135,
+        "ab.temp_high" => 0x153,
+        "ab.temp_low" => 0x157,
+        "sc_current" => 0x16E,
+        "sc_delay" => 0x16F,
+        "can_res" => 0x170,
+        "rs485_res" => 0x171,
+        "buzzer_alarm" => 0x172,
+        "current_sampling" => 0x176,
+        "sc_accel" => 0x177,
+        "fan_on_temp" => 0x1F5,
+        "self_consumption" => 0x1F6,
+        "fan_force" => 0x1F8,
+        "limit_module" => 0x1F9,
+        "active_balance" => 0x1FA,
+        "ab.slope_volt" => 0x1FB,
+        "tt_protocol" => 0x1FE,
+        "tc_protocol" => 0x1FF,
+        "one_line" => 0x220,
+        "golf_car" => 0x226,
+        "soc_cal.v0" => 0x227,
+        "soc_cal.t0" => 0x228,
+        "soc_cal.v100" => 0x229,
+        "soc_cal.t100" => 0x22A,
+        _ => return None,
+    };
+    Some((reg, 1))
+}
+
+// =============================================================================
 // Commandes (écran Engineering)
 // =============================================================================
 
@@ -366,26 +469,29 @@ pub struct Command {
     pub id: u16,
     #[serde(skip)]
     pub data: u8,
+    /// Équivalent Modbus (registre, valeur écrite en FC06), d'après BMSTool.
+    #[serde(skip)]
+    pub modbus: (u16, u16),
     /// Avertissement affiché dans la confirmation.
     pub warning: &'static str,
 }
 
 pub const COMMANDS: &[Command] = &[
-    Command { key: "chg_mos_on", label: "MOS de charge : marche", id: 0x162A, data: 1, warning: "Le pack pourra de nouveau être chargé." },
-    Command { key: "chg_mos_off", label: "MOS de charge : arrêt", id: 0x162A, data: 0, warning: "Le pack ne pourra plus être chargé jusqu'à la remise en marche." },
-    Command { key: "dsg_mos_on", label: "MOS de décharge : marche", id: 0x162C, data: 1, warning: "Le pack pourra de nouveau être déchargé." },
-    Command { key: "dsg_mos_off", label: "MOS de décharge : arrêt", id: 0x162C, data: 0, warning: "Le pack ne fournira plus de courant jusqu'à la remise en marche." },
-    Command { key: "balance_on", label: "Équilibrage : marche", id: 0x163E, data: 1, warning: "" },
-    Command { key: "balance_off", label: "Équilibrage : arrêt", id: 0x163E, data: 0, warning: "" },
-    Command { key: "limit_on", label: "Limitation de courant : marche", id: 0x1649, data: 1, warning: "" },
-    Command { key: "limit_off", label: "Limitation de courant : arrêt", id: 0x1649, data: 0, warning: "" },
-    Command { key: "heat_force_on", label: "Chauffage forcé : marche", id: 0x165E, data: 1, warning: "Le chauffage du pack est forcé en marche." },
-    Command { key: "heat_force_off", label: "Chauffage forcé : arrêt", id: 0x165E, data: 0, warning: "" },
-    Command { key: "cap_learn_on", label: "Apprentissage de capacité : marche", id: 0x1662, data: 1, warning: "" },
-    Command { key: "cap_learn_off", label: "Apprentissage de capacité : arrêt", id: 0x1662, data: 0, warning: "" },
-    Command { key: "reboot", label: "Redémarrer le BMS", id: 0x163A, data: 0, warning: "Le BMS redémarre : quelques secondes d'interruption sur ce pack." },
-    Command { key: "sleep", label: "Mettre le BMS en veille", id: 0x163B, data: 0, warning: "Le BMS se met en veille : le pack peut rester hors service jusqu'à son réveil (bouton ou chargeur)." },
-    Command { key: "engineer_mode", label: "Mode ingénieur", id: 0x170A, data: 1, warning: "" },
+    Command { key: "chg_mos_on", label: "MOS de charge : marche", id: 0x162A, data: 1, modbus: (0x121, 1), warning: "Le pack pourra de nouveau être chargé." },
+    Command { key: "chg_mos_off", label: "MOS de charge : arrêt", id: 0x162A, data: 0, modbus: (0x121, 0), warning: "Le pack ne pourra plus être chargé jusqu'à la remise en marche." },
+    Command { key: "dsg_mos_on", label: "MOS de décharge : marche", id: 0x162C, data: 1, modbus: (0x122, 1), warning: "Le pack pourra de nouveau être déchargé." },
+    Command { key: "dsg_mos_off", label: "MOS de décharge : arrêt", id: 0x162C, data: 0, modbus: (0x122, 0), warning: "Le pack ne fournira plus de courant jusqu'à la remise en marche." },
+    Command { key: "balance_on", label: "Équilibrage : marche", id: 0x163E, data: 1, modbus: (0xF6, 1), warning: "" },
+    Command { key: "balance_off", label: "Équilibrage : arrêt", id: 0x163E, data: 0, modbus: (0xF6, 0), warning: "" },
+    Command { key: "limit_on", label: "Limitation de courant : marche", id: 0x1649, data: 1, modbus: (0xF7, 1), warning: "" },
+    Command { key: "limit_off", label: "Limitation de courant : arrêt", id: 0x1649, data: 0, modbus: (0xF7, 0), warning: "" },
+    Command { key: "heat_force_on", label: "Chauffage forcé : marche", id: 0x165E, data: 1, modbus: (0x1F7, 1), warning: "Le chauffage du pack est forcé en marche." },
+    Command { key: "heat_force_off", label: "Chauffage forcé : arrêt", id: 0x165E, data: 0, modbus: (0x1F7, 0), warning: "" },
+    Command { key: "cap_learn_on", label: "Apprentissage de capacité : marche", id: 0x1662, data: 1, modbus: (0x20F, 1), warning: "" },
+    Command { key: "cap_learn_off", label: "Apprentissage de capacité : arrêt", id: 0x1662, data: 0, modbus: (0x20F, 0), warning: "" },
+    Command { key: "reboot", label: "Redémarrer le BMS", id: 0x163A, data: 0, modbus: (0xF0, 1), warning: "Le BMS redémarre : quelques secondes d'interruption sur ce pack." },
+    Command { key: "sleep", label: "Mettre le BMS en veille", id: 0x163B, data: 0, modbus: (0xF1, 1), warning: "Le BMS se met en veille : le pack peut rester hors service jusqu'à son réveil (bouton ou chargeur)." },
+    Command { key: "engineer_mode", label: "Mode ingénieur", id: 0x170A, data: 1, modbus: (0xFD, 1), warning: "" },
 ];
 
 pub fn command(key: &str) -> Option<&'static Command> {
@@ -633,6 +739,85 @@ pub fn matches(field: &Field, written: &Input, read: &ParamValue) -> bool {
     }
 }
 
+/// Valeur d'un champ à partir de ses registres Modbus (`regs` = les registres de
+/// [`Field::modbus`], dans l'ordre). Mêmes échelles que sur le CAN ; `ffff` = non renseigné.
+pub fn decode_registers(field: &Field, regs: &[u16]) -> Option<ParamValue> {
+    let (_, count) = field.modbus?;
+    if regs.len() != usize::from(count) {
+        return None;
+    }
+    let r0 = regs[0];
+    let set = r0 != 0xFFFF;
+    let num = |v: f64| Some(ParamValue::Number(v));
+    let bytes = || regs.iter().flat_map(|r| r.to_be_bytes());
+    match field.codec {
+        Codec::U8 { scale, offset } if set => num(f64::from(r0) * scale + offset),
+        Codec::U16 { scale } if set => num(f64::from(r0) * scale),
+        Codec::U32 { scale } => num(f64::from((u32::from(r0) << 16) | u32::from(regs[1])) * scale),
+        Codec::Choice(list) => u8::try_from(r0).ok().map(|code| {
+            ParamValue::Text(
+                list.iter()
+                    .find(|&&(c, _)| c == code)
+                    .map_or_else(|| format!("code 0x{code:02X}"), |&(_, l)| l.to_string()),
+            )
+        }),
+        Codec::Sleep if set => num(f64::from(r0) * 10.0),
+        Codec::Sleep => Some(ParamValue::Text("Jamais".into())),
+        Codec::Level { nt, scale } => crate::bms_can_params::decode_level(scale, nt, r0).map(ParamValue::Number),
+        Codec::SocCalib { .. } if set => num(f64::from(r0)),
+        Codec::LiveSoc if set => num(f64::from(r0) / 10.0),
+        Codec::Clock => {
+            let b: Vec<u8> = bytes().collect();
+            clock_from_reply(&[b[0], b[1], b[2], b[3], b[4], b[5], 0, 0]).map(|t| ParamValue::Text(t.to_string()))
+        }
+        Codec::Date => {
+            let [y, m] = r0.to_be_bytes();
+            let [d, _] = regs[1].to_be_bytes();
+            Some(ParamValue::Text(format!("{:04}-{m:02}-{d:02}", 2000 + u16::from(y))))
+        }
+        Codec::PerBmu => Some(ParamValue::Text(format!("{}, {}, {}", regs[0], regs[1], regs[2]))),
+        Codec::Text { .. } => Some(ParamValue::Text(
+            bytes().take_while(|&b| b != 0 && b != 0xFF).map(char::from).collect::<String>().trim().to_string(),
+        )),
+        _ => None,
+    }
+}
+
+/// Registres à écrire pour un champ, à partir de [`Field::modbus`] : mêmes contrôles que
+/// [`encode`] (champ modifiable, plage, format), valeur brute de BMSTool (registre par registre,
+/// octet fort d'abord).
+pub fn encode_registers(field: &Field, input: &Input) -> Result<Vec<u16>, String> {
+    let d = encode(field, input)?;
+    let (_, count) = field
+        .modbus
+        .ok_or_else(|| format!("« {} » n'a pas de registre Modbus connu", field.label))?;
+    let be = |i: usize| u16::from_be_bytes([d[i], d[i + 1]]);
+    let regs = match field.codec {
+        Codec::U8 { .. } | Codec::Choice(_) => vec![u16::from(d[0])],
+        Codec::U16 { .. } | Codec::Sleep | Codec::LiveSoc => vec![be(0)],
+        Codec::U32 { .. } => vec![be(0), be(2)],
+        // Données CAN : ff 02 NT valeur.
+        Codec::Level { .. } => vec![be(3)],
+        // Données CAN : élément, valeur.
+        Codec::SocCalib { .. } => vec![be(1)],
+        _ => return Err(format!("« {} » ne s'écrit pas par ce moyen", field.label)),
+    };
+    if regs.len() != usize::from(count) {
+        return Err(format!("« {} » : nombre de registres incohérent", field.label));
+    }
+    Ok(regs)
+}
+
+/// Registres de l'horloge (0x123 à 0x125 : année − 2000 | mois, jour | heure, minute | seconde).
+pub fn clock_registers(t: &chrono::NaiveDateTime) -> Option<[u16; 3]> {
+    let d = crate::bms_can_params::clock_write_data(t)?;
+    Some([
+        u16::from_be_bytes([d[0], d[1]]),
+        u16::from_be_bytes([d[2], d[3]]),
+        u16::from_be_bytes([d[4], d[5]]),
+    ])
+}
+
 // =============================================================================
 // Tests
 // =============================================================================
@@ -720,6 +905,177 @@ mod tests {
         assert!(e("battery_type", Input::Text("LiFePO4".into())).is_err());
         assert!(e("buzzer_switch", Input::Text("ON".into())).is_err());
         assert!(e("heat_on", Input::Number(95.0)).is_err(), "hors plage");
+    }
+
+    /// Registres du pack 2 (BMS-320) lus par Modbus le 03/12/2026 entre 11 h 49 et 11 h 51.
+    const PACK2_0X100: &str = "0001 0010 0002 0010 0000 0000 0002 0000 0000 0004 e200 0004 e200 00fc 6ab9 0103 \
+        e1af 0028 002d 0000 0ce4 ffff 03e6 03e8 0001 0001 0bb8 001e 000a 0005 0037 0014 \
+        0055 0001 0001 1a0c 030b 3704 3132 3334 3536 1a01 1300 0001 0008 0000 0000 0000 \
+        0dde 0e10 0e10 03e8 0b54 0b22 0bb8 1388 0230 0235 0230 03e8 01e5 01e0 01e0 1388 \
+        6f90 6e28 d6d8 6e28 03e8 7918 79e0 d6d8 79e0 03e8 0050 005a 0055 03e8 0032 0028 \
+        002d 03e8 005f 0064 005f 03e8 0028 0028 0023 03e8 0096 00fa 0064 03e8 000a 000f \
+        000e 03e8 0064 001e 0096 03e8 0082 008c 0087 03e8 0082 008c 0087 03e8 02ee 0032 \
+        0001 0001 0000 0000 0000 0000 0000 0001";
+    const PACK2_0X1C3: &str = "0e10 0e42 01f4 0b22 0b54 0bb8 0235 0240 01f4 01e0 01d0 0bb8 0064 005f 01f4 \
+        001e 0023 01f4 0069 0064 01f4 0014 0019 01f4 00fa 0190 01f4 000f 000f";
+    const PACK2_0X1E0: &str = "01f4 001e 0096 01f4 0096 0091 01f4 0096 0091 01f4 3130 5f32 3630 3630 335f 574e \
+        544b 0000 0000 0000 0000 0055 001e 0000 0000 0001 0000 0dac ffff 0001 0000 0000";
+    const PACK2_0X220: &str = "ffff ffff ffff ffff ffff ffff 0000 0b54 0bb8 0dac 0bb8 ffff ffff ffff ffff ffff";
+
+    fn pack2() -> std::collections::BTreeMap<u16, u16> {
+        let mut m = std::collections::BTreeMap::new();
+        let mut put = |start: u16, s: &str| {
+            for (k, w) in s.split_whitespace().enumerate() {
+                m.insert(start + k as u16, u16::from_str_radix(w, 16).unwrap());
+            }
+        };
+        put(0x100, PACK2_0X100);
+        put(0x1C3, PACK2_0X1C3);
+        put(0x1E0, PACK2_0X1E0);
+        put(0x220, PACK2_0X220);
+        let mut text = |start: u16, s: &str, n: usize| {
+            let mut b = s.as_bytes().to_vec();
+            b.resize(2 * n, 0);
+            for (k, c) in b.chunks(2).enumerate() {
+                m.insert(start + k as u16, u16::from_be_bytes([c[0], c[1]]));
+            }
+        };
+        text(0x178, "70_251124_01T4", 7);
+        text(0x17F, "JHB-R24TS-V2.2", 7);
+        text(0x186, "70_251124_JHBM", 7);
+        text(0x18D, "227LA081300969", 14);
+        m
+    }
+
+    fn mb(key: &str) -> Option<ParamValue> {
+        let m = pack2();
+        let fl = f(key);
+        let (start, n) = fl.modbus.unwrap_or_else(|| panic!("{key} sans registre"));
+        let regs: Vec<u16> = (start..start + n).map(|r| m[&r]).collect();
+        decode_registers(fl, &regs)
+    }
+
+    fn mb_num(key: &str) -> f64 {
+        match mb(key) {
+            Some(ParamValue::Number(v)) => v,
+            other => panic!("{key} : {other:?}"),
+        }
+    }
+
+    fn mb_text(key: &str) -> String {
+        match mb(key) {
+            Some(ParamValue::Text(t)) => t,
+            other => panic!("{key} : {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_field_has_modbus_registers_and_password_is_never_read() {
+        for fl in catalog().iter().filter(|fl| !fl.unavailable) {
+            let (start, n) = fl.modbus.unwrap_or_else(|| panic!("{} sans registre Modbus", fl.key));
+            assert!((1..=14).contains(&n), "{}", fl.key);
+            assert!(start + n <= 0x126 || start > 0x128, "{} recouvre le mot de passe", fl.key);
+        }
+        for c in COMMANDS {
+            assert!(c.modbus.1 <= 1, "{}", c.key);
+        }
+    }
+
+    #[test]
+    fn decodes_pack2_modbus_registers() {
+        let close = |key: &str, want: f64| {
+            let got = mb_num(key);
+            assert!((got - want).abs() < 1e-6, "{key} : {got} au lieu de {want}");
+        };
+        // Fabrication et configuration.
+        close("board_no", 1.0);
+        assert_eq!(mb_text("cells"), "16, 0, 0");
+        assert_eq!(mb_text("ntc"), "2, 0, 0");
+        close("rated_cap", 320.0);
+        close("actual_cap", 320.0);
+        close("total_chg", 16_542.393);
+        close("total_dsg", 17_031.599);
+        close("heat_on", 0.0);
+        close("heat_off", 5.0);
+        assert_eq!(mb_text("battery_type"), "LiFePO4");
+        assert_eq!(mb_text("sleep"), "Jamais");
+        close("soc", 99.8);
+        close("soh_coef", 0.1);
+        close("limit_current", 0.5);
+        close("sampling_res", 0.055);
+        close("drift_current", 2.0);
+        assert_eq!(mb_text("key_logic"), "Désactivée");
+        assert_eq!(mb_text("rtc"), "2026-12-03 11:55:04");
+        assert_eq!(mb_text("battery_pd"), "2026-01-19");
+        assert_eq!(mb_text("inverter_port"), "CAN");
+        assert_eq!(mb_text("inverter_brand"), "Victron Energy");
+        assert_eq!(mb_text("can_res"), "ON");
+        assert_eq!(mb_text("rs485_res"), "ON");
+        assert_eq!(mb_text("buzzer_alarm"), "OFF");
+        assert_eq!(mb_text("current_sampling"), "VADC");
+        assert_eq!(mb_text("sc_accel"), "ON");
+        close("fan_on_temp", 45.0);
+        close("self_consumption", 30.0);
+        assert_eq!(mb_text("limit_module"), "ON");
+        assert_eq!(mb_text("active_balance"), "OFF");
+        assert_eq!(mb_text("tt_protocol"), "NONE");
+        assert_eq!(mb_text("tc_protocol"), "OFF");
+        assert_eq!(mb_text("golf_car"), "NONE");
+        assert_eq!(mb("one_line"), None, "ffff = non renseigné");
+        assert_eq!(mb_text("sn"), "227LA081300969");
+        assert_eq!(mb_text("version.master"), "70_251124_01T4");
+        assert_eq!(mb_text("version.hw"), "JHB-R24TS-V2.2");
+        assert_eq!(mb_text("ab.version"), "10_260603_WNTK");
+        // Équilibrage.
+        assert_eq!(mb_text("ab.switch"), "ON");
+        close("pb.open_volt", 3.0);
+        close("ab.open_diff", 0.030);
+        close("ab.current", 1.0);
+        close("ab.slope_volt", 3.5);
+        close("ab.cell_ov", 3600.0);
+        close("ab.temp_high", 60.0);
+        // Seuils (mêmes valeurs que sur le CAN le 02/12 pour les niveaux 1 et 2).
+        close("cell_ov.l1", 3550.0);
+        close("cell_ov.d2", 1000.0);
+        close("pack_ov.l2", 56.5);
+        close("chg_oc.l1", 144.0);
+        close("chg_oc.l2", 180.0);
+        close("chg_oc.d2", 55_000.0);
+        close("dsg_oc.l1", 100.0);
+        close("chg_ut.l1", 10.0);
+        close("chg_ut.r2", 5.0);
+        close("soc_low.l1", 10.0);
+        close("mos_ot.l1", 90.0);
+        close("cell_ov.l3", 3600.0);
+        close("cell_ov.r3", 3650.0);
+        close("cell_ov.d3", 500.0);
+        close("chg_ut.l3", -10.0);
+        close("diff_t.d3", 500.0);
+        close("amb_ot.l3", 110.0);
+        close("sc_current", 750.0);
+        close("sc_delay", 50.0);
+        close("soc_cal.v0", 2900.0);
+        close("soc_cal.t100", 3000.0);
+    }
+
+    #[test]
+    fn encodes_modbus_writes_like_bmstool() {
+        let e = |key: &str, v: Input| encode_registers(f(key), &v);
+        assert_eq!(e("cell_ov.l1", Input::Number(3550.0)), Ok(vec![0x0dde]));
+        assert_eq!(e("pb.open_diff", Input::Number(0.015)), Ok(vec![15]));
+        assert_eq!(e("chg_ut.l3", Input::Number(-10.0)), Ok(vec![30]));
+        assert_eq!(e("chg_oc.l1", Input::Number(144.0)), Ok(vec![0x6f90]));
+        assert_eq!(e("rated_cap", Input::Number(320.0)), Ok(vec![0x0004, 0xe200]));
+        assert_eq!(e("soc", Input::Number(53.1)), Ok(vec![531]));
+        assert_eq!(e("heat_on", Input::Number(0.0)), Ok(vec![40]));
+        assert_eq!(e("key_logic", Input::Text("Décharge".into())), Ok(vec![0x5A]));
+        assert_eq!(e("sleep", Input::Text("Jamais".into())), Ok(vec![0xFFFF]));
+        assert_eq!(e("soc_cal.v100", Input::Number(3500.0)), Ok(vec![3500]));
+        assert_eq!(e("ab.current", Input::Number(1.0)), Ok(vec![10]));
+        assert!(e("board_no", Input::Number(1.0)).is_err(), "verrouillé");
+        assert!(e("sn", Input::Text("x".into())).is_err(), "lecture seule");
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(11, 55, 4).unwrap();
+        assert_eq!(clock_registers(&t), Some([0x1a0c, 0x030b, 0x3704]));
     }
 
     #[test]

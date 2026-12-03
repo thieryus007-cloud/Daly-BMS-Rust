@@ -24,15 +24,24 @@
 //! 92 chauffage, 93 courant de chauffage, 95 limitation, 96 courant de limitation,
 //! 97–99 horloge, 101 DO (octet fort) / DI (octet faible), 109–115 les 14 octets d'alarme
 //! (octet faible d'abord), 120 PWM, 124 sonde de limitation.
+//!
+//! Paramètres (page « Paramétrages BMS ») : la carte relaie aussi les registres de
+//! configuration de son BMS (0x100 à 0x22F, carte des champs dans `bms_can_catalog`). Les
+//! lectures et écritures demandées par [`WntParams`] passent par une file servie en priorité
+//! dans les mêmes silences de ligne que le relevé temps réel. Écritures comme BMSTool : FC06
+//! au registre lu, ou FC16 sans octet de longueur (format Daly) pour plusieurs registres.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
 use crate::bms_can::CanDecoder;
+use crate::bms_can_catalog as catalog;
+use crate::bms_can_params::{clock_from_reply, ClockWrite, ParamValue};
 
 /// Nombre de registres du bloc temps réel (0x00 à 0x7E).
 pub const REG_COUNT: usize = 127;
@@ -65,6 +74,20 @@ const STATS_EVERY: Duration = Duration::from_secs(600);
 /// Écoute seule à l'ouverture du port, plus longue qu'une période de diffusion (≈ 0,6 s),
 /// pour repérer une carte qui diffuse avant d'émettre la première requête.
 const LISTEN_FIRST: Duration = Duration::from_secs(1);
+/// Registres par lecture de paramètres : 133 octets de réponse au plus, comme un demi-bloc.
+pub const MAX_READ: u16 = 64;
+/// Tentatives d'une lecture de paramètres (réponse altérée ou absente).
+const READ_ATTEMPTS: u32 = 3;
+/// Attente de l'accusé d'une écriture (une seule tentative : jamais de réémission automatique).
+const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Délai maximal d'une opération demandée, attente dans la file comprise.
+const JOB_DEADLINE: Duration = Duration::from_secs(15);
+/// Relectures après une écriture, une par seconde (la carte répond depuis un cache).
+const READBACK_TRIES: u32 = 20;
+/// Écart toléré entre l'horloge relue et l'heure attendue.
+const CLOCK_TOLERANCE_S: i64 = 5;
+/// Registres de l'horloge du BMS (année − 2000 | mois, jour | heure, minute | seconde).
+const CLOCK_REG: u16 = 0x123;
 
 const FRAME_TYPE_DATA: u32 = 0x04;
 const MASTER_ADDR: u32 = 0x80;
@@ -94,6 +117,33 @@ pub fn read_request(pack: u8, start: u16, count: u16) -> [u8; 8] {
     [body[0], body[1], body[2], body[3], body[4], body[5], lo, hi]
 }
 
+/// Ajoute le CRC (octet faible d'abord).
+fn with_crc(mut body: Vec<u8>) -> Vec<u8> {
+    let crc = crc16(&body).to_le_bytes();
+    body.extend_from_slice(&crc);
+    body
+}
+
+/// Requête FC06 (écriture d'un registre) vers la carte DIP `pack`.
+pub fn write_single_request(pack: u8, reg: u16, value: u16) -> Vec<u8> {
+    let [rh, rl] = reg.to_be_bytes();
+    let [vh, vl] = value.to_be_bytes();
+    with_crc(vec![REQUEST_BASE + pack, 0x06, rh, rl, vh, vl])
+}
+
+/// Requête FC16 au format de BMSTool (`SendModbusData_Func0x10`) : adresse, 0x10, premier
+/// registre, nombre de registres, puis les données SANS l'octet de longueur de la norme
+/// Modbus, et le CRC. L'accusé attendu est l'écho des six premiers octets.
+pub fn write_multi_request(pack: u8, start: u16, values: &[u16]) -> Vec<u8> {
+    let mut f = vec![REQUEST_BASE + pack, 0x10];
+    f.extend_from_slice(&start.to_be_bytes());
+    f.extend_from_slice(&u16::try_from(values.len()).unwrap_or(u16::MAX).to_be_bytes());
+    for v in values {
+        f.extend_from_slice(&v.to_be_bytes());
+    }
+    with_crc(f)
+}
+
 /// Réponse FC03 valide trouvée dans le flux.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
@@ -102,37 +152,70 @@ pub struct Reply {
     pub regs: Vec<u16>,
 }
 
-/// Extrait du tampon les réponses FC03 valides (adresses 0x51 à 0x5F). Les octets traités
-/// sont retirés ; un début de trame incomplet reste dans le tampon. Renvoie aussi le nombre
-/// d'octets écartés (collision, bruit).
-pub fn extract_replies(buf: &mut Vec<u8>) -> (Vec<Reply>, usize) {
-    let mut replies = Vec::new();
+/// Trame reçue sur la chaîne.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Incoming {
+    /// Réponse FC03 (adresses 0x51 à 0x5F).
+    Registers(Reply),
+    /// Accusé d'écriture : écho FC06 (registre, valeur) ou FC16 (premier registre, nombre).
+    WriteAck { pack: u8, addr: u8, func: u8, reg: u16, value: u16 },
+    /// Exception Modbus : fonction demandée | 0x80, code.
+    Exception { pack: u8, func: u8, code: u8 },
+}
+
+/// Pack d'un accusé : BMSTool lit les réponses à l'adresse 0x50 + DIP ; l'adresse de la
+/// requête (0x80 + DIP) est aussi acceptée, la valeur écrite étant toujours relue.
+fn ack_pack(addr: u8) -> Option<u8> {
+    match addr {
+        0x51..=0x5F => Some(addr - REPLY_BASE),
+        0x81..=0x8F => Some(addr - REQUEST_BASE),
+        _ => None,
+    }
+}
+
+/// Extrait du tampon les trames valides : réponses FC03, accusés FC06/FC16, exceptions. Les
+/// octets traités sont retirés ; un début de trame incomplet reste dans le tampon. Renvoie
+/// aussi le nombre d'octets écartés (collision, bruit).
+pub fn extract_frames(buf: &mut Vec<u8>) -> (Vec<Incoming>, usize) {
+    let mut frames = Vec::new();
     let mut skipped = 0;
     let mut i = 0;
     while i + 3 <= buf.len() {
         let (addr, func, n) = (buf[i], buf[i + 1], usize::from(buf[i + 2]));
-        let plausible = (REPLY_BASE + 1..=REPLY_BASE + 0x0F).contains(&addr) && func == 0x03 && n % 2 == 0 && n > 0;
-        if !plausible {
+        let total = match func {
+            0x03 if (REPLY_BASE + 1..=REPLY_BASE + 0x0F).contains(&addr) && n % 2 == 0 && n > 0 => Some(5 + n),
+            0x06 | 0x10 if ack_pack(addr).is_some() => Some(8),
+            0x83 | 0x86 | 0x90 if ack_pack(addr).is_some() => Some(5),
+            _ => None,
+        };
+        let Some(total) = total else {
             i += 1;
             skipped += 1;
             continue;
-        }
-        let total = 5 + n;
+        };
         if i + total > buf.len() {
             break; // trame peut-être incomplète : attendre la suite
         }
         let frame = &buf[i..i + total];
-        if crc16(&frame[..total - 2]) == u16::from_le_bytes([frame[total - 2], frame[total - 1]]) {
-            let regs = frame[3..3 + n].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-            replies.push(Reply { pack: addr - REPLY_BASE, regs });
-            i += total;
-        } else {
+        if crc16(&frame[..total - 2]) != u16::from_le_bytes([frame[total - 2], frame[total - 1]]) {
             i += 1;
             skipped += 1;
+            continue;
         }
+        let word = |k: usize| u16::from_be_bytes([frame[k], frame[k + 1]]);
+        let pack = ack_pack(addr).unwrap_or_default();
+        frames.push(match func {
+            0x03 => Incoming::Registers(Reply {
+                pack: addr - REPLY_BASE,
+                regs: frame[3..3 + n].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect(),
+            }),
+            0x06 | 0x10 => Incoming::WriteAck { pack, addr, func, reg: word(2), value: word(4) },
+            _ => Incoming::Exception { pack, func, code: frame[2] },
+        });
+        i += total;
     }
     buf.drain(..i);
-    (replies, skipped)
+    (frames, skipped)
 }
 
 // =============================================================================
@@ -252,12 +335,105 @@ struct Stats {
     replies: u64,
     timeouts: u64,
     skipped_bytes: u64,
+    jobs: u64,
+    job_timeouts: u64,
+}
+
+/// Opération demandée par la page « Paramétrages BMS ».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Op {
+    /// Lecture FC03 (`count` ≤ [`MAX_READ`]).
+    Read { start: u16, count: u16 },
+    /// Écriture : FC06 pour un registre, FC16 au format BMSTool pour plusieurs.
+    Write { start: u16, values: Vec<u16> },
+}
+
+impl Op {
+    fn func(&self) -> u8 {
+        match self {
+            Self::Read { .. } => 0x03,
+            Self::Write { values, .. } if values.len() == 1 => 0x06,
+            Self::Write { .. } => 0x10,
+        }
+    }
+
+    fn request(&self, pack: u8) -> Vec<u8> {
+        match self {
+            Self::Read { start, count } => read_request(pack, *start, *count).to_vec(),
+            Self::Write { start, values } if values.len() == 1 => write_single_request(pack, *start, values[0]),
+            Self::Write { start, values } => write_multi_request(pack, *start, values),
+        }
+    }
+
+    /// Tentatives : une seule pour une écriture (jamais réémise automatiquement).
+    fn attempts(&self) -> u32 {
+        match self {
+            Self::Read { .. } => READ_ATTEMPTS,
+            Self::Write { .. } => 1,
+        }
+    }
+
+    fn timeout(&self) -> Duration {
+        match self {
+            Self::Read { .. } => REPLY_TIMEOUT,
+            Self::Write { .. } => WRITE_TIMEOUT,
+        }
+    }
+
+    /// Résultat si `frame` répond à cette opération envoyée au pack `pack`.
+    fn result(&self, pack: u8, frame: &Incoming) -> Option<OpResult> {
+        match (self, frame) {
+            (Self::Read { count, .. }, Incoming::Registers(r)) if r.pack == pack && r.regs.len() == usize::from(*count) => {
+                Some(OpResult::Registers(r.regs.clone()))
+            }
+            (Self::Write { start, values }, Incoming::WriteAck { pack: p, addr, func, reg, value })
+                if *p == pack && *func == self.func() && reg == start =>
+            {
+                let expected = if values.len() == 1 { values[0] } else { u16::try_from(values.len()).unwrap_or(u16::MAX) };
+                Some(OpResult::Ack { addr: *addr, echoed: *value == expected })
+            }
+            (_, Incoming::Exception { pack: p, func, code }) if *p == pack && *func == self.func() | 0x80 => {
+                Some(OpResult::Exception(*code))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Résultat d'une opération.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpResult {
+    /// Registres lus.
+    Registers(Vec<u16>),
+    /// Accusé d'écriture : adresse de l'accusé ; écho conforme (valeur FC06, nombre FC16).
+    Ack { addr: u8, echoed: bool },
+    /// Exception Modbus (code).
+    Exception(u8),
+}
+
+/// Opération en file, avec le canal de son résultat.
+#[derive(Debug)]
+pub struct Job {
+    pub pack: u8,
+    pub op: Op,
+    pub done: oneshot::Sender<Result<OpResult, String>>,
+}
+
+#[derive(Debug)]
+struct ActiveJob {
+    job: Job,
+    /// Émission de la tentative en cours (None : à émettre dès que la ligne le permet).
+    sent_at: Option<Instant>,
+    attempts: u32,
 }
 
 struct Scheduler {
     packs: Vec<u8>,
     cache: BTreeMap<u8, PackCache>,
     pending: Option<Pending>,
+    /// Opérations demandées, servies avant le relevé cyclique.
+    jobs: VecDeque<Job>,
+    active: Option<ActiveJob>,
     last_byte_at: Option<Instant>,
     last_broadcast_end: Option<Instant>,
     next_pack: usize,
@@ -272,12 +448,58 @@ impl Scheduler {
             packs,
             cache,
             pending: None,
+            jobs: VecDeque::new(),
+            active: None,
             last_byte_at: None,
             last_broadcast_end: None,
             next_pack: 0,
             stats: Stats::default(),
             seen: BTreeMap::new(),
         }
+    }
+
+    /// Traite une trame : d'abord la réponse à l'opération en cours, sinon le relevé
+    /// temps réel. Renvoie le bloc complet à transmettre au décodeur.
+    fn on_frame(&mut self, frame: Incoming, now: Instant) -> Option<(u8, [u16; REG_COUNT])> {
+        let result = self
+            .active
+            .as_ref()
+            .filter(|a| a.sent_at.is_some())
+            .and_then(|a| a.job.op.result(a.job.pack, &frame));
+        if let Some(result) = result {
+            if let Some(a) = self.active.take() {
+                self.stats.jobs += 1;
+                let _ = a.job.done.send(Ok(result));
+            }
+            return None;
+        }
+        match frame {
+            Incoming::Registers(reply) => self.on_reply(reply, now),
+            Incoming::WriteAck { .. } | Incoming::Exception { .. } => None,
+        }
+    }
+
+    /// Opération en cours : `true` si elle attend encore sa réponse (rien d'autre ne part).
+    /// Une tentative sans réponse est réémise (lectures) ou l'opération échoue.
+    fn active_job_waiting(&mut self, now: Instant) -> bool {
+        let Some(a) = self.active.as_mut() else { return false };
+        if a.job.done.is_closed() {
+            self.active = None; // l'appelant a abandonné
+            return false;
+        }
+        let Some(sent) = a.sent_at else { return false };
+        if now.duration_since(sent) < a.job.op.timeout() {
+            return true;
+        }
+        self.stats.job_timeouts += 1;
+        a.sent_at = None;
+        if a.attempts >= a.job.op.attempts() {
+            if let Some(a) = self.active.take() {
+                let msg = format!("pas de réponse de la carte {} ({} essai(s))", a.job.pack, a.attempts);
+                let _ = a.job.done.send(Err(msg));
+            }
+        }
+        false
     }
 
     /// Traite une réponse ; renvoie le bloc complet à transmettre au décodeur.
@@ -312,7 +534,7 @@ impl Scheduler {
     }
 
     /// Prochaine requête à envoyer maintenant, s'il y en a une.
-    fn next_request(&mut self, now: Instant) -> Option<[u8; 8]> {
+    fn next_request(&mut self, now: Instant) -> Option<Vec<u8>> {
         if let Some(p) = self.pending {
             if now.duration_since(p.sent_at) < REPLY_TIMEOUT {
                 return None;
@@ -323,6 +545,9 @@ impl Scheduler {
                 c.next_half = 0;
             }
         }
+        if self.active_job_waiting(now) {
+            return None;
+        }
         // Ligne silencieuse depuis au moins LINE_IDLE.
         if self.last_byte_at.is_some_and(|t| now.duration_since(t) < LINE_IDLE) {
             return None;
@@ -331,6 +556,19 @@ impl Scheduler {
         let broadcasting = self.cache.values().any(|c| c.broadcast_at.is_some_and(|t| now.duration_since(t) < BROADCAST_FRESH));
         if broadcasting && self.last_broadcast_end.is_none_or(|t| now.duration_since(t) > AFTER_BROADCAST) {
             return None;
+        }
+        // Opérations demandées d'abord.
+        while self.active.is_none() {
+            let Some(job) = self.jobs.pop_front() else { break };
+            if !job.done.is_closed() {
+                self.active = Some(ActiveJob { job, sent_at: None, attempts: 0 });
+            }
+        }
+        if let Some(a) = self.active.as_mut() {
+            a.sent_at = Some(now);
+            a.attempts += 1;
+            self.last_broadcast_end = None;
+            return Some(a.job.op.request(a.job.pack));
         }
         for k in 0..self.packs.len() {
             let idx = (self.next_pack + k) % self.packs.len();
@@ -352,7 +590,7 @@ impl Scheduler {
             // Une diffusion ne peut servir qu'une fois.
             self.last_broadcast_end = None;
             let (start, count) = HALVES[half];
-            return Some(read_request(pack, start, count));
+            return Some(read_request(pack, start, count).to_vec());
         }
         None
     }
@@ -366,19 +604,26 @@ fn partial_is_stale(last_byte_at: Option<Instant>, now: Instant) -> bool {
 
 /// Extrait les réponses complètes du tampon et abandonne un reste incomplet resté sans suite.
 /// Renvoie les réponses et le nombre d'octets écartés.
-fn ingest(buf: &mut Vec<u8>, last_byte_at: Option<Instant>, now: Instant) -> (Vec<Reply>, u64) {
-    let (replies, skipped) = extract_replies(buf);
+fn ingest(buf: &mut Vec<u8>, last_byte_at: Option<Instant>, now: Instant) -> (Vec<Incoming>, u64) {
+    let (frames, skipped) = extract_frames(buf);
     let mut skipped = skipped as u64;
     if !buf.is_empty() && partial_is_stale(last_byte_at, now) {
         skipped += buf.len() as u64;
         buf.clear();
     }
-    (replies, skipped)
+    (frames, skipped)
 }
 
-/// Lit les packs `packs` (numéros DIP) sur la chaîne RS485 `port` et alimente `decoder`.
-/// Ne se termine jamais : un port absent ou en erreur est rouvert toutes les 5 s.
-pub async fn run(port: String, baud: u32, packs: Vec<u8>, decoder: Arc<Mutex<CanDecoder>>) {
+/// Lit les packs `packs` (numéros DIP) sur la chaîne RS485 `port`, alimente `decoder` et
+/// sert les opérations reçues sur `jobs` (voir [`WntParams`]). Ne se termine jamais : un
+/// port absent ou en erreur est rouvert toutes les 5 s.
+pub async fn run(
+    port: String,
+    baud: u32,
+    packs: Vec<u8>,
+    decoder: Arc<Mutex<CanDecoder>>,
+    mut jobs: mpsc::UnboundedReceiver<Job>,
+) {
     use tokio_serial::SerialPortBuilderExt;
 
     let mut last_err = String::new();
@@ -393,7 +638,7 @@ pub async fn run(port: String, baud: u32, packs: Vec<u8>, decoder: Arc<Mutex<Can
             Ok(stream) => {
                 info!(port = %port, baud, packs = ?packs, "RS485 WNT : port ouvert (Modbus, adresses 0x80 + DIP)");
                 last_err.clear();
-                if let Err(e) = serve(stream, &packs, &decoder).await {
+                if let Err(e) = serve(stream, &packs, &decoder, &mut jobs).await {
                     warn!(port = %port, error = %e, "RS485 WNT : erreur du port — réouverture dans 5 s");
                 }
             }
@@ -406,10 +651,19 @@ pub async fn run(port: String, baud: u32, packs: Vec<u8>, decoder: Arc<Mutex<Can
             }
         }
         tokio::time::sleep(Duration::from_secs(5)).await;
+        // Port fermé : les opérations en attente échouent tout de suite.
+        while let Ok(job) = jobs.try_recv() {
+            let _ = job.done.send(Err(format!("port RS485 {port} indisponible")));
+        }
     }
 }
 
-async fn serve(mut stream: tokio_serial::SerialStream, packs: &[u8], decoder: &Mutex<CanDecoder>) -> std::io::Result<()> {
+async fn serve(
+    mut stream: tokio_serial::SerialStream,
+    packs: &[u8],
+    decoder: &Mutex<CanDecoder>,
+    jobs: &mut mpsc::UnboundedReceiver<Job>,
+) -> std::io::Result<()> {
     let mut sched = Scheduler::new(packs.to_vec());
     let mut buf: Vec<u8> = Vec::with_capacity(1024);
     let mut tmp = [0u8; 512];
@@ -425,12 +679,18 @@ async fn serve(mut stream: tokio_serial::SerialStream, packs: &[u8], decoder: &M
             Ok(Err(e)) => return Err(e),
             Err(_) => {}
         }
+        while let Ok(job) = jobs.try_recv() {
+            sched.jobs.push_back(job);
+        }
         let now = Instant::now();
-        let (replies, skipped) = ingest(&mut buf, sched.last_byte_at, now);
+        let (frames, skipped) = ingest(&mut buf, sched.last_byte_at, now);
         sched.stats.skipped_bytes += skipped;
-        for reply in replies {
-            let pack = reply.pack;
-            if let Some((pack, regs)) = sched.on_reply(reply, now) {
+        for frame in frames {
+            let replied = match &frame {
+                Incoming::Registers(r) => Some(r.pack),
+                _ => None,
+            };
+            if let Some((pack, regs)) = sched.on_frame(frame, now) {
                 if sched.seen.insert(pack, true).is_none() {
                     info!(pack, voltage = f32::from(regs[56]) / 10.0, soc = f32::from(regs[58]) / 10.0,
                         "RS485 WNT : premier relevé complet du pack");
@@ -439,7 +699,7 @@ async fn serve(mut stream: tokio_serial::SerialStream, packs: &[u8], decoder: &M
                 for (id, data) in frames_from_registers(pack, &regs) {
                     dec.handle(id, &data, now);
                 }
-            } else if !sched.cache.contains_key(&pack) {
+            } else if let Some(pack) = replied.filter(|p| !sched.cache.contains_key(p)) {
                 sched.seen.entry(pack).or_insert_with(|| {
                     warn!(pack, "RS485 WNT : réponse d'une carte sans entrée [[bms]] — ignorée");
                     false
@@ -456,10 +716,249 @@ async fn serve(mut stream: tokio_serial::SerialStream, packs: &[u8], decoder: &M
         if stats_at.elapsed() >= STATS_EVERY {
             let s = &sched.stats;
             info!(broadcasts = s.broadcasts, replies = s.replies, timeouts = s.timeouts, skipped_bytes = s.skipped_bytes,
-                "RS485 WNT : statistiques des 10 dernières minutes");
+                jobs = s.jobs, job_timeouts = s.job_timeouts, "RS485 WNT : statistiques des 10 dernières minutes");
             sched.stats = Stats::default();
             stats_at = Instant::now();
         }
+    }
+}
+
+// =============================================================================
+// Paramètres (page « Paramétrages BMS »)
+// =============================================================================
+
+/// Plages de lecture (premier registre, nombre ≤ [`MAX_READ`]) couvrant les registres `regs`.
+pub fn read_ranges(regs: &BTreeSet<u16>) -> Vec<(u16, u16)> {
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    for &r in regs {
+        match out.last_mut() {
+            Some((start, count)) if r - *start < MAX_READ => *count = r - *start + 1,
+            _ => out.push((r, 1)),
+        }
+    }
+    out
+}
+
+/// Valeur d'un champ à partir des registres lus.
+fn value_of(field: &catalog::Field, regs: &BTreeMap<u16, u16>) -> Option<ParamValue> {
+    let (start, n) = field.modbus?;
+    let values: Option<Vec<u16>> = (start..start + n).map(|r| regs.get(&r).copied()).collect();
+    catalog::decode_registers(field, &values?)
+}
+
+/// Horloge à partir des registres 0x123 à 0x125.
+fn clock_of(regs: &[u16]) -> Option<chrono::NaiveDateTime> {
+    let b: [u8; 6] = regs.iter().flat_map(|r| r.to_be_bytes()).collect::<Vec<u8>>().try_into().ok()?;
+    clock_from_reply(&[b[0], b[1], b[2], b[3], b[4], b[5], 0, 0])
+}
+
+/// Client des paramètres par la chaîne RS485 des cartes : lectures et écritures Modbus,
+/// servies par la boucle [`run`] entre deux relevés temps réel.
+pub struct WntParams {
+    jobs: mpsc::UnboundedSender<Job>,
+}
+
+impl WntParams {
+    /// Client et file à passer à [`run`].
+    pub fn channel() -> (Self, mpsc::UnboundedReceiver<Job>) {
+        let (jobs, rx) = mpsc::unbounded_channel();
+        (Self { jobs }, rx)
+    }
+
+    async fn submit(&self, pack: u8, op: Op) -> Result<OpResult, String> {
+        let (done, rx) = oneshot::channel();
+        self.jobs
+            .send(Job { pack, op, done })
+            .map_err(|_| "lecture RS485 des cartes arrêtée".to_string())?;
+        match tokio::time::timeout(JOB_DEADLINE, rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("opération interrompue (port RS485 rouvert)".into()),
+            Err(_) => Err(format!("pas de résultat en {} s", JOB_DEADLINE.as_secs())),
+        }
+    }
+
+    /// Lit `count` registres (≤ [`MAX_READ`]) à partir de `start` (FC03).
+    pub async fn read_registers(&self, pack: u8, start: u16, count: u16) -> Result<Vec<u16>, String> {
+        if count == 0 || count > MAX_READ {
+            return Err(format!("lecture de {count} registres refusée (1 à {MAX_READ})"));
+        }
+        match self.submit(pack, Op::Read { start, count }).await? {
+            OpResult::Registers(regs) => Ok(regs),
+            OpResult::Exception(code) => Err(format!("exception Modbus 0x{code:02X}")),
+            OpResult::Ack { .. } => Err("réponse inattendue".into()),
+        }
+    }
+
+    /// Lit les registres des champs `fields`, regroupés en requêtes. Erreur si la première
+    /// requête reste sans réponse ; sinon registres lus et nombre de requêtes sans réponse.
+    async fn read_fields(&self, pack: u8, fields: &[&catalog::Field]) -> Result<(BTreeMap<u16, u16>, usize), String> {
+        let needed: BTreeSet<u16> = fields.iter().filter_map(|f| f.modbus).flat_map(|(s, n)| s..s + n).collect();
+        let mut regs = BTreeMap::new();
+        let mut unanswered = 0;
+        for (k, (start, count)) in read_ranges(&needed).into_iter().enumerate() {
+            match self.read_registers(pack, start, count).await {
+                Ok(values) => regs.extend((start..).zip(values)),
+                Err(e) if k == 0 => {
+                    warn!(pack, error = %e, "RS485 WNT : le pack ne répond pas à la lecture des paramètres");
+                    return Err(format!("Le pack {pack} ne répond pas aux lectures de paramètres ({e})"));
+                }
+                Err(e) => {
+                    unanswered += 1;
+                    warn!(pack, start = %format!("0x{start:03X}"), count, error = %e, "RS485 WNT : lecture de paramètres sans réponse");
+                }
+            }
+        }
+        Ok((regs, unanswered))
+    }
+
+    /// Lit tous les champs d'un écran.
+    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen) -> Result<catalog::ScreenReading, String> {
+        let t0 = Instant::now();
+        let fields: Vec<&catalog::Field> = catalog::catalog().iter().filter(|f| f.screen == screen).collect();
+        let (regs, unanswered) = self.read_fields(pack, &fields).await?;
+        let values = fields
+            .iter()
+            .map(|f| catalog::FieldValue { key: f.key.clone(), value: value_of(f, &regs) })
+            .collect();
+        let duration_ms = t0.elapsed().as_millis() as u64;
+        info!(pack, screen = ?screen, unanswered, duration_ms, "RS485 WNT : écran lu");
+        Ok(catalog::ScreenReading { values, unanswered, duration_ms })
+    }
+
+    async fn read_field(&self, pack: u8, field: &catalog::Field) -> Result<Option<ParamValue>, String> {
+        let (regs, _) = self.read_fields(pack, &[field]).await?;
+        Ok(value_of(field, &regs))
+    }
+
+    /// Écrit des registres. Accusé au format du CAN : `Some(1)` écho conforme, `Some(0)`
+    /// exception ou écho différent, `None` sans accusé reconnu.
+    async fn write(&self, pack: u8, start: u16, values: Vec<u16>) -> Option<u8> {
+        let count = values.len();
+        let reg = format!("0x{start:03X}");
+        match self.submit(pack, Op::Write { start, values }).await {
+            Ok(OpResult::Ack { addr, echoed }) => {
+                info!(pack, reg = %reg, count, ack_addr = %format!("0x{addr:02X}"), echoed, "RS485 WNT : accusé d'écriture");
+                Some(u8::from(echoed))
+            }
+            Ok(OpResult::Exception(code)) => {
+                warn!(pack, reg = %reg, count, code = %format!("0x{code:02X}"), "RS485 WNT : écriture refusée (exception Modbus)");
+                Some(0)
+            }
+            Ok(OpResult::Registers(_)) => None,
+            Err(e) => {
+                warn!(pack, reg = %reg, count, error = %e, "RS485 WNT : écriture sans accusé reconnu");
+                None
+            }
+        }
+    }
+
+    /// Écrit un champ : lecture de la valeur actuelle (abandon si le pack ne répond pas),
+    /// écriture, accusé, puis relecture chaque seconde jusqu'à concordance (20 s au plus).
+    /// Vérifié si la valeur relue est la valeur demandée et que l'accusé est conforme — ou,
+    /// sans accusé reconnu, si la valeur a effectivement changé.
+    pub async fn write_field(
+        &self,
+        pack: u8,
+        field: &catalog::Field,
+        input: &catalog::Input,
+    ) -> Result<catalog::WriteOutcome, String> {
+        let values = catalog::encode_registers(field, input)?;
+        let (start, _) = field
+            .modbus
+            .ok_or_else(|| format!("« {} » n'a pas de registre Modbus connu", field.label))?;
+        let before = self
+            .read_field(pack, field)
+            .await
+            .map_err(|e| format!("{e} — rien n'a été écrit"))?;
+        let ack = self.write(pack, start, values).await;
+        let mut after = None;
+        let mut readback_ok = false;
+        let tries = if ack == Some(0) { 1 } else { READBACK_TRIES };
+        for _ in 0..tries {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            after = self.read_field(pack, field).await.ok().flatten();
+            if after.as_ref().is_some_and(|a| catalog::matches(field, input, a)) {
+                readback_ok = true;
+                break;
+            }
+        }
+        let changed = !before.as_ref().is_some_and(|b| catalog::matches(field, input, b));
+        let verified = readback_ok && (ack == Some(1) || (ack.is_none() && changed));
+        let outcome = catalog::WriteOutcome {
+            key: field.key.clone(),
+            label: field.label.to_string(),
+            before,
+            requested: input.display(),
+            ack,
+            after,
+            verified,
+        };
+        if verified {
+            info!(pack, key = %outcome.key, before = ?outcome.before, requested = %outcome.requested,
+                ack = ?ack, after = ?outcome.after, "RS485 WNT : ÉCRITURE — paramètre écrit et vérifié par relecture");
+        } else {
+            warn!(pack, key = %outcome.key, before = ?outcome.before, requested = %outcome.requested,
+                ack = ?ack, after = ?outcome.after, "RS485 WNT : ÉCRITURE — paramètre NON vérifié");
+        }
+        Ok(outcome)
+    }
+
+    /// Envoie une commande de l'écran Engineering (FC06, accusé attendu).
+    pub async fn send_command(&self, pack: u8, cmd: &catalog::Command) -> Result<catalog::CommandOutcome, String> {
+        self.read_registers(pack, 0x100, 1)
+            .await
+            .map_err(|e| format!("Le pack {pack} ne répond pas — commande non envoyée ({e})"))?;
+        let (reg, value) = cmd.modbus;
+        let ack = self.write(pack, reg, vec![value]).await;
+        warn!(pack, command = cmd.key, ack = ?ack, "RS485 WNT : COMMANDE envoyée au BMS");
+        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack })
+    }
+
+    async fn read_clock(&self, pack: u8) -> Result<Option<chrono::NaiveDateTime>, String> {
+        Ok(clock_of(&self.read_registers(pack, CLOCK_REG, 3).await?))
+    }
+
+    /// Met l'horloge du pack à `now` (FC16 au registre 0x123), puis relit chaque seconde
+    /// (20 s au plus) jusqu'à ±5 s de l'heure attendue.
+    pub async fn set_clock(&self, pack: u8, now: chrono::NaiveDateTime) -> Result<ClockWrite, String> {
+        let regs = catalog::clock_registers(&now).ok_or_else(|| format!("heure du Pi5 hors plage : {now}"))?;
+        let before = self
+            .read_clock(pack)
+            .await
+            .map_err(|e| format!("Le pack {pack} ne répond pas à la lecture de l'horloge ({e}) — rien n'a été écrit"))?;
+        let ack = self.write(pack, CLOCK_REG, regs.to_vec()).await;
+        let written_at = Instant::now();
+        let mut after = None;
+        let mut difference_s = None;
+        if ack != Some(0) {
+            for _ in 0..READBACK_TRIES {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                after = self.read_clock(pack).await.ok().flatten();
+                let expected = now + chrono::Duration::from_std(written_at.elapsed()).unwrap_or_default();
+                difference_s = after.map(|a| (a - expected).num_seconds());
+                if difference_s.is_some_and(|d| d.abs() <= CLOCK_TOLERANCE_S) {
+                    break;
+                }
+            }
+        }
+        let verified = ack != Some(0) && difference_s.is_some_and(|d| d.abs() <= CLOCK_TOLERANCE_S);
+        let result = ClockWrite {
+            pack,
+            before: before.map(|t| t.to_string()),
+            written: now.to_string(),
+            ack,
+            after: after.map(|t| t.to_string()),
+            difference_s,
+            verified,
+        };
+        if verified {
+            info!(pack, before = ?result.before, written = %result.written, ack = ?ack, after = ?result.after,
+                "RS485 WNT : ÉCRITURE — horloge du BMS mise à l'heure (vérifiée par relecture)");
+        } else {
+            warn!(pack, before = ?result.before, written = %result.written, ack = ?ack, after = ?result.after,
+                "RS485 WNT : ÉCRITURE — mise à l'heure NON vérifiée");
+        }
+        Ok(result)
     }
 }
 
@@ -478,6 +977,23 @@ mod tests {
 
     fn hex(s: &str) -> Vec<u8> {
         s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+
+    /// Réponses FC03 seules.
+    fn extract_replies(buf: &mut Vec<u8>) -> (Vec<Reply>, usize) {
+        let (frames, skipped) = extract_frames(buf);
+        let replies = frames
+            .into_iter()
+            .filter_map(|f| match f {
+                Incoming::Registers(r) => Some(r),
+                _ => None,
+            })
+            .collect();
+        (replies, skipped)
+    }
+
+    fn rq(pack: u8, start: u16, count: u16) -> Option<Vec<u8>> {
+        Some(read_request(pack, start, count).to_vec())
     }
 
     fn block_regs() -> [u16; REG_COUNT] {
@@ -593,7 +1109,7 @@ mod tests {
         assert!(s.next_request(t0 + Duration::from_millis(35)).is_none());
         // Silence atteint, dans la fenêtre après diffusion : premier demi-bloc du pack 2.
         let t1 = t0 + LINE_IDLE + Duration::from_millis(5);
-        assert_eq!(s.next_request(t1), Some(read_request(2, 0x00, 64)));
+        assert_eq!(s.next_request(t1), rq(2, 0x00, 64));
         // Réponse au premier demi-bloc : pas encore de bloc complet.
         assert!(s.on_reply(Reply { pack: 2, regs: vec![0; 64] }, t1 + Duration::from_millis(150)).is_none());
         // Hors fenêtre de diffusion : rien ne part.
@@ -603,14 +1119,14 @@ mod tests {
         let t2 = t0 + Duration::from_millis(600);
         s.last_byte_at = Some(t2);
         s.on_reply(Reply { pack: 1, regs: block_regs().to_vec() }, t2);
-        assert_eq!(s.next_request(t2 + LINE_IDLE), Some(read_request(2, 0x40, 63)));
+        assert_eq!(s.next_request(t2 + LINE_IDLE), rq(2, 0x40, 63));
         let done = s.on_reply(Reply { pack: 2, regs: vec![7; 63] }, t2 + Duration::from_millis(170));
         assert_eq!(done.map(|(p, r)| (p, r[0x40])), Some((2, 7)));
         // Le pack 1 diffuse : jamais interrogé ; le suivant est le pack 3.
         let t3 = t0 + Duration::from_millis(1200);
         s.last_byte_at = Some(t3);
         s.on_reply(Reply { pack: 1, regs: block_regs().to_vec() }, t3);
-        assert_eq!(s.next_request(t3 + LINE_IDLE), Some(read_request(3, 0x00, 64)));
+        assert_eq!(s.next_request(t3 + LINE_IDLE), rq(3, 0x00, 64));
     }
 
     #[test]
@@ -639,7 +1155,7 @@ mod tests {
             got.extend(r);
         }
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].regs.len(), REG_COUNT);
+        assert!(matches!(&got[0], Incoming::Registers(r) if r.regs.len() == REG_COUNT));
         // Un reste sans suite est abandonné après PARTIAL_STALE.
         let mut buf = frame[..40].to_vec();
         assert_eq!(ingest(&mut buf, Some(t0), t0 + Duration::from_millis(40)).1, 0);
@@ -651,10 +1167,132 @@ mod tests {
     fn scheduler_polls_freely_without_broadcast_and_counts_timeouts() {
         let t0 = Instant::now();
         let mut s = Scheduler::new(vec![1]);
-        assert_eq!(s.next_request(t0), Some(read_request(1, 0x00, 64)));
+        assert_eq!(s.next_request(t0), rq(1, 0x00, 64));
         assert!(s.next_request(t0 + Duration::from_millis(100)).is_none());
         // Pas de réponse : délai dépassé, reprise au premier demi-bloc.
-        assert_eq!(s.next_request(t0 + REPLY_TIMEOUT), Some(read_request(1, 0x00, 64)));
+        assert_eq!(s.next_request(t0 + REPLY_TIMEOUT), rq(1, 0x00, 64));
         assert_eq!(s.stats.timeouts, 1);
+    }
+
+    fn job(pack: u8, op: Op) -> (Job, oneshot::Receiver<Result<OpResult, String>>) {
+        let (done, rx) = oneshot::channel();
+        (Job { pack, op, done }, rx)
+    }
+
+    #[test]
+    fn write_frames_match_bmstool_format() {
+        // FC06 : écart d'ouverture de l'équilibrage (0x11B) à 15 mV sur la carte 1.
+        assert_eq!(write_single_request(1, 0x11B, 15), hex("81 06 01 1b 00 0f a7 f5"));
+        // FC16 sans octet de longueur (BMSTool `Send0x123ModbusFrm`) : horloge 2026-12-03 11:55:04.
+        assert_eq!(
+            write_multi_request(1, 0x123, &[0x1a0c, 0x030b, 0x3704]),
+            hex("81 10 01 23 00 03 1a 0c 03 0b 37 04 54 c5")
+        );
+    }
+
+    #[test]
+    fn acks_exceptions_and_replies_parsed_in_order() {
+        let mut buf = hex("51 06 01 1b 00 0f b4 65  51 10 01 23 00 03 7c 6e  52 86 02 33 b0  52 03 02 00 0f 7c 4c");
+        let (frames, skipped) = extract_frames(&mut buf);
+        assert_eq!(skipped, 0);
+        assert_eq!(
+            frames,
+            vec![
+                Incoming::WriteAck { pack: 1, addr: 0x51, func: 0x06, reg: 0x11B, value: 15 },
+                Incoming::WriteAck { pack: 1, addr: 0x51, func: 0x10, reg: 0x123, value: 3 },
+                Incoming::Exception { pack: 2, func: 0x86, code: 2 },
+                Incoming::Registers(Reply { pack: 2, regs: vec![15] }),
+            ]
+        );
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn read_job_served_first_and_retried() {
+        let t0 = Instant::now();
+        let mut s = Scheduler::new(vec![1, 2]);
+        let (j, mut rx) = job(2, Op::Read { start: 0x100, count: 64 });
+        s.jobs.push_back(j);
+        assert_eq!(s.next_request(t0), Some(read_request(2, 0x100, 64).to_vec()));
+        assert!(s.next_request(t0 + Duration::from_millis(100)).is_none());
+        // Réponse altérée ou absente : réémission après le délai.
+        let t1 = t0 + REPLY_TIMEOUT;
+        assert_eq!(s.next_request(t1), Some(read_request(2, 0x100, 64).to_vec()));
+        assert_eq!(s.stats.job_timeouts, 1);
+        assert!(s.on_frame(Incoming::Registers(Reply { pack: 2, regs: vec![1; 64] }), t1).is_none());
+        assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Registers(vec![1; 64]))));
+        // File vide : relevé cyclique.
+        assert_eq!(s.next_request(t1 + LINE_IDLE), rq(1, 0x00, 64));
+    }
+
+    #[test]
+    fn broadcast_during_read_job_still_feeds_decoder() {
+        let t0 = Instant::now();
+        let mut s = Scheduler::new(vec![1]);
+        let (j, mut rx) = job(1, Op::Read { start: 0x100, count: 64 });
+        s.jobs.push_back(j);
+        assert!(s.next_request(t0).is_some());
+        // Diffusion de la carte 1 (127 registres) avant la réponse : bloc temps réel.
+        assert!(s.on_frame(Incoming::Registers(Reply { pack: 1, regs: block_regs().to_vec() }), t0).is_some());
+        assert!(rx.try_recv().is_err(), "l'opération attend toujours");
+        assert!(s.on_frame(Incoming::Registers(Reply { pack: 1, regs: vec![9; 64] }), t0).is_none());
+        assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Registers(vec![9; 64]))));
+    }
+
+    #[test]
+    fn write_job_acked_or_failed_without_resend() {
+        let t0 = Instant::now();
+        let mut s = Scheduler::new(vec![1]);
+        let (j, mut rx) = job(1, Op::Write { start: 0x11B, values: vec![15] });
+        s.jobs.push_back(j);
+        assert_eq!(s.next_request(t0), Some(write_single_request(1, 0x11B, 15)));
+        // Accusé d'un autre registre : ignoré.
+        s.on_frame(Incoming::WriteAck { pack: 1, addr: 0x51, func: 0x06, reg: 0x11A, value: 15 }, t0);
+        assert!(rx.try_recv().is_err());
+        s.on_frame(Incoming::WriteAck { pack: 1, addr: 0x51, func: 0x06, reg: 0x11B, value: 15 }, t0);
+        assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Ack { addr: 0x51, echoed: true })));
+        // Sans accusé : échec après WRITE_TIMEOUT, jamais réémise.
+        let (j, mut rx) = job(1, Op::Write { start: 0x123, values: vec![0x1a0c, 0x030b, 0x3704] });
+        s.jobs.push_back(j);
+        let t1 = t0 + Duration::from_secs(1);
+        assert_eq!(s.next_request(t1), Some(write_multi_request(1, 0x123, &[0x1a0c, 0x030b, 0x3704])));
+        assert_eq!(s.next_request(t1 + WRITE_TIMEOUT), rq(1, 0x00, 64));
+        assert!(matches!(rx.try_recv(), Ok(Err(_))));
+        // Exception Modbus.
+        let (j, mut rx) = job(1, Op::Read { start: 0x300, count: 1 });
+        s.jobs.push_back(j);
+        s.pending = None;
+        let t2 = t1 + Duration::from_secs(2);
+        assert_eq!(s.next_request(t2), Some(read_request(1, 0x300, 1).to_vec()));
+        s.on_frame(Incoming::Exception { pack: 1, func: 0x83, code: 2 }, t2);
+        assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Exception(2))));
+    }
+
+    #[test]
+    fn abandoned_job_is_skipped() {
+        let mut s = Scheduler::new(vec![1]);
+        let (j, rx) = job(1, Op::Read { start: 0x100, count: 1 });
+        drop(rx);
+        s.jobs.push_back(j);
+        assert_eq!(s.next_request(Instant::now()), rq(1, 0x00, 64));
+    }
+
+    #[test]
+    fn screens_read_in_few_requests() {
+        let ranges = |screen: catalog::Screen| {
+            let needed: BTreeSet<u16> = catalog::catalog()
+                .iter()
+                .filter(|f| f.screen == screen)
+                .filter_map(|f| f.modbus)
+                .flat_map(|(s, n)| s..s + n)
+                .collect();
+            read_ranges(&needed)
+        };
+        assert_eq!(ranges(catalog::Screen::Monitoring), vec![(0x178, 21)]);
+        assert_eq!(ranges(catalog::Screen::ParameterRw), vec![(0x11A, 64), (0x15A, 20), (0x1C3, 39), (0x227, 4)]);
+        assert_eq!(ranges(catalog::Screen::Manufacturing), vec![(0x100, 45), (0x170, 43), (0x1F5, 50)]);
+        assert_eq!(ranges(catalog::Screen::ActiveBalancing), vec![(0x115, 63), (0x157, 1), (0x1EA, 18)]);
+        assert_eq!(ranges(catalog::Screen::Engineering), vec![(0x11E, 1), (0x16E, 2), (0x1F8, 1)]);
+        assert_eq!(clock_of(&[0x1a0c, 0x030b, 0x3704]).map(|t| t.to_string()).as_deref(), Some("2026-12-03 11:55:04"));
     }
 }

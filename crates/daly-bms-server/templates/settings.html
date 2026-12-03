@@ -145,10 +145,11 @@ function pbInit() {
   fetch('/api/v1/bms/can/catalog').then(function(r) { return r.json(); }).then(function(c) {
     PB.catalog = c;
     const b = document.getElementById('pb-banner');
-    if (!c.enabled) { b.className = 'pb-banner off'; b.textContent = 'BMS non lus sur le bus CAN ([bms_can] enabled = false).'; }
-    else if (!c.transmit) { b.className = 'pb-banner off'; b.textContent = 'Lecture des paramètres désactivée ([bms_can] transmit = false) : seule la surveillance est disponible.'; }
-    else if (!c.write_enabled) { b.className = 'pb-banner off'; b.textContent = 'Lecture sur le bus CAN active. Écritures désactivées ([bms_can] write_enabled = false) : les boutons « Écrire » sont inactifs.'; }
-    else { b.className = 'pb-banner on'; b.textContent = 'Lecture et écriture actives sur le bus CAN. Chaque écriture demande le mot de passe et une confirmation, puis est vérifiée par relecture.'; }
+    const via = viaText();
+    if (!c.enabled) { b.className = 'pb-banner off'; b.textContent = 'BMS non lus par les cartes DL-WNT ([bms_can] enabled = false).'; }
+    else if (!c.transmit) { b.className = 'pb-banner off'; b.textContent = 'Lecture des paramètres indisponible ([bms_can] : ni rs485_port, ni transmit = true) : seule la surveillance est disponible.'; }
+    else if (!c.write_enabled) { b.className = 'pb-banner off'; b.textContent = 'Lecture ' + via + ' active. Écritures désactivées ([bms_can] write_enabled = false) : les boutons « Écrire » sont inactifs.'; }
+    else { b.className = 'pb-banner on'; b.textContent = 'Lecture et écriture actives ' + via + '. Chaque écriture demande le mot de passe et une confirmation, puis est vérifiée par relecture.'; }
     // Lien direct : #bms=2&screen=parameter_rw
     const h = new URLSearchParams(location.hash.slice(1));
     const screens = ['monitoring', 'active_balancing', 'parameter_rw', 'manufacturing', 'engineering'];
@@ -156,6 +157,10 @@ function pbInit() {
     const hb = Number(h.get('bms'));
     if (PB_BMS.length) pbSelectBms(PB_BMS.some(function(x) { return x.addr === hb; }) ? hb : PB_BMS[0].addr);
   }).catch(function(e) { document.getElementById('pb-banner').textContent = 'Erreur de chargement : ' + e; });
+}
+
+function viaText() {
+  return PB.catalog && PB.catalog.transport === 'rs485' ? 'par la chaîne RS485 des cartes DL-WNT' : 'sur le bus CAN';
 }
 
 function pbSelectBms(addr) {
@@ -217,7 +222,7 @@ function rowHtml(f) {
   const canWrite = f.writable && PB.catalog.write_enabled;
   let input;
   if (f.unavailable) {
-    input = '<span class="unit">non disponible par le CAN</span>';
+    input = '<span class="unit">non disponible</span>';
   } else if (f.key === 'rtc') {
     input = '<span></span>';
   } else if (f.choices && f.choices.length) {
@@ -261,7 +266,7 @@ function pbReadAll() {
   const main = document.getElementById('pb-main');
   const key = cacheKey(), bms = PB.bms, screen = PB.screen;
   const note = document.createElement('div');
-  note.className = 'pb-loading'; note.textContent = 'Lecture sur le bus CAN…';
+  note.className = 'pb-loading'; note.textContent = 'Lecture ' + viaText() + '…';
   main.prepend(note);
   document.getElementById('act-read').disabled = true;
   fetch('/api/v1/bms/' + bms + '/can/screen/' + screen).then(function(r) { return r.json(); }).then(function(d) {
@@ -517,7 +522,7 @@ function engineeringHeadHtml() {
   });
   cmds += '<button disabled title="Jamais exposé">Calibration du courant 1 🔒</button><button disabled title="Jamais exposé">Calibration du courant 2 🔒</button>';
   return '<div class="eng"><div><h3 style="text-align:center;font-size:0.9rem">Données de mise au point</h3><div class="kv" id="eng-debug" style="grid-template-columns:auto auto auto auto"></div>'
-    + '<p class="pb-note">Courant de calibration, offset, facteur et convertisseur de l\'AFE : non transmis sur le bus CAN.</p></div>'
+    + '<p class="pb-note">Courant de calibration, offset, facteur et convertisseur de l\'AFE : non transmis par les cartes DL-WNT.</p></div>'
     + '<div><h3 style="text-align:center;font-size:0.9rem">Commandes BMS</h3><div class="cmds">' + cmds + '</div><div class="cmd-res" id="cmd-res"></div></div></div>'
     + '<div class="mon-sec"></div>';
 }

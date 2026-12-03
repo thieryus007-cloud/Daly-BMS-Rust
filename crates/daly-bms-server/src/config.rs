@@ -194,8 +194,8 @@ impl AppConfig {
                 nz("bms_can.rs485_baud", u64::from(self.bms_can.rs485_baud))?;
             }
             anyhow::ensure!(
-                !self.bms_can.write_enabled || self.bms_can.transmit,
-                "config invalide : `bms_can.write_enabled = true` exige `bms_can.transmit = true`"
+                !self.bms_can.write_enabled || self.bms_can.transmit || has_rs485,
+                "config invalide : `bms_can.write_enabled = true` exige `bms_can.rs485_port` ou `bms_can.transmit = true`"
             );
             anyhow::ensure!(
                 self.bms_can.request_gap_ms >= 10,
@@ -328,7 +328,8 @@ pub struct BmsCanConfig {
     pub transmit: bool,
     pub request_timeout_ms: u64,
     pub request_gap_ms: u64,
-    /// Écritures dans les BMS (niveau 3), toujours manuelles. Exige `transmit = true`.
+    /// Écritures dans les BMS (niveau 3), toujours manuelles. Exige `rs485_port` (écritures
+    /// Modbus par les cartes, prioritaires) ou `transmit = true` (bus CAN).
     pub write_enabled: bool,
     /// Port série de la chaîne RS485 des cartes DL-WNT ; vide = pas de lecture RS485.
     pub rs485_port: String,

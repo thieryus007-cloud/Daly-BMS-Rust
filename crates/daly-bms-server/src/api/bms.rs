@@ -389,38 +389,19 @@ pub struct CanClockCmd {
 }
 
 /// POST /api/v1/bms/:id/can/clock — met l'horloge du BMS à l'heure locale du Pi5
-/// (niveau 3, écriture manuelle, un pack par requête). Body : `{"password": "...", "confirm": true}`.
+/// (niveau 3, écriture manuelle, un pack par requête), par la chaîne RS485 des cartes ou
+/// le bus CAN. Body : `{"password": "...", "confirm": true}`.
 /// 200 si l'écriture est confirmée par relecture, 502 sinon (compte rendu dans `result`).
 pub async fn set_can_clock(
     Path(id): Path<String>,
     State(state): State<AppState>,
     Json(body): Json<CanClockCmd>,
 ) -> Response {
-    let cfg = &state.config.bms_can;
-    if !(cfg.enabled && cfg.transmit && cfg.write_enabled) {
-        return (StatusCode::CONFLICT, Json(json!({
-            "error": "Écritures BMS sur le bus CAN désactivées ([bms_can] write_enabled = false)",
-            "bms_can": true,
-        }))).into_response();
-    }
-    if !body.confirm {
-        return (StatusCode::BAD_REQUEST, Json(json!({"error": "confirm: true requis"}))).into_response();
-    }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
-    }
-    if state.config.read_only.enabled {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
-    }
-    let client = state.can_params.read().await.clone();
-    let Some(client) = client else {
-        return (StatusCode::CONFLICT, Json(json!({"error": "Client CAN indisponible"}))).into_response();
-    };
-    let snap = match require_bms(&state, &id).await {
-        Ok(s) => s,
+    let (client, pack) = match super::bms_can::write_guard(&state, &id, &body.password, body.confirm).await {
+        Ok(g) => g,
         Err(e) => return e,
     };
-    match client.set_clock(snap.address, chrono::Local::now().naive_local()).await {
+    match client.set_clock(pack, chrono::Local::now().naive_local()).await {
         Ok(w) if w.verified => (StatusCode::OK, Json(json!({"ok": true, "result": w}))).into_response(),
         Ok(w) => (StatusCode::BAD_GATEWAY, Json(json!({
             "ok": false,

@@ -373,6 +373,8 @@ pub struct AppState {
     pub port: Arc<RwLock<Option<Arc<DalyPort>>>>,
     /// Client de lecture des paramètres BMS sur le bus CAN (`[bms_can] transmit = true`).
     pub can_params: Arc<RwLock<Option<Arc<crate::bms_can::ParamClient>>>>,
+    /// Client des paramètres BMS par la chaîne RS485 des cartes DL-WNT (`[bms_can] rs485_port`).
+    pub wnt_params: Arc<RwLock<Option<Arc<crate::bms_wnt::WntParams>>>>,
     /// Décodeur des trames temps réel du bus CAN (écran « Surveillance »).
     pub can_decoder: Arc<RwLock<Option<Arc<std::sync::Mutex<crate::bms_can::CanDecoder>>>>>,
     /// Buffer de logs pour l'interface web.
@@ -646,6 +648,7 @@ impl AppState {
             polling_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             port: Arc::new(RwLock::new(None)),
             can_params: Arc::new(RwLock::new(None)),
+            wnt_params: Arc::new(RwLock::new(None)),
             can_decoder: Arc::new(RwLock::new(None)),
             log_buffer,
             et112_buffers: Arc::new(RwLock::new(et112_buffers)),
@@ -713,6 +716,10 @@ impl AppState {
 
     pub async fn set_can_params(&self, client: Arc<crate::bms_can::ParamClient>) {
         *self.can_params.write().await = Some(client);
+    }
+
+    pub async fn set_wnt_params(&self, client: Arc<crate::bms_wnt::WntParams>) {
+        *self.wnt_params.write().await = Some(client);
     }
 
     pub async fn set_can_decoder(&self, decoder: Arc<std::sync::Mutex<crate::bms_can::CanDecoder>>) {

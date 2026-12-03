@@ -1043,7 +1043,10 @@ pub async fn run(cfg: BmsCanConfig, devices: Vec<BmsConfig>, state: AppState) {
     }
     if !cfg.rs485_port.trim().is_empty() {
         let packs = devices.iter().map(|d| d.address).collect();
-        readers.push(tokio::spawn(crate::bms_wnt::run(cfg.rs485_port.clone(), cfg.rs485_baud, packs, decoder.clone())));
+        let (client, jobs) = crate::bms_wnt::WntParams::channel();
+        info!(port = %cfg.rs485_port, "RS485 WNT : lecture des paramètres à la demande activée (Modbus 0x80 + DIP)");
+        state.set_wnt_params(Arc::new(client)).await;
+        readers.push(tokio::spawn(crate::bms_wnt::run(cfg.rs485_port.clone(), cfg.rs485_baud, packs, decoder.clone(), jobs)));
     }
     publish_loop(&cfg, &devices, &decoder, &state).await;
     for r in readers {
