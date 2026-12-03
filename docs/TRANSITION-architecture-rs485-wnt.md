@@ -1,0 +1,212 @@
+# Transition — architecture RS485 : cartes WNT, BMS Daly et Pi5
+
+Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, le §5 de
+`docs/TRANSITION-hat-rs485-can.md` (le HAT y reste décrit).
+
+**Pour reprendre** :
+
+1. Lire ce document en entier, puis `CLAUDE.md`, `docs/TRANSITION-gestion-bms-can.md` §3 (règles
+   de travail) et §8.4 (incident du 02/12/2026), `docs/TRANSITION-hat-rs485-can.md` §3, §4 et
+   §5.1, `docs/protocole-can-dl-wnt.md`.
+2. Poser les questions du §5 avant toute action sur le matériel.
+3. Suivre les étapes du §6, dans l'ordre.
+
+Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
+décompilé de BMSTool reste dans `C:\Daly-RE` ; toute **nouvelle sorte d'émission ou
+d'écriture** demande l'accord explicite de l'utilisateur, présent, à une heure fixée (il
+n'est pas près du PC quand il est près des batteries) ; sauvegarder `config.txt` et
+`config.toml` (`sudo cp -p`) avant de les modifier ; ne jamais lancer
+`deploy-pi5.sh --apply-config` ; sur le PC, les outils USB/série passent par PowerShell.
+
+---
+
+## 1. Proposition de l'utilisateur (03/12/2026)
+
+Constat de départ : le bus CAN des cartes donne les lectures, pas les écritures (incident du
+02/12). Proposition : piloter et surveiller les BMS par une chaîne RS485 entre les cartes WNT.
+
+| BMS | Carte | DIP | Port 1 RS485 | Port 2 RS485 |
+|---|---|---|---|---|
+| BMS-360 | WNT-1 | ON-OFF (1) | Pi5, câble USB-RS485 | WNT-2 port 1 |
+| BMS-320 | WNT-2 | OFF-ON (2) | WNT-1 port 2 | WNT-3 port 1 |
+| BMS-620 | WNT-3 | ON-ON (3) | WNT-2 port 2 | — |
+
+- Pas de liaison CAN entre WNT-1 et le Pi5 pour le moment ; écran tactile débranché.
+- Câblage en place le 03/12/2026.
+- Prérequis proposé : BMS-360 = adresse 0x01, BMS-320 = 0x02, BMS-620 = 0x03. Le câble
+  USB-RS485 serait déplacé sur WNT-2 port 1, puis WNT-3 port 1, pour changer l'adresse de
+  BMS-320 puis de BMS-620, puis remis sur WNT-1.
+- Ensuite : page « Paramétrages BMS » en RS485, publication vers Victron comme avant.
+- HAT : valider qu'il fonctionne, sans l'utiliser pour l'instant.
+
+## 2. État relevé le 03/12/2026, 08 h 52 – 08 h 55
+
+- **Pi5** : injoignable avant sa remise sous tension par l'utilisateur, démarré à 08 h 52.
+- **USB** :
+  - FTDI `BG03CWA2` → `/dev/ttyUSB0`, bus ATS, ET112 ×3 et PRALRAN : interrogés, 0 erreur.
+  - CH340 (`1a86:7523`) → `/dev/ttyUSB1`, nommé
+    `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` : c'est le câble vers WNT-1. Aucun
+    programme ne l'ouvre. Le CH340 n'a pas de numéro de série : si un deuxième CH340 est
+    branché, utiliser `/dev/serial/by-path/`.
+- **CAN** : pas de dongle, pas de `can0`. `daly-bms` retente toutes les 5 s (`No such
+  device`) : **les BMS ne sont plus lus**.
+- **GX** : batteries 151, 152 et 153 `Connected = 0`. La batterie active est la SmartShunt
+  300A (instance 274).
+- **HAT** : SPI désactivé (`#dtparam=spi=on`), aucun overlay, pas de `/dev/ttySC*`.
+- **Configuration de production** inchangée : `[bms_can] enabled = true`, `transmit = true`,
+  `write_enabled = false` ; `[serial] port` = FTDI.
+- **Écoute de la ligne RS485 de WNT-1** (30 s, 9600 8N1, aucune émission) : 0 octet. C'était
+  attendu, car un port hôte ne parle que si on l'interroge. Ce silence ne prouve pas que le
+  câble est bon.
+
+## 3. Analyse de la méthode
+
+### 3.1 Ce qui est établi
+
+- Bus CAN des cartes : lectures fiables. Les écritures sont dangereuses : l'écriture d'un seuil
+  a mis la carte 2 en boucle pendant 37 min le 02/12.
+- DIP ON-OFF = 1, OFF-ON = 2, ON-ON = 3 : conforme à la table de la fiche technique. Déjà en
+  place.
+- Une écriture par liaison série est plausible : l'écran tactile écrit au BMS de sa carte par
+  la liaison série de cette carte, jamais par le CAN (02/12).
+
+### 3.2 Point bloquant : le changement d'adresse des BMS
+
+Il y a deux adresses différentes :
+
+- **l'adresse DIP de la carte** : numéro du pack entre les cartes (1, 2, 3) ;
+- **le « board number » du BMS** : adresse du BMS sur la liaison entre la carte et son BMS.
+  La carte n'interroge que le board 1.
+
+Essai de l'utilisateur, le 01/12/2026 :
+
+- BMS-360 passé au board 4 : sa carte l'a perdu. Revenu à 1 : données revenues.
+- BMS-320 au board 2 : la carte était « Online », mais toutes ses valeurs étaient à zéro.
+  Passé à 1 : données correctes.
+
+**Conséquence : mettre BMS-320 à 2 et BMS-620 à 3 couperait ces deux BMS de leur carte.** Les
+trois BMS restent au board 1 ; ce sont les DIP des cartes qui distinguent les packs.
+
+### 3.3 Ce que le Pi5 a en face de lui sur une prise RS485 de carte
+
+La carte communique avec son BMS par une liaison UART (connecteur P2, `UART_RX2/TX2`, fiche
+DL-WNT). Ses prises RS485 sont gérées par le microcontrôleur de la carte. Le Pi5 branché sur
+WNT-2 parle donc à la carte 2, pas directement au BMS-320. Changer une adresse de BMS par ce
+chemin supposerait que la carte relaie l'écriture à son BMS. C'est inconnu, et une écriture
+relayée a déjà bloqué la carte 2 le 02/12.
+
+### 3.4 Rôle des ports avec le firmware actuel des cartes (03_WNTK)
+
+- Le CAN relie les cartes et le RS485 est le port hôte. Les 3 BMS ont `inverter_port = RS485`
+  et `inverter_brand = NONE` (lu le 02/12).
+- La chaîne RS485 relie donc **trois ports hôtes**.
+- Selon la fiche technique, relier les cartes par le RS485 demande l'autre firmware : « When
+  CAN is the host, RS485 is used in parallel, and when RS485 is the host, CAN is in parallel.
+  In both cases, you need to flash the corresponding program. »
+- La documentation ne dit ni comment chaque carte répond sur son port hôte, ni ce qu'elle
+  fait sans liaison CAN avec les autres cartes.
+
+### 3.5 Indices tirés de BMSTool décompilé (`C:\Daly-RE\src`)
+
+- **Modbus RTU sur liaison série** (`SerialUpgrade.cs`, `UpgradeProtrol.cs`) : l'adresse
+  esclave vaut 0x80 + board number, soit 0x81 pour le board 1. Lecture en FC03, écriture en
+  FC06/FC16 à la même adresse.
+- **Mode « Parallel Manage »** (`FrmParallel.cs`) : BMSTool interroge 0x81 à 0x90 (FC03,
+  registres 0x00–0x7E). Les réponses reviennent avec l'adresse 0x50 + N (0x51 pour le pack 1).
+- **Registres pour reconnaître un pack** (`PCMaster.Common\ModbusRegisterMap.cs`) : 0x38 =
+  tension totale, 0x3A = SOC. La capacité nominale serait en 0x109–0x10A (bloc 0x100, à
+  confirmer) : 360, 320 ou 628 Ah, ce qui identifie le BMS sans ambiguïté.
+- **Protocole Daly A5** (code actuel `crates/daly-bms-core`) : adresse 0x3F + board, soit
+  0x40 pour le board 1, et commandes 0x90 et suivantes.
+
+## 4. Deux architectures possibles
+
+### Option A — chaîne RS485 des cartes (proposition de l'utilisateur), BMS au board 1
+
+Conditions, qu'aucune documentation ne garantit :
+
+1. chaque carte répond sur son port RS485 à une adresse qui lui est propre, ou la carte 1
+   répond pour les trois packs, mais **jamais deux cartes à la même requête** (le RS485 n'a
+   pas d'arbitrage) ;
+2. la carte relaie une écriture vers son BMS sans se bloquer.
+
+Avantage : le câblage est en place, avec un seul port sur le Pi5.
+
+Limite : sans CAN vers le Pi5, la détection de rafale (journal `rafale anormale`) ne voit plus
+une carte en boucle.
+
+### Option B — liaison directe avec le port RS485 propre de chaque BMS
+
+Un port du Pi5 par BMS, puisque les trois sont au board 1 :
+
+- HAT RS485 n° 1 ;
+- HAT RS485 n° 2 ;
+- câble CH340.
+
+Le FTDI reste sur ATS, ET112 et PRALRAN.
+
+Ce qui est acquis :
+
+- Le Pi5 a lu et écrit les BMS en RS485 jusqu'au 01/12, en protocole A5 avec
+  `daly-bms-core`. Écritures disponibles : MOS, SOC, seuils, équilibrage (`write.rs`).
+- La carte et le Pi5 branchés sur le même BMS ont fonctionné ensemble, lors d'un essai court
+  le 01/12, de 10 h 48 à 10 h 50.
+- Les cartes, leur liaison CAN et l'écran ne changent pas.
+
+À faire :
+
+- gérer un port série par BMS dans `daly-bms-server` (code) ;
+- poser trois câbles vers les ports RS485 des BMS.
+
+### Recommandation
+
+1. Tester d'abord l'option A **en lecture seule** (étape 2 du §6). Le câblage est en place et
+   le test prend environ 15 minutes, utilisateur présent.
+2. Si une condition de A n'est pas remplie, passer à l'option B.
+3. Dans les deux cas, **aucun changement d'adresse de BMS**.
+
+## 5. Questions à poser au début de la conversation
+
+1. Les cartes sont-elles encore reliées entre elles en CAN (WNT-1 ↔ WNT-2 ↔ WNT-3) ? La
+   description du 03/12 ne cite que le RS485. La réponse change le comportement attendu à
+   l'étape 2.
+2. Quel quartz porte le MCP2515 du HAT (8, 12 ou 16 MHz, marqué sur le composant) ? Et où sont
+   les cavaliers de terminaison 120 Ω (CAN et deux RS485) ?
+3. Pour l'option B seulement : le port RS485 propre de chaque BMS est-il libre et accessible ?
+
+## 6. Étapes
+
+Avant chaque étape : énoncer le résultat attendu et ce que chaque résultat déciderait.
+
+| # | Étape | Vérification | Retour arrière |
+|---|---|---|---|
+| 0 | Mettre `CAN0_LISTEN_ONLY=on` dans `/etc/daly-bms/can0.env`, après sauvegarde : une fois le HAT activé, son MCP2515 prendra le nom `can0`, et rien ne doit être émis sur un port CAN non branché | `ip -d link show can0` affiche `LISTEN-ONLY` après l'étape 1 | restaurer `can0.env` |
+| 1 | **Valider le HAT** : sauvegarder `config.txt`, puis ajouter `dtparam=spi=on`, `dtoverlay=mcp2515-can0,oscillator=<quartz>,interrupt=25` et `dtoverlay=sc16is752-spi1,int_pin=24`. Vérifier d'abord la présence de ces overlays dans `/boot/firmware/overlays`, puis redémarrer | `dmesg` : MCP2515 initialisé, pas d'erreur SPI ; `can0`, `/dev/ttySC0` et `/dev/ttySC1` présents. Essai CAN en boucle interne (`loopback on`, une trame émise puis reçue). Essai RS485 : l'utilisateur relie SC0 et SC1 (A–A, B–B), octets émis d'un côté puis reçus de l'autre | restaurer `config.txt`, redémarrer |
+| 2 | **Option A, lectures seules** sur le CH340, 9600 8N1, heure fixée avec l'utilisateur. (a) Modbus FC03 d'un registre (0x3A, SOC) vers 0x81, puis 0x82, puis 0x83 : une requête à la fois, 3 essais chacune, 1 s d'écart, octets bruts enregistrés. (b) Même chose en A5 0x90 vers 0x40, 0x41, 0x42. (c) Si une adresse répond, lire la capacité nominale pour savoir quel BMS a répondu | voir la grille ci-dessous | arrêter les requêtes |
+| 3 | **Option A, écriture** (seulement si l'étape 2 est concluante) : réécrire **sans changement** l'écart d'ouverture d'équilibrage (déjà modifié sans souci depuis l'écran le 02/12), sur le pack 1, puis sur le pack 2. Utilisateur présent devant les cartes | relecture conforme ; LED et écran des cartes normaux | débrancher 10 s le câble entre la carte en boucle et son BMS (procédure du 02/12) |
+| 4 | **Option B** (si A échoue) : câbler le port RS485 de chaque BMS vers un port du Pi5 ; ajouter dans le code un port par `[[bms]]` ; réutiliser l'interrogation A5 de `daly-bms-core` | les 3 BMS lus, 0 délai dépassé, GX à jour | `[bms_can]` ou état précédent |
+| 5 | Passer la page « Paramétrages BMS » en RS485 : à chaque champ du catalogue, associer son registre Modbus (`ModbusRegisterMap.cs`) ou sa commande A5. Lectures d'abord ; écritures sans changement sur un seul pack, utilisateur présent | mêmes valeurs qu'en CAN le 02/12 | `write_enabled = false` |
+| 6 | Publication vers Victron comme avant (`bms/N/venus`, instances 151–153) | GX : `Connected = 1` sur 151–153 | — |
+| 7 | Mettre à jour `CLAUDE.md`, `docs/integration-materiel.md` §1, `docs/app-daly-bms-server.md` et ce document | — | — |
+
+Grille de décision de l'étape 2 :
+
+- **Prévision, chaîne CAN des cartes toujours en place** : 0x81 répond avec le SOC du pack 1.
+  0x82 et 0x83 répondent soit par la carte 1 (relais, comme le fait BMSTool en mode parallèle),
+  soit par les cartes 2 et 3.
+- **Prévision, sans chaîne CAN** : chaque carte répond au plus pour son propre pack.
+- **Une réponse valide (CRC bon) par adresse, avec le SOC et la capacité du pack attendu** :
+  l'option A convient pour les lectures. Passer à l'étape 3.
+- **CRC faux ou trames superposées** : plusieurs cartes répondent. Refaire avec WNT-1 seule
+  sur la chaîne.
+  - Si WNT-1 seule répond proprement, la chaîne n'est pas utilisable telle quelle : option B,
+    ou une liaison par carte.
+- **Aucune réponse à 9600 bit/s** : le port attend un protocole d'onduleur, ou le câblage A/B
+  est inversé. Inverser A et B une fois, puis passer à l'option B.
+
+## 7. Pendant la transition
+
+Tant que les BMS ne sont pas lus, le GX n'a pas les batteries 151–153 et la SmartShunt reste la
+batterie active. Si les cartes sont encore reliées en CAN, rebrancher le dongle USB-CAN suffit
+à faire revenir les lectures : `daly-bms` retente toutes les 5 s et n'a pas besoin d'être
+redémarré.

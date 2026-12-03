@@ -1,5 +1,9 @@
 # Transition — mise en service du HAT Waveshare RS485 CAN (B) sur le Pi5
 
+> **03/12/2026** : pour les BMS, ce document est remplacé par
+> `docs/TRANSITION-architecture-rs485-wnt.md` (chaîne RS485 des cartes WNT ou liaison directe
+> avec chaque BMS). Les §3, §4 et §5.1 ci-dessous restent valables.
+
 Document de reprise pour une nouvelle session. Il fait suite à
 `docs/TRANSITION-gestion-bms-can.md` (gestion des BMS par le bus CAN des cartes parallèles) et
 à `docs/PLAN-parametrages-bms.md` (page « Paramétrages BMS »).
