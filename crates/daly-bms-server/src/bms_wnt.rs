@@ -161,8 +161,12 @@ pub enum Incoming {
     Exception { pack: u8, func: u8, code: u8 },
 }
 
-/// Pack d'un accusé : BMSTool lit les réponses à l'adresse 0x50 + DIP ; l'adresse de la
-/// requête (0x80 + DIP) est aussi acceptée, la valeur écrite étant toujours relue.
+/// Pack d'un accusé ou d'une exception, d'après son adresse (0x50 + N ou 0x80 + N).
+///
+/// Pour une écriture, cette adresse ne désigne PAS le pack écrit : relevé du 03/12/2026,
+/// l'accusé d'une écriture à la carte 2 (`82 06 …`, `82 10 …`) vient de 0x51, comme pour
+/// la carte 1 (les 3 BMS ont le board number 1). L'accusé d'une écriture est donc reconnu
+/// à sa fonction, son registre et sa valeur (voir `Op::result`).
 fn ack_pack(addr: u8) -> Option<u8> {
     match addr {
         0x51..=0x5F => Some(addr - REPLY_BASE),
@@ -380,18 +384,25 @@ impl Op {
     }
 
     /// Résultat si `frame` répond à cette opération envoyée au pack `pack`.
+    ///
+    /// Lecture : réponse de 0x50 + pack. Écriture : accusé ou exception de n'importe quelle
+    /// adresse de carte (l'accusé vient de 0x51 quel que soit le pack, voir `ack_pack`),
+    /// reconnu à sa fonction et à son registre ; une seule requête est en cours sur la ligne.
     fn result(&self, pack: u8, frame: &Incoming) -> Option<OpResult> {
         match (self, frame) {
             (Self::Read { count, .. }, Incoming::Registers(r)) if r.pack == pack && r.regs.len() == usize::from(*count) => {
                 Some(OpResult::Registers(r.regs.clone()))
             }
-            (Self::Write { start, values }, Incoming::WriteAck { pack: p, addr, func, reg, value })
-                if *p == pack && *func == self.func() && reg == start =>
+            (Self::Write { start, values }, Incoming::WriteAck { addr, func, reg, value, .. })
+                if *func == self.func() && reg == start =>
             {
                 let expected = if values.len() == 1 { values[0] } else { u16::try_from(values.len()).unwrap_or(u16::MAX) };
                 Some(OpResult::Ack { addr: *addr, echoed: *value == expected })
             }
-            (_, Incoming::Exception { pack: p, func, code }) if *p == pack && *func == self.func() | 0x80 => {
+            (Self::Write { .. }, Incoming::Exception { func, code, .. }) if *func == self.func() | 0x80 => {
+                Some(OpResult::Exception(*code))
+            }
+            (Self::Read { .. }, Incoming::Exception { pack: p, func, code }) if *p == pack && *func == self.func() | 0x80 => {
                 Some(OpResult::Exception(*code))
             }
             _ => None,
@@ -1368,6 +1379,38 @@ mod tests {
         assert_eq!(s.next_request(t2), Some(read_request(1, 0x300, 1).to_vec()));
         s.on_frame(Incoming::Exception { pack: 1, func: 0x83, code: 2 }, t2);
         assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Exception(2))));
+    }
+
+    /// Relevé du 03/12/2026 : l'accusé d'une écriture à la carte 2 vient de 0x51.
+    #[test]
+    fn write_to_card_2_acked_from_0x51() {
+        let t0 = Instant::now();
+        let mut s = Scheduler::new(vec![1, 2, 3]);
+        for (request, ack) in [
+            (Op::Write { start: 0x11B, values: vec![30] }, "51 06 01 1b 00 1e 74 69"),
+            (Op::Write { start: 0x123, values: vec![0x1a0c, 0x030d, 0x301a] }, "51 10 01 23 00 03 7c 6e"),
+        ] {
+            let (j, mut rx) = job(2, request.clone());
+            s.jobs.push_back(j);
+            s.pending = None;
+            assert_eq!(s.next_request(t0 + Duration::from_secs(5)), Some(request.request(2)));
+            let mut buf = hex(ack);
+            let (frames, skipped) = extract_frames(&mut buf);
+            assert_eq!((frames.len(), skipped), (1, 0));
+            for f in frames {
+                s.on_frame(f, t0);
+            }
+            assert_eq!(rx.try_recv(), Ok(Ok(OpResult::Ack { addr: 0x51, echoed: true })));
+        }
+        assert_eq!(write_single_request(2, 0x11B, 30), hex("82 06 01 1b 00 1e 67 ca"));
+        assert_eq!(write_multi_request(2, 0x123, &[0x1a0c, 0x030d, 0x301a]), hex("82 10 01 23 00 03 1a 0c 03 0d 30 1a 32 f8"));
+        // Une exception de lecture d'une autre carte ne répond pas à une lecture du pack 2.
+        let (j, mut rx) = job(2, Op::Read { start: 0x300, count: 1 });
+        s.jobs.push_back(j);
+        s.pending = None;
+        assert!(s.next_request(t0 + Duration::from_secs(10)).is_some());
+        s.on_frame(Incoming::Exception { pack: 3, func: 0x83, code: 2 }, t0);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
