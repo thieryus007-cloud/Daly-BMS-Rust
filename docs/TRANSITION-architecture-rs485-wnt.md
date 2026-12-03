@@ -11,16 +11,18 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 2. Poser les questions du §5 avant toute action sur le matériel.
 3. Suivre les étapes du §6, dans l'ordre.
 
-## 0. État actuel (03/12/2026) — option A en service : lectures temps réel et paramètres
+## 0. État actuel (03/12/2026) — option A en service : temps réel, paramètres, écritures
 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 
-- **En production** : `daly-bms-server` @ 12ee3ee (service démarré le 03/12/2026 à 13 h 21).
+- **En production** : `daly-bms-server` @ 2b3ccc5 (service démarré le 03/12/2026 à 14 h 10).
   Section `[bms_can]` de `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
-  `write_enabled = false`, `rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"`,
-  `rs485_baud = 9600`. Sauvegarde d'avant le passage au RS485 :
-  `/etc/daly-bms/config.toml.bak.20261203-avant-rs485`.
+  **`write_enabled = true` (permanent, décision de l'utilisateur du 03/12)**,
+  `rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"`, `rs485_baud = 9600`.
+  Sauvegardes : `/etc/daly-bms/config.toml.bak.20261203-avant-rs485` (avant le RS485),
+  `/etc/daly-bms/config.toml.bak.20261203-135127-avant-ecriture-permanente` (avant
+  `write_enabled = true`).
 - **Temps réel** : les 3 packs dans l'API et sur le GX (`battery.mqtt_1` à `mqtt_3`,
   `Connected = 1`, instances 151 à 153). La batterie active du GX reste la SmartShunt
   (`battery/274`). Chaque pack est relu toutes les 2 s environ ; sur 10 min : environ
@@ -68,13 +70,19 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
     `0x126`–`0x128` : jamais lu.
   - Écritures, au format de BMSTool : FC06 (`81 06 01 1b 00 0f a7 f5`) ; FC16 sans octet de
     longueur (`81 10 01 23 00 03 1a 0c 03 0b 37 04 54 c5`, horloge). L'accusé reprend les
-    6 premiers octets, depuis `0x50 + N` ou `0x80 + N` ; exceptions `0x83`, `0x86`, `0x90`.
-- **Diffusion spontanée de WNT-1** : sans requête, la carte 1 émet son bloc complet de 127
-  registres (adresse 0x51, 259 octets), environ 1,65 fois par seconde, soit 45 % de la ligne,
-  avec un silence d'environ 330 ms entre deux diffusions. Cette diffusion est intermittente :
-  absente à 08 h 52, présente à partir de 09 h 58, de nouveau absente à 10 h 57 (la carte 1
-  répondait alors normalement aux requêtes). Les cartes 2 et 3 ne diffusent pas. La cause est
-  inconnue ; le code fonctionne dans les deux cas.
+    6 premiers octets, environ 40 ms après la requête. **Il vient de `0x51` quel que soit le
+    pack écrit** : `82 06 01 1b 00 1e` → `51 06 01 1b 00 1e 74 69`, `82 10 01 23 00 03 …`
+    → `51 10 01 23 00 03 7c 6e` (capture brute, cartes 1 et 2 ; la carte 3 n'a pas été
+    capturée). Le code reconnaît donc un accusé à sa fonction et à son registre, quelle que
+    soit l'adresse. Exceptions possibles : `0x83`, `0x86`, `0x90`.
+- **Carte 1 maître de la chaîne, par moments** : la carte 1 émet alors son bloc complet de
+  127 registres (adresse 0x51, sans requête) et interroge elle-même les cartes 2 et 3
+  (`82 03 00 00 00 7f`, `83 03 00 00 00 7f`), qui répondent depuis 0x52 et 0x53 ; un cycle
+  dure environ 1,5 s et occupe presque toute la ligne. Ce mode est intermittent (par
+  exemple de 09 h 58 à 10 h 57 le 03/12). Il a démarré 150 ms après chacune des 2 écritures
+  FC16 capturées, et après aucune des 2 écritures FC06. Pendant ce mode, des requêtes du Pi5
+  restent sans réponse (environ 1,3 % sur 10 min) ; le code interroge dans les silences et
+  exploite aussi les blocs des cartes 2 et 3 qui passent sur la ligne.
 - **CH340** : il livre les octets reçus par paquets USB de 32, soit un paquet toutes les 33 ms
   environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin de trame.
 - **Code** : `crates/daly-bms-server/src/bms_wnt.rs`, `bms_can_catalog.rs`,
@@ -88,15 +96,26 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
     le temps réel, sur la même ligne.
   - Configuration : `[bms_can] rs485_port`, avec `interface = ""` et `transmit = false`.
   - Statistiques dans le journal toutes les 10 min : `RS485 WNT : statistiques`.
-- **Écritures** : code prêt (champs, commandes, horloge ; relecture toutes les 2 s pendant
-  60 s au plus), **désactivées** (`write_enabled = false`). Aucune écriture n'a encore été
-  envoyée par la chaîne RS485. Premier essai prévu, l'utilisateur présent : réécrire la même
-  valeur, écart d'ouverture de l'équilibrage du pack 1 (`0x11B` = 0,015 V), avec
-  `write_enabled = true` le temps de l'essai (sauvegarde de `config.toml` avant, restaurée
-  après), puis surveiller les 3 packs pendant 90 s.
+- **Écritures validées le 03/12/2026, l'utilisateur présent** (par l'API, avec
+  `write_enabled = true` le temps des essais ; sauvegardes
+  `/etc/daly-bms/config.toml.bak.20261203-*-avant-essai-ecriture*`, restaurées après) :
+
+  | Écriture | Pack | Accusé | Relecture |
+  |---|---|---|---|
+  | FC06 `0x11B` = 0,015 V (même valeur) | 1 | 0x51, conforme | 0,015 V |
+  | FC06 `0x11B` 0,015 → 0,016 V | 1 | 0x51, conforme | 0,016 V (après 23 s) |
+  | FC06 `0x11B` 0,016 → 0,015 V | 1 | 0x51, conforme | 0,015 V (après 5 s) |
+  | FC16 horloge `0x123` | 1, 2, 3 | 0x51 (packs 2 et 3 : non reconnu avant 2b3ccc5) | à −3, 0 et −1 s |
+  | FC06 `0x11B` = 0,030 V (même valeur), en service @ 2b3ccc5 | 2, 3 | 0x51, conforme | 0,030 V |
+
+  Les 3 packs et le GX sont restés à jour pendant et après chaque essai.
+- **Écritures depuis la page « Paramétrages BMS »** : actives en permanence ; chaque écriture
+  exige le mot de passe et la confirmation, et est journalisée
+  (`journalctl -u daly-bms | grep ÉCRITURE`).
 - **Pas encore fait** :
-  - écritures : premier essai ci-dessus, puis validation des autres sortes d'écriture
-    (commandes, horloge) une par une ;
+  - commandes de l'écran Ingénierie (MOS, équilibrage, limitation, chauffage, apprentissage,
+    redémarrage, veille, mode ingénieur) : aucune envoyée par le RS485, code prêt (FC06,
+    accusé attendu) ;
   - validation du HAT (étape 1).
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
