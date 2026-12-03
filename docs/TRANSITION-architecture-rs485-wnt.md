@@ -24,7 +24,9 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 - **Temps réel** : les 3 packs dans l'API et sur le GX (`battery.mqtt_1` à `mqtt_3`,
   `Connected = 1`, instances 151 à 153). La batterie active du GX reste la SmartShunt
   (`battery/274`). Chaque pack est relu toutes les 2 s environ ; sur 10 min : environ
-  1 900 réponses, 0 délai dépassé, 0 octet écarté (pas d'écho sur la chaîne).
+  1 900 réponses. Sans diffusion de la carte 1 : 0 délai dépassé, 0 octet écarté (pas
+  d'écho sur la chaîne). Avec diffusion : environ 1,3 % de délais dépassés et 2 800 octets
+  écartés. Requêtes de paramètres (`jobs`) : 30 sur 10 min, aucune sans réponse.
 - **Page « Paramétrages BMS » en Modbus** (`transport = "rs485"`) : 167 champs (145
   modifiables, 11 verrouillés), 15 commandes. Un pack est lu en une fois (6 zones de
   `0x100` à `0x22B`) en 1,1 à 1,2 s, puis gardé 10 min ; « Tout relire » force la relecture.
