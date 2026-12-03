@@ -763,6 +763,10 @@ async fn serve(
 /// plus ; la carte 3 n'est pas affectée. Les lectures suivantes ne perturbent rien. D'où une
 /// lecture groupée, gardée en mémoire, et des zones nulles relues plutôt qu'affichées.
 pub const PARAM_CHUNKS: [(u16, u16); 6] = [(0x100, 64), (0x140, 56), (0x178, 64), (0x1B8, 40), (0x1E0, 32), (0x220, 12)];
+/// Registres lus à part, une fois les zones complètes (carte prête) : leur valeur peut être
+/// nulle (apprentissage de capacité à OFF, 0x20F) et une carte peut ne pas les servir —
+/// seul le champ concerné reste alors sans valeur.
+pub const EXTRA_PARAM_CHUNKS: [(u16, u16); 1] = [(0x20F, 1)];
 /// Durée pendant laquelle les écrans se servent des paramètres lus, sans rien émettre.
 const PARAM_CACHE_TTL: Duration = Duration::from_secs(600);
 /// Attente maximale de paramètres complets (rechargement par la carte compris).
@@ -776,9 +780,14 @@ const READBACK_FOR: Duration = Duration::from_secs(60);
 /// une mise à l'heure.
 const READY_DEADLINE: Duration = Duration::from_secs(60);
 
-/// Zone de [`PARAM_CHUNKS`] contenant les registres `start .. start + count`.
+/// Zone de [`PARAM_CHUNKS`] ou de [`EXTRA_PARAM_CHUNKS`] contenant les registres
+/// `start .. start + count`.
 fn chunk_of(start: u16, count: u16) -> Option<(u16, u16)> {
-    PARAM_CHUNKS.iter().copied().find(|&(s, n)| start >= s && start + count <= s + n)
+    PARAM_CHUNKS
+        .iter()
+        .chain(EXTRA_PARAM_CHUNKS.iter())
+        .copied()
+        .find(|&(s, n)| start >= s && start + count <= s + n)
 }
 
 /// Bloc temps réel vide (0 cellule) : la carte n'a pas de données de son BMS.
@@ -883,7 +892,10 @@ impl WntParams {
                 return Ok((p.regs.clone(), 0, true));
             }
         }
-        let (regs, missing) = self.read_chunks(pack, &PARAM_CHUNKS, Instant::now() + PARAM_READ_DEADLINE).await;
+        let (mut regs, missing) = self.read_chunks(pack, &PARAM_CHUNKS, Instant::now() + PARAM_READ_DEADLINE).await;
+        if missing.is_empty() {
+            self.read_extra(pack, &mut regs).await;
+        }
         if regs.is_empty() {
             warn!(pack, "RS485 WNT : le pack ne répond pas à la lecture des paramètres");
             return Err(format!(
@@ -929,11 +941,37 @@ impl WntParams {
             .modbus
             .ok_or_else(|| format!("« {} » n'a pas de registre Modbus connu", field.label))?;
         let chunk = chunk_of(start, n).ok_or_else(|| format!("« {} » hors des zones de paramètres", field.label))?;
-        let (regs, missing) = self.read_chunks(pack, &[chunk], deadline).await;
+        let (regs, missing) = if EXTRA_PARAM_CHUNKS.contains(&chunk) {
+            // Carte prête d'abord (zone principale non nulle) : une valeur nulle est alors réelle.
+            let (mut regs, missing) = self.read_chunks(pack, &PARAM_CHUNKS[..1], deadline).await;
+            if missing.is_empty() && !self.read_extra(pack, &mut regs).await {
+                (regs, vec![chunk])
+            } else {
+                (regs, missing)
+            }
+        } else {
+            self.read_chunks(pack, &[chunk], deadline).await
+        };
         if !missing.is_empty() {
             return Err(format!("Le pack {pack} ne fournit pas la valeur de « {} »", field.label));
         }
         Ok(value_of(field, &regs))
+    }
+
+    /// Lit [`EXTRA_PARAM_CHUNKS`] (valeurs nulles acceptées). `false` si l'un d'eux reste
+    /// sans réponse.
+    async fn read_extra(&self, pack: u8, regs: &mut BTreeMap<u16, u16>) -> bool {
+        let mut all = true;
+        for (start, count) in EXTRA_PARAM_CHUNKS {
+            match self.read_registers(pack, start, count).await {
+                Ok(values) => regs.extend((start..).zip(values)),
+                Err(e) => {
+                    warn!(pack, reg = %format!("0x{start:03X}"), error = %e, "RS485 WNT : registre de paramètre sans réponse");
+                    all = false;
+                }
+            }
+        }
+        all
     }
 
     /// Oublie les paramètres en mémoire d'un pack (après une écriture ou une commande).
@@ -1460,7 +1498,11 @@ mod tests {
                 assert!(chunk_of(start, n).is_some(), "{} (0x{start:03X}+{n}) hors des zones", f.key);
             }
         }
-        assert!(PARAM_CHUNKS.iter().all(|&(_, n)| n <= MAX_READ));
+        assert!(PARAM_CHUNKS.iter().chain(EXTRA_PARAM_CHUNKS.iter()).all(|&(_, n)| n <= MAX_READ));
+        assert!(EXTRA_PARAM_CHUNKS
+            .iter()
+            .all(|&(s, n)| PARAM_CHUNKS.iter().all(|&(ps, pn)| s + n <= ps || s >= ps + pn)));
+        assert_eq!(chunk_of(0x20F, 1), Some((0x20F, 1)), "apprentissage de capacité");
         assert_eq!(chunk_of(0x123, 3), Some((0x100, 64)));
         assert_eq!(chunk_of(0x13F, 2), None, "à cheval sur deux zones");
         assert!(!is_empty_image(&block_regs()));
