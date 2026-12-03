@@ -3,7 +3,7 @@
 //! Vérifie toutes les 30 secondes :
 //! - Services systemd daly-bms + energy-manager (via systemctl)
 //! - Services réseau via sonde TCP : mosquitto, energy-manager, venus MQTT
-//! - Port série RS485 (/dev/ttyUSB0)
+//! - Port série RS485 (`[serial] port` de la configuration)
 //! - CPU, RAM, disque, charge système, uptime
 //! - Liste des processus (top 20 par CPU%)
 //! - I/O réseau (octets/s)
@@ -23,9 +23,6 @@ const TCP_SERVICES: &[(&str, &str, u16, Option<&str>)] = &[
     ("energy-manager", "127.0.0.1",     8081, None),
     ("venus-mqtt",     "192.168.1.120", 1883, None),
 ];
-
-/// Port série RS485.
-const RS485_PORT: &str = "/dev/ttyUSB0";
 
 // =============================================================================
 // Agent principal
@@ -157,7 +154,7 @@ fn jemalloc_stats() -> crate::redb_writes::ProcessMemoryStats {
 // Collecte complète
 // =============================================================================
 
-async fn collect_snapshot(_state: &AppState, net_rx_bps: u64, net_tx_bps: u64) -> MonitorSnapshot {
+async fn collect_snapshot(state: &AppState, net_rx_bps: u64, net_tx_bps: u64) -> MonitorSnapshot {
     let mut services         = Vec::new();
     let mut network_services = Vec::new();
     let mut auto_actions     = Vec::new();
@@ -221,7 +218,11 @@ async fn collect_snapshot(_state: &AppState, net_rx_bps: u64, net_tx_bps: u64) -
     }
 
     // ── Port série RS485 ─────────────────────────────────────────────────────
-    let serial_port_ok = tokio::fs::metadata(RS485_PORT).await.is_ok();
+    // Port configuré (`[serial] port`) : FTDI by-id, HAT /dev/ttySC0… — vide en
+    // détection automatique, compté alors comme absent.
+    let serial_port = &state.config.serial.port;
+    let serial_port_ok = !serial_port.is_empty()
+        && tokio::fs::metadata(serial_port).await.is_ok();
 
     // ── Métriques système ────────────────────────────────────────────────────
     let load_avg       = read_load_avg().await;
