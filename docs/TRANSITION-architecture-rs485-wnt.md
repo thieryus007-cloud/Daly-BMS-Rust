@@ -11,22 +11,47 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 2. Poser les questions du §5 avant toute action sur le matériel.
 3. Suivre les étapes du §6, dans l'ordre.
 
-## 0. État actuel (03/12/2026) — option A en service pour les lectures
+## 0. État actuel (03/12/2026) — option A en service : lectures temps réel et paramètres
 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 
-- **En production depuis le 03/12/2026 à 11 h 20** (`daly-bms-server` @ 4c30771). Section
-  `[bms_can]` de `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
+- **En production** : `daly-bms-server` @ 12ee3ee (service démarré le 03/12/2026 à 13 h 21).
+  Section `[bms_can]` de `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
   `write_enabled = false`, `rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"`,
-  `rs485_baud = 9600`. Sauvegarde d'avant :
+  `rs485_baud = 9600`. Sauvegarde d'avant le passage au RS485 :
   `/etc/daly-bms/config.toml.bak.20261203-avant-rs485`.
-- **Vérifié à 11 h 31** : les 3 packs dans l'API (16 cellules chacun, environ 55,4 V) et sur le
-  GX, `battery.mqtt_1` à `mqtt_3` à `Connected = 1`, avec tension, SOC et courant à jour. La
-  batterie active du GX reste la SmartShunt (`battery/274`).
-- **Statistiques des 10 premières minutes** : 1 888 réponses, 20 délais dépassés (1 %),
-  2 637 octets écartés, 2 diffusions de la carte 1. Chaque pack est relu toutes les 2 s
-  environ.
+- **Temps réel** : les 3 packs dans l'API et sur le GX (`battery.mqtt_1` à `mqtt_3`,
+  `Connected = 1`, instances 151 à 153). La batterie active du GX reste la SmartShunt
+  (`battery/274`). Chaque pack est relu toutes les 2 s environ ; sur 10 min : environ
+  1 900 réponses, 0 délai dépassé, 0 octet écarté (pas d'écho sur la chaîne).
+- **Page « Paramétrages BMS » en Modbus** (`transport = "rs485"`) : 167 champs (145
+  modifiables, 11 verrouillés), 15 commandes. Un pack est lu en une fois (6 zones de
+  `0x100` à `0x22B`) en 1,1 à 1,2 s, puis gardé 10 min ; « Tout relire » force la relecture.
+  Les 5 écrans des 3 packs sont lus en entier. Seuls champs sans valeur : `one_line`
+  (`0x220` = `0xFFFF`, non défini dans les 3 BMS) et les champs non disponibles par les
+  cartes (affichage de l'écran Daly, Bluetooth, « Restore default »).
+- **Recharge des paramètres par les cartes 1 et 2** : une lecture de paramètres peut faire
+  recharger à la carte les paramètres de son BMS, pendant 35 à 45 s. Pendant ce temps, la
+  carte 1 renvoie des zones à zéro et un bloc temps réel vide (registre 60 = 0 cellule), la
+  carte 2 ne répond plus ; la carte 3 n'est pas touchée. Observé avec l'ancien code (lecture
+  écran par écran) et lors d'un essai isolé en lecture seule ; pas observé sur les 5 lectures
+  faites par le code en service (03/12, 13 h 22 – 13 h 24). La condition exacte qui le
+  déclenche n'est pas établie.
+  Le code le gère : une zone à zéro ou sans réponse est relue toutes les 3 s (75 s au plus),
+  une lecture incomplète n'est pas gardée, un bloc temps réel vide n'est pas transmis au
+  décodeur (journal : `bloc temps réel vide`, statistique `empty_blocks`).
+- **Différences entre packs** (valeurs lues, rien n'a été modifié) :
+
+  | Réglage | Pack 1 | Pack 2 | Pack 3 |
+  |---|---|---|---|
+  | Port onduleur / marque | CAN / Victron Energy | CAN / Victron Energy | RS485 / NONE |
+  | Veille | Jamais | Jamais | 43 200 s |
+  | Ouverture équilibrage (tension / écart) | 3,25 V / 0,015 V | 3,00 V / 0,030 V | 3,00 V / 0,030 V |
+  | Calibrage SOC 0 % / 100 % | 2 700 / 3 445 mV | 2 900 / 3 500 mV | 2 700 / 3 445 mV |
+  | Charge, sous-température niveau 1 | 10 °C | 10 °C | −10 °C |
+  | Horloge du BMS par rapport au Pi5 | +10 min | +9 min | +3 min |
+
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
 
 - **Câblage** : Pi5 (CH340) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
@@ -35,8 +60,13 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   DIP N répond à l'adresse `0x80 + N`, avec l'adresse de réponse `0x50 + N`, en FC03. Le
   protocole A5 (0x40) ne reçoit aucune réponse. Une seule carte répond par adresse, avec un
   CRC bon : pas de collision sur la chaîne.
-- **Valeurs lues**, toutes cohérentes avec leur pack : pack 1 = 53,4 V, SOC 93,9 % ; pack 2 =
-  53,4 V, SOC 94,6 % ; pack 3 = 53,4 V, SOC 95,4 %.
+  - Temps réel : 127 registres à partir de `0x00` (registre 60 = nombre de cellules).
+  - Paramètres : registres `0x100` à `0x22B` (correspondance champ → registre :
+    `modbus_location()` dans `bms_can_catalog.rs`). Mot de passe des paramètres en
+    `0x126`–`0x128` : jamais lu.
+  - Écritures, au format de BMSTool : FC06 (`81 06 01 1b 00 0f a7 f5`) ; FC16 sans octet de
+    longueur (`81 10 01 23 00 03 1a 0c 03 0b 37 04 54 c5`, horloge). L'accusé reprend les
+    6 premiers octets, depuis `0x50 + N` ou `0x80 + N` ; exceptions `0x83`, `0x86`, `0x90`.
 - **Diffusion spontanée de WNT-1** : sans requête, la carte 1 émet son bloc complet de 127
   registres (adresse 0x51, 259 octets), environ 1,65 fois par seconde, soit 45 % de la ligne,
   avec un silence d'environ 330 ms entre deux diffusions. Cette diffusion est intermittente :
@@ -45,17 +75,26 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   inconnue ; le code fonctionne dans les deux cas.
 - **CH340** : il livre les octets reçus par paquets USB de 32, soit un paquet toutes les 33 ms
   environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin de trame.
-- **Code** : `crates/daly-bms-server/src/bms_wnt.rs` (commits 4d2ea86, 11aec7c, 4c30771).
+- **Code** : `crates/daly-bms-server/src/bms_wnt.rs`, `bms_can_catalog.rs`,
+  `api/bms_can.rs` (`ParamBackend` : RS485 prioritaire, sinon CAN).
   - Le module écoute la diffusion de la carte 1.
   - Il interroge les autres packs par demi-blocs (64 + 63 registres), juste après la fin
     d'une diffusion.
   - Il convertit chaque bloc en trames au format CAN et les passe au `CanDecoder` : les
     snapshots, les alarmes, Victron et la page Surveillance ne changent pas.
+  - Les lectures et écritures de paramètres passent par une file de requêtes, servie avant
+    le temps réel, sur la même ligne.
   - Configuration : `[bms_can] rs485_port`, avec `interface = ""` et `transmit = false`.
   - Statistiques dans le journal toutes les 10 min : `RS485 WNT : statistiques`.
+- **Écritures** : code prêt (champs, commandes, horloge ; relecture toutes les 2 s pendant
+  60 s au plus), **désactivées** (`write_enabled = false`). Aucune écriture n'a encore été
+  envoyée par la chaîne RS485. Premier essai prévu, l'utilisateur présent : réécrire la même
+  valeur, écart d'ouverture de l'équilibrage du pack 1 (`0x11B` = 0,015 V), avec
+  `write_enabled = true` le temps de l'essai (sauvegarde de `config.toml` avant, restaurée
+  après), puis surveiller les 3 packs pendant 90 s.
 - **Pas encore fait** :
-  - écritures (FC06), à valider à l'étape 3 ;
-  - page « Paramétrages BMS » en Modbus (étape 5) ;
+  - écritures : premier essai ci-dessus, puis validation des autres sortes d'écriture
+    (commandes, horloge) une par une ;
   - validation du HAT (étape 1).
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 

@@ -862,12 +862,23 @@ stale_after_ms      = 10000    # pack non publié au-delà de ce silence
 transmit            = false    # lecture des paramètres à la demande (le Pi5 émet)
 request_timeout_ms  = 250      # attente d'une réponse de paramètre
 request_gap_ms      = 20       # intervalle minimal entre deux requêtes (au moins 10)
-write_enabled       = false    # écritures manuelles dans les BMS (exige transmit = true)
+write_enabled       = false    # écritures manuelles dans les BMS (exige rs485_port ou transmit = true)
+rs485_port          = ""       # chaîne RS485 des cartes (Modbus 0x80 + DIP) ; vide = pas de RS485
+rs485_baud          = 9600
 ```
 
 Le pack N (numéro DIP de sa carte) alimente le `[[bms]]` d'adresse N. Le module
 `bms_can.rs` décode, en écoute seule, les tensions, températures, courant, SOC, capacité,
 cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocole-can-dl-wnt.md`).
+
+**Lecture par la chaîne RS485 des cartes** (`rs485_port` renseigné, `interface = ""`, en
+production) : module `bms_wnt.rs`, Modbus RTU sur le port RS485 des cartes DL-WNT (carte DIP
+N à l'adresse `0x80 + N`, réponses de `0x50 + N`). Chaque bloc temps réel (127 registres) est
+converti en trames au format CAN et passé au même décodeur. Un bloc temps réel vide (registre
+60 = 0 cellule) est ignoré et journalisé (`bloc temps réel vide`, puis `de nouveau
+complet`). Statistiques toutes les 10 min (`RS485 WNT : statistiques`, dont `jobs`,
+`job_timeouts`, `empty_blocks`). La page « Paramétrages BMS » passe alors par cette chaîne
+(`transport = "rs485"`), voir ci-dessous.
 
 - **Alarmes vers Victron** : 0/1 ; une alarme Daly de niveau 1 ou plus donne 1. Le pont Venus
   transmet `LowVoltage`, `HighVoltage`, `LowSoc`, `HighTemperature`, `LowTemperature` et
@@ -880,21 +891,41 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   de BMSTool (Surveillance, Équilibrage actif, Paramètres, Fabrication, Ingénierie), décrits
   par le catalogue `bms_can_catalog.rs` (167 champs, 15 commandes ; identifiants et formats :
   `docs/protocole-can-dl-wnt.md` §5). Lien direct : `#bms=2&screen=parameter_rw`.
-  - `GET /api/v1/bms/can/catalog` : champs, commandes, état de `transmit` et `write_enabled`.
+  - `GET /api/v1/bms/can/catalog` : champs, commandes, `transport` (`rs485` ou `can`),
+    `transmit` (lecture des paramètres possible) et `write_enabled`.
   - `GET /api/v1/bms/:id/can/live` : données temps réel du pack (aucune émission).
   - `GET /api/v1/bms/:id/can/screen/:screen` (`monitoring`, `active_balancing`,
-    `parameter_rw`, `manufacturing`, `engineering`) : lit tous les champs de l'écran sur le
-    bus (`transmit = true`, sinon 409 ; écran Paramètres : environ 3 s).
+    `parameter_rw`, `manufacturing`, `engineering`) : lit tous les champs de l'écran (409 si
+    ni `rs485_port` ni `transmit = true`).
+    - **RS485** : les paramètres d'un pack sont lus en une fois (6 zones, `0x100` à `0x22B`)
+      et gardés 10 min ; tous les écrans du pack sont servis depuis cette lecture.
+      `?refresh=true` force une relecture (bouton « Tout relire »). Le mot de passe des
+      paramètres (`0x126`–`0x128`) n'est jamais lu.
+    - **Recharge des cartes** : la première lecture de paramètres après environ 1 min sans
+      lecture de paramètres fait recharger aux cartes 1 et 2 les paramètres de leur BMS,
+      pendant 35 à 45 s. Pendant ce temps, la carte 1 renvoie des zones à zéro et un bloc
+      temps réel vide, la carte 2 ne répond plus ; la carte 3 n'est pas touchée. Le serveur
+      traite une zone à zéro ou sans réponse comme « pas prête » et la relit toutes les 3 s,
+      pendant 75 s au plus : la première lecture d'un pack peut donc durer jusqu'à 75 s. Une
+      lecture incomplète n'est pas gardée en mémoire ; ses champs manquants sont vides.
+    - **CAN** (`transmit = true`) : lecture de l'écran sur le bus (écran Paramètres :
+      environ 3 s).
   - `POST /api/v1/bms/:id/can/write` (`{"key", "value", "password", "confirm": true}`) :
-    écrit un champ, puis relit chaque seconde jusqu'à concordance (10 s au plus). 200 si
-    vérifié, 502 sinon avec le compte rendu (`before`, `requested`, `ack`, `after`).
+    écrit un champ puis le relit jusqu'à concordance. 200 si vérifié, 502 sinon avec le compte
+    rendu (`before`, `requested`, `ack`, `after`).
+    - **RS485** : FC06 (un registre) ou FC16 au format Daly (plusieurs registres), même
+      registre qu'en lecture ; accusé de `0x50 + N` ou `0x80 + N` ; relecture toutes les 2 s
+      pendant 60 s au plus. Vérifié = relecture conforme et accusé conforme (ou pas d'accusé
+      mais valeur changée).
+    - **CAN** : relecture chaque seconde, 10 s au plus.
   - `POST /api/v1/bms/:id/can/command` (`{"command", "password", "confirm": true}`) :
     commandes de l'écran Ingénierie (MOS, équilibrage, limitation, chauffage forcé,
     apprentissage de capacité, redémarrage, veille, mode ingénieur) ; 200 si accusé = 1.
   - Champs verrouillés (lecture seule) : numéro de carte, cellules, sondes, type de batterie,
-    numéro de série, court-circuit, résistance de mesure. Non disponibles par le CAN :
-    affichage de l'écran Daly, Bluetooth, « Restore default ».
-  - `GET /api/v1/bms/:id/settings` (ancienne lecture groupée) reste disponible.
+    numéro de série, court-circuit, résistance de mesure. Non disponibles (CAN comme
+    RS485) : affichage de l'écran Daly, Bluetooth, « Restore default ».
+  - `GET /api/v1/bms/:id/settings` (ancienne lecture groupée) : bus CAN seulement
+    (`transmit = true`) ; 409 en lecture RS485.
 - **Mode de `can0`** : `contrib/can0-listen.service` lit `CAN0_LISTEN_ONLY` dans
   `/etc/daly-bms/can0.env` (`on` par défaut, sans fichier). `transmit = true` exige
   `CAN0_LISTEN_ONLY=off` puis `sudo systemctl restart can0-listen`. Retour arrière :
@@ -903,8 +934,10 @@ cycles, MOS, chauffage, SOH, équilibrage et alarmes (protocole : `docs/protocol
   requête, mot de passe et `confirm: true` obligatoires (voir `can/write` et `can/command`
   ci-dessus). Horloge :
   `POST /api/v1/bms/:id/can/clock` (`{"password", "confirm": true}`) met l'horloge du BMS à
-  l'heure locale du Pi5 : lecture, écriture `0x161A`, accusé, relecture. Réponse 200 si
-  l'accusé vaut 1 et que la relecture est à ±5 s, 502 sinon, avec le compte rendu
+  l'heure locale du Pi5 : lecture, écriture (RS485 : FC16 de 3 registres à `0x123` ; CAN :
+  `0x161A`), accusé, relecture. Réponse 200 si la relecture est à ±5 s et que l'accusé vaut 1
+  (RS485 : accusé conforme ou absent, relecture toutes les 2 s pendant 60 s au plus), 502
+  sinon, avec le compte rendu
   (`before`, `written`, `ack`, `after`, `difference_s`). Chaque écriture est journalisée
   (`journalctl -u daly-bms | grep ÉCRITURE`). Avec `write_enabled = false` : 409.
 - **Bus-off** : le dongle refuse `restart-ms` ; `can0-busoff-watch.service` relance
