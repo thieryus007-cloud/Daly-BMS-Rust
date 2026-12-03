@@ -111,7 +111,7 @@
   </nav>
   <main class="pb-main" id="pb-main"></main>
   <aside class="pb-actions">
-    <button id="act-read" onclick="pbReadAll()"><span class="ic">🔍</span>Tout lire</button>
+    <button id="act-read" onclick="pbReadAll(true)"><span class="ic">🔍</span>Tout lire</button>
     <button id="act-write" onclick="pbWriteChanged()"><span class="ic">✏️</span>Écrire les modifications</button>
     <button id="act-load" onclick="document.getElementById('pb-file').click()"><span class="ic">📂</span>Charger un fichier</button>
     <button id="act-save" onclick="pbSaveFile()"><span class="ic">💾</span>Enregistrer le fichier</button>
@@ -261,15 +261,17 @@ function pbFillValues() {
 }
 
 // ─── Lecture ─────────────────────────────────────────────────────────────────
-function pbReadAll() {
+function pbReadAll(refresh) {
   if (PB.screen === 'monitoring') return;
   const main = document.getElementById('pb-main');
   const key = cacheKey(), bms = PB.bms, screen = PB.screen;
   const note = document.createElement('div');
-  note.className = 'pb-loading'; note.textContent = 'Lecture ' + viaText() + '…';
+  note.className = 'pb-loading';
+  note.textContent = 'Lecture ' + viaText() + '…' + (PB.catalog.transport === 'rs485'
+    ? " La première lecture d'un pack peut durer jusqu'à 75 s : la carte recharge alors les paramètres de son BMS." : '');
   main.prepend(note);
   document.getElementById('act-read').disabled = true;
-  fetch('/api/v1/bms/' + bms + '/can/screen/' + screen).then(function(r) { return r.json(); }).then(function(d) {
+  fetch('/api/v1/bms/' + bms + '/can/screen/' + screen + (refresh ? '?refresh=true' : '')).then(function(r) { return r.json(); }).then(function(d) {
     note.remove();
     document.getElementById('act-read').disabled = false;
     if (d.error) { const e = document.createElement('div'); e.className = 'pb-error'; e.textContent = d.error; main.prepend(e); return; }

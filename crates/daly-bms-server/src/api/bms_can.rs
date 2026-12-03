@@ -4,7 +4,7 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -47,9 +47,11 @@ impl ParamBackend {
         }
     }
 
-    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen) -> Result<catalog::ScreenReading, String> {
+    /// `refresh` : relire les paramètres au lieu de ceux en mémoire (cartes seulement ; le
+    /// CAN relit toujours).
+    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen, refresh: bool) -> Result<catalog::ScreenReading, String> {
         match self {
-            Self::Wnt(c) => c.read_screen(pack, screen).await,
+            Self::Wnt(c) => c.read_screen(pack, screen, refresh).await,
             Self::Can(c) => c.read_screen(pack, screen).await,
         }
     }
@@ -123,8 +125,19 @@ pub async fn get_live(Path(id): Path<String>, State(state): State<AppState>) -> 
     }
 }
 
-/// GET /api/v1/bms/:id/can/screen/:screen — lit tous les champs d'un écran.
-pub async fn get_screen(Path((id, screen)): Path<(String, String)>, State(state): State<AppState>) -> Response {
+#[derive(Deserialize, Default)]
+pub struct ScreenQuery {
+    /// Relire les paramètres sur les cartes au lieu de ceux en mémoire (moins de 10 min).
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+/// GET /api/v1/bms/:id/can/screen/:screen[?refresh=true] — lit tous les champs d'un écran.
+pub async fn get_screen(
+    Path((id, screen)): Path<(String, String)>,
+    Query(q): Query<ScreenQuery>,
+    State(state): State<AppState>,
+) -> Response {
     let Some(screen) = catalog::Screen::parse(&screen) else {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Écran inconnu" }))).into_response();
     };
@@ -135,7 +148,7 @@ pub async fn get_screen(Path((id, screen)): Path<(String, String)>, State(state)
         Ok(s) => s,
         Err(e) => return e,
     };
-    match client.read_screen(snap.address, screen).await {
+    match client.read_screen(snap.address, screen, q.refresh).await {
         Ok(r) => Json(json!({ "bms": format!("{:#04x}", snap.address), "reading": r })).into_response(),
         Err(e) => (StatusCode::GATEWAY_TIMEOUT, Json(json!({ "error": e }))).into_response(),
     }

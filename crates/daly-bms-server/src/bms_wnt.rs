@@ -31,7 +31,7 @@
 //! dans les mêmes silences de ligne que le relevé temps réel. Écritures comme BMSTool : FC06
 //! au registre lu, ou FC16 sans octet de longueur (format Daly) pour plusieurs registres.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -82,8 +82,6 @@ const READ_ATTEMPTS: u32 = 3;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 /// Délai maximal d'une opération demandée, attente dans la file comprise.
 const JOB_DEADLINE: Duration = Duration::from_secs(15);
-/// Relectures après une écriture, une par seconde (la carte répond depuis un cache).
-const READBACK_TRIES: u32 = 20;
 /// Écart toléré entre l'horloge relue et l'heure attendue.
 const CLOCK_TOLERANCE_S: i64 = 5;
 /// Registres de l'horloge du BMS (année − 2000 | mois, jour | heure, minute | seconde).
@@ -337,6 +335,7 @@ struct Stats {
     skipped_bytes: u64,
     jobs: u64,
     job_timeouts: u64,
+    empty_blocks: u64,
 }
 
 /// Opération demandée par la page « Paramétrages BMS ».
@@ -669,6 +668,8 @@ async fn serve(
     let mut tmp = [0u8; 512];
     let mut stats_at = Instant::now();
     let listen_until = Instant::now() + LISTEN_FIRST;
+    // Packs dont la carte renvoie un bloc vide, depuis quand.
+    let mut empty_since: BTreeMap<u8, Instant> = BTreeMap::new();
     loop {
         match tokio::time::timeout(Duration::from_millis(5), stream.read(&mut tmp)).await {
             Ok(Ok(0)) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "port fermé")),
@@ -691,6 +692,19 @@ async fn serve(
                 _ => None,
             };
             if let Some((pack, regs)) = sched.on_frame(frame, now) {
+                // Bloc vide : la carte n'a pas de données de son BMS (rechargement de ses
+                // paramètres, liaison perdue) — rien n'est transmis, le pack vieillit.
+                if is_empty_image(&regs) {
+                    sched.stats.empty_blocks += 1;
+                    empty_since.entry(pack).or_insert_with(|| {
+                        warn!(pack, "RS485 WNT : la carte renvoie un bloc temps réel vide (0 cellule) — ignoré");
+                        now
+                    });
+                    continue;
+                }
+                if let Some(t) = empty_since.remove(&pack) {
+                    info!(pack, after_s = now.duration_since(t).as_secs(), "RS485 WNT : bloc temps réel de nouveau complet");
+                }
                 if sched.seen.insert(pack, true).is_none() {
                     info!(pack, voltage = f32::from(regs[56]) / 10.0, soc = f32::from(regs[58]) / 10.0,
                         "RS485 WNT : premier relevé complet du pack");
@@ -716,7 +730,8 @@ async fn serve(
         if stats_at.elapsed() >= STATS_EVERY {
             let s = &sched.stats;
             info!(broadcasts = s.broadcasts, replies = s.replies, timeouts = s.timeouts, skipped_bytes = s.skipped_bytes,
-                jobs = s.jobs, job_timeouts = s.job_timeouts, "RS485 WNT : statistiques des 10 dernières minutes");
+                jobs = s.jobs, job_timeouts = s.job_timeouts, empty_blocks = s.empty_blocks,
+                "RS485 WNT : statistiques des 10 dernières minutes");
             sched.stats = Stats::default();
             stats_at = Instant::now();
         }
@@ -727,16 +742,41 @@ async fn serve(
 // Paramètres (page « Paramétrages BMS »)
 // =============================================================================
 
-/// Plages de lecture (premier registre, nombre ≤ [`MAX_READ`]) couvrant les registres `regs`.
-pub fn read_ranges(regs: &BTreeSet<u16>) -> Vec<(u16, u16)> {
-    let mut out: Vec<(u16, u16)> = Vec::new();
-    for &r in regs {
-        match out.last_mut() {
-            Some((start, count)) if r - *start < MAX_READ => *count = r - *start + 1,
-            _ => out.push((r, 1)),
-        }
-    }
-    out
+/// Zones de paramètres lues en bloc (≤ [`MAX_READ`] registres), chacune avec des valeurs
+/// connues non nulles : une réponse entièrement nulle signale une carte qui n'a pas (encore)
+/// les paramètres de son BMS.
+///
+/// Constaté le 03/12/2026 : la première lecture de paramètres après environ une minute sans
+/// lecture fait recharger à la carte les paramètres de son BMS, pendant 35 à 45 s. Pendant ce
+/// temps la carte 1 renvoie des zones nulles et un bloc temps réel vide, la carte 2 ne répond
+/// plus ; la carte 3 n'est pas affectée. Les lectures suivantes ne perturbent rien. D'où une
+/// lecture groupée, gardée en mémoire, et des zones nulles relues plutôt qu'affichées.
+pub const PARAM_CHUNKS: [(u16, u16); 6] = [(0x100, 64), (0x140, 56), (0x178, 64), (0x1B8, 40), (0x1E0, 32), (0x220, 12)];
+/// Durée pendant laquelle les écrans se servent des paramètres lus, sans rien émettre.
+const PARAM_CACHE_TTL: Duration = Duration::from_secs(600);
+/// Attente maximale de paramètres complets (rechargement par la carte compris).
+const PARAM_READ_DEADLINE: Duration = Duration::from_secs(75);
+/// Intervalle entre deux essais d'une zone nulle ou sans réponse.
+const NOT_READY_RETRY: Duration = Duration::from_secs(3);
+/// Relecture après une écriture : intervalle et durée maximale.
+const READBACK_EVERY: Duration = Duration::from_secs(2);
+const READBACK_FOR: Duration = Duration::from_secs(60);
+
+/// Zone de [`PARAM_CHUNKS`] contenant les registres `start .. start + count`.
+fn chunk_of(start: u16, count: u16) -> Option<(u16, u16)> {
+    PARAM_CHUNKS.iter().copied().find(|&(s, n)| start >= s && start + count <= s + n)
+}
+
+/// Bloc temps réel vide (0 cellule) : la carte n'a pas de données de son BMS.
+pub fn is_empty_image(regs: &[u16; REG_COUNT]) -> bool {
+    regs[60] == 0
+}
+
+/// Paramètres lus pour un pack.
+#[derive(Debug, Clone)]
+struct ParamSet {
+    regs: BTreeMap<u16, u16>,
+    read_at: Instant,
 }
 
 /// Valeur d'un champ à partir des registres lus.
@@ -756,13 +796,15 @@ fn clock_of(regs: &[u16]) -> Option<chrono::NaiveDateTime> {
 /// servies par la boucle [`run`] entre deux relevés temps réel.
 pub struct WntParams {
     jobs: mpsc::UnboundedSender<Job>,
+    /// Paramètres lus, par pack ; le verrou sérialise aussi les lectures complètes.
+    params: tokio::sync::Mutex<BTreeMap<u8, ParamSet>>,
 }
 
 impl WntParams {
     /// Client et file à passer à [`run`].
     pub fn channel() -> (Self, mpsc::UnboundedReceiver<Job>) {
         let (jobs, rx) = mpsc::unbounded_channel();
-        (Self { jobs }, rx)
+        (Self { jobs, params: tokio::sync::Mutex::new(BTreeMap::new()) }, rx)
     }
 
     async fn submit(&self, pack: u8, op: Op) -> Result<OpResult, String> {
@@ -789,45 +831,100 @@ impl WntParams {
         }
     }
 
-    /// Lit les registres des champs `fields`, regroupés en requêtes. Erreur si la première
-    /// requête reste sans réponse ; sinon registres lus et nombre de requêtes sans réponse.
-    async fn read_fields(&self, pack: u8, fields: &[&catalog::Field]) -> Result<(BTreeMap<u16, u16>, usize), String> {
-        let needed: BTreeSet<u16> = fields.iter().filter_map(|f| f.modbus).flat_map(|(s, n)| s..s + n).collect();
+    /// Lit des zones de paramètres ; une zone nulle ou sans réponse est relue toutes les 3 s
+    /// jusqu'à `deadline` (un seul passage si l'échéance est déjà proche). Renvoie les
+    /// registres lus et les zones restées manquantes.
+    async fn read_chunks(&self, pack: u8, chunks: &[(u16, u16)], deadline: Instant) -> (BTreeMap<u16, u16>, Vec<(u16, u16)>) {
         let mut regs = BTreeMap::new();
-        let mut unanswered = 0;
-        for (k, (start, count)) in read_ranges(&needed).into_iter().enumerate() {
-            match self.read_registers(pack, start, count).await {
-                Ok(values) => regs.extend((start..).zip(values)),
-                Err(e) if k == 0 => {
-                    warn!(pack, error = %e, "RS485 WNT : le pack ne répond pas à la lecture des paramètres");
-                    return Err(format!("Le pack {pack} ne répond pas aux lectures de paramètres ({e})"));
-                }
-                Err(e) => {
-                    unanswered += 1;
-                    warn!(pack, start = %format!("0x{start:03X}"), count, error = %e, "RS485 WNT : lecture de paramètres sans réponse");
+        let mut todo = chunks.to_vec();
+        let mut waiting_logged = false;
+        loop {
+            let mut missing = Vec::new();
+            for (start, count) in todo {
+                match self.read_registers(pack, start, count).await {
+                    Ok(values) if values.iter().any(|&v| v != 0) => regs.extend((start..).zip(values)),
+                    _ => missing.push((start, count)),
                 }
             }
+            if missing.is_empty() || Instant::now() + NOT_READY_RETRY >= deadline {
+                return (regs, missing);
+            }
+            if !waiting_logged {
+                info!(pack, missing = missing.len(),
+                    "RS485 WNT : paramètres pas encore disponibles (zones nulles ou sans réponse) — nouvel essai toutes les 3 s");
+                waiting_logged = true;
+            }
+            tokio::time::sleep(NOT_READY_RETRY).await;
+            todo = missing;
         }
-        Ok((regs, unanswered))
     }
 
-    /// Lit tous les champs d'un écran.
-    pub async fn read_screen(&self, pack: u8, screen: catalog::Screen) -> Result<catalog::ScreenReading, String> {
+    /// Paramètres d'un pack : ceux en mémoire s'ils ont moins de 10 min (sauf `refresh`),
+    /// sinon toutes les zones relues. Renvoie les registres, le nombre de zones manquantes
+    /// et si la mémoire a servi.
+    async fn param_set(&self, pack: u8, refresh: bool) -> Result<(BTreeMap<u16, u16>, usize, bool), String> {
+        let mut cache = self.params.lock().await;
+        if !refresh {
+            if let Some(p) = cache.get(&pack).filter(|p| p.read_at.elapsed() < PARAM_CACHE_TTL) {
+                return Ok((p.regs.clone(), 0, true));
+            }
+        }
+        let (regs, missing) = self.read_chunks(pack, &PARAM_CHUNKS, Instant::now() + PARAM_READ_DEADLINE).await;
+        if regs.is_empty() {
+            warn!(pack, "RS485 WNT : le pack ne répond pas à la lecture des paramètres");
+            return Err(format!(
+                "Le pack {pack} ne répond pas aux lectures de paramètres (aucune zone lue en {} s)",
+                PARAM_READ_DEADLINE.as_secs()
+            ));
+        }
+        if missing.is_empty() {
+            cache.insert(pack, ParamSet { regs: regs.clone(), read_at: Instant::now() });
+        } else {
+            cache.remove(&pack);
+            let zones: Vec<String> = missing.iter().map(|(s, n)| format!("0x{s:03X}+{n}")).collect();
+            warn!(pack, zones = %zones.join(" "), "RS485 WNT : paramètres incomplets (zones nulles ou sans réponse)");
+        }
+        Ok((regs, missing.len(), false))
+    }
+
+    /// Lit tous les champs d'un écran (paramètres en mémoire, ou relus si `refresh`).
+    pub async fn read_screen(
+        &self,
+        pack: u8,
+        screen: catalog::Screen,
+        refresh: bool,
+    ) -> Result<catalog::ScreenReading, String> {
         let t0 = Instant::now();
-        let fields: Vec<&catalog::Field> = catalog::catalog().iter().filter(|f| f.screen == screen).collect();
-        let (regs, unanswered) = self.read_fields(pack, &fields).await?;
-        let values = fields
+        let (regs, unanswered, cached) = self.param_set(pack, refresh).await?;
+        let values = catalog::catalog()
             .iter()
+            .filter(|f| f.screen == screen)
             .map(|f| catalog::FieldValue { key: f.key.clone(), value: value_of(f, &regs) })
             .collect();
         let duration_ms = t0.elapsed().as_millis() as u64;
-        info!(pack, screen = ?screen, unanswered, duration_ms, "RS485 WNT : écran lu");
+        if !cached {
+            info!(pack, screen = ?screen, unanswered, duration_ms, "RS485 WNT : paramètres lus");
+        }
         Ok(catalog::ScreenReading { values, unanswered, duration_ms })
     }
 
-    async fn read_field(&self, pack: u8, field: &catalog::Field) -> Result<Option<ParamValue>, String> {
-        let (regs, _) = self.read_fields(pack, &[field]).await?;
+    /// Valeur actuelle d'un champ relue sur la carte (sa zone entière) ; erreur si la zone
+    /// reste nulle ou sans réponse jusqu'à `deadline`.
+    async fn read_field(&self, pack: u8, field: &catalog::Field, deadline: Instant) -> Result<Option<ParamValue>, String> {
+        let (start, n) = field
+            .modbus
+            .ok_or_else(|| format!("« {} » n'a pas de registre Modbus connu", field.label))?;
+        let chunk = chunk_of(start, n).ok_or_else(|| format!("« {} » hors des zones de paramètres", field.label))?;
+        let (regs, missing) = self.read_chunks(pack, &[chunk], deadline).await;
+        if !missing.is_empty() {
+            return Err(format!("Le pack {pack} ne fournit pas la valeur de « {} »", field.label));
+        }
         Ok(value_of(field, &regs))
+    }
+
+    /// Oublie les paramètres en mémoire d'un pack (après une écriture ou une commande).
+    async fn forget(&self, pack: u8) {
+        self.params.lock().await.remove(&pack);
     }
 
     /// Écrit des registres. Accusé au format du CAN : `Some(1)` écho conforme, `Some(0)`
@@ -852,8 +949,9 @@ impl WntParams {
         }
     }
 
-    /// Écrit un champ : lecture de la valeur actuelle (abandon si le pack ne répond pas),
-    /// écriture, accusé, puis relecture chaque seconde jusqu'à concordance (20 s au plus).
+    /// Écrit un champ : lecture de la valeur actuelle (abandon si le pack ne la fournit pas),
+    /// écriture, accusé, puis relecture toutes les 2 s jusqu'à concordance (60 s au plus : la
+    /// carte peut recharger les paramètres de son BMS).
     /// Vérifié si la valeur relue est la valeur demandée et que l'accusé est conforme — ou,
     /// sans accusé reconnu, si la valeur a effectivement changé.
     pub async fn write_field(
@@ -867,16 +965,18 @@ impl WntParams {
             .modbus
             .ok_or_else(|| format!("« {} » n'a pas de registre Modbus connu", field.label))?;
         let before = self
-            .read_field(pack, field)
+            .read_field(pack, field, Instant::now() + PARAM_READ_DEADLINE)
             .await
             .map_err(|e| format!("{e} — rien n'a été écrit"))?;
         let ack = self.write(pack, start, values).await;
+        self.forget(pack).await;
         let mut after = None;
         let mut readback_ok = false;
-        let tries = if ack == Some(0) { 1 } else { READBACK_TRIES };
-        for _ in 0..tries {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            after = self.read_field(pack, field).await.ok().flatten();
+        let until = Instant::now() + if ack == Some(0) { READBACK_EVERY } else { READBACK_FOR };
+        while Instant::now() < until {
+            tokio::time::sleep(READBACK_EVERY).await;
+            // Un seul passage par relecture : échéance immédiate.
+            after = self.read_field(pack, field, Instant::now()).await.ok().flatten();
             if after.as_ref().is_some_and(|a| catalog::matches(field, input, a)) {
                 readback_ok = true;
                 break;
@@ -910,6 +1010,7 @@ impl WntParams {
             .map_err(|e| format!("Le pack {pack} ne répond pas — commande non envoyée ({e})"))?;
         let (reg, value) = cmd.modbus;
         let ack = self.write(pack, reg, vec![value]).await;
+        self.forget(pack).await;
         warn!(pack, command = cmd.key, ack = ?ack, "RS485 WNT : COMMANDE envoyée au BMS");
         Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack })
     }
@@ -918,8 +1019,8 @@ impl WntParams {
         Ok(clock_of(&self.read_registers(pack, CLOCK_REG, 3).await?))
     }
 
-    /// Met l'horloge du pack à `now` (FC16 au registre 0x123), puis relit chaque seconde
-    /// (20 s au plus) jusqu'à ±5 s de l'heure attendue.
+    /// Met l'horloge du pack à `now` (FC16 au registre 0x123), puis relit toutes les 2 s
+    /// (60 s au plus) jusqu'à ±5 s de l'heure attendue.
     pub async fn set_clock(&self, pack: u8, now: chrono::NaiveDateTime) -> Result<ClockWrite, String> {
         let regs = catalog::clock_registers(&now).ok_or_else(|| format!("heure du Pi5 hors plage : {now}"))?;
         let before = self
@@ -927,12 +1028,13 @@ impl WntParams {
             .await
             .map_err(|e| format!("Le pack {pack} ne répond pas à la lecture de l'horloge ({e}) — rien n'a été écrit"))?;
         let ack = self.write(pack, CLOCK_REG, regs.to_vec()).await;
+        self.forget(pack).await;
         let written_at = Instant::now();
         let mut after = None;
         let mut difference_s = None;
         if ack != Some(0) {
-            for _ in 0..READBACK_TRIES {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+            while written_at.elapsed() < READBACK_FOR {
+                tokio::time::sleep(READBACK_EVERY).await;
                 after = self.read_clock(pack).await.ok().flatten();
                 let expected = now + chrono::Duration::from_std(written_at.elapsed()).unwrap_or_default();
                 difference_s = after.map(|a| (a - expected).num_seconds());
@@ -1278,21 +1380,17 @@ mod tests {
     }
 
     #[test]
-    fn screens_read_in_few_requests() {
-        let ranges = |screen: catalog::Screen| {
-            let needed: BTreeSet<u16> = catalog::catalog()
-                .iter()
-                .filter(|f| f.screen == screen)
-                .filter_map(|f| f.modbus)
-                .flat_map(|(s, n)| s..s + n)
-                .collect();
-            read_ranges(&needed)
-        };
-        assert_eq!(ranges(catalog::Screen::Monitoring), vec![(0x178, 21)]);
-        assert_eq!(ranges(catalog::Screen::ParameterRw), vec![(0x11A, 64), (0x15A, 20), (0x1C3, 39), (0x227, 4)]);
-        assert_eq!(ranges(catalog::Screen::Manufacturing), vec![(0x100, 45), (0x170, 43), (0x1F5, 50)]);
-        assert_eq!(ranges(catalog::Screen::ActiveBalancing), vec![(0x115, 63), (0x157, 1), (0x1EA, 18)]);
-        assert_eq!(ranges(catalog::Screen::Engineering), vec![(0x11E, 1), (0x16E, 2), (0x1F8, 1)]);
+    fn every_field_lies_in_one_param_chunk() {
+        for f in catalog::catalog() {
+            if let Some((start, n)) = f.modbus {
+                assert!(chunk_of(start, n).is_some(), "{} (0x{start:03X}+{n}) hors des zones", f.key);
+            }
+        }
+        assert!(PARAM_CHUNKS.iter().all(|&(_, n)| n <= MAX_READ));
+        assert_eq!(chunk_of(0x123, 3), Some((0x100, 64)));
+        assert_eq!(chunk_of(0x13F, 2), None, "à cheval sur deux zones");
+        assert!(!is_empty_image(&block_regs()));
+        assert!(is_empty_image(&[0; REG_COUNT]));
         assert_eq!(clock_of(&[0x1a0c, 0x030b, 0x3704]).map(|t| t.to_string()).as_deref(), Some("2026-12-03 11:55:04"));
     }
 }
