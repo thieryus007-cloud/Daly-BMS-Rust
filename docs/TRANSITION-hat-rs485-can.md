@@ -10,7 +10,7 @@
 > écriture. RS485_0 (`/dev/ttySC0`) porte le bus ATS / ET112 / PRALRAN (`[serial] port`) ;
 > l'adaptateur FTDI reste branché, sans fils, pour le retour arrière. Le port CAN n'est
 > pas câblé ; son oscillateur (16 MHz) est vérifié en boucle interne (17 h 20). Son
-> utilisation est à décider (04/12).
+> utilisation est à décider avec l'utilisateur le 04/12/2026 (prochaine étape).
 
 Document de reprise pour une nouvelle session. Il fait suite à
 `docs/TRANSITION-gestion-bms-can.md` (gestion des BMS par le bus CAN des cartes parallèles) et

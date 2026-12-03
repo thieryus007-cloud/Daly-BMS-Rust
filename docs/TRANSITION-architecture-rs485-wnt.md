@@ -8,8 +8,8 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 1. Lire ce document en entier, puis `CLAUDE.md`, `docs/TRANSITION-gestion-bms-can.md` §3 (règles
    de travail) et §8.4 (incident du 02/12/2026), `docs/TRANSITION-hat-rs485-can.md` §3, §4 et
    §5.1, `docs/protocole-can-dl-wnt.md`.
-2. Poser les questions du §5 avant toute action sur le matériel.
-3. Suivre les étapes du §6, dans l'ordre.
+2. Le §0 donne l'état en service et la prochaine étape (port CAN du HAT, à décider le
+   04/12/2026). Les §5 et §6 datent d'avant la mise en service.
 
 ## 0. État actuel (03/12/2026) — option A en service : temps réel, paramètres, écritures
 
@@ -169,12 +169,16 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 - **Écritures depuis la page « Paramétrages BMS »** : actives en permanence ; chaque écriture
   exige le mot de passe et la confirmation, et est journalisée
   (`journalctl -u daly-bms | grep -E 'ÉCRITURE|COMMANDE'`).
-- **Pas encore fait** (décision de l'utilisateur attendue) :
+- **Commandes laissées sans essai — décision de l'utilisateur du 03/12/2026** (« les
+  commandes les plus intéressantes ont été validées ») ; ne pas les essayer sans nouvelle
+  demande de sa part :
   - apprentissage de capacité (`0x20F`) : réglage OFF/ON permanent selon BMSTool, valeur
-    non fournie par les cartes → valeur d'origine inconnue, commande non essayée (lisible
-    par BMSTool en Bluetooth) ;
+    non fournie par les cartes → valeur d'origine inconnue (lisible par BMSTool en
+    Bluetooth) ;
   - redémarrage (`0xF0`), veille (`0xF1`, réveil par bouton ou chargeur) et mode ingénieur
     (`0xFD`, effet non documenté, sans commande inverse) : code prêt, aucune envoyée.
+- **Prochaine étape (04/12/2026)** : décider avec l'utilisateur si le port CAN du HAT
+  (`can0`, MCP2515, oscillateur 16 MHz vérifié, non câblé) est utilisé, et pour quoi.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
