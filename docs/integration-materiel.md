@@ -66,7 +66,7 @@
 ## 1. Vue d'ensemble des bus RS485 et CAN
 
 ```
-Bus RS485 /dev/serial/by-id/…BG03CWA2 (9600-8N1) — Pi5 seul maître, Modbus RTU
+Bus RS485 HAT RS485_0 /dev/ttySC0 (9600-8N1) — Pi5 seul maître, Modbus RTU
 │
 ├── 0x05 → PRALRAN irradiance
 ├── 0x06 → ATS CHINT NXZB
@@ -121,7 +121,8 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
 - **HAT** : `/boot/firmware/config.txt` contient `dtparam=spi=on`,
   `dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25` et
   `dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24`. RS485_0 =
-  `/dev/ttySC0` (libre), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT n'est pas câblé.
+  `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT
+  n'est pas câblé.
 - **Retour arrière** : l'adaptateur CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`)
   reste branché sans câble ; recâbler la chaîne dessus et remettre son chemin dans
   `rs485_port`. L'ancien montage CAN (dongle DSD TECH SH-C31G sur la prise CAN d'une
@@ -154,6 +155,10 @@ Bus `/dev/ttyUSB0` — paramètres : 9600 bauds, 8N1 :
 > **Adresses déjà prises (à ne pas réutiliser)** : `0x01`, `0x02`, `0x03`, `0x05`, `0x06`, `0x07`, `0x08`, `0x09`.
 
 ### 2.1 Chemin série stable `/dev/serial/by-id` (audit 2026-06 §14)
+
+> Les ports du HAT (`/dev/ttySC0` pour ce bus, `/dev/ttySC1` pour les cartes Daly) ne
+> sont pas des périphériques USB : leurs noms sont fixes. Ce paragraphe ne concerne que
+> les adaptateurs USB-RS485 (FTDI, CH340), gardés pour le retour arrière.
 
 `/dev/ttyUSB0` est un nom **instable** : après un débranchement/rebranchement
 de l'adaptateur USB-RS485 (ou un glitch USB), le kernel peut ré-énumérer le

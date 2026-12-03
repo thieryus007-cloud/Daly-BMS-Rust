@@ -179,7 +179,7 @@ Pi5 (192.168.1.141, pi5compute)
   mosquitto-broker (systemd, :1883 + :9001 WS)
     └── bridge unique pi5-nanopi → GX 192.168.1.120:1883
   daly-bms-server (systemd, :8080)
-    ├── RS485 (FTDI, /dev/serial/by-id) → 3 ET112 + ATS + PRALRAN
+    ├── RS485 HAT RS485_0 /dev/ttySC0 → 3 ET112 + ATS + PRALRAN
     ├── RS485 HAT /dev/ttySC1 (Modbus 0x80 + DIP) → 3 BMS via la chaîne des cartes DL-WNT
     ├── REST API + WebSocket :8080
     ├── PromQL compat (/api/v1/query, /api/v1/query_range) ← Grafana datasource
@@ -317,7 +317,8 @@ jamais le changer.
 | 2 | BMS-320Ah | `battery.mqtt_2` | `bms/2/venus` | 152 |
 | 3 | BMS-620Ah | `battery.mqtt_3` | `bms/3/venus` | 153 |
 
-Bus RS485 (`/dev/serial/by-id/…BG03CWA2`) :
+Bus RS485 (HAT, port RS485_0 = `/dev/ttySC0`, `[serial] port` ; retour arrière : adaptateur FTDI
+`/dev/serial/by-id/…BG03CWA2`, resté branché en USB) :
 
 | Addr | Appareil | Type D-Bus | Topic MQTT | Instance |
 |------|----------|-----------|------------|----------|

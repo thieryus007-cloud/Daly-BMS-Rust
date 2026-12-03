@@ -23,6 +23,12 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   `rs485_baud = 9600`. Sauvegardes : `config.toml.bak.20261203-avant-rs485` (avant le
   RS485), `config.toml.bak.20261203-135127-avant-ecriture-permanente` (avant
   `write_enabled = true`), `config.toml.bak.20261203-150300-avant-hat-ttySC1` (port CH340).
+- **Bus ATS / ET112 / PRALRAN** sur le HAT, port RS485_0 : `[serial] port = "/dev/ttySC0"`
+  depuis le 03/12 à 15 h 55 (sauvegarde `config.toml.bak.20261203-155526-avant-hat-ttySC0`,
+  port FTDI). Fils de l'adaptateur FTDI déplacés A → A, B → B, masse → G, cavalier 120R en
+  place ; 5 appareils lus, 0 délai dépassé, 0 erreur CRC ; GX : ET112, météo et ATS
+  connectés. L'adaptateur FTDI reste branché en USB, sans fils : retour arrière = remettre
+  les fils dessus et restaurer la sauvegarde.
 - **HAT RS485 CAN (B)** (Waveshare, vendu par Spotpear) : `/boot/firmware/config.txt`,
   section `[all]` (sauvegarde `config.txt.bak.20261203-143833-avant-hat`) :
 
@@ -34,7 +40,7 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 
   - `sc16is752-spi1` est obsolète sous le noyau 6.18 (README des overlays) ; quartz du
     SC16IS752 = 14,7456 MHz (valeur par défaut, confirmée : trames correctes à 9600).
-  - RS485_0 = `/dev/ttySC0` (libre), RS485_1 = `/dev/ttySC1` (chaîne des cartes),
+  - RS485_0 = `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1` (chaîne des cartes),
     `root:dialout` ; `dalybms` est dans `dialout`.
   - CAN : `MCP2515 successfully initialized`, `can0` monté (écoute seule par
     `can0-listen.service`), rien de câblé ; l'oscillateur 16 MHz n'est pas vérifié.
@@ -149,8 +155,7 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   (`journalctl -u daly-bms | grep -E 'ÉCRITURE|COMMANDE'`).
 - **Pas encore fait** :
   - commandes autres que les MOS (équilibrage, limitation, chauffage forcé, apprentissage,
-    redémarrage, veille, mode ingénieur) : code prêt, aucune envoyée ;
-  - RS485_0 du HAT : bus ATS / ET112 / PRALRAN encore sur l'adaptateur FTDI.
+    redémarrage, veille, mode ingénieur) : code prêt, aucune envoyée.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code

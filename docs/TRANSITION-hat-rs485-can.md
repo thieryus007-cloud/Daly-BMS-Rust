@@ -4,11 +4,12 @@
 > `docs/TRANSITION-architecture-rs485-wnt.md` (chaîne RS485 des cartes WNT ou liaison directe
 > avec chaque BMS). Les §3, §4 et §5.1 ci-dessous restent valables.
 >
-> **État du HAT (03/12/2026, 15 h 03)** : configuré (`dtparam=spi=on`, overlays
+> **État du HAT (03/12/2026, 15 h 55)** : configuré (`dtparam=spi=on`, overlays
 > `mcp2515-can0` et `sc16is75x-spi`, voir `docs/TRANSITION-architecture-rs485-wnt.md` §0).
 > RS485_1 (`/dev/ttySC1`) porte la chaîne des cartes parallèles Daly, en lecture et en
-> écriture. RS485_0 (`/dev/ttySC0`) est libre : l'ATS, les ET112 et le PRALRAN restent
-> sur l'adaptateur FTDI. Le port CAN n'est pas câblé.
+> écriture. RS485_0 (`/dev/ttySC0`) porte le bus ATS / ET112 / PRALRAN (`[serial] port`) ;
+> l'adaptateur FTDI reste branché, sans fils, pour le retour arrière. Le port CAN n'est
+> pas câblé.
 
 Document de reprise pour une nouvelle session. Il fait suite à
 `docs/TRANSITION-gestion-bms-can.md` (gestion des BMS par le bus CAN des cartes parallèles) et
