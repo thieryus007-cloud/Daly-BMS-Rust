@@ -69,6 +69,13 @@ request_gap_ms      = 20      # intervalle minimal entre deux requêtes (écran 
 # passe et confirmation, vérifiées par relecture. Exige transmit = true.
 # Aujourd'hui : mise à l'heure de l'horloge (POST /api/v1/bms/:id/can/clock).
 write_enabled       = false
+# Lecture par la chaîne RS485 des cartes (Pi5 → WNT-1 port 1 → WNT-2 → WNT-3, sans CAN
+# entre les cartes) : Modbus RTU, carte DIP N à l'adresse 0x80 + N, réponses 0x50 + N.
+# Les BMS restent au board number 1. Avec rs485_port renseigné, interface peut être vide
+# (alors transmit = false). Port USB-RS485 CH340 du Pi5 :
+#   rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+rs485_port          = ""
+rs485_baud          = 9600
 
 
 [api]

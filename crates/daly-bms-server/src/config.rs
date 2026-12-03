@@ -180,10 +180,19 @@ impl AppConfig {
             nz("bms_can.publish_interval_ms", self.bms_can.publish_interval_ms)?;
             nz("bms_can.stale_after_ms", self.bms_can.stale_after_ms)?;
             nz("bms_can.request_timeout_ms", self.bms_can.request_timeout_ms)?;
+            let has_can = !self.bms_can.interface.trim().is_empty();
+            let has_rs485 = !self.bms_can.rs485_port.trim().is_empty();
             anyhow::ensure!(
-                !self.bms_can.interface.trim().is_empty(),
-                "config invalide : `bms_can.interface` est vide"
+                has_can || has_rs485,
+                "config invalide : `bms_can.interface` et `bms_can.rs485_port` sont vides"
             );
+            anyhow::ensure!(
+                has_can || !self.bms_can.transmit,
+                "config invalide : `bms_can.transmit = true` exige `bms_can.interface`"
+            );
+            if has_rs485 {
+                nz("bms_can.rs485_baud", u64::from(self.bms_can.rs485_baud))?;
+            }
             anyhow::ensure!(
                 !self.bms_can.write_enabled || self.bms_can.transmit,
                 "config invalide : `bms_can.write_enabled = true` exige `bms_can.transmit = true`"
@@ -292,15 +301,27 @@ pub struct SerialConfig {
 /// request_timeout_ms  = 250      # attente d'une réponse de paramètre
 /// request_gap_ms      = 20       # intervalle minimal entre deux requêtes
 /// write_enabled       = false    # écritures manuelles dans les BMS (niveau 3)
+/// rs485_port          = ""       # chaîne RS485 des cartes (Modbus 0x80 + DIP)
+/// rs485_baud          = 9600
 /// ```
 ///
 /// `transmit = true` exige que `can0` soit configurée sans `listen-only`
 /// (`CAN0_LISTEN_ONLY=off` dans `/etc/daly-bms/can0.env`). Les requêtes partent
 /// avec la source 0x80, la seule à laquelle les cartes répondent.
+///
+/// Lecture par la chaîne RS485 des cartes (sans CAN entre les cartes) :
+///
+/// ```toml
+/// [bms_can]
+/// enabled    = true
+/// interface  = ""                                              # pas de CAN
+/// rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+/// ```
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct BmsCanConfig {
     pub enabled: bool,
+    /// Interface CAN ; vide = pas de lecture CAN (exige alors `rs485_port`).
     pub interface: String,
     pub publish_interval_ms: u64,
     pub stale_after_ms: u64,
@@ -309,6 +330,9 @@ pub struct BmsCanConfig {
     pub request_gap_ms: u64,
     /// Écritures dans les BMS (niveau 3), toujours manuelles. Exige `transmit = true`.
     pub write_enabled: bool,
+    /// Port série de la chaîne RS485 des cartes DL-WNT ; vide = pas de lecture RS485.
+    pub rs485_port: String,
+    pub rs485_baud: u32,
 }
 
 impl Default for BmsCanConfig {
@@ -322,6 +346,8 @@ impl Default for BmsCanConfig {
             request_timeout_ms: 250,
             request_gap_ms: 20,
             write_enabled: false,
+            rs485_port: String::new(),
+            rs485_baud: 9600,
         }
     }
 }

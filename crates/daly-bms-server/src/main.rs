@@ -12,6 +12,7 @@ mod autodetect;
 mod bms_can;
 mod bms_can_catalog;
 mod bms_can_params;
+mod bms_wnt;
 mod config;
 mod ats;
 mod console;
@@ -506,8 +507,8 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
-    // ── BMS via CAN (cartes parallèles DL-WNT, écoute seule) ──────────────────
-    // Indépendant du port RS485 : le pack N alimente le [[bms]] d'adresse N.
+    // ── BMS via les cartes parallèles DL-WNT (bus CAN et/ou chaîne RS485) ─────
+    // Indépendant du port RS485 principal : le pack N alimente le [[bms]] d'adresse N.
     if config.bms_can.enabled {
         let devices: Vec<BmsConfig> = config
             .bms
@@ -517,8 +518,9 @@ async fn main() -> anyhow::Result<()> {
             .collect();
         info!(
             interface = %config.bms_can.interface,
+            rs485_port = %config.bms_can.rs485_port,
             packs = ?devices.iter().map(|d| format!("{} = {}", d.address, d.name)).collect::<Vec<_>>(),
-            "Démarrage lecture BMS via CAN (cartes parallèles, écoute seule)"
+            "Démarrage lecture BMS via les cartes parallèles DL-WNT"
         );
         let can_cfg = config.bms_can.clone();
         let state_can = state.clone();

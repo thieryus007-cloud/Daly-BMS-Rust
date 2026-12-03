@@ -1026,19 +1026,29 @@ impl ParamClient {
 // Boucles d'exécution
 // =============================================================================
 
-/// Lance la lecture CAN (réception continue) et la publication périodique des
+/// Lance la lecture des packs — bus CAN (`interface`) et/ou chaîne RS485 des cartes
+/// (`rs485_port`, voir [`crate::bms_wnt`]) — et la publication périodique des
 /// snapshots. Ne se termine jamais (les erreurs d'interface sont réessayées).
 pub async fn run(cfg: BmsCanConfig, devices: Vec<BmsConfig>, state: AppState) {
     let decoder = Arc::new(Mutex::new(CanDecoder::default()));
     state.set_can_decoder(decoder.clone()).await;
-    let params_client = cfg.transmit.then(|| Arc::new(ParamClient::new(&cfg, decoder.clone())));
-    if let Some(client) = &params_client {
-        info!(interface = %cfg.interface, "CAN : lecture des paramètres à la demande activée (le Pi5 émet, source 0x80)");
-        state.set_can_params(client.clone()).await;
+    let mut readers = Vec::new();
+    if !cfg.interface.trim().is_empty() {
+        let params_client = cfg.transmit.then(|| Arc::new(ParamClient::new(&cfg, decoder.clone())));
+        if let Some(client) = &params_client {
+            info!(interface = %cfg.interface, "CAN : lecture des paramètres à la demande activée (le Pi5 émet, source 0x80)");
+            state.set_can_params(client.clone()).await;
+        }
+        readers.push(tokio::spawn(read_loop(cfg.interface.clone(), decoder.clone(), params_client)));
     }
-    let reader = tokio::spawn(read_loop(cfg.interface.clone(), decoder.clone(), params_client));
+    if !cfg.rs485_port.trim().is_empty() {
+        let packs = devices.iter().map(|d| d.address).collect();
+        readers.push(tokio::spawn(crate::bms_wnt::run(cfg.rs485_port.clone(), cfg.rs485_baud, packs, decoder.clone())));
+    }
     publish_loop(&cfg, &devices, &decoder, &state).await;
-    reader.abort();
+    for r in readers {
+        r.abort();
+    }
 }
 
 async fn publish_loop(
