@@ -336,13 +336,15 @@ fn build() -> Vec<Field> {
     b.add("tc_protocol", S::Manufacturing, gc, "Protocole TC", "", 0x1713, Some(0x1712), C::Choice(OFF_ON), None, false);
     b.add("golf_car", S::Manufacturing, gc, "Voiturette de golf", "", 0x171B, Some(0x171A), C::Choice(GOLF_CAR), None, false);
     b.add("one_line", S::Manufacturing, gc, "Communication monofil", "", 0x1715, Some(0x1714), C::Choice(ONE_LINE), None, false);
-    // Apprentissage de capacité : la lecture 0x1663 reste sans réponse des cartes DL-WNT
-    // (02/12/2026) → commandes marche/arrêt de l'écran Ingénierie (`COMMANDS`).
+    // Apprentissage de capacité (« 容量学习功能 » de BMSTool, réglage OFF/ON) : lu par
+    // Modbus (0x20F) ; par le bus CAN, la lecture 0x1663 reste sans réponse des cartes.
+    b.add("cap_learn", S::Manufacturing, gc, "Apprentissage de capacité", "", 0x1663, Some(0x1662), C::Choice(OFF_ON), None, false);
 
     // ── Engineering : réglages (les commandes sont dans `COMMANDS`) ──────────
     let ge = "Réglages d'ingénierie";
-    // Chauffage forcé : la lecture 0x165F reste sans réponse des cartes DL-WNT (02/12/2026)
-    // → commandes marche/arrêt (`COMMANDS`).
+    // Chauffage forcé (« 加热强开 » de BMSTool, interrupteur comme le ventilateur) : lu par
+    // Modbus (0x1F7) ; par le bus CAN, la lecture 0x165F reste sans réponse des cartes.
+    b.add("heat_force", S::Engineering, ge, "Chauffage forcé", "", 0x165F, Some(0x165E), C::Choice(OFF_ON), None, false);
     b.add("fan_force", S::Engineering, ge, "Ventilateur forcé", "", 0x1705, Some(0x1704), C::Choice(OFF_ON), None, false);
     b.add("sc_current", S::Engineering, ge, "Déclenchement court-circuit", "A", 0x16C1, Some(0x1691), C::Level { nt: 0x11, scale: L::Raw }, None, true);
     b.add("sc_delay", S::Engineering, ge, "Délai court-circuit", "µs", 0x16C1, Some(0x1691), C::Level { nt: 0x12, scale: L::Raw }, None, true);
@@ -440,7 +442,9 @@ fn modbus_location(key: &str) -> Option<(u16, u16)> {
         "sc_accel" => 0x177,
         "fan_on_temp" => 0x1F5,
         "self_consumption" => 0x1F6,
+        "heat_force" => 0x1F7,
         "fan_force" => 0x1F8,
+        "cap_learn" => 0x20F,
         "limit_module" => 0x1F9,
         "active_balance" => 0x1FA,
         "ab.slope_volt" => 0x1FB,
@@ -1032,6 +1036,7 @@ mod tests {
         assert_eq!(mb_text("sc_accel"), "ON");
         close("fan_on_temp", 45.0);
         close("self_consumption", 30.0);
+        assert_eq!(mb_text("heat_force"), "OFF");
         assert_eq!(mb_text("limit_module"), "ON");
         assert_eq!(mb_text("active_balance"), "OFF");
         assert_eq!(mb_text("tt_protocol"), "NONE");
