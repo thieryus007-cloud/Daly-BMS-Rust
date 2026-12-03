@@ -16,13 +16,35 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 
-- **En production** : `daly-bms-server` @ 2b3ccc5 (service démarré le 03/12/2026 à 14 h 10).
-  Section `[bms_can]` de `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
+- **En production** : `daly-bms-server` @ 1704ad7. Section `[bms_can]` de
+  `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
   **`write_enabled = true` (permanent, décision de l'utilisateur du 03/12)**,
-  `rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"`, `rs485_baud = 9600`.
-  Sauvegardes : `/etc/daly-bms/config.toml.bak.20261203-avant-rs485` (avant le RS485),
-  `/etc/daly-bms/config.toml.bak.20261203-135127-avant-ecriture-permanente` (avant
-  `write_enabled = true`).
+  **`rs485_port = "/dev/ttySC1"`** (HAT, port RS485_1, depuis le 03/12 à 15 h 03),
+  `rs485_baud = 9600`. Sauvegardes : `config.toml.bak.20261203-avant-rs485` (avant le
+  RS485), `config.toml.bak.20261203-135127-avant-ecriture-permanente` (avant
+  `write_enabled = true`), `config.toml.bak.20261203-150300-avant-hat-ttySC1` (port CH340).
+- **HAT RS485 CAN (B)** (Waveshare, vendu par Spotpear) : `/boot/firmware/config.txt`,
+  section `[all]` (sauvegarde `config.txt.bak.20261203-143833-avant-hat`) :
+
+  ```
+  dtparam=spi=on
+  dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25
+  dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24
+  ```
+
+  - `sc16is752-spi1` est obsolète sous le noyau 6.18 (README des overlays) ; quartz du
+    SC16IS752 = 14,7456 MHz (valeur par défaut, confirmée : trames correctes à 9600).
+  - RS485_0 = `/dev/ttySC0` (libre), RS485_1 = `/dev/ttySC1` (chaîne des cartes),
+    `root:dialout` ; `dalybms` est dans `dialout`.
+  - CAN : `MCP2515 successfully initialized`, `can0` monté (écoute seule par
+    `can0-listen.service`), rien de câblé ; l'oscillateur 16 MHz n'est pas vérifié.
+  - **Câblage de la chaîne** : prise RS485 de WNT-1 (RJ45, paire orange 1-2, masse 3/6) →
+    bornier RS485_1 (A, B, G), cavalier sur 120R. La polarité a été trouvée par essai
+    (inversion des fils orange et blanc-orange). Signe d'une polarité inversée : le HAT
+    reçoit des octets illisibles en motif `e5 xx e5 xx … ff ff` (simulation d'un bloc réel
+    inversé) ; il suffit alors de permuter A et B.
+  - Le CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`) reste branché, sans câble :
+    retour arrière = recâbler la chaîne dessus et remettre son chemin dans `rs485_port`.
 - **Temps réel** : les 3 packs dans l'API et sur le GX (`battery.mqtt_1` à `mqtt_3`,
   `Connected = 1`, instances 151 à 153). La batterie active du GX reste la SmartShunt
   (`battery/274`). Chaque pack est relu toutes les 2 s environ ; sur 10 min : environ
@@ -58,7 +80,7 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
 
-- **Câblage** : Pi5 (CH340) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
+- **Câblage** : Pi5 (HAT, RS485_1) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
   au board number 1, DIP 1, 2, 3 (inchangés).
 - **Protocole du port RS485 des cartes** (firmware 03_WNTK) : Modbus RTU 9600 8N1. La carte
   DIP N répond à l'adresse `0x80 + N`, avec l'adresse de réponse `0x50 + N`, en FC03. Le
@@ -83,8 +105,9 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   FC16 capturées, et après aucune des 2 écritures FC06. Pendant ce mode, des requêtes du Pi5
   restent sans réponse (environ 1,3 % sur 10 min) ; le code interroge dans les silences et
   exploite aussi les blocs des cartes 2 et 3 qui passent sur la ligne.
-- **CH340** : il livre les octets reçus par paquets USB de 32, soit un paquet toutes les 33 ms
-  environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin de trame.
+- **CH340** (retour arrière) : il livre les octets reçus par paquets USB de 32, soit un paquet
+  toutes les 33 ms environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin
+  de trame ; le code garde cette règle, valable aussi pour le HAT.
 - **Code** : `crates/daly-bms-server/src/bms_wnt.rs`, `bms_can_catalog.rs`,
   `api/bms_can.rs` (`ParamBackend` : RS485 prioritaire, sinon CAN).
   - Le module écoute la diffusion de la carte 1.
@@ -107,16 +130,27 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | FC06 `0x11B` 0,016 → 0,015 V | 1 | 0x51, conforme | 0,015 V (après 5 s) |
   | FC16 horloge `0x123` | 1, 2, 3 | 0x51 (packs 2 et 3 : non reconnu avant 2b3ccc5) | à −3, 0 et −1 s |
   | FC06 `0x11B` = 0,030 V (même valeur), en service @ 2b3ccc5 | 2, 3 | 0x51, conforme | 0,030 V |
+  | FC06 `0x11B` = 0,015 V (même valeur), par le HAT | 1 | 0x51, conforme | 0,015 V |
+  | Commandes MOS de charge arrêt / marche (`0x121`) | 1 | 0x51, conforme | état vu par l'utilisateur |
+  | Commandes MOS de décharge arrêt / marche (`0x122`) | 1 | 0x51, conforme | état vu par l'utilisateur |
+  | MOS charge arrêt / marche, décharge arrêt / marche, @ 1704ad7 (15 h 27) | 1 | 0x51, conforme | `confirmed: true` en 4 à 7 s (4 sur 4) |
 
-  Les 3 packs et le GX sont restés à jour pendant et après chaque essai.
+  Les 3 packs et le GX sont restés à jour pendant et après chaque essai, sauf pendant les
+  commandes MOS de 14 h (voir ci-dessous).
+- **Rechargement des données par la carte 1 autour des commandes MOS** : avec 2b3ccc5
+  (14 h), bloc temps réel vide ou aucune réponse pendant 14 à 38 s après chacune des 4
+  commandes, pack 1 « publication suspendue » pendant ce temps. Avec 1704ad7 (15 h 27),
+  aucun rechargement sur 4 commandes (0 bloc vide, 0 suspension). Ce qui le déclenche n'est
+  pas établi. Le code le gère : il attend la carte avant d'envoyer une commande ou une mise
+  à l'heure (60 s au plus), et une commande MOS ne répond 200 que si deux blocs reçus après
+  la commande montrent le nouvel état (`confirmed`, 60 s au plus ; sinon 502).
 - **Écritures depuis la page « Paramétrages BMS »** : actives en permanence ; chaque écriture
   exige le mot de passe et la confirmation, et est journalisée
-  (`journalctl -u daly-bms | grep ÉCRITURE`).
+  (`journalctl -u daly-bms | grep -E 'ÉCRITURE|COMMANDE'`).
 - **Pas encore fait** :
-  - commandes de l'écran Ingénierie (MOS, équilibrage, limitation, chauffage, apprentissage,
-    redémarrage, veille, mode ingénieur) : aucune envoyée par le RS485, code prêt (FC06,
-    accusé attendu) ;
-  - validation du HAT (étape 1).
+  - commandes autres que les MOS (équilibrage, limitation, chauffage forcé, apprentissage,
+    redémarrage, veille, mode ingénieur) : code prêt, aucune envoyée ;
+  - RS485_0 du HAT : bus ATS / ET112 / PRALRAN encore sur l'adaptateur FTDI.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code

@@ -74,13 +74,14 @@ Bus RS485 /dev/serial/by-id/…BG03CWA2 (9600-8N1) — Pi5 seul maître, Modbus 
 ├── 0x08 → ET112 Maison (SN 119215X)
 └── 0x09 → ET112 Réseau (SN 061077X)
 
-Bus CAN parallèle Daly (500 kbit/s) — Pi5 en écoute seule (dongle USB SH-C31G, can0)
+Chaîne RS485 des cartes parallèles Daly — HAT RS485_1 /dev/ttySC1 (9600-8N1), Pi5 maître
+│   Modbus RTU, adresse 0x80 + DIP : temps réel, paramètres, écritures
 │
 ├── pack 1 → carte DL-WNT DIP 1 ─UART─ BMS-360Ah (+ écran tactile Daly)
 ├── pack 2 → carte DL-WNT DIP 2 ─UART─ BMS-320Ah
 └── pack 3 → carte DL-WNT DIP 3 ─UART─ BMS-620Ah
                 │
-                │ Modbus RTU (polling) + CAN (écoute)
+                │ Modbus RTU (polling)
                 ▼
 daly-bms-server (Pi5 :8080)
   ├── REST API + WebSocket
@@ -95,31 +96,39 @@ dbus-mqtt-venus (GX 192.168.1.120)
 
 Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Venus OS et n'héberge que `dbus-mqtt-venus`. Voir [./app-daly-bms-server.md] pour le détail du serveur RS485/API et [./app-dbus-mqtt-venus.md] pour le bridge D-Bus.
 
-### 1.1 BMS sur le bus CAN des cartes parallèles DL-WNT
+### 1.1 BMS sur la chaîne RS485 des cartes parallèles DL-WNT
 
 - **Câblage** : chaque BMS est relié à sa carte parallèle DL-WNT par l'UART ; les
-  cartes sont chaînées par câble CAN (RJ45) ; l'écran tactile Daly est sur le port
-  écran d'une carte. Le dongle USB-CAN DSD TECH SH-C31G (BOOT sur OFF, R120 sur ON)
-  est relié à la prise CAN libre d'une carte : broche 5 → CAN-H, 4 → CAN-L,
-  3 → CAN-GND (CAN-5V non branché).
+  cartes sont chaînées par câble RJ45 ; l'écran tactile Daly est sur le port écran de
+  la carte 1. Prise RS485 de la carte 1 (RJ45, paire orange 1-2, masse 3/6) → bornier
+  RS485_1 du HAT Waveshare RS485 CAN (B) (A, B, G), cavalier 120R en place.
+- **Polarité** : si le HAT ne reçoit que des octets illisibles en motif
+  `e5 xx e5 xx … ff ff`, A et B sont inversés ; permuter les deux fils.
 - **Adressage** : le numéro de carte (« board number ») de **chaque BMS doit être 1**
   (réglage logiciel PC Daly) — une carte DL-WNT n'obtient aucune donnée d'un BMS
   réglé autrement. Le numéro de pack est l'adresse DIP de la carte (1, 2, 3) ; il
   sert d'adresse `[[bms]]` côté Pi5 (pack N → `bms/N/venus`, instance 150 + N).
-- **Pi5** : `contrib/can0-listen.service` configure `can0` à 500 kbit/s à chaque
-  branchement du dongle, en écoute seule par défaut ; `daly-bms-server`
-  (`[bms_can] enabled = true`) décode les trames et publie les BMS à la place du
-  polling RS485. Les alarmes, l'équilibrage, le SOH et le chauffage sont décodés ;
-  vers Victron, une alarme Daly de niveau 1 ou plus donne 1.
-- **Émission** : uniquement des requêtes de **lecture** de paramètres, à la demande
-  (page Réglages), quand `[bms_can] transmit = true` et `CAN0_LISTEN_ONLY=off` dans
-  `/etc/daly-bms/can0.env` ; source `0x80`. Aucune écriture BMS depuis le Pi5
-  (calibration SOC, MOS → appli ou écran Daly) : `POST /soc`, `/reset` et
-  `/settings/*` répondent `409 Conflict`. `can0-busoff-watch.service` relance `can0`
-  après un bus-off. Détail : `docs/app-daly-bms-server.md` §12.1.
-- **Vérification** : `ip -details -statistics link show can0` (`LISTEN-ONLY` en écoute
-  seule, état `ERROR-ACTIVE`, compteur RX qui augmente, erreurs à 0) et
-  `journalctl -u daly-bms | grep CAN`.
+  En Modbus, la carte N répond à `0x80 + N`.
+- **Pi5** : `[bms_can] interface = ""`, `rs485_port = "/dev/ttySC1"`,
+  `rs485_baud = 9600`, `write_enabled = true`. `daly-bms-server` lit chaque pack
+  toutes les 2 s environ et publie les BMS. Les alarmes, l'équilibrage, le SOH et le
+  chauffage sont décodés ; vers Victron, une alarme Daly de niveau 1 ou plus donne 1.
+- **Écritures** : paramètres et commandes (MOS, horloge…) depuis la page
+  « Paramétrages BMS ». La carte 1 peut recharger les données de son BMS (jusqu'à 38 s
+  sans données) ; le serveur attend qu'elle réponde avant d'envoyer, puis vérifie le
+  nouvel état du MOS dans les données du pack. Détail :
+  `docs/TRANSITION-architecture-rs485-wnt.md` §0 et `docs/app-daly-bms-server.md` §12.1.
+- **HAT** : `/boot/firmware/config.txt` contient `dtparam=spi=on`,
+  `dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25` et
+  `dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24`. RS485_0 =
+  `/dev/ttySC0` (libre), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT n'est pas câblé.
+- **Retour arrière** : l'adaptateur CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`)
+  reste branché sans câble ; recâbler la chaîne dessus et remettre son chemin dans
+  `rs485_port`. L'ancien montage CAN (dongle DSD TECH SH-C31G sur la prise CAN d'une
+  carte, `contrib/can0-listen.service`) n'est plus utilisé pour les BMS ; les écritures
+  par le bus CAN des cartes ne sont pas sûres (`docs/TRANSITION-hat-rs485-can.md` §3).
+- **Vérification** : `curl -s localhost:8080/api/v1/bms/N/can/live` et
+  `journalctl -u daly-bms | grep "RS485 WNT"`.
 
 ---
 

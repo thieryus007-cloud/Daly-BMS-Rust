@@ -180,7 +180,7 @@ Pi5 (192.168.1.141, pi5compute)
     └── bridge unique pi5-nanopi → GX 192.168.1.120:1883
   daly-bms-server (systemd, :8080)
     ├── RS485 (FTDI, /dev/serial/by-id) → 3 ET112 + ATS + PRALRAN
-    ├── CAN can0 (dongle SH-C31G, écoute seule, can0-listen.service) → 3 BMS via cartes DL-WNT
+    ├── RS485 HAT /dev/ttySC1 (Modbus 0x80 + DIP) → 3 BMS via la chaîne des cartes DL-WNT
     ├── REST API + WebSocket :8080
     ├── PromQL compat (/api/v1/query, /api/v1/query_range) ← Grafana datasource
     ├── MQTT subscribe/publish → 127.0.0.1:1883 (broker local)
@@ -302,9 +302,11 @@ Tout changement HTML → `make build-arm` + redéploiement binaire obligatoire.
 ## 5. INVENTAIRE RS485 & D-BUS PRODUCTION
 
 BMS lus par la **chaîne RS485 des cartes parallèles DL-WNT** (depuis le 03/12/2026) : Pi5
-(CH340, `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`) → WNT-1 → WNT-2 → WNT-3, sans
-CAN entre les cartes. Modbus RTU 9600 8N1, carte DIP N à l'adresse 0x80 + N
-(`crates/daly-bms-server/src/bms_wnt.rs`, `[bms_can] rs485_port`, `interface = ""`). Suivi :
+(HAT RS485 CAN (B), port RS485_1 = `/dev/ttySC1` ; overlays dans `/boot/firmware/config.txt`)
+→ WNT-1 → WNT-2 → WNT-3, sans CAN entre les cartes. Modbus RTU 9600 8N1, carte DIP N à
+l'adresse 0x80 + N (`crates/daly-bms-server/src/bms_wnt.rs`, `[bms_can] rs485_port`,
+`interface = ""`). Paramètres, écritures et commandes de la page « Paramétrages BMS » par
+cette chaîne, `write_enabled = true` en permanence. Suivi :
 `docs/TRANSITION-architecture-rs485-wnt.md`. La lecture par le bus CAN (`interface = "can0"`,
 `docs/protocole-can-dl-wnt.md`) reste dans le code. Les 3 BMS ont le board number 1 : ne
 jamais le changer.
