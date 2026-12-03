@@ -325,7 +325,7 @@ impl Scheduler {
         }
         // Une carte diffuse : ne parler que juste après la fin d'une diffusion.
         let broadcasting = self.cache.values().any(|c| c.broadcast_at.is_some_and(|t| now.duration_since(t) < BROADCAST_FRESH));
-        if broadcasting && !self.last_broadcast_end.is_some_and(|t| now.duration_since(t) <= AFTER_BROADCAST) {
+        if broadcasting && self.last_broadcast_end.is_none_or(|t| now.duration_since(t) > AFTER_BROADCAST) {
             return None;
         }
         for k in 0..self.packs.len() {
