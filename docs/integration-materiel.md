@@ -122,7 +122,7 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   `dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25` et
   `dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24`. RS485_0 =
   `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT
-  n'est pas câblé.
+  (`can0`, MCP2515, oscillateur 16 MHz vérifié) n'est pas câblé.
 - **Retour arrière** : l'adaptateur CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`)
   reste branché sans câble ; recâbler la chaîne dessus et remettre son chemin dans
   `rs485_port`. L'ancien montage CAN (dongle DSD TECH SH-C31G sur la prise CAN d'une

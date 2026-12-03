@@ -16,7 +16,7 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 
-- **En production** : `daly-bms-server` @ 3e1aeff. Section `[bms_can]` de
+- **En production** : `daly-bms-server` @ 601cac4. Section `[bms_can]` de
   `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
   **`write_enabled = true` (permanent, décision de l'utilisateur du 03/12)**,
   **`rs485_port = "/dev/ttySC1"`** (HAT, port RS485_1, depuis le 03/12 à 15 h 03),
@@ -42,8 +42,15 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
     SC16IS752 = 14,7456 MHz (valeur par défaut, confirmée : trames correctes à 9600).
   - RS485_0 = `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1` (chaîne des cartes),
     `root:dialout` ; `dalybms` est dans `dialout`.
-  - CAN : `MCP2515 successfully initialized`, `can0` monté (écoute seule par
-    `can0-listen.service`), rien de câblé ; l'oscillateur 16 MHz n'est pas vérifié.
+  - CAN : `MCP2515 successfully initialized`, `can0` monté à 500 kbit/s par
+    `can0-listen.service` (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=off`), rien de
+    câblé, inutilisé (`interface = ""`). **Oscillateur 16 MHz vérifié** (03/12, 17 h 20) :
+    en boucle interne du contrôleur (rien n'est émis sur le connecteur), 200 trames
+    rebouclées sur 200 à 10 et 50 kbit/s, 11,195 et 2,379 ms par trame → 110 bits par
+    trame + 0,18 ms de traitement (111 bits attendus à 16 MHz ; 222 à 8 MHz, 148 à
+    12 MHz). Script : `/mnt/nvme/rs485-sessions/can_loop.py`. Après un essai en boucle
+    interne, `ip link set can0 type can loopback off` avant de relancer
+    `can0-listen.service` (le service ne remet pas ce mode à zéro).
   - **Câblage de la chaîne** : prise RS485 de WNT-1 (RJ45, paire orange 1-2, masse 3/6) →
     bornier RS485_1 (A, B, G), cavalier sur 120R. La polarité a été trouvée par essai
     (inversion des fils orange et blanc-orange). Signe d'une polarité inversée : le HAT
@@ -57,12 +64,15 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   1 900 réponses. Sans diffusion de la carte 1 : 0 délai dépassé, 0 octet écarté (pas
   d'écho sur la chaîne). Avec diffusion : environ 1,3 % de délais dépassés et 2 800 octets
   écartés. Requêtes de paramètres (`jobs`) : 30 sur 10 min, aucune sans réponse.
-- **Page « Paramétrages BMS » en Modbus** (`transport = "rs485"`) : 167 champs (145
-  modifiables, 11 verrouillés), 15 commandes. Un pack est lu en une fois (6 zones de
-  `0x100` à `0x22B`) en 1,1 à 1,2 s, puis gardé 10 min ; « Tout relire » force la relecture.
-  Les 5 écrans des 3 packs sont lus en entier. Seuls champs sans valeur : `one_line`
-  (`0x220` = `0xFFFF`, non défini dans les 3 BMS) et les champs non disponibles par les
-  cartes (affichage de l'écran Daly, Bluetooth, « Restore default »).
+- **Page « Paramétrages BMS » en Modbus** (`transport = "rs485"`) : 169 champs (147
+  modifiables, 11 verrouillés), 15 commandes. Un pack est lu en une fois (6 zones :
+  `0x100`–`0x1FF` et `0x220`–`0x22B`, plus le registre `0x20F` lu à part) en 1,1 à 1,2 s,
+  puis gardé 10 min ; « Tout relire » force la relecture. Les 5 écrans des 3 packs sont
+  lus en entier. Champs sans valeur : `one_line` (`0x220` = `0xFFFF`), `cap_learn`
+  (apprentissage de capacité, `0x20F` : la carte répond, valeur hors 0–255, sur les 3
+  packs) et les champs non disponibles par les cartes (affichage de l'écran Daly,
+  Bluetooth, « Restore default »). `heat_force` (chauffage forcé, `0x1F7`) : OFF sur les
+  3 packs.
 - **Recharge des paramètres par les cartes 1 et 2** : une lecture de paramètres peut faire
   recharger à la carte les paramètres de son BMS, pendant 35 à 45 s. Pendant ce temps, la
   carte 1 renvoie des zones à zéro et un bloc temps réel vide (registre 60 = 0 cellule), la
@@ -140,6 +150,12 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | Commandes MOS de charge arrêt / marche (`0x121`) | 1 | 0x51, conforme | état vu par l'utilisateur |
   | Commandes MOS de décharge arrêt / marche (`0x122`) | 1 | 0x51, conforme | état vu par l'utilisateur |
   | MOS charge arrêt / marche, décharge arrêt / marche, @ 1704ad7 (15 h 27) | 1 | 0x51, conforme | `confirmed: true` en 4 à 7 s (4 sur 4) |
+  | Équilibrage marche / arrêt (`0xF6`), @ 601cac4 (17 h 40) | 1 | 0x51, conforme | `balance_state` 0 → 2 en 4 s (1 cellule, 926 mA), → 0 en 2 s |
+  | Limitation de courant marche / arrêt (`0xF7`) | 1 | 0x51, conforme | `limit_state` 0 → 1 en 4 s (MOS de charge ouvert, courant 0), → 0 en 2 s (MOS de charge refermé) |
+  | Chauffage forcé marche / arrêt (`0x1F7`) | 1 | 0x51, conforme | relu ON puis OFF ; MOS de chauffage resté à l'arrêt (3 s d'observation, 8 °C) |
+
+  Après ces 6 commandes, les 169 champs du pack 1 relus sont identiques à ceux d'avant
+  (hors horloge, SOC et totaux de charge / décharge).
 
   Les 3 packs et le GX sont restés à jour pendant et après chaque essai, sauf pendant les
   commandes MOS de 14 h (voir ci-dessous).
@@ -153,9 +169,12 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 - **Écritures depuis la page « Paramétrages BMS »** : actives en permanence ; chaque écriture
   exige le mot de passe et la confirmation, et est journalisée
   (`journalctl -u daly-bms | grep -E 'ÉCRITURE|COMMANDE'`).
-- **Pas encore fait** :
-  - commandes autres que les MOS (équilibrage, limitation, chauffage forcé, apprentissage,
-    redémarrage, veille, mode ingénieur) : code prêt, aucune envoyée.
+- **Pas encore fait** (décision de l'utilisateur attendue) :
+  - apprentissage de capacité (`0x20F`) : réglage OFF/ON permanent selon BMSTool, valeur
+    non fournie par les cartes → valeur d'origine inconnue, commande non essayée (lisible
+    par BMSTool en Bluetooth) ;
+  - redémarrage (`0xF0`), veille (`0xF1`, réveil par bouton ou chargeur) et mode ingénieur
+    (`0xFD`, effet non documenté, sans commande inverse) : code prêt, aucune envoyée.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
