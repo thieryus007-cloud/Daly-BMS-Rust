@@ -542,6 +542,11 @@ impl CanDecoder {
         self.packs.get(&pack).map(PackState::live)
     }
 
+    /// Instant de la dernière trame 0x02 du pack (None si jamais reçue).
+    pub fn status_at(&self, pack: u8) -> Option<Instant> {
+        self.packs.get(&pack)?.status_at
+    }
+
     /// Packs dont la dernière trame 0x02 date de moins de `max_age`.
     fn fresh_packs(&self, now: Instant, max_age: Duration) -> Vec<u8> {
         self.packs
@@ -935,7 +940,7 @@ impl ParamClient {
         data[0] = cmd.data;
         let ack = self.request(cmd.id, pack, data, None).await.map(|a| a[0]);
         warn!(pack, command = cmd.key, ack = ?ack, "CAN : COMMANDE envoyée au BMS");
-        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack })
+        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack, confirmed: None })
     }
 
     /// Lit le catalogue complet d'un pack (environ 120 requêtes, quelques secondes).

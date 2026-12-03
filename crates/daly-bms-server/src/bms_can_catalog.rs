@@ -623,6 +623,22 @@ pub struct CommandOutcome {
     pub key: String,
     pub label: String,
     pub ack: Option<u8>,
+    /// Commandes MOS : état constaté dans les données temps réel du pack après la commande
+    /// (`Some(true)` = nouvel état vu, `Some(false)` = pas vu à temps). `None` : pas de contrôle.
+    pub confirmed: Option<bool>,
+}
+
+impl Command {
+    /// Commandes MOS : (MOS de charge ?, état attendu). `None` pour les autres commandes.
+    pub fn mos_target(&self) -> Option<(bool, bool)> {
+        match self.key {
+            "chg_mos_on" => Some((true, true)),
+            "chg_mos_off" => Some((true, false)),
+            "dsg_mos_on" => Some((false, true)),
+            "dsg_mos_off" => Some((false, false)),
+            _ => None,
+        }
+    }
 }
 
 /// Valeur saisie dans la page : nombre ou libellé d'un choix.
@@ -1056,6 +1072,21 @@ mod tests {
         close("sc_delay", 50.0);
         close("soc_cal.v0", 2900.0);
         close("soc_cal.t100", 3000.0);
+    }
+
+    #[test]
+    fn mos_commands_have_a_target_state() {
+        let target = |k: &str| command(k).and_then(Command::mos_target);
+        assert_eq!(target("chg_mos_off"), Some((true, false)));
+        assert_eq!(target("chg_mos_on"), Some((true, true)));
+        assert_eq!(target("dsg_mos_off"), Some((false, false)));
+        assert_eq!(target("dsg_mos_on"), Some((false, true)));
+        assert_eq!(COMMANDS.iter().filter(|c| c.mos_target().is_some()).count(), 4);
+        // Registre écrit = état attendu (0x121 charge, 0x122 décharge).
+        for c in COMMANDS.iter().filter(|c| c.mos_target().is_some()) {
+            let (chg, on) = c.mos_target().unwrap();
+            assert_eq!(c.modbus, (if chg { 0x121 } else { 0x122 }, u16::from(on)), "{}", c.key);
+        }
     }
 
     #[test]

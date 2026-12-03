@@ -772,6 +772,9 @@ const NOT_READY_RETRY: Duration = Duration::from_secs(3);
 /// Relecture après une écriture : intervalle et durée maximale.
 const READBACK_EVERY: Duration = Duration::from_secs(2);
 const READBACK_FOR: Duration = Duration::from_secs(60);
+/// Attente maximale d'une carte qui recharge les données de son BMS, avant une commande ou
+/// une mise à l'heure.
+const READY_DEADLINE: Duration = Duration::from_secs(60);
 
 /// Zone de [`PARAM_CHUNKS`] contenant les registres `start .. start + count`.
 fn chunk_of(start: u16, count: u16) -> Option<(u16, u16)> {
@@ -1014,16 +1017,43 @@ impl WntParams {
         Ok(outcome)
     }
 
-    /// Envoie une commande de l'écran Engineering (FC06, accusé attendu).
+    /// Attend que la carte réponde avec ses paramètres (numéro de carte `0x100` non nul).
+    ///
+    /// Après une commande ou une écriture, la carte 1 recharge les données de son BMS : elle
+    /// se tait ou renvoie des zéros pendant 14 à 45 s (relevé du 03/12/2026). Nouvel essai
+    /// toutes les 3 s, [`READY_DEADLINE`] au plus.
+    async fn wait_ready(&self, pack: u8) -> Result<(), String> {
+        let started = Instant::now();
+        let mut logged = false;
+        loop {
+            let last = match self.read_registers(pack, 0x100, 1).await {
+                Ok(r) if r.first().is_some_and(|&v| v != 0) => return Ok(()),
+                Ok(_) => "registres à zéro".to_string(),
+                Err(e) => e,
+            };
+            if started.elapsed() + NOT_READY_RETRY > READY_DEADLINE {
+                return Err(format!(
+                    "Le pack {pack} ne répond pas depuis {} s ({last}) — rien n'a été envoyé",
+                    started.elapsed().as_secs()
+                ));
+            }
+            if !logged {
+                info!(pack, reason = %last, "RS485 WNT : carte pas prête (rechargement des données du BMS) — attente");
+                logged = true;
+            }
+            tokio::time::sleep(NOT_READY_RETRY).await;
+        }
+    }
+
+    /// Envoie une commande de l'écran Engineering (FC06, accusé attendu), une fois la carte
+    /// prête. La commande n'est jamais réémise.
     pub async fn send_command(&self, pack: u8, cmd: &catalog::Command) -> Result<catalog::CommandOutcome, String> {
-        self.read_registers(pack, 0x100, 1)
-            .await
-            .map_err(|e| format!("Le pack {pack} ne répond pas — commande non envoyée ({e})"))?;
+        self.wait_ready(pack).await?;
         let (reg, value) = cmd.modbus;
         let ack = self.write(pack, reg, vec![value]).await;
         self.forget(pack).await;
         warn!(pack, command = cmd.key, ack = ?ack, "RS485 WNT : COMMANDE envoyée au BMS");
-        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack })
+        Ok(catalog::CommandOutcome { key: cmd.key.to_string(), label: cmd.label.to_string(), ack, confirmed: None })
     }
 
     async fn read_clock(&self, pack: u8) -> Result<Option<chrono::NaiveDateTime>, String> {
@@ -1034,6 +1064,7 @@ impl WntParams {
     /// (60 s au plus) jusqu'à ±5 s de l'heure attendue.
     pub async fn set_clock(&self, pack: u8, now: chrono::NaiveDateTime) -> Result<ClockWrite, String> {
         let regs = catalog::clock_registers(&now).ok_or_else(|| format!("heure du Pi5 hors plage : {now}"))?;
+        self.wait_ready(pack).await?;
         let before = self
             .read_clock(pack)
             .await

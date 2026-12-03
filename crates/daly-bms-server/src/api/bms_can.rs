@@ -219,7 +219,40 @@ pub struct CommandCmd {
     pub confirm: bool,
 }
 
+/// Attente maximale du nouvel état d'un MOS dans les données temps réel.
+const MOS_CONFIRM_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Commande MOS accusée : attend que deux blocs temps réel reçus après la commande, consécutifs,
+/// montrent le nouvel état. Après une commande, la carte peut se taire 14 à 45 s (rechargement
+/// des données de son BMS, relevé du 03/12/2026).
+async fn confirm_mos(state: &AppState, pack: u8, chg: bool, on: bool) -> bool {
+    let Some(decoder) = state.can_decoder.read().await.clone() else { return false };
+    let sent_at = std::time::Instant::now();
+    let mut last_block = None;
+    let mut seen = 0;
+    while sent_at.elapsed() < MOS_CONFIRM_FOR {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let (live, at) = {
+            let d = decoder.lock().unwrap_or_else(|e| e.into_inner());
+            (d.live(pack), d.status_at(pack))
+        };
+        let Some(at) = at.filter(|&t| t > sent_at && Some(t) != last_block) else { continue };
+        last_block = Some(at);
+        let mos = live.and_then(|l| if chg { l.chg_mos } else { l.dsg_mos });
+        if mos == Some(on) {
+            seen += 1;
+            if seen >= 2 {
+                return true;
+            }
+        } else {
+            seen = 0;
+        }
+    }
+    false
+}
+
 /// POST /api/v1/bms/:id/can/command — commande de l'écran Engineering (manuel, un pack).
+/// Commandes MOS : 200 seulement si le nouvel état est constaté dans les données du pack.
 pub async fn post_command(Path(id): Path<String>, State(state): State<AppState>, Json(body): Json<CommandCmd>) -> Response {
     let (client, pack) = match write_guard(&state, &id, &body.password, body.confirm).await {
         Ok(g) => g,
@@ -229,7 +262,25 @@ pub async fn post_command(Path(id): Path<String>, State(state): State<AppState>,
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Commande inconnue" }))).into_response();
     };
     match client.send_command(pack, cmd).await {
-        Ok(r) if r.ack == Some(1) => Json(json!({ "ok": true, "result": r })).into_response(),
+        Ok(mut r) if r.ack == Some(1) => {
+            let Some((chg, on)) = cmd.mos_target() else {
+                return Json(json!({ "ok": true, "result": r })).into_response();
+            };
+            let seen = confirm_mos(&state, pack, chg, on).await;
+            r.confirmed = Some(seen);
+            if seen {
+                Json(json!({ "ok": true, "result": r })).into_response()
+            } else {
+                (StatusCode::BAD_GATEWAY, Json(json!({
+                    "ok": false,
+                    "error": format!(
+                        "Commande accusée, mais le nouvel état du MOS n'est pas visible dans les données du pack après {} s — vérifier le pack",
+                        MOS_CONFIRM_FOR.as_secs()
+                    ),
+                    "result": r,
+                }))).into_response()
+            }
+        }
         Ok(r) => (StatusCode::BAD_GATEWAY, Json(json!({
             "ok": false,
             "error": "Commande sans accusé positif — vérifier l'état du pack",

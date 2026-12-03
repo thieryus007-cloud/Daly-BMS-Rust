@@ -547,13 +547,16 @@ function pbCommand(key) {
   const bmsName = (PB_BMS.find(function(b) { return b.addr === PB.bms; }) || {}).name;
   if (!confirm('Commande pour ' + bmsName + ' :\n\n' + c.label + (c.warning ? '\n\n' + c.warning : '') + '\n\nConfirmer ?')) return;
   const res = document.getElementById('cmd-res');
-  res.style.color = 'var(--muted)'; res.textContent = 'Envoi…';
+  res.style.color = 'var(--muted)';
+  res.textContent = 'Envoi… (jusqu\'à 2 min : la carte recharge les données du BMS après chaque commande)';
   fetch('/api/v1/bms/' + PB.bms + '/can/command', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ command: key, password: password(), confirm: true }),
   }).then(function(r) { return r.json(); }).then(function(d) {
+    const r = d.result || {};
     res.style.color = d.ok ? 'var(--green)' : 'var(--red)';
-    res.textContent = (d.ok ? '✓ ' : '✗ ') + c.label + (d.ok ? ' : accusé reçu' : ' : ' + (d.error || 'erreur'));
+    res.textContent = (d.ok ? '✓ ' : '✗ ') + c.label + ' : '
+      + (d.ok ? 'accusé reçu' + (r.confirmed === true ? ', nouvel état constaté sur le pack' : '') : (d.error || 'erreur'));
   }).catch(function(e) { res.style.color = 'var(--red)'; res.textContent = '✗ ' + e; });
 }
 
