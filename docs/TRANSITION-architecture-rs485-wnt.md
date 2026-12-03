@@ -16,7 +16,7 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 
-- **En production** : `daly-bms-server` @ 1704ad7. Section `[bms_can]` de
+- **En production** : `daly-bms-server` @ 3e1aeff. Section `[bms_can]` de
   `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
   **`write_enabled = true` (permanent, décision de l'utilisateur du 03/12)**,
   **`rs485_port = "/dev/ttySC1"`** (HAT, port RS485_1, depuis le 03/12 à 15 h 03),
