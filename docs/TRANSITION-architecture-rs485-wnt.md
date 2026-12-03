@@ -31,7 +31,8 @@ Constat de départ : le bus CAN des cartes donne les lectures, pas les écriture
 | BMS-320 | WNT-2 | OFF-ON (2) | WNT-1 port 2 | WNT-3 port 1 |
 | BMS-620 | WNT-3 | ON-ON (3) | WNT-2 port 2 | — |
 
-- Pas de liaison CAN entre WNT-1 et le Pi5 pour le moment ; écran tactile débranché.
+- **Aucune liaison CAN** : ni entre les cartes WNT (confirmé par l'utilisateur le 03/12), ni
+  entre WNT-1 et le Pi5. Écran tactile débranché.
 - Câblage en place le 03/12/2026.
 - Prérequis proposé : BMS-360 = adresse 0x01, BMS-320 = 0x02, BMS-620 = 0x03. Le câble
   USB-RS485 serait déplacé sur WNT-2 port 1, puis WNT-3 port 1, pour changer l'adresse de
@@ -105,6 +106,11 @@ relayée a déjà bloqué la carte 2 le 02/12.
   In both cases, you need to flash the corresponding program. »
 - La documentation ne dit ni comment chaque carte répond sur son port hôte, ni ce qu'elle
   fait sans liaison CAN avec les autres cartes.
+- **Les cartes ne sont plus reliées en CAN** (03/12). Chaque carte est donc seule avec son
+  BMS : la carte 1 ne peut pas relayer les packs 2 et 3. Sur la chaîne RS485, une carte peut
+  au mieux répondre pour son propre pack. L'option A ne marche que si les trois cartes
+  répondent à **trois adresses différentes**, tirées de leur DIP. Si elles répondent toutes à
+  la même adresse (leurs BMS étant tous au board 1), leurs réponses se superposent.
 
 ### 3.5 Indices tirés de BMSTool décompilé (`C:\Daly-RE\src`)
 
@@ -167,9 +173,9 @@ Ce qui est acquis :
 
 ## 5. Questions à poser au début de la conversation
 
-1. Les cartes sont-elles encore reliées entre elles en CAN (WNT-1 ↔ WNT-2 ↔ WNT-3) ? La
-   description du 03/12 ne cite que le RS485. La réponse change le comportement attendu à
-   l'étape 2.
+1. ~~Les cartes sont-elles encore reliées entre elles en CAN ?~~ **Non** (réponse de
+   l'utilisateur le 03/12/2026 ; c'était déjà dit dans sa description, ne pas reposer la
+   question).
 2. Quel quartz porte le MCP2515 du HAT (8, 12 ou 16 MHz, marqué sur le composant) ? Et où sont
    les cavaliers de terminaison 120 Ω (CAN et deux RS485) ?
 3. Pour l'option B seulement : le port RS485 propre de chaque BMS est-il libre et accessible ?
@@ -191,10 +197,12 @@ Avant chaque étape : énoncer le résultat attendu et ce que chaque résultat d
 
 Grille de décision de l'étape 2 :
 
-- **Prévision, chaîne CAN des cartes toujours en place** : 0x81 répond avec le SOC du pack 1.
-  0x82 et 0x83 répondent soit par la carte 1 (relais, comme le fait BMSTool en mode parallèle),
-  soit par les cartes 2 et 3.
-- **Prévision, sans chaîne CAN** : chaque carte répond au plus pour son propre pack.
+- **Prévision** (cartes sans liaison CAN entre elles) : 0x81 et 0x40 obtiennent une réponse.
+  La question décisive est de savoir **qui** répond :
+  - une seule carte (CRC bon) : l'adressage suit le DIP, et 0x82 et 0x83 doivent alors
+    répondre avec les SOC et capacités des packs 2 et 3 ;
+  - les trois cartes en même temps (CRC faux, trames superposées) : l'adressage suit le board
+    number des BMS, qui vaut 1 partout.
 - **Une réponse valide (CRC bon) par adresse, avec le SOC et la capacité du pack attendu** :
   l'option A convient pour les lectures. Passer à l'étape 3.
 - **CRC faux ou trames superposées** : plusieurs cartes répondent. Refaire avec WNT-1 seule
@@ -207,6 +215,5 @@ Grille de décision de l'étape 2 :
 ## 7. Pendant la transition
 
 Tant que les BMS ne sont pas lus, le GX n'a pas les batteries 151–153 et la SmartShunt reste la
-batterie active. Si les cartes sont encore reliées en CAN, rebrancher le dongle USB-CAN suffit
-à faire revenir les lectures : `daly-bms` retente toutes les 5 s et n'a pas besoin d'être
-redémarré.
+batterie active. Les cartes n'étant plus reliées en CAN, rebrancher le dongle USB-CAN ne
+rendrait pas les trois packs. Seule la liaison RS485 (option A ou B) les rétablira.
