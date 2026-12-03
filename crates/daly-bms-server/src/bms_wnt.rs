@@ -44,10 +44,14 @@ const REPLY_BASE: u8 = 0x50;
 /// 140 ms à 9600 bit/s, ce qui tient dans le silence d'environ 330 ms entre deux
 /// diffusions de la carte 1.
 const HALVES: [(u16, u16); 2] = [(0x00, 64), (0x40, 63)];
-/// Silence qui marque la fin d'une trame (3,5 caractères à 9600 bit/s ≈ 4 ms).
-const FRAME_GAP: Duration = Duration::from_millis(15);
+/// Silence de ligne avant d'émettre. Le CH340 livre les octets par paquets USB de 32, soit
+/// un paquet toutes les 33 ms environ à 9600 bit/s (constaté le 03/12/2026) : un silence
+/// plus court peut être un simple intervalle entre deux paquets d'une même trame.
+const LINE_IDLE: Duration = Duration::from_millis(50);
+/// Sans nouvel octet pendant ce délai, un début de trame incomplet est abandonné.
+const PARTIAL_STALE: Duration = Duration::from_millis(150);
 /// Après la fin d'une diffusion, fenêtre dans laquelle une requête peut partir.
-const AFTER_BROADCAST: Duration = Duration::from_millis(80);
+const AFTER_BROADCAST: Duration = Duration::from_millis(150);
 /// Sans diffusion depuis ce délai, la ligne est considérée libre.
 const BROADCAST_FRESH: Duration = Duration::from_secs(2);
 /// Attente d'une réponse.
@@ -319,8 +323,8 @@ impl Scheduler {
                 c.next_half = 0;
             }
         }
-        // Ligne silencieuse depuis au moins FRAME_GAP.
-        if self.last_byte_at.is_some_and(|t| now.duration_since(t) < FRAME_GAP) {
+        // Ligne silencieuse depuis au moins LINE_IDLE.
+        if self.last_byte_at.is_some_and(|t| now.duration_since(t) < LINE_IDLE) {
             return None;
         }
         // Une carte diffuse : ne parler que juste après la fin d'une diffusion.
@@ -352,6 +356,24 @@ impl Scheduler {
         }
         None
     }
+}
+
+/// Un début de trame resté dans le tampon est-il abandonné (aucun octet depuis
+/// [`PARTIAL_STALE`]) ?
+fn partial_is_stale(last_byte_at: Option<Instant>, now: Instant) -> bool {
+    last_byte_at.is_some_and(|t| now.duration_since(t) >= PARTIAL_STALE)
+}
+
+/// Extrait les réponses complètes du tampon et abandonne un reste incomplet resté sans suite.
+/// Renvoie les réponses et le nombre d'octets écartés.
+fn ingest(buf: &mut Vec<u8>, last_byte_at: Option<Instant>, now: Instant) -> (Vec<Reply>, u64) {
+    let (replies, skipped) = extract_replies(buf);
+    let mut skipped = skipped as u64;
+    if !buf.is_empty() && partial_is_stale(last_byte_at, now) {
+        skipped += buf.len() as u64;
+        buf.clear();
+    }
+    (replies, skipped)
 }
 
 /// Lit les packs `packs` (numéros DIP) sur la chaîne RS485 `port` et alimente `decoder`.
@@ -404,13 +426,8 @@ async fn serve(mut stream: tokio_serial::SerialStream, packs: &[u8], decoder: &M
             Err(_) => {}
         }
         let now = Instant::now();
-        let (replies, skipped) = extract_replies(&mut buf);
-        sched.stats.skipped_bytes += skipped as u64;
-        // Silence prolongé : un reste incomplet n'est que du bruit.
-        if !buf.is_empty() && sched.last_byte_at.is_some_and(|t| now.duration_since(t) >= FRAME_GAP) {
-            sched.stats.skipped_bytes += buf.len() as u64;
-            buf.clear();
-        }
+        let (replies, skipped) = ingest(&mut buf, sched.last_byte_at, now);
+        sched.stats.skipped_bytes += skipped;
         for reply in replies {
             let pack = reply.pack;
             if let Some((pack, regs)) = sched.on_reply(reply, now) {
@@ -572,8 +589,10 @@ mod tests {
         assert!(s.on_reply(Reply { pack: 1, regs }, t0).is_some());
         // Juste après : ligne pas encore silencieuse.
         assert!(s.next_request(t0 + Duration::from_millis(5)).is_none());
+        // Intervalle entre deux paquets USB : pas encore un silence de ligne.
+        assert!(s.next_request(t0 + Duration::from_millis(35)).is_none());
         // Silence atteint, dans la fenêtre après diffusion : premier demi-bloc du pack 2.
-        let t1 = t0 + Duration::from_millis(20);
+        let t1 = t0 + LINE_IDLE + Duration::from_millis(5);
         assert_eq!(s.next_request(t1), Some(read_request(2, 0x00, 64)));
         // Réponse au premier demi-bloc : pas encore de bloc complet.
         assert!(s.on_reply(Reply { pack: 2, regs: vec![0; 64] }, t1 + Duration::from_millis(150)).is_none());
@@ -584,14 +603,48 @@ mod tests {
         let t2 = t0 + Duration::from_millis(600);
         s.last_byte_at = Some(t2);
         s.on_reply(Reply { pack: 1, regs: block_regs().to_vec() }, t2);
-        assert_eq!(s.next_request(t2 + Duration::from_millis(20)), Some(read_request(2, 0x40, 63)));
+        assert_eq!(s.next_request(t2 + LINE_IDLE), Some(read_request(2, 0x40, 63)));
         let done = s.on_reply(Reply { pack: 2, regs: vec![7; 63] }, t2 + Duration::from_millis(170));
         assert_eq!(done.map(|(p, r)| (p, r[0x40])), Some((2, 7)));
         // Le pack 1 diffuse : jamais interrogé ; le suivant est le pack 3.
         let t3 = t0 + Duration::from_millis(1200);
         s.last_byte_at = Some(t3);
         s.on_reply(Reply { pack: 1, regs: block_regs().to_vec() }, t3);
-        assert_eq!(s.next_request(t3 + Duration::from_millis(20)), Some(read_request(3, 0x00, 64)));
+        assert_eq!(s.next_request(t3 + LINE_IDLE), Some(read_request(3, 0x00, 64)));
+    }
+
+    #[test]
+    fn frame_delivered_in_usb_packets_is_kept() {
+        // Constaté le 03/12/2026 : le CH340 livre 32 octets toutes les 33 ms environ. La boucle
+        // passe toutes les 5 ms entre deux paquets ; la trame ne doit jamais être abandonnée.
+        let frame = hex(PACK1_BLOCK);
+        let t0 = Instant::now();
+        let mut buf = Vec::new();
+        let mut got = Vec::new();
+        let mut last = None;
+        for (k, chunk) in frame.chunks(32).enumerate() {
+            let arrival = t0 + Duration::from_millis(33 * k as u64);
+            if let Some(prev) = last {
+                let mut t = prev;
+                while t < arrival {
+                    let (r, skipped) = ingest(&mut buf, Some(prev), t);
+                    assert_eq!(skipped, 0, "octets abandonnés à +{:?}", t - t0);
+                    got.extend(r);
+                    t += Duration::from_millis(5);
+                }
+            }
+            buf.extend_from_slice(chunk);
+            last = Some(arrival);
+            let (r, _) = ingest(&mut buf, last, arrival);
+            got.extend(r);
+        }
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].regs.len(), REG_COUNT);
+        // Un reste sans suite est abandonné après PARTIAL_STALE.
+        let mut buf = frame[..40].to_vec();
+        assert_eq!(ingest(&mut buf, Some(t0), t0 + Duration::from_millis(40)).1, 0);
+        assert_eq!(ingest(&mut buf, Some(t0), t0 + PARTIAL_STALE).1, 40);
+        assert!(buf.is_empty());
     }
 
     #[test]

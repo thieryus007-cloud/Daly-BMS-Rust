@@ -11,6 +11,36 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 2. Poser les questions du §5 avant toute action sur le matériel.
 3. Suivre les étapes du §6, dans l'ordre.
 
+## 0. État actuel (03/12/2026) — option A validée en lecture
+
+Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
+établi depuis.
+
+- **Câblage** : Pi5 (CH340) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
+  au board number 1, DIP 1, 2, 3 (inchangés).
+- **Protocole du port RS485 des cartes** (firmware 03_WNTK) : Modbus RTU 9600 8N1. La carte
+  DIP N répond à l'adresse `0x80 + N`, avec l'adresse de réponse `0x50 + N`, en FC03. Le
+  protocole A5 (0x40) ne reçoit aucune réponse. Une seule carte répond par adresse, avec un
+  CRC bon : pas de collision sur la chaîne.
+- **Valeurs lues**, toutes cohérentes avec leur pack : pack 1 = 53,4 V, SOC 93,9 % ; pack 2 =
+  53,4 V, SOC 94,6 % ; pack 3 = 53,4 V, SOC 95,4 %.
+- **Diffusion spontanée de WNT-1** : sans requête, la carte 1 émet son bloc complet de 127
+  registres (adresse 0x51, 259 octets), environ 1,65 fois par seconde, soit 45 % de la ligne,
+  avec un silence d'environ 330 ms entre deux diffusions. Elle était silencieuse à 08 h 52 et
+  diffuse depuis 09 h 58. Les cartes 2 et 3 ne diffusent pas. La cause est inconnue.
+- **Code** : `crates/daly-bms-server/src/bms_wnt.rs` (commits 4d2ea86 et 11aec7c).
+  - Le module écoute la diffusion de la carte 1.
+  - Il interroge les autres packs par demi-blocs (64 + 63 registres), juste après la fin
+    d'une diffusion.
+  - Il convertit chaque bloc en trames au format CAN et les passe au `CanDecoder` : les
+    snapshots, les alarmes, Victron et la page Surveillance ne changent pas.
+  - Configuration : `[bms_can] rs485_port`, avec `interface = ""` et `transmit = false`.
+- **Pas encore fait** :
+  - écritures (FC06), à valider à l'étape 3 ;
+  - page « Paramétrages BMS » en Modbus (étape 5) ;
+  - validation du HAT (étape 1).
+- Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
+
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
 décompilé de BMSTool reste dans `C:\Daly-RE` ; toute **nouvelle sorte d'émission ou
 d'écriture** demande l'accord explicite de l'utilisateur, présent, à une heure fixée (il
