@@ -11,10 +11,23 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 2. Poser les questions du §5 avant toute action sur le matériel.
 3. Suivre les étapes du §6, dans l'ordre.
 
-## 0. État actuel (03/12/2026) — option A validée en lecture
+## 0. État actuel (03/12/2026) — option A en service pour les lectures
 
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
+
+- **En production depuis le 03/12/2026 à 11 h 20** (`daly-bms-server` @ 4c30771). Section
+  `[bms_can]` de `/etc/daly-bms/config.toml` : `interface = ""`, `transmit = false`,
+  `write_enabled = false`, `rs485_port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"`,
+  `rs485_baud = 9600`. Sauvegarde d'avant :
+  `/etc/daly-bms/config.toml.bak.20261203-avant-rs485`.
+- **Vérifié à 11 h 31** : les 3 packs dans l'API (16 cellules chacun, environ 55,4 V) et sur le
+  GX, `battery.mqtt_1` à `mqtt_3` à `Connected = 1`, avec tension, SOC et courant à jour. La
+  batterie active du GX reste la SmartShunt (`battery/274`).
+- **Statistiques des 10 premières minutes** : 1 888 réponses, 20 délais dépassés (1 %),
+  2 637 octets écartés, 2 diffusions de la carte 1. Chaque pack est relu toutes les 2 s
+  environ.
+- Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
 
 - **Câblage** : Pi5 (CH340) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
   au board number 1, DIP 1, 2, 3 (inchangés).
@@ -26,15 +39,20 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   53,4 V, SOC 94,6 % ; pack 3 = 53,4 V, SOC 95,4 %.
 - **Diffusion spontanée de WNT-1** : sans requête, la carte 1 émet son bloc complet de 127
   registres (adresse 0x51, 259 octets), environ 1,65 fois par seconde, soit 45 % de la ligne,
-  avec un silence d'environ 330 ms entre deux diffusions. Elle était silencieuse à 08 h 52 et
-  diffuse depuis 09 h 58. Les cartes 2 et 3 ne diffusent pas. La cause est inconnue.
-- **Code** : `crates/daly-bms-server/src/bms_wnt.rs` (commits 4d2ea86 et 11aec7c).
+  avec un silence d'environ 330 ms entre deux diffusions. Cette diffusion est intermittente :
+  absente à 08 h 52, présente à partir de 09 h 58, de nouveau absente à 10 h 57 (la carte 1
+  répondait alors normalement aux requêtes). Les cartes 2 et 3 ne diffusent pas. La cause est
+  inconnue ; le code fonctionne dans les deux cas.
+- **CH340** : il livre les octets reçus par paquets USB de 32, soit un paquet toutes les 33 ms
+  environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin de trame.
+- **Code** : `crates/daly-bms-server/src/bms_wnt.rs` (commits 4d2ea86, 11aec7c, 4c30771).
   - Le module écoute la diffusion de la carte 1.
   - Il interroge les autres packs par demi-blocs (64 + 63 registres), juste après la fin
     d'une diffusion.
   - Il convertit chaque bloc en trames au format CAN et les passe au `CanDecoder` : les
     snapshots, les alarmes, Victron et la page Surveillance ne changent pas.
   - Configuration : `[bms_can] rs485_port`, avec `interface = ""` et `transmit = false`.
+  - Statistiques dans le journal toutes les 10 min : `RS485 WNT : statistiques`.
 - **Pas encore fait** :
   - écritures (FC06), à valider à l'étape 3 ;
   - page « Paramétrages BMS » en Modbus (étape 5) ;
@@ -242,8 +260,9 @@ Grille de décision de l'étape 2 :
 - **Aucune réponse à 9600 bit/s** : le port attend un protocole d'onduleur, ou le câblage A/B
   est inversé. Inverser A et B une fois, puis passer à l'option B.
 
-## 7. Pendant la transition
+## 7. Retour arrière
 
-Tant que les BMS ne sont pas lus, le GX n'a pas les batteries 151–153 et la SmartShunt reste la
-batterie active. Les cartes n'étant plus reliées en CAN, rebrancher le dongle USB-CAN ne
-rendrait pas les trois packs. Seule la liaison RS485 (option A ou B) les rétablira.
+- Pour arrêter la lecture RS485, restaurer `/etc/daly-bms/config.toml.bak.20261203-avant-rs485`
+  puis redémarrer `daly-bms`.
+- Les cartes n'étant plus reliées en CAN, ce retour arrière ne rend pas les trois packs : le GX
+  perd alors les batteries 151 à 153.

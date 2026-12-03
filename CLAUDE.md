@@ -301,9 +301,13 @@ Tout changement HTML → `make build-arm` + redéploiement binaire obligatoire.
 
 ## 5. INVENTAIRE RS485 & D-BUS PRODUCTION
 
-BMS sur le bus CAN des cartes parallèles DL-WNT (`[bms_can]`, écoute seule ; adresse = DIP
-de la carte ; protocole : `docs/protocole-can-dl-wnt.md`). Les 3 BMS ont le board number 1 :
-ne jamais le changer.
+BMS lus par la **chaîne RS485 des cartes parallèles DL-WNT** (depuis le 03/12/2026) : Pi5
+(CH340, `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`) → WNT-1 → WNT-2 → WNT-3, sans
+CAN entre les cartes. Modbus RTU 9600 8N1, carte DIP N à l'adresse 0x80 + N
+(`crates/daly-bms-server/src/bms_wnt.rs`, `[bms_can] rs485_port`, `interface = ""`). Suivi :
+`docs/TRANSITION-architecture-rs485-wnt.md`. La lecture par le bus CAN (`interface = "can0"`,
+`docs/protocole-can-dl-wnt.md`) reste dans le code. Les 3 BMS ont le board number 1 : ne
+jamais le changer.
 
 | Pack | Appareil | Type D-Bus | Topic MQTT | Instance |
 |------|----------|-----------|------------|----------|
