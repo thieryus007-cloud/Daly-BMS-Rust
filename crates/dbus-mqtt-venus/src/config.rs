@@ -114,6 +114,10 @@ pub struct VenusConfig {
     /// Garantit que Venus OS reçoit un `ItemsChanged` même sans changement.
     #[serde(default = "default_republish_sec")]
     pub republish_sec: u64,
+
+    /// BMS agrégé pour DVCC (`[venus.dvcc_bms]`, docs/PLAN-dvcc-bms-agrege.md).
+    #[serde(default)]
+    pub dvcc_bms: crate::dvcc_bms::DvccBmsConfig,
 }
 
 impl Default for VenusConfig {
@@ -124,6 +128,7 @@ impl Default for VenusConfig {
             service_prefix:   default_service_prefix(),
             watchdog_sec:     default_watchdog_sec(),
             republish_sec:    default_republish_sec(),
+            dvcc_bms:         Default::default(),
         }
     }
 }

@@ -1,6 +1,6 @@
 # Plan — DVCC piloté par un BMS agrégé (3 packs Daly)
 
-Statut : **étude, rien d'activé**. État du GX relevé le 04/12/2026 : DVCC désactivé.
+Statut : **étape S0 (calcul en ombre, sans effet)**. DVCC reste désactivé sur le GX.
 
 ## 1. Exigences de l'utilisateur
 
@@ -107,13 +107,39 @@ Chaque étape a une prédiction écrite et un critère d'arrêt.
 | S2 | Tests, toujours avec l'utilisateur : (a) pack 3 muet 2 min (arrêt de sa lecture) → CCL réduite, charge maintenue ; (b) `daly-bms` arrêté 3 min → repli, pas de #67 ; (c) `svc -d dbus-mqtt-venus` pendant 10 s → délai avant #67 mesuré. | Contrôlé |
 | S3 | Exploitation, puis bilan à une semaine. | — |
 
-## 5. Décisions à prendre avant S1
+## 5. Valeurs retenues (accord de l'utilisateur le 04/12/2026)
 
-1. **CVL** : tension de charge fixe à imposer (aujourd'hui, les MPPT appliquent leur
-   absorption compensée en température ; avec DVCC, la CVL la remplace).
-2. **CCL nominale par pack** : Daly `chg_oc.l1 = 144 A` (alarme), `l2 = 180 A` (coupure).
-3. **Réduction à froid** : par exemple 0 A sous 2 °C et 0,1 C entre 2 et 10 °C (sous 0 °C,
-   les BMS coupent).
-4. **Limites de repli** (§ 3.3).
-5. **Inverter RS** : sa consigne de tension ne doit pas l'emporter sur la CVL ; à vérifier
-   en S1 (`N2kDeviceInstance`, `/Link/ChargeVoltageSetpoint`).
+Réglages `[venus.dvcc_bms]` de `dbus-mqtt-venus` ; les valeurs par défaut du code sont
+celles-ci (`crates/dbus-mqtt-venus/src/dvcc_bms.rs`).
+
+| Limite | Valeur |
+|---|---|
+| CVL | 55,2 V (16 × 3,45 V, calibrage SOC 100 % des BMS) |
+| CCL nominale d'un pack | 0,3 C plafonné à 140 A : 108 A (360 Ah), 96 A (320 Ah), 140 A (620 Ah) |
+| Froid (cellule la plus froide) | 0 A sous 2 °C ; 0,1 C sous 10 °C |
+| Chaud (cellule la plus chaude) | 0,1 C dès 45 °C ; 0 A dès 50 °C |
+| Fin de charge (cellule la plus haute) | 0,05 C dès 3,50 V ; 0 A dès 3,55 V (alarme Daly `cell_ov.l1`) |
+| Charge refusée par le BMS (`AllowToCharge = 0`) | 0 A pour ce pack |
+| DCL | 100 A par pack frais, jamais 0 tant qu'un pack est frais |
+| Repli (aucun pack frais depuis 30 s) | CVL 55,2 V, CCL 90 A, DCL 300 A |
+
+Précisions :
+
+- **Hystérésis** : 1 °C ou 0,05 V avant de quitter un état restrictif.
+- **Pourquoi la limite de fin de charge** : entre le 03/11 et le 03/12/2026, l'alerte
+  `cell_ovp` (cellule > 3,60 V) s'est déclenchée 22 fois sur le pack 1 ; la CVL seule ne
+  l'empêche pas.
+- **Pourquoi une DCL jamais nulle** : une DCL à 0 éteint les onduleurs (Multi, Inverter RS)
+  sur un site hors réseau. La coupure de décharge reste confiée aux BMS.
+
+**Étape S0 en place** : le calcul tourne sur le GX et écrit une ligne `DVCC BMS agrégé
+(ombre, sans effet)` dans `/var/log/dbus-mqtt-venus/current` à chaque changement, et au
+moins toutes les 10 min. Rien n'est publié sur D-Bus.
+
+À traiter avant S1 :
+
+1. **Service `mqtt_bms` et chemins `/Info/*`** : à coder, après l'observation de S0.
+2. **`/Info/BatteryLowVoltage`** : vérifier ce que le Multi en fait avant de le publier. Le
+   seuil Daly `pack_uv.l2` est à 48,0 V.
+3. **Inverter RS** : sa consigne de tension ne doit pas l'emporter sur la CVL. À vérifier en
+   S1 (`N2kDeviceInstance`, `/Link/ChargeVoltageSetpoint`).

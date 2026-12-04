@@ -6,6 +6,7 @@
 
 use crate::battery_service::{BatteryServiceHandle, create_battery_service};
 use crate::config::{BmsRef, VenusConfig};
+use crate::dvcc_bms::{self, PackInput, Reason};
 use crate::mqtt_source::MqttEvent;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -24,6 +25,15 @@ pub struct BatteryManager {
     bms_refs: Vec<BmsRef>,
     services: HashMap<u8, BatteryServiceHandle>,
     rx:       mpsc::Receiver<MqttEvent>,
+    dvcc:     DvccShadow,
+}
+
+/// État du calcul DVCC en ombre (étape S0) : hystérésis par pack + journal.
+#[derive(Default)]
+struct DvccShadow {
+    prev:     HashMap<u8, Reason>,
+    last_key: String,
+    last_log: Option<Instant>,
 }
 
 impl BatteryManager {
@@ -33,6 +43,7 @@ impl BatteryManager {
             bms_refs,
             services: HashMap::new(),
             rx,
+            dvcc: DvccShadow::default(),
         }
     }
 
@@ -65,6 +76,7 @@ impl BatteryManager {
 
                 _ = republish_tick.tick() => {
                     self.republish_and_watchdog(watchdog_dur).await;
+                    self.dvcc_shadow();
                 }
             }
         }
@@ -128,6 +140,48 @@ impl BatteryManager {
             }
         }
         format!("Daly BMS {}", idx)
+    }
+
+    /// Étape S0 du plan DVCC : calcule les limites du BMS agrégé et les écrit
+    /// au journal (changement, ou toutes les `log_every_sec`). Rien sur D-Bus.
+    fn dvcc_shadow(&mut self) {
+        let cfg = &self.cfg.dvcc_bms;
+        if !cfg.enabled {
+            return;
+        }
+        let now = Instant::now();
+        let fresh_dur = Duration::from_secs(cfg.fresh_sec);
+        let mut packs: Vec<PackInput> = self
+            .services
+            .iter()
+            .map(|(idx, svc)| {
+                let v = svc.values.lock();
+                PackInput {
+                    idx: *idx,
+                    fresh: v.connected == 1 && now.duration_since(v.last_update) <= fresh_dur,
+                    allow_to_charge: v.allow_to_charge != 0,
+                    capacity_ah: v.installed_capacity,
+                    min_cell_t: v.min_cell_temperature,
+                    max_cell_t: v.max_cell_temperature,
+                    max_cell_v: v.max_cell_voltage,
+                }
+            })
+            .collect();
+        packs.sort_by_key(|p| p.idx);
+
+        let agg = dvcc_bms::aggregate(cfg, &packs, &self.dvcc.prev);
+        self.dvcc.prev = agg.packs.iter().map(|p| (p.idx, p.reason)).collect();
+
+        let key = agg.change_key();
+        let due = self
+            .dvcc
+            .last_log
+            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(cfg.log_every_sec));
+        if key != self.dvcc.last_key || due {
+            info!("DVCC BMS agrégé (ombre, sans effet) : {}", agg);
+            self.dvcc.last_key = key;
+            self.dvcc.last_log = Some(now);
+        }
     }
 
     /// Republication forcée (keepalive Venus OS) et vérification watchdog.

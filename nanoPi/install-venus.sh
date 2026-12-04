@@ -90,9 +90,11 @@ else
     echo "   config.toml existant conservé"
 fi
 
-echo "6. Installation du run script daemontools..."
+echo "6. Installation du run script daemontools (+ journal multilog)..."
+ssh ${SSH_OPTS} "${GX_SSH}" "mkdir -p ${SERVICE_DIR}/dbus-mqtt-venus/log"
 scp ${SCP_OPTS} "nanoPi/sv/dbus-mqtt-venus/run" "${GX_SSH}:${SERVICE_DIR}/dbus-mqtt-venus/run"
-ssh ${SSH_OPTS} "${GX_SSH}" "chmod +x ${SERVICE_DIR}/dbus-mqtt-venus/run"
+scp ${SCP_OPTS} "nanoPi/sv/dbus-mqtt-venus/log/run" "${GX_SSH}:${SERVICE_DIR}/dbus-mqtt-venus/log/run"
+ssh ${SSH_OPTS} "${GX_SSH}" "chmod +x ${SERVICE_DIR}/dbus-mqtt-venus/run ${SERVICE_DIR}/dbus-mqtt-venus/log/run"
 
 echo "7. Nettoyage ancien service daly-bms-venus (ancien nom)..."
 ssh ${SSH_OPTS} "${GX_SSH}" "
