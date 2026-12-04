@@ -187,7 +187,10 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   +11 min (pack 1) et +3 min (pack 3) en 24 h ; cause de cet écart non établie. Une
   écriture FC16 a déclenché 2 fois sur 2 le mode maître de la carte 1 le 03/12 (voir
   ci-dessus) : géré par le code, à surveiller dans les statistiques `RS485 WNT` après
-  02:30. Journal : `journalctl -t bms-clock-sync`.
+  02:30. Journal : `journalctl -t bms-clock-sync`. Installé le 04/12 (timer actif,
+  premier déclenchement le 05/12 à 02:30) ; exécution d'essai le 04/12 à 12 h 33 : 3 packs
+  confirmés en 22 s (avance avant : +66, +62, +26 min ; après : −2 s), mode maître de la
+  carte 1 non déclenché (tranche 12 h 28 – 12 h 38 : 0 bloc complet, 2 délais dépassés).
 - **Commandes laissées sans essai — décision de l'utilisateur du 03/12/2026** (« les
   commandes les plus intéressantes ont été validées ») ; ne pas les essayer sans nouvelle
   demande de sa part :
