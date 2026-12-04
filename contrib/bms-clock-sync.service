@@ -1,0 +1,21 @@
+[Unit]
+Description=Mise à l'heure des horloges des BMS Daly (heure locale du Pi5)
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+# Passe par l'API de daly-bms-server (POST /api/v1/bms/N/can/clock) ; ne le démarre pas.
+After=daly-bms.service
+
+[Service]
+Type=oneshot
+User=dalybms
+Group=dalybms
+ExecStart=/usr/local/bin/bms-clock-sync.sh
+# Attente du serveur (10 min au plus) + 3 packs (≈ 2 min chacun au pire, 1 nouvel essai).
+TimeoutStartSec=30min
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bms-clock-sync
+
+# Sécurité minimale
+NoNewPrivileges=true
+PrivateTmp=true

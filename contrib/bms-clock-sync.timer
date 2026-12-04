@@ -1,0 +1,13 @@
+[Unit]
+Description=Mise à l'heure quotidienne des horloges des BMS Daly — 02:30
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+
+[Timer]
+# Chaque nuit à 02:30, hors des sauvegardes (carte SD le dimanche à 03:00, redb à 04:15).
+OnCalendar=*-*-* 02:30:00
+# Rattrape la mise à l'heure manquée si le Pi5 était éteint (le script attend l'API).
+Persistent=true
+Unit=bms-clock-sync.service
+
+[Install]
+WantedBy=timers.target

@@ -940,6 +940,11 @@ complet`). Statistiques toutes les 10 min (`RS485 WNT : statistiques`, dont `job
   sinon, avec le compte rendu
   (`before`, `written`, `ack`, `after`, `difference_s`). Chaque écriture est journalisée
   (`journalctl -u daly-bms | grep ÉCRITURE`). Avec `write_enabled = false` : 409.
+  **Mise à l'heure automatique** chaque nuit à 02:30 : `contrib/bms-clock-sync.timer` lance
+  `scripts/bms-clock-sync.sh` (installé dans `/usr/local/bin` par `deploy-pi5.sh`), qui
+  appelle cet endpoint pour les packs 1 à 3, avec un nouvel essai après 30 s si un pack
+  n'est pas confirmé ; le service est en échec si un pack reste non confirmé. Journal :
+  `journalctl -t bms-clock-sync`.
 - **Bus-off** : le dongle refuse `restart-ms` ; `can0-busoff-watch.service` relance
   `can0-listen` dès que `can0` passe en `BUS-OFF` (journal : `journalctl -t can0-busoff-watch`).
 

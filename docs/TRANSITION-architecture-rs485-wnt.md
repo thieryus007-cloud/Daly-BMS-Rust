@@ -178,6 +178,16 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 - **Écritures depuis la page « Paramétrages BMS »** : actives en permanence ; chaque écriture
   exige le mot de passe et la confirmation, et est journalisée
   (`journalctl -u daly-bms | grep -E 'ÉCRITURE|COMMANDE'`).
+- **Mise à l'heure automatique des BMS chaque nuit à 02:30** (décision de l'utilisateur du
+  04/12/2026, seule écriture automatique) : `bms-clock-sync.timer` → `bms-clock-sync.sh`
+  → `POST /api/v1/bms/N/can/clock` pour les packs 1 à 3 (même chemin que le bouton
+  « Heure Pi5 »). Raison : le 04/12 à 12 h 26, 22,7 h après la mise à l'heure du 03/12 à
+  13 h 42, les horloges avaient +65, +62 et +25 min d'avance (2,9, 2,7 et 1,1 min/h). Entre
+  la mise à l'heure du 02/12 (13 h 15) et celle du 03/12, la dérive n'avait été que de
+  +11 min (pack 1) et +3 min (pack 3) en 24 h ; cause de cet écart non établie. Une
+  écriture FC16 a déclenché 2 fois sur 2 le mode maître de la carte 1 le 03/12 (voir
+  ci-dessus) : géré par le code, à surveiller dans les statistiques `RS485 WNT` après
+  02:30. Journal : `journalctl -t bms-clock-sync`.
 - **Commandes laissées sans essai — décision de l'utilisateur du 03/12/2026** (« les
   commandes les plus intéressantes ont été validées ») ; ne pas les essayer sans nouvelle
   demande de sa part :

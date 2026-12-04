@@ -361,6 +361,45 @@ if ! $DRY_RUN; then
     fi
 fi
 
+# ── 5.sexies Mise à l'heure des BMS : script + service oneshot + timer quotidien ──
+# Les horloges des BMS avancent de 1 à 3 min par heure ; le Pi5 les remet à son heure
+# chaque nuit par l'API (POST /api/v1/bms/N/can/clock). Décision de l'utilisateur du
+# 04/12/2026 (docs/TRANSITION-architecture-rs485-wnt.md §0).
+CLK_SRC=scripts/bms-clock-sync.sh
+CLK_DST=/usr/local/bin/bms-clock-sync.sh
+if [[ -f "$CLK_SRC" ]]; then
+    if $DRY_RUN; then
+        sudo cmp -s "$CLK_SRC" "$CLK_DST" 2>/dev/null || warn "[dry-run] $CLK_DST absent/différent → serait (ré)installé (0755)"
+    else
+        sudo install -m 0755 "$CLK_SRC" "$CLK_DST"
+        info "Script de mise à l'heure des BMS installé → $CLK_DST"
+    fi
+fi
+CLK_UNIT_CHANGED=0
+for unit in bms-clock-sync.service bms-clock-sync.timer; do
+    usrc="contrib/${unit}"
+    udst="/etc/systemd/system/${unit}"
+    [[ -f "$usrc" ]] || continue
+    if sudo diff -q "$usrc" "$udst" >/dev/null 2>&1; then
+        info "Unité $unit à jour"
+    else
+        CLK_UNIT_CHANGED=1
+        if $DRY_RUN; then
+            warn "[dry-run] unité $unit modifiée → serait copiée"
+        else
+            sudo cp "$usrc" "$udst"
+            info "Unité systemd $unit mise à jour"
+        fi
+    fi
+done
+if ! $DRY_RUN; then
+    [[ $CLK_UNIT_CHANGED -eq 1 ]] && sudo systemctl daemon-reload
+    if [[ -f /etc/systemd/system/bms-clock-sync.timer ]]; then
+        sudo systemctl enable --now bms-clock-sync.timer >/dev/null 2>&1 || true
+        info "Timer bms-clock-sync activé (mise à l'heure des BMS chaque nuit à 02:30)"
+    fi
+fi
+
 # ── 5.bis Mosquitto bridge (si modifié) — backup + verify-no-loop + restart ────
 MOSQ_SRC=contrib/mosquitto/mosquitto.conf
 MOSQ_DST=/etc/mosquitto/mosquitto.conf
