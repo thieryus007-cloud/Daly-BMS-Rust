@@ -158,6 +158,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/alerts/list",              get(alerts::list_alerts))
         .route("/api/v1/alerts/stats",             get(alerts::get_stats))
         .route("/api/v1/alerts/{id}/acknowledge",   post(alerts::acknowledge_alert))
+        .route("/api/v1/alerts/daily-report",      get(alerts::preview_daily_report))
+        .route("/api/v1/alerts/daily-report/send", post(alerts::send_daily_report))
 
         // ── Health check ──────────────────────────────────────────────────────
         .route("/health",                get(health::health_check))

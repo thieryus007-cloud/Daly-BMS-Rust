@@ -558,6 +558,8 @@ Voir [./metriques-promql-reference.md](./metriques-promql-reference.md) pour le 
 | `GET` | `/api/v1/alerts/list` | Liste des alertes actives et historique récent (avec état, timestamp, valeur déclenchante) |
 | `GET` | `/api/v1/alerts/stats` | Statistiques AlertEngine (décompte par règle, taux déclenchement) |
 | `POST` | `/api/v1/alerts/:id/acknowledge` | Acquitter une alerte (supprime de la liste active) |
+| `GET` | `/api/v1/alerts/daily-report` | Aperçu du bilan quotidien Telegram (minuit → maintenant), sans envoi |
+| `POST` | `/api/v1/alerts/daily-report/send` | Envoie ce bilan sur Telegram tout de suite (test) |
 
 Voir [./alertes.md](./alertes.md) pour le détail des règles, hysteresis et notifications.
 

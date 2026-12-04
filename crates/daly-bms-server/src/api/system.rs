@@ -187,6 +187,9 @@ pub async fn set_mppt_yield(
     }
     if let Some(hw) = body.house_power_w {
         *state.house_power_w.write().await = hw;
+        if let Some(store) = state.metrics_store() {
+            crate::redb_writes::write_house_power(&store.writer(), &state.redb_rl, hw);
+        }
     }
 
     let kwh    = *state.mppt_yield_kwh.read().await;

@@ -104,3 +104,38 @@ pub async fn acknowledge_alert(
 
     if found { Ok(StatusCode::OK) } else { Err(StatusCode::NOT_FOUND) }
 }
+
+// =============================================================================
+// Bilan quotidien Telegram (cf. bridges::daily_report)
+// =============================================================================
+
+#[derive(Serialize)]
+pub struct DailyReportResponse {
+    pub text: String,
+    pub sent: bool,
+}
+
+/// Aperçu du bilan quotidien, de minuit à maintenant. N'envoie rien.
+///
+/// `GET /api/v1/alerts/daily-report`
+pub async fn preview_daily_report(
+    State(state): State<AppState>,
+) -> Result<Json<DailyReportResponse>, (StatusCode, String)> {
+    let text = crate::bridges::daily_report::build_report(&state, chrono::Local::now())
+        .await
+        .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+    Ok(Json(DailyReportResponse { text, sent: false }))
+}
+
+/// Envoie tout de suite le bilan quotidien sur Telegram (test).
+///
+/// `POST /api/v1/alerts/daily-report/send`
+pub async fn send_daily_report(
+    State(state): State<AppState>,
+) -> Result<Json<DailyReportResponse>, (StatusCode, String)> {
+    let cfg = state.config.alerts.clone();
+    let text = crate::bridges::daily_report::send_report(&state, &cfg)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+    Ok(Json(DailyReportResponse { text, sent: true }))
+}

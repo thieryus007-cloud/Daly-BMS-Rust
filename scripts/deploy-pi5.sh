@@ -583,7 +583,7 @@ NEW_METRICS=(
     shelly_current_a shelly_output shelly_energy_wh
     pi5_cpu_percent pi5_memory_percent pi5_cpu_temp_c pi5_uptime_secs
     em_cpu_percent em_memory_percent
-    dc_pv_power_w pvinv_power_w solar_yield_kwh solar_total_wh
+    dc_pv_power_w pvinv_power_w solar_yield_kwh solar_total_wh house_power_w
     ats_voltage_v ats_freq_hz total_solar_power
     source_last_update_age_seconds
 )

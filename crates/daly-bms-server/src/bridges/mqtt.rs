@@ -1195,6 +1195,9 @@ async fn handle_em_solar_topic(state: &AppState, json: &Value) {
     }
     if let Some(hw) = f("house_power_w") {
         *state.house_power_w.write().await = hw;
+        if let Some(store) = state.metrics_store() {
+            crate::redb_writes::write_house_power(&store.writer(), &state.redb_rl, hw);
+        }
     }
 }
 

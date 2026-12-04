@@ -1,0 +1,388 @@
+//! Bilan quotidien envoyé sur Telegram : production, consommation et SOC du jour.
+//!
+//! Envoi chaque jour à `[alerts] daily_report_time` (« HH:MM », heure locale du Pi5 ; vide =
+//! désactivé), si `telegram_token` et `telegram_chat_id` sont renseignés. Période couverte :
+//! minuit local → heure d'envoi. Lecture seule de metrics-store (données brutes, un point
+//! toutes les 5 s) :
+//!
+//! - production : pic = max de `solar_total_w` (MPPT + micro-onduleurs) ; énergie = max de
+//!   `solar_yield_kwh` (compteurs journaliers Victron, remis à zéro chaque soir entre 21 h et
+//!   22 h, donc à 0 entre minuit et le lever du soleil) ;
+//! - consommation : `house_power_w` (charges AC des deux réseaux, la « Maison » de la page
+//!   Visualisation) ; pic = max ; énergie ≈ intégration par trapèzes, trous de plus de 60 s
+//!   exclus (Victron ne fournit pas de compteur journalier) ;
+//! - batterie : `venus_shunt_soc_percent` (SOC système, SmartShunt) : dernière valeur, min, max.
+//!
+//! Un redémarrage du service pendant la minute d'envoi peut faire manquer le bilan du jour.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeZone};
+use tracing::{info, warn};
+
+use crate::config::AlertsConfig;
+use crate::state::AppState;
+
+/// Écart maximal entre deux points pour intégrer l'énergie (au-delà : trou de données).
+const MAX_GAP_MS: i64 = 60_000;
+/// Nouvelles tentatives d'envoi si Telegram ne répond pas.
+const SEND_ATTEMPTS: u32 = 3;
+const RETRY_DELAY: Duration = Duration::from_secs(300);
+
+const JOURS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const MOIS: [&str; 12] = [
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+];
+/// Espace insécable avant les unités, espace fine insécable entre les milliers.
+const NBSP: char = '\u{00A0}';
+const NNBSP: char = '\u{202F}';
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub ts_ms: i64,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SeriesStats {
+    pub min:  Option<Point>,
+    pub max:  Option<Point>,
+    pub last: Option<Point>,
+    /// Intégrale en kWh d'une série en W, sur les intervalles d'au plus `MAX_GAP_MS`.
+    pub energy_kwh: f64,
+    /// Durée couverte par ces intervalles (ms).
+    pub covered_ms: i64,
+}
+
+/// Min, max, dernière valeur et intégrale d'une série triée par date.
+pub fn series_stats(points: &[(i64, f64)]) -> SeriesStats {
+    let mut s = SeriesStats::default();
+    for &(ts_ms, value) in points {
+        if !value.is_finite() {
+            continue;
+        }
+        let p = Point { ts_ms, value };
+        if s.min.is_none_or(|m| value < m.value) {
+            s.min = Some(p);
+        }
+        if s.max.is_none_or(|m| value > m.value) {
+            s.max = Some(p);
+        }
+        if let Some(prev) = s.last {
+            let dt = ts_ms - prev.ts_ms;
+            if dt > 0 && dt <= MAX_GAP_MS {
+                s.energy_kwh += (prev.value + value) / 2.0 * dt as f64 / 3_600_000_000.0;
+                s.covered_ms += dt;
+            }
+        }
+        s.last = Some(p);
+    }
+    s
+}
+
+pub struct ReportData {
+    pub from:        DateTime<Local>,
+    pub to:          DateTime<Local>,
+    pub solar:       SeriesStats,
+    pub solar_yield: SeriesStats,
+    pub house:       SeriesStats,
+    pub soc:         SeriesStats,
+}
+
+fn hm(ts_ms: i64) -> String {
+    Local
+        .timestamp_millis_opt(ts_ms)
+        .single()
+        .map(|t| t.format("%H:%M").to_string())
+        .unwrap_or_else(|| "?".into())
+}
+
+fn kwh(v: f64) -> String {
+    format!("{v:.1}{NBSP}kWh").replace('.', ",")
+}
+
+fn pct(v: f64) -> String {
+    format!("{v:.0}{NBSP}%")
+}
+
+fn watts(v: f64) -> String {
+    let n = v.round() as i64;
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    if n < 0 {
+        out.push('-');
+    }
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(NNBSP);
+        }
+        out.push(c);
+    }
+    out.push(NBSP);
+    out.push('W');
+    out
+}
+
+fn peak(p: Option<Point>) -> String {
+    p.map(|p| format!(" · pic {} à {}", watts(p.value), hm(p.ts_ms))).unwrap_or_default()
+}
+
+/// Texte du bilan (sans balise HTML : envoyé avec `parse_mode` HTML).
+pub fn format_report(d: &ReportData) -> String {
+    let mut out = format!(
+        "📊 Bilan du {} {} {} ({} → {})\n\n",
+        JOURS[d.from.weekday().num_days_from_monday() as usize],
+        d.from.day(),
+        MOIS[d.from.month0() as usize],
+        d.from.format("%H:%M"),
+        d.to.format("%H:%M"),
+    );
+
+    match (d.solar_yield.max, d.solar.max) {
+        (None, None) => out.push_str("☀️ Production : données indisponibles\n"),
+        (y, p) => out.push_str(&format!(
+            "☀️ Production : {}{}\n",
+            y.map(|y| kwh(y.value)).unwrap_or_else(|| "?".into()),
+            peak(p),
+        )),
+    }
+
+    match d.house.max {
+        None => out.push_str("🏠 Consommation : données indisponibles\n"),
+        Some(p) => {
+            let period_ms = (d.to - d.from).num_milliseconds().max(1);
+            let coverage = d.house.covered_ms as f64 / period_ms as f64;
+            let partial = if coverage < 0.9 {
+                format!(" (mesurée sur {}{NBSP}% de la période)", (coverage * 100.0).round() as i64)
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(
+                "🏠 Consommation : ≈{NBSP}{}{}{}\n",
+                kwh(d.house.energy_kwh),
+                partial,
+                peak(Some(p)),
+            ));
+        }
+    }
+
+    match (d.soc.last, d.soc.min, d.soc.max) {
+        (Some(l), Some(mn), Some(mx)) => out.push_str(&format!(
+            "🔋 Batterie : {} à {} · min {} à {} · max {} à {}\n",
+            pct(l.value), hm(l.ts_ms), pct(mn.value), hm(mn.ts_ms), pct(mx.value), hm(mx.ts_ms),
+        )),
+        _ => out.push_str("🔋 Batterie : données indisponibles\n"),
+    }
+    out
+}
+
+fn local_at(date: NaiveDate, t: NaiveTime) -> Option<DateTime<Local>> {
+    Local.from_local_datetime(&date.and_time(t)).earliest()
+}
+
+/// Minuit local du jour de `t`.
+pub fn start_of_day(t: DateTime<Local>) -> DateTime<Local> {
+    local_at(t.date_naive(), NaiveTime::MIN).unwrap_or(t)
+}
+
+/// `"HH:MM"` → heure ; vide ou invalide → `None` (bilan désactivé).
+pub fn parse_hhmm(s: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(s.trim(), "%H:%M").ok()
+}
+
+/// Prochaine occurrence de `at`, strictement après `now`.
+pub fn next_occurrence(now: DateTime<Local>, at: NaiveTime) -> Option<DateTime<Local>> {
+    let mut date = now.date_naive();
+    for _ in 0..3 {
+        if let Some(t) = local_at(date, at) {
+            if t > now {
+                return Some(t);
+            }
+        }
+        date = date.succ_opt()?;
+    }
+    None
+}
+
+fn gather(
+    store: &metrics_store::MetricsStore,
+    from: DateTime<Local>,
+    to: DateTime<Local>,
+) -> anyhow::Result<ReportData> {
+    let reader = store.reader();
+    let (a, b) = (from.timestamp_millis(), to.timestamp_millis());
+    let load = |metric: &str| -> anyhow::Result<SeriesStats> {
+        Ok(match reader.lookup_series_id(metric, "{}")? {
+            Some(id) => series_stats(&reader.query_range_raw(id, a, b)?),
+            None => SeriesStats::default(),
+        })
+    };
+    Ok(ReportData {
+        from,
+        to,
+        solar:       load("solar_total_w")?,
+        solar_yield: load("solar_yield_kwh")?,
+        house:       load("house_power_w")?,
+        soc:         load("venus_shunt_soc_percent")?,
+    })
+}
+
+/// Bilan de minuit à `to`.
+pub async fn build_report(state: &AppState, to: DateTime<Local>) -> anyhow::Result<String> {
+    let store = state
+        .metrics_store()
+        .ok_or_else(|| anyhow::anyhow!("metrics-store pas encore ouvert"))?;
+    let from = start_of_day(to);
+    let data = tokio::task::spawn_blocking(move || gather(&store, from, to)).await??;
+    Ok(format_report(&data))
+}
+
+/// Construit le bilan de minuit à maintenant et l'envoie sur Telegram.
+pub async fn send_report(state: &AppState, cfg: &AlertsConfig) -> anyhow::Result<String> {
+    if cfg.telegram_token.is_empty() || cfg.telegram_chat_id.is_empty() {
+        anyhow::bail!("Telegram non configuré");
+    }
+    let text = build_report(state, Local::now()).await?;
+    crate::bridges::alerts::send_telegram(&cfg.telegram_token, &cfg.telegram_chat_id, &text).await?;
+    Ok(text)
+}
+
+/// Boucle d'envoi quotidien. Ne se termine jamais.
+pub async fn run_daily_report(state: AppState, cfg: AlertsConfig, at: NaiveTime) {
+    info!(heure = %at.format("%H:%M"), "Bilan quotidien Telegram activé");
+    loop {
+        let Some(next) = next_occurrence(Local::now(), at) else {
+            warn!("Bilan quotidien : prochaine heure d'envoi introuvable, nouvel essai dans 1 h");
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            continue;
+        };
+        // Attente par tranches de 10 min : suit un changement d'heure système.
+        loop {
+            let now = Local::now();
+            if now >= next {
+                break;
+            }
+            let wait = (next - now).to_std().unwrap_or(Duration::ZERO);
+            tokio::time::sleep(wait.min(Duration::from_secs(600))).await;
+        }
+        for attempt in 1..=SEND_ATTEMPTS {
+            match send_report(&state, &cfg).await {
+                Ok(_) => {
+                    info!("Bilan quotidien envoyé sur Telegram");
+                    break;
+                }
+                Err(e) => {
+                    warn!("Bilan quotidien : envoi impossible (essai {attempt}/{SEND_ATTEMPTS}) : {e:#}");
+                    if attempt < SEND_ATTEMPTS {
+                        tokio::time::sleep(RETRY_DELAY).await;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(h: u32, m: u32) -> DateTime<Local> {
+        let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        local_at(d, NaiveTime::from_hms_opt(h, m, 0).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn stats_integrates_and_skips_gaps() {
+        // 1000 W pendant 1 h par pas de 5 s, puis un trou de 2 min, puis 1 point.
+        let mut pts: Vec<(i64, f64)> = (0..=720).map(|i| (i * 5_000, 1000.0)).collect();
+        pts.push((3_600_000 + 120_000, 4000.0));
+        let s = series_stats(&pts);
+        assert!((s.energy_kwh - 1.0).abs() < 1e-9, "{}", s.energy_kwh);
+        assert_eq!(s.covered_ms, 3_600_000);
+        assert_eq!(s.max, Some(Point { ts_ms: 3_720_000, value: 4000.0 }));
+        assert_eq!(s.min.map(|p| p.ts_ms), Some(0));
+        assert_eq!(s.last.map(|p| p.value), Some(4000.0));
+    }
+
+    #[test]
+    fn stats_ignores_non_finite_and_empty() {
+        assert_eq!(series_stats(&[]), SeriesStats::default());
+        let s = series_stats(&[(0, f64::NAN), (5_000, 10.0)]);
+        assert_eq!(s.min.map(|p| p.value), Some(10.0));
+        assert_eq!(s.energy_kwh, 0.0);
+    }
+
+    #[test]
+    fn number_formats() {
+        assert_eq!(watts(6352.4), "6\u{202F}352\u{00A0}W");
+        assert_eq!(watts(980.0), "980\u{00A0}W");
+        assert_eq!(watts(-1234567.0), "-1\u{202F}234\u{202F}567\u{00A0}W");
+        assert_eq!(kwh(9.46), "9,5\u{00A0}kWh");
+        assert_eq!(pct(84.6), "85\u{00A0}%");
+    }
+
+    #[test]
+    fn next_occurrence_today_or_tomorrow() {
+        let t = parse_hhmm("21:00").unwrap();
+        assert_eq!(next_occurrence(at(15, 0), t), Some(at(21, 0)));
+        let tomorrow = next_occurrence(at(21, 0), t).unwrap();
+        assert_eq!(tomorrow.date_naive(), NaiveDate::from_ymd_opt(2026, 12, 5).unwrap());
+        assert_eq!(parse_hhmm(""), None);
+        assert_eq!(parse_hhmm("25:00"), None);
+        assert_eq!(start_of_day(at(15, 0)), at(0, 0));
+    }
+
+    #[test]
+    fn report_text() {
+        let p = |h: u32, m: u32, v: f64| Point { ts_ms: at(h, m).timestamp_millis(), value: v };
+        let st = |max: Point| SeriesStats { max: Some(max), ..Default::default() };
+        let data = ReportData {
+            from: at(0, 0),
+            to: at(21, 0),
+            solar: st(p(10, 49, 6352.0)),
+            solar_yield: st(p(17, 0, 9.46)),
+            house: SeriesStats {
+                max: Some(p(19, 32, 4820.0)),
+                energy_kwh: 7.84,
+                covered_ms: 21 * 3_600_000,
+                ..Default::default()
+            },
+            soc: SeriesStats {
+                min: Some(p(6, 15, 62.0)),
+                max: Some(p(14, 30, 98.0)),
+                last: Some(p(21, 0, 85.0)),
+                ..Default::default()
+            },
+        };
+        let text = format_report(&data).replace(['\u{00A0}', '\u{202F}'], " ");
+        assert_eq!(
+            text,
+            "📊 Bilan du vendredi 4 décembre (00:00 → 21:00)\n\n\
+             ☀️ Production : 9,5 kWh · pic 6 352 W à 10:49\n\
+             🏠 Consommation : ≈ 7,8 kWh · pic 4 820 W à 19:32\n\
+             🔋 Batterie : 85 % à 21:00 · min 62 % à 06:15 · max 98 % à 14:30\n"
+        );
+    }
+
+    #[test]
+    fn report_flags_partial_and_missing_data() {
+        let data = ReportData {
+            from: at(0, 0),
+            to: at(21, 0),
+            solar: SeriesStats::default(),
+            solar_yield: SeriesStats::default(),
+            house: SeriesStats {
+                max: Some(Point { ts_ms: at(19, 0).timestamp_millis(), value: 3000.0 }),
+                energy_kwh: 2.0,
+                covered_ms: 6 * 3_600_000,
+                ..Default::default()
+            },
+            soc: SeriesStats::default(),
+        };
+        let text = format_report(&data).replace(['\u{00A0}', '\u{202F}'], " ");
+        assert!(text.contains("☀️ Production : données indisponibles"), "{text}");
+        assert!(text.contains("≈ 2,0 kWh (mesurée sur 29 % de la période) · pic 3 000 W à 19:00"), "{text}");
+        assert!(text.contains("🔋 Batterie : données indisponibles"), "{text}");
+    }
+}

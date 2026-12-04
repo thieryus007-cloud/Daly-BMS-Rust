@@ -692,7 +692,13 @@ pub struct AlertsConfig {
     pub current_high_for_secs: u64,
     #[serde(default)]
     pub voltage_for_secs: u64,
+    /// Heure locale d'envoi du bilan quotidien sur Telegram (« HH:MM »). Vide = désactivé.
+    /// Voir `bridges::daily_report`.
+    #[serde(default = "default_daily_report_time")]
+    pub daily_report_time: String,
 }
+
+fn default_daily_report_time() -> String { "21:00".into() }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AlertThresholds {

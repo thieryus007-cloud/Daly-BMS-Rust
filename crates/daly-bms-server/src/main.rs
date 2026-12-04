@@ -451,6 +451,20 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // ── Bilan quotidien Telegram ────────────────────────────────────────────────
+    // Tâche non critique : `tokio::spawn` simple (`spawn_critical` arrêterait le
+    // process si elle se terminait). Ne démarre que si l'heure et Telegram sont
+    // renseignés.
+    let telegram_ok = !config.alerts.telegram_token.is_empty()
+        && !config.alerts.telegram_chat_id.is_empty();
+    match crate::bridges::daily_report::parse_hhmm(&config.alerts.daily_report_time) {
+        Some(at) if telegram_ok => {
+            let (s, c) = (state.clone(), config.alerts.clone());
+            tokio::spawn(async move { crate::bridges::daily_report::run_daily_report(s, c, at).await });
+        }
+        _ => info!("Bilan quotidien Telegram désactivé (heure vide ou Telegram non configuré)"),
+    }
+
     // ── Venus OS MQTT subscriber (données D-Bus) ───────────────────────────────
     if config.mqtt.enabled {
         info!("Démarrage Venus OS MQTT subscriber");

@@ -949,6 +949,15 @@ pub fn write_solar_components(writer: &Writer, rl: &RateLimiter, dc_pv_w: Option
     }
 }
 
+/// Puissance consommée par la maison (W) : charges AC des deux réseaux,
+/// `N/…/system/0/Ac/ConsumptionOnOutput/L1/Power` relayé par energy-manager.
+/// Lue par le bilan quotidien Telegram (`bridges::daily_report`).
+pub fn write_house_power(writer: &Writer, rl: &RateLimiter, house_power_w: f32) {
+    let ts = now_ms();
+    push(writer, rl, MIN_WRITE_INTERVAL, format_args!("house_power_w"),
+         || Sample::new("house_power_w", ts, house_power_w as f64));
+}
+
 /// Énergie solaire cumulée du jour (kWh + Wh — convention dashboards).
 pub fn write_solar_yield(writer: &Writer, rl: &RateLimiter, yield_kwh: f32) {
     let ts = now_ms();

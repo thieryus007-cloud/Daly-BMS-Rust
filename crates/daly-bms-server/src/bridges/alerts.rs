@@ -488,7 +488,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
 // Notifications
 // =============================================================================
 
-async fn send_telegram(token: &str, chat_id: &str, message: &str) -> anyhow::Result<()> {
+pub(crate) async fn send_telegram(token: &str, chat_id: &str, message: &str) -> anyhow::Result<()> {
     // Client borné et réutilisé (audit 2026-06 §6) : appelé depuis la boucle
     // de l'AlertEngine — sans timeout, une connexion gelée vers Telegram
     // suspendait l'évaluation des alertes.

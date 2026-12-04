@@ -418,6 +418,34 @@ L'instant de la dernière notification est conservé dans `RuleState.last_notifi
 réinitialisé au redémarrage du service). Le journal SQLite n'est pas affecté par le cooldown :
 tous les événements sont journalisés indépendamment.
 
+### 7.4 Bilan quotidien
+
+Chaque jour à `daily_report_time` (heure locale du Pi5, `"21:00"` par défaut, `""` = désactivé),
+`daly-bms-server` envoie sur le même Telegram un bilan de minuit à l'heure d'envoi
+(`bridges/daily_report.rs`) :
+
+```
+📊 Bilan du vendredi 4 décembre (00:00 → 21:00)
+
+☀️ Production : 9,5 kWh · pic 6 352 W à 10:49
+🏠 Consommation : ≈ 7,8 kWh · pic 4 820 W à 19:32
+🔋 Batterie : 85 % à 21:00 · min 62 % à 06:15 · max 98 % à 14:30
+```
+
+| Ligne | Source (metrics-store, un point toutes les 5 s) |
+|-------|-------------------------------------------------|
+| Production, énergie | max de `solar_yield_kwh` : compteurs journaliers Victron (MPPT + micro-onduleurs), remis à zéro chaque soir entre 21 h et 22 h |
+| Production, pic | max de `solar_total_w` |
+| Consommation | `house_power_w` = charges AC des deux réseaux (`system/0/Ac/ConsumptionOnOutput`), la « Maison » de la Visualisation ; énergie ≈ intégration, trous de plus de 60 s exclus ; « mesurée sur N % de la période » si moins de 90 % est couvert |
+| Batterie | `venus_shunt_soc_percent` (SOC système, SmartShunt) |
+
+Une valeur absente s'affiche « données indisponibles ». Trois essais à 5 min d'intervalle si
+Telegram ne répond pas. Un redémarrage du service pendant la minute d'envoi fait manquer le
+bilan du jour.
+
+- `GET /api/v1/alerts/daily-report` : aperçu du bilan de minuit à maintenant, sans envoi.
+- `POST /api/v1/alerts/daily-report/send` : envoie ce bilan tout de suite (test).
+
 ---
 
 ## 8. Notifications SMTP (email)

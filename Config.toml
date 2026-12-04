@@ -554,6 +554,9 @@ check_interval_sec = 1.0
 # Telegram (optionnel)
 telegram_token = ""
 telegram_chat_id = ""
+# Bilan quotidien sur Telegram (production, consommation, SOC du jour), heure locale
+# "HH:MM". Défaut "21:00" si la clé est absente ; "" = désactivé.
+daily_report_time = "21:00"
 
 # Email SMTP (optionnel)
 smtp_host = ""
