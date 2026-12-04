@@ -8,8 +8,9 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 1. Lire ce document en entier, puis `CLAUDE.md`, `docs/TRANSITION-gestion-bms-can.md` §3 (règles
    de travail) et §8.4 (incident du 02/12/2026), `docs/TRANSITION-hat-rs485-can.md` §3, §4 et
    §5.1, `docs/protocole-can-dl-wnt.md`.
-2. Le §0 donne l'état en service et la prochaine étape (port CAN du HAT, à décider le
-   04/12/2026). Les §5 et §6 datent d'avant la mise en service.
+2. Le §0 donne l'état en service ; le §8, les options étudiées pour le port CAN du HAT et
+   la décision du 04/12/2026 (port non utilisé). Les §5 et §6 datent d'avant la mise en
+   service.
 
 ## 0. État actuel (03/12/2026) — option A en service : temps réel, paramètres, écritures
 
@@ -43,8 +44,11 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   - RS485_0 = `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1` (chaîne des cartes),
     `root:dialout` ; `dalybms` est dans `dialout`.
   - CAN : `MCP2515 successfully initialized`, `can0` monté à 500 kbit/s par
-    `can0-listen.service` (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=off`), rien de
-    câblé, inutilisé (`interface = ""`). **Oscillateur 16 MHz vérifié** (03/12, 17 h 20) :
+    `can0-listen.service`, **en écoute seule** depuis le 04/12/2026 à 11 h 56
+    (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=on`, sauvegarde
+    `can0.env.bak.20261204-115619-avant-option-A`), rien de câblé, **non utilisé par
+    décision de l'utilisateur du 04/12** (option A, §8 ; `interface = ""`).
+    **Oscillateur 16 MHz vérifié** (03/12, 17 h 20) :
     en boucle interne du contrôleur (rien n'est émis sur le connecteur), 200 trames
     rebouclées sur 200 à 10 et 50 kbit/s, 11,195 et 2,379 ms par trame → 110 bits par
     trame + 0,18 ms de traitement (111 bits attendus à 16 MHz ; 222 à 8 MHz, 148 à
@@ -120,7 +124,12 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   exemple de 09 h 58 à 10 h 57 le 03/12). Il a démarré 150 ms après chacune des 2 écritures
   FC16 capturées, et après aucune des 2 écritures FC06. Pendant ce mode, des requêtes du Pi5
   restent sans réponse (environ 1,3 % sur 10 min) ; le code interroge dans les silences et
-  exploite aussi les blocs des cartes 2 et 3 qui passent sur la ligne.
+  exploite aussi les blocs des cartes 2 et 3 qui passent sur la ligne. Du 03/12 à 15 h 46
+  au 04/12 à 11 h 48, ce mode n'a plus été vu, sauf 2 blocs le 03/12 à 16 h 28
+  (statistiques `RS485 WNT` : 0 bloc complet, 0 octet écarté, 0 délai dépassé).
+- **Écran Daly sur WNT-1** (observation de l'utilisateur, 04/12/2026) : il affiche
+  correctement BMS-360 et BMS-320 ; pour BMS-620, il indique « Online » sans afficher les
+  données. Cause non établie, voir §8.5.
 - **CH340** (retour arrière) : il livre les octets reçus par paquets USB de 32, soit un paquet
   toutes les 33 ms environ à 9600 bit/s. Un silence de moins de 50 ms n'est donc pas une fin
   de trame ; le code garde cette règle, valable aussi pour le HAT.
@@ -177,8 +186,9 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
     Bluetooth) ;
   - redémarrage (`0xF0`), veille (`0xF1`, réveil par bouton ou chargeur) et mode ingénieur
     (`0xFD`, effet non documenté, sans commande inverse) : code prêt, aucune envoyée.
-- **Prochaine étape (04/12/2026)** : décider avec l'utilisateur si le port CAN du HAT
-  (`can0`, MCP2515, oscillateur 16 MHz vérifié, non câblé) est utilisé, et pour quoi.
+- **Port CAN du HAT : non utilisé** (décision de l'utilisateur du 04/12/2026, option A) ;
+  `can0` en écoute seule, non câblé. Options étudiées et conditions pour revenir sur ce
+  choix : §8.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
@@ -388,3 +398,88 @@ Grille de décision de l'étape 2 :
   puis redémarrer `daly-bms`.
 - Les cartes n'étant plus reliées en CAN, ce retour arrière ne rend pas les trois packs : le GX
   perd alors les batteries 151 à 153.
+
+## 8. Port CAN du HAT : options étudiées et décision (04/12/2026)
+
+**Décision de l'utilisateur, 04/12/2026 : option A, le port CAN du HAT n'est pas utilisé.**
+Appliqué le 04/12 à 11 h 56 : `/etc/daly-bms/can0.env` passé de `CAN0_LISTEN_ONLY=off` à
+`on` (sauvegarde `/etc/daly-bms/can0.env.bak.20261204-115619-avant-option-A`), puis
+`sudo systemctl restart can0-listen`. Vérifié : `ip -d link show can0` affiche
+`can <LISTEN-ONLY> state ERROR-ACTIVE` ; `daly-bms`, qui n'ouvre pas `can0`
+(`interface = ""`), n'a pas été relancé et ne signale aucune erreur.
+
+### 8.1 Point de départ
+
+- Les cartes ne sont plus reliées en CAN (03/12). La chaîne RS485 (`/dev/ttySC1`) assure
+  seule le temps réel, les paramètres et les écritures.
+- Le code lit le CAN et le RS485 en même temps quand `interface` et `rs485_port` sont
+  renseignés tous les deux : les deux alimentent le même décodeur (`bms_can.rs`, fonction
+  `run`). Les options A et B ne demandent que de la configuration ; l'option C demande du
+  code.
+
+### 8.2 Option A : port CAN non utilisé (retenue)
+
+- Rien ne manque : les 3 packs sur le GX, la page « Paramétrages BMS », les écritures.
+- `can0` en écoute seule : si un câble CAN est un jour branché sur le HAT, le MCP2515
+  n'acquitte aucune trame et n'émet aucune trame d'erreur. En mode normal, il l'aurait
+  fait.
+- Laissé de côté : le détecteur de rafales (`rafale anormale`), qui ne lit que le CAN et n'a
+  pas d'objet tant que les cartes ne sont pas reliées en CAN ; l'affichage du pack 3 sur
+  l'écran Daly (§8.5).
+- `can0-busoff-watch.service` reste actif, sans effet.
+
+### 8.3 Option B : cartes de nouveau reliées en CAN, HAT en bout de bus, écoute seule (écartée)
+
+Apports :
+
+- un second chemin de lecture, indépendant de la chaîne RS485 : le pack 1 environ toutes
+  les 0,35 s (capture du 01/12) au lieu de 2 s ; une lecture qui continue pendant les
+  rechargements de carte, les lectures de paramètres et les périodes où la carte 1
+  interroge la chaîne ;
+- le retour du détecteur de rafales ;
+- côté écran, le seul gain serait le pack 3 : sans CAN, l'écran affiche déjà les packs 1
+  et 2 (§8.5). Avec les cartes reliées en CAN (01/12 au soir), l'écran avait été validé
+  avec les 3 packs.
+- Configuration : `interface = "can0"`, `transmit = false`. Le Pi5 n'émet rien sur le
+  CAN ; les écritures restent sur le RS485.
+
+Inconnue bloquante : l'adressage RS485 `0x80 + DIP` n'a été établi qu'avec des cartes
+**non** reliées en CAN.
+
+- Prévision (non vérifiée) : reliées, les cartes envoient les données de chaque pack au
+  maître `0x80` (capture du 01/12), et BMSTool, en « Parallel Manage », interroge `0x81` à
+  `0x90` par une seule liaison. La carte maître répondrait alors aussi pour les packs 2 et 3,
+  en même temps que les cartes 2 et 3 : trames superposées, CRC faux.
+- Test qui tranche (lecture seule, environ 15 min, l'utilisateur présent pour relier les
+  cartes en CAN) : FC03 d'un registre vers `0x81`, `0x82` puis `0x83`, 3 essais chacun,
+  octets bruts enregistrés.
+  - Une réponse au CRC bon par adresse : prévision fausse, B utilisable telle quelle.
+  - Trames superposées : il faudrait couper la chaîne RS485 après la carte 1. Les
+    écritures vers les packs 2 et 3 n'auraient alors plus de chemin connu (le 02/12,
+    l'écran branché sur la carte 1 n'a pas pu écrire au pack 2) : B abandonnée.
+
+### 8.4 Option C : CAN du HAT vers le Cerbo, le Pi5 présenté comme un BMS CAN (écartée)
+
+- Le Pi5 enverrait au Cerbo une batterie unique regroupant les 3 packs, au format BMS CAN
+  (SOC, limites de tension et de courant de charge et de décharge), sur un port du Cerbo
+  réglé en BMS-Can à 500 kbit/s, distinct du VE.Can de l'Inverter RS (250 kbit/s). Ports
+  disponibles sur le Cerbo MK3 : à vérifier.
+- Contre : décision de l'utilisateur du 01/12 (pas de liaison CAN vers Victron pour
+  l'instant) ; doublon de la publication MQTT en service (batteries 151 à 153) ; le Pi5
+  fixerait les limites de charge, un rôle de sécurité ; code d'émission entièrement à écrire.
+
+### 8.5 Écran Daly sur la carte 1, sans liaison CAN
+
+- Observation de l'utilisateur (04/12/2026) : branché sur le port écran de WNT-1, l'écran
+  affiche correctement BMS-360 (pack 1) et BMS-320 (pack 2). Pour BMS-620 (pack 3), il
+  indique « Online » mais n'affiche pas les données.
+- Sans liaison CAN, la carte 1 ne peut tenir les données du pack 2 que de la chaîne RS485.
+- Du 03/12 à 15 h 46 au 04/12 à 11 h 48, la carte 1 n'a rien émis sur la chaîne
+  (statistiques `RS485 WNT` : 0 bloc complet sauf 2 à 16 h 28 le 03/12, 0 octet écarté ;
+  ses requêtes apparaissaient en octets écartés le 03/12). L'heure à laquelle l'écran était
+  branché n'est pas relevée. S'il l'était pendant cette période, la carte 1 tire les données
+  du pack 2 des réponses de la carte 2 au Pi5, sans interroger elle-même.
+- La cause de l'absence du pack 3 n'est pas établie. Pour avancer : noter une heure à
+  laquelle l'écran est branché et affiche la page du pack 3, puis comparer avec les
+  statistiques `RS485 WNT` de cette tranche. Si la carte 1 émet à ce moment-là, elle
+  interroge le pack 3 elle-même ; sinon, elle se contente d'écouter la ligne.

@@ -99,8 +99,9 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
 ### 1.1 BMS sur la chaîne RS485 des cartes parallèles DL-WNT
 
 - **Câblage** : chaque BMS est relié à sa carte parallèle DL-WNT par l'UART ; les
-  cartes sont chaînées par câble RJ45 ; l'écran tactile Daly est sur le port écran de
-  la carte 1. Prise RS485 de la carte 1 (RJ45, paire orange 1-2, masse 3/6) → bornier
+  cartes sont chaînées par câble RJ45 ; l'écran tactile Daly se branche sur le port
+  écran de la carte 1 : il affiche les packs 1 et 2 ; le pack 3 y apparaît « Online »,
+  sans données. Prise RS485 de la carte 1 (RJ45, paire orange 1-2, masse 3/6) → bornier
   RS485_1 du HAT Waveshare RS485 CAN (B) (A, B, G), cavalier 120R en place.
 - **Polarité** : si le HAT ne reçoit que des octets illisibles en motif
   `e5 xx e5 xx … ff ff`, A et B sont inversés ; permuter les deux fils.
@@ -122,7 +123,8 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   `dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25` et
   `dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24`. RS485_0 =
   `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT
-  (`can0`, MCP2515, oscillateur 16 MHz vérifié) n'est pas câblé.
+  (`can0`, MCP2515, oscillateur 16 MHz vérifié) n'est ni câblé ni utilisé ; `can0` est en
+  écoute seule (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=on`).
 - **Retour arrière** : l'adaptateur CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`)
   reste branché sans câble ; recâbler la chaîne dessus et remettre son chemin dans
   `rs485_port`. L'ancien montage CAN (dongle DSD TECH SH-C31G sur la prise CAN d'une

@@ -308,7 +308,8 @@ l'adresse 0x80 + N (`crates/daly-bms-server/src/bms_wnt.rs`, `[bms_can] rs485_po
 `interface = ""`). Paramètres, écritures et commandes de la page « Paramétrages BMS » par
 cette chaîne, `write_enabled = true` en permanence. Suivi :
 `docs/TRANSITION-architecture-rs485-wnt.md`. La lecture par le bus CAN (`interface = "can0"`,
-`docs/protocole-can-dl-wnt.md`) reste dans le code. Les 3 BMS ont le board number 1 : ne
+`docs/protocole-can-dl-wnt.md`) reste dans le code ; le port CAN du HAT n'est pas utilisé
+(décision du 04/12/2026, `can0` en écoute seule). Les 3 BMS ont le board number 1 : ne
 jamais le changer.
 
 | Pack | Appareil | Type D-Bus | Topic MQTT | Instance |
