@@ -88,9 +88,10 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   une lecture incomplète n'est pas gardée, un bloc temps réel vide n'est pas transmis au
   décodeur (journal : `bloc temps réel vide`, statistique `empty_blocks`).
 - **Réglages des packs** : alignés sur les 3 packs (04/12/2026 : 30 écritures à midi, puis
-  16 écritures des valeurs de reprise de tension à 20 h 18, toutes confirmées par relecture ;
-  journaux `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log` et
-  `ecritures-bms-20261204-reprises.log` sur le Pi5, avec les anciennes valeurs).
+  16 écritures des valeurs de reprise de tension à 20 h 18, 8 écritures des reprises
+  d'écart à 20 h 31, toutes confirmées par relecture ; journaux
+  `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log`, `ecritures-bms-20261204-reprises.log`
+  et `ecritures-bms-reprises-ecarts.log` sur le Pi5, avec les anciennes valeurs).
 
   | Réglage (3 packs) | Valeur |
   |---|---|
@@ -104,6 +105,8 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | Surtension pack (l1 / l2 / l3 / r2 / r3) | 56,0 / 56,5 / 56,5 / 56,0 / 56,0 V |
   | Sous-tension cellule (l1 / l2 / l3 / r2 / r3) | 2 900 / 2 850 / 2 850 / 3 000 / 2 900 mV |
   | Sous-tension pack (l1 / l2 / l3 / r2 / r3) | 48,5 / 48,0 / 48,0 / 50,4 / 48,8 V |
+  | Écart de tension cellules (l1 / l2 / l3 / r2 / r3) | 150 / 250 / 250 / 100 / 100 mV |
+  | Écart de température (l1 / l2 / l3 / r2 / r3) | 10 / 15 / 15 / 14 / 14 °C |
   | Veille | Jamais |
   | Horloge | remise à l'heure chaque nuit à 02:30 (voir plus bas) |
   | Port onduleur / marque | CAN / Victron Energy (pack 3 : écrit le 03/12 à 15 h 11 depuis la page « Paramétrages BMS ») |
@@ -112,20 +115,20 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   Chaque valeur de reprise de tension est du bon côté du seuil qu'elle termine : en dessous
   pour une surtension, au-dessus pour une sous-tension.
 
-  Différences restantes, non modifiées (écran « parameter_rw » relu en entier le 04/12 à
-  20 h 20 ; l'horloge n'est pas comptée, elle est remise à l'heure chaque nuit) :
+  Écrans relus en entier sur les 3 packs le 04/12 à 20 h 33 : « parameter_rw » (109 clés)
+  et « engineering » (6 clés) identiques, à part l'horloge, remise à l'heure chaque nuit.
+  « manufacturing » (40 clés) : différences propres à chaque pack (capacité 360 / 320 /
+  628 Ah, date de fabrication, numéro de série, SOC, totaux de charge et décharge), et deux
+  réglages du pack 3, non modifiés :
 
-  | Réglage (déclenchement l2 / l3) | Pack 1 | Pack 2 | Pack 3 |
-  |---|---|---|---|
-  | Écart de tension cellules, reprise r2 / r3 (250 / 250 mV) | 100 / 400 mV | 100 / 400 mV | 700 / 800 mV |
-  | Écart de température, reprise r2 / r3 (15 / 15 °C) | 14 / 15 °C | 14 / 15 °C | 10 / 15 °C |
+  | Réglage | Packs 1 et 2 | Pack 3 |
+  |---|---|---|
+  | Chauffage : mise en marche / arrêt (`heat_on` / `heat_off`) | 0 / 5 °C | 0 / 0 °C |
+  | Démarrage du ventilateur (`fan_on_temp`) | 45 °C | 47 °C |
 
-  Écart de tension : la reprise r3 est au-dessus du déclenchement sur les 3 packs, la r2
-  aussi sur le pack 3. Écart de température : la r3 est égale au déclenchement (pas
-  d'hystérésis). Correction proposée, en attente d'accord, même règle que pour la
-  surtension (r2 alignée sur les packs 1 et 2, r3 = r2) : écart de tension 100 / 100 mV,
-  écart de température 14 / 14 °C, soit 8 écritures. Script prêt, non lancé :
-  `/mnt/nvme/rs485-sessions/bms_writes_ecarts_PREPARE.py`.
+  Sur le pack 3, le chauffage s'arrête à la température où il démarre (pas d'hystérésis).
+  Alignement proposé : `heat_off` 5 °C et `fan_on_temp` 45 °C sur le pack 3, soit
+  2 écritures ; pas encore fait.
 
 - **Alarmes de température de charge sur le GX** : `/Alarms/LowChargeTemperature` et
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
