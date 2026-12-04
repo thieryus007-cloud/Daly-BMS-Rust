@@ -218,15 +218,14 @@ seule**, écouter, puis lire.
 - Les horloges des BMS avancent d'environ 2 min par heure (packs 1 et 2) ; mise à l'heure
   possible depuis la page quand les écritures seront rétablies.
 - Un déploiement complet (`deploy-pi5.sh`, après tests et clippy) prend environ 20 minutes.
-- **Arrêt de `daly-bms` bloqué plusieurs minutes** (préexistant). Le 02/12/2026, chaque arrêt
-  survenu 17 à 19 minutes après le démarrage précédent a duré 4 à 7 minutes (12 h 11, 12 h 35,
-  13 h 07, 15 h 21, 15 h 43 ; à 17 h 20, processus tué au bout de 4 min 40 s), alors que le
-  journal indiquait « Arrêt gracieux terminé » aussitôt ; tous les autres arrêts ont été
-  immédiats. Hypothèse : une tâche de fond périodique (entretien de la base de métriques,
-  12 Go) lancée environ 17 minutes après le démarrage, que le processus attend avant de sortir ;
-  `TimeoutStopSec=30min` dans l'unité. Pendant ce temps, plus aucune publication vers Victron.
-  À vérifier (quelle tâche tourne à ce moment) puis corriger. En attendant, si l'arrêt dépasse
-  1 minute après « Arrêt gracieux terminé » : `sudo systemctl kill -s SIGKILL daly-bms`.
+- **Arrêt de `daly-bms` bloqué plusieurs minutes** : cause trouvée et corrigée le 04/12/2026.
+  La compaction de la base de métriques (1re passe 60 s après le démarrage, ~21 min) n'était
+  interruptible que pendant sa lecture ; son écriture et sa purge (second balayage complet +
+  ~100 commits) allaient au bout, et le processus les attendait après « Arrêt gracieux
+  terminé ». Correctif : écriture par lots atomiques interruptibles (détail :
+  `docs/incident-2026-07-09-reboot-redb.md` § 5.4). Ne pas tuer `daly-bms` par SIGKILL pendant
+  un arrêt : avec l'ancien code, cela laissait des points agrégés mais non purgés, comptés
+  deux fois à la passe suivante.
 
 ## 7. Références
 

@@ -136,15 +136,19 @@ dans les ~20 min suivant un démarrage finissait en **SIGKILL** en pleine écrit
 puis en récupération au démarrage suivant (18 min pour 11,8 Go) ; un redémarrage
 pendant cette récupération la relançait de zéro. Désormais :
 - `MetricsStore::shutdown()` lève un drapeau d'arrêt : la maintenance ne lance plus
-  de passe et la **phase de lecture** en cours (balayage de la table, sans écriture)
-  s'interrompt aussitôt ; l'écriture et la purge déjà commencées vont au bout (sinon
-  double comptage des points non purgés, fusion R4) ;
-- `TimeoutStopSec=30min` laisse finir ces phases d'écriture ou une récupération en
-  cours au lieu de les tuer.
+  de passe, la **lecture** en cours s'interrompt aussitôt et l'écriture s'arrête
+  avant le lot suivant. Depuis le 04/12/2026, chaque lot écrit ses buckets ET
+  supprime leurs points source dans la même transaction : un arrêt entre deux lots
+  ne laisse aucun point agrégé mais non purgé (pas de double comptage, fusion R4).
+  Avant, l'écriture puis une purge séparée (second balayage complet + ~100 commits)
+  allaient au bout : chaque arrêt 17 à 20 min après un démarrage durait 3 à 7 min ;
+- `TimeoutStopSec=30min` laisse finir une récupération redb en cours au lieu de la
+  tuer.
 
-Vérifications : log `compact raw→hourly interrompue (arrêt du service) — aucune
-écriture` lors d'un arrêt pendant une passe ; au démarrage suivant,
-`metrics-store ouvert … elapsed_s=0` (pas de récupération).
+Vérifications : log `compact raw→hourly interrompue (arrêt du service) — base
+cohérente` (ou `compaction : arrêt demandé entre deux lots`) lors d'un arrêt pendant
+une passe ; au démarrage suivant, `metrics-store ouvert … elapsed_s=0` (pas de
+récupération).
 
 ---
 

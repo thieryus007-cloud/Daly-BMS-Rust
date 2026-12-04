@@ -9,13 +9,19 @@
 //! - [`spawn_maintenance`] : tâche tokio qui exécute périodiquement les deux
 //!   compactions selon la `TierPolicy`.
 //!
-//! Arrêt du service : la phase de **lecture** d'une passe (balayage complet de la
-//! table, plusieurs minutes sur une grosse base) s'interrompt dès que le drapeau
-//! d'arrêt est levé (`MetricsStore::shutdown`), sans rien avoir écrit. Sans cela, le
-//! runtime tokio attend la fin de la tâche bloquante, systemd tue le processus en
-//! pleine écriture et la base repart en récupération au démarrage suivant. Les
-//! phases écriture + purge, elles, vont au bout : une passe arrêtée entre les deux
-//! ferait réagréger (donc compter deux fois) les points non purgés (fusion R4).
+//! Une passe = une lecture (balayage de la table source, qui mémorise pour chaque
+//! bucket la liste exacte des clés lues), puis des **lots atomiques** : chaque
+//! transaction d'écriture fusionne quelques buckets dans la table cible ET supprime
+//! leurs clés source. Un bucket n'est donc jamais écrit sans que ses points soient
+//! purgés dans la même transaction (ni l'inverse) : arrêt, SIGKILL ou coupure entre
+//! deux lots laissent une base cohérente, et la passe suivante reprend les points
+//! restants sans jamais les compter deux fois (fusion R4).
+//!
+//! Arrêt du service : la lecture vérifie le drapeau d'arrêt toutes les
+//! `STOP_CHECK_EVERY` entrées, l'écriture avant chaque lot. Avant, l'écriture puis
+//! une purge séparée (nouveau balayage complet + ~100 commits sur la base de 12 Go)
+//! allaient au bout : le runtime tokio attendait cette tâche bloquante plusieurs
+//! minutes après « Arrêt gracieux terminé ».
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +29,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use redb::{Database, ReadableDatabase, ReadableTable};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use tokio::task::JoinHandle;
 
 use crate::encoding::{dec_skey, enc_skey, SKEY_LEN};
@@ -144,77 +150,48 @@ pub fn compact_raw_to_hourly(db: &Database, cutoff_ms: i64) -> Result<Compaction
     Ok(compact_raw_to_hourly_until(db, cutoff_ms, &never)?.unwrap_or_default())
 }
 
-/// Comme [`compact_raw_to_hourly`], interruptible pendant la phase de lecture :
-/// `Ok(None)` si `stop` est levé avant toute écriture (rien n'a été modifié).
+/// Comme [`compact_raw_to_hourly`], interruptible : `Ok(None)` si `stop` est levé
+/// pendant la lecture (rien n'est modifié) ou entre deux lots d'écriture (les lots
+/// déjà validés sont complets : buckets écrits ET points purgés ; le reste est
+/// repris à la passe suivante).
 pub fn compact_raw_to_hourly_until(
     db: &Database,
     cutoff_ms: i64,
     stop: &AtomicBool,
 ) -> Result<Option<CompactionStats>> {
-    // 1. Phase lecture — agrège en mémoire. On mémorise le ts maximum
-    //    réellement lu (`max_ts_read`) pour borner la purge (correctif R3).
-    let mut buckets: HashMap<(u32, i64), AggBucketBuilder> = HashMap::new();
-    let mut max_ts_read = i64::MIN;
+    // Phase lecture — agrège en mémoire et mémorise les clés exactes lues.
+    // R3 : seuls les points effectivement agrégés seront purgés ; un point
+    // inséré pendant la passe survit pour la suivante.
+    let mut pending = PendingBuckets::default();
     {
         let rtx = db.begin_read()?;
         let t_raw = rtx.open_table(TABLE_RAW)?;
         for (n, entry) in t_raw.iter()?.enumerate() {
             if n % STOP_CHECK_EVERY == 0 && stop.load(Ordering::Relaxed) {
+                log_read_interrupted("raw→hourly", n);
                 return Ok(None);
             }
             let (k, v) = entry?;
-            let (sid, ts) = dec_skey(k.value());
+            let kb = k.value();
+            let (sid, ts) = dec_skey(kb);
             if ts >= cutoff_ms {
                 continue;
             }
-            if ts > max_ts_read {
-                max_ts_read = ts;
-            }
-            let bucket = bucket_floor(ts, HOURLY_MS);
-            buckets
-                .entry((sid, bucket))
-                .or_default()
-                .accumulate(v.value(), ts);
+            let p = pending.bucket(sid, bucket_floor(ts, HOURLY_MS));
+            p.builder.accumulate(v.value(), ts);
+            p.push_key(kb);
         }
     }
-
-    let buckets_written = buckets.len();
-    if buckets_written == 0 {
-        return Ok(Some(CompactionStats::default()));
-    }
-    if stop.load(Ordering::Relaxed) {
-        return Ok(None);
-    }
-
-    // 2. Phase écriture des buckets — transaction unique. R4 : si un bucket
-    //    existe déjà à cette clé (compaction partielle antérieure), on le
-    //    fusionne au lieu de l'écraser (sinon perte des données déjà agrégées).
-    {
-        let wtx = db.begin_write()?;
-        {
-            let mut t_hour = wtx.open_table(TABLE_HOURLY)?;
-            for ((sid, b), mut builder) in buckets.into_iter() {
-                let key = enc_skey(sid, b);
-                if let Some(existing) = t_hour.get(&key[..])? {
-                    let prev: AggBucket = bincode::deserialize(existing.value())?;
-                    drop(existing);
-                    builder.merge_bucket(&prev, b);
-                }
-                let agg = builder.finalize();
-                let bytes = bincode::serialize(&agg)?;
-                t_hour.insert(&key[..], &bytes[..])?;
-            }
-        }
-        wtx.commit()?;
-    }
-
-    // 3. Phase purge — transaction(s) séparée(s), bornée à `max_ts_read`
-    //    (R3 : un point inséré tardivement avec un ts dans
-    //    `]max_ts_read, cutoff[` survit pour la prochaine passe au lieu
-    //    d'être purgé sans avoir été agrégé). Purge par lots (P3).
-    let points_purged = purge_raw_before(db, max_ts_read.saturating_add(1))?;
-
-    Ok(Some(CompactionStats { buckets_written, points_purged }))
+    let should_stop = || stop.load(Ordering::Relaxed);
+    commit_in_batches(
+        db,
+        TABLE_RAW,
+        TABLE_HOURLY,
+        pending,
+        PURGE_CHUNK,
+        &should_stop,
+        "raw→hourly",
+    )
 }
 
 /// `hourly → daily` : agrège tous les buckets horaires `ts < cutoff_ms`.
@@ -223,153 +200,164 @@ pub fn compact_hourly_to_daily(db: &Database, cutoff_ms: i64) -> Result<Compacti
     Ok(compact_hourly_to_daily_until(db, cutoff_ms, &never)?.unwrap_or_default())
 }
 
-/// Comme [`compact_hourly_to_daily`], interruptible pendant la phase de lecture.
+/// Comme [`compact_hourly_to_daily`], interruptible (mêmes garanties que
+/// [`compact_raw_to_hourly_until`]).
 pub fn compact_hourly_to_daily_until(
     db: &Database,
     cutoff_ms: i64,
     stop: &AtomicBool,
 ) -> Result<Option<CompactionStats>> {
-    let mut buckets: HashMap<(u32, i64), AggBucketBuilder> = HashMap::new();
-    let mut max_ts_read = i64::MIN;
+    let mut pending = PendingBuckets::default();
     {
         let rtx = db.begin_read()?;
         let t_hour = rtx.open_table(TABLE_HOURLY)?;
         for (n, entry) in t_hour.iter()?.enumerate() {
             if n % STOP_CHECK_EVERY == 0 && stop.load(Ordering::Relaxed) {
+                log_read_interrupted("hourly→daily", n);
                 return Ok(None);
             }
             let (k, v) = entry?;
-            let (sid, ts) = dec_skey(k.value());
+            let kb = k.value();
+            let (sid, ts) = dec_skey(kb);
             if ts >= cutoff_ms {
                 continue;
             }
-            if ts > max_ts_read {
-                max_ts_read = ts;
-            }
-            let bucket = bucket_floor(ts, DAILY_MS);
             let hourly: AggBucket = bincode::deserialize(v.value())?;
-            buckets
-                .entry((sid, bucket))
-                .or_default()
-                .merge_bucket(&hourly, ts);
+            let p = pending.bucket(sid, bucket_floor(ts, DAILY_MS));
+            p.builder.merge_bucket(&hourly, ts);
+            p.push_key(kb);
         }
     }
-
-    let buckets_written = buckets.len();
-    if buckets_written == 0 {
-        return Ok(Some(CompactionStats::default()));
-    }
-    if stop.load(Ordering::Relaxed) {
-        return Ok(None);
-    }
-
-    // R4 : fusionne avec le bucket journalier existant le cas échéant.
-    {
-        let wtx = db.begin_write()?;
-        {
-            let mut t_day = wtx.open_table(TABLE_DAILY)?;
-            for ((sid, b), mut builder) in buckets.into_iter() {
-                let key = enc_skey(sid, b);
-                if let Some(existing) = t_day.get(&key[..])? {
-                    let prev: AggBucket = bincode::deserialize(existing.value())?;
-                    drop(existing);
-                    builder.merge_bucket(&prev, b);
-                }
-                let agg = builder.finalize();
-                let bytes = bincode::serialize(&agg)?;
-                t_day.insert(&key[..], &bytes[..])?;
-            }
-        }
-        wtx.commit()?;
-    }
-
-    // R3 + P3 : purge bornée au max lu, par lots.
-    let points_purged = purge_hourly_before(db, max_ts_read.saturating_add(1))?;
-
-    Ok(Some(CompactionStats { buckets_written, points_purged }))
+    let should_stop = || stop.load(Ordering::Relaxed);
+    commit_in_batches(
+        db,
+        TABLE_HOURLY,
+        TABLE_DAILY,
+        pending,
+        PURGE_CHUNK,
+        &should_stop,
+        "hourly→daily",
+    )
 }
 
-/// Nombre max de clés supprimées par transaction de purge.
+fn log_read_interrupted(label: &str, entries_read: usize) {
+    tracing::info!(
+        pass = label,
+        entries_read,
+        "compaction : arrêt demandé pendant la lecture — rien n'a été écrit"
+    );
+}
+
+/// Nombre max de clés source supprimées par transaction d'écriture.
 ///
-/// P3 : redb est mono-writer ; une purge en une seule transaction sur des
-/// millions de points gèlerait l'ingestion pendant toute sa durée. On
-/// découpe donc la suppression en lots bornés, en relâchant le write-lock
-/// entre chaque commit pour laisser le thread writer intercaler ses batchs.
+/// P3 : redb est mono-writer ; une transaction sur des millions de points
+/// gèlerait l'ingestion pendant toute sa durée. Les lots bornés relâchent le
+/// write-lock entre deux commits pour laisser le thread writer intercaler ses
+/// batchs — et sont les points où un arrêt demandé est pris en compte.
 const PURGE_CHUNK: usize = 10_000;
 
-/// Collecte (transaction lecture) les clés `< cutoff_ms`, puis les supprime
-/// par lots bornés (transactions écriture courtes). Évite à la fois de tenir
-/// un write-lock long (P3) et un `extract_if` global.
-fn collect_keys_before(
-    rtx: &redb::ReadTransaction,
-    table: redb::TableDefinition<&[u8], f64>,
-    cutoff_ms: i64,
-) -> Result<Vec<[u8; SKEY_LEN]>> {
-    let t = rtx.open_table(table)?;
-    let mut keys = Vec::new();
-    for entry in t.iter()? {
-        let (k, _v) = entry?;
-        let kb = k.value();
-        let (_, ts) = dec_skey(kb);
-        if ts < cutoff_ms {
-            let mut arr = [0u8; SKEY_LEN];
-            arr.copy_from_slice(kb);
-            keys.push(arr);
-        }
-    }
-    Ok(keys)
+/// Bucket cible en attente d'écriture : agrégat + clés source exactes qui le
+/// composent (supprimées dans la même transaction que l'écriture du bucket).
+struct PendingBucket {
+    sid: u32,
+    bucket_ts: i64,
+    builder: AggBucketBuilder,
+    keys: Vec<[u8; SKEY_LEN]>,
 }
 
-fn purge_raw_before(db: &Database, cutoff_ms: i64) -> Result<usize> {
-    let keys = {
-        let rtx = db.begin_read()?;
-        collect_keys_before(&rtx, TABLE_RAW, cutoff_ms)?
-    };
-    let total = keys.len();
-    for chunk in keys.chunks(PURGE_CHUNK) {
+impl PendingBucket {
+    fn push_key(&mut self, kb: &[u8]) {
+        let mut arr = [0u8; SKEY_LEN];
+        arr.copy_from_slice(kb);
+        self.keys.push(arr);
+    }
+}
+
+/// Buckets en attente, dans l'ordre de première apparition (ordre des clés source).
+#[derive(Default)]
+struct PendingBuckets {
+    list: Vec<PendingBucket>,
+    index: HashMap<(u32, i64), usize>,
+}
+
+impl PendingBuckets {
+    fn bucket(&mut self, sid: u32, bucket_ts: i64) -> &mut PendingBucket {
+        let list = &mut self.list;
+        let i = *self.index.entry((sid, bucket_ts)).or_insert_with(|| {
+            list.push(PendingBucket {
+                sid,
+                bucket_ts,
+                builder: AggBucketBuilder::default(),
+                keys: Vec::new(),
+            });
+            list.len() - 1
+        });
+        &mut self.list[i]
+    }
+}
+
+/// Écrit les buckets en attente par lots atomiques : chaque transaction fusionne
+/// ses buckets dans `dst` (R4 : un bucket déjà présent est fusionné, pas écrasé)
+/// et supprime de `src` les clés source correspondantes. `Ok(None)` si `stop` est
+/// levé entre deux lots — les lots validés sont complets, rien n'est à moitié fait.
+fn commit_in_batches<V: redb::Value + 'static>(
+    db: &Database,
+    src: TableDefinition<&'static [u8], V>,
+    dst: TableDefinition<&'static [u8], &'static [u8]>,
+    pending: PendingBuckets,
+    max_keys: usize,
+    should_stop: &dyn Fn() -> bool,
+    label: &str,
+) -> Result<Option<CompactionStats>> {
+    let mut stats = CompactionStats::default();
+    let mut rest = pending.list.into_iter().peekable();
+    while rest.peek().is_some() {
+        if should_stop() {
+            tracing::info!(
+                pass = label,
+                buckets = stats.buckets_written,
+                purged = stats.points_purged,
+                "compaction : arrêt demandé entre deux lots — lots validés complets, reste repris à la passe suivante"
+            );
+            return Ok(None);
+        }
+        let mut batch = Vec::new();
+        let mut batch_keys = 0;
+        while let Some(p) = rest.peek() {
+            if !batch.is_empty() && batch_keys + p.keys.len() > max_keys {
+                break;
+            }
+            batch_keys += p.keys.len();
+            batch.extend(rest.next());
+        }
         let wtx = db.begin_write()?;
+        let mut batch_stats = CompactionStats::default();
         {
-            let mut t_raw = wtx.open_table(TABLE_RAW)?;
-            for k in chunk {
-                t_raw.remove(&k[..])?;
+            let mut t_dst = wtx.open_table(dst)?;
+            let mut t_src = wtx.open_table(src)?;
+            for p in batch {
+                let key = enc_skey(p.sid, p.bucket_ts);
+                let mut builder = p.builder;
+                if let Some(existing) = t_dst.get(&key[..])? {
+                    let prev: AggBucket = bincode::deserialize(existing.value())?;
+                    drop(existing);
+                    builder.merge_bucket(&prev, p.bucket_ts);
+                }
+                let bytes = bincode::serialize(&builder.finalize())?;
+                t_dst.insert(&key[..], &bytes[..])?;
+                batch_stats.buckets_written += 1;
+                for k in &p.keys {
+                    if t_src.remove(&k[..])?.is_some() {
+                        batch_stats.points_purged += 1;
+                    }
+                }
             }
         }
         wtx.commit()?;
+        stats.buckets_written += batch_stats.buckets_written;
+        stats.points_purged += batch_stats.points_purged;
     }
-    Ok(total)
-}
-
-fn purge_hourly_before(db: &Database, cutoff_ms: i64) -> Result<usize> {
-    // Collecte des clés à supprimer (lecture). La valeur de TABLE_HOURLY est
-    // `&[u8]` ; on n'inspecte que la clé, donc on itère directement ici.
-    let keys: Vec<[u8; SKEY_LEN]> = {
-        let rtx = db.begin_read()?;
-        let t = rtx.open_table(TABLE_HOURLY)?;
-        let mut keys = Vec::new();
-        for entry in t.iter()? {
-            let (k, _v) = entry?;
-            let kb = k.value();
-            let (_, ts) = dec_skey(kb);
-            if ts < cutoff_ms {
-                let mut arr = [0u8; SKEY_LEN];
-                arr.copy_from_slice(kb);
-                keys.push(arr);
-            }
-        }
-        keys
-    };
-    let total = keys.len();
-    for chunk in keys.chunks(PURGE_CHUNK) {
-        let wtx = db.begin_write()?;
-        {
-            let mut t_hour = wtx.open_table(TABLE_HOURLY)?;
-            for k in chunk {
-                t_hour.remove(&k[..])?;
-            }
-        }
-        wtx.commit()?;
-    }
-    Ok(total)
+    Ok(Some(stats))
 }
 
 fn now_ms() -> i64 {
@@ -416,7 +404,7 @@ pub fn spawn_maintenance(
                     "compact raw→hourly OK"
                 ),
                 Ok(Ok(None)) => {
-                    tracing::info!("compact raw→hourly interrompue (arrêt du service) — aucune écriture");
+                    tracing::info!("compact raw→hourly interrompue (arrêt du service) — base cohérente");
                     return;
                 }
                 Ok(Err(e)) => tracing::error!(error = %e, "compact raw→hourly failed"),
@@ -435,7 +423,7 @@ pub fn spawn_maintenance(
                     "compact hourly→daily OK"
                 ),
                 Ok(Ok(None)) => {
-                    tracing::info!("compact hourly→daily interrompue (arrêt du service) — aucune écriture");
+                    tracing::info!("compact hourly→daily interrompue (arrêt du service) — base cohérente");
                     return;
                 }
                 Ok(Err(e)) => tracing::error!(error = %e, "compact hourly→daily failed"),
@@ -507,5 +495,87 @@ mod tests {
         assert_eq!(bucket_floor(HOURLY_MS, HOURLY_MS), HOURLY_MS);
         assert_eq!(bucket_floor(HOURLY_MS + 1, HOURLY_MS), HOURLY_MS);
         assert_eq!(bucket_floor(3 * HOURLY_MS + 42, HOURLY_MS), 3 * HOURLY_MS);
+    }
+
+    fn hourly_bucket(db: &Database, sid: u32, b: i64) -> Option<AggBucket> {
+        let rtx = db.begin_read().unwrap();
+        let t = rtx.open_table(TABLE_HOURLY).unwrap();
+        let v = t.get(&enc_skey(sid, b)[..]).unwrap()?;
+        Some(bincode::deserialize(v.value()).unwrap())
+    }
+
+    fn raw_len(db: &Database) -> u64 {
+        use redb::ReadableTableMetadata;
+        let rtx = db.begin_read().unwrap();
+        rtx.open_table(TABLE_RAW).unwrap().len().unwrap()
+    }
+
+    /// Arrêt entre deux lots (ou SIGKILL / coupure entre deux commits) : chaque lot
+    /// validé a écrit ses buckets ET purgé ses points ; la passe suivante reprend le
+    /// reste sans jamais compter un point deux fois.
+    #[test]
+    fn stop_between_batches_keeps_db_consistent_and_never_double_counts() {
+        use std::cell::Cell;
+
+        let path = std::env::temp_dir()
+            .join(format!("tiering-stop-batches-{}.redb", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = Database::create(&path).unwrap();
+
+        // Ordre des clés : (1, h0) ×3, (1, h1) ×1, (2, h0) ×2.
+        let points = [
+            (1, 0, 10.0),
+            (1, 1_000, 10.0),
+            (1, 2_000, 10.0),
+            (1, HOURLY_MS, 30.0),
+            (2, 0, 20.0),
+            (2, 1_000, 20.0),
+        ];
+        {
+            let wtx = db.begin_write().unwrap();
+            {
+                let mut t = wtx.open_table(TABLE_RAW).unwrap();
+                for (sid, ts, v) in points {
+                    t.insert(&enc_skey(sid, ts)[..], v).unwrap();
+                }
+                wtx.open_table(TABLE_HOURLY).unwrap();
+            }
+            wtx.commit().unwrap();
+        }
+        let cutoff = 2 * HOURLY_MS;
+
+        // Passe 1 : un bucket par lot, arrêt demandé avant le 2e lot.
+        let mut pending = PendingBuckets::default();
+        for (sid, ts, v) in points {
+            let p = pending.bucket(sid, bucket_floor(ts, HOURLY_MS));
+            p.builder.accumulate(v, ts);
+            p.push_key(&enc_skey(sid, ts));
+        }
+        let calls = Cell::new(0);
+        let stop_after_first = || {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        };
+        let r = commit_in_batches(&db, TABLE_RAW, TABLE_HOURLY, pending, 1, &stop_after_first, "test")
+            .unwrap();
+        assert_eq!(r, None, "arrêt entre deux lots → Ok(None)");
+        assert_eq!(hourly_bucket(&db, 1, 0).unwrap().cnt, 3, "1er lot validé : bucket écrit");
+        assert!(hourly_bucket(&db, 1, HOURLY_MS).is_none(), "2e lot non commencé");
+        assert_eq!(raw_len(&db), 3, "1er lot validé : ses 3 points purgés, les 3 autres intacts");
+
+        // Passe 2 (complète) : reprend le reste, aucun double comptage.
+        let s = compact_raw_to_hourly(&db, cutoff).unwrap();
+        assert_eq!(s, CompactionStats { buckets_written: 2, points_purged: 3 });
+        let b10 = hourly_bucket(&db, 1, 0).unwrap();
+        assert_eq!(b10.cnt, 3, "bucket du 1er lot compté deux fois");
+        assert!((b10.sum - 30.0).abs() < 1e-9);
+        assert_eq!(hourly_bucket(&db, 1, HOURLY_MS).unwrap().cnt, 1);
+        let b20 = hourly_bucket(&db, 2, 0).unwrap();
+        assert_eq!(b20.cnt, 2);
+        assert!((b20.sum - 40.0).abs() < 1e-9);
+        assert_eq!(raw_len(&db), 0);
+
+        drop(db);
+        let _ = std::fs::remove_file(&path);
     }
 }

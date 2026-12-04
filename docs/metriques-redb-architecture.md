@@ -529,27 +529,35 @@ Constantes : `HOURLY_MS = 3 600 000`, `DAILY_MS = 86 400 000`.
 
 - **`compact_raw_to_hourly(db, cutoff_ms)`** : agrège tous les points raw
   `ts < cutoff_ms` par bucket horaire (`bucket_floor`, division Euclidienne)
-  via `AggBucketBuilder::accumulate`, écrit/fusionne dans `metrics_hourly`,
-  puis purge les raws compactés.
+  via `AggBucketBuilder::accumulate`, écrit/fusionne dans `metrics_hourly`
+  et supprime les raws agrégés.
 - **`compact_hourly_to_daily(db, cutoff_ms)`** : agrège les `AggBucket`
   horaires `ts < cutoff_ms` par bucket journalier via
-  `AggBucketBuilder::merge_bucket`, écrit/fusionne dans `metrics_daily`, purge
-  les hourlies compactés.
+  `AggBucketBuilder::merge_bucket`, écrit/fusionne dans `metrics_daily` et
+  supprime les hourlies agrégés.
+
+Déroulement d'une passe : une lecture (read-tx, balayage de la table source)
+agrège en mémoire et mémorise, pour chaque bucket cible, la liste exacte des
+clés source lues ; puis des **lots atomiques** (write-tx) : chaque lot écrit
+ses buckets ET supprime leurs clés source dans la même transaction.
 
 Garanties (correctifs des revues) :
 
-- **R3** : la purge est bornée au `max_ts_read` réellement lu, pas au
-  `cutoff` théorique — un point inséré tardivement dans `]max_ts_read,
-  cutoff[` survit pour la passe suivante au lieu d'être purgé sans agrégation.
+- **Lots atomiques** : un bucket n'est jamais écrit sans que ses points soient
+  supprimés dans la même transaction, ni l'inverse. Un arrêt, un SIGKILL ou une
+  coupure entre deux lots laisse une base cohérente ; la passe suivante reprend
+  les points restants sans jamais les compter deux fois.
+- **R3** : seules les clés effectivement lues et agrégées sont supprimées — un
+  point inséré pendant la passe survit pour la passe suivante.
 - **R4** : si un bucket existe déjà à la clé cible (compaction partielle
-  antérieure), il est **fusionné** (`merge_bucket`), pas écrasé. Idempotent :
-  une seconde passe identique n'écrit rien.
-- **P3** : la purge est découpée en lots de `PURGE_CHUNK = 10 000` clés, avec
-  un commit par lot, pour relâcher le write-lock entre lots (redb est
+  antérieure), il est **fusionné** (`merge_bucket`), pas écrasé.
+- **P3** : un lot supprime au plus `PURGE_CHUNK = 10 000` clés source (un
+  commit par lot), pour relâcher le write-lock entre lots (redb est
   mono-writer) et laisser le thread writer intercaler son ingestion.
-
-Phases séparées : lecture/agrégation en mémoire (read-tx), écriture des
-buckets (1 write-tx), puis purge par lots (write-tx courtes).
+- **Arrêt** : `MetricsStore::shutdown()` lève un drapeau consulté toutes les
+  4 096 entrées pendant la lecture et avant chaque lot ; la passe rend la main
+  en quelques secondes au plus (log `compaction : arrêt demandé entre deux
+  lots` ou `compact … interrompue (arrêt du service) — base cohérente`).
 
 ### 6.2 Tâche de maintenance (`spawn_maintenance`)
 
