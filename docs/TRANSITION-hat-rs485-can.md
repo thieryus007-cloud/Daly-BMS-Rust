@@ -174,11 +174,11 @@ Documentation Daly :
   **à la fois** en CAN et en RS485, ni l'écriture d'un paramètre d'un pack esclave à travers les
   cartes.
 
-État des BMS (écran Fabrication lu le 02/12/2026 sur les 3 packs) : `inverter_port = RS485`,
-`inverter_brand = NONE`. C'est cohérent avec le firmware actuel des cartes : CAN pour relier les
-cartes, RS485 pour le port hôte. `can_res` et `rs485_res` valent ON sur les packs 1 et 2, OFF sur
-le pack 3. Ce sont des réglages des BMS ; on ne sait pas s'ils commandent les résistances des
-cartes.
+État des BMS (écran Fabrication relu en Modbus le 04/12/2026 sur les 3 packs) :
+`inverter_port = CAN`, `inverter_brand = Victron Energy`, `can_res` et `rs485_res` à ON. Le
+pack 3 a été aligné sur les packs 1 et 2 le 03/12 à 15 h 11 depuis la page « Paramétrages
+BMS ». La lecture par le CAN du 02/12 donnait RS485 / NONE sur les 3 packs. Ce sont des
+réglages des BMS ; on ne sait pas s'ils commandent les résistances des cartes.
 
 Conséquences pour l'installation :
 

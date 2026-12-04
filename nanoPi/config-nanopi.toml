@@ -313,3 +313,6 @@ topic           = "santuario/platform/venus"
 product_name    = "Pi5 Platform"
 device_instance = 50
 enabled         = true
+# Sans message pendant ce délai → /Connected = 0. energy-manager publie toutes les
+# 60 s : 3 publications manquées. (Défaut 180 ; [venus] watchdog_sec ne s'applique pas.)
+watchdog_sec    = 180

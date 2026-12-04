@@ -429,7 +429,15 @@ pub struct PlatformConfig {
     /// Activer ce service (false = désactivé).
     #[serde(default = "default_enabled")]
     pub enabled: bool,
+
+    /// Délai sans message avant `/Connected = 0` (s). Propre à ce service :
+    /// energy-manager publie l'état des sauvegardes toutes les 60 s, alors que
+    /// `[venus] watchdog_sec` (30 s) vise les services publiés chaque seconde.
+    #[serde(default = "default_platform_watchdog_sec")]
+    pub watchdog_sec: u64,
 }
+
+fn default_platform_watchdog_sec() -> u64 { 180 }
 
 impl Default for PlatformConfig {
     fn default() -> Self {
@@ -438,6 +446,7 @@ impl Default for PlatformConfig {
             product_name:    "Pi5 Platform".to_string(),
             device_instance: 50,
             enabled:         true,
+            watchdog_sec:    default_platform_watchdog_sec(),
         }
     }
 }
@@ -489,5 +498,8 @@ mod gx_config_tests {
         assert_eq!(inst.iter().collect::<HashSet<_>>().len(), inst.len(), "device_instance en double");
         assert_eq!(cfg.switches.len(), 11, "ATS + 10 Tongou");
         assert!(cfg.grids.iter().all(|g| g.service_type.as_deref() == Some("acload")));
+        // energy-manager publie santuario/platform/venus toutes les 60 s : un délai
+        // plus court fait osciller /Connected (constaté avec les 30 s de [venus]).
+        assert!(cfg.platform.watchdog_sec >= 120, "watchdog platform trop court");
     }
 }

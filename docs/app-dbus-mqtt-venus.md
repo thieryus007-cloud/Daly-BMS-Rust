@@ -612,10 +612,11 @@ cours, 2 = OK, 3 = échec) :
 | `/SdCard/LastRun` | timestamp Unix | Idem |
 | `/Restore/Status` | 0 | Restauration manuelle (`restore-from-backup.sh`), non suivie |
 | `/Restore/LastRun` | 0 | Non suivie |
-| `/Connected` | 0/1 | 0 si aucun message du Pi5 depuis `watchdog_sec` |
+| `/Connected` | 0/1 | 0 si aucun message du Pi5 depuis `[platform] watchdog_sec` (180 s) |
 
-Topic fixe : `santuario/platform/venus`, publié par `energy-manager` (lecture de systemd).
-Instance 50.
+Topic fixe : `santuario/platform/venus`, publié par `energy-manager` (lecture de systemd)
+toutes les 60 s. Instance 50. Exception à la règle du §4 : ce service a son propre délai
+(`[platform] watchdog_sec`, §6.10), plus long que la période de publication.
 
 ### 5.10 Noms personnalisés — renommage depuis la console Venus
 
@@ -908,7 +909,13 @@ topic           = "santuario/platform/venus"
 product_name    = "Pi5 Platform"
 device_instance = 50
 enabled         = true
+watchdog_sec    = 180   # sans message pendant ce délai → /Connected = 0 (défaut 180)
 ```
+
+`watchdog_sec` est propre à ce service : energy-manager publie l'état des sauvegardes
+toutes les 60 s, alors que `[venus] watchdog_sec` (30 s) vise les services publiés
+chaque seconde. Avec 30 s, `/Connected` retombait à 0 une dizaine de secondes chaque
+minute.
 
 ### 6.11 Fichier de production nanoPi/config-nanopi.toml
 

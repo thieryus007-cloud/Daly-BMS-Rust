@@ -102,16 +102,24 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | Surtension cellule, reprise r2 | 3 550 mV |
   | Veille | Jamais |
   | Horloge | remise à l'heure chaque nuit à 02:30 (voir plus bas) |
+  | Port onduleur / marque | CAN / Victron Energy (pack 3 : écrit le 03/12 à 15 h 11 depuis la page « Paramétrages BMS ») |
+  | Résistances de fin de bus CAN / RS485 | ON / ON |
 
-  Différences restantes, non modifiées :
+  Différences restantes, non modifiées (relues le 04/12 à 15 h 50) :
 
   | Réglage | Pack 1 | Pack 2 | Pack 3 |
   |---|---|---|---|
-  | Port onduleur / marque | CAN / Victron Energy | CAN / Victron Energy | RS485 / NONE |
   | Surtension cellule, reprise r3 | 3 700 mV | 3 650 mV | 3 700 mV |
   | Surtension pack, reprise r3 | 58,4 V | 57,6 V | 58,4 V |
   | Sous-tension cellule, reprise r2 / r3 | 2 650 / 2 200 mV | 3 000 / 2 900 mV | 2 650 / 2 200 mV |
   | Sous-tension pack, reprise r2 / r3 | 43,2 / 36,0 V | 48,0 / 46,4 V | 43,2 / 36,0 V |
+
+  Seuils de déclenchement, identiques sur les 3 packs : surtension cellule 3 600 mV (l2, l3),
+  pack 56,5 V ; sous-tension cellule 2 850 mV, pack 48,0 V. Ces valeurs de reprise sont du
+  mauvais côté du seuil qu'elles terminent (surtension : reprise au-dessus du déclenchement ;
+  sous-tension : en dessous), sauf la sous-tension cellule du pack 2. Le comportement du
+  firmware Daly dans ce cas n'est pas connu. Correction proposée le 04/12, en attente
+  d'accord : aucune écriture faite.
 
 - **Alarmes de température de charge sur le GX** : `/Alarms/LowChargeTemperature` et
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
@@ -126,7 +134,8 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   `com.victronenergy.platform` appartient au service `venus-platform` de Venus v3.x
   (« name already taken on the bus »), et `energy-manager` ne publiait qu'un statut fixe.
   Corrigé le 04/12 : service `com.victronenergy.santuario.pi5`, état réel des sauvegardes
-  redb (`/Backup/*`) et carte SD (`/SdCard/*`) lu dans systemd.
+  redb (`/Backup/*`) et carte SD (`/SdCard/*`) lu dans systemd, publié toutes les 60 s ;
+  `/Connected` passe à 0 après 180 s sans message (`[platform] watchdog_sec`).
 - **Telegram** : bot `@santuario_energie_bot` créé le 04/12. Le jeton est à placer
   dans `[alerts]` de `/etc/daly-bms/config.toml`, jamais dans le dépôt.
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
@@ -322,8 +331,10 @@ relayée a déjà bloqué la carte 2 le 02/12.
 
 ### 3.4 Rôle des ports avec le firmware actuel des cartes (03_WNTK)
 
-- Le CAN relie les cartes et le RS485 est le port hôte. Les 3 BMS ont `inverter_port = RS485`
-  et `inverter_brand = NONE` (lu le 02/12).
+- Le CAN relie les cartes et le RS485 est le port hôte. Les 3 BMS ont `inverter_port = CAN`
+  et `inverter_brand = Victron Energy` (relu en Modbus le 04/12 ; voir §0). La lecture par le
+  CAN du 02/12 donnait RS485 / NONE sur les 3 packs : le pack 3 l'était encore le 03/12 à
+  13 h 22, les packs 1 et 2 étaient déjà en CAN / Victron Energy à la première lecture Modbus.
 - La chaîne RS485 relie donc **trois ports hôtes**.
 - Selon la fiche technique, relier les cartes par le RS485 demande l'autre firmware : « When
   CAN is the host, RS485 is used in parallel, and when RS485 is the host, CAN is in parallel.

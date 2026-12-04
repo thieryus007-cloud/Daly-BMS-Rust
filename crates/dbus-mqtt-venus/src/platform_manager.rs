@@ -37,14 +37,17 @@ impl PlatformManager {
             return Ok(());
         }
 
-        let watchdog_dur  = Duration::from_secs(self.cfg.watchdog_sec);
+        // Délai propre au service platform (publié toutes les 60 s), pas celui de
+        // [venus] (30 s, services publiés chaque seconde) : sinon /Connected
+        // retombait à 0 une dizaine de secondes chaque minute.
+        let watchdog_dur  = Duration::from_secs(self.platform_cfg.watchdog_sec);
         let republish_dur = Duration::from_secs(self.cfg.republish_sec);
         let mut tick      = interval(republish_dur);
 
         info!(
             dbus_bus     = %self.cfg.dbus_bus,
             topic        = %self.platform_cfg.topic,
-            watchdog_sec = self.cfg.watchdog_sec,
+            watchdog_sec = self.platform_cfg.watchdog_sec,
             "PlatformManager démarré"
         );
 
