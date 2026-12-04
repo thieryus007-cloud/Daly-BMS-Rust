@@ -87,9 +87,10 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   Le code le gère : une zone à zéro ou sans réponse est relue toutes les 3 s (75 s au plus),
   une lecture incomplète n'est pas gardée, un bloc temps réel vide n'est pas transmis au
   décodeur (journal : `bloc temps réel vide`, statistique `empty_blocks`).
-- **Réglages des packs** : alignés sur les 3 packs (30 écritures du 04/12/2026, toutes
-  confirmées par relecture ; journal `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log`
-  sur le Pi5).
+- **Réglages des packs** : alignés sur les 3 packs (04/12/2026 : 30 écritures à midi, puis
+  16 écritures des valeurs de reprise de tension à 20 h 18, toutes confirmées par relecture ;
+  journaux `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log` et
+  `ecritures-bms-20261204-reprises.log` sur le Pi5, avec les anciennes valeurs).
 
   | Réglage (3 packs) | Valeur |
   |---|---|
@@ -99,27 +100,32 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | Décharge, surchauffe (l1 / l2 / r2 / l3 / r3) | 55 / 60 / 55 / 65 / 60 °C |
   | Ouverture équilibrage (tension / écart) | 3,40 V / 0,015 V |
   | Calibrage SOC 0 % / 100 % | 2 700 / 3 445 mV |
-  | Surtension cellule, reprise r2 | 3 550 mV |
+  | Surtension cellule (l1 / l2 / l3 / reprise r2 / r3) | 3 550 / 3 600 / 3 600 / 3 550 / 3 550 mV |
+  | Surtension pack (l1 / l2 / l3 / r2 / r3) | 56,0 / 56,5 / 56,5 / 56,0 / 56,0 V |
+  | Sous-tension cellule (l1 / l2 / l3 / r2 / r3) | 2 900 / 2 850 / 2 850 / 3 000 / 2 900 mV |
+  | Sous-tension pack (l1 / l2 / l3 / r2 / r3) | 48,5 / 48,0 / 48,0 / 50,4 / 48,8 V |
   | Veille | Jamais |
   | Horloge | remise à l'heure chaque nuit à 02:30 (voir plus bas) |
   | Port onduleur / marque | CAN / Victron Energy (pack 3 : écrit le 03/12 à 15 h 11 depuis la page « Paramétrages BMS ») |
   | Résistances de fin de bus CAN / RS485 | ON / ON |
 
-  Différences restantes, non modifiées (relues le 04/12 à 15 h 50) :
+  Chaque valeur de reprise de tension est du bon côté du seuil qu'elle termine : en dessous
+  pour une surtension, au-dessus pour une sous-tension.
 
-  | Réglage | Pack 1 | Pack 2 | Pack 3 |
+  Différences restantes, non modifiées (écran « parameter_rw » relu en entier le 04/12 à
+  20 h 20 ; l'horloge n'est pas comptée, elle est remise à l'heure chaque nuit) :
+
+  | Réglage (déclenchement l2 / l3) | Pack 1 | Pack 2 | Pack 3 |
   |---|---|---|---|
-  | Surtension cellule, reprise r3 | 3 700 mV | 3 650 mV | 3 700 mV |
-  | Surtension pack, reprise r3 | 58,4 V | 57,6 V | 58,4 V |
-  | Sous-tension cellule, reprise r2 / r3 | 2 650 / 2 200 mV | 3 000 / 2 900 mV | 2 650 / 2 200 mV |
-  | Sous-tension pack, reprise r2 / r3 | 43,2 / 36,0 V | 48,0 / 46,4 V | 43,2 / 36,0 V |
+  | Écart de tension cellules, reprise r2 / r3 (250 / 250 mV) | 100 / 400 mV | 100 / 400 mV | 700 / 800 mV |
+  | Écart de température, reprise r2 / r3 (15 / 15 °C) | 14 / 15 °C | 14 / 15 °C | 10 / 15 °C |
 
-  Seuils de déclenchement, identiques sur les 3 packs : surtension cellule 3 600 mV (l2, l3),
-  pack 56,5 V ; sous-tension cellule 2 850 mV, pack 48,0 V. Ces valeurs de reprise sont du
-  mauvais côté du seuil qu'elles terminent (surtension : reprise au-dessus du déclenchement ;
-  sous-tension : en dessous), sauf la sous-tension cellule du pack 2. Le comportement du
-  firmware Daly dans ce cas n'est pas connu. Correction proposée le 04/12, en attente
-  d'accord : aucune écriture faite.
+  Écart de tension : la reprise r3 est au-dessus du déclenchement sur les 3 packs, la r2
+  aussi sur le pack 3. Écart de température : la r3 est égale au déclenchement (pas
+  d'hystérésis). Correction proposée, en attente d'accord, même règle que pour la
+  surtension (r2 alignée sur les packs 1 et 2, r3 = r2) : écart de tension 100 / 100 mV,
+  écart de température 14 / 14 °C, soit 8 écritures. Script prêt, non lancé :
+  `/mnt/nvme/rs485-sessions/bms_writes_ecarts_PREPARE.py`.
 
 - **Alarmes de température de charge sur le GX** : `/Alarms/LowChargeTemperature` et
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
