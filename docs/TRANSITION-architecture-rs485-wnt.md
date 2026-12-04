@@ -476,10 +476,14 @@ Inconnue bloquante : l'adressage RS485 `0x80 + DIP` n'a été établi qu'avec de
 - Sans liaison CAN, la carte 1 ne peut tenir les données du pack 2 que de la chaîne RS485.
 - Du 03/12 à 15 h 46 au 04/12 à 11 h 48, la carte 1 n'a rien émis sur la chaîne
   (statistiques `RS485 WNT` : 0 bloc complet sauf 2 à 16 h 28 le 03/12, 0 octet écarté ;
-  ses requêtes apparaissaient en octets écartés le 03/12). L'heure à laquelle l'écran était
-  branché n'est pas relevée. S'il l'était pendant cette période, la carte 1 tire les données
-  du pack 2 des réponses de la carte 2 au Pi5, sans interroger elle-même.
-- La cause de l'absence du pack 3 n'est pas établie. Pour avancer : noter une heure à
-  laquelle l'écran est branché et affiche la page du pack 3, puis comparer avec les
-  statistiques `RS485 WNT` de cette tranche. Si la carte 1 émet à ce moment-là, elle
-  interroge le pack 3 elle-même ; sinon, elle se contente d'écouter la ligne.
+  ses requêtes apparaissaient en octets écartés le 03/12).
+- **Écran branché depuis le 04/12 vers 11 h 50** (utilisateur) : tranches 11 h 48 – 11 h 58
+  et 11 h 58 – 12 h 08, 0 bloc complet, 0 octet écarté, 0 délai dépassé, environ 1 900
+  réponses au Pi5. La carte 1 n'interroge donc pas la chaîne pour l'écran : elle tire les
+  données du pack 2 des réponses de la carte 2 au Pi5, qu'elle entend passer sur la ligne.
+- La cause de l'absence du pack 3 à l'écran n'est pas établie : le Pi5 interroge les
+  cartes 2 et 3 de la même façon (demi-blocs de 64 et 63 registres).
+- Sans effet sur le Pi5 et le GX : chaque carte répond pour son seul BMS à sa propre
+  adresse. Vérifié le 04/12 à 12 h 05 : les 3 packs à jour dans l'API et sur le GX
+  (151 à 153, `Connected = 1`), chacun avec ses propres valeurs ; constaté aussi par
+  l'utilisateur sur le Cerbo.
