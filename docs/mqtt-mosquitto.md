@@ -776,6 +776,9 @@ PartOf=daly-bms.service
 ```
 
 `PartOf=daly-bms.service` signifie que si daly-bms.service s'arrête/redémarre, energy-manager s'arrête/redémarre aussi.
+Un `stop` puis `start` séparés (déploiement) ne relancent energy-manager que grâce à
+`Wants=energy-manager.service` dans l'unité daly-bms (depuis le 04/12/2026 ; avant, seul le
+watchdog interne de daly-bms le relançait, environ 5 s plus tard).
 
 **Ordre de démarrage** :
 ```

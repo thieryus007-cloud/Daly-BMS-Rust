@@ -48,7 +48,9 @@ pub struct RangeQueryParams {
 pub struct ApiError {
     status: String,
     error: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Clé Prometheus standard `errorType` (`bad_data` = requête invalide,
+    /// `execution` = échec d'évaluation), comme les routes `/api/v1/redb/*`.
+    #[serde(rename = "errorType", skip_serializing_if = "Option::is_none")]
     error_type: Option<String>,
 }
 
@@ -74,6 +76,16 @@ fn exec_error(e: anyhow::Error) -> ApiError {
     }
 }
 
+/// Requête mal formée ou non supportée → `bad_data`, avant toute évaluation
+/// (sinon l'échec remontait en `execution`).
+fn invalid_query(query: &str) -> Option<ApiError> {
+    metrics_store::promql::parse_and_validate(query).err().map(|e| ApiError {
+        status: "error".into(),
+        error: format!("PromQL: {}", e.message()),
+        error_type: Some(e.error_type().into()),
+    })
+}
+
 // =============================================================================
 // Handlers — GET + POST partagent la même logique via Form/Query
 // =============================================================================
@@ -95,6 +107,9 @@ pub async fn query_instant_post(
 async fn handle_query_instant(state: AppState, params: InstantQueryParams) -> Response {
     if !state.is_query_backend_ready() {
         return backend_unavailable().into_response();
+    }
+    if let Some(e) = invalid_query(&params.query) {
+        return e.into_response();
     }
     let time_ms = params
         .time
@@ -139,12 +154,31 @@ async fn handle_query_range(state: AppState, params: RangeQueryParams) -> Respon
         }
         .into_response();
     }
+    if let Some(e) = invalid_query(&params.query) {
+        return e.into_response();
+    }
     match state
         .dispatched_query_range(&params.query, params.start, params.end, params.step)
         .await
     {
         Ok(value) => Json(value).into_response(),
         Err(e) => exec_error(e).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_function_is_bad_data_with_standard_key() {
+        let e = invalid_query("histogram_quantile(0.95, foo)").expect("doit être rejetée");
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["status"], "error");
+        assert_eq!(v["errorType"], "bad_data");
+        assert!(v.get("error_type").is_none());
+        assert!(invalid_query("sum(").is_some(), "erreur de syntaxe");
+        assert!(invalid_query("max_over_time(solar_total_w[1h])").is_none());
     }
 }
 

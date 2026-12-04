@@ -3,6 +3,12 @@ Description=DalyBMS Server — Rust RS485 BMS monitor
 Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
 After=network.target mosquitto-broker.service
 Wants=network.target mosquitto-broker.service
+# energy-manager est PartOf=daly-bms : un `stop` de daly-bms l'arrête aussi, mais
+# un `start` ne le relançait pas (déploiement = stop + start) ; seul le watchdog
+# interne le relançait ~5 s plus tard. Wants= le fait démarrer avec daly-bms
+# (After=daly-bms côté energy-manager : il part après READY). Dépendance
+# déclarative, pas d'appel systemctl bloquant (cf. note ExecStartPost plus bas).
+Wants=energy-manager.service
 # La base metrics-store vit sur le NVMe (audit 2026-06 §7) : sans cette
 # dépendance, un montage NVMe en échec/retard au boot faisait créer la base
 # sur la rootfs (SD) sous /mnt/nvme → remplissage de la SD + base « fantôme »
@@ -68,7 +74,8 @@ RestartSec=5s
 # BMS poll RS485 reprend immédiatement. État in-memory reconstruit en <30 s.
 #
 # Note sur energy-manager : pas besoin d'ExecStartPost pour le restart.
-# Le watchdog interne `daly_bms_server::monitor::run_watchdog_agent` sonde
+# Wants=energy-manager.service (plus haut) le démarre avec daly-bms ; en filet
+# de sécurité, le watchdog interne `daly_bms_server::monitor::run_watchdog_agent` sonde
 # energy-manager (TCP port 8081 toutes les 15 s) et le redémarre via la
 # règle polkit `50-dalybms-systemd-restart.rules` si injoignable. Ajouter
 # un ExecStartPost créerait un deadlock systemd (daly-bms reste en état

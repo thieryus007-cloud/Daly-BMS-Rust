@@ -9,7 +9,7 @@ use crate::config::{HeatpumpRef, VenusConfig};
 use crate::heatpump_service::{HeatpumpServiceHandle, create_heatpump_service};
 use crate::mqtt_source::HeatpumpMqttEvent;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::time::interval;
@@ -20,6 +20,8 @@ pub struct HeatpumpManager {
     heatpump_refs: Vec<HeatpumpRef>,
     services:      HashMap<u8, HeatpumpServiceHandle>,
     rx:            mpsc::Receiver<HeatpumpMqttEvent>,
+    /// Index reçus sans entrée `[[heatpumps]]` : signalés une seule fois.
+    ignored:       HashSet<u8>,
 }
 
 impl HeatpumpManager {
@@ -28,7 +30,7 @@ impl HeatpumpManager {
         heatpump_refs: Vec<HeatpumpRef>,
         rx:            mpsc::Receiver<HeatpumpMqttEvent>,
     ) -> Self {
-        Self { cfg, heatpump_refs, services: HashMap::new(), rx }
+        Self { cfg, heatpump_refs, services: HashMap::new(), rx, ignored: HashSet::new() }
     }
 
     pub async fn run(mut self) -> Result<()> {
@@ -66,7 +68,15 @@ impl HeatpumpManager {
     async fn handle_event(&mut self, evt: HeatpumpMqttEvent) -> Result<()> {
         let idx = evt.mqtt_index;
         if !self.is_configured(idx) {
-            warn!(index = idx, "Message heatpump reçu pour index non configuré — ignoré (retained MQTT fantôme ?)");
+            // Cas normal : le chauffe-eau LG (index 1, energy-manager) n'est exposé
+            // que s'il a une entrée [[heatpumps]]. Un message par publication
+            // remplissait le journal : on ne le signale qu'une fois par index.
+            if self.ignored.insert(idx) {
+                info!(
+                    index = idx,
+                    "Messages heatpump ignorés pour cet index : aucune entrée [[heatpumps]] (signalé une seule fois)"
+                );
+            }
             return Ok(());
         }
         if !self.services.contains_key(&idx) {
