@@ -137,6 +137,8 @@ pub struct BatteryValues {
     pub alarm_high_temp: i32,
     pub alarm_low_temp: i32,
     pub alarm_cell_imbalance: i32,
+    pub alarm_high_charge_temp: i32,
+    pub alarm_low_charge_temp: i32,
     // System
     pub min_cell_voltage: f64,
     pub max_cell_voltage: f64,
@@ -173,6 +175,8 @@ impl BatteryValues {
             alarm_high_temp: 0,
             alarm_low_temp: 0,
             alarm_cell_imbalance: 0,
+            alarm_high_charge_temp: 0,
+            alarm_low_charge_temp: 0,
             min_cell_voltage: 0.0,
             max_cell_voltage: 0.0,
             min_cell_temperature: 0.0,
@@ -206,6 +210,8 @@ impl BatteryValues {
             alarm_high_temp: payload.alarms.high_temperature,
             alarm_low_temp: payload.alarms.low_temperature,
             alarm_cell_imbalance: payload.alarms.cell_imbalance,
+            alarm_high_charge_temp: payload.alarms.high_charge_temperature,
+            alarm_low_charge_temp: payload.alarms.low_charge_temperature,
             min_cell_voltage: payload.system.min_cell_voltage,
             max_cell_voltage: payload.system.max_cell_voltage,
             min_cell_temperature: payload.system.min_cell_temperature,
@@ -268,6 +274,8 @@ impl BatteryValues {
         m.insert("/Alarms/HighTemperature".into(), DbusItem::i32(self.alarm_high_temp));
         m.insert("/Alarms/LowTemperature".into(), DbusItem::i32(self.alarm_low_temp));
         m.insert("/Alarms/CellImbalance".into(), DbusItem::i32(self.alarm_cell_imbalance));
+        m.insert("/Alarms/HighChargeTemperature".into(), DbusItem::i32(self.alarm_high_charge_temp));
+        m.insert("/Alarms/LowChargeTemperature".into(), DbusItem::i32(self.alarm_low_charge_temp));
 
         // Info système
         m.insert("/System/MinCellVoltage".into(), DbusItem::f64(self.min_cell_voltage, "V"));

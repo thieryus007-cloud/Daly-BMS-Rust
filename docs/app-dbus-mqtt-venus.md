@@ -430,6 +430,8 @@ Chemins D-Bus exposés :
 | `/Alarms/HighTemperature` | 0/1/2 | Alarme température haute |
 | `/Alarms/LowTemperature` | 0/1/2 | Alarme température basse |
 | `/Alarms/CellImbalance` | 0/1/2 | Alarme déséquilibre cellules |
+| `/Alarms/HighChargeTemperature` | 0/1/2 | Alarme surchauffe en charge (Daly `chg_ot`, niveau ≥ 1 → 1) |
+| `/Alarms/LowChargeTemperature` | 0/1/2 | Alarme charge à froid (Daly `chg_ut`, niveau ≥ 1 → 1) |
 | `/System/MinCellVoltage` | V | Tension cellule minimale |
 | `/System/MaxCellVoltage` | V | Tension cellule maximale |
 | `/System/MinCellTemperature` | °C | Température cellule minimale |
