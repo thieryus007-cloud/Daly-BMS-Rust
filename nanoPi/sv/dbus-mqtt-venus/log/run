@@ -1,5 +1,6 @@
 #!/bin/sh
 # Journal de dbus-mqtt-venus (même schéma que les services Victron) :
-# /var/log/dbus-mqtt-venus/current, 4 fichiers de 100 ko, horodatage TAI64N
+# /var/log/dbus-mqtt-venus/current, 10 fichiers de 1 Mo (~6 jours : le bruit
+# de fond fait ~1,7 Mo/jour ; /var/log est sur /data), horodatage TAI64N
 # (lecture : tai64nlocal < /var/log/dbus-mqtt-venus/current).
-exec multilog t s99999 n4 /var/log/dbus-mqtt-venus
+exec multilog t s1000000 n10 /var/log/dbus-mqtt-venus
