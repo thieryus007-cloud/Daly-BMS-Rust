@@ -87,17 +87,37 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   Le code le gère : une zone à zéro ou sans réponse est relue toutes les 3 s (75 s au plus),
   une lecture incomplète n'est pas gardée, un bloc temps réel vide n'est pas transmis au
   décodeur (journal : `bloc temps réel vide`, statistique `empty_blocks`).
-- **Différences entre packs** (valeurs lues, rien n'a été modifié) :
+- **Réglages des packs** : alignés sur les 3 packs (30 écritures du 04/12/2026, toutes
+  confirmées par relecture ; journal `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log`
+  sur le Pi5).
+
+  | Réglage (3 packs) | Valeur |
+  |---|---|
+  | Charge, sous-température (l1 / l2 / reprise r2 / l3 / r3) | 10 / 0 / 5 / −10 / −5 °C |
+  | Charge, surchauffe (l1 / l2 / r2 / l3 / r3) | 40 / 50 / 45 / 60 / 55 °C |
+  | Décharge, sous-température (l1 / l2 / r2 / l3 / r3) | 0 / −10 / −5 / −20 / −15 °C |
+  | Décharge, surchauffe (l1 / l2 / r2 / l3 / r3) | 55 / 60 / 55 / 65 / 60 °C |
+  | Ouverture équilibrage (tension / écart) | 3,40 V / 0,015 V |
+  | Calibrage SOC 0 % / 100 % | 2 700 / 3 445 mV |
+  | Surtension cellule, reprise r2 | 3 550 mV |
+  | Veille | Jamais |
+  | Horloge | remise à l'heure chaque nuit à 02:30 (voir plus bas) |
+
+  Différences restantes, non modifiées :
 
   | Réglage | Pack 1 | Pack 2 | Pack 3 |
   |---|---|---|---|
   | Port onduleur / marque | CAN / Victron Energy | CAN / Victron Energy | RS485 / NONE |
-  | Veille | Jamais | Jamais | 43 200 s |
-  | Ouverture équilibrage (tension / écart) | 3,25 V / 0,015 V | 3,00 V / 0,030 V | 3,00 V / 0,030 V |
-  | Calibrage SOC 0 % / 100 % | 2 700 / 3 445 mV | 2 900 / 3 500 mV | 2 700 / 3 445 mV |
-  | Charge, sous-température niveau 1 | 10 °C | 10 °C | −10 °C |
-  | Horloge du BMS par rapport au Pi5 | +10 min | +9 min | +3 min |
+  | Surtension cellule, reprise r3 | 3 700 mV | 3 650 mV | 3 700 mV |
+  | Surtension pack, reprise r3 | 58,4 V | 57,6 V | 58,4 V |
+  | Sous-tension cellule, reprise r2 / r3 | 2 650 / 2 200 mV | 3 000 / 2 900 mV | 2 650 / 2 200 mV |
+  | Sous-tension pack, reprise r2 / r3 | 43,2 / 36,0 V | 48,0 / 46,4 V | 43,2 / 36,0 V |
 
+- **Alarmes de température de charge sur le GX** : `/Alarms/LowChargeTemperature` et
+  `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
+  l'ancien est conservé en `/data/daly-bms/dbus-mqtt-venus.bak-3386b18`). Niveau Daly ≥ 1
+  → 1 : sous 10 °C, chaque pack affiche « Low charge temperature » (avertissement).
+- **DVCC** : désactivé ; étude et conditions dans `docs/PLAN-dvcc-bms-agrege.md`.
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
 
 - **Câblage** : Pi5 (HAT, RS485_1) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
