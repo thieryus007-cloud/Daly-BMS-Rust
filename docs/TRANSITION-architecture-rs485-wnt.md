@@ -117,7 +117,17 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
   l'ancien est conservé en `/data/daly-bms/dbus-mqtt-venus.bak-3386b18`). Niveau Daly ≥ 1
   → 1 : sous 10 °C, chaque pack affiche « Low charge temperature » (avertissement).
-- **DVCC** : désactivé ; étude et conditions dans `docs/PLAN-dvcc-bms-agrege.md`.
+- **DVCC** : désactivé sur le GX. Étape S0 du plan en place depuis le 04/12 14:24
+  (`ba98416`) : le BMS agrégé est calculé en ombre, sans effet. Détail et valeurs :
+  `docs/PLAN-dvcc-bms-agrege.md`.
+- **Journal de `dbus-mqtt-venus` sur le GX** : `/var/log/dbus-mqtt-venus/current` (10 × 1 Mo,
+  lecture `tai64nlocal < …`), en service depuis le 04/12 ; avant, la sortie était perdue.
+  Défaut préexistant qu'il révèle : `platform_manager` ne peut pas enregistrer
+  `com.victronenergy.platform`, déjà pris par le service `venus-platform` de Venus v3.x
+  (« name already taken on the bus » à chaque message `santuario/platform/venus`). Le
+  service « platform » n'a donc jamais fonctionné sur ce GX. Non corrigé.
+- **Telegram** : bot `@santuario_energie_bot` créé le 04/12. Le jeton est à placer
+  dans `[alerts]` de `/etc/daly-bms/config.toml`, jamais dans le dépôt.
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.
 
 - **Câblage** : Pi5 (HAT, RS485_1) → WNT-1 port 1 → WNT-2 → WNT-3, aucune liaison CAN. Les trois BMS
