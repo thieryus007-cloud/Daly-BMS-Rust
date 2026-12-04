@@ -303,7 +303,7 @@ device_instance = 32
 # -----------------------------------------------------------------------------
 # Platform Pi5 — état backup/restore (singleton)
 # Topic fixe : santuario/platform/venus
-# D-Bus      : com.victronenergy.platform
+# D-Bus      : com.victronenergy.santuario.pi5
 #
 # Backup.Status  : 0=idle  1=running  2=OK  3=error
 # Restore.Status : 0=idle  1=running  2=OK  3=error

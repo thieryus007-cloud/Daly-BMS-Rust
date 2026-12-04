@@ -487,7 +487,7 @@ Préfixe obligatoire : `santuario/`
 | `switch/{n}/venus` | `daly-bms-server` (ATS / Tongou) | `dbus-mqtt-venus` | `com.victronenergy.switch.mqtt_{n}` |
 | `meteo/venus` | `daly-bms-server` (PRALRAN 0x05) | `dbus-mqtt-venus` | `com.victronenergy.meteo` |
 | `system/venus` | `energy-manager` (SmartShunt) | `dbus-mqtt-venus` | `com.victronenergy.system` |
-| `platform/venus` | `energy-manager` (platform Pi5) | `dbus-mqtt-venus` | `com.victronenergy.platform` |
+| `platform/venus` | `energy-manager` (platform Pi5) | `dbus-mqtt-venus` | `com.victronenergy.santuario.pi5` |
 | `irradiance/raw` | `daly-bms-server` (PRALRAN 0x05) | bridgé EGRESS | energy-manager (local) |
 
 > `dbus-mqtt-venus` est le **seul binaire sur le GX** — il souscrit à tous les topics
@@ -695,7 +695,7 @@ ssh root@192.168.1.120 \
 | `santuario/heat/{n}/venus` | `com.victronenergy.temperature.mqtt_{n}` |
 | `santuario/switch/{n}/venus` | `com.victronenergy.switch.mqtt_{n}` |
 | `santuario/meteo/venus` | `com.victronenergy.meteo` |
-| `santuario/platform/venus` | `com.victronenergy.platform` |
+| `santuario/platform/venus` | `com.victronenergy.santuario.pi5` |
 
 > Voir [./app-dbus-mqtt-venus.md] pour l'architecture complète du bridge D-Bus.
 

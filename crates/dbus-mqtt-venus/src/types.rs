@@ -255,21 +255,28 @@ pub struct GridPhaseEnergyPayload {
 // Payload platform / backup Pi5 (santuario/platform/venus)
 // =============================================================================
 
-/// Payload pour le service de backup/restore Pi5.
+/// Payload de l'état des sauvegardes du Pi5.
 ///
-/// Publié par Node-RED sur `santuario/platform/venus` (topic fixe).
-/// Cible D-Bus : `com.victronenergy.platform` (singleton)
+/// Publié par `energy-manager` sur `santuario/platform/venus` (topic fixe).
+/// Cible D-Bus : `com.victronenergy.santuario.pi5` (singleton).
 ///
 /// Chemins D-Bus exposés (service custom) :
-///   /Backup/Status   — 0=idle, 1=running, 2=OK, 3=error
+///   /Backup/Status   — base redb, quotidienne
 ///   /Backup/LastRun  — timestamp Unix (secondes)
-///   /Restore/Status  — 0=idle, 1=running, 2=OK, 3=error
-///   /Restore/LastRun — timestamp Unix (secondes)
+///   /SdCard/Status   — image de la carte SD, hebdomadaire
+///   /SdCard/LastRun  — timestamp Unix (secondes)
+///   /Restore/Status  — restauration manuelle, non suivie (toujours 0)
+///   /Restore/LastRun — toujours 0
+/// Status : 0 = pas d'exécution depuis le démarrage du Pi5, 1 = en cours, 2 = OK, 3 = échec.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlatformPayload {
-    /// Sous-section backup.
+    /// Sous-section backup (base redb).
     #[serde(rename = "Backup", default)]
     pub backup: Option<PlatformBackupPayload>,
+
+    /// Sous-section sauvegarde de la carte SD.
+    #[serde(rename = "SdCard", default)]
+    pub sdcard: Option<PlatformBackupPayload>,
 
     /// Sous-section restore.
     #[serde(rename = "Restore", default)]

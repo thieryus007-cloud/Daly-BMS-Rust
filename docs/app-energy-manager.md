@@ -165,7 +165,7 @@ crates/energy-manager/
       inverter/mod.rs  ← publication VEBus uniquement (aucune décision)
       irradiance/      ← mod.rs + rules.rs (décision Rust pure)
       meteo.rs
-      platform.rs
+      platform/        ← mod.rs (état des sauvegardes du Pi5, lu dans systemd)
       smartshunt/      ← mod.rs + rules.rs (décision Rust pure)
       solar_power/     ← mod.rs + rules.rs (décision Rust pure)
       switch_ats.rs    ← ⚠️ ne lit jamais le MQTT (keepalive seul)
@@ -225,7 +225,7 @@ Les modules sont démarrés séquentiellement dans `main.rs`, chacun recevant un
 | `water_heater.rs` | Contrôle mode chauffe-eau LG ThinQ | état partagé (SOC, solaire, grid) | MQTT `santuario/heatpump/1/venus`, API LG ThinQ |
 | `charge_current.rs` | Courant de charge VEBus | `IgnoreAcIn1`, PV power, consumption | MQTT `W/.../MaxChargeCurrent`, `W/.../PowerAssistEnabled` |
 | `switch_ats.rs` | ⚠️ Keepalive ATS CHINT (ne lit JAMAIS MQTT) | aucune (timer 60s) | MQTT `santuario/switch/1/venus` |
-| `platform.rs` | Statut plateforme (backup) | aucune (timer configurable) | MQTT `santuario/platform/venus` |
+| `platform/mod.rs` | État des sauvegardes du Pi5 (systemd) | aucune (timer configurable) | MQTT `santuario/platform/venus` |
 | `victron_keepalive/mod.rs` | Keepalive Venus OS (GX broker) | aucune (timer 30s) | MQTT `R/{portal_id}/keepalive` (vide) |
 
 ---
@@ -768,11 +768,23 @@ Les champs `ats_position` et `ats_state` restent à leur valeur par défaut (0) 
 
 ### 5.4 PLATFORM
 
-**Fichier** : `logic/platform.rs`
+**Fichier** : `logic/platform/mod.rs`
 
-**Rôle** : Publish d'un statut plateforme (backup/heartbeat).
+**Rôle** : publier l'état réel des sauvegardes du Pi5, relayé sur le GX par `dbus-mqtt-venus`
+(service `com.victronenergy.santuario.pi5`).
 
-**Comportement** : Toutes les 60 s (configurable via `[energy_manager.platform] publish_interval_secs`), publie MQTT `santuario/platform/venus` avec `Status=0` (idle).
+**Comportement** : toutes les 60 s (configurable via `[energy_manager.platform] publish_interval_secs`),
+lit systemd en lecture seule (`systemctl show --timestamp=unix`) et publie sur
+`santuario/platform/venus` (retained) :
+
+- `Backup` : `daly-bms-backup.service` (base redb) ;
+- `SdCard` : `pi5-sdcard-backup.service` (image de la carte SD) ;
+- `Restore` : toujours `Status 0`, `LastRun 0` (restauration manuelle, non suivie).
+
+`Status` : 0 = pas d'exécution depuis le démarrage du Pi5, 1 = en cours, 2 = OK, 3 = échec.
+`LastRun` : fin de la dernière exécution, sinon date du fichier
+`/var/lib/systemd/timers/stamp-<minuteur>` (dernier déclenchement, conservé au redémarrage),
+sinon 0.
 
 ---
 
@@ -917,7 +929,7 @@ tele/{tasmota_waterheater_id}/SENSOR  (idem)
 | `santuario/heat/1/venus` | retained | JSON température capteur ext. | Toutes les 60 s |
 | `santuario/heatpump/1/venus` | retained | JSON PAC chauffe-eau | Toutes les 25 s (keepalive) |
 | `santuario/switch/1/venus` | retained | JSON ATS keepalive `{"Position":0,"State":0}` | Toutes les 60 s |
-| `santuario/platform/venus` | retained | JSON statut `{"Status":0}` | Configurable (60 s déf.) |
+| `santuario/platform/venus` | retained | JSON `{"Backup":{…},"SdCard":{…},"Restore":{…}}` | Configurable (60 s déf.) |
 | `R/{portal_id}/keepalive` | transient | vide `""` | Toutes les 30 s |
 | `W/{pid}/vebus/{vb}/Dc/0/MaxChargeCurrent` | transient | charge_a | Sur changement |
 | `W/{pid}/vebus/{vb}/Settings/PowerAssistEnabled` | transient | 0 ou 1 | Sur changement |

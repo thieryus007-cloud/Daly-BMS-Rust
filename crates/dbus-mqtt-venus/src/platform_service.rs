@@ -1,14 +1,19 @@
-//! Service D-Bus `com.victronenergy.platform` (singleton).
+//! Service D-Bus `com.victronenergy.santuario.pi5` (singleton).
 //!
-//! Service custom exposant l'état des opérations de backup/restore Pi5.
+//! Service custom exposant l'état des sauvegardes du Pi5.
+//!
+//! Le nom `com.victronenergy.platform` est celui du service `venus-platform` de Venus OS
+//! v3.x : ne jamais le reprendre (l'enregistrement échouait, « name already taken »).
 //!
 //! ## Chemins D-Bus exposés
 //!
 //! ```text
-//! /Backup/Status      — 0=idle, 1=running, 2=OK, 3=error
+//! /Backup/Status      — base redb : 0=pas d'exécution depuis le démarrage, 1=en cours, 2=OK, 3=échec
 //! /Backup/LastRun     — timestamp Unix (secondes)
-//! /Restore/Status     — 0=idle, 1=running, 2=OK, 3=error
-//! /Restore/LastRun    — timestamp Unix (secondes)
+//! /SdCard/Status      — image de la carte SD, mêmes valeurs
+//! /SdCard/LastRun     — timestamp Unix (secondes)
+//! /Restore/Status     — restauration manuelle, non suivie (0)
+//! /Restore/LastRun    — 0
 //! /Connected
 //! /ProductName
 //! /ProductId
@@ -32,7 +37,8 @@ use zvariant::{OwnedValue, Str};
 // Constante
 // =============================================================================
 
-const VICTRON_PLATFORM_SERVICE: &str = "com.victronenergy.platform";
+/// Nom libre : type `santuario`, inconnu de Venus OS, donc ignoré par ses services.
+pub const PI5_PLATFORM_SERVICE: &str = "com.victronenergy.santuario.pi5";
 
 // =============================================================================
 // Item D-Bus
@@ -99,6 +105,8 @@ pub struct PlatformValues {
     pub connected:       i32,
     pub backup_status:   i32,
     pub backup_last_run: i64,
+    pub sdcard_status:   i32,
+    pub sdcard_last_run: i64,
     pub restore_status:  i32,
     pub restore_last_run: i64,
     pub product_name:    String,
@@ -112,6 +120,8 @@ impl PlatformValues {
             connected:        0,
             backup_status:    0,
             backup_last_run:  0,
+            sdcard_status:    0,
+            sdcard_last_run:  0,
             restore_status:   0,
             restore_last_run: 0,
             product_name,
@@ -129,6 +139,8 @@ impl PlatformValues {
             connected:        1,
             backup_status:    payload.backup.as_ref().map(|b| b.status).unwrap_or(0),
             backup_last_run:  payload.backup.as_ref().map(|b| b.last_run).unwrap_or(0),
+            sdcard_status:    payload.sdcard.as_ref().map(|b| b.status).unwrap_or(0),
+            sdcard_last_run:  payload.sdcard.as_ref().map(|b| b.last_run).unwrap_or(0),
             restore_status:   payload.restore.as_ref().map(|r| r.status).unwrap_or(0),
             restore_last_run: payload.restore.as_ref().map(|r| r.last_run).unwrap_or(0),
             product_name,
@@ -152,6 +164,10 @@ impl PlatformValues {
         // Backup Pi5
         m.insert("/Backup/Status".into(),   DbusItem::i32(self.backup_status));
         m.insert("/Backup/LastRun".into(),  DbusItem::i64(self.backup_last_run));
+
+        // Sauvegarde de la carte SD du Pi5
+        m.insert("/SdCard/Status".into(),   DbusItem::i32(self.sdcard_status));
+        m.insert("/SdCard/LastRun".into(),  DbusItem::i64(self.sdcard_last_run));
 
         // Restore Pi5
         m.insert("/Restore/Status".into(),  DbusItem::i32(self.restore_status));
@@ -281,7 +297,7 @@ pub async fn create_platform_service(
     device_instance: u32,
     product_name:    String,
 ) -> Result<PlatformServiceHandle> {
-    let service_name = VICTRON_PLATFORM_SERVICE.to_string();
+    let service_name = PI5_PLATFORM_SERVICE.to_string();
 
     info!(
         service = %service_name,
@@ -330,4 +346,40 @@ pub async fn create_platform_service(
         connection: conn,
         product_name,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_name_is_not_venus_platform() {
+        assert_ne!(PI5_PLATFORM_SERVICE, "com.victronenergy.platform");
+    }
+
+    #[test]
+    fn energy_manager_payload_maps_to_items() {
+        // Charge utile telle que publiée par energy-manager.
+        let raw = r#"{"Backup":{"Status":2,"LastRun":1796354529},
+                      "SdCard":{"Status":0,"LastRun":1795918942},
+                      "Restore":{"Status":0,"LastRun":0}}"#;
+        let payload: PlatformPayload = serde_json::from_str(raw).unwrap();
+        let items = PlatformValues::from_payload(&payload, 50, "Pi5 Platform".into()).to_items();
+        let v = |p: &str| items.get(p).map(|i| i.value.clone()).unwrap();
+        assert_eq!(v("/Backup/Status"), 2);
+        assert_eq!(v("/Backup/LastRun"), 1796354529i64);
+        assert_eq!(v("/SdCard/Status"), 0);
+        assert_eq!(v("/SdCard/LastRun"), 1795918942i64);
+        assert_eq!(v("/Restore/LastRun"), 0);
+        assert_eq!(v("/Connected"), 1);
+    }
+
+    #[test]
+    fn old_payload_without_sdcard_still_parses() {
+        let raw = r#"{"Backup":{"Status":0,"LastRun":5},"Restore":{"Status":0,"LastRun":5}}"#;
+        let payload: PlatformPayload = serde_json::from_str(raw).unwrap();
+        let items = PlatformValues::from_payload(&payload, 50, "Pi5 Platform".into()).to_items();
+        assert_eq!(items["/SdCard/Status"].value, 0);
+        assert_eq!(items["/Backup/LastRun"].value, 5);
+    }
 }

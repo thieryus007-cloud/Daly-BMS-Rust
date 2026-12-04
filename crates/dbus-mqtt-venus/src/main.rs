@@ -297,7 +297,7 @@ async fn main() -> Result<()> {
     });
 
     // -------------------------------------------------------------------------
-    // Bridge platform : MQTT santuario/platform/venus → D-Bus com.victronenergy.platform
+    // Bridge platform : MQTT santuario/platform/venus → D-Bus com.victronenergy.santuario.pi5
     // Le PlatformManager est le dernier et bloque le thread principal
     // -------------------------------------------------------------------------
     let (platform_tx, platform_rx) = mpsc::channel(16);

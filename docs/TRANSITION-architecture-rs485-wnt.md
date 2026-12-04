@@ -122,10 +122,11 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   `docs/PLAN-dvcc-bms-agrege.md`.
 - **Journal de `dbus-mqtt-venus` sur le GX** : `/var/log/dbus-mqtt-venus/current` (10 × 1 Mo,
   lecture `tai64nlocal < …`), en service depuis le 04/12 ; avant, la sortie était perdue.
-  Défaut préexistant qu'il révèle : `platform_manager` ne peut pas enregistrer
-  `com.victronenergy.platform`, déjà pris par le service `venus-platform` de Venus v3.x
-  (« name already taken on the bus » à chaque message `santuario/platform/venus`). Le
-  service « platform » n'a donc jamais fonctionné sur ce GX. Non corrigé.
+- **Service « platform » (sauvegardes du Pi5)** : il n'avait jamais fonctionné, car le nom
+  `com.victronenergy.platform` appartient au service `venus-platform` de Venus v3.x
+  (« name already taken on the bus »), et `energy-manager` ne publiait qu'un statut fixe.
+  Corrigé le 04/12 : service `com.victronenergy.santuario.pi5`, état réel des sauvegardes
+  redb (`/Backup/*`) et carte SD (`/SdCard/*`) lu dans systemd.
 - **Telegram** : bot `@santuario_energie_bot` créé le 04/12. Le jeton est à placer
   dans `[alerts]` de `/etc/daly-bms/config.toml`, jamais dans le dépôt.
 - Accès au GX depuis le Pi5 : `ssh -i ~/.ssh/id_nanopi root@192.168.1.120`.

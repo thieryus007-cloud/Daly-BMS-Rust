@@ -170,7 +170,7 @@ les batteries, et étend la couverture à tous les autres types de capteurs. Voi
         ├─ com.victronenergy.acload.mqtt_8     ET112-Maison [30]
         ├─ com.victronenergy.acload.mqtt_9     ET112-AC2 [31]
         ├─ com.victronenergy.pvinverter.mqtt_7 ET112-PV   [32]
-        └─ com.victronenergy.platform          Pi5 backup [50]
+        └─ com.victronenergy.santuario.pi5          Pi5 backup [50]
                 │
                 ▼
         systemcalc-py ── VRM Portal ── Venus GUI ── hub4-control (DVCC)
@@ -199,7 +199,7 @@ crates/dbus-mqtt-venus/src/
 ├── pvinverter_manager.rs    ← PvinverterManager
 ├── pvinverter_service.rs    ← Service D-Bus com.victronenergy.pvinverter.*
 ├── platform_manager.rs      ← PlatformManager (singleton — bloque le thread principal)
-└── platform_service.rs      ← Service D-Bus com.victronenergy.platform
+└── platform_service.rs      ← Service D-Bus com.victronenergy.santuario.pi5
 ```
 
 Chaque type de device suit le même patron :
@@ -393,7 +393,7 @@ Si le keepalive est trop long (ex: 60s > 30s watchdog), le service Rust met
 | `grid/8/venus` | `com.victronenergy.acload.mqtt_8` | 30 | ET112-Maison (RS485 0x08, SN 119215X) | daly-bms-server |
 | `grid/9/venus` | `com.victronenergy.acload.mqtt_9` | 31 | ET112-AC2 — réseau AC-2 (RS485 0x09, SN 061077X) | daly-bms-server |
 | `pvinverter/7/venus` | `com.victronenergy.pvinverter.mqtt_7` | 32 | ET112-Micro-Onduleurs (RS485 0x07, SN 119253X) | daly-bms-server |
-| `platform/venus` | `com.victronenergy.platform` | 50 | Pi5 backup/restore | energy-manager |
+| `platform/venus` | `com.victronenergy.santuario.pi5` | 50 | Pi5 backup/restore | energy-manager |
 
 ### 5.2 Batteries Daly (battery)
 
@@ -593,20 +593,29 @@ Production : ET112 addr=0x07 (SN 119253X), `mqtt_index=7`, instance 32,
 Ce service remplace `com.victronenergy.pvinverter.cgwacs_ttyUSB0_mb2` (onduleur Victron
 direct) qui reste visible en parallèle dans le VRM si toujours présent.
 
-### 5.9 Platform backup/restore Pi5 (platform)
+### 5.9 Sauvegardes du Pi5 (platform)
 
-Service D-Bus : `com.victronenergy.platform` (singleton).
+Service D-Bus : `com.victronenergy.santuario.pi5` (singleton). Le nom
+`com.victronenergy.platform` appartient au service `venus-platform` de Venus OS v3.x : ne
+jamais le reprendre, l'enregistrement échoue (« name already taken on the bus »). Le type
+`santuario` est inconnu de Venus, ses services l'ignorent ; il est lisible par `dbus -y` et
+par MQTT (`N/<portail>/santuario/50/…`).
 
-Chemins D-Bus exposés :
+Chemins D-Bus exposés (Status : 0 = pas d'exécution depuis le démarrage du Pi5, 1 = en
+cours, 2 = OK, 3 = échec) :
 
 | Chemin | Valeurs | Description |
 |--------|---------|-------------|
-| `/Backup/Status` | 0=idle 1=running 2=OK 3=error | État du backup |
-| `/Backup/LastRun` | timestamp Unix | Dernier backup terminé |
-| `/Restore/Status` | 0=idle 1=running 2=OK 3=error | État du restore |
-| `/Restore/LastRun` | timestamp Unix | Dernier restore terminé |
+| `/Backup/Status` | 0 à 3 | Sauvegarde de la base redb (`daly-bms-backup`, quotidienne) |
+| `/Backup/LastRun` | timestamp Unix | Fin de la dernière exécution, sinon dernier déclenchement du minuteur |
+| `/SdCard/Status` | 0 à 3 | Image de la carte SD (`pi5-sdcard-backup`, hebdomadaire) |
+| `/SdCard/LastRun` | timestamp Unix | Idem |
+| `/Restore/Status` | 0 | Restauration manuelle (`restore-from-backup.sh`), non suivie |
+| `/Restore/LastRun` | 0 | Non suivie |
+| `/Connected` | 0/1 | 0 si aucun message du Pi5 depuis `watchdog_sec` |
 
-Topic fixe : `santuario/platform/venus`. Instance 50.
+Topic fixe : `santuario/platform/venus`, publié par `energy-manager` (lecture de systemd).
+Instance 50.
 
 ### 5.10 Noms personnalisés — renommage depuis la console Venus
 
@@ -630,7 +639,7 @@ Remote Console, VRM) : champ « Nom » de l'appareil, ou nom de la sortie d'un s
   par le bridge) dans `/api/v1/tasmota`, la page Tasmota et la visualisation. Les autres
   cartes du Pi5 (ET112, BMS, ATS) gardent leurs libellés.
 
-Le service `com.victronenergy.platform` (singleton, pas un appareil) n'est pas concerné.
+Le service `com.victronenergy.santuario.pi5` (singleton, pas un appareil) n'est pas concerné.
 
 Procédure pas à pas (console, fichier, ajout d'une prise) : [renommer-appareils.md](./renommer-appareils.md).
 
@@ -1104,7 +1113,8 @@ Topic : `santuario/platform/venus`.
 
 ```json
 {
-  "Backup":  {"Status": 2, "LastRun": 1710000000},
+  "Backup":  {"Status": 2, "LastRun": 1796354529},
+  "SdCard":  {"Status": 0, "LastRun": 1795918942},
   "Restore": {"Status": 0, "LastRun": 0}
 }
 ```
@@ -1550,7 +1560,7 @@ dbus -y com.victronenergy.switch.mqtt_1 / GetItems
 dbus -y com.victronenergy.acload.mqtt_8 / GetItems
 dbus -y com.victronenergy.acload.mqtt_9 / GetItems
 dbus -y com.victronenergy.pvinverter.mqtt_7 / GetItems
-dbus -y com.victronenergy.platform / GetItems
+dbus -y com.victronenergy.santuario.pi5 / GetItems
 ```
 
 **Lire une valeur individuelle :**
@@ -1590,8 +1600,8 @@ dbus -y com.victronenergy.pvinverter.mqtt_7 /Ac/Power GetValue
 dbus -y com.victronenergy.pvinverter.mqtt_7 /Ac/L1/Power GetValue
 
 # Platform
-dbus -y com.victronenergy.platform /Backup/Status GetValue
-dbus -y com.victronenergy.platform /Backup/LastRun GetValue
+dbus -y com.victronenergy.santuario.pi5 /Backup/Status GetValue
+dbus -y com.victronenergy.santuario.pi5 /Backup/LastRun GetValue
 ```
 
 > **Note** : `GetValue` sur un chemin individuel échoue avec "Unknown object" si

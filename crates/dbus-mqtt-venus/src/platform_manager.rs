@@ -3,7 +3,7 @@
 //! Reçoit les `PlatformMqttEvent` depuis `mqtt_source` et met à jour
 //! le `PlatformServiceHandle` unique (pas d'index — service singleton).
 //! Topic MQTT fixe : `santuario/platform/venus`
-//! Service D-Bus  : `com.victronenergy.platform`
+//! Service D-Bus  : `com.victronenergy.santuario.pi5`
 
 use crate::config::{PlatformConfig, VenusConfig};
 use crate::mqtt_source::PlatformMqttEvent;
