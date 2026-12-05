@@ -313,7 +313,8 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
   Pro 2PM.
 - **Batteries** : les deux réseaux partagent les mêmes (BMS 320 / 360 / 620 Ah).
 - **Comptage** : aucun compteur `grid`. Les ET112 0x08 et 0x09 sont des `acload`, et l'ESS
-  tourne sans compteur réseau (`RunWithoutGridMeter = 1`). Le DVCC est désactivé sur le GX.
+  tourne sans compteur réseau (`RunWithoutGridMeter = 1`). Le DVCC est activé sur le GX (BMS
+  agrégé `battery.mqtt_bms`, instance 150, `docs/PLAN-dvcc-bms-agrege.md`).
 
 ### 2.2 Prises Tongou (10)
 

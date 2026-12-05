@@ -376,16 +376,16 @@ L'installation a **deux sources PV** avec deux mécanismes de réduction de prod
 | Signal | Tension bus DC / ordres GX | Fréquence AC Out (≈ 50,2 → 51,5 Hz) |
 | Granularité | Continue, progressive | Continue jusqu'au **trip dur à 51,5 Hz** |
 | Transitoire | Aucun à-coup | Brutal au trip → micro-coupures |
-| Levier logiciel | (DVCC, **désactivé ici**) | Relais Shelly (ce projet) |
+| Levier logiciel | DVCC (CVL / CCL du BMS agrégé) | Relais Shelly (ce projet) |
 
 **Côté MPPT (DC-couplé)** — pourquoi pas de relais :
 - Un MPPT est une source de courant régulée vers une **consigne de tension**. Batterie pleine ⇒ il tient la tension en **sortant du point de puissance maximale (MPP)** (vers Voc) → courant réduit, sans à-coup. C'est la régulation 3 étages **Bulk → Absorption → Float** (fin d'absorption au *tail current*, 2 A par défaut).
-- **DVCC** (Distributed Voltage and Current Control), s'il était activé, ferait distribuer par le GX/Cerbo les limites **CVL/CCL/DCL** (issues du BMS) à tous les chargeurs, qui « *disable their own charging algorithms and follow the battery's instructions directly* ». **DVCC n'est pas activé sur cette installation** et n'est **pas requis** : le bridage MPPT fonctionne via la courbe de charge propre du contrôleur.
+- **DVCC** (Distributed Voltage and Current Control) : le GX/Cerbo distribue les limites **CVL/CCL/DCL** du BMS à tous les chargeurs. **DVCC est activé sur cette installation** : le BMS est le BMS agrégé `battery.mqtt_bms` (instance 150), publié sur le GX par `dbus-mqtt-venus` à partir des 3 packs Daly (`docs/PLAN-dvcc-bms-agrege.md`). Les MPPT régulent sur la CVL (55,2 V) au lieu de leur consigne d'absorption (55,50 V), courant total plafonné à la CCL.
 
 **Côté DEYE (AC-couplé)** — pourquoi un relais :
 - Ce sont des onduleurs réseau **non pilotables en courant**. Le seul levier Victron est le **décalage de fréquence** du MultiPlus, et leur **auto-coupure dure à 51,5 Hz** provoque les micro-coupures. → relais Shelly pour couper proprement **avant** (cf. §4.3 energy-manager).
 
-**Signal « batterie pleine » exploitable sans DVCC** : l'état de charge des MPPT est publié sur MQTT **indépendamment de DVCC** (la télémétrie n'a pas besoin du contrôle) :
+**Signal « batterie pleine », indépendant de DVCC** : l'état de charge des MPPT est publié sur MQTT **indépendamment de DVCC** (la télémétrie n'a pas besoin du contrôle) :
 ```
 N/{portal_id}/solarcharger/{273,289}/State   →  EnergyState.mppt_273.state / mppt_289.state
 ```
@@ -399,7 +399,7 @@ N/{portal_id}/solarcharger/{273,289}/State   →  EnergyState.mppt_273.state / m
 | 6 | Storage | **batterie pleine** (float prolongé) |
 | 7 | Equalize | égalisation (manuel) |
 | 11 | Other (Hub-1) | — |
-| 252 | External control | piloté par DVCC (non utilisé ici) |
+| 252 | External control | courant piloté par le GX (mode ESS / Hub-1, bit 1 de `/Link/NetworkMode`) ; non attendu avec DVCC + BMS (NetworkMode 13), à confirmer de jour |
 
 `Float`/`Storage` ⇒ batterie pleine, MPPT déjà bridé : c'est le **signal racine** qui *précède* la montée en fréquence côté DEYE.
 

@@ -1,8 +1,9 @@
 # Plan — DVCC piloté par un BMS agrégé (3 packs Daly)
 
-Statut : **S0 terminée, S1 prête**. Le GX fait tourner le code de S1 (`21c55f7`) avec
-`publish_info = false` : calcul en ombre toutes les 5 s, rien sur D-Bus. DVCC reste
-désactivé (`Bol = 0`). Activation et tests : § 6.
+Statut : **DVCC en service depuis le 05/12/2026 17:15 UTC (S1)**. Le BMS agrégé
+`battery.mqtt_bms` (instance 150) pilote les 6 MPPT, l'Inverter RS et le Multi ;
+`publish_info = true` sur le GX et dans `nanoPi/config-nanopi.toml`. S2 (b) et (c)
+conformes de nuit ; reste S2 (c) de jour, puis le bilan S3. Résultats : § 6.4.
 
 ## 1. Exigences de l'utilisateur
 
@@ -211,3 +212,74 @@ MPPT ; Multi et RS restent en onduleur. Une erreur #67 dans ces 10 s fixerait le
 de tolérance ; sinon il est supérieur à 10 s, ce qui couvre un redémarrage normal du
 service (5 s). De nuit, un MPPT à l'arrêt peut ne pas signaler l'erreur : à refaire de
 jour si rien n'apparaît.
+
+### 6.4 Résultats (05/12/2026, de nuit, aucune production solaire)
+
+**S1**, activation à 17:15:53 UTC (`dvcc-activation-gx.sh`), relevé 26 s après : conforme.
+
+| Point | Avant | Après |
+|---|---|---|
+| `Bol` / `BmsInstance` / `MaxChargeCurrent` | 0 / -1 / 90 | 1 / 150 / -1 |
+| `/ActiveBmsService` | vide | `battery.mqtt_bms`, seul BMS disponible ; `/Dvcc/Alarms/*` à 0 |
+| `/Dc/Battery/ChargeVoltage` | vide | 55,2 V |
+| `mqtt_bms` | absent | CVL 55,2 V, CCL 130 A, DCL 300 A, 3 packs, alarme 0 |
+| 6 MPPT | NM 0, `BmsPresent` 0 | NM 13, `BmsPresent` 1, `/Link/ChargeVoltage` 55,2, erreur 0 |
+| Inverter RS | `BmsPresent` 0 | `BmsPresent` 1, `DischargeCurrent` 300, `/Link/ChargeCurrent` 100, onduleur |
+| `vecan0` | vide | `ChargeVoltage` 55,2, NM 13 |
+| Multi (BOL) | vide | CV 55,2, CC 130, DC 300, `BatteryLowVoltage` 655,35 ; onduleur |
+
+`BatteryLowVoltage = 655,35` : `dvcc.py` (ligne 1443) recopie
+`bms_service.batterylowvoltage`, `None` ici puisque `/Info/BatteryLowVoltage` n'est pas
+publié ; le Multi l'affiche en 0xFFFF × 0,01, la valeur « non disponible » de VE.Bus.
+Constat : Multi en onduleur, `/Alarms/LowBattery = 0`, 53,08 V.
+
+**S2 (b)**, `daly-bms` arrêté 3 min (`energy-manager`, `PartOf=daly-bms`, arrêté avec
+lui et relancé explicitement) : conforme.
+
+| Événement (UTC) | Prédit | Mesuré |
+|---|---|---|
+| Arrêt 17:18:10 → CCL 90 A (repli) | ≤ 35 s | 32 s (17:18:42), `packs = 0` |
+| Alarme `/Alarms/InternalFailure = 1` | ~90 s | 92 s (17:19:42) |
+| Chargeurs pendant l'arrêt | erreur 0, NM 13 | erreur 0, NM 13 ; Multi et RS en onduleur |
+| Relance 17:21:11 → CCL 130 A, alarme 0 | ≤ 10 s | 7 s (17:21:18) |
+
+**S2 (c)**, `dbus-mqtt-venus` arrêté 10 s sur le GX (`svc -d` 17:23:29, `svc -u`
+17:23:39) : conforme. `mqtt_bms` absent 11 s, `/ActiveBmsService` vide pendant ce temps,
+aucune erreur chargeur, Multi et RS en onduleur. À la relance : repli 90 A pendant 4 s,
+puis CCL 130 A et 3 packs à 17:23:44. Les MPPT étaient à l'arrêt (état 0) : l'absence
+de #67 n'est donc pas encore démontrée en production.
+
+**Restent** :
+
+1. **S2 (c) de jour**, MPPT en charge, l'utilisateur présent : même script
+   (`svc -d` 10 s). Une erreur #67 fixerait le délai de tolérance des MPPT ; aucune
+   erreur montrerait qu'un redémarrage du service (environ 11 s) ne coupe pas la charge.
+   Vérifier au même moment que les MPPT en marche reçoivent `/Link/ChargeCurrent` (de
+   nuit, il est vide sur les MPPT à l'arrêt).
+2. **Premier jour de charge sous DVCC** (06/12), en lecture seule :
+   - **Recalage du SmartShunt** : il fixe le SOC système, dont dépendent la coupure sur SOC
+     faible du RS (10/20 %) et le seuil de 98 % de la règle du chauffe-eau. Du 23/11 au
+     05/12, le premier passage à 100 % s'est fait chaque jour à 55,37–55,46 V (souvent
+     après 30 min à 99,9 %), jamais à 55,2 V ou moins. Sa « tension chargée » n'est pas
+     publiée sur D-Bus : la lire dans VictronConnect (SmartShunt → Réglages → Batterie).
+     Si elle dépasse environ 55,1 V, `/History/TimeSinceLastFullCharge` ne repartira pas
+     de 0 et le SOC dérivera ; la baisser sous la CVL (par exemple 55,0 V), ou revoir la
+     CVL.
+   - **État des MPPT** : `State` 3/4/5 attendu (NetworkMode 13 n'a pas le bit 1, courant
+     piloté, qui va avec l'état 252 « External control »). La règle du chauffe-eau
+     (`production_curtailed`) ne reconnaît la production bridée qu'en 4/5/6 avec
+     `MppOperationMode = 1` : un état 252 demanderait de l'adapter.
+   - **Palier de tension** : SmartShunt au plus à 55,2 V (CVL, tension partagée SVS) ;
+     passage ou non en float 54,50 V.
+3. **S3**, bilan à une semaine (vers le 12/12) : journal `DVCC BMS agrégé (publié sur
+   D-Bus …)` du GX, replis et alarmes, charge réelle comparée à la CCL, erreurs #67,
+   recalages du SmartShunt.
+
+**À revoir avant de raccorder les DEYE** : sous DVCC, le RS et les MPPT reçoivent la même
+CVL ; l'écart de consigne RS 55,30 V / MPPT 55,50 V qui faisait brider les DEYE en
+premier ne joue plus (`docs/inverter-rs-reglages.md` § 1).
+
+**Précaution d'exploitation** : la sauvegarde
+`/data/daly-bms/config.toml.bak-20261205-avant-dvcc` du GX n'a pas de section
+`[venus.dvcc_bms]`, donc `publish_info = false` par défaut. La restaurer seule, sans
+le script de retour arrière, mettrait les chargeurs en erreur #67.

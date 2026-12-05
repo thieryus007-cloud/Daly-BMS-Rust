@@ -32,7 +32,8 @@ Les alarmes arrivent ainsi dans Victron et le tableau de bord sans nouveau servi
 ### 1.2 Contraintes fixes (posées par l'utilisateur)
 
 - Rien ne change dans ce qui est envoyé à Victron, à l'exception des alarmes, qui sont
-  aujourd'hui à 0 (choix de leur sévérité : §6.3). Pas de DVCC.
+  aujourd'hui à 0 (choix de leur sévérité : §6.3). Pas de DVCC dans ce chantier (le DVCC est
+  mis en place à part, par le BMS agrégé : `docs/PLAN-dvcc-bms-agrege.md`).
 - Pas de liaison CAN directe entre les BMS et Victron. Le port CAN propre de chaque BMS n'est
   pas utilisé.
 - L'écran tactile Daly et les cartes parallèles doivent continuer à fonctionner exactement comme

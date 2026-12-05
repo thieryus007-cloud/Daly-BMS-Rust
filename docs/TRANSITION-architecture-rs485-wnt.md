@@ -127,8 +127,8 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
   l'ancien est conservé en `/data/daly-bms/dbus-mqtt-venus.bak-3386b18`). Niveau Daly ≥ 1
   → 1 : sous 10 °C, chaque pack affiche « Low charge temperature » (avertissement).
-- **DVCC** : désactivé sur le GX. Étape S0 du plan en place depuis le 04/12 14:24
-  (`ba98416`) : le BMS agrégé est calculé en ombre, sans effet. Détail et valeurs :
+- **DVCC** : activé sur le GX depuis le 05/12 17:15 UTC (étape S1), piloté par le BMS agrégé
+  `battery.mqtt_bms` (instance 150) publié par `dbus-mqtt-venus`. Détail et valeurs :
   `docs/PLAN-dvcc-bms-agrege.md`.
 - **Journal de `dbus-mqtt-venus` sur le GX** : `/var/log/dbus-mqtt-venus/current` (10 × 1 Mo,
   lecture `tai64nlocal < …`), en service depuis le 04/12 ; avant, la sortie était perdue.

@@ -363,12 +363,12 @@ ac_ignore == 1 ?
 
 > 📘 **Contexte — curtailment PV : AC-couplé vs DC-couplé**
 > L'installation a deux sources PV avec deux mécanismes de bridage **distincts** :
-> - **DC-couplé** (MPPT Victron sur Lynx, inst. 273, 288–292) : bridage **continu et progressif** par la régulation de charge du MPPT (Bulk → Absorption → Float). Batterie pleine ⇒ le MPPT tient sa tension de consigne en **sortant du point de puissance maximale (MPP)** → courant réduit, **sans à-coup**. DVCC (désactivé ici) n'ajouterait qu'un contrôle centralisé CVL/CCL depuis le GX ; il **n'est pas requis** pour ce bridage ni pour publier l'état.
+> - **DC-couplé** (MPPT Victron sur Lynx, inst. 273, 288–292) : bridage **continu et progressif** par la régulation de charge du MPPT (Bulk → Absorption → Float). Batterie pleine ⇒ le MPPT tient sa tension de consigne en **sortant du point de puissance maximale (MPP)** → courant réduit, **sans à-coup**. DVCC est activé (BMS agrégé, `docs/PLAN-dvcc-bms-agrege.md`) : cette consigne est la CVL de 55,2 V envoyée par le GX, et le courant total est plafonné à la CCL des packs.
 > - **AC-couplé** (micro-onduleurs DEYE sur AC Out) : onduleurs réseau **non pilotables en courant**. Seul levier = le **décalage de fréquence** de l'onduleur qui forme leur réseau, l'**Inverter RS** (réseau AC-2) (≈ 50,2 → 51,5 Hz), avec un **trip dur et brutal à 51,5 Hz** → micro-coupures. D'où ce module + le relais Shelly.
 >
 > Conséquence : le Victron a un levier **fin et continu** sur le DC-couplé (courant), mais seulement un levier **grossier et discret** sur l'AC-couplé (fréquence).
 >
-> **Signal « batterie pleine » exploitable (sans DVCC)** : l'état des MPPT
+> **Signal « batterie pleine », indépendant de DVCC** : l'état des MPPT
 > `N/{pid}/solarcharger/{instance}/State` est publié sur MQTT **indépendamment de DVCC**
 > (la télémétrie ≠ le contrôle) et **déjà** stocké dans `EnergyState`
 > (`mppts[instance].state`). Codes : `0`=Off, `2`=Fault, `3`=Bulk,
@@ -505,8 +505,8 @@ TURBO/HEAT_PUMP manuel).
 **Production bridée batterie pleine** (`rules::production_curtailed`) : au moins un MPPT suivi
 en absorption/float/storage (`State` 4/5/6) avec `MppOperationMode` = 1 (limité en tension),
 mesures fraîches (≤ 120 s), et SOC ≥ `full_battery_soc_pct` (98 %). Batterie pleine, les MPPT
-régulent sur leur tension de charge (le DVCC est désactivé sur le GX : chaque MPPT régule
-seul) et les DEYE ne produisent plus (DEYE à 0) : la batterie, au-dessus de cette tension,
+régulent sur leur tension de charge (la CVL de 55,2 V du BMS agrégé, DVCC activé sur le
+GX) et les DEYE ne produisent plus (DEYE à 0) : la batterie, au-dessus de cette tension,
 fournit la consommation (−40 à −150 W en régime établi, −130 W avec la maison seule) alors que
 du solaire est disponible. Cette décharge de régulation n'est pas imputée au chauffe-eau : elle
 a lieu avec ou sans lui, jusqu'à ce que la batterie redescende à la tension de régulation. Le

@@ -14,11 +14,15 @@ Les DEYE (2 micro-onduleurs de 2000 W, soit 4000 W) ne sont pas raccordés pour 
 - **Couplage AC : aucun réglage.** Le RS décale lui-même sa fréquence de sortie quand la
   batterie atteint **sa tension d'absorption** ; l'arrêt des onduleurs PV (fstop) est fixé à
   53,2 Hz et n'est pas réglable. Manuel : PV couplé AC ≤ 5000 W sur ce RS.
-- **DVCC désactivé** : chaque chargeur (6 MPPT, RS) régule seul sur ses propres consignes.
-  Celui qui a la consigne la plus basse cède le premier.
+- **DVCC activé** (BMS agrégé `battery.mqtt_bms`, `docs/PLAN-dvcc-bms-agrege.md`) : le GX
+  envoie à tous les chargeurs (6 MPPT par `/Link/ChargeVoltage`, RS par `vecan0`) la même
+  tension de charge CVL de 55,2 V, qui l'emporte sur leurs consignes d'absorption, et
+  plafonne le courant de charge total à la CCL des packs.
 - **Priorité voulue : MPPT (couplage DC) d'abord.** Les DEYE sont bridés en premier ; les MPPT
   terminent la charge (une seule conversion, et la coupure DEYE d'energy-manager est conçue
-  pour cela).
+  pour cela). **À revoir avant de raccorder les DEYE** : l'écart de consigne qui assurait
+  cette priorité (RS 55,30 V, MPPT 55,50 V, § 2) ne joue plus sous DVCC, tous les chargeurs
+  recevant 55,2 V. Le décalage de fréquence du RS à cette tension est à vérifier ce jour-là.
 - **Seuils BMS** (identiques sur les BMS 0x01, 0x02, 0x03, lus par `GET /api/v1/bms/{id}/settings`) :
 
   | Alarme | Niveau 1 | Niveau 2 |
@@ -80,21 +84,21 @@ Les seuils bas (arrêt, redémarrage, SOC) fixent l'ordre d'arrêt entre l'AC-2 
 - **Puissance des DEYE** : 2 × 2000 W = 4000 W, sous la limite de 5000 W du RS : les deux
   peuvent être raccordés sur l'AC-2.
 - **Courant de charge total possible** : MPPT 95 + 70 + 3 × 35 = 270 A (289 hors service),
-  plus 100 A par le RS une fois les DEYE raccordés. Sans DVCC, rien ne le plafonne
-  globalement : à comparer aux limites de charge des BMS.
+  plus 100 A par le RS une fois les DEYE raccordés. DVCC le plafonne à la CCL du BMS
+  agrégé (130 A par temps froid, jusqu'à 266 A, 90 A en repli).
 
 ## 5. Contrôle après application
 
-Un jour où la batterie atteint l'absorption :
-palier SmartShunt à 55,40–55,50 V en absorption et vers 54,4–54,5 V en float
-(`venus_shunt_voltage_v`), sans palier au-dessus de 56 V.
+Un jour où la batterie atteint la fin de charge : palier SmartShunt
+(`venus_shunt_voltage_v`) au plus à la CVL de 55,2 V (DVCC), sans palier au-dessus de
+56 V. Le passage des MPPT en float (54,50 V) sous DVCC reste à observer.
 
 Venus ne publie pas les tensions de charge du RS ; seul le courant de charge maximal remonte
 (`venus_inverter_rs_charge_current_limit_a`). Une fois les DEYE raccordés, un jour de soleil
 batterie pleine, le dashboard Grafana 23 (« Inverter RS (AC-2) ») doit montrer :
 
-- la fréquence du RS qui monte au-dessus de 50,0 Hz quand la batterie atteint 55,30 V, MPPT
-  encore en absorption ;
+- la fréquence du RS qui monte au-dessus de 50,0 Hz quand la batterie approche la CVL de
+  55,2 V (DVCC ; 55,30 V sans DVCC), et l'ordre de bridage DEYE / MPPT obtenu (§ 1) ;
 - la puissance PV couplée AC (`venus_inverter_rs_ac_pv_power_w`) qui baisse en même temps ;
 - au-delà de 51,0 Hz pendant 3 s, la coupure des DEYE par le Shelly (widget « Relais DEYE » de
   `/dashboard/monitor`).
