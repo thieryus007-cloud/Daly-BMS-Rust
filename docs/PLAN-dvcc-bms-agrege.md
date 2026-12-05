@@ -1,6 +1,8 @@
 # Plan — DVCC piloté par un BMS agrégé (3 packs Daly)
 
-Statut : **étape S0 (calcul en ombre, sans effet)**. DVCC reste désactivé sur le GX.
+Statut : **S0 terminée, S1 prête**. Le GX fait tourner le code de S1 (`21c55f7`) avec
+`publish_info = false` : calcul en ombre toutes les 5 s, rien sur D-Bus. DVCC reste
+désactivé (`Bol = 0`). Activation et tests : § 6.
 
 ## 1. Exigences de l'utilisateur
 
@@ -22,6 +24,12 @@ Tiré du code du GX (`/opt/victronenergy/dbus-systemcalc-py`, copie lue le 04/12
 | DVCC désactivé | `dvcc.py` l. 1593-1621 (`_legacy_update_solarchargers`) : dès qu'un service `battery` publie `/Info/MaxChargeCurrent`, les MPPT passent en mode BMS (bit 3), courant max 1 000 A | Publier `/Info/*` a un effet **même DVCC désactivé** : les MPPT mémorisent `BmsPresent = 1`. Ne rien publier avant la décision. |
 | DVCC sans BMS ni ESS | `dvcc.py` l. 476-488 et 1525-1533 | La consigne de tension de l'**Inverter RS** est imposée aux 6 MPPT, à la place de leur propre tension d'absorption (compensée en température). |
 | Courant max utilisateur | `dvcc.py` l. 1284-1290 | `/Settings/SystemSetup/MaxChargeCurrent` (90 A) devient actif et se répartit entre MPPT, RS et Multi. |
+| Tension avec un BMS | `dvcc.py` l. 1525-1537 | La CVL du BMS l'emporte : la consigne de l'Inverter RS ne sert que **sans** BMS. Seul son décalage solaire (`/Link/ChargeVoltageSolarOffset`) s'ajoute ; il est invalide sur ce RS, les MPPT reçoivent donc la CVL telle quelle. Le RS (VE.Can) la reçoit par `vecan0`. |
+| `/Info/BatteryLowVoltage` | `dvcc.py` l. 1443 | Recopié tel quel dans `/BatteryOperationalLimits/BatteryLowVoltage` du Multi ; l'effet côté Multi n'est pas documenté. |
+| Courant de charge du Multi | `dvcc.py` l. 1433-1439 | Avec un BMS, Venus relève `/Dc/0/MaxChargeCurrent` du Multi (40 A) au moins à la CCL, en RAM. Sans effet ici (pas d'entrée AC) ; le retour arrière le remet à 40 A. |
+| Compensations | `dvcc.py` l. 1300-1314 | `HasDcSystem = 1` : le courant des charges DC s'ajoute à la limite ; le courant tiré par le Multi aussi. Celui de l'Inverter RS non : la batterie reçoit au plus la CCL moins ce que tire le RS. |
+| Température partagée | `batterysense.py` l. 179-205 | `TemperatureService = default` : température du moniteur de batterie (SmartShunt, sans sonde), donc rien n'est partagé. |
+| Choix du BMS | `batteryservice.py` l. 207-221 | `BmsInstance = 150` : seul ce service est retenu, même si un autre publiait `/Info/*`. Le moniteur de batterie reste `battery/274` (réglage explicite). |
 
 État relevé le 04/12/2026 vers 13 h 30 :
 
@@ -39,9 +47,15 @@ Tiré du code du GX (`/opt/victronenergy/dbus-systemcalc-py`, copie lue le 04/12
 
 `dbus-mqtt-venus`, qui tourne **sur le GX**, publie un service supplémentaire
 `com.victronenergy.battery.mqtt_bms` (instance 150). C'est le seul service qui expose
-`/Info/MaxChargeVoltage`, `/Info/MaxChargeCurrent`, `/Info/MaxDischargeCurrent` et
-`/Info/BatteryLowVoltage`. Les services `mqtt_1..3` restent sans `/Info/*`.
-`BmsInstance` est réglé explicitement sur 150.
+`/Info/MaxChargeVoltage`, `/Info/MaxChargeCurrent` et `/Info/MaxDischargeCurrent`. Les
+services `mqtt_1..3` (instances 151 à 153) restent sans `/Info/*`. `BmsInstance` est
+réglé explicitement sur 150.
+
+`/Info/BatteryLowVoltage` n'est pas publié : le chemin du Multi reste invalide, comme
+aujourd'hui. Le service ne publie pas non plus de température.
+
+Code : `crates/dbus-mqtt-venus/src/dvcc_service.rs`. Le service n'existe que si
+`[venus.dvcc_bms] publish_info = true` ; il est republié toutes les 5 s.
 
 Ce service est calculé côté GX à partir des messages par pack déjà reçus
 (`santuario/bms/N/venus`).
@@ -79,8 +93,9 @@ Les limites de repli sont celles d'aujourd'hui, donc jamais pires que l'existant
 - CCL = 90 A, le réglage utilisateur actuel ;
 - DCL élevée.
 
-Les BMS gardent leurs propres coupures, comme aujourd'hui. Une alarme visible signale le
-repli (proposition : `/Alarms/InternalFailure = 1` sur `mqtt_bms`).
+Les BMS gardent leurs propres coupures, comme aujourd'hui. `/Alarms/InternalFailure = 1`
+(avertissement) sur `mqtt_bms` signale un repli qui dure au moins 60 s ; un simple
+redémarrage du service (environ 5 s de repli) ne déclenche pas l'alarme.
 
 ### 3.4 Risque résiduel et retour arrière
 
@@ -88,13 +103,18 @@ repli (proposition : `/Alarms/InternalFailure = 1` sur `mqtt_bms`).
 s'arrête, `mqtt_bms` disparaît. daemontools le relance en quelques secondes. Le délai
 avant l'erreur #67 côté MPPT reste à mesurer (étape S2).
 
-**Retour arrière, en une commande** :
+**Retour arrière, en une commande** : `scripts/dvcc-retour-arriere-gx.sh`, sur le GX :
 
-1. `Bol = 0` ;
-2. `BmsInstance = -1` ;
-3. arrêt de la publication de `/Info/*` (drapeau de configuration) ;
-4. `/Settings/BmsPresent = 0` sur les 6 MPPT et l'Inverter RS ;
-5. vérifier `NetworkMode = 0` sur ces mêmes chargeurs.
+```bash
+ssh -i ~/.ssh/id_nanopi root@192.168.1.120 'sh -s' < scripts/dvcc-retour-arriere-gx.sh
+```
+
+1. `Bol = 0`, `BmsInstance = -1`, `MaxChargeCurrent = 90` ;
+2. `publish_info = false` et relance de `dbus-mqtt-venus` ;
+3. dans la foulée, `/Settings/BmsPresent = 0` et `NetworkMode = 0` sur les 6 MPPT et
+   l'Inverter RS (sinon erreur #67) ;
+4. `/Dc/0/MaxChargeCurrent` du Multi remis à 40 A ;
+5. relevé final.
 
 ## 4. Étapes
 
@@ -103,8 +123,8 @@ Chaque étape a une prédiction écrite et un critère d'arrêt.
 | Étape | Contenu | Effet sur la charge |
 |---|---|---|
 | S0 | Calcul de l'agrégat dans `dbus-mqtt-venus`, publié **hors `/Info`** (journal + chemins de diagnostic). Drapeau `dvcc_bms.publish_info = false`. Observation 24 à 48 h. | Aucun |
-| S1 | Avec l'utilisateur, sur une plage sans soleil fort : `publish_info = true`, `BmsInstance = 150`, `Bol = 1`. Relevés : `/Link/*` des MPPT, BOL du Multi, Inverter RS. | Limites DVCC actives |
-| S2 | Tests, toujours avec l'utilisateur : (a) pack 3 muet 2 min (arrêt de sa lecture) → CCL réduite, charge maintenue ; (b) `daly-bms` arrêté 3 min → repli, pas de #67 ; (c) `svc -d dbus-mqtt-venus` pendant 10 s → délai avant #67 mesuré. | Contrôlé |
+| S1 | Avec l'utilisateur, sur une plage sans soleil fort : `publish_info = true`, `MaxChargeCurrent = -1`, `BmsInstance = 150`, `Bol = 1`. Relevés : `/Link/*` des MPPT, BOL du Multi, Inverter RS. | Limites DVCC actives |
+| S2 | Tests, toujours avec l'utilisateur : (b) `daly-bms` arrêté 3 min → repli, pas de #67 ; (c) `svc -d dbus-mqtt-venus` pendant 10 s → #67 ou non, onduleurs en marche. Le cas (a), un seul pack muet, n'a pas de moyen de test sans toucher la configuration de production de `daly-bms` : il est couvert par le test unitaire `removed_or_silent_pack_never_stops_charging` et suit le même code que (b). | Contrôlé |
 | S3 | Exploitation, puis bilan à une semaine. | — |
 
 ## 5. Valeurs retenues (accord de l'utilisateur le 04/12/2026)
@@ -132,14 +152,62 @@ Précisions :
 - **Pourquoi une DCL jamais nulle** : une DCL à 0 éteint les onduleurs (Multi, Inverter RS)
   sur un site hors réseau. La coupure de décharge reste confiée aux BMS.
 
-**Étape S0 en place** : le calcul tourne sur le GX et écrit une ligne `DVCC BMS agrégé
-(ombre, sans effet)` dans `/var/log/dbus-mqtt-venus/current` à chaque changement, et au
-moins toutes les 10 min. Rien n'est publié sur D-Bus.
+**Plafond utilisateur de 90 A** : désactivé (`-1`) à l'activation. Sinon il
+s'appliquerait en plus de la CCL des packs. Entre le 22/11 et le 05/12/2026, la charge
+solaire a dépassé 90 A presque chaque jour (40 à 115 min par jour, jusqu'à 156 A le
+27/11). Ce plafond en aurait retiré 10 à 56 Ah par jour. Le repli garde 90 A.
 
-À traiter avant S1 :
+## 6. Résultat de S0 et procédure S1/S2
 
-1. **Service `mqtt_bms` et chemins `/Info/*`** : à coder, après l'observation de S0.
-2. **`/Info/BatteryLowVoltage`** : vérifier ce que le Multi en fait avant de le publier. Le
-   seuil Daly `pack_uv.l2` est à 48,0 V.
-3. **Inverter RS** : sa consigne de tension ne doit pas l'emporter sur la CVL. À vérifier en
-   S1 (`N2kDeviceInstance`, `/Link/ChargeVoltageSetpoint`).
+### 6.1 Observation S0 (04/12 13:24 → 05/12 15:28 UTC)
+
+Une ligne `DVCC BMS agrégé (ombre, sans effet)` par changement, au moins toutes les
+10 min, dans `/var/log/dbus-mqtt-venus/current` du GX ; 161 lignes.
+
+- **CVL** : 55,2 V en permanence. **DCL** : 300 A en permanence (3 packs frais).
+- **Repli** : uniquement aux 4 redémarrages du service le 04/12 (déploiements), à chaque
+  fois moins de 30 s. Aucun pack muet en dehors.
+- **CCL** : 130 A (3 packs « froid », cellule la plus froide sous 10 °C) la plupart du
+  temps ; 194 à 266 A quand les packs 1 et 2 se réchauffent ; 99 A le 05/12 à 10:15 UTC,
+  pack 3 en « fin de charge » (cellule ≥ 3,50 V).
+- **Charge réelle** : solaire au plus 119 à 124 A par jour sur la semaine (156 A le
+  27/11). La CCL « froid » de 130 A n'aurait limité que le 27/11, pendant 31 min.
+
+### 6.2 Scripts (sur le GX, lancés depuis le Pi5)
+
+| Script | Rôle |
+|---|---|
+| `scripts/dvcc-activation-gx.sh` | S1 : `publish_info = true`, vérification de `mqtt_bms`, `MaxChargeCurrent = -1`, `BmsInstance = 150`, `Bol = 1` |
+| `scripts/dvcc-retour-arriere-gx.sh` | Retour à l'état d'avant (§ 3.4) |
+| `scripts/dvcc-releve-gx.py` | Lecture seule. Sans argument : relevé complet ; `suivi D P` : une ligne toutes les P s pendant D s |
+
+```bash
+K="-i ~/.ssh/id_nanopi"
+ssh $K root@192.168.1.120 'python3 -' < scripts/dvcc-releve-gx.py
+ssh $K root@192.168.1.120 'sh -s' < scripts/dvcc-activation-gx.sh
+```
+
+Si l'activation s'arrête en cours de route après `publish_info = true`, lancer le
+retour arrière : `/Info/*` est publié sans DVCC, les MPPT passent en mode BMS.
+
+### 6.3 Prédictions
+
+**S1**, 25 s après `Bol = 1` :
+
+- `/ActiveBmsService = com.victronenergy.battery.mqtt_bms`, un seul BMS disponible,
+  `/Dvcc/Alarms/*` à 0, `/Control/Dvcc = 1`, `/Dc/Battery/ChargeVoltage = 55,2` ;
+- MPPT en marche : `NetworkMode = 13` (réseau, consigne, BMS), `BmsPresent = 1`,
+  `/Link/ChargeVoltage = 55,2`, `/Link/ChargeCurrent` réparti, erreur 0 ;
+- `vecan0` : `ChargeVoltage = 55,2` ; Inverter RS : `DischargeCurrent = 300` ;
+- Multi : BOL 55,2 V et 300 A, `BatteryLowVoltage` invalide ;
+- Multi et RS toujours en onduleur, tension batterie inchangée.
+
+**S2 (b)**, `daly-bms` arrêté 3 min : `mqtt_bms` reste présent, CCL 90 A au plus 35 s
+après l'arrêt, alarme à 1 vers 90 s, aucune erreur chargeur ; retour à la CCL des packs
+au plus 10 s après la relance.
+
+**S2 (c)**, `dbus-mqtt-venus` arrêté 10 s : `mqtt_bms` absent, Venus cesse d'écrire aux
+MPPT ; Multi et RS restent en onduleur. Une erreur #67 dans ces 10 s fixerait le délai
+de tolérance ; sinon il est supérieur à 10 s, ce qui couvre un redémarrage normal du
+service (5 s). De nuit, un MPPT à l'arrêt peut ne pas signaler l'erreur : à refaire de
+jour si rien n'apparaît.
