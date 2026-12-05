@@ -89,9 +89,10 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   décodeur (journal : `bloc temps réel vide`, statistique `empty_blocks`).
 - **Réglages des packs** : alignés sur les 3 packs (04/12/2026 : 30 écritures à midi, puis
   16 écritures des valeurs de reprise de tension à 20 h 18, 8 écritures des reprises
-  d'écart à 20 h 31, toutes confirmées par relecture ; journaux
-  `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log`, `ecritures-bms-20261204-reprises.log`
-  et `ecritures-bms-reprises-ecarts.log` sur le Pi5, avec les anciennes valeurs).
+  d'écart à 20 h 31, puis 05/12 à 06 h 20 : 2 écritures « Fabrication » sur le pack 3 ;
+  toutes confirmées par relecture ; journaux `/mnt/nvme/rs485-sessions/ecritures-bms-20261204.log`,
+  `ecritures-bms-20261204-reprises.log`, `ecritures-bms-reprises-ecarts.log` et
+  `ecritures-bms-fabrication.log` sur le Pi5, avec les anciennes valeurs).
 
   | Réglage (3 packs) | Valeur |
   |---|---|
@@ -107,6 +108,8 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   | Sous-tension pack (l1 / l2 / l3 / r2 / r3) | 48,5 / 48,0 / 48,0 / 50,4 / 48,8 V |
   | Écart de tension cellules (l1 / l2 / l3 / r2 / r3) | 150 / 250 / 250 / 100 / 100 mV |
   | Écart de température (l1 / l2 / l3 / r2 / r3) | 10 / 15 / 15 / 14 / 14 °C |
+  | Chauffage : mise en marche / arrêt | 0 / 5 °C |
+  | Démarrage du ventilateur | 45 °C |
   | Veille | Jamais |
   | Horloge | remise à l'heure chaque nuit à 02:30 (voir plus bas) |
   | Port onduleur / marque | CAN / Victron Energy (pack 3 : écrit le 03/12 à 15 h 11 depuis la page « Paramétrages BMS ») |
@@ -115,20 +118,10 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   Chaque valeur de reprise de tension est du bon côté du seuil qu'elle termine : en dessous
   pour une surtension, au-dessus pour une sous-tension.
 
-  Écrans relus en entier sur les 3 packs le 04/12 à 20 h 33 : « parameter_rw » (109 clés)
-  et « engineering » (6 clés) identiques, à part l'horloge, remise à l'heure chaque nuit.
-  « manufacturing » (40 clés) : différences propres à chaque pack (capacité 360 / 320 /
-  628 Ah, date de fabrication, numéro de série, SOC, totaux de charge et décharge), et deux
-  réglages du pack 3, non modifiés :
-
-  | Réglage | Packs 1 et 2 | Pack 3 |
-  |---|---|---|
-  | Chauffage : mise en marche / arrêt (`heat_on` / `heat_off`) | 0 / 5 °C | 0 / 0 °C |
-  | Démarrage du ventilateur (`fan_on_temp`) | 45 °C | 47 °C |
-
-  Sur le pack 3, le chauffage s'arrête à la température où il démarre (pas d'hystérésis).
-  Alignement proposé : `heat_off` 5 °C et `fan_on_temp` 45 °C sur le pack 3, soit
-  2 écritures ; pas encore fait.
+  Écrans relus en entier sur les 3 packs : « parameter_rw » (109 clés) et « engineering »
+  (6 clés) identiques, à part l'horloge ; « manufacturing » (40 clés) : ne diffèrent que
+  les valeurs propres à chaque pack (capacité 360 / 320 / 628 Ah, date de fabrication,
+  numéro de série, SOC, totaux de charge et décharge).
 
 - **Alarmes de température de charge sur le GX** : `/Alarms/LowChargeTemperature` et
   `/Alarms/HighChargeTemperature` sur `battery.mqtt_1..3` (binaire GX du 04/12, `03c5b19` ;
@@ -236,10 +229,12 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
   +11 min (pack 1) et +3 min (pack 3) en 24 h ; cause de cet écart non établie. Une
   écriture FC16 a déclenché 2 fois sur 2 le mode maître de la carte 1 le 03/12 (voir
   ci-dessus) : géré par le code, à surveiller dans les statistiques `RS485 WNT` après
-  02:30. Journal : `journalctl -t bms-clock-sync`. Installé le 04/12 (timer actif,
-  premier déclenchement le 05/12 à 02:30) ; exécution d'essai le 04/12 à 12 h 33 : 3 packs
-  confirmés en 22 s (avance avant : +66, +62, +26 min ; après : −2 s), mode maître de la
-  carte 1 non déclenché (tranche 12 h 28 – 12 h 38 : 0 bloc complet, 2 délais dépassés).
+  02:30. Journal : `journalctl -t bms-clock-sync`. Installé le 04/12 ; exécution d'essai le
+  04/12 à 12 h 33 : 3 packs confirmés en 22 s (avance avant : +66, +62, +26 min ; après :
+  −2 s), mode maître de la carte 1 non déclenché (tranche 12 h 28 – 12 h 38 : 0 bloc
+  complet, 2 délais dépassés). Premier déclenchement du timer le 05/12 à 02:30 : 3 packs
+  confirmés en 15 s (avance avant : +37,6, +35,0, +12,1 min ; après : −2, −2, −1 s), mode
+  maître non déclenché (tranche 02 h 26 – 02 h 36 : 12 tâches, 1 délai dépassé, 0 bloc vide).
 - **Commandes laissées sans essai — décision de l'utilisateur du 03/12/2026** (« les
   commandes les plus intéressantes ont été validées ») ; ne pas les essayer sans nouvelle
   demande de sa part :
