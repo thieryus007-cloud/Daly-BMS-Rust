@@ -36,10 +36,13 @@ republish_sec  = 25           # republication forcée (s)
 # code = valeurs retenues le 04/12/2026 ; seul l'interrupteur est écrit ici.
 # publish_info = false : calcul en ombre, journal seulement, aucun effet.
 # publish_info = true  : service com.victronenergy.battery.mqtt_bms (instance
-#   150) avec /Info/* — à n'activer qu'avec la procédure S1 du plan (retour
-#   arrière : scripts/dvcc-retour-arriere-gx.sh).
+#   150) avec /Info/*, BMS de DVCC.
+# EN SERVICE depuis le 05/12/2026 (S1) : DVCC activé sur le GX, les MPPT et
+# l'Inverter RS sont en BmsPresent = 1. NE PAS repasser à false par simple
+# déploiement : sans ce BMS, les chargeurs passent en erreur #67 et cessent de
+# charger. Pour revenir en arrière : scripts/dvcc-retour-arriere-gx.sh.
 [venus.dvcc_bms]
-publish_info = false
+publish_info = true
 
 # -----------------------------------------------------------------------------
 # BMS Daly — batteries
