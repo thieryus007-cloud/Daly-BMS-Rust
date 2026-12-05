@@ -28,6 +28,7 @@ mod battery_service;
 mod config;
 mod custom_names;
 mod dvcc_bms;
+mod dvcc_service;
 mod grid_manager;
 mod grid_service;
 mod heatpump_manager;

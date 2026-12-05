@@ -32,6 +32,15 @@ service_prefix = "mqtt"       # → mqtt_1, mqtt_2, etc.
 watchdog_sec   = 30           # timeout déconnexion (s)
 republish_sec  = 25           # republication forcée (s)
 
+# BMS agrégé pour DVCC (docs/PLAN-dvcc-bms-agrege.md). Valeurs par défaut du
+# code = valeurs retenues le 04/12/2026 ; seul l'interrupteur est écrit ici.
+# publish_info = false : calcul en ombre, journal seulement, aucun effet.
+# publish_info = true  : service com.victronenergy.battery.mqtt_bms (instance
+#   150) avec /Info/* — à n'activer qu'avec la procédure S1 du plan (retour
+#   arrière : scripts/dvcc-retour-arriere-gx.sh).
+[venus.dvcc_bms]
+publish_info = false
+
 # -----------------------------------------------------------------------------
 # BMS Daly — batteries
 # Topics  : santuario/bms/{mqtt_index}/venus

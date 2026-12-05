@@ -11,8 +11,10 @@
 //!   limites passent en **repli** (jamais « BMS perdu ») ;
 //! - les BMS Daly restent le dernier maillon (leurs coupures sont inchangées).
 //!
-//! **Étape S0 (ombre)** : seul le journal du GX reçoit le résultat. Rien n'est
-//! publié sur D-Bus : aucun effet sur la charge.
+//! **Étape S0 (ombre)**, `publish_info = false` : seul le journal du GX reçoit
+//! le résultat, rien n'est publié sur D-Bus, aucun effet sur la charge.
+//! **Étape S1**, `publish_info = true` : le résultat est publié par
+//! `dvcc_service` (service `battery.mqtt_bms`, `/Info/*`).
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -22,7 +24,7 @@ use std::fmt;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct DvccBmsConfig {
-    /// Calcul + journal (étape S0). N'a aucun effet sur la charge.
+    /// Calcul + journal. Seul, sans `publish_info`, n'a aucun effet sur la charge.
     pub enabled: bool,
     /// Tension de charge imposée (V) : 16 × 3,45 V, calibrage SOC 100 % des BMS.
     pub cvl_v: f64,
@@ -58,6 +60,17 @@ pub struct DvccBmsConfig {
     /// Journal : au plus une ligne par changement, plus une ligne toutes les
     /// `log_every_sec` secondes.
     pub log_every_sec: u64,
+    /// Période du calcul (s) ; sert aussi de keepalive du service publié.
+    pub update_sec: u64,
+    /// Étape S1 : publier le service `battery.{prefix}_bms` avec `/Info/*`.
+    /// `false` : calcul en ombre seulement, rien sur D-Bus.
+    pub publish_info: bool,
+    /// `DeviceInstance` du service publié (à choisir dans `BmsInstance`).
+    pub device_instance: u32,
+    pub product_name: String,
+    /// Alarme `/Alarms/InternalFailure` quand le repli dure au moins ce délai
+    /// (s) : un redémarrage du service, ~25 s de repli, ne la déclenche pas.
+    pub fallback_alarm_after_sec: u64,
 }
 
 impl Default for DvccBmsConfig {
@@ -81,6 +94,11 @@ impl Default for DvccBmsConfig {
             fallback_ccl_a: 90.0,
             fallback_dcl_a: 300.0,
             log_every_sec: 600,
+            update_sec: 5,
+            publish_info: false,
+            device_instance: 150,
+            product_name: "BMS agrégé Daly (DVCC)".to_string(),
+            fallback_alarm_after_sec: 60,
         }
     }
 }

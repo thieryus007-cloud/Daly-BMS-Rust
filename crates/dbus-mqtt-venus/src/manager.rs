@@ -7,6 +7,7 @@
 use crate::battery_service::{BatteryServiceHandle, create_battery_service};
 use crate::config::{BmsRef, VenusConfig};
 use crate::dvcc_bms::{self, PackInput, Reason};
+use crate::dvcc_service::{create_dvcc_service, DvccServiceHandle};
 use crate::mqtt_source::MqttEvent;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -28,12 +29,16 @@ pub struct BatteryManager {
     dvcc:     DvccShadow,
 }
 
-/// État du calcul DVCC en ombre (étape S0) : hystérésis par pack + journal.
+/// État du BMS agrégé DVCC : hystérésis par pack, journal, et (étape S1,
+/// `publish_info = true`) le service D-Bus publié.
 #[derive(Default)]
 struct DvccShadow {
-    prev:     HashMap<u8, Reason>,
-    last_key: String,
-    last_log: Option<Instant>,
+    prev:           HashMap<u8, Reason>,
+    last_key:       String,
+    last_log:       Option<Instant>,
+    service:        Option<DvccServiceHandle>,
+    /// Début du repli en cours (aucun pack frais).
+    fallback_since: Option<Instant>,
 }
 
 impl BatteryManager {
@@ -58,6 +63,14 @@ impl BatteryManager {
         let watchdog_dur  = Duration::from_secs(self.cfg.watchdog_sec);
         let republish_dur = Duration::from_secs(self.cfg.republish_sec);
         let mut republish_tick = interval(republish_dur);
+        let mut dvcc_tick = interval(Duration::from_secs(self.cfg.dvcc_bms.update_sec.max(1)));
+
+        if self.cfg.dvcc_bms.enabled && self.cfg.dvcc_bms.publish_info {
+            info!(
+                device_instance = self.cfg.dvcc_bms.device_instance,
+                "DVCC : publication du BMS agrégé activée (publish_info = true)"
+            );
+        }
 
         info!(
             dbus_bus     = %self.cfg.dbus_bus,
@@ -76,7 +89,10 @@ impl BatteryManager {
 
                 _ = republish_tick.tick() => {
                     self.republish_and_watchdog(watchdog_dur).await;
-                    self.dvcc_shadow();
+                }
+
+                _ = dvcc_tick.tick() => {
+                    self.dvcc_update().await;
                 }
             }
         }
@@ -142,9 +158,11 @@ impl BatteryManager {
         format!("Daly BMS {}", idx)
     }
 
-    /// Étape S0 du plan DVCC : calcule les limites du BMS agrégé et les écrit
-    /// au journal (changement, ou toutes les `log_every_sec`). Rien sur D-Bus.
-    fn dvcc_shadow(&mut self) {
+    /// Plan DVCC : calcule les limites du BMS agrégé, les écrit au journal
+    /// (changement, ou toutes les `log_every_sec`) et, si `publish_info`, les
+    /// publie sur le service `battery.{prefix}_bms` (créé au premier calcul ;
+    /// en cas d'échec, nouvel essai au calcul suivant).
+    async fn dvcc_update(&mut self) {
         let cfg = &self.cfg.dvcc_bms;
         if !cfg.enabled {
             return;
@@ -172,15 +190,55 @@ impl BatteryManager {
         let agg = dvcc_bms::aggregate(cfg, &packs, &self.dvcc.prev);
         self.dvcc.prev = agg.packs.iter().map(|p| (p.idx, p.reason)).collect();
 
-        let key = agg.change_key();
+        // Alarme de repli seulement s'il dure : un redémarrage du service
+        // (~25 s avant le premier message pack) ne doit pas la déclencher.
+        if agg.normal {
+            self.dvcc.fallback_since = None;
+        } else if self.dvcc.fallback_since.is_none() {
+            self.dvcc.fallback_since = Some(now);
+        }
+        let fallback_alarm = self.dvcc.fallback_since.is_some_and(|t| {
+            now.duration_since(t) >= Duration::from_secs(cfg.fallback_alarm_after_sec)
+        });
+
+        let key = format!("{}|alarme:{}", agg.change_key(), fallback_alarm);
         let due = self
             .dvcc
             .last_log
             .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(cfg.log_every_sec));
         if key != self.dvcc.last_key || due {
-            info!("DVCC BMS agrégé (ombre, sans effet) : {}", agg);
+            let mode = if cfg.publish_info { "publié sur D-Bus" } else { "ombre, sans effet" };
+            let alarm = if fallback_alarm { " — ALARME repli" } else { "" };
+            info!("DVCC BMS agrégé ({}) : {}{}", mode, agg, alarm);
             self.dvcc.last_key = key;
             self.dvcc.last_log = Some(now);
+        }
+
+        if !cfg.publish_info {
+            return;
+        }
+        if self.dvcc.service.is_none() {
+            let suffix = format!("{}_bms", self.cfg.service_prefix);
+            match create_dvcc_service(
+                &self.cfg.dbus_bus,
+                &suffix,
+                cfg.device_instance,
+                cfg.product_name.clone(),
+                &agg,
+            )
+            .await
+            {
+                Ok(h) => self.dvcc.service = Some(h),
+                Err(e) => {
+                    error!("DVCC : création du service {} impossible : {:#}", suffix, e);
+                    return;
+                }
+            }
+        }
+        if let Some(svc) = &self.dvcc.service {
+            if let Err(e) = svc.update(&agg, fallback_alarm).await {
+                warn!("DVCC : mise à jour du service {} : {:#}", svc.service_name, e);
+            }
         }
     }
 
