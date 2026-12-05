@@ -138,4 +138,10 @@ log "OK — $(ls -1 "$BACKUP_DIR"/pi5-sdcard-*.img.zst 2>/dev/null | wc -l) imag
 #   6. Reconstruire ensuite ce qui est volontairement absent de l'image récente
 #      si l'image restaurée est ancienne (cf. CLAUDE.md § État Git pour la
 #      liste à jour) : `sudo bash scripts/setup-otbr-pi5.sh`, venv du pont FP2, etc.
+#
+#   7. Depuis le 05/12/2026, l'image ne contient plus la chaîne Rust, les dossiers
+#      de compilation ni le journal systemd : ils sont sur le NVMe (liens depuis
+#      ~ vers /mnt/nvme/pi5-home/, journal monté en bind depuis /mnt/nvme/journal).
+#      Avec le NVMe d'origine, rien à faire. Avec un NVMe neuf : voir
+#      docs/deploiement-exploitation.md §5.6 et §8.2.
 # =============================================================================

@@ -433,20 +433,31 @@ fi
 # aucun service applicatif n'est touché → on peut redémarrer journald sans
 # risque pour daly-bms/energy-manager/mosquitto.
 JRNL_SRC=contrib/journald/daly-bms.conf
-JRNL_DST=/etc/systemd/journal.conf.d/daly-bms.conf
+# journald lit /etc/systemd/journald.conf.d/ (avec un « d ») ; jusqu'au 05/12/2026
+# le fichier partait dans /etc/systemd/journal.conf.d/, jamais lu.
+JRNL_DST=/etc/systemd/journald.conf.d/daly-bms.conf
+JRNL_OLD=/etc/systemd/journal.conf.d/daly-bms.conf
+if [[ -f "$JRNL_OLD" ]] && ! $DRY_RUN; then
+    sudo rm -f "$JRNL_OLD"
+    sudo rmdir --ignore-fail-on-non-empty /etc/systemd/journal.conf.d 2>/dev/null || true
+    info "Ancien drop-in journald (mauvais dossier, jamais lu) retiré : $JRNL_OLD"
+fi
 if [[ -f "$JRNL_SRC" ]] && ! sudo diff -q "$JRNL_SRC" "$JRNL_DST" >/dev/null 2>&1; then
     if $DRY_RUN; then
         warn "[dry-run] $JRNL_DST absent/différent → serait déployé + restart systemd-journald"
         sudo diff "$JRNL_DST" "$JRNL_SRC" 2>/dev/null | sed 's/^/    /' || true
     else
         step "Mise à jour du plafond journald ($JRNL_DST)…"
-        sudo mkdir -p /etc/systemd/journal.conf.d
+        sudo mkdir -p /etc/systemd/journald.conf.d
         sudo install -m 644 -o root -g root "$JRNL_SRC" "$JRNL_DST"
         sudo systemctl restart systemd-journald
-        info "Plafond journald appliqué (SystemMaxUse=200M) + journald redémarré"
+        JRNL_MAX=$(sed -n 's/^SystemMaxUse=//p' "$JRNL_SRC" | tail -n 1)
+        info "Plafond journald appliqué (SystemMaxUse=${JRNL_MAX:-?}) + journald redémarré"
         # Purge immédiate à la nouvelle borne (sinon le plafond n'est appliqué
         # qu'à la prochaine rotation). Sans effet si déjà sous la borne.
-        sudo journalctl --vacuum-size=200M >/dev/null 2>&1 || true
+        if [[ -n "$JRNL_MAX" ]]; then
+            sudo journalctl --vacuum-size="$JRNL_MAX" >/dev/null 2>&1 || true
+        fi
     fi
 else
     info "Plafond journald déjà à jour (ou absent du repo)"
