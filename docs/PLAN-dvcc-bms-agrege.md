@@ -1,9 +1,9 @@
 # Plan — DVCC piloté par un BMS agrégé (3 packs Daly)
 
-Statut : **DVCC en service depuis le 05/12/2026 17:15 UTC (S1)**. Le BMS agrégé
-`battery.mqtt_bms` (instance 150) pilote les 6 MPPT, l'Inverter RS et le Multi ;
-`publish_info = true` sur le GX et dans `nanoPi/config-nanopi.toml`. S2 (b) et (c)
-conformes de nuit ; reste S2 (c) de jour, puis le bilan S3. Résultats : § 6.4.
+Statut : **terminé — DVCC en service depuis le 05/12/2026 17:15 UTC.** Le BMS agrégé
+`battery.mqtt_bms` (instance 150) pilote les MPPT, l'Inverter RS et le Multi ;
+`publish_info = true` sur le GX et dans `nanoPi/config-nanopi.toml`. Résultats et
+suites en exploitation : § 6.4 et § 6.5.
 
 ## 1. Exigences de l'utilisateur
 
@@ -249,29 +249,28 @@ aucune erreur chargeur, Multi et RS en onduleur. À la relance : repli 90 A pend
 puis CCL 130 A et 3 packs à 17:23:44. Les MPPT étaient à l'arrêt (état 0) : l'absence
 de #67 n'est donc pas encore démontrée en production.
 
-**Restent** :
+**Constat du 06/12 (12:11 UTC, après un arrêt d'environ 3 h pour l'ajout d'un Lynx Power
+In)** : tout est reparti seul ; CCL 266 A (pack 1 108 A, pack 2 96 A, pack 3 62 A
+« froid »), brièvement 194 A quand le pack 1 repasse sous 10 °C. Les MPPT en charge sont
+en **`State` 252 « External control »** (prédiction 3/4/5 fausse), NetworkMode 13, erreur
+0, `/Link/ChargeCurrent` reçu. Un MPPT (`ttyUSB3`) est débranché pour l'instant, à
+reconnecter par l'utilisateur.
 
-1. **S2 (c) de jour**, MPPT en charge, l'utilisateur présent : même script
-   (`svc -d` 10 s). Une erreur #67 fixerait le délai de tolérance des MPPT ; aucune
-   erreur montrerait qu'un redémarrage du service (environ 11 s) ne coupe pas la charge.
-   Vérifier au même moment que les MPPT en marche reçoivent `/Link/ChargeCurrent` (de
-   nuit, il est vide sur les MPPT à l'arrêt).
-2. **Premier jour de charge sous DVCC** (06/12), en lecture seule :
-   - **Recalage du SmartShunt** : il fixe le SOC système, dont dépendent la coupure sur SOC
-     faible du RS (10/20 %) et le seuil de 98 % de la règle du chauffe-eau. Du 23/11 au
-     05/12, le premier passage à 100 % s'est fait chaque jour à 55,37–55,46 V (souvent
-     après 30 min à 99,9 %), jamais à 55,2 V ou moins. Sa « tension chargée » n'est pas
-     publiée sur D-Bus : la lire dans VictronConnect (SmartShunt → Réglages → Batterie).
-     Si elle dépasse environ 55,1 V, `/History/TimeSinceLastFullCharge` ne repartira pas
-     de 0 et le SOC dérivera ; la baisser sous la CVL (par exemple 55,0 V), ou revoir la
-     CVL.
-   - **État des MPPT** : `State` 3/4/5 attendu (NetworkMode 13 n'a pas le bit 1, courant
-     piloté, qui va avec l'état 252 « External control »). La règle du chauffe-eau
-     (`production_curtailed`) ne reconnaît la production bridée qu'en 4/5/6 avec
-     `MppOperationMode = 1` : un état 252 demanderait de l'adapter.
-   - **Palier de tension** : SmartShunt au plus à 55,2 V (CVL, tension partagée SVS) ;
-     passage ou non en float 54,50 V.
-3. **S3**, bilan à une semaine (vers le 12/12) : journal `DVCC BMS agrégé (publié sur
+### 6.5 Suites en exploitation
+
+1. **Règle du chauffe-eau** : `production_curtailed` ne reconnaît la production bridée
+   qu'en `State` 4/5/6 ; sous DVCC les MPPT sont en 252. À adapter (accepter 252 avec
+   `MppOperationMode = 1` et SOC ≥ 98 %), sinon la décharge de régulation batterie pleine
+   est imputée au chauffe-eau.
+2. **Recalage du SmartShunt** : il fixe le SOC système (coupure sur SOC faible du RS
+   10/20 %, seuil de 98 % du chauffe-eau). Du 23/11 au 05/12, le premier passage à 100 %
+   s'est fait à 55,37–55,46 V, jamais à 55,2 V ou moins. Lire sa « tension chargée » dans
+   VictronConnect (SmartShunt → Réglages → Batterie) ; si elle dépasse environ 55,1 V, la
+   baisser sous la CVL (par exemple 55,0 V). Suivi : `/History/TimeSinceLastFullCharge`.
+3. **S2 (c) de jour** (`dbus-mqtt-venus` arrêté 10 s, MPPT en charge) : non fait. De nuit,
+   aucune erreur en 11 s d'absence ; le comportement des MPPT en charge reste à constater.
+4. **Palier de tension** : SmartShunt au plus à 55,2 V ; passage ou non en float.
+5. **Bilan S3**, à une semaine (vers le 12/12) : journal `DVCC BMS agrégé (publié sur
    D-Bus …)` du GX, replis et alarmes, charge réelle comparée à la CCL, erreurs #67,
    recalages du SmartShunt.
 

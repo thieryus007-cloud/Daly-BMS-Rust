@@ -399,7 +399,7 @@ N/{portal_id}/solarcharger/{273,289}/State   →  EnergyState.mppt_273.state / m
 | 6 | Storage | **batterie pleine** (float prolongé) |
 | 7 | Equalize | égalisation (manuel) |
 | 11 | Other (Hub-1) | — |
-| 252 | External control | courant piloté par le GX (mode ESS / Hub-1, bit 1 de `/Link/NetworkMode`) ; non attendu avec DVCC + BMS (NetworkMode 13), à confirmer de jour |
+| 252 | External control | état des MPPT en charge sous DVCC + BMS (NetworkMode 13), constaté le 06/12 |
 
 `Float`/`Storage` ⇒ batterie pleine, MPPT déjà bridé : c'est le **signal racine** qui *précède* la montée en fréquence côté DEYE.
 
