@@ -258,10 +258,11 @@ reconnecter par l'utilisateur.
 
 ### 6.5 Suites en exploitation
 
-1. **Règle du chauffe-eau** : `production_curtailed` ne reconnaît la production bridée
-   qu'en `State` 4/5/6 ; sous DVCC les MPPT sont en 252. À adapter (accepter 252 avec
-   `MppOperationMode = 1` et SOC ≥ 98 %), sinon la décharge de régulation batterie pleine
-   est imputée au chauffe-eau.
+1. **Règle du chauffe-eau** : `production_curtailed` accepte `State` 252 en plus de 4/5/6
+   (toujours avec `MppOperationMode = 1` et SOC ≥ 98 %), commit 8bdad73, tests OK sur le
+   Pi5. **Reste à déployer** sur le Pi5 (`bash scripts/deploy-pi5.sh`, sans
+   `--apply-config`) ; tant que ce n'est pas fait, la décharge de régulation batterie
+   pleine est imputée au chauffe-eau.
 2. **Recalage du SmartShunt** : il fixe le SOC système (coupure sur SOC faible du RS
    10/20 %, seuil de 98 % du chauffe-eau). Du 23/11 au 05/12, le premier passage à 100 %
    s'est fait à 55,37–55,46 V, jamais à 55,2 V ou moins. Lire sa « tension chargée » dans
