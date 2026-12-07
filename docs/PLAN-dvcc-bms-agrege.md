@@ -253,15 +253,14 @@ de #67 n'est donc pas encore démontrée en production.
 In)** : tout est reparti seul ; CCL 266 A (pack 1 108 A, pack 2 96 A, pack 3 62 A
 « froid »), brièvement 194 A quand le pack 1 repasse sous 10 °C. Les MPPT en charge sont
 en **`State` 252 « External control »** (prédiction 3/4/5 fausse), NetworkMode 13, erreur
-0, `/Link/ChargeCurrent` reçu. Un MPPT (`ttyUSB3`) est débranché pour l'instant, à
-reconnecter par l'utilisateur.
+0, `/Link/ChargeCurrent` reçu. Le MPPT `ttyUSB3` est reconnecté (vu en 252 le 07/12).
 
 ### 6.5 Suites en exploitation
 
 1. **Règle du chauffe-eau** : `production_curtailed` accepte `State` 252 en plus de 4/5/6
    (toujours avec `MppOperationMode = 1` et SOC ≥ 98 %), commit 8bdad73, en service sur
-   le Pi5 depuis le 07/12/2026 11:04. Reste à constater en batterie pleine que les MPPT
-   bridés en 252 publient bien `MppOperationMode = 1` (`production_curtailed` = vrai).
+   le Pi5 depuis le 07/12/2026 11:04. Vérifié le 07/12 à 11:27 (SOC 98,3 %, 55,09 V) :
+   3 MPPT en 252 avec `MppOperationMode = 1` → `production_curtailed` = vrai.
 2. **Recalage du SmartShunt** : il fixe le SOC système (coupure sur SOC faible du RS
    10/20 %, seuil de 98 % du chauffe-eau). Du 23/11 au 05/12, le premier passage à 100 %
    s'est fait à 55,37–55,46 V, jamais à 55,2 V ou moins. Lire sa « tension chargée » dans
