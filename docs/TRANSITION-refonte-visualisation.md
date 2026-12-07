@@ -339,7 +339,7 @@ Description complète : [ARCHITECTURE.md § Réseaux AC](./ARCHITECTURE.md).
 
 | Fonction | État | Référence |
 |---|---|---|
-| Chauffe-eau LG (energy-manager) | Aucune énergie batterie. Descente d'un cran TURBO → HEAT_PUMP → VACATION sur décharge ; verrou de 30 min ; tolérance de démarrage (300 s, 40 Wh) ; production bridée (MPPT `MppOperationMode = 1`, SOC ≥ 98 %) ; mesure par le Tongou LG | [app-energy-manager.md §4.4](./app-energy-manager.md) |
+| Chauffe-eau LG (energy-manager) | Aucune énergie batterie. Descente d'un cran TURBO → HEAT_PUMP → VACATION sur décharge ; verrou de 30 min ; tolérance de démarrage (300 s, 40 Wh) ; production bridée (MPPT `MppOperationMode = 1` en `State` 4/5/6 ou 252 sous DVCC, SOC ≥ 98 %) ; mesure par le Tongou LG | [app-energy-manager.md §4.4](./app-energy-manager.md) |
 | Noms des appareils | Renommage depuis la console Venus, conservé dans `/data/daly-bms/custom-names.json` (GX) ; noms des Tongou repris par les pages du Pi5 | [renommer-appareils.md](./renommer-appareils.md) |
 | Base de métriques (redb, 11,8 Go) | Arrêt propre même pendant une maintenance ou une récupération (`TimeoutStopSec=30min`, compaction interruptible) | [incident-2026-07-09-reboot-redb.md §5.4](./incident-2026-07-09-reboot-redb.md) |
 | ATS | Source I = « AC-1 MultiPlus », source II = « AC-2 Inverter RS » ; `/Position` Venus : 1 = I, 0 = II | [integration-materiel.md](./integration-materiel.md) |

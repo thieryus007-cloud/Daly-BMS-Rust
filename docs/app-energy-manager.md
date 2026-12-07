@@ -503,8 +503,13 @@ la règle le permet ; sinon le cycle suivant le corrige (la coupure rapide s'app
 TURBO/HEAT_PUMP manuel).
 
 **Production bridée batterie pleine** (`rules::production_curtailed`) : au moins un MPPT suivi
-en absorption/float/storage (`State` 4/5/6) avec `MppOperationMode` = 1 (limité en tension),
-mesures fraîches (≤ 120 s), et SOC ≥ `full_battery_soc_pct` (98 %). Batterie pleine, les MPPT
+en absorption/float/storage (`State` 4/5/6) ou en « External control » (`State` 252) avec
+`MppOperationMode` = 1 (limité en tension), mesures fraîches (≤ 120 s), et SOC ≥
+`full_battery_soc_pct` (98 %). Sous DVCC + BMS (NetworkMode 13), les MPPT en charge restent
+en 252 quelle que soit l'étape (bulk/absorption/float) : seul `MppOperationMode` distingue
+alors la limitation (1) du suivi MPP (2), et le filet SOC écarte une limitation en courant
+batterie non pleine. Constaté le 07/12/2026 à SOC 98,3 % / 55,09 V : 3 MPPT en 252 avec
+`MppOperationMode` = 1 → production bridée = vrai. Batterie pleine, les MPPT
 régulent sur leur tension de charge (la CVL de 55,2 V du BMS agrégé, DVCC activé sur le
 GX) et les DEYE ne produisent plus (DEYE à 0) : la batterie, au-dessus de cette tension,
 fournit la consommation (−40 à −150 W en régime établi, −130 W avec la maison seule) alors que
@@ -1503,7 +1508,7 @@ Couverture des tests :
 | `irradiance` | 2 | plage 0–2000 W/m² valide / hors plage |
 | `smartshunt` | 4 | capture baseline chargée/déchargée (nouveau jour, absente) |
 | `solar_power` | 4 | nouveau jour, baseline absente |
-| `water_heater` | 17 | HEAT_PUMP / TURBO / bloqueurs → VACATION, descente d'un cran sur décharge, plafond du verrou, hystérésis TURBO, coupure rapide TURBO → HEAT_PUMP → VACATION, tolérance de décharge, production bridée (MPPT limités, filet SOC, bulk exclu), tolérance de démarrage (budget Wh), fenêtre de mesure batterie (minute glissante, mesure périmée, remise à zéro au changement de mode, énergie depuis le démarrage) |
+| `water_heater` | 17 | HEAT_PUMP / TURBO / bloqueurs → VACATION, descente d'un cran sur décharge, plafond du verrou, hystérésis TURBO, coupure rapide TURBO → HEAT_PUMP → VACATION, tolérance de décharge, production bridée (MPPT limités, filet SOC, bulk exclu, State 252 sous DVCC), tolérance de démarrage (budget Wh), fenêtre de mesure batterie (minute glissante, mesure périmée, remise à zéro au changement de mode, énergie depuis le démarrage) |
 
 **Ajouter un test** — dans le `rules.rs` concerné, dans `#[cfg(test)] mod tests` :
 
