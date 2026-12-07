@@ -89,12 +89,15 @@ pub fn is_increase(from: WaterHeaterMode, to: WaterHeaterMode) -> bool {
 
 /// MPPT Victron : `MppOperationMode` 1 = limité en tension ou en courant (production bridée).
 const MPP_LIMITED: i64 = 1;
-/// MPPT Victron : `State` 4 = absorption, 5 = float, 6 = storage (batterie pleine).
-const MPPT_FULL_STATES: [i64; 3] = [4, 5, 6];
+/// MPPT Victron : `State` 4 = absorption, 5 = float, 6 = storage (batterie pleine), 252 =
+/// « External control » : état unique d'un MPPT piloté par le DVCC + BMS (NetworkMode 13), qui
+/// n'expose plus son étape de charge. En 252 seul `MppOperationMode` distingue la limitation
+/// (1) du suivi MPP (2) ; le filet SOC écarte une limitation en courant batterie non pleine.
+const MPPT_FULL_STATES: [i64; 4] = [4, 5, 6, 252];
 
 /// Production solaire bridée batterie pleine : au moins un MPPT (mesures fraîches, `(mode,
-/// state)`) limité en tension en absorption/float, et SOC ≥ `full_soc_pct`. Du solaire est
-/// alors disponible mais non utilisé : la batterie se décharge parce qu'elle est au-dessus de
+/// state)`) limité en tension en absorption/float ou sous DVCC (252), et SOC ≥
+/// `full_soc_pct`. Du solaire est alors disponible mais non utilisé : la batterie se décharge parce qu'elle est au-dessus de
 /// la tension de régulation des MPPT, pas faute de soleil. En bulk, un MPPT limité l'est en
 /// courant (pas de réserve) : il ne compte pas. Un vrai manque de soleil fait baisser la
 /// tension sous leur consigne : les MPPT passent alors en suivi MPP (mode 2) → false.
@@ -279,6 +282,10 @@ mod tests {
         assert!(!production_curtailed(&[(2, 4), (2, 5)], Some(100.0), 98.0)); // suivi MPP : tout est utilisé
         assert!(!production_curtailed(&[(1, 3)], Some(100.0), 98.0)); // bulk : limité en courant
         assert!(!production_curtailed(&[], Some(100.0), 98.0)); // MPPT inconnus / périmés
+        // DVCC + BMS : MPPT en 252 « External control » (constaté le 06/12/2026)
+        assert!(production_curtailed(&[(2, 252), (1, 252)], Some(99.0), 98.0));
+        assert!(!production_curtailed(&[(2, 252), (2, 252)], Some(100.0), 98.0)); // suivi MPP
+        assert!(!production_curtailed(&[(1, 252)], Some(95.5), 98.0)); // filet SOC
     }
 
     #[test]
