@@ -10,6 +10,14 @@ Stack **100 % Rust** — remplacement total de l'ancienne stack Python/FastAPI *
 
 ---
 
+## 🖼️ Aperçu — page `/visualization`
+
+![Visualisation système : réseaux AC-1/AC-2, ATS, MultiPlus et Inverter RS, 3 packs BMS Daly, SmartShunt, 6 MPPT SmartSolar sous DVCC, chauffe-eau LG, flux énergétique](./docs/images/visualisation-systeme.png)
+
+*Vue temps réel du site 100 % off-grid (07/12/2026) : groupes AC-1 (MultiPlus, sortie ATS) et AC-2 (Inverter RS) avec leurs prises Tongou, 3 packs Daly (1 300 Ah), SmartShunt, 6 MPPT SmartSolar pilotés par le DVCC (`State 252`), chauffe-eau LG en TURBO sur production bridée, et diagramme des flux.*
+
+---
+
 ## ✨ En bref
 
 - **Workspace multi-crates** : `rs485-bus`, `daly-bms-core`, `daly-bms-server`, `energy-manager`, `metrics-store`, `dbus-mqtt-venus`.
