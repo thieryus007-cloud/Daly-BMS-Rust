@@ -1534,33 +1534,32 @@ Alternatives : provisionner en **NVS** (persistant, modifiable sans reflash), ou
 **`.env` local non commité** (déjà couvert par `.gitignore`) sourcé avant le flash.
 **Ne jamais écrire le mot de passe dans un fichier commité.**
 
-### 17.4 Adresse IP — DHCP (défaut) ou statique
+### 17.4 Adresse IP — IP fixe par plan d'adressage
 
-- **DHCP par défaut** + **réservation par MAC** côté box Starlink (comme le Pi5,
-  CLAUDE.md §2) = le plus simple, IP stable, repérable par **hostname** `Shorai-3x`.
-- **IP statique** si pas de réservation possible :
-  ```rust
-  NodeConfig::new("Shorai-31").with_static_ip(
-      "192.168.1.31".parse().unwrap(),  // ip
-      "192.168.1.1".parse().unwrap(),   // gateway
-      "255.255.255.0".parse().unwrap(), // netmask
-      "192.168.1.1".parse().unwrap());  // dns
-  ```
+- Les unités du plan ci-dessous sont en **IP fixe côté firmware** :
+  `NodeConfig::new(node).with_planned_ip()` (appelé par `main.rs`) applique
+  `config::STATIC_IP_PLAN` avec passerelle/DNS `192.168.1.1`, masque `/24`
+  (`LAN_GATEWAY`, `LAN_NETMASK`, `LAN_DNS`). `wifi.rs` crée alors la netif station en
+  adresse fixe (`EspNetif::new_with_conf`, `ClientConfiguration::Fixed`).
+- Une unité **hors plan** reste en **DHCP**.
+- Filet de sécurité : si le réseau ne monte pas après une mise à jour (adresse
+  inutilisable, etc.), `ota::network_failed` redémarre puis, après 10 échecs, revient
+  au slot précédent.
 
-### 17.5 Plan de nommage & d'adressage (jusqu'à 7 unités)
+### 17.5 Plan de nommage & d'adressage
 
 `node_name` = **hostname** = **segment de topic** = base du **SSID AP secours**.
 
-| node_name | Topics | IP statique suggérée (si non‑DHCP) |
-|-----------|--------|:----------------------------------:|
-| `Shorai-31` | `santuario/toshiba/Shorai-31/…` | `192.168.1.31` |
-| `Shorai-32` | `santuario/toshiba/Shorai-32/…` | `192.168.1.32` |
-| `Shorai-33` | `santuario/toshiba/Shorai-33/…` | `192.168.1.33` |
-| `Shorai-34…37` | `…/Shorai-3x/…` | `192.168.1.34…37` |
+| node_name | Topics | IP fixe |
+|-----------|--------|:-------:|
+| `Shorai-31` | `santuario/toshiba/Shorai-31/…` | `192.168.1.41` |
+| `Shorai-32` | `santuario/toshiba/Shorai-32/…` | `192.168.1.42` |
+| `Shorai-33` | `santuario/toshiba/Shorai-33/…` | `192.168.1.43` |
+| `Shorai-34…37` | `…/Shorai-3x/…` | DHCP (hors plan) |
 
-> Plage **`.31–.37`** choisie car le scope **`.130–.137`** est **déjà partiellement occupé**.
-> Dernier octet = suffixe du nom (`Shorai-31` → `.31`). Vérifier que `.31–.37` est **hors
-> plage DHCP** et libre côté box ; adresses prises connues : `141`=Pi5, `120`=GX.
+> Plan `.41–.43` choisi par l'utilisateur. Adresses prises connues : `141` = Pi5,
+> `120` = GX. La plage DHCP de la box n'est pas connue : une réservation ou une
+> exclusion de `.41–.43` côté box évite qu'un autre appareil reçoive ces adresses.
 > Côté Pi5, `[energy_manager.toshiba_ac].zones` liste ces noms (souscription réelle par
 > wildcard `santuario/toshiba/+/state`).
 

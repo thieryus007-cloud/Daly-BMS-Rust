@@ -14,6 +14,7 @@
 //! 3. **SSID de l'AP de secours** → `Shorai-31-setup`.
 //!
 //! Un seul paramètre à changer par unité : `Shorai-31`, `-32`, `-33`, … jusqu'à `-37`.
+//! L'IP fixe en découle via [`STATIC_IP_PLAN`] (`Shorai-31` → `192.168.1.41`, …).
 //!
 //! **Schéma de topics** (préfixe LOCAL, non relayé par le bridge NanoPi — règle #11) :
 //! ```text

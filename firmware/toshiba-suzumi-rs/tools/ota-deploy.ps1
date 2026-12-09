@@ -35,8 +35,8 @@ param(
     [int]$OtaPort = 8099,
     [string]$SshKey = "$env:USERPROFILE\.ssh\id_ed25519_pi5",
     [string]$ExportEspPath = 'C:\Users\thier\export-esp.ps1',
-    # Mesuré le 09/12/2026 : 2 à 10 min selon le débit WiFi de l'unité.
-    [int]$TimeoutSeconds = 1200
+    # Mesuré le 09/12/2026 : 13 à 21 min (OTA de 1,19 Mo) selon le débit WiFi de l'unité.
+    [int]$TimeoutSeconds = 2400
 )
 
 $ErrorActionPreference = 'Stop'
