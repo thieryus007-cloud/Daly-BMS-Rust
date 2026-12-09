@@ -246,6 +246,17 @@ Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe d
 - **Port CAN du HAT : non utilisé** (décision de l'utilisateur du 04/12/2026, option A) ;
   `can0` en écoute seule, non câblé. Options étudiées et conditions pour revenir sur ce
   choix : §8.
+- **Pack 3 (BMS-620) — réglage PROVISOIRE depuis le 09/12/2026 12 h 42** : `soc_cal.v100` =
+  3550 mV (au lieu de 3445, valeur des 3 packs). Cause : connexion résistante sur la cellule 14
+  (liaison 13 ↔ 14 à 30 mV sous 43 A, resserrée → 2 mV ; la cellule 14 reste ~45 mV au-dessus
+  de ses voisines en charge, liaison 14 ↔ 15 non accessible sans démontage). Sous charge, la
+  cellule 14 dépassait 3445 mV vers 60 % de SOC réel → le BMS recalait le SOC à 100 % chaque
+  matin, et l'écart sous courant (≈ 100 mV) déclenchait les alertes « Déséquilibre cellules ».
+  SOC réécrit à 66 % (59,9 % avant le saut de 11 h 47 + 38 Ah), vérifié, suivi 3 min.
+  **À faire** : quand le pack 3 sera réellement plein, l'utilisateur le déconnecte et resserre
+  toutes ses connexions ; ensuite remettre `soc_cal.v100` = 3445 (page « Paramétrages BMS »,
+  pack 3) et contrôler l'écart sous charge (< 15 mV attendu sur la cellule 14).
+  Journal des écritures : `/mnt/nvme/rs485-sessions/ecritures-bms-20261209-pack3-soc.log`.
 - Le SOH n'est pas dans le bloc temps réel ; il est publié à 100 % par défaut.
 
 Règles inchangées : le mot de passe du Pi5 n'est jamais écrit dans le dépôt ; le code
