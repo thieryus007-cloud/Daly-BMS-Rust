@@ -21,6 +21,7 @@ mod freshness;
 mod irradiance;
 mod shelly;
 mod tasmota;
+mod toshiba;
 mod state;
 mod api;
 mod bridges;
@@ -244,6 +245,7 @@ async fn main() -> anyhow::Result<()> {
                 ats:         None,
                 tasmota:     config::TasmotaConfig::default(),
                 shelly:      config::ShellyConfig::default(),
+                toshiba:     config::ToshibaConfig::default(),
             }
         }
     };

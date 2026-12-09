@@ -592,8 +592,9 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
         ("santuario/em/metrics", SUB_QOS),
         ("santuario/em/water_heater", SUB_QOS),
         ("santuario/em/solar", SUB_QOS),
-        // Télémétrie clim Toshiba (firmware ESP32) → séries redb toshiba_ac_*.
-        ("santuario/toshiba/+/state", SUB_QOS),
+        // Clims Toshiba (firmware ESP32) : état (→ séries redb toshiba_ac_*),
+        // disponibilité, identité firmware, statut OTA (→ page /dashboard/toshiba).
+        ("santuario/toshiba/#", SUB_QOS),
     ];
 
     for (topic, qos) in &topics {
@@ -622,6 +623,12 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                 let topic = &p.topic;
                 let payload_str = std::str::from_utf8(&p.payload).unwrap_or("");
                 debug!("MQTT reçu {} = {}", topic, payload_str);
+
+                // Clims Toshiba : registre des unités (y compris les messages
+                // texte, ex. availability "online", non JSON).
+                if topic.starts_with(crate::toshiba::TOPIC_PREFIX) {
+                    crate::toshiba::apply_message(&mut *state.toshiba.write().await, topic, &p.payload);
+                }
 
                 // Parser directement depuis les bytes sans allocation UTF-8 intermédiaire
                 if let Ok(json) = serde_json::from_slice::<Value>(&p.payload) {

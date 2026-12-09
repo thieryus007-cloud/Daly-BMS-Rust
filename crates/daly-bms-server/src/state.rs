@@ -425,6 +425,8 @@ pub struct AppState {
     pub ats_snapshot: Arc<RwLock<Option<AtsSnapshot>>>,
     /// Bus RS485 dédié à l'ATS (parité Even) — pour les commandes d'écriture via API.
     pub ats_bus: Arc<RwLock<Option<Arc<rs485_bus::SharedBus>>>>,
+    /// Climatiseurs Toshiba : dernières données par unité (topics santuario/toshiba/#).
+    pub toshiba: Arc<RwLock<crate::toshiba::ToshibaRegistry>>,
     /// Compteurs de santé par appareil RS485 (indexés par adresse).
     /// Alimenté par les boucles de polling BMS / ET112 / irradiance / ATS.
     pub rs485_stats: Arc<RwLock<BTreeMap<u8, Rs485DeviceStats>>>,
@@ -673,6 +675,7 @@ impl AppState {
             monitor_snapshot: Arc::new(RwLock::new(None)),
             ats_snapshot: Arc::new(RwLock::new(None)),
             ats_bus: Arc::new(RwLock::new(None)),
+            toshiba: Arc::new(RwLock::new(BTreeMap::new())),
             rs485_stats: Arc::new(RwLock::new(BTreeMap::new())),
             console_bus: ConsoleBus::new(),
             shelly_latest: Arc::new(RwLock::new(BTreeMap::new())),

@@ -785,6 +785,15 @@ pub async fn dashboard_alerts(State(state): State<AppState>) -> Response {
     render(AlertsTemplate { alerts_enabled })
 }
 
+#[derive(Template)]
+#[template(path = "toshiba.html")]
+struct ToshibaTemplate;
+
+/// Page climatiseurs Toshiba (données chargées en JS via /api/v1/toshiba).
+pub async fn dashboard_toshiba() -> Response {
+    render(ToshibaTemplate)
+}
+
 /// Construit le routeur du dashboard (à fusionner dans le routeur principal).
 pub fn build_dashboard_router() -> Router<AppState> {
     Router::new()
@@ -798,6 +807,7 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/tasmota",           get(dashboard_tasmota_list))
         .route("/dashboard/tasmota/{id}",       get(dashboard_tasmota))
         .route("/dashboard/ats",               get(dashboard_ats))
+        .route("/dashboard/toshiba",           get(dashboard_toshiba))
         .route("/dashboard/monitor",           get(dashboard_monitor))
         .route("/dashboard/console",           get(dashboard_console))
         .route("/dashboard/visualization",     get(dashboard_visualization))

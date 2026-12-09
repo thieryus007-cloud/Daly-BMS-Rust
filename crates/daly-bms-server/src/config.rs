@@ -77,6 +77,32 @@ pub struct AppConfig {
     /// Compteurs d'énergie Shelly EM (MQTT natif Shelly)
     #[serde(default)]
     pub shelly: ShellyConfig,
+
+    /// Climatiseurs Toshiba (firmware ESP32) — page /dashboard/toshiba.
+    /// Section facultative : les valeurs par défaut suffisent.
+    #[serde(default)]
+    pub toshiba: ToshibaConfig,
+}
+
+/// ```toml
+/// [toshiba]
+/// ota_base_url = "http://192.168.1.141:8099"  # vu par l'ESP32 (= hôte du broker)
+/// ota_dir      = "/srv/ota/toshiba"           # dossier servi par ota-server.service
+/// ```
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ToshibaConfig {
+    pub ota_base_url: String,
+    pub ota_dir: String,
+}
+
+impl Default for ToshibaConfig {
+    fn default() -> Self {
+        Self {
+            ota_base_url: "http://192.168.1.141:8099".into(),
+            ota_dir: "/srv/ota/toshiba".into(),
+        }
+    }
 }
 
 // =============================================================================

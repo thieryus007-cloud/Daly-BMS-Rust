@@ -10,6 +10,7 @@ pub mod alerts;
 pub mod console;
 pub mod et112;
 pub mod tasmota;
+pub mod toshiba;
 pub mod shelly;
 pub mod chart;
 pub mod promql;
@@ -121,6 +122,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/tasmota/{id}/status",      get(tasmota::get_tasmota_status))
         .route("/api/v1/tasmota/{id}/history",     get(tasmota::get_tasmota_history))
         .route("/api/v1/tasmota/{id}/control",     post(tasmota::control_tasmota))
+        .route("/api/v1/toshiba",                 get(toshiba::list_toshiba))
+        .route("/api/v1/toshiba/{node}/command",  post(toshiba::command_toshiba))
+        .route("/api/v1/toshiba/{node}/ota",      post(toshiba::ota_toshiba))
         // ── Shelly ───────────────────────────────────────────────────────────
         .route("/api/v1/shelly",                             get(shelly::list_shelly))
         .route("/api/v1/shelly/{id}/status",                  get(shelly::get_shelly_status))

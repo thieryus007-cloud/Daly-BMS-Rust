@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Climatiseurs Toshiba — ESS Monitor{% endblock %}
+{% block page_title %}Climatiseurs Toshiba{% endblock %}
+{% block nav_toshiba %}active{% endblock %}
+
+{% block content %}
+<style>
+  .ts-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:1rem; }
+  .ts-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem 1.1rem; }
+  .ts-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:.75rem; }
+  .ts-name { font-size:1.15rem; font-weight:700; color:var(--text); }
+  .ts-badge { font-size:.72rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; }
+  .ts-on  { background:rgba(22,163,74,.15); color:var(--green); }
+  .ts-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .ts-unk { background:var(--surface3); color:var(--muted); }
+  .ts-temps { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-bottom:.8rem; }
+  .ts-temp { background:var(--surface2); border-radius:var(--radius-sm); padding:.5rem; text-align:center; }
+  .ts-temp .v { font-size:1.35rem; font-weight:700; color:var(--text); font-family:'JetBrains Mono',monospace; }
+  .ts-temp .l { font-size:.7rem; color:var(--muted); margin-top:.15rem; }
+  .ts-row { display:grid; grid-template-columns:110px 1fr; gap:.4rem .6rem; align-items:center; margin-bottom:.4rem; font-size:.85rem; }
+  .ts-row label { color:var(--muted); font-weight:500; }
+  .ts-row select, .ts-row input { padding:.3rem .45rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.85rem; }
+  .ts-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.82rem; font-weight:600; }
+  .ts-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .ts-btn.danger  { background:var(--red); border-color:var(--red); color:#fff; }
+  .ts-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .ts-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.6rem; }
+  .ts-meta { margin-top:.9rem; padding-top:.7rem; border-top:1px solid var(--border); font-size:.75rem; color:var(--muted); line-height:1.55; }
+  .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--text2); }
+  .ts-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.8rem; margin-bottom:.7rem; }
+  .ts-msg { font-size:.78rem; margin-top:.45rem; min-height:1em; }
+  .ts-msg.ok { color:var(--green); } .ts-msg.err { color:var(--red); }
+</style>
+
+<div class="page-hdr">
+  <h1>❄️ Climatiseurs Toshiba</h1>
+  <div class="page-hdr-meta">
+    <span>Màj : <span id="ts-ts">—</span></span>
+    <span class="sep">·</span>
+    <span id="ts-count">—</span>
+  </div>
+</div>
+
+<div id="ts-empty" class="ts-card" style="display:none;text-align:center;color:var(--muted);padding:2rem;">
+  Aucune unité Toshiba vue sur MQTT (<code>santuario/toshiba/#</code>) depuis le démarrage du serveur.
+</div>
+<div id="ts-grid" class="ts-grid"></div>
+
+<script>
+(function () {
+  const LABELS = {
+    mode: { off:'Arrêt', heat_cool:'Auto', cool:'Froid', heat:'Chaud', dry:'Déshumidification', fan_only:'Ventilation' },
+    fan: { auto:'Auto', quiet:'Silencieux', low:'1 — Bas', low_medium:'2', medium:'3 — Moyen', medium_high:'4', high:'5 — Haut' },
+    swing: { off:'Fixe', vertical:'Vertical', horizontal:'Horizontal', both:'Les deux', pos1:'Position 1', pos2:'Position 2', pos3:'Position 3', pos4:'Position 4', pos5:'Position 5' },
+    preset: { standard:'Standard', hi_power:'Hi Power', silent_1:'Silencieux 1', eco:'Eco', eight_deg:'Hors-gel 8 °C', sleep:'Nuit', floor:'Sol', comfort:'Confort', silent_2:'Silencieux 2', fireplace_1:'Cheminée 1', fireplace_2:'Cheminée 2' },
+  };
+  let choices = null;
+  const editing = new Set();   // unités dont un champ est en cours d'édition (pas d'écrasement)
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtT = v => (v === undefined || v === null) ? '—' : `${v} °C`;
+  const ago = iso => {
+    if (!iso) return '—';
+    const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return `il y a ${s} s`;
+    if (s < 3600) return `il y a ${Math.round(s/60)} min`;
+    return new Date(iso).toLocaleString('fr-FR');
+  };
+  const opts = (kind, list, cur) => list.map(v =>
+    `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc((LABELS[kind] || {})[v] || v)}</option>`).join('');
+
+  function card(u) {
+    const st = u.state || {};
+    const hasAc = ['power','mode','target_temp','current_temp'].some(k => st[k] !== undefined);
+    const online = u.availability === 'online';
+    const badge = u.availability === 'online' ? '<span class="ts-badge ts-on">En ligne</span>'
+                : u.availability ? `<span class="ts-badge ts-off">${esc(u.availability)}</span>`
+                : '<span class="ts-badge ts-unk">Inconnu</span>';
+    const fw = u.firmware || {};
+    const c = choices;
+    const tgt = st.target_temp ?? 21;
+    const tOpts = []; for (let t = c.target_min_c; t <= c.target_max_c; t++) tOpts.push(t);
+    const img = u.ota_image;
+    return `
+    <div class="ts-card" data-node="${esc(u.node)}">
+      <div class="ts-head"><span class="ts-name">${esc(u.node)}</span>${badge}</div>
+      ${hasAc ? '' : `<div class="ts-warn">Aucune donnée reçue du climatiseur (liaison série ESP32 ↔ unité intérieure). Les commandes sont transmises à l'ESP32 mais ne peuvent pas être confirmées.</div>`}
+      <div class="ts-temps">
+        <div class="ts-temp"><div class="v">${fmtT(st.current_temp)}</div><div class="l">Pièce</div></div>
+        <div class="ts-temp"><div class="v">${fmtT(st.target_temp)}</div><div class="l">Consigne</div></div>
+        <div class="ts-temp"><div class="v">${fmtT(st.outdoor_temp)}</div><div class="l">Extérieur</div></div>
+      </div>
+      <div class="ts-row"><label>Mode</label><select data-f="mode">${opts('mode', c.mode, st.mode ?? 'off')}</select></div>
+      <div class="ts-row"><label>Consigne</label><select data-f="target_temp">${tOpts.map(t => `<option value="${t}"${t === tgt ? ' selected' : ''}>${t} °C</option>`).join('')}</select></div>
+      <div class="ts-row"><label>Ventilation</label><select data-f="fan">${opts('fan', c.fan, st.fan ?? 'auto')}</select></div>
+      <div class="ts-row"><label>Volets</label><select data-f="swing">${opts('swing', c.swing, st.swing ?? 'off')}</select></div>
+      <div class="ts-row"><label>Préréglage</label><select data-f="preset">${opts('preset', c.preset, st.preset ?? 'standard')}</select></div>
+      <div class="ts-row"><label>Puissance</label><select data-f="power_level">${opts('power_level', c.power_level, st.pwr_level ?? 100)}</select></div>
+      <div class="ts-actions">
+        <button class="ts-btn primary" data-act="apply" ${online ? '' : 'disabled'}>Appliquer</button>
+        <button class="ts-btn" data-act="on" ${online ? '' : 'disabled'}>Marche</button>
+        <button class="ts-btn" data-act="off" ${online ? '' : 'disabled'}>Arrêt</button>
+        <button class="ts-btn" data-act="cancel">Annuler</button>
+      </div>
+      <div class="ts-msg" data-msg></div>
+      <div class="ts-meta">
+        Disponibilité : ${esc(u.availability || '—')} (${ago(u.availability_at)})<br>
+        Dernier état : ${ago(u.state_at)}${st.self_clean ? ' · auto-nettoyage en cours' : ''}<br>
+        Firmware : <code>${esc(fw.version || '—')}</code> · build <code>${esc(fw.build || '—')}</code> · slot <code>${esc(fw.slot || '—')}</code> · WiFi <code>${esc(fw.wifi_cred || '—')}</code><br>
+        OTA : ${esc(u.ota_status || '—')}${u.ota_status_at ? ' (' + ago(u.ota_status_at) + ')' : ''}<br>
+        Image : ${img ? `<code>${esc(img.file)}</code> ${(img.size/1024).toFixed(0)} Kio, ${img.modified ? new Date(img.modified).toLocaleString('fr-FR') : ''}` : 'aucune'}
+        <div class="ts-actions"><button class="ts-btn danger" data-act="ota" ${online && img ? '' : 'disabled'}>Mettre à jour (OTA)</button></div>
+      </div>
+    </div>`;
+  }
+
+  function msg(node, text, ok) {
+    const el = document.querySelector(`.ts-card[data-node="${CSS.escape(node)}"] [data-msg]`);
+    if (el) { el.textContent = text; el.className = 'ts-msg ' + (ok ? 'ok' : 'err'); }
+  }
+
+  async function post(url, body) {
+    const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (_) {}
+    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+
+  async function act(node, action, cardEl) {
+    const base = `/api/v1/toshiba/${encodeURIComponent(node)}`;
+    try {
+      if (action === 'ota') {
+        if (!confirm(`Lancer la mise à jour OTA de ${node} ?\nDurée typique 10 à 13 min ; l'unité redémarre à la fin.`)) return;
+        const j = await post(`${base}/ota`, { confirm: true });
+        msg(node, `OTA demandée : ${j.url}`, true);
+        return;
+      }
+      if (action === 'cancel') { editing.delete(node); msg(node, '', true); load(); return; }
+      let body;
+      if (action === 'on') body = { power: true };
+      else if (action === 'off') body = { power: false };
+      else {
+        body = {};
+        cardEl.querySelectorAll('select[data-f]').forEach(s => {
+          const f = s.dataset.f;
+          body[f] = (f === 'target_temp' || f === 'power_level') ? Number(s.value) : s.value;
+        });
+      }
+      const j = await post(`${base}/command`, body);
+      editing.delete(node);
+      msg(node, `Commande envoyée (accusée par le broker) : ${j.payload}`, true);
+    } catch (e) {
+      msg(node, `Échec : ${e.message}`, false);
+    }
+  }
+
+  document.getElementById('ts-grid').addEventListener('change', e => {
+    const c = e.target.closest('.ts-card'); if (c) editing.add(c.dataset.node);
+  });
+  document.getElementById('ts-grid').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const c = b.closest('.ts-card');
+    b.disabled = true;
+    act(c.dataset.node, b.dataset.act, c).finally(() => { b.disabled = false; });
+  });
+
+  async function load() {
+    try {
+      const r = await fetch('/api/v1/toshiba');
+      const j = await r.json();
+      choices = j.choices;
+      const grid = document.getElementById('ts-grid');
+      document.getElementById('ts-empty').style.display = j.units.length ? 'none' : '';
+      document.getElementById('ts-count').textContent = `${j.units.length} unité(s)`;
+      document.getElementById('ts-ts').textContent = new Date().toLocaleTimeString('fr-FR');
+      const seen = new Set();
+      for (const u of j.units) {
+        seen.add(u.node);
+        const old = grid.querySelector(`.ts-card[data-node="${CSS.escape(u.node)}"]`);
+        if (old && editing.has(u.node)) continue;          // ne pas écraser une saisie en cours
+        const keepMsg = old ? old.querySelector('[data-msg]').outerHTML : null;
+        const tmp = document.createElement('div'); tmp.innerHTML = card(u).trim();
+        const fresh = tmp.firstElementChild;
+        if (keepMsg) fresh.querySelector('[data-msg]').outerHTML = keepMsg;
+        old ? old.replaceWith(fresh) : grid.appendChild(fresh);
+      }
+      grid.querySelectorAll('.ts-card').forEach(c => { if (!seen.has(c.dataset.node)) c.remove(); });
+    } catch (e) {
+      document.getElementById('ts-ts').textContent = 'erreur : ' + e.message;
+    }
+  }
+  load();
+  setInterval(load, 3000);
+})();
+</script>
+{% endblock %}
