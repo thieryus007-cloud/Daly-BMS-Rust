@@ -18,7 +18,7 @@ fn main() {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
     let hash = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "nogit".into());
-    let dirty = git(&["status", "--porcelain", "--", "."])
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no", "--", "."])
         .map(|s| if s.is_empty() { "" } else { "-dirty" })
         .unwrap_or("");
     let epoch = std::time::SystemTime::now()
