@@ -342,6 +342,13 @@ fn dur_opt(secs: u64) -> Option<Duration> {
     if secs > 0 { Some(Duration::from_secs(secs)) } else { None }
 }
 
+/// Courant de décharge (A, ≥ 0) : SmartShunt en priorité, sinon courant du BMS ;
+/// 0 en charge (courant positif).
+fn discharge_current_a(ctx: &AlertContext) -> f32 {
+    let i = ctx.shunt_current_a.unwrap_or(ctx.snap.dc.current);
+    (-i).max(0.0)
+}
+
 fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
     let t = cfg.thresholds.clone();
 
@@ -439,18 +446,14 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Warning,
             cooldown:     Duration::from_secs(60),
             min_duration: dur_opt(cfg.current_high_for_secs),
+            // Décharge seulement (courant négatif, convention Victron) : la valeur absolue
+            // déclenchait l'alerte sur la charge solaire (> 100 A à midi).
             trigger: Box::new(|ctx| {
-                // Priorité SmartShunt ; fallback courant BMS
-                let c = ctx.shunt_current_a
-                    .map(|v| v.abs())
-                    .unwrap_or_else(|| ctx.snap.dc.current.abs());
+                let c = discharge_current_a(ctx);
                 if c > ctx.cfg.thresholds.current_high_a { Some(c) } else { None }
             }),
             clear: Box::new(|ctx| {
-                let c = ctx.shunt_current_a
-                    .map(|v| v.abs())
-                    .unwrap_or_else(|| ctx.snap.dc.current.abs());
-                c < ctx.cfg.thresholds.current_high_a - 5.0
+                discharge_current_a(ctx) < ctx.cfg.thresholds.current_high_a - 5.0
             }),
         },
         AlertRule {
