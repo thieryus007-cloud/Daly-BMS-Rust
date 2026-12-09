@@ -47,6 +47,35 @@ pub const DEFAULT_WIFI_SSID: &str = "StarTh";
 pub const DEFAULT_MQTT_HOST: &str = "192.168.1.141";
 /// Port MQTT par défaut.
 pub const DEFAULT_MQTT_PORT: u16 = 1883;
+/// Réseau local (box) : passerelle + DNS, masque /24.
+pub const LAN_GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
+pub const LAN_NETMASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
+pub const LAN_DNS: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
+
+/// Plan d'adressage IP fixe des unités (choisi le 09/12/2026). Une unité hors
+/// plan reste en DHCP.
+pub const STATIC_IP_PLAN: &[(&str, Ipv4Addr)] = &[
+    ("Shorai-31", Ipv4Addr::new(192, 168, 1, 41)),
+    ("Shorai-32", Ipv4Addr::new(192, 168, 1, 42)),
+    ("Shorai-33", Ipv4Addr::new(192, 168, 1, 43)),
+];
+
+/// IP fixe prévue pour un nœud, s'il figure au [`STATIC_IP_PLAN`].
+pub fn planned_static_ip(node_name: &str) -> Option<Ipv4Addr> {
+    STATIC_IP_PLAN
+        .iter()
+        .find(|(n, _)| *n == node_name)
+        .map(|(_, ip)| *ip)
+}
+
+/// Longueur de préfixe d'un masque (`255.255.255.0` → 24) ; `None` si le masque
+/// n'est pas contigu ou est nul.
+pub fn netmask_prefix(netmask: Ipv4Addr) -> Option<u8> {
+    let m = u32::from(netmask);
+    let len = m.leading_ones();
+    (len > 0 && m.checked_shl(len).unwrap_or(0) == 0).then_some(len as u8)
+}
+
 /// GPIO par défaut (convention du composant ESPHome, cf. plan §3.2).
 pub const DEFAULT_TX_PIN: u8 = 33;
 pub const DEFAULT_RX_PIN: u8 = 32;
@@ -138,6 +167,14 @@ impl NodeConfig {
         self
     }
 
+    /// Applique l'IP fixe du [`STATIC_IP_PLAN`] si le nœud y figure (sinon DHCP).
+    pub fn with_planned_ip(self) -> Self {
+        match planned_static_ip(&self.node_name) {
+            Some(ip) => self.with_static_ip(ip, LAN_GATEWAY, LAN_NETMASK, LAN_DNS),
+            None => self,
+        }
+    }
+
     /// Renseigne le mot de passe WiFi (depuis env/NVS au bring-up).
     pub fn with_wifi_pass(mut self, pass: impl Into<String>) -> Self {
         self.wifi_pass = pass.into();
@@ -175,7 +212,7 @@ impl NodeConfig {
             ..
         } = self.ip
         {
-            if ip.is_unspecified() || gateway.is_unspecified() || netmask == Ipv4Addr::UNSPECIFIED {
+            if ip.is_unspecified() || gateway.is_unspecified() || netmask_prefix(netmask).is_none() {
                 return Err(ConfigError::InvalidStaticIp);
             }
         }
@@ -307,6 +344,33 @@ mod tests {
         assert!(!ota_url_allowed("http://evil.example/192.168.1.141/fw.bin", h));
         assert!(!ota_url_allowed("http://192.168.1.141:8099/", h));
         assert!(!ota_url_allowed("", h));
+    }
+
+    #[test]
+    fn static_ip_plan() {
+        let c = NodeConfig::new("Shorai-31").with_planned_ip();
+        assert_eq!(
+            c.ip,
+            IpMode::Static {
+                ip: Ipv4Addr::new(192, 168, 1, 41),
+                gateway: LAN_GATEWAY,
+                netmask: LAN_NETMASK,
+                dns: LAN_DNS,
+            }
+        );
+        assert!(c.validate().is_ok());
+        assert_eq!(planned_static_ip("Shorai-32"), Some(Ipv4Addr::new(192, 168, 1, 42)));
+        assert_eq!(planned_static_ip("Shorai-33"), Some(Ipv4Addr::new(192, 168, 1, 43)));
+        assert_eq!(NodeConfig::new("Shorai-37").with_planned_ip().ip, IpMode::Dhcp);
+    }
+
+    #[test]
+    fn netmask_prefix_lengths() {
+        assert_eq!(netmask_prefix(Ipv4Addr::new(255, 255, 255, 0)), Some(24));
+        assert_eq!(netmask_prefix(Ipv4Addr::new(255, 255, 0, 0)), Some(16));
+        assert_eq!(netmask_prefix(Ipv4Addr::new(255, 255, 255, 255)), Some(32));
+        assert_eq!(netmask_prefix(Ipv4Addr::new(255, 0, 255, 0)), None);
+        assert_eq!(netmask_prefix(Ipv4Addr::UNSPECIFIED), None);
     }
 
     #[test]

@@ -2,10 +2,9 @@
 //! avec repli point d'accès si la connexion station échoue.
 //!
 //! ⚠️ **Portée actuelle (bring-up)** :
-//! - **DHCP uniquement.** `IpMode::Static` de [`NodeConfig`] n'est pas encore
-//!   câblé ici (nécessite une config `NetIf` personnalisée, non codée dans cette
-//!   première passe) — un avertissement est loggé et on retombe sur DHCP, **pas**
-//!   d'échec silencieux. TODO avant usage en IP fixe.
+//! - **DHCP ou IP fixe** selon `IpMode` de [`NodeConfig`] (IP fixe : netif
+//!   station configurée en adresse/passerelle/DNS fixes, plan dans
+//!   `config::STATIC_IP_PLAN`).
 //! - **Repli AP = diagnostic seulement** : pas de portail de configuration
 //!   captif. Si la station échoue, l'unité devient un point d'accès ouvert
 //!   `<node_name>-setup` visible au scan, sans page de provisioning servie.
@@ -14,10 +13,12 @@
 
 use esp_idf_hal::modem::WifiModemPeripheral;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::ipv4;
+use esp_idf_svc::netif::{EspNetif, NetifConfiguration, NetifStack};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::wifi::{
     AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration,
-    EspWifi,
+    EspWifi, WifiDriver,
 };
 
 use crate::config::{IpMode, NodeConfig};
@@ -86,14 +87,30 @@ pub fn connect<M: WifiModemPeripheral + 'static>(
     nvs: EspDefaultNvsPartition,
     cfg: &NodeConfig,
 ) -> anyhow::Result<(BlockingWifi<EspWifi<'static>>, &'static str)> {
-    if matches!(cfg.ip, IpMode::Static { .. }) {
-        log::warn!(
-            "IpMode::Static demandé mais pas encore câblé côté wifi.rs — retombe sur DHCP \
-             (TODO : config NetIf personnalisée)."
-        );
-    }
-
-    let esp_wifi = EspWifi::new(modem, sys_loop.clone(), Some(nvs))?;
+    let driver = WifiDriver::new(modem, sys_loop.clone(), Some(nvs))?;
+    let sta_netif = match cfg.ip {
+        IpMode::Dhcp => {
+            log::info!("WiFi : adressage DHCP");
+            EspNetif::new(NetifStack::Sta)?
+        }
+        IpMode::Static { ip, gateway, netmask, dns } => {
+            let prefix = crate::config::netmask_prefix(netmask)
+                .ok_or_else(|| anyhow::anyhow!("masque réseau invalide : {netmask}"))?;
+            log::info!("WiFi : IP fixe {ip}/{prefix}, passerelle {gateway}, DNS {dns}");
+            EspNetif::new_with_conf(&NetifConfiguration {
+                ip_configuration: Some(ipv4::Configuration::Client(
+                    ipv4::ClientConfiguration::Fixed(ipv4::ClientSettings {
+                        ip,
+                        subnet: ipv4::Subnet { gateway, mask: ipv4::Mask(prefix) },
+                        dns: Some(dns),
+                        secondary_dns: None,
+                    }),
+                )),
+                ..NetifConfiguration::wifi_default_client()
+            })?
+        }
+    };
+    let esp_wifi = EspWifi::wrap_all(driver, sta_netif, EspNetif::new(NetifStack::Ap)?)?;
     let mut wifi = BlockingWifi::wrap(esp_wifi, sys_loop)?;
 
     let (password, source) = if cfg.wifi_pass.is_empty() {

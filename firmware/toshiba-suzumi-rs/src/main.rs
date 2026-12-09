@@ -59,7 +59,7 @@ fn main() -> anyhow::Result<()> {
 
     let node_name = option_env!("NODE_NAME").unwrap_or("Shorai-31");
     let wifi_pass = option_env!("WIFI_PASS").unwrap_or("");
-    let cfg = NodeConfig::new(node_name).with_wifi_pass(wifi_pass);
+    let cfg = NodeConfig::new(node_name).with_planned_ip().with_wifi_pass(wifi_pass);
     cfg.validate()
         .map_err(|e| anyhow::anyhow!("NodeConfig invalide : {e:?}"))?;
     log::info!("Démarrage nœud {} ({})", cfg.node_name, cfg.topics().base());
