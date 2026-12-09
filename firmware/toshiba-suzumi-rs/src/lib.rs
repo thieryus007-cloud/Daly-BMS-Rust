@@ -14,3 +14,15 @@ pub mod machine;
 pub mod mqtt_payload;
 pub mod protocol;
 pub mod state;
+
+// Couche I/O ESP-IDF — compilée UNIQUEMENT avec `--features esp32` (cible
+// xtensa-esp32-espidf). Absente du build/tests host par défaut : zéro risque
+// pour les couches pures ci-dessus. Voir docs/toshiba-suzumi-rs-plan.md §16.
+#[cfg(feature = "esp32")]
+pub mod mqtt;
+#[cfg(feature = "esp32")]
+pub mod ota;
+#[cfg(feature = "esp32")]
+pub mod uart;
+#[cfg(feature = "esp32")]
+pub mod wifi;

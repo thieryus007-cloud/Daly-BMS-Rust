@@ -20,6 +20,15 @@
 //! santuario/toshiba/<node>/state         (publish, retained : télémétrie JSON)
 //! santuario/toshiba/<node>/command       (subscribe : commande JSON)
 //! santuario/toshiba/<node>/availability  (publish, LWT : "online"/"offline")
+//! santuario/toshiba/<node>/ota           (subscribe : URL texte brut du .bin —
+//!                                          déclenche une mise à jour OTA, voir
+//!                                          `crate::ota`. Solution pérenne pour
+//!                                          ne plus jamais dépendre du bouton
+//!                                          BOOT physique après le premier flash.)
+//! santuario/toshiba/<node>/ota/status    (publish, non retenu : déroulé d'une OTA —
+//!                                          début, progression, échec, fin)
+//! santuario/toshiba/<node>/firmware      (publish, retained : build + slot courant,
+//!                                          pour vérifier une OTA sans câble série)
 //! ```
 //!
 //! ⚠️ **Secret (règle projet #12)** : le **mot de passe WiFi n'est PAS** codé en dur
@@ -221,6 +230,33 @@ impl Topics {
     pub fn availability(&self) -> String {
         format!("{}/availability", self.base)
     }
+
+    /// Déclencheur OTA (subscribe) : payload = URL texte brut du `.bin`.
+    pub fn ota(&self) -> String {
+        format!("{}/ota", self.base)
+    }
+
+    /// Déroulé d'une OTA (publish, non retenu).
+    pub fn ota_status(&self) -> String {
+        format!("{}/ota/status", self.base)
+    }
+
+    /// Identité du firmware en cours (publish, retained).
+    pub fn firmware(&self) -> String {
+        format!("{}/firmware", self.base)
+    }
+}
+
+/// Une URL OTA n'est acceptée que si elle pointe en HTTP sur l'hôte du broker
+/// (le Pi5) : sans ce filtre, n'importe quel client MQTT du réseau local
+/// pourrait faire flasher un binaire arbitraire au climatiseur.
+pub fn ota_url_allowed(url: &str, ota_host: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("");
+    host == ota_host && rest.len() > authority.len() + 1
 }
 
 #[cfg(test)]
@@ -255,6 +291,22 @@ mod tests {
         assert_eq!(t.state(), "santuario/toshiba/Shorai-32/state");
         assert_eq!(t.command(), "santuario/toshiba/Shorai-32/command");
         assert_eq!(t.availability(), "santuario/toshiba/Shorai-32/availability");
+        assert_eq!(t.ota(), "santuario/toshiba/Shorai-32/ota");
+        assert_eq!(t.ota_status(), "santuario/toshiba/Shorai-32/ota/status");
+        assert_eq!(t.firmware(), "santuario/toshiba/Shorai-32/firmware");
+    }
+
+    #[test]
+    fn ota_url_only_from_broker_host() {
+        let h = "192.168.1.141";
+        assert!(ota_url_allowed("http://192.168.1.141:8099/toshiba-suzumi-rs.bin", h));
+        assert!(ota_url_allowed("http://192.168.1.141/fw.bin", h));
+        assert!(!ota_url_allowed("http://192.168.1.14:8099/fw.bin", h));
+        assert!(!ota_url_allowed("http://192.168.1.1410:8099/fw.bin", h));
+        assert!(!ota_url_allowed("https://192.168.1.141/fw.bin", h));
+        assert!(!ota_url_allowed("http://evil.example/192.168.1.141/fw.bin", h));
+        assert!(!ota_url_allowed("http://192.168.1.141:8099/", h));
+        assert!(!ota_url_allowed("", h));
     }
 
     #[test]

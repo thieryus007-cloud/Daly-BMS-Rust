@@ -5,10 +5,11 @@
 #    il a sa propre racine, son propre target/ et son propre lockfile → AUCUN
 #    impact sur le build/CI de daly-bms-server / energy-manager.
 #
-# ÉTAT (voir docs/toshiba-suzumi-rs-plan.md §0) : seule la COUCHE PROTOCOLE PURE
-# est implémentée pour l'instant (sans ESP-IDF), testable sur host via `cargo test`.
-# La partie ESP32 (UART/WiFi/MQTT/main + esp-idf-svc) sera ajoutée quand le
-# matériel sera disponible. Aucun test matériel n'est requis à ce stade.
+# ÉTAT (voir docs/toshiba-suzumi-rs-plan.md §0/§16) : couche protocole PURE +
+# couche I/O ESP-IDF (uart/wifi/mqtt/main), toutes deux dans ce crate. La partie
+# ESP-IDF est intégralement derrière la feature `esp32` (déps optionnelles +
+# `[[bin]] required-features`) : `cargo test`/`cargo build` SANS cette feature
+# ne touche à rien de nouveau → les 39 tests host restent verts et rapides.
 # =============================================================================
 
 [package]
@@ -27,11 +28,43 @@ repository = "https://github.com/thieryus007-cloud/Daly-BMS-Rust"
 name = "toshiba_suzumi_protocol"
 path = "src/lib.rs"
 
+# Binaire ESP32 — compilé UNIQUEMENT avec `--features esp32` (cible xtensa-esp32-espidf).
+# `required-features` fait que `cargo build`/`cargo test` par défaut (host, sans la
+# feature) ignorent totalement ce target : src/main.rs n'est même pas parsé.
+[[bin]]
+name = "toshiba-suzumi-rs"
+path = "src/main.rs"
+required-features = ["esp32"]
+
 [dependencies]
 # Couches pures (protocol/state/framing/machine) : aucune dépendance requise.
 # La couche MQTT applicative (mqtt_payload) sérialise en JSON via serde (std ;
-# fourni aussi par ESP-IDF → OK sur cible). Les dépendances ESP-IDF
-# (esp-idf-svc/hal/sys) seront ajoutées avec la partie firmware (feature "esp32"),
-# cf. plan §5 — pas maintenant (pas de matériel).
+# fourni aussi par ESP-IDF → OK sur cible).
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# --- Dépendances ESP-IDF : optionnelles, activées UNIQUEMENT par la feature esp32 ---
+# Versions vérifiées sur crates.io (max_stable_version) au moment de l'ajout.
+# Features par défaut conservées (pas de default-features=false) pour éviter
+# les erreurs "module manquant" lors du premier build réel sur cible.
+esp-idf-svc = { version = "0.54", optional = true }
+esp-idf-hal = { version = "0.48", optional = true }
+esp-idf-sys = { version = "0.39", features = ["binstart"], optional = true }
+log = { version = "0.4", optional = true }
+anyhow = { version = "1", optional = true }
+# Traits `http::client::Client`/`io::Read` utilisés par `src/ota.rs` (mise à
+# jour OTA) — esp-idf-svc ne les réexporte pas tous, dépendance directe requise.
+embedded-svc = { version = "0.29", optional = true }
+
+[build-dependencies]
+# Compilé seulement quand `esp32` est actif (cf. build.rs, dep: référencée seulement là) :
+# compiler embuild inconditionnellement ralentirait le cycle host test/clippy/fmt.
+embuild = { version = "0.33", optional = true }
+
+[features]
+default = []
+esp32 = ["dep:esp-idf-svc", "dep:esp-idf-hal", "dep:esp-idf-sys", "dep:log", "dep:anyhow", "dep:embuild", "dep:embedded-svc"]
+
+[profile.release]
+opt-level = "s"
+lto = true

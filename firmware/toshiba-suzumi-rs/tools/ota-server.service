@@ -1,0 +1,16 @@
+[Unit]
+Description=Serveur HTTP OTA firmware Toshiba Suzumi (Shorai-31/-32/-33)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/ota/toshiba
+# Script versionné : firmware/toshiba-suzumi-rs/tools/ota_server.py (MSS TCP bridé,
+# voir l'en-tête du script). Copié sur le Pi5 dans /srv/ota/ota_server.py.
+ExecStart=/usr/bin/python3 /srv/ota/ota_server.py --port 8099 --dir /srv/ota/toshiba --mss 128
+Restart=on-failure
+RestartSec=5
+User=pi5compute
+
+[Install]
+WantedBy=multi-user.target

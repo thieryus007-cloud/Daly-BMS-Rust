@@ -1,0 +1,166 @@
+//! Couche WiFi ESP-IDF — station (SSID/mot de passe depuis [`NodeConfig`]),
+//! avec repli point d'accès si la connexion station échoue.
+//!
+//! ⚠️ **Portée actuelle (bring-up)** :
+//! - **DHCP uniquement.** `IpMode::Static` de [`NodeConfig`] n'est pas encore
+//!   câblé ici (nécessite une config `NetIf` personnalisée, non codée dans cette
+//!   première passe) — un avertissement est loggé et on retombe sur DHCP, **pas**
+//!   d'échec silencieux. TODO avant usage en IP fixe.
+//! - **Repli AP = diagnostic seulement** : pas de portail de configuration
+//!   captif. Si la station échoue, l'unité devient un point d'accès ouvert
+//!   `<node_name>-setup` visible au scan, sans page de provisioning servie.
+//!
+//! Voir `docs/toshiba-suzumi-rs-plan.md` §17.
+
+use esp_idf_hal::modem::WifiModemPeripheral;
+use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::nvs::EspDefaultNvsPartition;
+use esp_idf_svc::wifi::{
+    AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration,
+    EspWifi,
+};
+
+use crate::config::{IpMode, NodeConfig};
+
+/// Aucun identifiant WiFi utilisable : ni compilé (`WIFI_PASS`), ni enregistré
+/// en NVS pour le SSID attendu. Échec **définitif** (inutile de réessayer).
+#[derive(Debug)]
+pub struct NoStoredCredentials(pub String);
+
+impl std::fmt::Display for NoStoredCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "aucun identifiant WiFi utilisable : {}", self.0)
+    }
+}
+
+impl std::error::Error for NoStoredCredentials {}
+
+/// Origine du mot de passe WiFi utilisé (publiée dans l'identité firmware).
+pub const CRED_BUILD: &str = "build";
+pub const CRED_NVS: &str = "nvs";
+
+/// Mot de passe station enregistré en NVS par ESP-IDF (`nvs_enable = 1` dans
+/// `EspWifi::new(.., Some(nvs))`, stockage flash par défaut : chaque
+/// `esp_wifi_set_config` d'un firmware précédent l'y a écrit). Exige que le
+/// SSID enregistré soit celui attendu.
+fn stored_sta_password(expected_ssid: &str) -> Result<String, NoStoredCredentials> {
+    use esp_idf_svc::sys;
+    // SAFETY : `wifi_config_t` est une union C de tableaux d'octets/entiers,
+    // valide à zéro ; le WiFi est initialisé (EspWifi::new) avant cet appel.
+    let sta = unsafe {
+        let mut conf: sys::wifi_config_t = core::mem::zeroed();
+        let rc = sys::esp_wifi_get_config(sys::wifi_interface_t_WIFI_IF_STA, &mut conf);
+        if rc != 0 {
+            return Err(NoStoredCredentials(format!("esp_wifi_get_config : code {rc}")));
+        }
+        conf.sta
+    };
+    let cstr = |b: &[u8]| {
+        let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+        String::from_utf8_lossy(&b[..end]).into_owned()
+    };
+    let ssid = cstr(&sta.ssid);
+    let password = cstr(&sta.password);
+    if ssid != expected_ssid {
+        return Err(NoStoredCredentials(format!(
+            "SSID en NVS {ssid:?} ≠ SSID attendu {expected_ssid:?}"
+        )));
+    }
+    if password.is_empty() {
+        return Err(NoStoredCredentials("mot de passe vide en NVS".into()));
+    }
+    Ok(password)
+}
+
+/// Démarre le WiFi et tente la connexion station (3 essais) ; replie en AP si
+/// configuré et que la station échoue. Bloquant (attend la connexion
+/// effective). Retourne aussi l'origine du mot de passe ([`CRED_BUILD`] /
+/// [`CRED_NVS`]).
+///
+/// Mot de passe : celui compilé (`WIFI_PASS`) s'il est fourni ; sinon celui
+/// enregistré en NVS par un firmware précédent — ce qui permet de produire
+/// une mise à jour OTA **sans** connaître le secret au build.
+pub fn connect<M: WifiModemPeripheral + 'static>(
+    modem: M,
+    sys_loop: EspSystemEventLoop,
+    nvs: EspDefaultNvsPartition,
+    cfg: &NodeConfig,
+) -> anyhow::Result<(BlockingWifi<EspWifi<'static>>, &'static str)> {
+    if matches!(cfg.ip, IpMode::Static { .. }) {
+        log::warn!(
+            "IpMode::Static demandé mais pas encore câblé côté wifi.rs — retombe sur DHCP \
+             (TODO : config NetIf personnalisée)."
+        );
+    }
+
+    let esp_wifi = EspWifi::new(modem, sys_loop.clone(), Some(nvs))?;
+    let mut wifi = BlockingWifi::wrap(esp_wifi, sys_loop)?;
+
+    let (password, source) = if cfg.wifi_pass.is_empty() {
+        (stored_sta_password(&cfg.wifi_ssid)?, CRED_NVS)
+    } else {
+        (cfg.wifi_pass.clone(), CRED_BUILD)
+    };
+    log::info!("WiFi : mot de passe issu de « {source} »");
+
+    let station_conf = ClientConfiguration {
+        ssid: cfg.wifi_ssid.as_str().try_into().unwrap_or_default(),
+        password: password.as_str().try_into().unwrap_or_default(),
+        ..Default::default()
+    };
+    wifi.set_configuration(&Configuration::Client(station_conf))?;
+    wifi.start()?;
+
+    let mut attempt = 0;
+    let connected = loop {
+        attempt += 1;
+        match wifi.connect() {
+            Ok(()) => break Ok(()),
+            Err(e) if attempt < 3 => {
+                log::warn!("Connexion WiFi échouée (essai {attempt}/3) : {e:?}");
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            Err(e) => break Err(e),
+        }
+    };
+
+    match connected {
+        Ok(()) => {
+            wifi.wait_netif_up()?;
+            // Unité alimentée en permanence (pas de batterie) : économie
+            // d'énergie WiFi désactivée. Avec le mode par défaut
+            // (WIFI_PS_MIN_MODEM), la réception était très dégradée (pings à
+            // 100-1100 ms, trames > ~500 o majoritairement perdues, OTA à
+            // ~300 o/s) — mesuré le 09/12/2026.
+            // SAFETY : appel FFI sans pointeur, WiFi déjà démarré.
+            let ps = unsafe {
+                esp_idf_svc::sys::esp_wifi_set_ps(esp_idf_svc::sys::wifi_ps_type_t_WIFI_PS_NONE)
+            };
+            if ps != 0 {
+                log::warn!("esp_wifi_set_ps(WIFI_PS_NONE) a échoué : code {ps}");
+            }
+            log::info!(
+                "WiFi station connectée (SSID {:?}), hostname attendu {:?}",
+                cfg.wifi_ssid,
+                cfg.hostname()
+            );
+            Ok((wifi, source))
+        }
+        Err(e) if cfg.ap_fallback => {
+            log::warn!(
+                "Connexion station échouée ({e:?}) → repli AP ouvert {:?} (diagnostic \
+                 seulement, pas de portail de config).",
+                cfg.ap_ssid()
+            );
+            let ap_conf = AccessPointConfiguration {
+                ssid: cfg.ap_ssid().as_str().try_into().unwrap_or_default(),
+                auth_method: AuthMethod::None,
+                ..Default::default()
+            };
+            wifi.set_configuration(&Configuration::AccessPoint(ap_conf))?;
+            wifi.start()?;
+            Ok((wifi, source))
+        }
+        Err(e) => Err(e.into()),
+    }
+}

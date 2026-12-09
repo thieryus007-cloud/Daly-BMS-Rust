@@ -1093,11 +1093,48 @@ espflash flash --monitor target/xtensa-esp32-espidf/release/toshiba-suzumi-rs
 cargo run --release
 ```
 
-### 9.2 Mise à jour OTA (optionnel)
+### 9.2 Mise à jour OTA — ✅ en service (Shorai-31)
 
-- Prévoir une partition OTA dans `partitions.csv`.
-- Utiliser `esp-idf-svc::ota::EspOta` pour télécharger et flasher un nouveau firmware depuis une URL HTTPS.
-- **Sécurité** : vérifier la signature ECDSA du binaire avant flash.
+Seul le **premier** flash d'une carte se fait en USB (bouton BOOT, GPIO0 non relié à DTR) ;
+toutes les mises à jour suivantes passent par le réseau.
+
+**Déployer** (depuis le PC de dev, aucune action physique) :
+```powershell
+cd C:\Daly-BMS-Rust\firmware\toshiba-suzumi-rs\tools
+.\flash-and-monitor.ps1 -Action build -NodeName Shorai-31 -SansMotDePasse
+.\ota-deploy.ps1 -NodeName Shorai-31
+```
+`ota-deploy.ps1` : ELF → image app-only (`espflash save-image`) → copie sur le Pi5
+(`/srv/ota/toshiba/<node>.bin`, SHA-256 vérifié) → publication **non retenue** de l'URL sur
+`santuario/toshiba/<node>/ota` → suivi de `…/ota/status` jusqu'à la nouvelle identité sur
+`…/firmware`. Durée mesurée : 2 à 13 min selon le débit WiFi de l'unité.
+
+**Mot de passe WiFi** : une build sans `WIFI_PASS` est la norme pour l'OTA — le firmware relit
+le mot de passe enregistré en NVS par le firmware précédent (`"wifi_cred":"nvs"` dans
+`…/firmware`). `WIFI_PASS` n'est requis que pour le premier flash USB d'une carte neuve.
+
+**Topics** : `…/ota` (URL, subscribe) · `…/ota/status` (`start` / `progress N%` / `done` /
+`error …`, non retenu) · `…/firmware` (retenu : `version`, `build` = hash git[-dirty]@epoch,
+`slot` = `ota_0`/`ota_1`, `wifi_cred`).
+
+**Garde-fous firmware** (`src/ota.rs`, `src/main.rs`) :
+- URL acceptée seulement si `http://<hôte du broker>[:port]/<fichier>` (`config::ota_url_allowed`).
+- `Content-Length` obligatoire et ≤ taille du slot (0x180000) ; effacement limité à l'image ;
+  `complete()` vérifie l'image avant activation ; tout échec laisse tourner le firmware actuel.
+- WiFi/MQTT indisponibles au démarrage → redémarrage et nouvel essai ; échec définitif (aucun
+  identifiant WiFi) ou 10 démarrages consécutifs en échec → retour automatique au firmware de
+  l'autre slot (`ota::network_failed`, compteur en RAM RTC `.rtc_noinit`). Ce retour arrière est
+  logiciel : le rollback du bootloader n'est pas activé (le bootloader ne se met pas à jour par OTA).
+
+**Serveur OTA Pi5** : `ota-server.service` → `/srv/ota/ota_server.py` (source :
+`tools/ota_server.py`), port **8099** (8080 = daly-bms-server), MSS TCP bridé à **128 o**.
+Raison : l'ESP32 perd encore une partie des trames > ~1200 o (pings 1200-1472 o : 45-80 % de
+pertes ; ≤ 1000 o : 0 % depuis `WIFI_PS_NONE`) ; avec des segments pleins, l'OTA tombait sous
+les 60 s de délai de lecture. **Point ouvert** : cause de ces pertes résiduelles côté firmware.
+
+**Diagnostic série** : `tools/monitor-passive.ps1` écoute COM6 **sans reset**. Le pont
+CP210x/pilote Windows peut répéter indéfiniment la dernière ligne reçue (flot de lignes
+identiques au-delà du débit possible à 115 200 bauds) : ce n'est pas une sortie du firmware.
 
 ### 9.3 Configuration runtime
 

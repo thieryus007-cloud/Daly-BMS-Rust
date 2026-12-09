@@ -1,1 +1,3 @@
 /target
+# Captures série locales (flash-and-monitor.ps1 / monitor-passive.ps1)
+/tools/logs/

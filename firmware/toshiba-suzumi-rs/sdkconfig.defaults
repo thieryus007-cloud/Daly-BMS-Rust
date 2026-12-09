@@ -1,0 +1,17 @@
+# Table de partitions personnalisée : 2 slots OTA (pas de "factory" unique),
+# cf. docs/toshiba-suzumi-rs-plan.md §16.3 — OTA future, pas de flag requis.
+# Chemin ABSOLU requis : le projet cmake synthétique généré par esp-idf-sys
+# (natif, hors workspace cargo) résout ce chemin par rapport à son propre
+# répertoire `out/`, pas à la racine de ce crate — un nom relatif échoue
+# (FileNotFoundError côté parttool.py, confirmé empiriquement).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="C:/Daly-BMS-Rust/firmware/toshiba-suzumi-rs/partitions.csv"
+
+# ESP32-WROOM-32U "KIT A" IPEX : flash 4 MB, mode DIO (compatible avec les
+# clones/variantes ; QIO non garanti sur tous les modules).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# Marge pour WiFi + MQTT (TLS non utilisé, broker local sans chiffrement) + JSON
+# (serde_json) dans la tâche principale std.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
