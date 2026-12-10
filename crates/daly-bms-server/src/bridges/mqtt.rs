@@ -670,6 +670,8 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                         handle_em_solar_topic(&state, &json).await;
                     } else if topic.starts_with("santuario/toshiba/") && topic.ends_with("/state") {
                         handle_toshiba_state_topic(&state, topic, &json);
+                    } else if topic.starts_with("santuario/toshiba/") && topic.ends_with("/net") {
+                        handle_toshiba_net_topic(&state, topic, &json);
                     }
                 }
             }
@@ -1154,8 +1156,27 @@ fn handle_toshiba_state_topic(state: &AppState, topic: &str, json: &Value) {
         outdoor_temp_c: f("outdoor_temp"),
         pwr_level_pct:  f("pwr_level"),
         self_clean:     b("self_clean"),
+        power_w:        f("power_w"),
+        energy_today_wh: f("energy_today_wh"),
+        compressor_load_pct: f("compressor_load_pct"),
     };
     crate::redb_writes::write_toshiba_ac(&store.writer(), &state.redb_rl, zone, &metrics);
+}
+
+/// Traite `santuario/toshiba/<zone>/net` — diagnostic réseau de l'ESP32 :
+/// historise le RSSI (`toshiba_ac_rssi_dbm`).
+fn handle_toshiba_net_topic(state: &AppState, topic: &str, json: &Value) {
+    let Some(store) = state.metrics_store() else { return };
+    let Some(zone) = topic
+        .strip_prefix("santuario/toshiba/")
+        .and_then(|s| s.strip_suffix("/net"))
+        .filter(|z| !z.is_empty() && !z.contains('/'))
+    else {
+        return;
+    };
+    if let Some(rssi) = json.get("rssi").and_then(|v| v.as_f64()) {
+        crate::redb_writes::write_toshiba_rssi(&store.writer(), &state.redb_rl, zone, rssi as f32);
+    }
 }
 
 /// Traite le topic `santuario/em/solar` — télémétrie solaire agrégée publiée

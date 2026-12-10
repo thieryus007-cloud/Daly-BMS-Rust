@@ -404,6 +404,11 @@ pub struct ToshibaAcMetrics {
     pub outdoor_temp_c: Option<f32>,
     pub pwr_level_pct: Option<f32>,
     pub self_clean: Option<bool>,
+    /// Puissance moyenne estimée par le firmware (W, fenêtre 5 min).
+    pub power_w: Option<f32>,
+    /// Énergie consommée depuis minuit, horloge de l'unité (Wh).
+    pub energy_today_wh: Option<f32>,
+    pub compressor_load_pct: Option<f32>,
 }
 
 pub fn write_toshiba_ac(writer: &Writer, rl: &RateLimiter, zone: &str, m: &ToshibaAcMetrics) {
@@ -439,6 +444,29 @@ pub fn write_toshiba_ac(writer: &Writer, rl: &RateLimiter, zone: &str, m: &Toshi
              || Sample::new("toshiba_ac_self_clean", ts, sc as i32 as f64)
                 .with_label("zone", zone.to_string()));
     }
+    if let Some(v) = m.power_w {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_power_w:{zone}"),
+             || Sample::new("toshiba_ac_power_w", ts, v as f64)
+                .with_label("zone", zone.to_string()));
+    }
+    if let Some(v) = m.energy_today_wh {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_energy_today_wh:{zone}"),
+             || Sample::new("toshiba_ac_energy_today_wh", ts, v as f64)
+                .with_label("zone", zone.to_string()));
+    }
+    if let Some(v) = m.compressor_load_pct {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_compressor_load_pct:{zone}"),
+             || Sample::new("toshiba_ac_compressor_load_pct", ts, v as f64)
+                .with_label("zone", zone.to_string()));
+    }
+}
+
+/// RSSI WiFi de l'ESP32 d'une clim (topic `<base>/net`), en dBm.
+pub fn write_toshiba_rssi(writer: &Writer, rl: &RateLimiter, zone: &str, rssi_dbm: f32) {
+    let ts = now_ms();
+    push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_rssi_dbm:{zone}"),
+         || Sample::new("toshiba_ac_rssi_dbm", ts, rssi_dbm as f64)
+            .with_label("zone", zone.to_string()));
 }
 
 // =============================================================================

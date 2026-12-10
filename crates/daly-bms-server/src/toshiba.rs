@@ -43,6 +43,12 @@ pub struct ToshibaUnit {
     pub firmware: Option<Value>,
     pub ota_status: Option<String>,
     pub ota_status_at: Option<DateTime<Utc>>,
+    /// Diagnostic réseau de l'ESP32 (`<base>/net`) : RSSI, canal, etc.
+    pub net: Option<Value>,
+    pub net_at: Option<DateTime<Utc>>,
+    /// Dernier compte rendu d'un réglage de diagnostic (`<base>/diag/result`).
+    pub diag_result: Option<String>,
+    pub diag_result_at: Option<DateTime<Utc>>,
 }
 
 pub type ToshibaRegistry = BTreeMap<String, ToshibaUnit>;
@@ -85,6 +91,17 @@ pub fn apply_message(reg: &mut ToshibaRegistry, topic: &str, payload: &[u8]) {
             let u = reg.entry(node.to_string()).or_insert_with(entry);
             u.ota_status = Some(text);
             u.ota_status_at = Some(now);
+        }
+        "net" => {
+            let Ok(v) = serde_json::from_str::<Value>(&text) else { return };
+            let u = reg.entry(node.to_string()).or_insert_with(entry);
+            u.net = Some(v);
+            u.net_at = Some(now);
+        }
+        "diag/result" => {
+            let u = reg.entry(node.to_string()).or_insert_with(entry);
+            u.diag_result = Some(text);
+            u.diag_result_at = Some(now);
         }
         _ => {}
     }
@@ -184,12 +201,17 @@ mod tests {
         apply_message(&mut r, "santuario/toshiba/Shorai-31/command", br#"{"power":false}"#);
         apply_message(&mut r, "santuario/toshiba/Shorai-31/ota", b"http://x/y.bin");
         apply_message(&mut r, "santuario/toshiba/bad node/state", b"{}");
+        apply_message(&mut r, "santuario/toshiba/Shorai-31/net", br#"{"rssi":-61}"#);
+        apply_message(&mut r, "santuario/toshiba/Shorai-31/diag/result", b"ok bw=20");
+        apply_message(&mut r, "santuario/toshiba/Shorai-31/diag", br#"{"bw":20}"#);
         let u = &r["Shorai-31"];
         assert_eq!(r.len(), 1);
         assert_eq!(u.state.as_ref().unwrap()["mode"], "cool");
         assert_eq!(u.availability.as_deref(), Some("online"));
         assert_eq!(u.firmware.as_ref().unwrap()["slot"], "ota_1");
         assert_eq!(u.ota_status.as_deref(), Some("progress 50%"));
+        assert_eq!(u.net.as_ref().unwrap()["rssi"], -61);
+        assert_eq!(u.diag_result.as_deref(), Some("ok bw=20"));
     }
 
     #[test]

@@ -29,6 +29,28 @@
   .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--text2); }
   .ts-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.8rem; margin-bottom:.7rem; }
   .ts-msg { font-size:.78rem; margin-top:.45rem; min-height:1em; }
+
+  /* ---- Afficheur façon télécommande (segments éteints = « fantômes ») ---- */
+  .lcd { display:grid; grid-template-columns:auto 1fr auto; gap:.2rem .7rem; align-items:center;
+         background:linear-gradient(160deg,#cfd9c6,#b9c6ae); color:#17210f; border-radius:8px;
+         border:3px solid #3b4252; box-shadow:inset 0 2px 6px rgba(0,0,0,.25); padding:.6rem .8rem .5rem; margin-bottom:.8rem;
+         font-family:'Inter',sans-serif; user-select:none; }
+  .lcd .off { opacity:.13; }
+  .lcd-modes { display:flex; flex-direction:column; gap:.18rem; align-items:center; }
+  .lcd-modes svg, .lcd-modes span { width:18px; height:18px; display:block; }
+  .lcd-modes span { font-weight:800; font-size:16px; line-height:18px; text-align:center; }
+  .lcd-main { display:flex; align-items:flex-start; justify-content:center; gap:.2rem; }
+  .lcd-digits { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:3.6rem; line-height:1; letter-spacing:-.04em; }
+  .lcd-unit { font-weight:700; font-size:1.1rem; margin-top:.35rem; }
+  .lcd-flags { display:flex; flex-direction:column; gap:.1rem; font-weight:800; font-size:.78rem; letter-spacing:.02em; }
+  .lcd-fan { grid-column:1 / span 2; display:flex; align-items:flex-end; gap:.35rem; }
+  .lcd-fan .auto { font-weight:800; font-size:.72rem; border:1.5px solid currentColor; border-radius:3px; padding:0 .2rem; line-height:1.15; }
+  .lcd-fan .bars { display:flex; align-items:flex-end; gap:2px; }
+  .lcd-fan .bars i { display:block; width:9px; background:currentColor; border-radius:1px; }
+  .lcd-swing { font-size:.72rem; font-weight:700; text-align:right; }
+  .lcd-extra { font-size:.7rem; font-weight:700; text-align:right; min-height:1em; }
+  .ts-readings { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; margin-bottom:.8rem; }
+  .ts-readings .ts-temp .v { font-size:1.15rem; }
   .ts-msg.ok { color:var(--green); } .ts-msg.err { color:var(--red); }
 </style>
 
@@ -84,11 +106,14 @@
     <div class="ts-card" data-node="${esc(u.node)}">
       <div class="ts-head"><span class="ts-name">${esc(u.node)}</span>${badge}</div>
       ${hasAc ? '' : `<div class="ts-warn">Aucune donnée reçue du climatiseur (liaison série ESP32 ↔ unité intérieure). Les commandes sont transmises à l'ESP32 mais ne peuvent pas être confirmées.</div>`}
-      <div class="ts-temps">
+      ${lcd(st, hasAc)}
+      <div class="ts-readings">
         <div class="ts-temp"><div class="v">${fmtT(st.current_temp)}</div><div class="l">Pièce</div></div>
-        <div class="ts-temp"><div class="v">${fmtT(st.target_temp)}</div><div class="l">Consigne</div></div>
         <div class="ts-temp"><div class="v">${fmtT(st.outdoor_temp)}</div><div class="l">Extérieur</div></div>
+        <div class="ts-temp"><div class="v">${st.power_w ?? '—'}${st.power_w !== undefined ? ' W' : ''}</div><div class="l">Puissance</div></div>
+        <div class="ts-temp"><div class="v">${st.energy_today_wh !== undefined ? (st.energy_today_wh/1000).toFixed(2) + ' kWh' : '—'}</div><div class="l">Aujourd'hui</div></div>
       </div>
+      ${consoNote(st, hasAc)}
       <div class="ts-row"><label>Mode</label><select data-f="mode">${opts('mode', c.mode, st.mode ?? 'off')}</select></div>
       <div class="ts-row"><label>Consigne</label><select data-f="target_temp">${tOpts.map(t => `<option value="${t}"${t === tgt ? ' selected' : ''}>${t} °C</option>`).join('')}</select></div>
       <div class="ts-row"><label>Ventilation</label><select data-f="fan">${opts('fan', c.fan, st.fan ?? 'auto')}</select></div>
@@ -105,12 +130,78 @@
       <div class="ts-meta">
         Disponibilité : ${esc(u.availability || '—')} (${ago(u.availability_at)})<br>
         Dernier état : ${ago(u.state_at)}${st.self_clean ? ' · auto-nettoyage en cours' : ''}<br>
+        ${netLine(u)}
         Firmware : <code>${esc(fw.version || '—')}</code> · build <code>${esc(fw.build || '—')}</code> · slot <code>${esc(fw.slot || '—')}</code> · WiFi <code>${esc(fw.wifi_cred || '—')}</code><br>
         OTA : ${esc(u.ota_status || '—')}${u.ota_status_at ? ' (' + ago(u.ota_status_at) + ')' : ''}<br>
         Image : ${img ? `<code>${esc(img.file)}</code> ${(img.size/1024).toFixed(0)} Kio, ${img.modified ? new Date(img.modified).toLocaleString('fr-FR') : ''}` : 'aucune'}
         <div class="ts-actions"><button class="ts-btn danger" data-act="ota" ${online && img ? '' : 'disabled'}>Mettre à jour (OTA)</button></div>
       </div>
     </div>`;
+  }
+
+  // ---- Afficheur façon télécommande ----
+  const ICON = {
+    cool: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 1v18M2.2 5.5l15.6 9M2.2 14.5l15.6-9"/></svg>',
+    dry:  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 2C7 7 4.5 9.8 4.5 12.8a5.5 5.5 0 0 0 11 0C15.5 9.8 13 7 10 2z"/></svg>',
+    heat: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="3.6"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></svg>',
+    fan:  '<svg viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="10" r="1.8"/><path d="M10 8.2C9 4.5 10.5 1.5 13 2c2.4.5 1.6 4.6-3 6.2zM11.6 10.9c3.7.9 5.6 3.7 4 5.6-1.6 1.9-4.8-.8-4-5.6zM8.4 10.9C5.7 13.6 2.4 13.8 1.8 11.4c-.6-2.4 3.4-3.4 6.6-.5z"/></svg>',
+  };
+  const FAN_LEVEL = { low:1, low_medium:2, medium:3, medium_high:4, high:5 };
+  const PRESET_EXTRA = { eight_deg:'HORS-GEL 8°', sleep:'NUIT', floor:'SOL', comfort:'CONFORT', fireplace_1:'CHEMINÉE 1', fireplace_2:'CHEMINÉE 2' };
+  const SWING_TXT = { vertical:'⇕ VOLETS', horizontal:'⇔ VOLETS', both:'✥ VOLETS', pos1:'VOLET 1', pos2:'VOLET 2', pos3:'VOLET 3', pos4:'VOLET 4', pos5:'VOLET 5' };
+  const on = b => b ? '' : 'off';
+
+  function lcd(st, hasAc) {
+    const isOn = st.power === true;
+    const mode = isOn ? st.mode : null;
+    const digits = !hasAc || st.target_temp === undefined ? '--' : String(st.target_temp).padStart(2, ' ');
+    const fan = isOn ? st.fan : null;
+    const lvl = FAN_LEVEL[fan] || 0;
+    const bars = [1,2,3,4,5].map(i => `<i class="${on(lvl >= i)}" style="height:${3 + i * 3}px"></i>`).join('');
+    const pr = isOn ? st.preset : null;
+    return `
+      <div class="lcd" title="Afficheur façon télécommande (état lu sur l'unité)">
+        <div class="lcd-modes">
+          <span class="${on(mode === 'heat_cool')}">A</span>
+          <div class="${on(mode === 'cool')}">${ICON.cool}</div>
+          <div class="${on(mode === 'dry')}">${ICON.dry}</div>
+          <div class="${on(mode === 'heat')}">${ICON.heat}</div>
+          <div class="${on(mode === 'fan_only')}">${ICON.fan}</div>
+        </div>
+        <div class="lcd-main ${on(isOn || !hasAc)}">
+          <span class="lcd-digits">${esc(digits)}</span><span class="lcd-unit">°C</span>
+        </div>
+        <div class="lcd-flags">
+          <span class="${on(pr === 'hi_power')}">Hi POWER</span>
+          <span class="${on(pr === 'eco')}">ECO</span>
+          <span class="${on(pr === 'silent_1' || pr === 'silent_2')}">SILENT</span>
+          <span class="${on(hasAc && !isOn)}">OFF</span>
+        </div>
+        <div class="lcd-fan">
+          <span class="auto ${on(fan === 'auto')}">AUTO</span>
+          <span style="width:16px;height:16px" class="${on(fan === 'quiet')}">${ICON.fan}</span>
+          <span class="bars">${bars}</span>
+        </div>
+        <div>
+          <div class="lcd-swing ${on(isOn && SWING_TXT[st.swing])}">${SWING_TXT[st.swing] || '⇕ VOLETS'}</div>
+          <div class="lcd-extra">${isOn && PRESET_EXTRA[pr] ? PRESET_EXTRA[pr] : ''}</div>
+        </div>
+      </div>`;
+  }
+
+  function consoNote(st, hasAc) {
+    if (!hasAc) return '';
+    if (st.energy_today_wh !== undefined) return '';
+    const why = st.clock_set ? "l'unité ne renvoie pas (encore) de compteur d'énergie — modèle peut-être non compatible"
+                             : "horloge de l'unité pas encore réglée (heure réseau en attente)";
+    return `<div class="ts-warn">Consommation indisponible : ${why}.</div>`;
+  }
+
+  function netLine(u) {
+    const n = u.net;
+    if (!n) return 'Réseau : —<br>';
+    const q = n.rssi === null || n.rssi === undefined ? '' : n.rssi >= -60 ? ' (bon)' : n.rssi >= -70 ? ' (moyen)' : ' (faible)';
+    return `Réseau : <code>${esc(n.ip || '—')}</code> · RSSI <code>${esc(n.rssi ?? '—')} dBm</code>${q} · canal ${esc(n.channel ?? '—')} · ${esc(n.phy || '—')} · reconnexions WiFi ${esc(n.wifi_reconnects ?? 0)} / MQTT ${esc(n.mqtt_reconnects ?? 0)} · dernier reset <code>${esc(n.reset_reason || '—')}</code> (${ago(u.net_at)})<br>`;
   }
 
   function msg(node, text, ok) {
