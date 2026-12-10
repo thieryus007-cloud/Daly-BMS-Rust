@@ -126,6 +126,10 @@ configuration côté HA, avec :
 | Signal WiFi | `…/net` | Diagnostic (dBm) |
 | Liaison climatiseur | `…/uart` | Diagnostic : connecté si `phase` = `Online` |
 
+Prérequis côté HA : **découverte MQTT activée** (Paramètres → Appareils et services → MQTT
+→ Options MQTT → « Activer la découverte », préfixe `homeassistant`) — désactivée à
+l'origine sur cette installation, activée le 10/12/2026.
+
 Disponibilité : `…/availability` (LWT). Pas d'entité énergie (voir § 8). Une nouvelle carte
 apparaît d'elle-même dans HA dès sa première connexion.
 
