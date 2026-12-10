@@ -7,9 +7,12 @@
 
 use crate::protocol::{validate_frame, ProtocolError, STX};
 
-/// Garde-fou : au-delà de cette taille de buffer sans trame valide, on
-/// resynchronise (aucune trame SUZUMI ne dépasse 24 octets).
+/// Garde-fou pour les trames non-statut (`[2] != 0x03`, toutes courtes) : au-delà,
+/// on resynchronise.
 const MAX_BUFFER: usize = 32;
+/// Garde-fou pour les trames de statut, dont la taille est annoncée par `[6]` :
+/// 6 + 255 + 2 octets au plus (la réponse énergie `0xD8` en fait 70).
+const MAX_STATUS_FRAME: usize = 264;
 
 /// Résultat de l'ajout d'un octet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +65,7 @@ impl FrameAccumulator {
         // Les trames de statut ont [2]==0x03. Sinon on attend (resync par timeout
         // ou garde-fou de taille).
         if self.buf[2] != 0x03 {
-            return self.guard();
+            return self.guard(MAX_BUFFER);
         }
         if at <= 5 {
             return Rx::Incomplete;
@@ -70,7 +73,7 @@ impl FrameAccumulator {
         // Index du checksum déduit de [6] : cks_idx = 6 + data[6] + 1.
         let cks_idx = 6 + self.buf[6] as usize + 1;
         if at < cks_idx {
-            return self.guard();
+            return self.guard(MAX_STATUS_FRAME);
         }
         // at == cks_idx → trame complète.
         let frame = self.buf[..=cks_idx].to_vec();
@@ -82,8 +85,8 @@ impl FrameAccumulator {
     }
 
     /// Resynchronise si le buffer grossit anormalement (trame malformée).
-    fn guard(&mut self) -> Rx {
-        if self.buf.len() > MAX_BUFFER {
+    fn guard(&mut self, limit: usize) -> Rx {
+        if self.buf.len() > limit {
             self.buf.clear();
         }
         Rx::Incomplete
@@ -143,6 +146,17 @@ mod tests {
         let f2 = build_write(CmdType::Fan, 65);
         assert_eq!(feed(&mut acc, &f1), Rx::Frame(f1));
         assert_eq!(feed(&mut acc, &f2), Rx::Frame(f2));
+    }
+
+    #[test]
+    fn assembles_a_long_energy_frame() {
+        let mut acc = FrameAccumulator::new();
+        let mut f = vec![0x02, 0x00, 0x03, 0x90, 0x00, 0x00, 0x00, 0x01, 0x30, 0x01, 0x00, 0x00, 0x00, 0x00, 0xD8];
+        f.extend_from_slice(&[7u8; 54]);
+        f[6] = (f.len() - 7) as u8;
+        f.push(crate::protocol::checksum(&f));
+        assert_eq!(f.len(), 70);
+        assert_eq!(feed(&mut acc, &f), Rx::Frame(f));
     }
 
     #[test]

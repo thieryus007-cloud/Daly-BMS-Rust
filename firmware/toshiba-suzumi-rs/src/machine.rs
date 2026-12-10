@@ -12,6 +12,8 @@
 
 use std::collections::VecDeque;
 
+use crate::protocol::{build_clock, LocalTime};
+
 use crate::framing::{FrameAccumulator, Rx};
 use crate::mqtt_payload::Command;
 use crate::protocol::{
@@ -23,6 +25,12 @@ use crate::state::ToshibaState;
 
 /// Sans trame reçue pendant ce délai en phase `Online`, on rejoue le handshake.
 pub const WATCHDOG_MS: u32 = 60_000;
+
+/// Période des lectures de diagnostic (ODU/IDU) et d'énergie en phase `Online`.
+pub const POLL_MS: u32 = 60_000;
+
+/// Fenêtre d'estimation de la puissance moyenne à partir de l'énergie du jour.
+pub const POWER_WINDOW_MS: u32 = 300_000;
 
 /// Phase de connexion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +60,9 @@ pub struct Client {
     state: ToshibaState,
     last_tx_ms: u32,
     last_rx_ms: u32,
+    last_poll_ms: u32,
+    /// (instant ms, énergie du jour Wh) — estimation de puissance.
+    energy_samples: VecDeque<(u32, u32)>,
 }
 
 impl Default for Client {
@@ -69,6 +80,8 @@ impl Client {
             state: ToshibaState::new(),
             last_tx_ms: 0,
             last_rx_ms: 0,
+            last_poll_ms: 0,
+            energy_samples: VecDeque::new(),
         }
     }
 
@@ -86,8 +99,10 @@ impl Client {
         for cmd in INIT_QUERIES {
             self.queue.push_back(OutFrame::Bytes(build_read(cmd)));
         }
+        self.queue.push_back(OutFrame::Bytes(build_read(CmdType::FeatureMask)));
         self.phase = Phase::Handshaking;
         self.last_rx_ms = now;
+        self.last_poll_ms = now;
         // Autorise une première émission immédiate.
         self.last_tx_ms = now.wrapping_sub(COMMAND_DELAY_MS);
     }
@@ -154,6 +169,9 @@ impl Client {
             Rx::Frame(frame) => {
                 let field = parse_response(&frame, self.state.eight_deg_active()).ok()?;
                 self.state.apply(field);
+                if let Field::EnergyDaily(_) = field {
+                    self.track_energy(now);
+                }
                 Some(field)
             }
             Rx::Incomplete | Rx::Error(_) => None,
@@ -170,6 +188,43 @@ impl Client {
         }
         if self.phase == Phase::Online && now.wrapping_sub(self.last_rx_ms) > WATCHDOG_MS {
             self.start(now); // unité muette → on rejoue tout
+            return;
+        }
+        if self.phase == Phase::Online && now.wrapping_sub(self.last_poll_ms) >= POLL_MS {
+            self.last_poll_ms = now;
+            self.queue_read(CmdType::OduStatus);
+            self.queue_read(CmdType::IduStatus);
+            if self.state.clock_set {
+                self.queue_read(CmdType::EnergyDaily);
+            }
+        }
+    }
+
+    /// Règle l'horloge de l'unité (heure locale). Nécessaire pour qu'elle
+    /// compte l'énergie (`0xD8`) ; à rappeler périodiquement (dérive).
+    pub fn set_clock(&mut self, t: &LocalTime) {
+        self.queue.push_back(OutFrame::Bytes(build_clock(t)));
+        self.state.clock_set = true;
+    }
+
+    /// Puissance moyenne (W) sur ~[`POWER_WINDOW_MS`] à partir des relevés
+    /// d'énergie du jour ; remise à zéro au passage de minuit (total en baisse).
+    fn track_energy(&mut self, now: u32) {
+        let Some(total) = self.state.energy_today_wh() else { return };
+        if self.energy_samples.back().is_some_and(|&(_, wh)| total < wh) {
+            self.energy_samples.clear();
+            self.state.power_w = None;
+        }
+        self.energy_samples.push_back((now, total));
+        while self.energy_samples.len() > 1
+            && now.wrapping_sub(self.energy_samples[1].0) >= POWER_WINDOW_MS
+        {
+            self.energy_samples.pop_front();
+        }
+        let (t0, wh0) = self.energy_samples[0];
+        let dt = now.wrapping_sub(t0);
+        if dt >= POWER_WINDOW_MS * 3 / 4 {
+            self.state.power_w = Some(((total - wh0) as u64 * 3_600_000 / dt as u64) as u32);
         }
     }
 
@@ -494,6 +549,37 @@ mod tests {
             "watchdog → re-handshake"
         );
         assert!(client.pending_tx() > 0);
+    }
+
+    #[test]
+    fn energy_polling_and_power_estimate() {
+        let mut client = Client::new();
+        let mut unit = FakeUnit::default();
+        client.start(0);
+        let mut now = 0;
+        drive(&mut client, &mut unit, &mut now, 400);
+        assert!(client.is_online());
+
+        // Sans horloge réglée : pas de lecture énergie.
+        client.set_clock(&LocalTime { year: 2026, month: 12, day: 10, hour: 9, minute: 0, second: 0, weekday: 4 });
+        assert!(client.status().clock_set);
+
+        // Relevés simulés : +10 Wh par minute = 600 W.
+        let mut edt = [0u8; 54];
+        for minute in 0..7u32 {
+            let wh = 1000 + 10 * minute;
+            edt[6 + 18..6 + 20].copy_from_slice(&(wh as u16).to_le_bytes()); // heure 9
+            let mut f = vec![0x02, 0x00, 0x03, 0x90, 0x00, 0x00, 0x00, 0x01, 0x30, 0x01, 0x00, 0x00, 0x00, 0x00, 0xD8];
+            f.extend_from_slice(&edt);
+            f[6] = (f.len() - 7) as u8;
+            f.push(checksum(&f));
+            now += 60_000;
+            for b in f {
+                client.on_rx_byte(b, now);
+            }
+        }
+        assert_eq!(client.status().energy_today_wh(), Some(1060));
+        assert_eq!(client.status().power_w, Some(600));
     }
 
     #[test]

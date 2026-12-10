@@ -30,6 +30,8 @@
 //!                                          début, progression, échec, fin)
 //! santuario/toshiba/<node>/firmware      (publish, retained : build + slot courant,
 //!                                          pour vérifier une OTA sans câble série)
+//! santuario/toshiba/<node>/net           (publish, retained : diagnostic réseau)
+//! santuario/toshiba/<node>/diag          (subscribe : réglages WiFi à chaud, JSON)
 //! ```
 //!
 //! ⚠️ **Secret (règle projet #12)** : le **mot de passe WiFi n'est PAS** codé en dur
@@ -48,6 +50,10 @@ pub const DEFAULT_WIFI_SSID: &str = "StarTh";
 pub const DEFAULT_MQTT_HOST: &str = "192.168.1.141";
 /// Port MQTT par défaut.
 pub const DEFAULT_MQTT_PORT: u16 = 1883;
+/// Fuseau horaire (règle POSIX) de l'horloge réglée dans l'unité : heure de
+/// Paris, changements d'heure automatiques.
+pub const UNIT_TZ: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
+
 /// Réseau local (box) : passerelle + DNS, masque /24.
 pub const LAN_GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
 pub const LAN_NETMASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
@@ -282,6 +288,16 @@ impl Topics {
     /// Identité du firmware en cours (publish, retained).
     pub fn firmware(&self) -> String {
         format!("{}/firmware", self.base)
+    }
+
+    /// Diagnostic réseau publié périodiquement (retained) : RSSI, canal, etc.
+    pub fn net(&self) -> String {
+        format!("{}/net", self.base)
+    }
+
+    /// Réglages réseau/diagnostic à chaud (subscribe, JSON) — non persistants.
+    pub fn diag(&self) -> String {
+        format!("{}/diag", self.base)
     }
 }
 

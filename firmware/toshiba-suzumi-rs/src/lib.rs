@@ -21,6 +21,8 @@ pub mod state;
 #[cfg(feature = "esp32")]
 pub mod mqtt;
 #[cfg(feature = "esp32")]
+pub mod netdiag;
+#[cfg(feature = "esp32")]
 pub mod ota;
 #[cfg(feature = "esp32")]
 pub mod uart;

@@ -110,11 +110,19 @@ pub enum CmdType {
     TargetTemp = 179,   // 0xB3
     RoomTemp = 187,     // 0xBB
     OutdoorTemp = 190,  // 0xBE
+    /// Réglage de l'horloge de l'unité (7 octets : année−1900, mois−1, jour,
+    /// heure, minute, seconde, jour de semaine dimanche=0). Préféré à `0x99`
+    /// (trame programme hebdomadaire) qui effacerait les programmations.
+    ClockSet = 152,     // 0x98
     SelfClean = 203,    // 0xCB
+    /// Énergie du jour : en-tête horloge 6 o + 24 × u16 LE (Wh par heure).
+    EnergyDaily = 216,  // 0xD8
     WifiLed1 = 222,     // 0xDE
     WifiLed2 = 223,     // 0xDF
     IduStatus = 228,    // 0xE4
     OduStatus = 229,    // 0xE5
+    /// Masque de fonctions supportées par l'unité (2 octets).
+    FeatureMask = 238,  // 0xEE
     SpecialMode = 247,  // 0xF7
 }
 
@@ -133,12 +141,15 @@ impl CmdType {
             176 => Mode,
             179 => TargetTemp,
             187 => RoomTemp,
+            152 => ClockSet,
             190 => OutdoorTemp,
             203 => SelfClean,
+            216 => EnergyDaily,
             222 => WifiLed1,
             223 => WifiLed2,
             228 => IduStatus,
             229 => OduStatus,
+            238 => FeatureMask,
             247 => SpecialMode,
             _ => return None,
         })
@@ -364,6 +375,38 @@ pub fn build_write(cmd: CmdType, value: u8) -> Vec<u8> {
     f
 }
 
+/// Date/heure locale à écrire dans l'horloge de l'unité ([`build_clock`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: u16,
+    /// 1..=12
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    /// 0 = dimanche … 6 = samedi
+    pub weekday: u8,
+}
+
+/// Trame de réglage d'horloge (`0x98`, 21 octets). Sans horloge réglée,
+/// l'unité renvoie des compteurs d'énergie (`0xD8`) à zéro.
+pub fn build_clock(t: &LocalTime) -> Vec<u8> {
+    let mut f = vec![
+        0x02, 0x00, 0x03, 0x10, 0x00, 0x00, 0x0D, 0x01, 0x30, 0x01, 0x00, 0x08,
+        CmdType::ClockSet as u8,
+    ];
+    f.push(t.year.saturating_sub(1900).min(255) as u8);
+    f.push(t.month.saturating_sub(1));
+    f.push(t.day);
+    f.push(t.hour);
+    f.push(t.minute);
+    f.push(t.second);
+    f.push(t.weekday);
+    f.push(checksum(&f));
+    f
+}
+
 /// Construit la trame d'écriture de consigne, en gérant le décalage `+16` du
 /// mode 8° (garde hors-gel). `eight_deg_active` = mode `EightDeg` en cours.
 pub fn build_target_temp(celsius: u8, eight_deg_active: bool) -> Vec<u8> {
@@ -471,6 +514,10 @@ pub enum Field {
     SelfClean(SelfCleanState),
     Odu(OduStatus),
     Idu(IduStatus),
+    /// Masque de fonctions (`0xEE`), 2 octets bruts.
+    Features([u8; 2]),
+    /// Énergie du jour (`0xD8`) : Wh par heure, index = heure de l'horloge unité.
+    EnergyDaily([u16; 24]),
     /// Type/valeur non reconnus (on ne panique jamais sur une trame inconnue).
     Unknown {
         cmd: u8,
@@ -491,6 +538,8 @@ pub fn parse_response(data: &[u8], eight_deg_active: bool) -> Result<Field, Prot
         17 => (14, 15, 0),
         22 => (12, 0, 13), // trames étendues ODU/IDU
         24 => (14, 0, 15),
+        // Réponses à donnée multi-octets (0x90) : EPC en [14], donnée dès [15].
+        n if n >= 18 => return Ok(parse_long(data)),
         _ => return Err(ProtocolError::BadLength),
     };
     if cmd_idx >= data.len() {
@@ -539,6 +588,23 @@ pub fn parse_response(data: &[u8], eight_deg_active: bool) -> Result<Field, Prot
         _ => Field::Unknown { cmd, value },
     };
     Ok(field)
+}
+
+/// Réponse longue (EPC en `[14]`, donnée de `[15]` jusqu'avant le checksum).
+fn parse_long(data: &[u8]) -> Field {
+    let cmd = data[14];
+    let edt = &data[15..data.len() - 1];
+    match CmdType::from_u8(cmd) {
+        Some(CmdType::FeatureMask) if edt.len() >= 2 => Field::Features([edt[0], edt[1]]),
+        Some(CmdType::EnergyDaily) if edt.len() >= 6 + 48 => {
+            let mut hours = [0u16; 24];
+            for (i, h) in hours.iter_mut().enumerate() {
+                *h = u16::from_le_bytes([edt[6 + 2 * i], edt[6 + 2 * i + 1]]);
+            }
+            Field::EnergyDaily(hours)
+        }
+        _ => Field::Unknown { cmd, value: edt.first().copied().unwrap_or(0) },
+    }
 }
 
 /// `127` = invalide → `None`, sinon la température signée.
@@ -773,6 +839,52 @@ mod tests {
 
     /// Fabrique une trame de réponse de longueur 15 (sensor=[12], value=[13])
     /// avec un checksum valide.
+    /// Réponse 0x90 à donnée multi-octets (EPC en [14], donnée dès [15]).
+    fn make_long(cmd: u8, edt: &[u8]) -> Vec<u8> {
+        let mut f = vec![0x02, 0x00, 0x03, 0x90, 0x00, 0x00, 0x00, 0x01, 0x30, 0x01, 0x00, 0x00, 0x00, 0x00, cmd];
+        f.extend_from_slice(edt);
+        f[6] = (f.len() - 7) as u8;
+        f.push(checksum(&f));
+        assert!(validate_frame(&f).is_ok());
+        f
+    }
+
+    #[test]
+    fn clock_frame_matches_reference_capture() {
+        // Capture de référence (PowerLabs PROTOCOL.md) : 2026-11-09 16:02:35, lundi.
+        let t = LocalTime { year: 2026, month: 11, day: 9, hour: 16, minute: 2, second: 35, weekday: 1 };
+        assert_eq!(
+            build_clock(&t),
+            vec![
+                0x02, 0x00, 0x03, 0x10, 0x00, 0x00, 0x0D, 0x01, 0x30, 0x01, 0x00, 0x08, 0x98, 0x7E,
+                0x0A, 0x09, 0x10, 0x02, 0x23, 0x01, 0x47
+            ]
+        );
+        assert!(validate_frame(&build_clock(&t)).is_ok());
+    }
+
+    #[test]
+    fn parses_feature_mask_and_daily_energy() {
+        let f = make_long(0xEE, &[0x7C, 0x03]);
+        assert_eq!(parse_response(&f, false).unwrap(), Field::Features([0x7C, 0x03]));
+
+        let mut edt = vec![0x7E, 0x0B, 0x0A, 0x10, 0x00, 0x00]; // en-tête horloge
+        for h in 0..24u16 {
+            edt.extend_from_slice(&(h * 100 + 1).to_le_bytes());
+        }
+        let f = make_long(0xD8, &edt);
+        assert_eq!(f.len(), 70, "taille observée côté ESPHome");
+        let Field::EnergyDaily(hours) = parse_response(&f, false).unwrap() else {
+            panic!("EnergyDaily attendu")
+        };
+        assert_eq!(hours[0], 1);
+        assert_eq!(hours[23], 2301);
+
+        // Donnée tronquée → pas de panique, champ inconnu.
+        let f = make_long(0xD8, &[0; 10]);
+        assert!(matches!(parse_response(&f, false).unwrap(), Field::Unknown { cmd: 0xD8, .. }));
+    }
+
     fn make_len15(cmd: CmdType, value: u8) -> Vec<u8> {
         make_len15_raw(cmd as u8, value)
     }

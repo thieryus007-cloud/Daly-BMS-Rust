@@ -23,6 +23,15 @@ pub struct ToshibaState {
     pub self_clean: bool,
     pub odu: Option<OduStatus>,
     pub idu: Option<IduStatus>,
+    /// Masque de fonctions de l'unité (`0xEE`), brut.
+    pub features: Option<[u8; 2]>,
+    /// Wh par heure du jour (`0xD8`), selon l'horloge de l'unité.
+    pub energy_hours: Option<[u16; 24]>,
+    /// Puissance moyenne estimée (W) sur les dernières minutes, déduite de
+    /// l'énergie du jour (pas de mesure instantanée dans le protocole).
+    pub power_w: Option<u32>,
+    /// Horloge de l'unité réglée par ce firmware depuis son démarrage.
+    pub clock_set: bool,
 }
 
 impl ToshibaState {
@@ -34,6 +43,11 @@ impl ToshibaState {
     /// consigne lors du parsing (§6.11).
     pub fn eight_deg_active(&self) -> bool {
         self.special_mode == Some(SpecialMode::EightDeg)
+    }
+
+    /// Énergie consommée depuis minuit (horloge unité), en Wh.
+    pub fn energy_today_wh(&self) -> Option<u32> {
+        self.energy_hours.map(|h| h.iter().map(|&v| v as u32).sum())
     }
 
     /// L'unité est-elle en marche ? (`None` si l'état n'est pas encore connu.)
@@ -56,6 +70,8 @@ impl ToshibaState {
             Field::SelfClean(sc) => self.self_clean = sc == SelfCleanState::Running,
             Field::Odu(o) => self.odu = Some(o),
             Field::Idu(i) => self.idu = Some(i),
+            Field::Features(f) => self.features = Some(f),
+            Field::EnergyDaily(h) => self.energy_hours = Some(h),
             Field::Ack | Field::Unknown { .. } => {}
         }
     }

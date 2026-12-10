@@ -176,6 +176,90 @@ pub fn network_failed(err: &anyhow::Error, definitive: bool) -> ! {
     esp_idf_hal::reset::restart();
 }
 
+/// Démarrages consécutifs à un plantage (panic, watchdog), en RAM
+/// RTC non initialisée — survit au redémarrage, pas à une coupure.
+#[link_section = ".rtc_noinit"]
+static mut CRASH_BOOTS: [u32; 2] = [0; 2];
+const CRASH_BOOTS_MAGIC: u32 = 0x5A3C_C0A5;
+/// Plantages consécutifs (sans [`mark_stable`] entre deux) avant de revenir
+/// au firmware précédent. Couvre un firmware qui plante avant d'atteindre le
+/// réseau, cas que [`network_failed`] ne voit pas.
+const MAX_CRASH_BOOTS: u32 = 3;
+/// Durée de fonctionnement après laquelle le firmware est jugé stable.
+pub const STABLE_AFTER_S: u64 = 300;
+
+#[allow(non_upper_case_globals)] // constantes ESP-IDF générées (bindgen)
+fn crash_reset(reason: esp_idf_svc::sys::esp_reset_reason_t) -> bool {
+    use esp_idf_svc::sys::*;
+    matches!(
+        reason,
+        esp_reset_reason_t_ESP_RST_PANIC
+            | esp_reset_reason_t_ESP_RST_INT_WDT
+            | esp_reset_reason_t_ESP_RST_TASK_WDT
+            | esp_reset_reason_t_ESP_RST_WDT
+            | esp_reset_reason_t_ESP_RST_CPU_LOCKUP
+    )
+}
+
+/// À appeler en tout début de `main` : compte les démarrages consécutifs à un
+/// plantage et rebascule sur le firmware précédent au-delà de
+/// [`MAX_CRASH_BOOTS`]. Une mise sous tension remet le compteur à zéro.
+pub fn check_crash_loop() {
+    // SAFETY : appel sans argument ; accès RTC mono-thread au démarrage.
+    let reason = unsafe { esp_idf_svc::sys::esp_reset_reason() };
+    let n = unsafe {
+        let [magic, n] = core::ptr::read_volatile(core::ptr::addr_of!(CRASH_BOOTS));
+        let n = if magic == CRASH_BOOTS_MAGIC { n } else { 0 };
+        let n = if crash_reset(reason) {
+            n.saturating_add(1)
+        } else if reason == esp_idf_svc::sys::esp_reset_reason_t_ESP_RST_POWERON {
+            0
+        } else {
+            n
+        };
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(CRASH_BOOTS), [CRASH_BOOTS_MAGIC, n]);
+        n
+    };
+    log::info!("Démarrage : cause {}, plantages consécutifs {n}/{MAX_CRASH_BOOTS}", reset_reason_name());
+    if n >= MAX_CRASH_BOOTS {
+        match revert_to_previous_slot() {
+            Ok(label) => {
+                log::error!("Plantages répétés : retour au firmware précédent ({label})");
+                mark_stable();
+                std::thread::sleep(Duration::from_secs(1));
+                esp_idf_hal::reset::restart();
+            }
+            Err(e) => log::error!("Plantages répétés, retour arrière impossible : {e:#}"),
+        }
+    }
+}
+
+/// Firmware stable (fonctionne depuis [`STABLE_AFTER_S`]) : remet à zéro le
+/// compteur de plantages.
+pub fn mark_stable() {
+    // SAFETY : écriture RTC simple, sans référence conservée.
+    unsafe { core::ptr::write_volatile(core::ptr::addr_of_mut!(CRASH_BOOTS), [CRASH_BOOTS_MAGIC, 0]) };
+}
+
+/// Cause du dernier redémarrage, en clair (diagnostic publié).
+#[allow(non_upper_case_globals)] // constantes ESP-IDF générées (bindgen)
+pub fn reset_reason_name() -> &'static str {
+    use esp_idf_svc::sys::*;
+    // SAFETY : appel sans argument.
+    match unsafe { esp_reset_reason() } {
+        esp_reset_reason_t_ESP_RST_POWERON => "poweron",
+        esp_reset_reason_t_ESP_RST_EXT => "ext",
+        esp_reset_reason_t_ESP_RST_SW => "sw",
+        esp_reset_reason_t_ESP_RST_PANIC => "panic",
+        esp_reset_reason_t_ESP_RST_INT_WDT => "int_wdt",
+        esp_reset_reason_t_ESP_RST_TASK_WDT => "task_wdt",
+        esp_reset_reason_t_ESP_RST_WDT => "wdt",
+        esp_reset_reason_t_ESP_RST_BROWNOUT => "brownout",
+        esp_reset_reason_t_ESP_RST_CPU_LOCKUP => "cpu_lockup",
+        _ => "autre",
+    }
+}
+
 /// Slot en cours d'exécution (`ota_0`/`ota_1`), pour l'identité publiée.
 pub fn running_slot() -> String {
     EspOta::new()

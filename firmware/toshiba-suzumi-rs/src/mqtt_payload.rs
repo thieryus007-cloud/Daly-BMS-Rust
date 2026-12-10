@@ -171,6 +171,43 @@ struct StatePayload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pwr_level: Option<u8>,
     self_clean: bool,
+    // ---- Consommation (horloge unité réglée + modèle compatible) ----
+    #[serde(skip_serializing_if = "Option::is_none")]
+    energy_today_wh: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power_w: Option<u32>,
+    clock_set: bool,
+    /// Masque de fonctions `0xEE` en hexadécimal (ex. "7c03").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    features: Option<String>,
+    // ---- Diagnostics unité extérieure (0xE5) / intérieure (0xE4) ----
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compressor_load_pct: Option<f32>,
+    /// Courant unité extérieure, octet brut (échelle non confirmée).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    odu_current_raw: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    odu_td_temp: Option<i8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    odu_ts_temp: Option<i8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    odu_te_temp: Option<i8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idu_tc_temp: Option<i8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idu_tcj_temp: Option<i8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idu_fan_raw: Option<u16>,
+}
+
+/// Température diagnostic : 127 = invalide.
+fn diag_temp(v: i8) -> Option<i8> {
+    (v != 127).then_some(v)
+}
+
+/// Octet de charge/courant : 254/255 = invalide.
+fn diag_byte(v: u8) -> Option<u8> {
+    (v < 254).then_some(v)
 }
 
 /// Sérialise l'état courant en JSON (télémétrie). Les champs encore inconnus
@@ -192,6 +229,21 @@ pub fn state_to_json(s: &ToshibaState) -> String {
         preset: s.special_mode.map(preset_to_str),
         pwr_level: s.pwr_level.map(|p| p as u8),
         self_clean: s.self_clean,
+        energy_today_wh: s.energy_today_wh(),
+        power_w: s.power_w,
+        clock_set: s.clock_set,
+        features: s.features.map(|f| format!("{:02x}{:02x}", f[0], f[1])),
+        compressor_load_pct: s.odu.and_then(|o| {
+            let raw = (o.cdu_load_pct * 1.7).round() as u8;
+            diag_byte(raw).map(|_| (o.cdu_load_pct * 10.0).round() / 10.0)
+        }),
+        odu_current_raw: s.odu.and_then(|o| diag_byte(o.cdu_iac_a)),
+        odu_td_temp: s.odu.and_then(|o| diag_temp(o.cdu_td_temp)),
+        odu_ts_temp: s.odu.and_then(|o| diag_temp(o.cdu_ts_temp)),
+        odu_te_temp: s.odu.and_then(|o| diag_temp(o.cdu_te_temp)),
+        idu_tc_temp: s.idu.and_then(|i| diag_temp(i.fcu_tc_temp)),
+        idu_tcj_temp: s.idu.and_then(|i| diag_temp(i.fcu_tcj_temp)),
+        idu_fan_raw: s.idu.map(|i| i.fcu_fan_rpm),
     };
     // Sérialisation d'une struct simple : ne peut pas échouer en pratique.
     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
@@ -274,8 +326,70 @@ pub fn parse_command(json: &str) -> Result<Vec<Command>, PayloadError> {
 // Tests (host)
 // ============================================================================
 
+// ============================================================================
+// Réglages de diagnostic réseau (topic `<base>/diag`) — non persistants
+// ============================================================================
+
+/// Réglages WiFi à chaud, pour isoler une cause de pertes sans nouvelle OTA.
+/// Chaque champ est optionnel ; un champ inconnu est refusé.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiagRequest {
+    /// Largeur de canal station : 20 ou 40 MHz (reconnexion WiFi).
+    pub bw: Option<u8>,
+    /// Économie d'énergie WiFi : "none" | "min" | "max".
+    pub ps: Option<String>,
+    /// Puissance d'émission max (dBm, 2 à 20).
+    pub tx_power_dbm: Option<f32>,
+    /// Protocoles autorisés : "b" | "bg" | "bgn" (reconnexion WiFi).
+    pub protocol: Option<String>,
+    /// Efface la calibration RF enregistrée (NVS « phy ») puis redémarre :
+    /// le prochain démarrage refait une calibration complète.
+    pub phy_cal_reset: Option<bool>,
+    /// Redémarre la carte.
+    pub restart: Option<bool>,
+}
+
+/// Parse et valide un réglage de diagnostic.
+pub fn parse_diag(json: &str) -> Result<DiagRequest, PayloadError> {
+    let d: DiagRequest = serde_json::from_str(json).map_err(|e| PayloadError::Json(e.to_string()))?;
+    if let Some(bw) = d.bw {
+        if bw != 20 && bw != 40 {
+            return Err(unknown("bw", &bw.to_string()));
+        }
+    }
+    if let Some(ps) = &d.ps {
+        if !matches!(ps.as_str(), "none" | "min" | "max") {
+            return Err(unknown("ps", ps));
+        }
+    }
+    if let Some(p) = d.tx_power_dbm {
+        if !(2.0..=20.0).contains(&p) {
+            return Err(unknown("tx_power_dbm", &p.to_string()));
+        }
+    }
+    if let Some(p) = &d.protocol {
+        if !matches!(p.as_str(), "b" | "bg" | "bgn") {
+            return Err(unknown("protocol", p));
+        }
+    }
+    Ok(d)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn diag_requests_are_validated() {
+        use super::{parse_diag, DiagRequest};
+        assert_eq!(parse_diag(r#"{"bw":20}"#).unwrap(), DiagRequest { bw: Some(20), ..Default::default() });
+        assert!(parse_diag(r#"{"bw":80}"#).is_err());
+        assert!(parse_diag(r#"{"ps":"light"}"#).is_err());
+        assert!(parse_diag(r#"{"tx_power_dbm":25}"#).is_err());
+        assert!(parse_diag(r#"{"protocol":"ax"}"#).is_err());
+        assert!(parse_diag(r#"{"reboot":true}"#).is_err(), "champ inconnu refusé");
+        assert_eq!(parse_diag(r#"{"protocol":"bg","ps":"none"}"#).unwrap().protocol.as_deref(), Some("bg"));
+    }
+
     use super::*;
     use serde_json::Value;
 

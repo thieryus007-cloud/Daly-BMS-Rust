@@ -15,16 +15,45 @@ use esp_idf_hal::peripherals::Peripherals;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 
-use toshiba_suzumi_protocol::config::NodeConfig;
+use toshiba_suzumi_protocol::config::{NodeConfig, UNIT_TZ};
 use toshiba_suzumi_protocol::machine::Client;
 use toshiba_suzumi_protocol::mqtt::ToshibaMqtt;
-use toshiba_suzumi_protocol::mqtt_payload::{parse_command, state_to_json};
+use toshiba_suzumi_protocol::mqtt_payload::{parse_command, parse_diag, state_to_json};
+use toshiba_suzumi_protocol::netdiag::NetSupervisor;
 use toshiba_suzumi_protocol::ota;
+use toshiba_suzumi_protocol::protocol::LocalTime;
 use toshiba_suzumi_protocol::uart::ToshibaUart;
 use toshiba_suzumi_protocol::wifi;
 
 /// Republie l'état même sans changement après ce délai (heartbeat télémétrie).
 const HEARTBEAT_MS: u32 = 60_000;
+/// Période de publication du diagnostic réseau (`<base>/net`).
+const NET_DIAG_MS: u32 = 60_000;
+/// Re-réglage périodique de l'horloge de l'unité (dérive).
+const CLOCK_RESYNC_MS: u32 = 6 * 3_600_000;
+
+/// Heure locale (fuseau [`UNIT_TZ`]) si l'horloge système est synchronisée
+/// (SNTP) ; `None` avant la première synchronisation.
+fn local_time() -> Option<LocalTime> {
+    use esp_idf_svc::sys;
+    // SAFETY : `time`/`localtime_r` de newlib, structure `tm` locale.
+    unsafe {
+        let now = sys::time(core::ptr::null_mut());
+        let mut tm: sys::tm = core::mem::zeroed();
+        if sys::localtime_r(&now, &mut tm).is_null() || tm.tm_year + 1900 < 2025 {
+            return None;
+        }
+        Some(LocalTime {
+            year: (tm.tm_year + 1900) as u16,
+            month: (tm.tm_mon + 1) as u8,
+            day: tm.tm_mday as u8,
+            hour: tm.tm_hour as u8,
+            minute: tm.tm_min as u8,
+            second: tm.tm_sec as u8,
+            weekday: tm.tm_wday as u8,
+        })
+    }
+}
 
 /// Logger minimal basé sur `println!` (écrit via `write()`, non bufferisé).
 ///
@@ -56,6 +85,9 @@ fn main() -> anyhow::Result<()> {
     // nous → pas besoin de le refaire ici.
     log::set_logger(&LOGGER).ok();
     log::set_max_level(log::LevelFilter::Info);
+    // Avant tout le reste : un firmware qui plante en boucle revient seul au
+    // précédent (cf. `ota::check_crash_loop`).
+    ota::check_crash_loop();
 
     let node_name = option_env!("NODE_NAME").unwrap_or("Shorai-31");
     let wifi_pass = option_env!("WIFI_PASS").unwrap_or("");
@@ -72,7 +104,7 @@ fn main() -> anyhow::Result<()> {
     // OTA). Un échec ne doit donc jamais laisser le firmware arrêté :
     // `network_failed` redémarre pour réessayer, ou rebascule sur le firmware
     // précédent (échec définitif / échecs répétés) — cf. `ota::network_failed`.
-    let (_wifi, wifi_cred) = match wifi::connect(peripherals.modem, sys_loop, nvs, &cfg) {
+    let (mut wifi, wifi_cred) = match wifi::connect(peripherals.modem, sys_loop, nvs, &cfg) {
         Ok(v) => v,
         Err(e) => {
             let definitive = e.downcast_ref::<wifi::NoStoredCredentials>().is_some();
@@ -86,6 +118,13 @@ fn main() -> anyhow::Result<()> {
     };
     log::info!("MQTT connecté ({}:{})", cfg.mqtt_host, cfg.mqtt_port);
     ota::network_ok();
+
+    // Heure (SNTP) pour régler l'horloge de l'unité, condition du comptage
+    // d'énergie. Fuseau via la variable TZ de newlib.
+    std::env::set_var("TZ", UNIT_TZ);
+    // SAFETY : relit TZ, sans argument.
+    unsafe { esp_idf_svc::sys::tzset() };
+    let _sntp = esp_idf_svc::sntp::EspSntp::new_default()?;
     let mut uart = ToshibaUart::new(
         peripherals.uart1,
         peripherals.pins.gpio33,
@@ -117,6 +156,9 @@ fn main() -> anyhow::Result<()> {
     log::info!("Firmware : {firmware_info}");
     mqtt.publish(&topics.firmware(), &firmware_info, true);
     let ota_status_topic = topics.ota_status();
+    let net_topic = topics.net();
+    let diag_result_topic = format!("{}/result", topics.diag());
+    let mut net = NetSupervisor::new();
 
     let mut client = Client::new();
     let start = Instant::now();
@@ -125,9 +167,63 @@ fn main() -> anyhow::Result<()> {
 
     let mut last_published: Option<String> = None;
     let mut last_publish_ms: u32 = now_ms();
+    let mut last_net_ms: u32 = now_ms().wrapping_sub(NET_DIAG_MS);
+    let mut was_online = false;
+    let mut last_clock_ms: Option<u32> = None;
+    let mut stable = false;
 
     loop {
         let now = now_ms();
+
+        // ---- Réseau : lien WiFi, reconnexion broker, diagnostic ----
+        net.service(&mut wifi);
+        if mqtt.service() {
+            // Messages retenus perdus de vue pendant la coupure : republier.
+            mqtt.publish(&topics.firmware(), &firmware_info, true);
+            last_published = None;
+            last_net_ms = now.wrapping_sub(NET_DIAG_MS);
+        }
+        for payload in mqtt.drain_diag() {
+            let result = parse_diag(&payload)
+                .map_err(|e| anyhow::anyhow!("{e:?}"))
+                .and_then(|req| net.apply_diag(&mut wifi, &req));
+            let msg = match result {
+                Ok(done) => format!("ok {done}"),
+                Err(e) => format!("error {e:#}"),
+            };
+            log::info!("Diag ({payload}) : {msg}");
+            mqtt.publish(&diag_result_topic, &msg, false);
+            last_net_ms = now.wrapping_sub(NET_DIAG_MS);
+        }
+        if now.wrapping_sub(last_net_ms) >= NET_DIAG_MS {
+            mqtt.publish(&net_topic, &net.net_json(&wifi, mqtt.reconnects), true);
+            last_net_ms = now;
+        }
+        if !stable && start.elapsed().as_secs() >= ota::STABLE_AFTER_S {
+            ota::mark_stable();
+            stable = true;
+        }
+
+        // ---- Horloge de l'unité : à chaque (re)connexion série + toutes les 6 h ----
+        let online = client.is_online();
+        let clock_due = match last_clock_ms {
+            None => true,
+            Some(t) => now.wrapping_sub(t) >= CLOCK_RESYNC_MS,
+        };
+        if online && (!was_online || clock_due) {
+            if let Some(t) = local_time() {
+                log::info!(
+                    "Horloge unité : {:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                    t.year, t.month, t.day, t.hour, t.minute, t.second
+                );
+                client.set_clock(&t);
+                last_clock_ms = Some(now);
+                was_online = true;
+            }
+        }
+        if !online {
+            was_online = false;
+        }
 
         client.on_tick(now);
         uart.poll_rx(&mut client, now);
