@@ -440,13 +440,18 @@ Connecteur **JST PA 2.0 mm, 5 voies**. Le composant ESPHome utilise par défaut
 `tx_pin: GPIO33` / `rx_pin: GPIO32` — on garde cette convention pour rester cohérent
 avec `docs/integration-toshiba-shorai-esphome.md`.
 
-| CN22 (broche) | Couleur (typ.) | Fonction (côté unité) | ESP32 GPIO | Remarque |
-|:-------------:|:--------------:|:----------------------|:----------:|:---------|
-| 1 | Bleu | **TX unité** → RX ESP | **GPIO 32 (RX ESP)** | Via level-shifter 5V→3.3V |
-| 2 | Rose | GND | GND | Commun |
-| 3 | Noir | +5V (alim) | VIN (ou 5V) | Vérifier la capacité de sortie du CN22 (typ. 100-200 mA) |
-| 4 | Blanc | **RX unité** ← TX ESP | **GPIO 33 (TX ESP)** | Via level-shifter 3.3V→5V |
-| 5 | Rose | **NE PAS CONNECTER** | — | Risque d'endommager la carte de commande |
+| CN22 (broche) | Couleur (typ.) | Fonction (côté unité) | Level shifter | ESP32 GPIO |
+|:-------------:|:--------------:|:----------------------|:-------------:|:----------:|
+| 1 | Bleu | **RX unité** ← TX ESP | HV1 ↔ LV1 | **GPIO 33 (TX ESP)** |
+| 2 | Rose | GND | GND (HV) | GND |
+| 3 | Noir | +5V (alim) | HV | VIN / 5V |
+| 4 | Blanc | **TX unité** → RX ESP | HV2 ↔ LV2 | **GPIO 32 (RX ESP)** |
+| 5 | Rose (extérieur) | **NE PAS CONNECTER** | — | — |
+
+Brochage conforme à pedobry/esphome_toshiba_suzumi (« 1 = AC RX, 2 = GND, 3 = +5V,
+4 = AC TX »), vérifié sur Shorai-31 le 10/12/2026 : au repos, HV1 (RX unité) = 4,8 V.
+Côté ESP32 : broches **33 et 32** de la rangée de gauche — pas les broches marquées
+TX/RX (UART0 = console USB, GPIO1/GPIO3). Brancher la carte climatiseur **hors tension**.
 
 > **⚠️ Attention critique** :
 > 1. Les lignes TX/RX du CN22 sont en **5V TTL**, l'ESP32 en **3.3V** → level-shifter
