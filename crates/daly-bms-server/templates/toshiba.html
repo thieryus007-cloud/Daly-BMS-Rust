@@ -5,53 +5,87 @@
 
 {% block content %}
 <style>
-  .ts-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:1rem; }
-  .ts-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem 1.1rem; }
-  .ts-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:.75rem; }
-  .ts-name { font-size:1.15rem; font-weight:700; color:var(--text); }
-  .ts-badge { font-size:.72rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; }
+  .ts-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:1.4rem; align-items:start; }
+  .ts-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem; }
+  .ts-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:.8rem; }
+  .ts-name { font-size:1.1rem; font-weight:700; color:var(--text); letter-spacing:.01em; }
+  .ts-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; }
   .ts-on  { background:rgba(22,163,74,.15); color:var(--green); }
   .ts-off { background:rgba(220,38,38,.15); color:var(--red); }
   .ts-unk { background:var(--surface3); color:var(--muted); }
-  .ts-temps { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-bottom:.8rem; }
-  .ts-temp { background:var(--surface2); border-radius:var(--radius-sm); padding:.5rem; text-align:center; }
-  .ts-temp .v { font-size:1.35rem; font-weight:700; color:var(--text); font-family:'JetBrains Mono',monospace; }
-  .ts-temp .l { font-size:.7rem; color:var(--muted); margin-top:.15rem; }
-  .ts-row { display:grid; grid-template-columns:110px 1fr; gap:.4rem .6rem; align-items:center; margin-bottom:.4rem; font-size:.85rem; }
+  .ts-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
+  .ts-msg { font-size:.76rem; margin-top:.6rem; min-height:1.1em; text-align:center; }
+  .ts-msg.ok { color:var(--green); } .ts-msg.err { color:var(--red); }
+
+  /* ---- Boîtier télécommande ---- */
+  .rc { max-width:330px; margin:0 auto; padding:16px 16px 18px; border-radius:30px 30px 38px 38px;
+        background:linear-gradient(180deg,#f4f5f7 0%,#e3e6ea 100%); border:1px solid #c9ced6;
+        box-shadow:0 10px 24px rgba(0,0,0,.35), inset 0 1px 0 #fff; color:#2b3038; }
+  .rc-brand { text-align:center; font-size:.62rem; font-weight:800; letter-spacing:.32em; color:#8a919c; margin:0 0 9px; }
+
+  /* ---- Écran LCD ---- */
+  .lcd { border-radius:10px; padding:10px 12px 8px; background:linear-gradient(165deg,#d5dfcb,#bccab0);
+         color:#16200e; border:2px solid #555c66; box-shadow:inset 0 2px 8px rgba(0,0,0,.28);
+         font-family:'Inter',sans-serif; user-select:none; }
+  .lcd .off { opacity:.12; }
+  .lcd-top { display:flex; justify-content:space-between; align-items:center; padding-bottom:6px; border-bottom:1px solid rgba(22,32,14,.18); }
+  .lcd-mode { display:flex; flex-direction:column; align-items:center; gap:1px; width:44px; }
+  .lcd-mode svg { width:20px; height:20px; display:block; }
+  .lcd-mode b { font-size:20px; line-height:20px; font-weight:800; }
+  .lcd-mode small { font-size:.56rem; font-weight:800; letter-spacing:.04em; }
+  .lcd-mid { display:grid; grid-template-columns:1fr auto; align-items:center; padding:6px 0 4px; }
+  .lcd-temp { display:flex; align-items:flex-start; justify-content:center; }
+  .lcd-digits { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:4.4rem; line-height:.95; letter-spacing:-.05em; }
+  .lcd-unit { font-weight:800; font-size:1.25rem; margin-top:.35rem; margin-left:.15rem; }
+  .lcd-cap { text-align:center; font-size:.58rem; font-weight:800; letter-spacing:.18em; margin-top:-2px; }
+  .lcd-flags { display:flex; flex-direction:column; gap:3px; font-weight:800; font-size:.72rem; text-align:right; }
+  .lcd-bot { display:flex; justify-content:space-between; align-items:flex-end; padding-top:6px; border-top:1px solid rgba(22,32,14,.18); font-weight:800; font-size:.68rem; }
+  .lcd-fan { display:flex; align-items:flex-end; gap:6px; }
+  .lcd-fan .auto { border:1.5px solid currentColor; border-radius:3px; padding:0 3px; line-height:1.2; }
+  .lcd-fan .bars { display:flex; align-items:flex-end; gap:2px; }
+  .lcd-fan .bars i { display:block; width:8px; background:currentColor; border-radius:1px; }
+  .lcd-big-off { font-family:'JetBrains Mono',monospace; font-weight:800; font-size:3.4rem; text-align:center; letter-spacing:.08em; }
+
+  /* ---- Relevés ---- */
+  .rc-read { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:12px 0 14px; }
+  .rc-read > div { background:#fff; border:1px solid #d6dae0; border-radius:10px; padding:6px 2px 5px; text-align:center; }
+  .rc-read .v { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:.95rem; color:#1f2630; white-space:nowrap; }
+  .rc-read .l { font-size:.58rem; font-weight:700; color:#7c8490; text-transform:uppercase; letter-spacing:.06em; margin-top:1px; }
+
+  /* ---- Touches ---- */
+  .rc-row { display:flex; justify-content:center; align-items:center; gap:10px; margin-top:10px; }
+  .rk { border:none; cursor:pointer; font-family:'Inter',sans-serif; font-weight:800; color:#2b3038;
+        background:linear-gradient(180deg,#ffffff,#e9ecf0); border-radius:12px; min-width:86px; height:38px;
+        font-size:.7rem; letter-spacing:.06em; box-shadow:0 2px 0 #b9bfc8, 0 3px 6px rgba(0,0,0,.12); transition:transform .05s, box-shadow .05s; }
+  .rk:active:not(:disabled) { transform:translateY(2px); box-shadow:0 0 0 #b9bfc8, 0 1px 2px rgba(0,0,0,.15); }
+  .rk:disabled { opacity:.45; cursor:not-allowed; }
+  .rk.lit { background:linear-gradient(180deg,#2f6fe0,#1f56b8); color:#fff; box-shadow:0 2px 0 #163f87, 0 3px 8px rgba(47,111,224,.4); }
+  .rk-power { width:62px; height:62px; min-width:0; border-radius:50%; font-size:1.5rem;
+              background:radial-gradient(circle at 35% 30%,#ff7a6e,#d42f22); color:#fff; box-shadow:0 3px 0 #8f1d14, 0 4px 10px rgba(212,47,34,.45); }
+  .rk-power.lit { background:radial-gradient(circle at 35% 30%,#59d98a,#16a34a); box-shadow:0 3px 0 #0e6b31, 0 4px 12px rgba(22,163,74,.5); }
+  .rk-temp { display:flex; flex-direction:column; border-radius:30px; overflow:hidden; box-shadow:0 2px 0 #b9bfc8, 0 3px 6px rgba(0,0,0,.12); }
+  .rk-temp .rk { border-radius:0; min-width:96px; height:34px; box-shadow:none; font-size:1rem; }
+  .rk-temp .rk + .rk { border-top:1px solid #d3d7dd; }
+  .rk-temp-lbl { font-size:.55rem; font-weight:800; letter-spacing:.14em; color:#8a919c; text-align:center; margin-top:3px; }
+  .rk-seg { display:flex; border-radius:12px; overflow:hidden; box-shadow:0 2px 0 #b9bfc8, 0 3px 6px rgba(0,0,0,.12); }
+  .rk-seg .rk { min-width:0; width:62px; border-radius:0; box-shadow:none; height:32px; }
+  .rk-seg .rk + .rk { border-left:1px solid #d3d7dd; }
+  .rc-lbl { text-align:center; font-size:.55rem; font-weight:800; letter-spacing:.14em; color:#8a919c; margin-top:12px; }
+
+  /* ---- Volets repliables ---- */
+  .ts-more { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.6rem; font-size:.8rem; color:var(--muted); }
+  .ts-more summary { cursor:pointer; font-weight:600; color:var(--text2); list-style:none; }
+  .ts-more summary::before { content:'▸ '; } .ts-more[open] summary::before { content:'▾ '; }
+  .ts-row { display:grid; grid-template-columns:110px 1fr; gap:.4rem .6rem; align-items:center; margin:.4rem 0; font-size:.82rem; }
   .ts-row label { color:var(--muted); font-weight:500; }
-  .ts-row select, .ts-row input { padding:.3rem .45rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.85rem; }
-  .ts-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.82rem; font-weight:600; }
+  .ts-row select { padding:.3rem .45rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.82rem; }
+  .ts-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
   .ts-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   .ts-btn.danger  { background:var(--red); border-color:var(--red); color:#fff; }
   .ts-btn:disabled { opacity:.5; cursor:not-allowed; }
   .ts-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.6rem; }
-  .ts-meta { margin-top:.9rem; padding-top:.7rem; border-top:1px solid var(--border); font-size:.75rem; color:var(--muted); line-height:1.55; }
-  .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--text2); }
-  .ts-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.8rem; margin-bottom:.7rem; }
-  .ts-msg { font-size:.78rem; margin-top:.45rem; min-height:1em; }
-
-  /* ---- Afficheur façon télécommande (segments éteints = « fantômes ») ---- */
-  .lcd { display:grid; grid-template-columns:auto 1fr auto; gap:.2rem .7rem; align-items:center;
-         background:linear-gradient(160deg,#cfd9c6,#b9c6ae); color:#17210f; border-radius:8px;
-         border:3px solid #3b4252; box-shadow:inset 0 2px 6px rgba(0,0,0,.25); padding:.6rem .8rem .5rem; margin-bottom:.8rem;
-         font-family:'Inter',sans-serif; user-select:none; }
-  .lcd .off { opacity:.13; }
-  .lcd-modes { display:flex; flex-direction:column; gap:.18rem; align-items:center; }
-  .lcd-modes svg, .lcd-modes span { width:18px; height:18px; display:block; }
-  .lcd-modes span { font-weight:800; font-size:16px; line-height:18px; text-align:center; }
-  .lcd-main { display:flex; align-items:flex-start; justify-content:center; gap:.2rem; }
-  .lcd-digits { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:3.6rem; line-height:1; letter-spacing:-.04em; }
-  .lcd-unit { font-weight:700; font-size:1.1rem; margin-top:.35rem; }
-  .lcd-flags { display:flex; flex-direction:column; gap:.1rem; font-weight:800; font-size:.78rem; letter-spacing:.02em; }
-  .lcd-fan { grid-column:1 / span 2; display:flex; align-items:flex-end; gap:.35rem; }
-  .lcd-fan .auto { font-weight:800; font-size:.72rem; border:1.5px solid currentColor; border-radius:3px; padding:0 .2rem; line-height:1.15; }
-  .lcd-fan .bars { display:flex; align-items:flex-end; gap:2px; }
-  .lcd-fan .bars i { display:block; width:9px; background:currentColor; border-radius:1px; }
-  .lcd-swing { font-size:.72rem; font-weight:700; text-align:right; }
-  .lcd-extra { font-size:.7rem; font-weight:700; text-align:right; min-height:1em; }
-  .ts-readings { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; margin-bottom:.8rem; }
-  .ts-readings .ts-temp .v { font-size:1.15rem; }
-  .ts-msg.ok { color:var(--green); } .ts-msg.err { color:var(--red); }
+  .ts-meta { line-height:1.6; font-size:.74rem; margin-top:.4rem; }
+  .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.71rem; color:var(--text2); }
 </style>
 
 <div class="page-hdr">
@@ -90,11 +124,22 @@
   const opts = (kind, list, cur) => list.map(v =>
     `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc((LABELS[kind] || {})[v] || v)}</option>`).join('');
 
+  const MODE_CYCLE = ['heat_cool', 'cool', 'dry', 'heat', 'fan_only'];
+  const FAN_CYCLE = ['auto', 'quiet', 'low', 'low_medium', 'medium', 'medium_high', 'high'];
+  const SWING_CYCLE = ['off', 'vertical'];
+  const pending = {};              // node → { champs envoyés, expire } : affichage immédiat
+  const openDetails = {};          // node → Set des volets ouverts
+  const view = (node, st) => {
+    const p = pending[node];
+    if (!p || Date.now() > p.until) return st;
+    return { ...st, ...p.fields };
+  };
+
   function card(u) {
-    const st = u.state || {};
+    const st = view(u.node, u.state || {});
     const hasAc = ['power','mode','target_temp','current_temp'].some(k => st[k] !== undefined);
     const online = u.availability === 'online';
-    const badge = u.availability === 'online' ? '<span class="ts-badge ts-on">En ligne</span>'
+    const badge = online ? '<span class="ts-badge ts-on">En ligne</span>'
                 : u.availability ? `<span class="ts-badge ts-off">${esc(u.availability)}</span>`
                 : '<span class="ts-badge ts-unk">Inconnu</span>';
     const fw = u.firmware || {};
@@ -102,40 +147,77 @@
     const tgt = st.target_temp ?? 21;
     const tOpts = []; for (let t = c.target_min_c; t <= c.target_max_c; t++) tOpts.push(t);
     const img = u.ota_image;
+    const isOn = st.power === true;
+    const dis = online && hasAc ? '' : 'disabled';
+    const disOn = online && hasAc && isOn ? '' : 'disabled';
+    const pr = st.preset;
+    const lvl = st.pwr_level ?? 100;
+    const kwh = st.energy_today_wh !== undefined ? (st.energy_today_wh / 1000).toFixed(2) : null;
+    const open = k => (openDetails[u.node] && openDetails[u.node].has(k)) ? ' open' : '';
     return `
     <div class="ts-card" data-node="${esc(u.node)}">
       <div class="ts-head"><span class="ts-name">${esc(u.node)}</span>${badge}</div>
-      ${hasAc ? '' : `<div class="ts-warn">Aucune donnée reçue du climatiseur (liaison série ESP32 ↔ unité intérieure). Les commandes sont transmises à l'ESP32 mais ne peuvent pas être confirmées.</div>`}
-      ${lcd(st, hasAc)}
-      <div class="ts-readings">
-        <div class="ts-temp"><div class="v">${fmtT(st.current_temp)}</div><div class="l">Pièce</div></div>
-        <div class="ts-temp"><div class="v">${fmtT(st.outdoor_temp)}</div><div class="l">Extérieur</div></div>
-        <div class="ts-temp"><div class="v">${st.power_w ?? '—'}${st.power_w !== undefined ? ' W' : ''}</div><div class="l">Puissance</div></div>
-        <div class="ts-temp"><div class="v">${st.energy_today_wh !== undefined ? (st.energy_today_wh/1000).toFixed(2) + ' kWh' : '—'}</div><div class="l">Aujourd'hui</div></div>
-      </div>
-      ${consoNote(st, hasAc)}
-      <div class="ts-row"><label>Mode</label><select data-f="mode">${opts('mode', c.mode, st.mode ?? 'off')}</select></div>
-      <div class="ts-row"><label>Consigne</label><select data-f="target_temp">${tOpts.map(t => `<option value="${t}"${t === tgt ? ' selected' : ''}>${t} °C</option>`).join('')}</select></div>
-      <div class="ts-row"><label>Ventilation</label><select data-f="fan">${opts('fan', c.fan, st.fan ?? 'auto')}</select></div>
-      <div class="ts-row"><label>Volets</label><select data-f="swing">${opts('swing', c.swing, st.swing ?? 'off')}</select></div>
-      <div class="ts-row"><label>Préréglage</label><select data-f="preset">${opts('preset', c.preset, st.preset ?? 'standard')}</select></div>
-      <div class="ts-row"><label>Puissance</label><select data-f="power_level">${opts('power_level', c.power_level, st.pwr_level ?? 100)}</select></div>
-      <div class="ts-actions">
-        <button class="ts-btn primary" data-act="apply" ${online ? '' : 'disabled'}>Appliquer</button>
-        <button class="ts-btn" data-act="on" ${online ? '' : 'disabled'}>Marche</button>
-        <button class="ts-btn" data-act="off" ${online ? '' : 'disabled'}>Arrêt</button>
-        <button class="ts-btn" data-act="cancel">Annuler</button>
+      ${hasAc ? '' : `<div class="ts-warn">Aucune donnée reçue du climatiseur (liaison série ESP32 ↔ unité intérieure).</div>`}
+      <div class="rc">
+        <div class="rc-brand">TOSHIBA</div>
+        ${lcd(st, hasAc)}
+        <div class="rc-read">
+          <div><div class="v">${fmtT(st.current_temp)}</div><div class="l">Pièce</div></div>
+          <div><div class="v">${fmtT(st.outdoor_temp)}</div><div class="l">Extérieur</div></div>
+          <div title="${st.power_w === undefined ? "Estimée sur 5 min à partir du compteur d'énergie de l'unité" : ''}"><div class="v">${st.power_w !== undefined ? st.power_w + ' W' : '—'}</div><div class="l">Puissance</div></div>
+          <div title="${kwh === null ? consoWhy(st) : ''}"><div class="v">${kwh !== null ? kwh + ' kWh' : '—'}</div><div class="l">Aujourd'hui</div></div>
+        </div>
+        <div class="rc-row">
+          <button class="rk rk-power ${isOn ? 'lit' : ''}" data-cmd="power" ${dis} title="${isOn ? 'Arrêter' : 'Mettre en marche'}">⏻</button>
+          <div>
+            <div class="rk-temp">
+              <button class="rk" data-cmd="temp_up" ${disOn} title="Consigne +1 °C">▲</button>
+              <button class="rk" data-cmd="temp_down" ${disOn} title="Consigne −1 °C">▼</button>
+            </div>
+            <div class="rk-temp-lbl">TEMP</div>
+          </div>
+        </div>
+        <div class="rc-row">
+          <button class="rk" data-cmd="mode" ${disOn}>MODE</button>
+          <button class="rk" data-cmd="fan" ${disOn}>VENT</button>
+          <button class="rk ${isOn && st.swing && st.swing !== 'off' ? 'lit' : ''}" data-cmd="swing" ${disOn}>VOLETS</button>
+        </div>
+        <div class="rc-row">
+          <button class="rk ${isOn && (pr === 'hi_power') ? 'lit' : ''}" data-cmd="preset" data-v="hi_power" ${disOn}>Hi POWER</button>
+          <button class="rk ${isOn && (pr === 'eco') ? 'lit' : ''}" data-cmd="preset" data-v="eco" ${disOn}>ECO</button>
+          <button class="rk ${isOn && (pr === 'silent_1' || pr === 'silent_2') ? 'lit' : ''}" data-cmd="preset" data-v="silent_1" ${disOn}>SILENT</button>
+        </div>
+        <div class="rc-lbl">PUISSANCE MAX</div>
+        <div class="rc-row" style="margin-top:4px">
+          <div class="rk-seg">${c.power_level.map(p => `<button class="rk ${p === lvl ? 'lit' : ''}" data-cmd="power_level" data-v="${p}" ${disOn}>${p} %</button>`).join('')}</div>
+        </div>
       </div>
       <div class="ts-msg" data-msg></div>
-      <div class="ts-meta">
-        Disponibilité : ${esc(u.availability || '—')} (${ago(u.availability_at)})<br>
-        Dernier état : ${ago(u.state_at)}${st.self_clean ? ' · auto-nettoyage en cours' : ''}<br>
-        ${netLine(u)}
-        Firmware : <code>${esc(fw.version || '—')}</code> · build <code>${esc(fw.build || '—')}</code> · slot <code>${esc(fw.slot || '—')}</code> · WiFi <code>${esc(fw.wifi_cred || '—')}</code><br>
-        OTA : ${esc(u.ota_status || '—')}${u.ota_status_at ? ' (' + ago(u.ota_status_at) + ')' : ''}<br>
-        Image : ${img ? `<code>${esc(img.file)}</code> ${(img.size/1024).toFixed(0)} Kio, ${img.modified ? new Date(img.modified).toLocaleString('fr-FR') : ''}` : 'aucune'}
-        <div class="ts-actions"><button class="ts-btn danger" data-act="ota" ${online && img ? '' : 'disabled'}>Mettre à jour (OTA)</button></div>
-      </div>
+
+      <details class="ts-more" data-k="adv"${open('adv')}>
+        <summary>Réglages avancés</summary>
+        <div class="ts-row"><label>Mode</label><select data-f="mode">${opts('mode', c.mode, st.mode ?? 'off')}</select></div>
+        <div class="ts-row"><label>Consigne</label><select data-f="target_temp">${tOpts.map(t => `<option value="${t}"${t === tgt ? ' selected' : ''}>${t} °C</option>`).join('')}</select></div>
+        <div class="ts-row"><label>Ventilation</label><select data-f="fan">${opts('fan', c.fan, st.fan ?? 'auto')}</select></div>
+        <div class="ts-row"><label>Volets</label><select data-f="swing">${opts('swing', c.swing, st.swing ?? 'off')}</select></div>
+        <div class="ts-row"><label>Préréglage</label><select data-f="preset">${opts('preset', c.preset, st.preset ?? 'standard')}</select></div>
+        <div class="ts-actions">
+          <button class="ts-btn primary" data-act="apply" ${online ? '' : 'disabled'}>Appliquer</button>
+          <button class="ts-btn" data-act="cancel">Annuler</button>
+        </div>
+      </details>
+
+      <details class="ts-more" data-k="tech"${open('tech')}>
+        <summary>Informations techniques</summary>
+        <div class="ts-meta">
+          Disponibilité : ${esc(u.availability || '—')} (${ago(u.availability_at)}) · dernier état ${ago(u.state_at)}${st.self_clean ? ' · auto-nettoyage en cours' : ''}<br>
+          ${netLine(u)}
+          Firmware : <code>${esc(fw.version || '—')}</code> · build <code>${esc(fw.build || '—')}</code> · slot <code>${esc(fw.slot || '—')}</code> · WiFi <code>${esc(fw.wifi_cred || '—')}</code><br>
+          OTA : ${esc(u.ota_status || '—')}${u.ota_status_at ? ' (' + ago(u.ota_status_at) + ')' : ''}<br>
+          Image : ${img ? `<code>${esc(img.file)}</code> ${(img.size/1024).toFixed(0)} Kio, ${img.modified ? new Date(img.modified).toLocaleString('fr-FR') : ''}` : 'aucune'}
+          <div class="ts-actions"><button class="ts-btn danger" data-act="ota" ${online && img ? '' : 'disabled'}>Mettre à jour (OTA)</button></div>
+        </div>
+      </details>
     </div>`;
   }
 
@@ -154,47 +236,51 @@
   function lcd(st, hasAc) {
     const isOn = st.power === true;
     const mode = isOn ? st.mode : null;
-    const digits = !hasAc || st.target_temp === undefined ? '--' : String(st.target_temp).padStart(2, ' ');
     const fan = isOn ? st.fan : null;
     const lvl = FAN_LEVEL[fan] || 0;
     const bars = [1,2,3,4,5].map(i => `<i class="${on(lvl >= i)}" style="height:${3 + i * 3}px"></i>`).join('');
     const pr = isOn ? st.preset : null;
+    const m = (k, inner, label) => `<div class="lcd-mode ${on(mode === k)}">${inner}<small>${label}</small></div>`;
+    const centre = !hasAc
+      ? `<div class="lcd-temp"><span class="lcd-digits">--</span><span class="lcd-unit">°C</span></div><div class="lcd-cap">PAS DE LIAISON</div>`
+      : !isOn
+      ? `<div class="lcd-big-off">OFF</div><div class="lcd-cap">CONSIGNE ${esc(st.target_temp ?? '--')} °C</div>`
+      : `<div class="lcd-temp"><span class="lcd-digits">${esc(st.target_temp ?? '--')}</span><span class="lcd-unit">°C</span></div><div class="lcd-cap">CONSIGNE</div>`;
     return `
       <div class="lcd" title="Afficheur façon télécommande (état lu sur l'unité)">
-        <div class="lcd-modes">
-          <span class="${on(mode === 'heat_cool')}">A</span>
-          <div class="${on(mode === 'cool')}">${ICON.cool}</div>
-          <div class="${on(mode === 'dry')}">${ICON.dry}</div>
-          <div class="${on(mode === 'heat')}">${ICON.heat}</div>
-          <div class="${on(mode === 'fan_only')}">${ICON.fan}</div>
+        <div class="lcd-top">
+          ${m('heat_cool', '<b>A</b>', 'AUTO')}
+          ${m('cool', ICON.cool, 'FROID')}
+          ${m('dry', ICON.dry, 'DÉSHU.')}
+          ${m('heat', ICON.heat, 'CHAUD')}
+          ${m('fan_only', ICON.fan, 'VENTIL.')}
         </div>
-        <div class="lcd-main ${on(isOn || !hasAc)}">
-          <span class="lcd-digits">${esc(digits)}</span><span class="lcd-unit">°C</span>
+        <div class="lcd-mid">
+          <div>${centre}</div>
+          <div class="lcd-flags">
+            <span class="${on(pr === 'hi_power')}">Hi POWER</span>
+            <span class="${on(pr === 'eco')}">ECO</span>
+            <span class="${on(pr === 'silent_1' || pr === 'silent_2')}">SILENT</span>
+            <span class="${on(isOn && st.pwr_level && st.pwr_level < 100)}">${isOn && st.pwr_level < 100 ? 'MAX ' + st.pwr_level + '%' : 'MAX 75%'}</span>
+          </div>
         </div>
-        <div class="lcd-flags">
-          <span class="${on(pr === 'hi_power')}">Hi POWER</span>
-          <span class="${on(pr === 'eco')}">ECO</span>
-          <span class="${on(pr === 'silent_1' || pr === 'silent_2')}">SILENT</span>
-          <span class="${on(hasAc && !isOn)}">OFF</span>
-        </div>
-        <div class="lcd-fan">
-          <span class="auto ${on(fan === 'auto')}">AUTO</span>
-          <span style="width:16px;height:16px" class="${on(fan === 'quiet')}">${ICON.fan}</span>
-          <span class="bars">${bars}</span>
-        </div>
-        <div>
-          <div class="lcd-swing ${on(isOn && SWING_TXT[st.swing])}">${SWING_TXT[st.swing] || '⇕ VOLETS'}</div>
-          <div class="lcd-extra">${isOn && PRESET_EXTRA[pr] ? PRESET_EXTRA[pr] : ''}</div>
+        <div class="lcd-bot">
+          <div class="lcd-fan">
+            <span class="auto ${on(fan === 'auto')}">AUTO</span>
+            <span class="${on(fan === 'quiet')}">QUIET</span>
+            <span class="bars">${bars}</span>
+          </div>
+          <div>
+            <span class="${on(isOn && st.swing && st.swing !== 'off')}">${SWING_TXT[st.swing] || '⇕ VOLETS'}</span>
+            ${isOn && PRESET_EXTRA[pr] ? ' · ' + PRESET_EXTRA[pr] : ''}
+          </div>
         </div>
       </div>`;
   }
 
-  function consoNote(st, hasAc) {
-    if (!hasAc) return '';
-    if (st.energy_today_wh !== undefined) return '';
-    const why = st.clock_set ? "l'unité ne renvoie pas (encore) de compteur d'énergie — modèle peut-être non compatible"
-                             : "horloge de l'unité pas encore réglée (heure réseau en attente)";
-    return `<div class="ts-warn">Consommation indisponible : ${why}.</div>`;
+  function consoWhy(st) {
+    return st.clock_set ? "L'unité n'a pas encore renvoyé de compteur d'énergie"
+                        : "Horloge de l'unité pas encore réglée (heure réseau en attente)";
   }
 
   function netLine(u) {
@@ -244,35 +330,88 @@
     }
   }
 
-  document.getElementById('ts-grid').addEventListener('change', e => {
+  const tempTimers = {};
+  async function sendKey(node, fields, label) {
+    pending[node] = { fields: { ...(pending[node] && Date.now() < pending[node].until ? pending[node].fields : {}), ...fields }, until: Date.now() + 8000 };
+    render(node);
+    const body = { ...fields };
+    if ('pwr_level' in body) { body.power_level = body.pwr_level; delete body.pwr_level; }
+    try {
+      await post(`/api/v1/toshiba/${encodeURIComponent(node)}/command`, body);
+      msg(node, `${label} — envoyé`, true);
+    } catch (e) {
+      delete pending[node]; render(node);
+      msg(node, `Échec : ${e.message}`, false);
+    }
+  }
+
+  function key(node, b) {
+    const u = units[node]; if (!u) return;
+    const st = view(node, u.state || {});
+    const cmd = b.dataset.cmd;
+    const next = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
+    if (cmd === 'power') return sendKey(node, { power: !(st.power === true) }, st.power ? 'Arrêt' : 'Marche');
+    if (cmd === 'mode') { const v = next(MODE_CYCLE, st.mode); return sendKey(node, { mode: v }, `Mode ${LABELS.mode[v]}`); }
+    if (cmd === 'fan') { const v = next(FAN_CYCLE, st.fan); return sendKey(node, { fan: v }, `Ventilation ${LABELS.fan[v]}`); }
+    if (cmd === 'swing') { const v = next(SWING_CYCLE, st.swing === 'off' ? 'off' : 'vertical'); return sendKey(node, { swing: v }, `Volets ${LABELS.swing[v]}`); }
+    if (cmd === 'preset') { const v = (st.preset === b.dataset.v || (b.dataset.v === 'silent_1' && st.preset === 'silent_2')) ? 'standard' : b.dataset.v; return sendKey(node, { preset: v }, `Préréglage ${LABELS.preset[v]}`); }
+    if (cmd === 'power_level') { const v = Number(b.dataset.v); return sendKey(node, { pwr_level: v }, `Puissance max ${v} %`); }
+    if (cmd === 'temp_up' || cmd === 'temp_down') {
+      const d = cmd === 'temp_up' ? 1 : -1;
+      const t = Math.min(choices.target_max_c, Math.max(choices.target_min_c, (st.target_temp ?? 21) + d));
+      pending[node] = { fields: { ...(pending[node] && Date.now() < pending[node].until ? pending[node].fields : {}), target_temp: t }, until: Date.now() + 8000 };
+      render(node);
+      clearTimeout(tempTimers[node]);      // plusieurs appuis rapides → une seule commande
+      tempTimers[node] = setTimeout(() => sendKey(node, { target_temp: t }, `Consigne ${t} °C`), 700);
+    }
+  }
+
+  const grid = document.getElementById('ts-grid');
+  grid.addEventListener('change', e => {
     const c = e.target.closest('.ts-card'); if (c) editing.add(c.dataset.node);
   });
-  document.getElementById('ts-grid').addEventListener('click', e => {
+  grid.addEventListener('toggle', e => {
+    const d = e.target.closest('details[data-k]'); if (!d) return;
+    const node = d.closest('.ts-card').dataset.node;
+    openDetails[node] = openDetails[node] || new Set();
+    d.open ? openDetails[node].add(d.dataset.k) : openDetails[node].delete(d.dataset.k);
+  }, true);
+  grid.addEventListener('click', e => {
+    const k = e.target.closest('button[data-cmd]');
+    if (k) { key(k.closest('.ts-card').dataset.node, k); return; }
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const c = b.closest('.ts-card');
     b.disabled = true;
     act(c.dataset.node, b.dataset.act, c).finally(() => { b.disabled = false; });
   });
 
+  const units = {};
+  function render(node) {
+    const u = units[node]; if (!u) return;
+    const old = grid.querySelector(`.ts-card[data-node="${CSS.escape(node)}"]`);
+    if (old && editing.has(node)) return;          // ne pas écraser une saisie en cours
+    const keepMsg = old ? old.querySelector('[data-msg]').outerHTML : null;
+    const tmp = document.createElement('div'); tmp.innerHTML = card(u).trim();
+    const fresh = tmp.firstElementChild;
+    if (keepMsg) fresh.querySelector('[data-msg]').outerHTML = keepMsg;
+    old ? old.replaceWith(fresh) : grid.appendChild(fresh);
+  }
+
   async function load() {
     try {
       const r = await fetch('/api/v1/toshiba');
       const j = await r.json();
       choices = j.choices;
-      const grid = document.getElementById('ts-grid');
       document.getElementById('ts-empty').style.display = j.units.length ? 'none' : '';
       document.getElementById('ts-count').textContent = `${j.units.length} unité(s)`;
       document.getElementById('ts-ts').textContent = new Date().toLocaleTimeString('fr-FR');
       const seen = new Set();
       for (const u of j.units) {
         seen.add(u.node);
-        const old = grid.querySelector(`.ts-card[data-node="${CSS.escape(u.node)}"]`);
-        if (old && editing.has(u.node)) continue;          // ne pas écraser une saisie en cours
-        const keepMsg = old ? old.querySelector('[data-msg]').outerHTML : null;
-        const tmp = document.createElement('div'); tmp.innerHTML = card(u).trim();
-        const fresh = tmp.firstElementChild;
-        if (keepMsg) fresh.querySelector('[data-msg]').outerHTML = keepMsg;
-        old ? old.replaceWith(fresh) : grid.appendChild(fresh);
+        units[u.node] = u;
+        const p = pending[u.node];       // état confirmé par l'unité → l'affichage provisoire s'efface
+        if (p && Object.entries(p.fields).every(([k, v]) => (u.state || {})[k] === v)) delete pending[u.node];
+        render(u.node);
       }
       grid.querySelectorAll('.ts-card').forEach(c => { if (!seen.has(c.dataset.node)) c.remove(); });
     } catch (e) {
