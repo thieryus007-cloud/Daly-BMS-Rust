@@ -195,6 +195,11 @@ fn main() -> anyhow::Result<()> {
                         client.start(now); // handshake complet sur le nouveau câblage
                         done.push(format!("uart_swap={sw}"));
                     }
+                    if let Some([tx, rx]) = req.uart_pins {
+                        uart.set_pins(tx, rx)?;
+                        client.start(now);
+                        done.push(format!("uart_pins=tx{tx}/rx{rx}"));
+                    }
                     let net_done = net.apply_diag(&mut wifi, &req)?;
                     if !net_done.is_empty() {
                         done.push(net_done);

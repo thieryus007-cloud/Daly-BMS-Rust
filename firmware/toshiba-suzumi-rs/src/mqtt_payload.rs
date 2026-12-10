@@ -350,6 +350,8 @@ pub struct DiagRequest {
     pub restart: Option<bool>,
     /// Inverse TX/RX de la liaison série par logiciel (true) ou rétablit (false).
     pub uart_swap: Option<bool>,
+    /// Route la liaison série sur `[tx, rx]` (numéros GPIO), sans persistance.
+    pub uart_pins: Option<[i32; 2]>,
 }
 
 /// Parse et valide un réglage de diagnostic.
@@ -389,6 +391,7 @@ mod tests {
         assert!(parse_diag(r#"{"tx_power_dbm":25}"#).is_err());
         assert!(parse_diag(r#"{"protocol":"ax"}"#).is_err());
         assert!(parse_diag(r#"{"reboot":true}"#).is_err(), "champ inconnu refusé");
+        assert_eq!(parse_diag(r#"{"uart_pins":[33,16]}"#).unwrap().uart_pins, Some([33, 16]));
         assert_eq!(parse_diag(r#"{"protocol":"bg","ps":"none"}"#).unwrap().protocol.as_deref(), Some("bg"));
     }
 

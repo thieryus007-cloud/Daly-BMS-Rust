@@ -25,9 +25,14 @@ pub struct ToshibaUart {
     pub tx_frames: u32,
     /// Derniers octets reçus (bruts), pour diagnostic.
     last_rx: std::collections::VecDeque<u8>,
-    /// TX/RX inversés par logiciel (TX=GPIO32, RX=GPIO33).
-    pub swapped: bool,
+    /// Broches actuellement routées vers UART1 (diagnostic, changeables à chaud).
+    tx_gpio: i32,
+    rx_gpio: i32,
 }
+
+/// Broches autorisées pour un routage à chaud : GPIO libres de l'ESP32-WROOM-32U
+/// (ni flash, ni strapping critique, ni entrée seule pour TX).
+pub const ALLOWED_PINS: [i32; 13] = [4, 13, 14, 16, 17, 18, 19, 21, 23, 25, 26, 27, 32];
 
 const TX_GPIO: i32 = 33;
 const RX_GPIO: i32 = 32;
@@ -52,24 +57,35 @@ impl ToshibaUart {
             rx_bytes: 0,
             tx_frames: 0,
             last_rx: std::collections::VecDeque::with_capacity(32),
-            swapped: false,
+            tx_gpio: TX_GPIO,
+            rx_gpio: RX_GPIO,
         })
     }
 
     /// Inverse (ou rétablit) TX et RX par le multiplexeur GPIO, sans recâblage.
-    /// Les deux broches sont d'abord réinitialisées : `uart_set_pin` ne
-    /// détache pas l'ancienne broche TX de la sortie UART.
     pub fn set_swapped(&mut self, swapped: bool) -> anyhow::Result<()> {
-        use esp_idf_svc::sys;
         let (tx, rx) = if swapped { (RX_GPIO, TX_GPIO) } else { (TX_GPIO, RX_GPIO) };
-        // SAFETY : broches et port UART1 possédés par ce pilote.
+        self.set_pins(tx, rx)
+    }
+
+    /// Route UART1 sur `tx`/`rx` (non persistant). Les anciennes broches sont
+    /// réinitialisées : `uart_set_pin` ne détache pas l'ancienne broche TX.
+    pub fn set_pins(&mut self, tx: i32, rx: i32) -> anyhow::Result<()> {
+        use esp_idf_svc::sys;
+        let ok = |p: i32| p == TX_GPIO || ALLOWED_PINS.contains(&p);
+        if tx == rx || !ok(tx) || !ok(rx) {
+            anyhow::bail!("broches refusées : tx={tx} rx={rx}");
+        }
+        // SAFETY : port UART1 possédé par ce pilote ; broches validées ci-dessus.
         unsafe {
-            sys::esp!(sys::gpio_reset_pin(TX_GPIO))?;
-            sys::esp!(sys::gpio_reset_pin(RX_GPIO))?;
+            for p in [self.tx_gpio, self.rx_gpio, tx, rx] {
+                sys::esp!(sys::gpio_reset_pin(p))?;
+            }
             sys::esp!(sys::uart_set_pin(sys::uart_port_t_UART_NUM_1, tx, rx, -1, -1))?;
             sys::esp!(sys::uart_flush_input(sys::uart_port_t_UART_NUM_1))?;
         }
-        self.swapped = swapped;
+        self.tx_gpio = tx;
+        self.rx_gpio = rx;
         log::warn!("UART : TX=GPIO{tx}, RX=GPIO{rx}");
         Ok(())
     }
@@ -77,11 +93,12 @@ impl ToshibaUart {
     /// Diagnostic série en JSON (publié sur `<base>/uart`).
     pub fn stats_json(&self, client: &Client) -> String {
         let hex: Vec<String> = self.last_rx.iter().map(|b| format!("{b:02x}")).collect();
-        let (tx, rx) = if self.swapped { (RX_GPIO, TX_GPIO) } else { (TX_GPIO, RX_GPIO) };
+        // SAFETY : lecture seule du niveau d'entrée de la broche RX.
+        let rx_level = unsafe { esp_idf_svc::sys::gpio_get_level(self.rx_gpio) };
         serde_json::json!({
-            "tx_gpio": tx,
-            "rx_gpio": rx,
-            "swapped": self.swapped,
+            "tx_gpio": self.tx_gpio,
+            "rx_gpio": self.rx_gpio,
+            "rx_level": rx_level,
             "rx_bytes": self.rx_bytes,
             "tx_frames": self.tx_frames,
             "frames_ok": client.frames_ok,
