@@ -1,7 +1,7 @@
 //! Couche UART ESP-IDF — relaie les octets entre la carte et [`crate::machine::Client`].
 //!
 //! Aucune logique protocolaire ici : lire → [`Client::on_rx_byte`], écrire ←
-//! [`Client::poll_tx`]. Brochage **figé** à GPIO33 (TX) / GPIO32 (RX) — défauts
+//! [`Client::poll_tx`]. Brochage **figé** à GPIO25 (TX) / GPIO26 (RX) (32/33 endommagés sur Shorai-31, 10/12) — défauts
 //! de [`crate::config::NodeConfig`] (plan §3.2), communs aux 3 unités du projet.
 //! UART**1** utilisé (libère UART0 pour la console/logs ESP-IDF).
 //!
@@ -9,7 +9,7 @@
 //! [`Client::poll_tx`]: crate::machine::Client::poll_tx
 
 use esp_idf_hal::delay::NON_BLOCK;
-use esp_idf_hal::gpio::{AnyIOPin, Gpio32, Gpio33};
+use esp_idf_hal::gpio::{AnyIOPin, Gpio25, Gpio26};
 use esp_idf_hal::uart::{config::Config as UartHalConfig, UartDriver, UART1};
 use esp_idf_hal::units::*;
 
@@ -34,13 +34,13 @@ pub struct ToshibaUart {
 
 /// Broches autorisées pour un routage à chaud : GPIO libres de l'ESP32-WROOM-32U
 /// (ni flash, ni strapping critique, ni entrée seule pour TX).
-pub const ALLOWED_PINS: [i32; 13] = [4, 13, 14, 16, 17, 18, 19, 21, 23, 25, 26, 27, 32];
+pub const ALLOWED_PINS: [i32; 14] = [4, 13, 14, 16, 17, 18, 19, 21, 23, 25, 26, 27, 32, 33];
 
-const TX_GPIO: i32 = 33;
-const RX_GPIO: i32 = 32;
+const TX_GPIO: i32 = 25;
+const RX_GPIO: i32 = 26;
 
 impl ToshibaUart {
-    pub fn new(uart1: UART1<'static>, tx: Gpio33<'static>, rx: Gpio32<'static>) -> anyhow::Result<Self> {
+    pub fn new(uart1: UART1<'static>, tx: Gpio25<'static>, rx: Gpio26<'static>) -> anyhow::Result<Self> {
         let config = UartHalConfig::new()
             .baudrate(Hertz(9_600))
             .parity_even()

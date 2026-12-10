@@ -127,8 +127,8 @@ fn main() -> anyhow::Result<()> {
     let _sntp = esp_idf_svc::sntp::EspSntp::new_default()?;
     let mut uart = ToshibaUart::new(
         peripherals.uart1,
-        peripherals.pins.gpio33,
-        peripherals.pins.gpio32,
+        peripherals.pins.gpio25,
+        peripherals.pins.gpio26,
     )?;
 
     // WiFi + MQTT fonctionnent : ce firmware est confirmé valide (utile si

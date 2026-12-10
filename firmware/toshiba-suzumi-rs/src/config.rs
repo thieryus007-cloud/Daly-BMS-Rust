@@ -83,9 +83,10 @@ pub fn netmask_prefix(netmask: Ipv4Addr) -> Option<u8> {
     (len > 0 && m.checked_shl(len).unwrap_or(0) == 0).then_some(len as u8)
 }
 
-/// GPIO par défaut (convention du composant ESPHome, cf. plan §3.2).
-pub const DEFAULT_TX_PIN: u8 = 33;
-pub const DEFAULT_RX_PIN: u8 = 32;
+/// GPIO par défaut : 25 (TX) / 26 (RX). La référence ESPHome utilise 33/32 ;
+/// abandonnés le 10/12 (broches 32/33 de Shorai-31 tirant les lignes à la masse).
+pub const DEFAULT_TX_PIN: u8 = 25;
+pub const DEFAULT_RX_PIN: u8 = 26;
 
 /// Mode d'adressage IP du nœud.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -329,8 +330,8 @@ mod tests {
         assert_eq!(c.wifi_ssid, "StarTh");
         assert_eq!(c.mqtt_host, "192.168.1.141");
         assert_eq!(c.mqtt_port, 1883);
-        assert_eq!(c.uart_tx_pin, 33);
-        assert_eq!(c.uart_rx_pin, 32);
+        assert_eq!(c.uart_tx_pin, 25);
+        assert_eq!(c.uart_rx_pin, 26);
         assert_eq!(c.ip, IpMode::Dhcp);
         assert!(c.ap_fallback);
         assert!(
