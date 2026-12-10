@@ -1537,8 +1537,8 @@ Le SSID `StarTh` est en défaut (non secret), **mais pas le mot de passe**. Le f
 **flash** via variable d'environnement, lue par `option_env!` :
 
 ```bash
-# Windows PowerShell : $env:WIFI_PASS="Santuario1962"; cargo +esp run --release
-# Linux / macOS      : WIFI_PASS="Santuario1962" cargo +esp run --release
+# Windows PowerShell : $env:WIFI_PASS="<mot de passe saisi au flash>"; cargo +esp run --release
+# Linux / macOS      : WIFI_PASS="<mot de passe saisi au flash>" cargo +esp run --release
 ```
 
 Alternatives : provisionner en **NVS** (persistant, modifiable sans reflash), ou un fichier

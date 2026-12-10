@@ -1,5 +1,8 @@
 # toshiba-suzumi-rs
 
+> **Mise en service d'une unité (câblage validé, flash, OTA, vérifications) :**
+> [docs/toshiba-mise-en-service-shorai.md](../../docs/toshiba-mise-en-service-shorai.md)
+
 Firmware Rust natif (ESP32) pour piloter les climatiseurs **Toshiba Shorai Edge**
 via le connecteur **CN22** (protocole série SUZUMI, 9600 8E1), en remplacement de
 l'adaptateur WiFi Toshiba — **sans ESPHome ni Home Assistant**, MQTT comme seul

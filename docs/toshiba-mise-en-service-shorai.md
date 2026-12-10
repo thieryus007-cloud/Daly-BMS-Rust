@@ -1,0 +1,103 @@
+# Mise en service d'une unité Toshiba Shorai (ESP32 `toshiba-suzumi-rs`)
+
+Procédure validée sur **Shorai-31** le 10/12/2026 : liaison série active, état, horloge
+et commandes OK, card télécommande sur le Pi5. À suivre telle quelle pour **Shorai-32**
+(`192.168.1.42`) et **Shorai-33** (`192.168.1.43`).
+
+![Card télécommande — /dashboard/toshiba](images/toshiba-card-telecommande.png)
+
+---
+
+## 1. Matériel (par unité)
+
+| Élément | Référence |
+|---|---|
+| Carte ESP32 | ESP32-WROOM-32U DevKit (CP2102, USB-C) + antenne IPEX |
+| Bornier | plaque à borniers DT-Y6549 |
+| Adaptateur de niveaux | BSS138 4 voies (HV1–4 / LV1–4, pull-ups 10 kΩ) |
+| Connecteur clim | CN22 de la carte de l'unité intérieure (JST PA 2,0 mm, 5 voies) |
+
+Photos de référence : [carte ESP32](../firmware/toshiba-suzumi-rs/ESP32U.jpeg),
+[level shifter](../firmware/toshiba-suzumi-rs/levelshifter.jpeg).
+
+## 2. Câblage — **validé**
+
+| CN22 | Couleur | Rôle côté clim | Level shifter | ESP32 |
+|:---:|:---:|---|:---:|:---:|
+| 1 | Bleu | RX clim (← ESP) | **HV2** ↔ **LV2** | **GPIO 25** (TX) |
+| 2 | Rose | GND | **GND** | GND |
+| 3 | Noir | +5 V | **HV** | — |
+| 4 | Blanc | TX clim (→ ESP) | **HV1** ↔ **LV1** | **GPIO 26** (RX) |
+| 5 | Rose (extérieur) | — | **ne rien brancher** | — |
+| — | — | — | **LV** | 3V3 de l'ESP |
+
+⚠️ Règles :
+
+1. **Rose = GND, noir = +5 V.** Inverser ces deux fils alimente le level shifter à
+   l'envers : sur Shorai-31, les broches 32/33 de l'ESP ont été rendues inutilisables
+   (lignes tirées à la masse). Vérifier à l'ohmmètre, clim hors secteur : le fil
+   branché sur GND est en continuité avec la masse de la carte de la clim.
+2. **Ne pas utiliser** les broches marquées TX/RX de l'ESP (UART0 = console USB),
+   ni GPIO 32/33 : le firmware utilise **25 (TX) / 26 (RX)**.
+3. Brancher / débrancher l'ESP **uniquement clim hors secteur** (disjoncteur).
+4. Broche 5 du CN22 : jamais connectée.
+
+## 3. Premier flash USB (carte neuve)
+
+Depuis `firmware/toshiba-suzumi-rs`, sous **PowerShell** :
+
+```powershell
+.\tools\flash-and-monitor.ps1 -NodeName Shorai-32     # ou Shorai-33
+```
+
+- Le mot de passe WiFi est **demandé de façon masquée** (ou lu dans `$env:WIFI_PASS`) ;
+  il n'est jamais écrit dans un fichier. Le firmware l'enregistre en NVS : les mises à
+  jour suivantes se font par OTA, sans mot de passe.
+- Maintenir **BOOT** pendant la phase de flash (seule fois où ce bouton est nécessaire).
+- Le nom du nœud fixe l'IP : Shorai-32 → `192.168.1.42`, Shorai-33 → `192.168.1.43`
+  (`config::STATIC_IP_PLAN`), topics `santuario/toshiba/<node>/…`.
+
+## 4. Mises à jour suivantes (OTA)
+
+```powershell
+cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File tools\flash-and-monitor.ps1 -Action build -SansMotDePasse -NodeName Shorai-32 > build.log 2>&1"
+cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File tools\ota-deploy.ps1 -NodeName Shorai-32 > ota.log 2>&1"
+```
+
+Ou bouton **« Mettre à jour (OTA) »** de la card (volet *Informations techniques*).
+Durée ≈ 2 min ; en cas de crash répété après mise à jour, retour automatique à l'image
+précédente.
+
+## 5. Vérifications après branchement sur la clim
+
+Sur le Pi5 (`mosquitto_sub -h localhost -v -t 'santuario/toshiba/Shorai-32/#'`) :
+
+| Topic | Attendu |
+|---|---|
+| `…/availability` | `online` |
+| `…/uart` | `rx_gpio: 26`, `tx_gpio: 25`, `rx_high_pct: 100` au repos, **`frames_ok` qui augmente** |
+| `…/state` | `power`, `mode`, `target_temp`, `current_temp`, `outdoor_temp`… et `clock_set: true` |
+| `…/net` | IP du plan, RSSI ≥ −70 dBm |
+
+Puis sur `http://192.168.1.141:8080/dashboard/toshiba` : la card affiche l'état réel ;
+tester une touche (▲ consigne) et vérifier que l'écran se recale sur la valeur relue.
+
+## 6. Dépannage (leçons de Shorai-31)
+
+- **`rx_bytes: 0` et `rx_high_pct: 0`** (ligne de réception à l'état bas en permanence) :
+  débrancher d'abord **les deux fils côté ESP** et mesurer HV1/HV2.
+  - 5 V ESP débranché, ~0,3 V branché → ce sont les broches de l'ESP qui tirent la ligne :
+    changer de broches (commande `uart_pins`, puis constantes `DEFAULT_TX_PIN`/`DEFAULT_RX_PIN`).
+  - Bas même ESP débranché → côté clim / level shifter.
+- Ne pas enchaîner les inversions TX/RX : le câblage ci-dessus est le bon.
+- Réglages de diagnostic à chaud (topic `…/diag`, non persistants) :
+  `{"uart_pins":[25,26]}`, `{"uart_swap":true}`, `{"rx_invert":true}`,
+  `{"handshake_fb":true}`, `{"restart":true}` — réponse sur `…/diag/result`.
+- Référence protocole et brochage : [plan §3.2 et §6](toshiba-suzumi-rs-plan.md),
+  projet pedobry/esphome_toshiba_suzumi.
+
+## 7. Reste à faire
+
+- Consommation (puissance, kWh du jour) : le registre `0xD8` n'est pas encore renvoyé
+  par l'unité de Shorai-31 — en cours d'analyse.
+- Règles énergie (comme le chauffe-eau LG) : phase 2, après mise en service des 3 unités.
