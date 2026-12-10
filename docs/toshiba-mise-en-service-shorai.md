@@ -1,8 +1,8 @@
 # Mise en service d'une unité Toshiba Shorai (ESP32 `toshiba-suzumi-rs`)
 
 Procédure validée sur **Shorai-31** le 10/12/2026 : liaison série active, état, horloge
-et commandes OK, card télécommande sur le Pi5. À suivre telle quelle pour **Shorai-32**
-(`192.168.1.42`) et **Shorai-33** (`192.168.1.43`).
+et commandes OK, card télécommande sur le Pi5. Appliquée telle quelle à **Shorai-32**
+(`192.168.1.42`, en service le 10/12/2026) ; reste **Shorai-33** (`192.168.1.43`).
 
 ![Card télécommande — /dashboard/toshiba](images/toshiba-card-telecommande.png)
 
@@ -54,6 +54,9 @@ Depuis `firmware/toshiba-suzumi-rs`, sous **PowerShell** :
   il n'est jamais écrit dans un fichier. Le firmware l'enregistre en NVS : les mises à
   jour suivantes se font par OTA, sans mot de passe.
 - Maintenir **BOOT** pendant la phase de flash (seule fois où ce bouton est nécessaire).
+- Contrôle préalable conseillé : `python -m esptool --port COM6 flash-id` (BOOT maintenu).
+  `Manufacturer: 00 / Device: 0000` = puce flash muette → module défectueux, en prendre
+  un autre (cas rencontré sur une carte neuve, flash impossible : `Timeout … FlashDeflBegin`).
 - Le nom du nœud fixe l'IP : Shorai-32 → `192.168.1.42`, Shorai-33 → `192.168.1.43`
   (`config::STATIC_IP_PLAN`), topics `santuario/toshiba/<node>/…`.
 
