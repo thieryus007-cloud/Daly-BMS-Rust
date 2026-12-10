@@ -104,7 +104,7 @@ fn main() -> anyhow::Result<()> {
     // OTA). Un échec ne doit donc jamais laisser le firmware arrêté :
     // `network_failed` redémarre pour réessayer, ou rebascule sur le firmware
     // précédent (échec définitif / échecs répétés) — cf. `ota::network_failed`.
-    let (mut wifi, wifi_cred) = match wifi::connect(peripherals.modem, sys_loop, nvs, &cfg) {
+    let (mut wifi, wifi_cred, wifi_password) = match wifi::connect(peripherals.modem, sys_loop, nvs, &cfg) {
         Ok(v) => v,
         Err(e) => {
             let definitive = e.downcast_ref::<wifi::NoStoredCredentials>().is_some();
@@ -158,7 +158,8 @@ fn main() -> anyhow::Result<()> {
     let ota_status_topic = topics.ota_status();
     let net_topic = topics.net();
     let diag_result_topic = format!("{}/result", topics.diag());
-    let mut net = NetSupervisor::new();
+    let mut net = NetSupervisor::new(&cfg.wifi_ssid, &wifi_password);
+    drop(wifi_password);
 
     let mut client = Client::new();
     let start = Instant::now();
@@ -205,7 +206,9 @@ fn main() -> anyhow::Result<()> {
         }
 
         // ---- Horloge de l'unité : à chaque (re)connexion série + toutes les 6 h ----
-        let online = client.is_online();
+        // Unité réellement présente (trame valide récente), pas seulement
+        // handshake émis — sinon l'horloge serait « réglée » sans unité.
+        let online = client.is_online() && client.unit_responding(now);
         let clock_due = match last_clock_ms {
             None => true,
             Some(t) => now.wrapping_sub(t) >= CLOCK_RESYNC_MS,

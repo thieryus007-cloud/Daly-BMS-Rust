@@ -22,6 +22,43 @@ use esp_idf_svc::wifi::{
 };
 
 use crate::config::{IpMode, NodeConfig};
+use crate::roam::{bssid_str, strongest, SeenAp};
+
+/// Scanne `rounds` fois et renvoie le point d'accès `ssid` le plus fort.
+/// Utilisable connecté (brève interruption du trafic pendant le scan).
+pub fn scan_strongest(
+    wifi: &mut BlockingWifi<EspWifi<'static>>,
+    ssid: &str,
+    rounds: usize,
+) -> Option<SeenAp> {
+    let mut scans = Vec::new();
+    for _ in 0..rounds {
+        match wifi.scan() {
+            Ok(list) => scans.push(
+                list.into_iter()
+                    .filter(|a| a.ssid.as_str() == ssid)
+                    .map(|a| SeenAp { bssid: a.bssid, channel: a.channel, rssi: a.signal_strength })
+                    .collect::<Vec<_>>(),
+            ),
+            Err(e) => log::warn!("WiFi : scan échoué : {e:?}"),
+        }
+    }
+    for ap in scans.iter().flatten() {
+        log::info!("WiFi : vu {} canal {} RSSI {} dBm", bssid_str(&ap.bssid), ap.channel, ap.rssi);
+    }
+    strongest(&scans)
+}
+
+/// Configuration station, ciblant un point d'accès précis si `target`.
+pub fn station_config(ssid: &str, password: &str, target: Option<&SeenAp>) -> ClientConfiguration {
+    ClientConfiguration {
+        ssid: ssid.try_into().unwrap_or_default(),
+        password: password.try_into().unwrap_or_default(),
+        bssid: target.map(|t| t.bssid),
+        channel: target.map(|t| t.channel),
+        ..Default::default()
+    }
+}
 
 /// Aucun identifiant WiFi utilisable : ni compilé (`WIFI_PASS`), ni enregistré
 /// en NVS pour le SSID attendu. Échec **définitif** (inutile de réessayer).
@@ -76,7 +113,7 @@ fn stored_sta_password(expected_ssid: &str) -> Result<String, NoStoredCredential
 /// Démarre le WiFi et tente la connexion station (3 essais) ; replie en AP si
 /// configuré et que la station échoue. Bloquant (attend la connexion
 /// effective). Retourne aussi l'origine du mot de passe ([`CRED_BUILD`] /
-/// [`CRED_NVS`]).
+/// [`CRED_NVS`]) et le mot de passe lui-même (reconnexion/itinérance).
 ///
 /// Mot de passe : celui compilé (`WIFI_PASS`) s'il est fourni ; sinon celui
 /// enregistré en NVS par un firmware précédent — ce qui permet de produire
@@ -86,7 +123,7 @@ pub fn connect<M: WifiModemPeripheral + 'static>(
     sys_loop: EspSystemEventLoop,
     nvs: EspDefaultNvsPartition,
     cfg: &NodeConfig,
-) -> anyhow::Result<(BlockingWifi<EspWifi<'static>>, &'static str)> {
+) -> anyhow::Result<(BlockingWifi<EspWifi<'static>>, &'static str, String)> {
     let driver = WifiDriver::new(modem, sys_loop.clone(), Some(nvs))?;
     let sta_netif = match cfg.ip {
         IpMode::Dhcp => {
@@ -120,17 +157,25 @@ pub fn connect<M: WifiModemPeripheral + 'static>(
     };
     log::info!("WiFi : mot de passe issu de « {source} »");
 
-    let station_conf = ClientConfiguration {
-        ssid: cfg.wifi_ssid.as_str().try_into().unwrap_or_default(),
-        password: password.as_str().try_into().unwrap_or_default(),
-        ..Default::default()
-    };
-    wifi.set_configuration(&Configuration::Client(station_conf))?;
+    // Le réseau a plusieurs points d'accès : on choisit nous-mêmes le plus
+    // fort (cf. `crate::roam`), le choix interne d'ESP-IDF s'étant révélé non
+    // fiable. Essais 1-2 : point d'accès ciblé ; essai 3 : sans cible.
+    wifi.set_configuration(&Configuration::Client(station_config(&cfg.wifi_ssid, &password, None)))?;
     wifi.start()?;
+    let target = scan_strongest(&mut wifi, &cfg.wifi_ssid, 2);
+    match &target {
+        Some(t) => log::info!(
+            "WiFi : point d'accès retenu {} canal {} ({} dBm)",
+            bssid_str(&t.bssid), t.channel, t.rssi
+        ),
+        None => log::warn!("WiFi : SSID {:?} absent des scans, connexion sans cible", cfg.wifi_ssid),
+    }
 
     let mut attempt = 0;
     let connected = loop {
         attempt += 1;
+        let aim = if attempt < 3 { target.as_ref() } else { None };
+        wifi.set_configuration(&Configuration::Client(station_config(&cfg.wifi_ssid, &password, aim)))?;
         match wifi.connect() {
             Ok(()) => break Ok(()),
             Err(e) if attempt < 3 => {
@@ -161,7 +206,7 @@ pub fn connect<M: WifiModemPeripheral + 'static>(
                 cfg.wifi_ssid,
                 cfg.hostname()
             );
-            Ok((wifi, source))
+            Ok((wifi, source, password))
         }
         Err(e) if cfg.ap_fallback => {
             log::warn!(
@@ -176,7 +221,7 @@ pub fn connect<M: WifiModemPeripheral + 'static>(
             };
             wifi.set_configuration(&Configuration::AccessPoint(ap_conf))?;
             wifi.start()?;
-            Ok((wifi, source))
+            Ok((wifi, source, password))
         }
         Err(e) => Err(e.into()),
     }

@@ -17,32 +17,78 @@ use std::time::{Duration, Instant};
 use esp_idf_svc::sys;
 use esp_idf_svc::wifi::{BlockingWifi, EspWifi};
 
+use esp_idf_svc::wifi::Configuration;
+
 use crate::mqtt_payload::DiagRequest;
+use crate::roam::{bssid_str, should_roam, ROAM_BELOW_DBM};
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 const RESTART_AFTER: Duration = Duration::from_secs(600);
+/// Réévaluation du point d'accès (si le lien est faible).
+const ROAM_CHECK_EVERY: Duration = Duration::from_secs(600);
 
 pub struct NetSupervisor {
     last_check: Instant,
     down_since: Option<Instant>,
     /// Reconnexions WiFi réussies depuis le démarrage.
     pub wifi_reconnects: u32,
+    /// Changements de point d'accès (itinérance) depuis le démarrage.
+    pub roams: u32,
+    last_roam_check: Instant,
+    ssid: String,
+    password: String,
     started: Instant,
 }
 
-impl Default for NetSupervisor {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl NetSupervisor {
-    pub fn new() -> Self {
+    /// `ssid`/`password` : ceux de la connexion station (pour l'itinérance).
+    pub fn new(ssid: &str, password: &str) -> Self {
         Self {
             last_check: Instant::now(),
             down_since: None,
             wifi_reconnects: 0,
+            roams: 0,
+            last_roam_check: Instant::now(),
+            ssid: ssid.to_string(),
+            password: password.to_string(),
             started: Instant::now(),
+        }
+    }
+
+    /// Lien faible : cherche un point d'accès nettement plus fort du même
+    /// réseau et bascule dessus (cf. [`crate::roam`]).
+    fn roam_if_better(&mut self, wifi: &mut BlockingWifi<EspWifi<'static>>) {
+        if self.last_roam_check.elapsed() < ROAM_CHECK_EVERY {
+            return;
+        }
+        self.last_roam_check = Instant::now();
+        // SAFETY : structure POD initialisée à zéro, WiFi connecté.
+        let cur = unsafe {
+            let mut ap: sys::wifi_ap_record_t = core::mem::zeroed();
+            (sys::esp_wifi_sta_get_ap_info(&mut ap) == 0).then_some(ap)
+        };
+        let Some(cur) = cur else { return };
+        if cur.rssi >= ROAM_BELOW_DBM {
+            return;
+        }
+        let Some(best) = crate::wifi::scan_strongest(wifi, &self.ssid, 2) else { return };
+        if !should_roam(cur.bssid, cur.rssi, &best) {
+            return;
+        }
+        log::warn!(
+            "WiFi : itinérance {} ({} dBm) → {} canal {} ({} dBm)",
+            bssid_str(&cur.bssid), cur.rssi, bssid_str(&best.bssid), best.channel, best.rssi
+        );
+        let conf = crate::wifi::station_config(&self.ssid, &self.password, Some(&best));
+        let r = wifi
+            .set_configuration(&Configuration::Client(conf))
+            .and_then(|_| wifi.disconnect())
+            .and_then(|_| wifi.connect())
+            .and_then(|_| wifi.wait_netif_up());
+        match r {
+            Ok(()) => self.roams += 1,
+            // `service` reprendra la reconnexion (config sans cible au besoin).
+            Err(e) => log::warn!("WiFi : itinérance échouée : {e:?}"),
         }
     }
 
@@ -54,6 +100,7 @@ impl NetSupervisor {
         self.last_check = Instant::now();
         if wifi.is_connected().unwrap_or(false) {
             self.down_since = None;
+            self.roam_if_better(wifi);
             return;
         }
         let since = *self.down_since.get_or_insert_with(Instant::now);
@@ -61,6 +108,13 @@ impl NetSupervisor {
             "WiFi : lien station perdu depuis {} s, reconnexion",
             since.elapsed().as_secs()
         );
+        // Reconnexion vers le point d'accès le plus fort du moment ; sans
+        // cible si aucun n'est vu (ESP-IDF choisit alors).
+        let best = crate::wifi::scan_strongest(wifi, &self.ssid, 1);
+        let conf = crate::wifi::station_config(&self.ssid, &self.password, best.as_ref());
+        if let Err(e) = wifi.set_configuration(&Configuration::Client(conf)) {
+            log::warn!("WiFi : configuration station refusée : {e:?}");
+        }
         match wifi.connect().and_then(|_| wifi.wait_netif_up()) {
             Ok(()) => {
                 self.wifi_reconnects += 1;
@@ -126,6 +180,7 @@ impl NetSupervisor {
             unsafe { (sys::esp_get_free_heap_size(), sys::esp_get_minimum_free_heap_size()) };
         serde_json::json!({
             "rssi": ap.map(|a| a.rssi),
+            "bssid": ap.map(|a| bssid_str(&a.bssid)),
             "channel": ap.map(|a| a.primary),
             "second_channel": second,
             "bw": if bw == sys::wifi_bandwidth_t_WIFI_BW_HT40 { 40 } else { 20 },
@@ -137,6 +192,7 @@ impl NetSupervisor {
             "heap": heap,
             "heap_min": heap_min,
             "wifi_reconnects": self.wifi_reconnects,
+            "roams": self.roams,
             "mqtt_reconnects": mqtt_reconnects,
             "reset_reason": crate::ota::reset_reason_name(),
         })

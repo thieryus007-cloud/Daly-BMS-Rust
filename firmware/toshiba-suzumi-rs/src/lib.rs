@@ -13,6 +13,7 @@ pub mod framing;
 pub mod machine;
 pub mod mqtt_payload;
 pub mod protocol;
+pub mod roam;
 pub mod state;
 
 // Couche I/O ESP-IDF — compilée UNIQUEMENT avec `--features esp32` (cible

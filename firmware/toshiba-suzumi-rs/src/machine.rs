@@ -61,6 +61,8 @@ pub struct Client {
     last_tx_ms: u32,
     last_rx_ms: u32,
     last_poll_ms: u32,
+    /// Dernière trame **valide** reçue de l'unité.
+    last_frame_ms: Option<u32>,
     /// (instant ms, énergie du jour Wh) — estimation de puissance.
     energy_samples: VecDeque<(u32, u32)>,
 }
@@ -81,6 +83,7 @@ impl Client {
             last_tx_ms: 0,
             last_rx_ms: 0,
             last_poll_ms: 0,
+            last_frame_ms: None,
             energy_samples: VecDeque::new(),
         }
     }
@@ -116,8 +119,16 @@ impl Client {
         self.phase
     }
 
+    /// Handshake émis (ne garantit PAS que l'unité réponde : voir
+    /// [`Client::unit_responding`]).
     pub fn is_online(&self) -> bool {
         self.phase == Phase::Online
+    }
+
+    /// L'unité a renvoyé une trame valide depuis moins de [`WATCHDOG_MS`].
+    pub fn unit_responding(&self, now: u32) -> bool {
+        self.last_frame_ms
+            .is_some_and(|t| now.wrapping_sub(t) <= WATCHDOG_MS)
     }
 
     /// Nombre de trames encore à émettre (diagnostic/tests).
@@ -167,6 +178,7 @@ impl Client {
         self.last_rx_ms = now;
         match self.accumulator.push(byte) {
             Rx::Frame(frame) => {
+                self.last_frame_ms = Some(now);
                 let field = parse_response(&frame, self.state.eight_deg_active()).ok()?;
                 self.state.apply(field);
                 if let Field::EnergyDaily(_) = field {
@@ -559,6 +571,8 @@ mod tests {
         let mut now = 0;
         drive(&mut client, &mut unit, &mut now, 400);
         assert!(client.is_online());
+        assert!(client.unit_responding(now));
+        assert!(!Client::new().unit_responding(now), "aucune trame reçue");
 
         // Sans horloge réglée : pas de lecture énergie.
         client.set_clock(&LocalTime { year: 2026, month: 12, day: 10, hour: 9, minute: 0, second: 0, weekday: 4 });
