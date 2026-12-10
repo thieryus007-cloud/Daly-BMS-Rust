@@ -27,7 +27,8 @@ use crate::state::ToshibaState;
 pub const WATCHDOG_MS: u32 = 60_000;
 
 /// Période des lectures de diagnostic (ODU/IDU) et d'énergie en phase `Online`.
-pub const POLL_MS: u32 = 60_000;
+/// 30 s : la réponse au maintien (0x80) doit arriver bien avant [`WATCHDOG_MS`].
+pub const POLL_MS: u32 = 30_000;
 
 /// Fenêtre d'estimation de la puissance moyenne à partir de l'énergie du jour.
 pub const POWER_WINDOW_MS: u32 = 300_000;
@@ -260,10 +261,16 @@ impl Client {
         }
         if self.phase == Phase::Online && now.wrapping_sub(self.last_poll_ms) >= POLL_MS {
             self.last_poll_ms = now;
-            self.queue_read(CmdType::OduStatus);
-            self.queue_read(CmdType::IduStatus);
-            if self.state.clock_set {
-                self.queue_read(CmdType::EnergyDaily);
+            // Maintien : l'unité répond toujours à 0x80 ; sans ça elle reste
+            // muette entre deux changements d'état et le watchdog rejouerait
+            // tout le handshake chaque minute.
+            self.queue_read(CmdType::PowerState);
+            if self.state.energy_supported() {
+                self.queue_read(CmdType::OduStatus);
+                self.queue_read(CmdType::IduStatus);
+                if self.state.clock_set {
+                    self.queue_read(CmdType::EnergyDaily);
+                }
             }
         }
     }
@@ -650,6 +657,44 @@ mod tests {
         }
         assert_eq!(client.status().energy_today_wh(), Some(1060));
         assert_eq!(client.status().power_w, Some(600));
+    }
+
+    #[test]
+    fn periodic_poll_gated_by_energy_feature() {
+        let mut client = Client::new();
+        let mut unit = FakeUnit::default();
+        client.start(0);
+        let mut now = 0;
+        drive(&mut client, &mut unit, &mut now, 400);
+        assert!(client.is_online());
+        client.set_clock(&LocalTime { year: 2026, month: 12, day: 10, hour: 9, minute: 0, second: 0, weekday: 4 });
+        drive(&mut client, &mut unit, &mut now, 10);
+        assert_eq!(client.pending_tx(), 0);
+
+        // Masque 2c 00 (Shorai-31/32) : seul le maintien 0x80 part.
+        let mask = |b2: u8| {
+            let mut f = vec![0x02, 0x00, 0x03, 0x90, 0x00, 0x00, 0x00, 0x01, 0x30, 0x01, 0x00, 0x00, 0x00, 0x03, 0xEE, 0x2C, b2];
+            f[6] = (f.len() - 7) as u8;
+            f.push(checksum(&f));
+            f
+        };
+        for b in mask(0x00) {
+            client.on_rx_byte(b, now);
+        }
+        assert!(!client.status().energy_supported());
+        now += POLL_MS;
+        client.on_tick(now);
+        assert_eq!(client.pending_tx(), 1, "maintien 0x80 seulement");
+        drive(&mut client, &mut unit, &mut now, 10);
+
+        // Masque 2c 03 (RAS-13NKVRG) : maintien + ODU + IDU + énergie.
+        for b in mask(0x03) {
+            client.on_rx_byte(b, now);
+        }
+        assert!(client.status().energy_supported());
+        now += POLL_MS;
+        client.on_tick(now);
+        assert_eq!(client.pending_tx(), 4);
     }
 
     #[test]

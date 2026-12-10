@@ -50,6 +50,14 @@ impl ToshibaState {
         self.energy_hours.map(|h| h.iter().map(|&v| v as u32).sum())
     }
 
+    /// L'unité annonce-t-elle le compteur d'énergie (`0xD8`) et les diagnostics
+    /// ODU/IDU ? Masque `0xEE`, 2ᵉ octet bit 0 (cf. PowerLabs-be
+    /// `derived_features_`). Observé `2c 00` sur Shorai-31/32 → non : l'unité ne
+    /// répond pas à `0xD8`/`0xE4`/`0xE5` (vérifié par capture brute, 10/12/2026).
+    pub fn energy_supported(&self) -> bool {
+        self.features.is_some_and(|f| f[1] & 0x01 != 0)
+    }
+
     /// L'unité est-elle en marche ? (`None` si l'état n'est pas encore connu.)
     pub fn is_on(&self) -> bool {
         self.power == Some(State::On)
