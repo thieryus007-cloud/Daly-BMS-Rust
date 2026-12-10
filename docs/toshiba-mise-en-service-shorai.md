@@ -93,6 +93,11 @@ tester une touche (▲ consigne) et vérifier que l'écran se recale sur la vale
     changer de broches (commande `uart_pins`, puis constantes `DEFAULT_TX_PIN`/`DEFAULT_RX_PIN`).
   - Bas même ESP débranché → côté clim / level shifter.
 - Ne pas enchaîner les inversions TX/RX : le câblage ci-dessus est le bon.
+- `…/uart` contient aussi : `replies` (code de réponse : longueur, ex. `80:17 … ee:18`),
+  `last_bad` (dernière trame en erreur de checksum/longueur), `d8_raw` (octets reçus
+  1 s après une requête énergie), `rx_dropped` (petites trames de service `02 00 02 …`
+  de la clim, jetées normalement). En régime établi : `phase` toujours `Online` et
+  `tx_frames` +2 par minute (maintien `0x80` toutes les 30 s).
 - Réglages de diagnostic à chaud (topic `…/diag`, non persistants) :
   `{"uart_pins":[25,26]}`, `{"uart_swap":true}`, `{"rx_invert":true}`,
   `{"handshake_fb":true}`, `{"restart":true}` — réponse sur `…/diag/result`.
@@ -101,6 +106,10 @@ tester une touche (▲ consigne) et vérifier que l'écran se recale sur la vale
 
 ## 7. Reste à faire
 
-- Consommation (puissance, kWh du jour) : le registre `0xD8` n'est pas encore renvoyé
-  par l'unité de Shorai-31 — en cours d'analyse.
+- Consommation (puissance, kWh du jour) : **non fournie par ces unités**. Leur masque de
+  fonctions `0xEE` vaut `2c 00` (2ᵉ octet bit 0 = 0 → pas de compteur d'énergie, même
+  règle que PowerLabs-be/esphome_toshiba_suzumi ; ex. RAS-13NKVRG = `2c 03` avec énergie).
+  Vérifié par capture brute le 10/12/2026 : aucune réponse à `0xD8`/`0xE4`/`0xE5`. Le
+  firmware ne les interroge donc que si le bit est présent ; une mesure externe (prise /
+  disjoncteur mesurant le circuit de la clim) est nécessaire pour la consommation.
 - Règles énergie (comme le chauffe-eau LG) : phase 2, après mise en service des 3 unités.
