@@ -71,6 +71,10 @@ pub struct Client {
     pub handshake_fb: bool,
     /// (instant ms, énergie du jour Wh) — estimation de puissance.
     energy_samples: VecDeque<(u32, u32)>,
+    /// Diagnostic : dernière trame valide non reconnue (octets bruts).
+    pub last_unknown: Vec<u8>,
+    /// Diagnostic : réponses énergie `0xD8` comprises.
+    pub energy_frames: u32,
 }
 
 impl Default for Client {
@@ -94,6 +98,8 @@ impl Client {
             frames_bad: 0,
             handshake_fb: false,
             energy_samples: VecDeque::new(),
+            last_unknown: Vec::new(),
+            energy_frames: 0,
         }
     }
 
@@ -142,6 +148,11 @@ impl Client {
     pub fn unit_responding(&self, now: u32) -> bool {
         self.last_frame_ms
             .is_some_and(|t| now.wrapping_sub(t) <= WATCHDOG_MS)
+    }
+
+    /// Diagnostic : (dernière trame rejetée/jetée, nombre de buffers jetés).
+    pub fn rx_rejects(&self) -> (&[u8], u32) {
+        (&self.accumulator.last_rejected, self.accumulator.dropped)
     }
 
     /// Nombre de trames encore à émettre (diagnostic/tests).
@@ -193,9 +204,16 @@ impl Client {
             Rx::Frame(frame) => {
                 self.frames_ok = self.frames_ok.wrapping_add(1);
                 self.last_frame_ms = Some(now);
-                let field = parse_response(&frame, self.state.eight_deg_active()).ok()?;
+                let parsed = parse_response(&frame, self.state.eight_deg_active());
+                // Trames longues (≥ 18 o, réponses à donnée multi-octets dont
+                // 0xD8) non comprises, ou longueur inexploitable.
+                if parsed.is_err() || (frame.len() >= 18 && matches!(parsed, Ok(Field::Unknown { .. }))) {
+                    self.last_unknown = frame.clone();
+                }
+                let field = parsed.ok()?;
                 self.state.apply(field);
                 if let Field::EnergyDaily(_) = field {
+                    self.energy_frames = self.energy_frames.wrapping_add(1);
                     self.track_energy(now);
                 }
                 Some(field)
@@ -214,7 +232,7 @@ impl Client {
     /// partielle) et le watchdog de re-handshake.
     pub fn on_tick(&mut self, now: u32) {
         if !self.accumulator.is_empty() && now.wrapping_sub(self.last_rx_ms) > RECEIVE_TIMEOUT_MS {
-            self.accumulator.reset();
+            self.accumulator.discard_partial();
         }
         if self.phase == Phase::Online && now.wrapping_sub(self.last_rx_ms) > WATCHDOG_MS {
             self.start(now); // unité muette → on rejoue tout

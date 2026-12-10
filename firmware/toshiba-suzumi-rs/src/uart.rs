@@ -125,7 +125,14 @@ impl ToshibaUart {
                 prev = l;
             }
         }
+        // Plafonné à 96 octets (la réponse 0xD8 en fait 70) : taille du message MQTT.
+        let to_hex = |b: &[u8]| b.iter().take(96).map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ");
+        let (rejected, dropped) = client.rx_rejects();
         serde_json::json!({
+            "last_rejected": to_hex(rejected),
+            "rx_dropped": dropped,
+            "last_unknown_long": to_hex(&client.last_unknown),
+            "energy_frames": client.energy_frames,
             "tx_gpio": self.tx_gpio,
             "rx_gpio": self.rx_gpio,
             "rx_level": rx_level,

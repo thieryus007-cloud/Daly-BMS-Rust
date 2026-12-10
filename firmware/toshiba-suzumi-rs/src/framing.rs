@@ -29,6 +29,11 @@ pub enum Rx {
 #[derive(Debug, Default)]
 pub struct FrameAccumulator {
     buf: Vec<u8>,
+    /// Diagnostic : dernière trame rejetée (checksum/longueur) ou buffer jeté
+    /// par le garde-fou de taille, octets bruts.
+    pub last_rejected: Vec<u8>,
+    /// Diagnostic : buffers jetés par le garde-fou de taille (resynchronisation).
+    pub dropped: u32,
 }
 
 impl FrameAccumulator {
@@ -39,6 +44,15 @@ impl FrameAccumulator {
     /// Vide le buffer (à appeler sur time-out de réception, `RECEIVE_TIMEOUT_MS`).
     pub fn reset(&mut self) {
         self.buf.clear();
+    }
+
+    /// Time-out de réception : jette la trame partielle en la gardant pour le
+    /// diagnostic ([`Self::last_rejected`]).
+    pub fn discard_partial(&mut self) {
+        if !self.buf.is_empty() {
+            self.last_rejected = std::mem::take(&mut self.buf);
+            self.dropped = self.dropped.wrapping_add(1);
+        }
     }
 
     /// Aucun octet en cours d'accumulation ? (le firmware n'émet une commande que
@@ -80,14 +94,18 @@ impl FrameAccumulator {
         self.buf.clear();
         match validate_frame(&frame) {
             Ok(()) => Rx::Frame(frame),
-            Err(e) => Rx::Error(e),
+            Err(e) => {
+                self.last_rejected = frame;
+                Rx::Error(e)
+            }
         }
     }
 
     /// Resynchronise si le buffer grossit anormalement (trame malformée).
     fn guard(&mut self, limit: usize) -> Rx {
         if self.buf.len() > limit {
-            self.buf.clear();
+            self.last_rejected = std::mem::take(&mut self.buf);
+            self.dropped = self.dropped.wrapping_add(1);
         }
         Rx::Incomplete
     }

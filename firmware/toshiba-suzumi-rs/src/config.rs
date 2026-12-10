@@ -440,7 +440,7 @@ mod tests {
 
         c.mqtt_port = 1883;
         c.uart_rx_pin = c.uart_tx_pin;
-        assert_eq!(c.validate(), Err(ConfigError::DuplicatePins(33)));
+        assert_eq!(c.validate(), Err(ConfigError::DuplicatePins(DEFAULT_TX_PIN)));
     }
 
     #[test]
