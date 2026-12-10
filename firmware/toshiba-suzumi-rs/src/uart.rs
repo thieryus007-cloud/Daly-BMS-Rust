@@ -30,6 +30,10 @@ pub struct ToshibaUart {
     rx_gpio: i32,
     /// Réception en logique inversée (diagnostic, non persistant).
     rx_invert: bool,
+    /// Diagnostic : octets bruts reçus dans la seconde suivant la dernière
+    /// requête énergie `0xD8` (indépendant du découpage en trames).
+    d8_raw: Vec<u8>,
+    d8_capture_until: Option<u32>,
 }
 
 /// Broches autorisées pour un routage à chaud : GPIO libres de l'ESP32-WROOM-32U
@@ -62,6 +66,8 @@ impl ToshibaUart {
             tx_gpio: TX_GPIO,
             rx_gpio: RX_GPIO,
             rx_invert: false,
+            d8_raw: Vec::new(),
+            d8_capture_until: None,
         })
     }
 
@@ -127,8 +133,10 @@ impl ToshibaUart {
         }
         // Plafonné à 96 octets (la réponse 0xD8 en fait 70) : taille du message MQTT.
         let to_hex = |b: &[u8]| b.iter().take(96).map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ");
-        let (rejected, dropped) = client.rx_rejects();
+        let (rejected, dropped, bad) = client.rx_rejects();
         serde_json::json!({
+            "last_bad": to_hex(bad),
+            "d8_raw": to_hex(&self.d8_raw),
             "last_rejected": to_hex(rejected),
             "rx_dropped": dropped,
             "last_unknown_long": to_hex(&client.last_unknown),
@@ -164,6 +172,11 @@ impl ToshibaUart {
                         self.last_rx.pop_front();
                     }
                     self.last_rx.push_back(byte[0]);
+                    if let Some(until) = self.d8_capture_until {
+                        if (until.wrapping_sub(now_ms) as i32) > 0 && self.d8_raw.len() < 96 {
+                            self.d8_raw.push(byte[0]);
+                        }
+                    }
                     client.on_rx_byte(byte[0], now_ms);
                 }
                 _ => break, // 0 octet dispo, ou erreur transitoire → on repasse plus tard
@@ -174,6 +187,11 @@ impl ToshibaUart {
     /// Émet la prochaine trame prête, si le pacing interne du client l'autorise.
     pub fn poll_tx(&mut self, client: &mut Client, now_ms: u32) {
         if let Some(frame) = client.poll_tx(now_ms) {
+            // Requête de lecture (14 o, code en [12]) de l'énergie du jour.
+            if frame.len() == 14 && frame[12] == 0xD8 {
+                self.d8_raw.clear();
+                self.d8_capture_until = Some(now_ms.wrapping_add(1000));
+            }
             match self.driver.write(&frame) {
                 Ok(_) => self.tx_frames = self.tx_frames.wrapping_add(1),
                 Err(e) => log::warn!("UART write échoué : {e:?}"),

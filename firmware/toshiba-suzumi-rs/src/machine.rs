@@ -157,8 +157,8 @@ impl Client {
     }
 
     /// Diagnostic : (dernière trame rejetée/jetée, nombre de buffers jetés).
-    pub fn rx_rejects(&self) -> (&[u8], u32) {
-        (&self.accumulator.last_rejected, self.accumulator.dropped)
+    pub fn rx_rejects(&self) -> (&[u8], u32, &[u8]) {
+        (&self.accumulator.last_rejected, self.accumulator.dropped, &self.accumulator.last_bad)
     }
 
     /// Nombre de trames encore à émettre (diagnostic/tests).

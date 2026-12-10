@@ -34,6 +34,8 @@ pub struct FrameAccumulator {
     pub last_rejected: Vec<u8>,
     /// Diagnostic : buffers jetés par le garde-fou de taille (resynchronisation).
     pub dropped: u32,
+    /// Diagnostic : dernière trame de statut complète mais invalide (checksum/longueur).
+    pub last_bad: Vec<u8>,
 }
 
 impl FrameAccumulator {
@@ -95,7 +97,7 @@ impl FrameAccumulator {
         match validate_frame(&frame) {
             Ok(()) => Rx::Frame(frame),
             Err(e) => {
-                self.last_rejected = frame;
+                self.last_bad = frame;
                 Rx::Error(e)
             }
         }
