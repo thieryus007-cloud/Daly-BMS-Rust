@@ -99,6 +99,7 @@ impl ToshibaUart {
             "tx_gpio": self.tx_gpio,
             "rx_gpio": self.rx_gpio,
             "rx_level": rx_level,
+            "handshake_fb": client.handshake_fb,
             "rx_bytes": self.rx_bytes,
             "tx_frames": self.tx_frames,
             "frames_ok": client.frames_ok,

@@ -200,6 +200,11 @@ fn main() -> anyhow::Result<()> {
                         client.start(now);
                         done.push(format!("uart_pins=tx{tx}/rx{rx}"));
                     }
+                    if let Some(fb) = req.handshake_fb {
+                        client.handshake_fb = fb;
+                        client.start(now);
+                        done.push(format!("handshake_fb={fb}"));
+                    }
                     let net_done = net.apply_diag(&mut wifi, &req)?;
                     if !net_done.is_empty() {
                         done.push(net_done);

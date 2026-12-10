@@ -66,6 +66,9 @@ pub struct Client {
     /// Trames complètes valides / invalides (checksum) reçues (diagnostic).
     pub frames_ok: u32,
     pub frames_bad: u32,
+    /// Diagnostic : envoie `HANDSHAKE[4]` avec le checksum calculé (0xFB,
+    /// variante o0Zz) au lieu de 0xFE (pedobry). Non persistant.
+    pub handshake_fb: bool,
     /// (instant ms, énergie du jour Wh) — estimation de puissance.
     energy_samples: VecDeque<(u32, u32)>,
 }
@@ -89,6 +92,7 @@ impl Client {
             last_frame_ms: None,
             frames_ok: 0,
             frames_bad: 0,
+            handshake_fb: false,
             energy_samples: VecDeque::new(),
         }
     }
@@ -97,8 +101,12 @@ impl Client {
     pub fn start(&mut self, now: u32) {
         self.queue.clear();
         self.accumulator.reset();
-        for frame in HANDSHAKE {
-            self.queue.push_back(OutFrame::Bytes(frame.to_vec()));
+        for (i, frame) in HANDSHAKE.iter().enumerate() {
+            let mut bytes = frame.to_vec();
+            if i == 4 && self.handshake_fb {
+                *bytes.last_mut().expect("trame non vide") = 0xFB;
+            }
+            self.queue.push_back(OutFrame::Bytes(bytes));
         }
         self.queue.push_back(OutFrame::Delay(HANDSHAKE_DELAY_MS));
         for frame in AFTER_HANDSHAKE {

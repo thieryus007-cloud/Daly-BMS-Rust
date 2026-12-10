@@ -352,6 +352,9 @@ pub struct DiagRequest {
     pub uart_swap: Option<bool>,
     /// Route la liaison série sur `[tx, rx]` (numéros GPIO), sans persistance.
     pub uart_pins: Option<[i32; 2]>,
+    /// Checksum 0xFB (true) ou 0xFE (false) sur la 5e trame du handshake ;
+    /// relance le handshake.
+    pub handshake_fb: Option<bool>,
 }
 
 /// Parse et valide un réglage de diagnostic.
