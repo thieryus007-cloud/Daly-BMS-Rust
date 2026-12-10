@@ -201,7 +201,7 @@
     const n = u.net;
     if (!n) return 'Réseau : —<br>';
     const q = n.rssi === null || n.rssi === undefined ? '' : n.rssi >= -60 ? ' (bon)' : n.rssi >= -70 ? ' (moyen)' : ' (faible)';
-    return `Réseau : <code>${esc(n.ip || '—')}</code> · RSSI <code>${esc(n.rssi ?? '—')} dBm</code>${q} · canal ${esc(n.channel ?? '—')} · ${esc(n.phy || '—')} · reconnexions WiFi ${esc(n.wifi_reconnects ?? 0)} / MQTT ${esc(n.mqtt_reconnects ?? 0)} · dernier reset <code>${esc(n.reset_reason || '—')}</code> (${ago(u.net_at)})<br>`;
+    return `Réseau : <code>${esc(n.ip || '—')}</code> · RSSI <code>${esc(n.rssi ?? '—')} dBm</code>${q} · point d'accès <code>${esc(n.bssid || '—')}</code> canal ${esc(n.channel ?? '—')} · ${esc(n.phy || '—')} · reconnexions WiFi ${esc(n.wifi_reconnects ?? 0)} / MQTT ${esc(n.mqtt_reconnects ?? 0)} · itinérances ${esc(n.roams ?? 0)} · dernier reset <code>${esc(n.reset_reason || '—')}</code> (${ago(u.net_at)})<br>`;
   }
 
   function msg(node, text, ok) {
