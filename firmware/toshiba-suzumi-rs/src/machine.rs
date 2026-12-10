@@ -366,6 +366,8 @@ impl Client {
         }
         let frame = build_target_temp(celsius, self.state.eight_deg_active());
         self.queue.push_back(OutFrame::Bytes(frame));
+        // Acquittée sans valeur par l'unité, comme toute écriture : relire.
+        self.queue_read(CmdType::TargetTemp);
     }
 
     /// Applique une commande typée (issue de [`crate::mqtt_payload::parse_command`]).
@@ -583,10 +585,27 @@ mod tests {
         drive(&mut client, &mut unit, &mut now, 400);
         assert_eq!(client.status().pwr_level, Some(PwrLevel::Pct100));
 
-        client.set_power_level(PwrLevel::Pct75);
-        drive(&mut client, &mut unit, &mut now, 40);
+        // Toutes les commandes utilisateur, comme elles arrivent par MQTT.
+        let cmds = crate::mqtt_payload::parse_command(
+            r#"{"mode":"cool","target_temp":19,"fan":"low_medium","swing":"pos3","preset":"eco","power_level":75}"#,
+        )
+        .unwrap();
+        for c in cmds {
+            client.apply_command(c);
+        }
+        drive(&mut client, &mut unit, &mut now, 80);
+        let s = client.status();
         assert_eq!(unit.pwr, PwrLevel::Pct75);
-        assert_eq!(client.status().pwr_level, Some(PwrLevel::Pct75));
+        assert_eq!(s.pwr_level, Some(PwrLevel::Pct75));
+        assert_eq!(s.mode, Some(Mode::Cool));
+        assert_eq!(s.target_temp, Some(19));
+        assert_eq!(s.fan, Some(Fan::Level2));
+        assert_eq!(s.swing, Some(Swing::VFix3));
+        assert_eq!(s.special_mode, Some(SpecialMode::Eco));
+
+        client.set_power(false);
+        drive(&mut client, &mut unit, &mut now, 20);
+        assert_eq!(client.status().power, Some(State::Off));
     }
 
     #[test]
