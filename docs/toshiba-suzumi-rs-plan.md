@@ -436,22 +436,26 @@ L'ESP32 agit comme **passerelle protocolaire** :
 
 ### 3.2 Connexions CN22 → ESP32
 
-Connecteur **JST PA 2.0 mm, 5 voies**. Le composant ESPHome utilise par défaut
-`tx_pin: GPIO33` / `rx_pin: GPIO32` — on garde cette convention pour rester cohérent
-avec `docs/integration-toshiba-shorai-esphome.md`.
+Connecteur **JST PA 2.0 mm, 5 voies**. Le composant ESPHome utilise `GPIO33`/`GPIO32` ;
+ce firmware utilise **GPIO25 (TX) / GPIO26 (RX)** depuis le 10/12/2026 : sur Shorai-31,
+les broches 32/33 tiraient les deux lignes à la masse (lignes à 5 V ESP débranché,
+0,3–0,5 V ESP branché) ; liaison fonctionnelle dès le passage sur 25/26.
 
-| CN22 (broche) | Couleur (typ.) | Fonction (côté unité) | Level shifter | ESP32 GPIO |
-|:-------------:|:--------------:|:----------------------|:-------------:|:----------:|
-| 1 | Bleu | **RX unité** ← TX ESP | HV1 ↔ LV1 | **GPIO 33 (TX ESP)** |
-| 2 | Rose | GND | GND (HV) | GND |
-| 3 | Noir | +5V (alim) | HV | VIN / 5V |
-| 4 | Blanc | **TX unité** → RX ESP | HV2 ↔ LV2 | **GPIO 32 (RX ESP)** |
+Câblage validé sur Shorai-31 (trames reçues, état complet publié) :
+
+| CN22 (broche) | Couleur | Fonction (côté unité) | Level shifter | ESP32 |
+|:-------------:|:-------:|:----------------------|:-------------:|:-----:|
+| 1 | Bleu | **RX unité** ← TX ESP | HV2 ↔ LV2 | **GPIO 25 (TX ESP)** |
+| 2 | Rose | GND | GND | GND |
+| 3 | Noir | +5V | HV | — |
+| 4 | Blanc | **TX unité** → RX ESP | HV1 ↔ LV1 | **GPIO 26 (RX ESP)** |
 | 5 | Rose (extérieur) | **NE PAS CONNECTER** | — | — |
+| — | — | — | LV | 3V3 ESP |
 
 Brochage conforme à pedobry/esphome_toshiba_suzumi (« 1 = AC RX, 2 = GND, 3 = +5V,
-4 = AC TX »), vérifié sur Shorai-31 le 10/12/2026 : au repos, HV1 (RX unité) = 4,8 V.
-Côté ESP32 : broches **33 et 32** de la rangée de gauche — pas les broches marquées
-TX/RX (UART0 = console USB, GPIO1/GPIO3). Brancher la carte climatiseur **hors tension**.
+4 = AC TX »). **Rose = GND, noir = +5 V** : inverser ces deux fils alimente le level
+shifter à l'envers. Ne pas utiliser les broches marquées TX/RX (UART0 = console USB).
+Brancher/débrancher **clim hors secteur**.
 
 > **⚠️ Attention critique** :
 > 1. Les lignes TX/RX du CN22 sont en **5V TTL**, l'ESP32 en **3.3V** → level-shifter
@@ -921,7 +925,7 @@ Trames **étendues** (`OduStatus=0xE5`, `IduStatus=0xE4`), longueur 22 ou 24.
        .parity(uart::config::Parity::ParityEven)  // ⚠️ EVEN
        .stop_bits(uart::config::StopBits::STOP1);
    ```
-2. Configurer les pins **GPIO33 (TX ESP → RX unité)** et **GPIO32 (RX ESP ← TX unité)**
+2. Configurer les pins **GPIO25 (TX ESP → RX unité)** et **GPIO26 (RX ESP ← TX unité)**
    (défaut du composant ESPHome ; cf. §3.2 pour le croisement et la vérification au banc).
 3. Implémenter `send_bytes(data: &[u8])` avec flush après envoi.
 4. Implémenter `read_bytes(timeout_ms: u32) -> heapless::Vec<u8, 64>` (buffer circulaire).
