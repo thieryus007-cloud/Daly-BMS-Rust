@@ -50,6 +50,9 @@ pub const DEFAULT_WIFI_SSID: &str = "StarTh";
 pub const DEFAULT_MQTT_HOST: &str = "192.168.1.141";
 /// Port MQTT par défaut.
 pub const DEFAULT_MQTT_PORT: u16 = 1883;
+/// Tampons d'entrée/sortie du client MQTT (octets) : la configuration de
+/// découverte Home Assistant du thermostat dépasse le défaut ESP-IDF (1024).
+pub const MQTT_BUFFER_SIZE: usize = 4096;
 /// Fuseau horaire (règle POSIX) de l'horloge réglée dans l'unité : heure de
 /// Paris, changements d'heure automatiques.
 pub const UNIT_TZ: &str = "CET-1CEST,M3.5.0,M10.5.0/3";

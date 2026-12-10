@@ -10,6 +10,7 @@
 
 pub mod config;
 pub mod framing;
+pub mod ha_discovery;
 pub mod machine;
 pub mod mqtt_payload;
 pub mod protocol;

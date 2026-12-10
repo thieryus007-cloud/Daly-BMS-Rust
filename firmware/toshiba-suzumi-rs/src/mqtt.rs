@@ -52,6 +52,8 @@ impl ToshibaMqtt {
 
         let mqtt_config = MqttClientConfiguration {
             client_id: Some(cfg.hostname()),
+            buffer_size: crate::config::MQTT_BUFFER_SIZE,
+            out_buffer_size: crate::config::MQTT_BUFFER_SIZE,
             lwt: Some(LwtConfiguration {
                 topic: &availability_topic,
                 payload: b"offline",

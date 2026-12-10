@@ -16,6 +16,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 
 use toshiba_suzumi_protocol::config::{NodeConfig, UNIT_TZ};
+use toshiba_suzumi_protocol::ha_discovery::discovery_messages;
 use toshiba_suzumi_protocol::machine::Client;
 use toshiba_suzumi_protocol::mqtt::ToshibaMqtt;
 use toshiba_suzumi_protocol::mqtt_payload::{parse_command, parse_diag, state_to_json};
@@ -155,6 +156,11 @@ fn main() -> anyhow::Result<()> {
     );
     log::info!("Firmware : {firmware_info}");
     mqtt.publish(&topics.firmware(), &firmware_info, true);
+    // Découverte Home Assistant (retenue) : republiée à chaque reconnexion.
+    let ha_config = discovery_messages(cfg.hostname(), &topics, env!("FW_BUILD"));
+    for (t, p) in &ha_config {
+        mqtt.publish(t, p, true);
+    }
     let ota_status_topic = topics.ota_status();
     let net_topic = topics.net();
     let uart_topic = topics.uart();
@@ -182,6 +188,9 @@ fn main() -> anyhow::Result<()> {
         if mqtt.service() {
             // Messages retenus perdus de vue pendant la coupure : republier.
             mqtt.publish(&topics.firmware(), &firmware_info, true);
+            for (t, p) in &ha_config {
+                mqtt.publish(t, p, true);
+            }
             last_published = None;
             last_net_ms = now.wrapping_sub(NET_DIAG_MS);
         }
