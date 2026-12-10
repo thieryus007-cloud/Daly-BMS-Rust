@@ -133,6 +133,8 @@ impl ToshibaUart {
             "rx_dropped": dropped,
             "last_unknown_long": to_hex(&client.last_unknown),
             "energy_frames": client.energy_frames,
+            "last_d8": to_hex(&client.last_d8),
+            "replies": client.replies.iter().map(|(e, l)| format!("{e:02x}:{l}")).collect::<Vec<_>>().join(" "),
             "tx_gpio": self.tx_gpio,
             "rx_gpio": self.rx_gpio,
             "rx_level": rx_level,

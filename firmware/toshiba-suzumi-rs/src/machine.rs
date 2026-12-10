@@ -75,6 +75,10 @@ pub struct Client {
     pub last_unknown: Vec<u8>,
     /// Diagnostic : réponses énergie `0xD8` comprises.
     pub energy_frames: u32,
+    /// Diagnostic : (code fonction, longueur de la dernière réponse `0x90`).
+    pub replies: Vec<(u8, u16)>,
+    /// Diagnostic : dernière réponse portant le code `0xD8`, quelle que soit sa taille.
+    pub last_d8: Vec<u8>,
 }
 
 impl Default for Client {
@@ -100,6 +104,8 @@ impl Client {
             energy_samples: VecDeque::new(),
             last_unknown: Vec::new(),
             energy_frames: 0,
+            replies: Vec::new(),
+            last_d8: Vec::new(),
         }
     }
 
@@ -204,6 +210,19 @@ impl Client {
             Rx::Frame(frame) => {
                 self.frames_ok = self.frames_ok.wrapping_add(1);
                 self.last_frame_ms = Some(now);
+                // Réponses (`[3]==0x90`) : code fonction (EPC) en [14] pour les
+                // trames de 16 o et plus, en [12] pour 15 o → longueur relevée.
+                if frame.len() >= 15 && frame[3] == 0x90 {
+                    let epc = if frame.len() >= 16 { frame[14] } else { frame[12] };
+                    match self.replies.iter_mut().find(|(e, _)| *e == epc) {
+                        Some(r) => r.1 = frame.len() as u16,
+                        None if self.replies.len() < 32 => self.replies.push((epc, frame.len() as u16)),
+                        None => {}
+                    }
+                    if epc == CmdType::EnergyDaily as u8 {
+                        self.last_d8 = frame.clone();
+                    }
+                }
                 let parsed = parse_response(&frame, self.state.eight_deg_active());
                 // Trames longues (≥ 18 o, réponses à donnée multi-octets dont
                 // 0xD8) non comprises, ou longueur inexploitable.
