@@ -70,6 +70,20 @@ pub const STATIC_IP_PLAN: &[(&str, Ipv4Addr)] = &[
     ("Shorai-33", Ipv4Addr::new(192, 168, 1, 43)),
 ];
 
+/// Nom de nœud de chaque carte connue, par adresse MAC WiFi (station). Une même
+/// image OTA sert ainsi toutes les cartes : chacune garde son identité (topics,
+/// IP fixe, client MQTT) quelle que soit l'image reçue. Carte absente de la
+/// table → nom fixé à la compilation (`NODE_NAME`).
+pub const NODE_BY_MAC: &[([u8; 6], &str)] = &[
+    ([0x68, 0x09, 0x47, 0x26, 0xd7, 0x6c], "Shorai-31"),
+    ([0x68, 0x09, 0x47, 0x26, 0xe0, 0x40], "Shorai-32"),
+];
+
+/// Nom de nœud d'une carte connue de [`NODE_BY_MAC`].
+pub fn node_for_mac(mac: [u8; 6]) -> Option<&'static str> {
+    NODE_BY_MAC.iter().find(|(m, _)| *m == mac).map(|(_, n)| *n)
+}
+
 /// IP fixe prévue pour un nœud, s'il figure au [`STATIC_IP_PLAN`].
 pub fn planned_static_ip(node_name: &str) -> Option<Ipv4Addr> {
     STATIC_IP_PLAN
@@ -444,6 +458,18 @@ mod tests {
         c.mqtt_port = 1883;
         c.uart_rx_pin = c.uart_tx_pin;
         assert_eq!(c.validate(), Err(ConfigError::DuplicatePins(DEFAULT_TX_PIN)));
+    }
+
+    #[test]
+    fn node_name_follows_board_mac() {
+        assert_eq!(node_for_mac([0x68, 0x09, 0x47, 0x26, 0xd7, 0x6c]), Some("Shorai-31"));
+        assert_eq!(node_for_mac([0x68, 0x09, 0x47, 0x26, 0xe0, 0x40]), Some("Shorai-32"));
+        assert_eq!(node_for_mac([0; 6]), None);
+        // Chaque nom de la table a son IP fixe, et aucun nom n'est en double.
+        for (i, (_, n)) in NODE_BY_MAC.iter().enumerate() {
+            assert!(planned_static_ip(n).is_some(), "{n} hors plan IP");
+            assert!(NODE_BY_MAC[..i].iter().all(|(_, m)| m != n), "{n} en double");
+        }
     }
 
     #[test]

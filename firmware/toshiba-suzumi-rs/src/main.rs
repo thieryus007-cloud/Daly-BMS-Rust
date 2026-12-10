@@ -15,7 +15,7 @@ use esp_idf_hal::peripherals::Peripherals;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 
-use toshiba_suzumi_protocol::config::{NodeConfig, UNIT_TZ};
+use toshiba_suzumi_protocol::config::{node_for_mac, NodeConfig, UNIT_TZ};
 use toshiba_suzumi_protocol::ha_discovery::discovery_messages;
 use toshiba_suzumi_protocol::machine::Client;
 use toshiba_suzumi_protocol::mqtt::ToshibaMqtt;
@@ -90,7 +90,19 @@ fn main() -> anyhow::Result<()> {
     // précédent (cf. `ota::check_crash_loop`).
     ota::check_crash_loop();
 
-    let node_name = option_env!("NODE_NAME").unwrap_or("Shorai-31");
+    // Nom du nœud : d'abord d'après la MAC de la carte (une image OTA commune
+    // ne peut alors pas renommer une carte), sinon celui de la compilation.
+    let mut mac = [0u8; 6];
+    // SAFETY : tampon de 6 octets valide ; lecture eFuse, WiFi non requis.
+    let mac_ok = unsafe {
+        esp_idf_svc::sys::esp_read_mac(mac.as_mut_ptr(), esp_idf_svc::sys::esp_mac_type_t_ESP_MAC_WIFI_STA)
+    } == esp_idf_svc::sys::ESP_OK;
+    let build_name = option_env!("NODE_NAME").unwrap_or("Shorai-31");
+    let node_name = mac_ok.then(|| node_for_mac(mac)).flatten().unwrap_or(build_name);
+    log::info!(
+        "MAC {} → nœud {node_name} (compilé pour {build_name})",
+        mac.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
+    );
     let wifi_pass = option_env!("WIFI_PASS").unwrap_or("");
     let cfg = NodeConfig::new(node_name).with_planned_ip().with_wifi_pass(wifi_pass);
     cfg.validate()
