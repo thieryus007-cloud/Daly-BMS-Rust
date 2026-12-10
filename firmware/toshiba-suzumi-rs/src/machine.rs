@@ -214,10 +214,11 @@ impl Client {
                 // trames de 16 o et plus, en [12] pour 15 o → longueur relevée.
                 if frame.len() >= 15 && frame[3] == 0x90 {
                     let epc = if frame.len() >= 16 { frame[14] } else { frame[12] };
-                    match self.replies.iter_mut().find(|(e, _)| *e == epc) {
-                        Some(r) => r.1 = frame.len() as u16,
-                        None if self.replies.len() < 32 => self.replies.push((epc, frame.len() as u16)),
-                        None => {}
+                    let len = frame.len() as u16;
+                    if let Some(r) = self.replies.iter_mut().find(|(e, _)| *e == epc) {
+                        r.1 = len;
+                    } else if self.replies.len() < 32 {
+                        self.replies.push((epc, len));
                     }
                     if epc == CmdType::EnergyDaily as u8 {
                         self.last_d8 = frame.clone();
