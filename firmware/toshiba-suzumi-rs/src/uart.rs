@@ -28,6 +28,8 @@ pub struct ToshibaUart {
     /// Broches actuellement routées vers UART1 (diagnostic, changeables à chaud).
     tx_gpio: i32,
     rx_gpio: i32,
+    /// Réception en logique inversée (diagnostic, non persistant).
+    rx_invert: bool,
 }
 
 /// Broches autorisées pour un routage à chaud : GPIO libres de l'ESP32-WROOM-32U
@@ -59,6 +61,7 @@ impl ToshibaUart {
             last_rx: std::collections::VecDeque::with_capacity(32),
             tx_gpio: TX_GPIO,
             rx_gpio: RX_GPIO,
+            rx_invert: false,
         })
     }
 
@@ -90,15 +93,45 @@ impl ToshibaUart {
         Ok(())
     }
 
+    /// Inverse (ou rétablit) la polarité de la réception UART.
+    pub fn set_rx_invert(&mut self, invert: bool) -> anyhow::Result<()> {
+        use esp_idf_svc::sys;
+        let mask = if invert { sys::uart_signal_inv_t_UART_SIGNAL_RXD_INV } else { 0 };
+        // SAFETY : port UART1 possédé par ce pilote.
+        unsafe {
+            sys::esp!(sys::uart_set_line_inverse(sys::uart_port_t_UART_NUM_1, mask as _))?;
+            sys::esp!(sys::uart_flush_input(sys::uart_port_t_UART_NUM_1))?;
+        }
+        self.rx_invert = invert;
+        Ok(())
+    }
+
     /// Diagnostic série en JSON (publié sur `<base>/uart`).
     pub fn stats_json(&self, client: &Client) -> String {
         let hex: Vec<String> = self.last_rx.iter().map(|b| format!("{b:02x}")).collect();
         // SAFETY : lecture seule du niveau d'entrée de la broche RX.
         let rx_level = unsafe { esp_idf_svc::sys::gpio_get_level(self.rx_gpio) };
+        // Échantillonnage 100 ms (2000 × 50 µs) : la ligne bouge-t-elle ?
+        let (mut high, mut edges, mut prev) = (0u32, 0u32, rx_level);
+        for _ in 0..2000 {
+            // SAFETY : lecture seule + attente active ROM.
+            let l = unsafe {
+                esp_idf_svc::sys::esp_rom_delay_us(50);
+                esp_idf_svc::sys::gpio_get_level(self.rx_gpio)
+            };
+            high += l as u32;
+            if l != prev {
+                edges += 1;
+                prev = l;
+            }
+        }
         serde_json::json!({
             "tx_gpio": self.tx_gpio,
             "rx_gpio": self.rx_gpio,
             "rx_level": rx_level,
+            "rx_high_pct": high / 20,
+            "rx_edges": edges,
+            "rx_invert": self.rx_invert,
             "handshake_fb": client.handshake_fb,
             "rx_bytes": self.rx_bytes,
             "tx_frames": self.tx_frames,

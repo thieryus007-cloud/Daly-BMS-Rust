@@ -205,6 +205,11 @@ fn main() -> anyhow::Result<()> {
                         client.start(now);
                         done.push(format!("handshake_fb={fb}"));
                     }
+                    if let Some(inv) = req.rx_invert {
+                        uart.set_rx_invert(inv)?;
+                        client.start(now);
+                        done.push(format!("rx_invert={inv}"));
+                    }
                     let net_done = net.apply_diag(&mut wifi, &req)?;
                     if !net_done.is_empty() {
                         done.push(net_done);

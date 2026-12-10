@@ -355,6 +355,8 @@ pub struct DiagRequest {
     /// Checksum 0xFB (true) ou 0xFE (false) sur la 5e trame du handshake ;
     /// relance le handshake.
     pub handshake_fb: Option<bool>,
+    /// Réception UART en logique inversée ; relance le handshake.
+    pub rx_invert: Option<bool>,
 }
 
 /// Parse et valide un réglage de diagnostic.
