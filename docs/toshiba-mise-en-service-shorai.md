@@ -59,6 +59,10 @@ Depuis `firmware/toshiba-suzumi-rs`, sous **PowerShell** :
   un autre (cas rencontré sur une carte neuve, flash impossible : `Timeout … FlashDeflBegin`).
 - Le nom du nœud fixe l'IP : Shorai-32 → `192.168.1.42`, Shorai-33 → `192.168.1.43`
   (`config::STATIC_IP_PLAN`), topics `santuario/toshiba/<node>/…`.
+- **Ajouter la MAC de la nouvelle carte** à `config::NODE_BY_MAC` (MAC affichée par
+  espflash au flash) puis committer : une carte connue prend son nom d'après sa MAC,
+  quelle que soit l'image reçue. Une carte absente de la table prend le nom compilé
+  (`-NodeName`) : une image OTA compilée pour un autre nœud la renommerait.
 
 ## 4. Mises à jour suivantes (OTA)
 
@@ -66,6 +70,9 @@ Depuis `firmware/toshiba-suzumi-rs`, sous **PowerShell** :
 cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File tools\flash-and-monitor.ps1 -Action build -SansMotDePasse -NodeName Shorai-32 > build.log 2>&1"
 cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File tools\ota-deploy.ps1 -NodeName Shorai-32 > ota.log 2>&1"
 ```
+
+`ota-deploy.ps1` ne recompile pas : il envoie l'ELF de la dernière compilation. Pour les
+cartes de `NODE_BY_MAC`, une même compilation sert à tous les nœuds.
 
 Ou bouton **« Mettre à jour (OTA) »** de la card (volet *Informations techniques*).
 Durée ≈ 2 min ; en cas de crash répété après mise à jour, retour automatique à l'image
@@ -104,7 +111,25 @@ tester une touche (▲ consigne) et vérifier que l'écran se recale sur la vale
 - Référence protocole et brochage : [plan §3.2 et §6](toshiba-suzumi-rs-plan.md),
   projet pedobry/esphome_toshiba_suzumi.
 
-## 7. Reste à faire
+## 7. Home Assistant
+
+HA (192.168.1.10) utilise le broker Mosquitto du Pi5. Chaque carte publie à chaque
+connexion des messages de découverte MQTT retenus (`homeassistant/<composant>/toshiba_<node>_<entité>/config`,
+module `ha_discovery.rs`) : HA crée **un appareil par clim** (ex. « Shorai-31 »), sans
+configuration côté HA, avec :
+
+| Entité | Source | Rôle |
+|---|---|---|
+| Thermostat (`climate`) | `…/state` → `…/command` | Marche/arrêt et mode (auto=`heat_cool`, froid, chaud, déshum., ventil.), consigne 17–30 °C, ventilation, volets, préréglages (aucun = `standard`) |
+| Température intérieure / extérieure | `…/state` | Capteurs °C (historique) |
+| Puissance max | `…/state` → `…/command` | 50 / 75 / 100 % |
+| Signal WiFi | `…/net` | Diagnostic (dBm) |
+| Liaison climatiseur | `…/uart` | Diagnostic : connecté si `phase` = `Online` |
+
+Disponibilité : `…/availability` (LWT). Pas d'entité énergie (voir § 8). Une nouvelle carte
+apparaît d'elle-même dans HA dès sa première connexion.
+
+## 8. Reste à faire
 
 - Consommation (puissance, kWh du jour) : **non fournie par ces unités**. Leur masque de
   fonctions `0xEE` vaut `2c 00` (2ᵉ octet bit 0 = 0 → pas de compteur d'énergie, même
