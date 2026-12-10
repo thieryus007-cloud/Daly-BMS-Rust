@@ -311,9 +311,13 @@ impl Client {
     }
 
     /// Enfile une écriture brute.
+    /// Suivie d'une relecture du même réglage : l'unité n'acquitte l'écriture
+    /// que par une trame sans valeur (ex. puissance `0x87` sur Shorai, relevé
+    /// le 10/12/2026) — sans relecture, l'état publié resterait l'ancien.
     pub fn queue_write(&mut self, cmd: CmdType, value: u8) {
         self.queue
             .push_back(OutFrame::Bytes(build_write(cmd, value)));
+        self.queue_read(cmd);
     }
 
     /// Allume/éteint l'unité (via `PowerState`).
@@ -566,6 +570,23 @@ mod tests {
         client.set_mode(Mode::Heat);
         drive(&mut client, &mut unit, &mut now, 40);
         assert_eq!(unit.mode, Mode::Heat, "la commande doit atteindre l'unité");
+    }
+
+    /// L'unité n'annonce pas la nouvelle valeur après une écriture : l'état
+    /// publié doit quand même la refléter (relecture).
+    #[test]
+    fn written_setting_is_read_back() {
+        let mut client = Client::new();
+        let mut unit = FakeUnit::default();
+        client.start(0);
+        let mut now = 0;
+        drive(&mut client, &mut unit, &mut now, 400);
+        assert_eq!(client.status().pwr_level, Some(PwrLevel::Pct100));
+
+        client.set_power_level(PwrLevel::Pct75);
+        drive(&mut client, &mut unit, &mut now, 40);
+        assert_eq!(unit.pwr, PwrLevel::Pct75);
+        assert_eq!(client.status().pwr_level, Some(PwrLevel::Pct75));
     }
 
     #[test]
