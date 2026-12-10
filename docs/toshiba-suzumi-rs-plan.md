@@ -1128,9 +1128,11 @@ le mot de passe enregistré en NVS par le firmware précédent (`"wifi_cred":"nv
 
 **Serveur OTA Pi5** : `ota-server.service` → `/srv/ota/ota_server.py` (source :
 `tools/ota_server.py`), port **8099** (8080 = daly-bms-server), MSS TCP bridé à **128 o**.
-Raison : l'ESP32 perd encore une partie des trames > ~1200 o (pings 1200-1472 o : 45-80 % de
-pertes ; ≤ 1000 o : 0 % depuis `WIFI_PS_NONE`) ; avec des segments pleins, l'OTA tombait sous
-les 60 s de délai de lecture. **Point ouvert** : cause de ces pertes résiduelles côté firmware.
+Le réseau `StarTh` est diffusé par plusieurs points d'accès : le firmware scanne, se connecte au
+plus fort par BSSID et réévalue toutes les 10 min si le lien passe sous −70 dBm (`src/roam.rs`).
+Associée à un point d'accès faible (−81 dBm), la carte perdait 20 à 73 % des trames de 1000 à
+1472 o ; sur le plus fort (−56 dBm), 0 % et une OTA complète en ~1,5 min. Le bridage MSS 128 du
+serveur OTA reste une marge de sécurité.
 
 **Diagnostic série** : `tools/monitor-passive.ps1` écoute COM6 **sans reset**. Le pont
 CP210x/pilote Windows peut répéter indéfiniment la dernière ligne reçue (flot de lignes
