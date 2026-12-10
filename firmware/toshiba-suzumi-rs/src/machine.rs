@@ -63,6 +63,9 @@ pub struct Client {
     last_poll_ms: u32,
     /// Dernière trame **valide** reçue de l'unité.
     last_frame_ms: Option<u32>,
+    /// Trames complètes valides / invalides (checksum) reçues (diagnostic).
+    pub frames_ok: u32,
+    pub frames_bad: u32,
     /// (instant ms, énergie du jour Wh) — estimation de puissance.
     energy_samples: VecDeque<(u32, u32)>,
 }
@@ -84,6 +87,8 @@ impl Client {
             last_rx_ms: 0,
             last_poll_ms: 0,
             last_frame_ms: None,
+            frames_ok: 0,
+            frames_bad: 0,
             energy_samples: VecDeque::new(),
         }
     }
@@ -178,6 +183,7 @@ impl Client {
         self.last_rx_ms = now;
         match self.accumulator.push(byte) {
             Rx::Frame(frame) => {
+                self.frames_ok = self.frames_ok.wrapping_add(1);
                 self.last_frame_ms = Some(now);
                 let field = parse_response(&frame, self.state.eight_deg_active()).ok()?;
                 self.state.apply(field);
@@ -186,7 +192,11 @@ impl Client {
                 }
                 Some(field)
             }
-            Rx::Incomplete | Rx::Error(_) => None,
+            Rx::Error(_) => {
+                self.frames_bad = self.frames_bad.wrapping_add(1);
+                None
+            }
+            Rx::Incomplete => None,
         }
     }
 

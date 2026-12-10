@@ -295,6 +295,11 @@ impl Topics {
         format!("{}/net", self.base)
     }
 
+    /// Diagnostic de la liaison série avec l'unité (publish, retained).
+    pub fn uart(&self) -> String {
+        format!("{}/uart", self.base)
+    }
+
     /// Réglages réseau/diagnostic à chaud (subscribe, JSON) — non persistants.
     pub fn diag(&self) -> String {
         format!("{}/diag", self.base)

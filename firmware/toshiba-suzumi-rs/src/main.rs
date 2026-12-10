@@ -157,6 +157,7 @@ fn main() -> anyhow::Result<()> {
     mqtt.publish(&topics.firmware(), &firmware_info, true);
     let ota_status_topic = topics.ota_status();
     let net_topic = topics.net();
+    let uart_topic = topics.uart();
     let diag_result_topic = format!("{}/result", topics.diag());
     let mut net = NetSupervisor::new(&cfg.wifi_ssid, &wifi_password);
     drop(wifi_password);
@@ -187,7 +188,19 @@ fn main() -> anyhow::Result<()> {
         for payload in mqtt.drain_diag() {
             let result = parse_diag(&payload)
                 .map_err(|e| anyhow::anyhow!("{e:?}"))
-                .and_then(|req| net.apply_diag(&mut wifi, &req));
+                .and_then(|req| {
+                    let mut done = Vec::new();
+                    if let Some(sw) = req.uart_swap {
+                        uart.set_swapped(sw)?;
+                        client.start(now); // handshake complet sur le nouveau câblage
+                        done.push(format!("uart_swap={sw}"));
+                    }
+                    let net_done = net.apply_diag(&mut wifi, &req)?;
+                    if !net_done.is_empty() {
+                        done.push(net_done);
+                    }
+                    Ok(done.join(", "))
+                });
             let msg = match result {
                 Ok(done) => format!("ok {done}"),
                 Err(e) => format!("error {e:#}"),
@@ -198,6 +211,7 @@ fn main() -> anyhow::Result<()> {
         }
         if now.wrapping_sub(last_net_ms) >= NET_DIAG_MS {
             mqtt.publish(&net_topic, &net.net_json(&wifi, mqtt.reconnects), true);
+            mqtt.publish(&uart_topic, &uart.stats_json(&client), true);
             last_net_ms = now;
         }
         if !stable && start.elapsed().as_secs() >= ota::STABLE_AFTER_S {

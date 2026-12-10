@@ -348,6 +348,8 @@ pub struct DiagRequest {
     pub phy_cal_reset: Option<bool>,
     /// Redémarre la carte.
     pub restart: Option<bool>,
+    /// Inverse TX/RX de la liaison série par logiciel (true) ou rétablit (false).
+    pub uart_swap: Option<bool>,
 }
 
 /// Parse et valide un réglage de diagnostic.
