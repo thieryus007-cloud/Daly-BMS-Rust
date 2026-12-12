@@ -189,22 +189,30 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
     marche n'est jamais arrêtée par le budget ; relance après 30 min minimum, quand la
     moyenne le permet ;
   - mesure absente (Tasmota muet) : aucun démarrage ; unité hors ligne : aucune action.
-- **Bouton par Shorai** (barre « Règle » en haut de chaque card) :
-  *Suspendre jusqu'à HH:MM* (prochain créneau), *Suspendre jusqu'à réactivation*,
-  *Réactiver la règle*. Une unité suspendue se pilote librement (page, HA, télécommande) ;
-  sa consommation reste comptée dans le budget.
-- **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et
-  seuils, mode, priorités et créneaux de chaque unité. **Mode observation** : tout est
-  calculé et affiché (journal des décisions marqué « observation »), aucune commande
-  n'est envoyée ; **Actif** : commandes envoyées.
+- **Mode par Shorai** (barre « Règle » en haut de chaque card, et sélecteur « mode »
+  de chaque unité dans l'onglet **Règles**, appliqué immédiatement) :
+  - **Automatique** : la règle envoie les commandes ;
+  - **Observation** : tout est calculé et affiché (journal marqué « observation »),
+    aucune commande n'est envoyée à cette unité ;
+  - **Manuel** : la règle ne fait rien, l'unité se pilote librement (page, HA,
+    télécommande).
+
+  En Automatique, *Suspendre jusqu'à HH:MM* laisse l'unité libre jusqu'au prochain
+  créneau, puis la règle reprend (*Reprendre la règle* l'annule). Quel que soit le mode,
+  la consommation de l'unité reste comptée dans le budget ; le délestage ne vise que des
+  unités en Automatique, et une unité en Observation ne bloque pas le démarrage des
+  autres.
+- **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et seuils,
+  priorités et créneaux de chaque unité (*Enregistrer* ne change ni les modes ni les
+  suspensions).
 
 Technique :
 
 | Élément | Détail |
 |---|---|
 | Activation | `[energy_manager.toshiba_ac]` : `enabled = true`, `rules_enabled = true`, `tasmota_id = "tongou_3BC764"` |
-| Configuration | `santuario/toshiba_rules/config` (JSON retenu ; écrit par `PUT /api/v1/toshiba/rules` et `POST /api/v1/toshiba/rules/<node>/suspend` ; défauts publiés par energy-manager s'il n'existe pas) |
-| Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, texte par unité, journal) |
+| Configuration | `santuario/toshiba_rules/config` (JSON retenu ; écrit par `PUT /api/v1/toshiba/rules`, `POST /api/v1/toshiba/rules/<node>/mode` (`auto`/`observe`/`manual`) et `POST /api/v1/toshiba/rules/<node>/suspend` ; défauts publiés par energy-manager s'il n'existe pas) |
+| Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, mode et texte par unité, journal) |
 | Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
 | Journal | `journalctl -u energy-manager \| grep 'règle'` |
 
