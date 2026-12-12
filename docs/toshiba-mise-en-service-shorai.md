@@ -1,9 +1,17 @@
 # Mise en service d'une unité Toshiba Shorai (ESP32 `toshiba-suzumi-rs`)
 
-Procédure validée sur **Shorai-31** le 10/12/2026 : liaison série active, état, horloge
-et commandes OK, card télécommande sur le Pi5. Appliquée telle quelle à **Shorai-32**
-(`192.168.1.42`, en service le 10/12/2026) et à **Shorai-33** (`192.168.1.43`, carte
-flashée le 12/12/2026, en attente de branchement sur sa clim).
+**Projet clos le 12/12/2026 — les trois unités sont en service :**
+
+| Unité | IP | MAC carte | Firmware | Liaison clim | Home Assistant |
+|---|---|---|---|:---:|:---:|
+| Shorai-31 | `192.168.1.41` | `68:09:47:26:d7:6c` | OTA, Wi-Fi en NVS | Online | ✓ |
+| Shorai-32 | `192.168.1.42` | `68:09:47:26:e0:40` | OTA, Wi-Fi en NVS | Online | ✓ |
+| Shorai-33 | `192.168.1.43` | `38:3e:51:c1:1b:c0` | OTA, Wi-Fi en NVS | Online | ✓ |
+
+Pour chaque unité, les vérifications suivantes sont faites : état, horloge et masque de
+fonctions reçus, commandes relues après écriture, découverte HA publiée, OTA validée.
+
+![Page /dashboard/toshiba — les trois unités](images/toshiba-dashboard-3-unites.png)
 
 ![Card télécommande — /dashboard/toshiba](images/toshiba-card-telecommande.png)
 
@@ -134,7 +142,7 @@ l'origine sur cette installation, activée le 10/12/2026.
 Disponibilité : `…/availability` (LWT). Pas d'entité énergie (voir § 8). Une nouvelle carte
 apparaît d'elle-même dans HA dès sa première connexion.
 
-## 8. Reste à faire
+## 8. Hors périmètre (suites éventuelles)
 
 - Consommation (puissance, kWh du jour) : **non fournie par ces unités**. Leur masque de
   fonctions `0xEE` vaut `2c 00` (2ᵉ octet bit 0 = 0 → pas de compteur d'énergie, même
@@ -142,4 +150,4 @@ apparaît d'elle-même dans HA dès sa première connexion.
   Vérifié par capture brute le 10/12/2026 : aucune réponse à `0xD8`/`0xE4`/`0xE5`. Le
   firmware ne les interroge donc que si le bit est présent ; une mesure externe (prise /
   disjoncteur mesurant le circuit de la clim) est nécessaire pour la consommation.
-- Règles énergie (comme le chauffe-eau LG) : phase 2, après mise en service des 3 unités.
+- Règles énergie (comme le chauffe-eau LG) : phase 2, projet distinct.
