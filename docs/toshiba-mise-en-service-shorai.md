@@ -2,7 +2,8 @@
 
 Procédure validée sur **Shorai-31** le 10/12/2026 : liaison série active, état, horloge
 et commandes OK, card télécommande sur le Pi5. Appliquée telle quelle à **Shorai-32**
-(`192.168.1.42`, en service le 10/12/2026) ; reste **Shorai-33** (`192.168.1.43`).
+(`192.168.1.42`, en service le 10/12/2026) et à **Shorai-33** (`192.168.1.43`, carte
+flashée le 12/12/2026, en attente de branchement sur sa clim).
 
 ![Card télécommande — /dashboard/toshiba](images/toshiba-card-telecommande.png)
 

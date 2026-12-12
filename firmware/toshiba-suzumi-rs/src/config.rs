@@ -77,6 +77,7 @@ pub const STATIC_IP_PLAN: &[(&str, Ipv4Addr)] = &[
 pub const NODE_BY_MAC: &[([u8; 6], &str)] = &[
     ([0x68, 0x09, 0x47, 0x26, 0xd7, 0x6c], "Shorai-31"),
     ([0x68, 0x09, 0x47, 0x26, 0xe0, 0x40], "Shorai-32"),
+    ([0x38, 0x3e, 0x51, 0xc1, 0x1b, 0xc0], "Shorai-33"),
 ];
 
 /// Nom de nœud d'une carte connue de [`NODE_BY_MAC`].
@@ -464,6 +465,7 @@ mod tests {
     fn node_name_follows_board_mac() {
         assert_eq!(node_for_mac([0x68, 0x09, 0x47, 0x26, 0xd7, 0x6c]), Some("Shorai-31"));
         assert_eq!(node_for_mac([0x68, 0x09, 0x47, 0x26, 0xe0, 0x40]), Some("Shorai-32"));
+        assert_eq!(node_for_mac([0x38, 0x3e, 0x51, 0xc1, 0x1b, 0xc0]), Some("Shorai-33"));
         assert_eq!(node_for_mac([0; 6]), None);
         // Chaque nom de la table a son IP fixe, et aucun nom n'est en double.
         for (i, (_, n)) in NODE_BY_MAC.iter().enumerate() {
