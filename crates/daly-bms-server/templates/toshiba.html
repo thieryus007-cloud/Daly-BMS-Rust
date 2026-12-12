@@ -117,6 +117,14 @@
   .ts-rule b { color:var(--text); }
   .ts-rule .acts { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.35rem; }
   .ts-rule .ts-btn { font-size:.72rem; padding:.22rem .55rem; }
+
+  /* ---- Onglets (même style que la page Paramétrages BMS) ---- */
+  .ts-tabs { display:flex; gap:.25rem; border-bottom:2px solid var(--border); margin-bottom:1.2rem; }
+  .ts-tab { padding:.5rem 1.1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0;
+            background:var(--surface2); color:var(--muted); font-weight:600; font-size:.85rem; user-select:none; }
+  .ts-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
+  .ts-tab-badge { font-size:.68rem; font-weight:700; margin-left:.3rem; }
+  .rl-sec { margin-top:1rem; padding-top:.6rem; border-top:1px solid var(--border); font-weight:700; font-size:.85rem; color:var(--text); }
 </style>
 
 <div class="page-hdr">
@@ -128,9 +136,20 @@
   </div>
 </div>
 
+<div class="ts-tabs" id="ts-tabs">
+  <div class="ts-tab active" data-tab="units">❄️ Shorai</div>
+  <div class="ts-tab" data-tab="conso">⚡ Consommation</div>
+  <div class="ts-tab" data-tab="rules">🕒 Règles <span class="ts-tab-badge" id="ts-tab-rules"></span></div>
+</div>
+
+<div class="ts-panel" data-panel="units">
 <div id="ts-empty" class="ts-card" style="display:none;text-align:center;color:var(--muted);padding:2rem;">
   Aucune unité Toshiba vue sur MQTT (<code>santuario/toshiba/#</code>) depuis le démarrage du serveur.
 </div>
+<div id="ts-grid" class="ts-grid"></div>
+</div>
+
+<div class="ts-panel" data-panel="conso" hidden>
 <div class="ts-card ts-wide" id="cs-card">
   <div class="ts-head"><span class="ts-name">⚡ Consommation — unité extérieure</span><span class="ts-badge ts-unk" id="cs-src">Tasmota « Climatisation »</span></div>
   <div class="cs-tiles">
@@ -144,15 +163,18 @@
   <div class="cs-note">Bande grisée : créneaux « ECO 50 % » des règles (budget de puissance). Sous la courbe : marche de chaque Shorai et sa puissance max. La consommation est mesurée pour l'ensemble des unités (unité extérieure), pas par unité intérieure.</div>
   <div id="cs-days" style="height:190px;margin-top:.6rem"></div>
 </div>
+</div>
 
+<div class="ts-panel" data-panel="rules" hidden>
 <div class="ts-card ts-wide" id="rl-card">
   <div class="ts-head"><span class="ts-name">🕒 Règles automatiques</span><span class="ts-badge ts-unk" id="rl-mode">—</span></div>
   <div class="rl-sum" id="rl-sum">Chargement…</div>
-  <details class="ts-more" id="rl-edit"><summary>Modifier les règles</summary><div class="rl-form" id="rl-form"></div></details>
-  <details class="ts-more"><summary>Journal des décisions</summary><div class="rl-ev" id="rl-events">—</div></details>
+  <div class="rl-sec">Modifier les règles</div>
+  <div class="rl-form" id="rl-form">Chargement…</div>
+  <div class="rl-sec">Journal des décisions</div>
+  <div class="rl-ev" id="rl-events">—</div>
 </div>
-
-<div id="ts-grid" class="ts-grid"></div>
+</div>
 
 <script>
 (function () {
@@ -493,6 +515,7 @@
   let climId = null;
   let rangeH = 24;
   let formDirty = false;
+  let formBuilt = false;     // formulaire construit une fois, puis seulement après Enregistrer / Annuler
   const pendingSusp = {};    // node → { mode, until } : retour immédiat après un clic
 
   async function req(method, url, body) {
@@ -558,6 +581,7 @@
   function buildForm() {
     const c = rules && rules.config; const f = $('rl-form');
     if (!c) { f.textContent = 'Configuration pas encore publiée par energy-manager.'; return; }
+    formBuilt = true;
     const units = Object.entries(c.units).sort((a, b) => a[1].priority - b[1].priority || a[0].localeCompare(b[0]));
     f.innerHTML = `
       <div class="row"><label>Période d’hiver : du</label><input class="md" id="rf-ws" value="${dm(c.winter_start)}" placeholder="JJ/MM">
@@ -629,7 +653,6 @@
       }
     }
   });
-  $('rl-edit').addEventListener('toggle', () => { if ($('rl-edit').open && !formDirty) buildForm(); });
 
   function renderRules() {
     const c = rules && rules.config, s = rules && rules.status;
@@ -641,6 +664,8 @@
     }
     badge.textContent = c.dry_run ? 'Observation' : 'Actives';
     badge.className = 'ts-badge ' + (c.dry_run ? 'ts-unk' : 'ts-on');
+    $('ts-tab-rules').textContent = c.dry_run ? '(observation)' : '(actives)';
+    if (!formBuilt && !formDirty) buildForm();
     const age = rules.status_at ? Math.round((Date.now() - new Date(rules.status_at).getTime()) / 1000) : null;
     const parts = [
       `Hiver : du <b>${dm(c.winter_start)}</b> au <b>${dm(c.winter_end)}</b>${s ? (s.season ? ' (en cours)' : ' (hors période : règles inactives)') : ''}`,
@@ -759,6 +784,7 @@
 
   let chart = null, daysChart = null;
   async function loadChart() {
+    if (!shown('conso')) return;          // ECharts ne peut pas dessiner dans un onglet masqué
     if (climId === null) await findClim();
     if (climId === null || typeof echarts === 'undefined') return;
     const end = Math.floor(Date.now() / 1000), start = end - rangeH * 3600;
@@ -809,7 +835,7 @@
   }
 
   async function loadDays() {
-    if (climId === null || typeof echarts === 'undefined') return;
+    if (!shown('conso') || climId === null || typeof echarts === 'undefined') return;
     const end = Math.floor(Date.now() / 1000), start = end - 31 * 86400;
     const v = await series(`tasmota_energy_today_kwh{id="${climId}"}`, start, end, 3600);
     const byDay = new Map();
@@ -839,9 +865,25 @@
     loadChart();
   });
 
+  // ---------------------------------------------------------------- onglets
+  const TAB_HASH = { units: '', conso: '#consommation', rules: '#regles' };
+  function shown(tab) { const p = document.querySelector(`.ts-panel[data-panel="${tab}"]`); return p && !p.hidden; }
+  function selectTab(tab) {
+    document.querySelectorAll('.ts-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    document.querySelectorAll('.ts-panel').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+    history.replaceState(null, '', location.pathname + TAB_HASH[tab]);
+    if (tab === 'conso') {
+      loadChart().then(() => chart && chart.resize());
+      loadDays().then(() => daysChart && daysChart.resize());
+    }
+  }
+  $('ts-tabs').addEventListener('click', e => { const t = e.target.closest('.ts-tab'); if (t) selectTab(t.dataset.tab); });
+  const initial = Object.keys(TAB_HASH).find(k => TAB_HASH[k] && TAB_HASH[k] === location.hash) || 'units';
+
   (async () => {
     await Promise.all([findClim(), loadRules()]);
-    loadLive(); loadChart(); loadDays();
+    loadLive();
+    selectTab(initial);
   })();
   setInterval(loadLive, 10000);
   setInterval(loadRules, 10000);

@@ -145,9 +145,12 @@ apparaît d'elle-même dans HA dès sa première connexion.
 
 ## 8. Consommation et règles automatiques (page /dashboard/toshiba)
 
+La page a trois onglets : **Shorai** (ouvert par défaut : les trois télécommandes, avec la
+barre « Règle » de chaque unité), **Consommation** (`#consommation`) et **Règles** (`#regles`).
+
 ### 8.1 Consommation
 
-Mesurée par le Tasmota **« Climatisation »** (`tongou_3BC764`, alimentation de l'unité
+Onglet **Consommation**. Mesurée par le Tasmota **« Climatisation »** (`tongou_3BC764`, alimentation de l'unité
 extérieure, donc les trois unités ensemble — pas de mesure par unité intérieure). La page
 affiche :
 
@@ -190,7 +193,7 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
   *Suspendre jusqu'à HH:MM* (prochain créneau), *Suspendre jusqu'à réactivation*,
   *Réactiver la règle*. Une unité suspendue se pilote librement (page, HA, télécommande) ;
   sa consommation reste comptée dans le budget.
-- **Modifier les règles** (panneau « Règles automatiques ») : période d'hiver, budget et
+- **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et
   seuils, mode, priorités et créneaux de chaque unité. **Mode observation** : tout est
   calculé et affiché (journal des décisions marqué « observation »), aucune commande
   n'est envoyée ; **Actif** : commandes envoyées.
