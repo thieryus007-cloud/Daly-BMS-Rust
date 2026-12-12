@@ -396,6 +396,11 @@ solaire 1 Hz — remplace l'ancien POST HTTP `/api/v1/solar/mppt-yield`, conserv
 en fallback ; cf. docs/diagnostic-depannage.md §17). Venus agrégé par energy-manager :
 `inverter/venus` (MultiPlus) et `inverter_rs/venus` (Inverter RS, AC-2).
 
+Clims Toshiba (locaux, non bridgés) : `toshiba/<node>/{state,availability,firmware,net,uart,command,ota…}`
+(firmware ESP32) et `toshiba_rules/{config,status}` (règles d'hiver + budget 900 W,
+energy-manager `logic/toshiba_ac/schedule.rs`, config retenue éditée depuis
+/dashboard/toshiba) — cf. docs/toshiba-mise-en-service-shorai.md §8.
+
 ### Topics SCALAIRES (nombre nu, retain=true) — dashboards externes
 
 Pour les tableaux de bord type **Dashboard Studio** qui lient « 1 topic = 1 valeur

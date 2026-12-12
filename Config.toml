@@ -791,3 +791,8 @@ stale_after_secs = 300
 control_enabled  = false
 eco_after_secs   = 0      # ECO dès l'absence
 off_after_secs   = 300    # OFF après 5 min d'absence
+# Règles horaires d'hiver + budget de puissance (logic/toshiba_ac/schedule.rs). Les
+# créneaux, le budget et le mode observation/actif se règlent depuis /dashboard/toshiba
+# (config retenue santuario/toshiba_rules/config) — docs/toshiba-mise-en-service-shorai.md §8.
+rules_enabled    = true
+tasmota_id       = "tongou_3BC764"   # Tasmota « Climatisation » (unité extérieure)

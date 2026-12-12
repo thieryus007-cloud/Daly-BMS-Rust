@@ -10,6 +10,7 @@
 
 Pour chaque unité, les vérifications suivantes sont faites : état, horloge et masque de
 fonctions reçus, commandes relues après écriture, découverte HA publiée, OTA validée.
+Consommation de l'unité extérieure et règles automatiques d'hiver : § 8.
 
 ![Page /dashboard/toshiba — les trois unités](images/toshiba-dashboard-3-unites.png)
 
@@ -142,7 +143,69 @@ l'origine sur cette installation, activée le 10/12/2026.
 Disponibilité : `…/availability` (LWT). Pas d'entité énergie (voir § 8). Une nouvelle carte
 apparaît d'elle-même dans HA dès sa première connexion.
 
-## 8. Hors périmètre (suites éventuelles)
+## 8. Consommation et règles automatiques (page /dashboard/toshiba)
+
+### 8.1 Consommation
+
+Mesurée par le Tasmota **« Climatisation »** (`tongou_3BC764`, alimentation de l'unité
+extérieure, donc les trois unités ensemble — pas de mesure par unité intérieure). La page
+affiche :
+
+- puissance instantanée, **moyenne 15 min** (celle des règles) face au budget, kWh
+  aujourd'hui / hier ;
+- courbe 24 h / 48 h / 7 j avec la ligne de budget, les créneaux « ECO 50 % » grisés et,
+  dessous, une bande par Shorai (en marche, couleur = puissance max 50 / 75 / 100 %) ;
+- énergie par jour sur 31 jours.
+
+Ordres de grandeur mesurés : tout arrêté ≈ 13 W ; une unité qui démarre à 100 % peut
+monter vers 3 kW pendant près d'une heure ; deux unités à 50 % en régime établi ≈ 900 W.
+
+### 8.2 Règles
+
+Calculées par **energy-manager** (`logic/toshiba_ac/schedule.rs`) toutes les 10 s,
+appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre au 31 mars).
+
+| Unité | Pièce | Priorité | Créneaux (défaut) |
+|---|---|:---:|---|
+| Shorai-32 | chambre 2 | 1 | 09:00 arrêt · 17:00 ECO 50 % |
+| Shorai-31 | chambre 1 | 2 | 09:00 arrêt · 17:00 ECO 50 % · 23:00 arrêt |
+| Shorai-33 | cuisine | 3 | 00:00 arrêt (toute la journée) |
+
+- Une action court jusqu'au créneau suivant (cycle de 24 h). **Arrêt** : l'unité est
+  arrêtée (et ré-arrêtée si on la rallume). **ECO 50 %** : mise en marche automatique en
+  chauffage, préréglage ECO, puissance 50 % ; si l'unité tourne avec un autre préréglage
+  ou une autre puissance, la règle les corrige (la consigne de température reste libre).
+  **Libre** : la règle ne fait rien.
+- **Démarrage** : ECO + 50 % sont envoyés d'abord, l'unité arrêtée ; la mise en marche
+  suit une fois ces réglages relus (jamais de démarrage à 100 %).
+- **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
+  - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
+    seulement si la moyenne est sous 750 W ;
+  - moyenne au-dessus du budget (15 min après le dernier changement) → arrêt de l'unité
+    « ECO 50 % » en marche **la moins prioritaire** ; l'unité la plus prioritaire en
+    marche n'est jamais arrêtée par le budget ; relance après 30 min minimum, quand la
+    moyenne le permet ;
+  - mesure absente (Tasmota muet) : aucun démarrage ; unité hors ligne : aucune action.
+- **Bouton par Shorai** (barre « Règle » en haut de chaque card) :
+  *Suspendre jusqu'à HH:MM* (prochain créneau), *Suspendre jusqu'à réactivation*,
+  *Réactiver la règle*. Une unité suspendue se pilote librement (page, HA, télécommande) ;
+  sa consommation reste comptée dans le budget.
+- **Modifier les règles** (panneau « Règles automatiques ») : période d'hiver, budget et
+  seuils, mode, priorités et créneaux de chaque unité. **Mode observation** : tout est
+  calculé et affiché (journal des décisions marqué « observation »), aucune commande
+  n'est envoyée ; **Actif** : commandes envoyées.
+
+Technique :
+
+| Élément | Détail |
+|---|---|
+| Activation | `[energy_manager.toshiba_ac]` : `enabled = true`, `rules_enabled = true`, `tasmota_id = "tongou_3BC764"` |
+| Configuration | `santuario/toshiba_rules/config` (JSON retenu ; écrit par `PUT /api/v1/toshiba/rules` et `POST /api/v1/toshiba/rules/<node>/suspend` ; défauts publiés par energy-manager s'il n'existe pas) |
+| Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, texte par unité, journal) |
+| Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
+| Journal | `journalctl -u energy-manager \| grep 'règle'` |
+
+## 9. Hors périmètre (suites éventuelles)
 
 - Consommation (puissance, kWh du jour) : **non fournie par ces unités**. Leur masque de
   fonctions `0xEE` vaut `2c 00` (2ᵉ octet bit 0 = 0 → pas de compteur d'énergie, même
@@ -150,4 +213,5 @@ apparaît d'elle-même dans HA dès sa première connexion.
   Vérifié par capture brute le 10/12/2026 : aucune réponse à `0xD8`/`0xE4`/`0xE5`. Le
   firmware ne les interroge donc que si le bit est présent ; une mesure externe (prise /
   disjoncteur mesurant le circuit de la clim) est nécessaire pour la consommation.
-- Règles énergie (comme le chauffe-eau LG) : phase 2, projet distinct.
+- Pilotage par présence (capteurs Aqara FP2, `control_enabled`) : code présent, désactivé
+  (aucun capteur installé) ; ne pas l'activer en même temps que les règles horaires.

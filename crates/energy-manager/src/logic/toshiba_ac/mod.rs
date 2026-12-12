@@ -1,22 +1,31 @@
-//! Module climatiseurs Toshiba — **télémétrie (lecture) + contrôle par présence (opt-in)**.
+//! Module climatiseurs Toshiba — **télémétrie (lecture) + règles horaires/budget
+//! (opt-in) + contrôle par présence (opt-in)**.
 //!
 //! - **Lecture** : souscrit `santuario/toshiba/<zone>/state` (publié par le firmware ESP32
 //!   Rust, cf. `docs/toshiba-suzumi-rs-plan.md`), remplit `EnergyState.toshiba_ac[zone]` et
 //!   diffuse un événement live.
-//! - **Contrôle** (opt-in `control_enabled`, OFF par défaut) : souscrit la présence FP2
+//! - **Règles** (opt-in `rules_enabled`) : créneaux horaires par unité + budget de
+//!   puissance de l'unité extérieure (Tasmota `tasmota_id`), logique pure dans
+//!   [`schedule`]. Configuration retenue sur `santuario/toshiba_rules/config` (éditée
+//!   depuis /dashboard/toshiba ; défauts publiés au premier démarrage), statut retenu
+//!   sur `santuario/toshiba_rules/status`. Mode observation (`dry_run`) : aucune
+//!   commande envoyée.
+//! - **Présence** (opt-in `control_enabled`) : souscrit la présence FP2
 //!   `santuario/toshiba/presence/<zone>` (pont `bridge/aqara-fp2-mqtt`) et, au tick 1 Hz,
 //!   émet une commande `santuario/toshiba/<zone>/command` **uniquement sur changement**
 //!   d'action (ECO dès absence, OFF après N min, rallumage au retour — cf. plan §18).
 //!
-//! La logique (parsing + décision présence) est **pure et testée** dans [`rules`] ; cette
-//! boucle ne fait que l'alimenter et publier. Modèle : `logic/deye_command` (tick 1 Hz +
-//! MQTT dans un `select!`).
+//! La logique est **pure et testée** dans [`rules`] et [`schedule`] ; cette boucle ne
+//! fait que l'alimenter et publier. Modèle : `logic/deye_command` (tick + MQTT dans un
+//! `select!`).
 
 pub mod rules;
+pub mod schedule;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
-use tokio::time::{interval, Duration};
+use tokio::time::{interval, Duration, Instant};
 use tracing::{debug, info, warn};
 
 use crate::bus::AppBus;
@@ -28,6 +37,28 @@ use rules::{
     parse_presence_zone, parse_zone, presence_command_json, snapshot_from_payload,
     PresenceControl, PresencePayload, ToshibaStatePayload,
 };
+use schedule::{Engine, RulesConfig, UnitObs};
+
+/// Configuration des règles (retenue, écrite par la page /dashboard/toshiba).
+pub const RULES_CONFIG_TOPIC: &str = "santuario/toshiba_rules/config";
+/// Statut des règles (retenu, lu par la page).
+pub const RULES_STATUS_TOPIC: &str = "santuario/toshiba_rules/status";
+/// Période d'évaluation des règles.
+const RULES_TICK: Duration = Duration::from_secs(10);
+/// Sans configuration retenue reçue après ce délai → publication des défauts.
+const RULES_BOOTSTRAP: Duration = Duration::from_secs(15);
+
+/// Topics supplémentaires à souscrire quand les règles sont actives.
+pub fn rules_subscriptions(cfg: &ToshibaAcConfig) -> Vec<String> {
+    if !(cfg.enabled && cfg.rules_enabled) {
+        return Vec::new();
+    }
+    let mut v = vec!["santuario/toshiba/+/availability".to_string(), RULES_CONFIG_TOPIC.to_string()];
+    if !cfg.tasmota_id.is_empty() {
+        v.push(format!("tele/{}/SENSOR", cfg.tasmota_id));
+    }
+    v
+}
 
 pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
     if !cfg.enabled {
@@ -37,6 +68,8 @@ pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergySt
     info!(
         zones = ?cfg.zones,
         control_enabled = cfg.control_enabled,
+        rules_enabled = cfg.rules_enabled,
+        tasmota_id = %cfg.tasmota_id,
         eco_after_secs = cfg.eco_after_secs,
         off_after_secs = cfg.off_after_secs,
         stale_after_secs = cfg.stale_after_secs,
@@ -45,12 +78,26 @@ pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergySt
     crate::supervise::spawn_critical(run(cfg, bus, state));
 }
 
+/// Extrait `ENERGY.Power` d'un `tele/<id>/SENSOR` Tasmota.
+fn tasmota_power(payload: &serde_json::Value) -> Option<f64> {
+    payload.get("ENERGY")?.get("Power")?.as_f64()
+}
+
 async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
     let mut rx = bus.subscribe_mqtt();
     let mut control = PresenceControl::default();
     // Pilote 1 Hz : ré-évalue la présence et émet les commandes changées. La branche
     // est **désactivée** tant que `control_enabled=false` → aucune commande, aucun réveil.
     let mut ticker = interval(Duration::from_secs(1));
+    let mut rules_ticker = interval(RULES_TICK);
+
+    let sensor_topic = format!("tele/{}/SENSOR", cfg.tasmota_id);
+    let started = Instant::now();
+    let mut engine = Engine::default();
+    let mut rules_cfg: Option<RulesConfig> = None;
+    let mut rules_cfg_error: Option<String> = None;
+    let mut bootstrapped = false;
+    let mut obs: BTreeMap<String, UnitObs> = BTreeMap::new();
 
     loop {
         tokio::select! {
@@ -61,6 +108,30 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                     bus.publish(MqttOutgoing::raw(toshiba_command(&zone), payload, false)).await;
                     info!("toshiba_ac[{zone}] présence → {action:?} : commande {payload}");
                 }
+            }
+
+            _ = rules_ticker.tick(), if cfg.rules_enabled => {
+                // Aucune configuration retenue après le délai : publier les défauts
+                // (une seule fois ; la page les modifie ensuite).
+                if rules_cfg.is_none() && rules_cfg_error.is_none() && !bootstrapped
+                    && started.elapsed() >= RULES_BOOTSTRAP
+                {
+                    bootstrapped = true;
+                    let json = schedule::default_config_json();
+                    bus.publish(MqttOutgoing::raw(RULES_CONFIG_TOPIC, json, true)).await;
+                    rules_cfg = Some(RulesConfig::default());
+                    info!("toshiba_ac règles : configuration par défaut publiée ({RULES_CONFIG_TOPIC})");
+                }
+                let Some(rc) = rules_cfg.as_ref() else { continue };
+                let now = chrono::Utc::now();
+                let local = chrono::Local::now().naive_local();
+                let (cmds, mut status) = engine.tick(rc, &obs, now, local);
+                status.config_error = rules_cfg_error.clone();
+                for c in cmds {
+                    info!("toshiba_ac[{}] règle → commande {}", c.node, c.payload);
+                    bus.publish(MqttOutgoing::raw(toshiba_command(&c.node), c.payload, false)).await;
+                }
+                bus.publish(MqttOutgoing::retained(RULES_STATUS_TOPIC, &status)).await;
             }
 
             result = rx.recv() => {
@@ -79,7 +150,15 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                         debug!("toshiba_ac: JSON d'état invalide sur {}", msg.topic);
                         continue;
                     };
-                    let snap = snapshot_from_payload(payload, chrono::Utc::now());
+                    let now = chrono::Utc::now();
+                    if cfg.rules_enabled {
+                        let o = obs.entry(zone.to_string()).or_default();
+                        o.power = payload.power;
+                        o.preset = payload.preset.clone();
+                        o.pwr_level = payload.pwr_level;
+                        o.updated = Some(now);
+                    }
+                    let snap = snapshot_from_payload(payload, now);
                     state
                         .write()
                         .await
@@ -90,7 +169,46 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                     continue;
                 }
 
-                // 2) Présence FP2 : santuario/toshiba/presence/<zone> (contrôle opt-in).
+                if cfg.rules_enabled {
+                    // 2) Disponibilité (LWT) d'une unité.
+                    if let Some(zone) = msg
+                        .topic
+                        .strip_prefix("santuario/toshiba/")
+                        .and_then(|r| r.strip_suffix("/availability"))
+                        .filter(|z| !z.is_empty() && !z.contains('/'))
+                    {
+                        obs.entry(zone.to_string()).or_default().online =
+                            msg.payload_str().trim() == "online";
+                        continue;
+                    }
+                    // 3) Puissance de l'unité extérieure (Tasmota « Climatisation »).
+                    if msg.topic == sensor_topic {
+                        if let Some(w) = msg.json::<serde_json::Value>().as_ref().and_then(tasmota_power) {
+                            engine.on_power(chrono::Utc::now(), w);
+                        }
+                        continue;
+                    }
+                    // 4) Configuration des règles (retenue).
+                    if msg.topic == RULES_CONFIG_TOPIC {
+                        match serde_json::from_str::<RulesConfig>(msg.payload_str().trim())
+                            .map_err(|e| format!("JSON invalide : {e}"))
+                            .and_then(|c| c.validate().map(|_| c))
+                        {
+                            Ok(c) => {
+                                info!(dry_run = c.dry_run, budget_w = c.budget_w, "toshiba_ac règles : configuration reçue");
+                                rules_cfg = Some(c);
+                                rules_cfg_error = None;
+                            }
+                            Err(e) => {
+                                warn!("toshiba_ac règles : configuration refusée ({e}) — précédente conservée");
+                                rules_cfg_error = Some(e);
+                            }
+                        }
+                        continue;
+                    }
+                }
+
+                // 5) Présence FP2 : santuario/toshiba/presence/<zone> (contrôle opt-in).
                 //    Ignorée tant que control_enabled=false (rien à piloter).
                 if cfg.control_enabled {
                     if let Some(zone) = parse_presence_zone(&msg.topic) {

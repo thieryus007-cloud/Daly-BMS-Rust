@@ -86,6 +86,37 @@
   .ts-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.6rem; }
   .ts-meta { line-height:1.6; font-size:.74rem; margin-top:.4rem; }
   .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.71rem; color:var(--text2); }
+
+  /* ---- Consommation + règles ---- */
+  .ts-wide { margin-bottom:1.4rem; }
+  .cs-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.7rem; margin-bottom:.8rem; }
+  .cs-tile { background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:.55rem .7rem; }
+  .cs-tile .l { font-size:.68rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .cs-tile .v { font-family:'JetBrains Mono',monospace; font-size:1.35rem; font-weight:700; color:var(--text); margin-top:.15rem; }
+  .cs-tile .s { font-size:.72rem; color:var(--muted); margin-top:.1rem; }
+  .cs-bar { height:6px; border-radius:3px; background:var(--surface3); margin-top:.35rem; overflow:hidden; }
+  .cs-bar i { display:block; height:100%; border-radius:3px; background:var(--green); transition:width .4s; }
+  .cs-range { display:flex; gap:.4rem; justify-content:flex-end; margin:.2rem 0 .3rem; }
+  .cs-range .ts-btn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .cs-note { font-size:.72rem; color:var(--muted); margin-top:.3rem; }
+  .rl-sum { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; font-size:.8rem; color:var(--text2); margin-bottom:.4rem; }
+  .rl-sum b { color:var(--text); }
+  .rl-ev { font-size:.75rem; line-height:1.6; max-height:220px; overflow:auto; }
+  .rl-ev code { font-family:'JetBrains Mono',monospace; font-size:.7rem; color:var(--muted); }
+  .rl-form { font-size:.8rem; }
+  .rl-form .row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin:.5rem 0; }
+  .rl-form input, .rl-form select { padding:.28rem .4rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.8rem; }
+  .rl-form input[type=number] { width:90px; } .rl-form input.md { width:64px; text-align:center; }
+  .rl-unit { border:1px solid var(--border); border-radius:var(--radius-sm); padding:.5rem .7rem; margin:.5rem 0; }
+  .rl-unit h4 { margin:0 0 .3rem; font-size:.85rem; color:var(--text); display:flex; gap:.8rem; align-items:center; }
+  .rl-slot { display:flex; gap:.5rem; align-items:center; margin:.25rem 0; }
+  .rl-x { border:none; background:none; color:var(--red); cursor:pointer; font-size:1rem; }
+  .ts-rule { border-radius:var(--radius-sm); padding:.45rem .6rem; margin-bottom:.7rem; font-size:.78rem; border:1px solid var(--border); background:var(--surface2); color:var(--text2); }
+  .ts-rule.active { border-color:rgba(47,111,224,.45); }
+  .ts-rule.susp { border-color:rgba(202,138,4,.55); background:rgba(202,138,4,.08); }
+  .ts-rule b { color:var(--text); }
+  .ts-rule .acts { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.35rem; }
+  .ts-rule .ts-btn { font-size:.72rem; padding:.22rem .55rem; }
 </style>
 
 <div class="page-hdr">
@@ -100,6 +131,27 @@
 <div id="ts-empty" class="ts-card" style="display:none;text-align:center;color:var(--muted);padding:2rem;">
   Aucune unité Toshiba vue sur MQTT (<code>santuario/toshiba/#</code>) depuis le démarrage du serveur.
 </div>
+<div class="ts-card ts-wide" id="cs-card">
+  <div class="ts-head"><span class="ts-name">⚡ Consommation — unité extérieure</span><span class="ts-badge ts-unk" id="cs-src">Tasmota « Climatisation »</span></div>
+  <div class="cs-tiles">
+    <div class="cs-tile"><div class="l">Puissance</div><div class="v" id="cs-p">—</div><div class="s" id="cs-p-s">&nbsp;</div></div>
+    <div class="cs-tile"><div class="l">Moyenne 15 min</div><div class="v" id="cs-avg">—</div><div class="cs-bar"><i id="cs-avg-bar" style="width:0"></i></div><div class="s" id="cs-avg-s">budget —</div></div>
+    <div class="cs-tile"><div class="l">Aujourd'hui</div><div class="v" id="cs-today">—</div><div class="s">depuis minuit</div></div>
+    <div class="cs-tile"><div class="l">Hier</div><div class="v" id="cs-yday">—</div><div class="s">journée complète</div></div>
+  </div>
+  <div class="cs-range"><button class="ts-btn on" data-range="24">24 h</button><button class="ts-btn" data-range="48">48 h</button><button class="ts-btn" data-range="168">7 j</button></div>
+  <div id="cs-chart" style="height:340px"></div>
+  <div class="cs-note">Bande grisée : créneaux « ECO 50 % » des règles (budget de puissance). Sous la courbe : marche de chaque Shorai et sa puissance max. La consommation est mesurée pour l'ensemble des unités (unité extérieure), pas par unité intérieure.</div>
+  <div id="cs-days" style="height:190px;margin-top:.6rem"></div>
+</div>
+
+<div class="ts-card ts-wide" id="rl-card">
+  <div class="ts-head"><span class="ts-name">🕒 Règles automatiques</span><span class="ts-badge ts-unk" id="rl-mode">—</span></div>
+  <div class="rl-sum" id="rl-sum">Chargement…</div>
+  <details class="ts-more" id="rl-edit"><summary>Modifier les règles</summary><div class="rl-form" id="rl-form"></div></details>
+  <details class="ts-more"><summary>Journal des décisions</summary><div class="rl-ev" id="rl-events">—</div></details>
+</div>
+
 <div id="ts-grid" class="ts-grid"></div>
 
 <script>
@@ -158,6 +210,7 @@
     <div class="ts-card" data-node="${esc(u.node)}">
       <div class="ts-head"><span class="ts-name">${esc(u.node)}</span>${badge}</div>
       ${hasAc ? '' : `<div class="ts-warn">Aucune donnée reçue du climatiseur (liaison série ESP32 ↔ unité intérieure).</div>`}
+      ${window.tsRuleBar ? window.tsRuleBar(u.node) : ''}
       <div class="rc">
         <div class="rc-brand">TOSHIBA</div>
         ${lcd(st, hasAc)}
@@ -420,6 +473,380 @@
   }
   load();
   setInterval(load, 3000);
+})();
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Consommation de l'unité extérieure + règles automatiques (energy-manager
+// logic/toshiba_ac/schedule.rs). Les cards ci-dessus appellent window.tsRuleBar(node).
+(function () {
+  const CLIM_TASMOTA = 'tongou_3BC764';
+  const DEFAULT_UNITS = ['Shorai-31', 'Shorai-32', 'Shorai-33'];
+  const ACTION_LBL = { off: 'Arrêt', eco50: 'ECO 50 % (marche auto)', free: 'Libre' };
+  const LVL_COLOR = { 50: '#2ea043', 75: '#d29922', 100: '#f85149' };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const $ = id => document.getElementById(id);
+  const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '—';
+  let rules = null;          // { config, status, status_at }
+  let climId = null;
+  let rangeH = 24;
+  let formDirty = false;
+  const pendingSusp = {};    // node → { mode, until } : retour immédiat après un clic
+
+  async function req(method, url, body) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let j = {}; try { j = await r.json(); } catch (_) { /* corps vide */ }
+    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+
+  // ---------------------------------------------------------------- règles : card
+  window.tsRuleBar = function (node) {
+    if (!rules || !rules.config) return '';
+    const rc = rules.config.units && rules.config.units[node];
+    if (!rc) return '<div class="ts-rule">🕒 Aucune règle pour cette unité.</div>';
+    const st = rules.status && rules.status.units ? rules.status.units[node] : null;
+    const p = pendingSusp[node] && Date.now() < pendingSusp[node].until ? pendingSusp[node] : null;
+    let susp = st ? st.suspended : null;
+    let text = st ? st.text : 'En attente du statut d’energy-manager';
+    if (p) { susp = p.mode === 'none' ? null : p.mode; text = p.mode === 'none' ? 'Réactivation en cours…' : 'Suspension en cours…'; }
+    const obs = rules.config.dry_run && !susp ? ' <span style="color:var(--yellow)">— observation, aucune commande envoyée</span>' : '';
+    const until = st && st.until ? st.until : null;
+    const acts = susp
+      ? '<button class="ts-btn primary" data-rule="none">Réactiver la règle</button>'
+      : `<button class="ts-btn" data-rule="next_slot">Suspendre ${until ? 'jusqu’à ' + esc(until) : 'jusqu’au prochain créneau'}</button><button class="ts-btn" data-rule="manual">Suspendre jusqu’à réactivation</button>`;
+    return `<div class="ts-rule ${susp ? 'susp' : 'active'}">🕒 <b>Règle</b> : ${esc(text)}${obs}<div class="acts">${acts}</div></div>`;
+  };
+
+  $('ts-grid').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-rule]'); if (!b) return;
+    const node = b.closest('.ts-card').dataset.node;
+    const mode = b.dataset.rule;
+    b.disabled = true;
+    try {
+      await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/suspend`, { mode });
+      pendingSusp[node] = { mode, until: Date.now() + 15000 };
+      await loadRules();
+    } catch (err) {
+      alert(`Échec : ${err.message}`);
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  // ---------------------------------------------------------------- règles : panneau
+  const dm = s => { const [m, d] = String(s).split('-'); return `${d}/${m}`; };
+
+  function slotRow(s) {
+    const opts = Object.entries(ACTION_LBL).map(([k, l]) => `<option value="${k}"${k === s.action ? ' selected' : ''}>${l}</option>`).join('');
+    return `<div class="rl-slot">à partir de <input type="time" step="60" value="${esc(s.at)}" data-k="at"> → <select data-k="act">${opts}</select><button class="rl-x" data-rf="del" title="Supprimer ce créneau">✕</button></div>`;
+  }
+
+  function unitBlock(n, u, count) {
+    const pr = Array.from({ length: Math.max(count, u.priority) }, (_, i) => i + 1)
+      .map(i => `<option value="${i}"${i === u.priority ? ' selected' : ''}>${i}</option>`).join('');
+    return `<div class="rl-unit" data-unit="${esc(n)}">
+      <h4>${esc(n)} <span style="font-weight:400;color:var(--muted)">priorité</span> <select data-k="prio">${pr}</select>
+        <span class="cs-note">1 = démarre en premier, jamais délestée en premier</span></h4>
+      <div data-slots>${u.slots.map(slotRow).join('')}</div>
+      <button class="ts-btn" data-rf="add">+ créneau</button>
+    </div>`;
+  }
+
+  function buildForm() {
+    const c = rules && rules.config; const f = $('rl-form');
+    if (!c) { f.textContent = 'Configuration pas encore publiée par energy-manager.'; return; }
+    const units = Object.entries(c.units).sort((a, b) => a[1].priority - b[1].priority || a[0].localeCompare(b[0]));
+    f.innerHTML = `
+      <div class="row"><label>Période d’hiver : du</label><input class="md" id="rf-ws" value="${dm(c.winter_start)}" placeholder="JJ/MM">
+        <label>au</label><input class="md" id="rf-we" value="${dm(c.winter_end)}" placeholder="JJ/MM">
+        <span class="cs-note">hors de cette période, les règles ne font rien</span></div>
+      <div class="row"><label>Budget</label><input type="number" id="rf-b" min="100" max="10000" step="50" value="${c.budget_w}"> W (moyenne 15 min)
+        · <label>démarrage seulement sous</label><input type="number" id="rf-sb" min="0" step="50" value="${c.start_below_w}"> W
+        · <label>stabilisation</label><input type="number" id="rf-st" min="1" max="120" value="${c.settle_min}"> min
+        · <label>arrêt mini après délestage</label><input type="number" id="rf-sh" min="1" max="240" value="${c.shed_min_off_min}"> min</div>
+      <div class="row"><label>Mode</label>
+        <label><input type="radio" name="rf-mode" value="dry"${c.dry_run ? ' checked' : ''}> Observation (aucune commande)</label>
+        <label><input type="radio" name="rf-mode" value="live"${c.dry_run ? '' : ' checked'}> Actif</label></div>
+      ${units.map(([n, u]) => unitBlock(n, u, units.length)).join('')}
+      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « ECO 50 % » met l’unité en marche (chauffage, ECO, puissance 50 %) en respectant le budget ; « Libre » : la règle ne fait rien.</div>
+      <div class="ts-actions"><button class="ts-btn primary" data-rf="save">Enregistrer</button>
+        <button class="ts-btn" data-rf="reset">Annuler les modifications</button></div>
+      <div class="ts-msg" id="rf-msg"></div>`;
+    formDirty = false;
+  }
+
+  function collect() {
+    const md = s => {
+      const m = /^(\d{1,2})\/(\d{1,2})$/.exec(String(s).trim());
+      if (!m) throw new Error(`date « ${s} » invalide (JJ/MM)`);
+      return `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    };
+    const cfg = {
+      winter_start: md($('rf-ws').value), winter_end: md($('rf-we').value),
+      budget_w: Number($('rf-b').value), start_below_w: Number($('rf-sb').value),
+      settle_min: Number($('rf-st').value), shed_min_off_min: Number($('rf-sh').value),
+      dry_run: document.querySelector('input[name="rf-mode"]:checked').value === 'dry',
+      units: {},
+    };
+    document.querySelectorAll('#rl-form .rl-unit').forEach(el => {
+      const slots = [...el.querySelectorAll('.rl-slot')].map(r => ({
+        at: r.querySelector('[data-k="at"]').value.slice(0, 5),
+        action: r.querySelector('[data-k="act"]').value,
+      }));
+      cfg.units[el.dataset.unit] = { priority: Number(el.querySelector('[data-k="prio"]').value), slots, suspended: null };
+    });
+    return cfg;
+  }
+
+  $('rl-form').addEventListener('input', () => { formDirty = true; });
+  $('rl-form').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-rf]'); if (!b) return;
+    const act = b.dataset.rf;
+    if (act === 'add') { b.previousElementSibling.insertAdjacentHTML('beforeend', slotRow({ at: '12:00', action: 'off' })); formDirty = true; return; }
+    if (act === 'del') { b.closest('.rl-slot').remove(); formDirty = true; return; }
+    if (act === 'reset') { buildForm(); return; }
+    if (act === 'save') {
+      const msgEl = $('rf-msg');
+      try {
+        const cfg = collect();
+        if (!cfg.dry_run && rules.config.dry_run &&
+            !confirm('Passer en mode actif : les règles enverront des commandes aux climatiseurs. Continuer ?')) return;
+        b.disabled = true;
+        await req('PUT', '/api/v1/toshiba/rules', cfg);
+        msgEl.textContent = 'Règles enregistrées (publiées sur MQTT, prises en compte par energy-manager sous 10 s).';
+        msgEl.className = 'ts-msg ok';
+        formDirty = false;
+        await loadRules();
+        buildForm();
+        $('rf-msg').textContent = 'Règles enregistrées.'; $('rf-msg').className = 'ts-msg ok';
+      } catch (err) {
+        msgEl.textContent = `Échec : ${err.message}`; msgEl.className = 'ts-msg err';
+      } finally {
+        b.disabled = false;
+      }
+    }
+  });
+  $('rl-edit').addEventListener('toggle', () => { if ($('rl-edit').open && !formDirty) buildForm(); });
+
+  function renderRules() {
+    const c = rules && rules.config, s = rules && rules.status;
+    const badge = $('rl-mode');
+    if (!c) {
+      badge.textContent = 'Non configurées'; badge.className = 'ts-badge ts-unk';
+      $('rl-sum').innerHTML = 'Règles non publiées par energy-manager (option <code>energy_manager.toshiba_ac.rules_enabled</code>).';
+      return;
+    }
+    badge.textContent = c.dry_run ? 'Observation' : 'Actives';
+    badge.className = 'ts-badge ' + (c.dry_run ? 'ts-unk' : 'ts-on');
+    const age = rules.status_at ? Math.round((Date.now() - new Date(rules.status_at).getTime()) / 1000) : null;
+    const parts = [
+      `Hiver : du <b>${dm(c.winter_start)}</b> au <b>${dm(c.winter_end)}</b>${s ? (s.season ? ' (en cours)' : ' (hors période : règles inactives)') : ''}`,
+      `Budget : <b>${c.budget_w} W</b> en moyenne 15 min · démarrage sous ${c.start_below_w} W`,
+      s ? `Mesure : ${s.data_ok ? '<b>OK</b>' : '<span style="color:var(--yellow)">indisponible ou trop récente</span>'}` : '',
+      s && s.settle_left_s > 0 ? `Prochain démarrage/délestage possible dans <b>${Math.ceil(s.settle_left_s / 60)} min</b>` : '',
+      age === null ? '<span style="color:var(--red)">energy-manager : aucun statut</span>'
+        : age > 60 ? `<span style="color:var(--red)">energy-manager muet depuis ${age} s</span>` : `statut il y a ${age} s`,
+    ].filter(Boolean);
+    if (s && s.config_error) parts.push(`<span style="color:var(--red)">Configuration refusée : ${esc(s.config_error)}</span>`);
+    $('rl-sum').innerHTML = parts.map(p => `<span>${p}</span>`).join('');
+    const ev = (s && s.events) || [];
+    $('rl-events').innerHTML = ev.length
+      ? ev.map(x => `<div><code>${new Date(x.ts).toLocaleString('fr-FR')}</code> <b>${esc(x.node)}</b> — ${esc(x.text)}</div>`).join('')
+      : 'Aucune décision depuis le démarrage d’energy-manager.';
+    // Tuile « moyenne 15 min » (calculée par energy-manager sur la mesure Tasmota).
+    const avg = s ? s.avg15_w : null;
+    $('cs-avg').textContent = typeof avg === 'number' ? `${Math.round(avg)} W` : '—';
+    const pct = typeof avg === 'number' ? Math.min(100, avg / c.budget_w * 100) : 0;
+    $('cs-avg-bar').style.width = pct + '%';
+    $('cs-avg-bar').style.background = pct >= 100 ? 'var(--red)' : pct >= 80 ? 'var(--yellow)' : 'var(--green)';
+    $('cs-avg-s').textContent = `budget ${c.budget_w} W` + (typeof avg === 'number' ? ` · ${Math.round(pct)} %` : '');
+  }
+
+  async function loadRules() {
+    try { rules = await (await fetch('/api/v1/toshiba/rules')).json(); } catch (_) { return; }
+    renderRules();
+  }
+
+  // ---------------------------------------------------------------- consommation
+  async function findClim() {
+    try {
+      const j = await (await fetch('/api/v1/tasmota')).json();
+      const t = (j.tasmota || []).find(x => x.tasmota_id === CLIM_TASMOTA);
+      climId = t ? t.id : null;
+      $('cs-src').textContent = t ? `Tasmota « ${t.name} »` : 'Tasmota introuvable';
+    } catch (_) { /* réessai au prochain cycle */ }
+  }
+
+  async function loadLive() {
+    if (climId === null) await findClim();
+    if (climId === null) return;
+    try {
+      const r = await fetch(`/api/v1/tasmota/${climId}/status`); if (!r.ok) return;
+      const d = await r.json();
+      $('cs-p').textContent = `${num(d.power_w, 0)} W`;
+      $('cs-p-s').textContent = `${num(d.voltage_v, 0)} V · ${num(d.current_a, 2)} A`;
+      $('cs-today').textContent = `${num(d.energy_today_kwh, 2)} kWh`;
+      $('cs-yday').textContent = `${num(d.energy_yesterday_kwh, 2)} kWh`;
+    } catch (_) { /* ignoré */ }
+  }
+
+  async function series(q, start, end, step) {
+    const u = `/api/v1/query_range?query=${encodeURIComponent(q)}&start=${start}&end=${end}&step=${step}`;
+    try {
+      const j = await (await fetch(u)).json();
+      const r = (j.data && j.data.result) || [];
+      return r.length ? r[0].values.map(([t, v]) => [Math.round(Number(t) * 1000), Number(v)]) : [];
+    } catch (_) { return []; }
+  }
+
+  // Action d'une unité à une minute locale donnée (créneaux cycliques sur 24 h).
+  function actionAt(slots, minute) {
+    const ps = slots.map(s => { const [h, m] = s.at.split(':').map(Number); return [h * 60 + m, s.action]; }).sort((a, b) => a[0] - b[0]);
+    if (!ps.length) return null;
+    let a = ps[ps.length - 1][1];
+    for (const [m, act] of ps) if (m <= minute) a = act;
+    return a;
+  }
+  function inWinter(c, d) {
+    const k = (d.getMonth() + 1) * 100 + d.getDate();
+    const [sm, sd] = c.winter_start.split('-').map(Number), [em, ed] = c.winter_end.split('-').map(Number);
+    const s = sm * 100 + sd, e = em * 100 + ed;
+    return s <= e ? (k >= s && k <= e) : (k >= s || k <= e);
+  }
+  // Intervalles où au moins une règle est en « ECO 50 % » (budget actif).
+  function budgetAreas(startMs, endMs) {
+    const c = rules && rules.config; if (!c) return [];
+    const out = []; let open = null;
+    for (let t = startMs; t <= endMs; t += 5 * 60000) {
+      const d = new Date(t), minute = d.getHours() * 60 + d.getMinutes();
+      const on = inWinter(c, d) && Object.values(c.units).some(u => actionAt(u.slots, minute) === 'eco50');
+      if (on && open === null) open = t;
+      if (!on && open !== null) { out.push([{ xAxis: open }, { xAxis: t }]); open = null; }
+    }
+    if (open !== null) out.push([{ xAxis: open }, { xAxis: endMs }]);
+    return out;
+  }
+
+  // Segments de marche [début, fin, ligne, niveau] à partir des séries état / niveau.
+  function bands(onSer, lvlSer, row, step) {
+    const lvlAt = new Map(lvlSer.map(([t, v]) => [t, v]));
+    const out = []; let cur = null;
+    const close = t => { if (cur) { out.push([cur.s, t, row, cur.l]); cur = null; } };
+    let prevT = null;
+    for (const [t, v] of onSer) {
+      if (prevT !== null && t - prevT > 3 * step * 1000) close(prevT + step * 1000);
+      const l = v >= 0.5 ? (lvlAt.get(t) || (cur ? cur.l : 100)) : 0;
+      if (cur && cur.l !== l) close(t);
+      if (l && !cur) cur = { s: t, l };
+      prevT = t;
+    }
+    if (prevT !== null) close(prevT + step * 1000);
+    return out;
+  }
+
+  function renderBand(params, api) {
+    const y = api.value(2), s = api.coord([api.value(0), y]), e = api.coord([api.value(1), y]);
+    const h = api.size([0, 1])[1] * 0.55;
+    const cs = params.coordSys;
+    const shape = echarts.graphic.clipRectByRect(
+      { x: s[0], y: s[1] - h / 2, width: Math.max(e[0] - s[0], 1), height: h },
+      { x: cs.x, y: cs.y, width: cs.width, height: cs.height });
+    return shape && { type: 'rect', shape, style: { fill: LVL_COLOR[api.value(3)] || '#8b949e' } };
+  }
+
+  let chart = null, daysChart = null;
+  async function loadChart() {
+    if (climId === null) await findClim();
+    if (climId === null || typeof echarts === 'undefined') return;
+    const end = Math.floor(Date.now() / 1000), start = end - rangeH * 3600;
+    const step = rangeH <= 24 ? 60 : rangeH <= 48 ? 120 : 600;
+    const units = (rules && rules.config ? Object.keys(rules.config.units) : DEFAULT_UNITS).slice().sort();
+    const all = await Promise.all([
+      series(`tasmota_power_w{id="${climId}"}`, start, end, step),
+      ...units.flatMap(u => [series(`toshiba_ac_power{zone="${u}"}`, start, end, step),
+                             series(`toshiba_ac_pwr_level_pct{zone="${u}"}`, start, end, step)]),
+    ]);
+    const pw = all[0];
+    const segs = units.flatMap((u, i) => bands(all[1 + 2 * i], all[2 + 2 * i], i, step));
+    const budget = rules && rules.config ? rules.config.budget_w : 900;
+    const axisTxt = { color: '#6e7681', fontSize: 10 };
+    if (!chart) { chart = echarts.init($('cs-chart')); window.addEventListener('resize', () => chart.resize()); }
+    chart.setOption({
+      backgroundColor: 'transparent', animation: false,
+      tooltip: {
+        trigger: 'axis', backgroundColor: '#21262d', borderColor: '#30363d', textStyle: { color: '#e6edf3', fontSize: 11 },
+        formatter: ps => {
+          const p = ps.find(x => x.seriesName === 'Puissance'); if (!p) return '';
+          const t = p.value[0];
+          const on = segs.filter(g => g[0] <= t && t < g[1]).map(g => `${units[g[2]]} ${g[3]} %`);
+          return `${new Date(t).toLocaleString('fr-FR')}<br>Puissance : <b>${Math.round(p.value[1])} W</b><br>En marche : ${on.length ? on.join(', ') : 'aucune'}`;
+        },
+      },
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      grid: [{ left: 56, right: 18, top: 22, height: 205 }, { left: 56, right: 18, top: 258, height: 64 }],
+      xAxis: [
+        { type: 'time', gridIndex: 0, min: start * 1000, max: end * 1000, axisLabel: axisTxt, axisLine: { lineStyle: { color: '#30363d' } } },
+        { type: 'time', gridIndex: 1, min: start * 1000, max: end * 1000, axisLabel: { show: false }, axisLine: { lineStyle: { color: '#30363d' } } },
+      ],
+      yAxis: [
+        { type: 'value', gridIndex: 0, name: 'W', nameTextStyle: axisTxt, axisLabel: axisTxt, splitLine: { lineStyle: { color: '#21262d' } } },
+        { type: 'category', gridIndex: 1, data: units, axisLabel: { color: '#8b949e', fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false } },
+      ],
+      series: [
+        {
+          name: 'Puissance', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: pw, showSymbol: false, sampling: 'lttb',
+          lineStyle: { color: '#d29922', width: 1.6 }, areaStyle: { color: 'rgba(210,153,34,0.12)' },
+          markLine: { symbol: 'none', silent: true, data: [{ yAxis: budget }], lineStyle: { color: '#f85149', type: 'dashed' },
+                      label: { formatter: `budget ${budget} W`, color: '#f85149', fontSize: 10, position: 'insideEndTop' } },
+          markArea: { silent: true, itemStyle: { color: 'rgba(110,118,129,0.13)' }, data: budgetAreas(start * 1000, end * 1000) },
+        },
+        { name: 'Marche', type: 'custom', xAxisIndex: 1, yAxisIndex: 1, renderItem: renderBand, encode: { x: [0, 1], y: 2 }, data: segs },
+      ],
+    }, true);
+  }
+
+  async function loadDays() {
+    if (climId === null || typeof echarts === 'undefined') return;
+    const end = Math.floor(Date.now() / 1000), start = end - 31 * 86400;
+    const v = await series(`tasmota_energy_today_kwh{id="${climId}"}`, start, end, 3600);
+    const byDay = new Map();
+    for (const [t, k] of v) {
+      const d = new Date(t); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      byDay.set(key, Math.max(byDay.get(key) || 0, k));
+    }
+    const days = [...byDay.keys()].sort();
+    const today = days[days.length - 1];
+    if (!daysChart) { daysChart = echarts.init($('cs-days')); window.addEventListener('resize', () => daysChart.resize()); }
+    daysChart.setOption({
+      backgroundColor: 'transparent', animation: false,
+      title: { text: 'Énergie par jour (kWh)', left: 4, top: 0, textStyle: { color: '#8b949e', fontSize: 11, fontWeight: 600 } },
+      tooltip: { trigger: 'axis', backgroundColor: '#21262d', borderColor: '#30363d', textStyle: { color: '#e6edf3', fontSize: 11 },
+                 formatter: ps => `${ps[0].name}${ps[0].name === dm(today.slice(5)) ? ' (en cours)' : ''}<br><b>${ps[0].value.toFixed(2)} kWh</b>` },
+      grid: { left: 56, right: 18, top: 28, bottom: 24 },
+      xAxis: { type: 'category', data: days.map(d => dm(d.slice(5))), axisLabel: { color: '#6e7681', fontSize: 10 }, axisLine: { lineStyle: { color: '#30363d' } } },
+      yAxis: { type: 'value', axisLabel: { color: '#6e7681', fontSize: 10 }, splitLine: { lineStyle: { color: '#21262d' } } },
+      series: [{ type: 'bar', data: days.map(d => ({ value: byDay.get(d), itemStyle: { color: d === today ? 'rgba(88,166,255,0.45)' : '#58a6ff' } })), barMaxWidth: 18 }],
+    }, true);
+  }
+
+  document.querySelector('.cs-range').addEventListener('click', e => {
+    const b = e.target.closest('button[data-range]'); if (!b) return;
+    rangeH = Number(b.dataset.range);
+    document.querySelectorAll('.cs-range .ts-btn').forEach(x => x.classList.toggle('on', x === b));
+    loadChart();
+  });
+
+  (async () => {
+    await Promise.all([findClim(), loadRules()]);
+    loadLive(); loadChart(); loadDays();
+  })();
+  setInterval(loadLive, 10000);
+  setInterval(loadRules, 10000);
+  setInterval(loadChart, 60000);
+  setInterval(loadDays, 600000);
 })();
 </script>
 {% endblock %}

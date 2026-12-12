@@ -3,6 +3,9 @@
 //! GET  /api/v1/toshiba                 → unités connues + image OTA disponible
 //! POST /api/v1/toshiba/{node}/command  → commande clim (JSON validé, cf. crate::toshiba)
 //! POST /api/v1/toshiba/{node}/ota      → lance une mise à jour OTA ({"confirm": true})
+//! GET  /api/v1/toshiba/rules           → configuration + statut des règles (energy-manager)
+//! PUT  /api/v1/toshiba/rules           → nouvelle configuration (validée, publiée retenue)
+//! POST /api/v1/toshiba/rules/{node}/suspend → {"mode":"next_slot"|"manual"|"none"}
 
 use axum::{
     extract::{Path, State},
@@ -121,4 +124,94 @@ pub async fn ota_toshiba(
         }
         Err(e) => error(StatusCode::BAD_GATEWAY, e),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Règles (energy-manager logic/toshiba_ac/schedule.rs)
+// ---------------------------------------------------------------------------
+
+use crate::toshiba_rules::{self as rules, RulesConfig, SuspendKind};
+
+/// Configuration en vigueur (retenue), désérialisée.
+async fn current_rules(state: &AppState) -> Result<RulesConfig, Response> {
+    let cfg = state.toshiba_rules.read().await.config.clone();
+    let Some(v) = cfg else {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "configuration des règles pas encore publiée (energy-manager : toshiba_ac.rules_enabled)",
+        ));
+    };
+    serde_json::from_value(v).map_err(|e| error(StatusCode::CONFLICT, format!("configuration retenue illisible : {e}")))
+}
+
+async fn publish_rules(state: &AppState, cfg: &RulesConfig) -> Response {
+    if let Err(e) = cfg.validate() {
+        return error(StatusCode::BAD_REQUEST, e);
+    }
+    let payload = match serde_json::to_string(cfg) {
+        Ok(p) => p,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let mqtt = &state.config.mqtt;
+    match toshiba::publish_retained(&mqtt.host, mqtt.port, rules::CONFIG_TOPIC, payload).await {
+        Ok(()) => {
+            // Mise à jour immédiate du cache (l'écho retenu suit).
+            state.toshiba_rules.write().await.config = serde_json::to_value(cfg).ok();
+            tracing::info!("[Toshiba] règles publiées (dry_run={}, budget {} W)", cfg.dry_run, cfg.budget_w);
+            Json(json!({ "ok": true, "config": cfg })).into_response()
+        }
+        Err(e) => error(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+/// GET /api/v1/toshiba/rules
+pub async fn get_rules(State(state): State<AppState>) -> Response {
+    let cache = state.toshiba_rules.read().await.clone();
+    Json(json!({
+        "now": Utc::now(),
+        "config": cache.config,
+        "status": cache.status,
+        "status_at": cache.status_at,
+    }))
+    .into_response()
+}
+
+/// PUT /api/v1/toshiba/rules — configuration complète (les suspensions en cours sont
+/// conservées : elles se changent par /suspend).
+pub async fn put_rules(State(state): State<AppState>, Json(mut cfg): Json<RulesConfig>) -> Response {
+    let current = match current_rules(&state).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    cfg.keep_suspensions_from(&current);
+    publish_rules(&state, &cfg).await
+}
+
+#[derive(Deserialize)]
+pub struct SuspendRequest {
+    /// `next_slot` (jusqu'au prochain créneau), `manual` (jusqu'à réactivation), `none`.
+    pub mode: String,
+}
+
+/// POST /api/v1/toshiba/rules/{node}/suspend
+pub async fn suspend_rule(
+    State(state): State<AppState>,
+    Path(node): Path<String>,
+    Json(req): Json<SuspendRequest>,
+) -> Response {
+    let kind = match req.mode.as_str() {
+        "next_slot" => Some(SuspendKind::NextSlot),
+        "manual" => Some(SuspendKind::Manual),
+        "none" => None,
+        other => return error(StatusCode::BAD_REQUEST, format!("mode « {other} » refusé (next_slot, manual, none)")),
+    };
+    let mut cfg = match current_rules(&state).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if let Err(e) = cfg.set_suspension(&node, kind, chrono::Local::now().naive_local()) {
+        return error(StatusCode::NOT_FOUND, e);
+    }
+    tracing::info!("[Toshiba] règle {node} : suspension {}", req.mode);
+    publish_rules(&state, &cfg).await
 }

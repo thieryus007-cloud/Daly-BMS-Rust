@@ -159,13 +159,22 @@ pub fn build_command(req: &CommandRequest) -> Result<String, String> {
 
 /// Publie un message (QoS 1, non retenu) et attend l'accusé du broker.
 pub async fn publish_confirmed(host: &str, port: u16, topic: &str, payload: String) -> Result<(), String> {
+    publish_qos1(host, port, topic, payload, false).await
+}
+
+/// Publie un message **retenu** (QoS 1) et attend l'accusé du broker.
+pub async fn publish_retained(host: &str, port: u16, topic: &str, payload: String) -> Result<(), String> {
+    publish_qos1(host, port, topic, payload, true).await
+}
+
+async fn publish_qos1(host: &str, port: u16, topic: &str, payload: String, retain: bool) -> Result<(), String> {
     use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
     let id = format!("daly-bms-toshiba-{}", Utc::now().timestamp_millis());
     let mut opts = MqttOptions::new(id, host, port);
     opts.set_keep_alive(Duration::from_secs(10));
     let (client, mut eventloop) = AsyncClient::new(opts, 8);
     client
-        .publish(topic, QoS::AtLeastOnce, false, payload.into_bytes())
+        .publish(topic, QoS::AtLeastOnce, retain, payload.into_bytes())
         .await
         .map_err(|e| format!("publication MQTT : {e}"))?;
     let acked = tokio::time::timeout(Duration::from_secs(5), async {

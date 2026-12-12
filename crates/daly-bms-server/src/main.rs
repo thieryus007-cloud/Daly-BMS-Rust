@@ -22,6 +22,7 @@ mod irradiance;
 mod shelly;
 mod tasmota;
 mod toshiba;
+mod toshiba_rules;
 mod state;
 mod api;
 mod bridges;

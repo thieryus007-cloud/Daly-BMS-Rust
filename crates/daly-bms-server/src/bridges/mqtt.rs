@@ -595,6 +595,8 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
         // Clims Toshiba (firmware ESP32) : état (→ séries redb toshiba_ac_*),
         // disponibilité, identité firmware, statut OTA (→ page /dashboard/toshiba).
         ("santuario/toshiba/#", SUB_QOS),
+        // Règles des clims (energy-manager) : config + statut retenus.
+        ("santuario/toshiba_rules/#", SUB_QOS),
     ];
 
     for (topic, qos) in &topics {
@@ -628,6 +630,9 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                 // texte, ex. availability "online", non JSON).
                 if topic.starts_with(crate::toshiba::TOPIC_PREFIX) {
                     crate::toshiba::apply_message(&mut *state.toshiba.write().await, topic, &p.payload);
+                } else if topic.starts_with(crate::toshiba_rules::PREFIX) {
+                    crate::toshiba_rules::apply_message(&mut *state.toshiba_rules.write().await, topic, &p.payload);
+                    continue;
                 }
 
                 // Parser directement depuis les bytes sans allocation UTF-8 intermédiaire

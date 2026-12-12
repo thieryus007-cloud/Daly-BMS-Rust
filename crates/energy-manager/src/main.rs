@@ -47,7 +47,7 @@ async fn main() -> anyhow::Result<()> {
     let (bus, receivers) = AppBus::new();
 
     // --- MQTT topics ---
-    let topics = mqtt::topics::all_subscriptions(
+    let mut topics = mqtt::topics::all_subscriptions(
         &cfg.victron.portal_id,
         cfg.victron.vebus_instance,
         &cfg.victron.mppt_list(),
@@ -56,6 +56,8 @@ async fn main() -> anyhow::Result<()> {
         cfg.victron.inverter_rs_instance,
         &cfg.victron.tasmota_waterheater_id,
     );
+    // Règles des clim Toshiba (opt-in) : disponibilité, config retenue, Tasmota clim.
+    topics.extend(logic::toshiba_ac::rules_subscriptions(&cfg.toshiba_ac));
 
     // --- Spawn MQTT client ---
     mqtt::client::spawn(&cfg.mqtt, topics, bus.clone(), receivers.mqtt_out_rx).await?;

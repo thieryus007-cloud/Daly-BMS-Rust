@@ -581,11 +581,20 @@ pub struct ToshibaAcConfig {
     /// Contrôle présence : délai d'absence avant de passer en **OFF** (défaut 300 s = 5 min).
     #[serde(default = "default_off_after_secs")]
     pub off_after_secs: u64,
+    /// Règles horaires + budget de puissance (logic/toshiba_ac/schedule.rs) — OFF par
+    /// défaut. Leur configuration est retenue sur `santuario/toshiba_rules/config`
+    /// (éditée depuis /dashboard/toshiba) ; mode observation par défaut.
+    #[serde(default)]
+    pub rules_enabled: bool,
+    /// Tasmota mesurant l'unité extérieure (budget de puissance des règles).
+    #[serde(default = "default_toshiba_tasmota_id")]
+    pub tasmota_id: String,
 }
 
 fn default_toshiba_stale_secs() -> u64 { 300 }
 fn default_eco_after_secs() -> u64 { 0 }
 fn default_off_after_secs() -> u64 { 300 }
+fn default_toshiba_tasmota_id() -> String { "tongou_3BC764".into() }
 
 impl Default for ToshibaAcConfig {
     fn default() -> Self {
@@ -596,6 +605,8 @@ impl Default for ToshibaAcConfig {
             control_enabled: false,
             eco_after_secs: default_eco_after_secs(),
             off_after_secs: default_off_after_secs(),
+            rules_enabled: false,
+            tasmota_id: default_toshiba_tasmota_id(),
         }
     }
 }
