@@ -69,11 +69,23 @@ pub struct Suspension {
     pub since: String,
 }
 
+/// Mode de pilotage d'une unité : `auto` (commandes envoyées), `observe` (calculé,
+/// rien d'envoyé), `manual` (la règle ne fait rien).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitMode {
+    Auto,
+    Observe,
+    Manual,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitRule {
     pub priority: u8,
     pub slots: Vec<Slot>,
+    #[serde(default)]
+    pub mode: Option<UnitMode>,
     #[serde(default)]
     pub suspended: Option<Suspension>,
 }
@@ -90,6 +102,8 @@ pub struct RulesConfig {
     pub settle_min: u32,
     #[serde(default = "default_shed_min_off_min")]
     pub shed_min_off_min: u32,
+    /// Ancien mode global (mode des unités sans `mode`).
+    #[serde(default)]
     pub dry_run: bool,
     pub units: BTreeMap<String, UnitRule>,
 }
@@ -147,12 +161,48 @@ impl RulesConfig {
         Ok(())
     }
 
-    /// Garde les suspensions de `current` (la page n'édite pas les suspensions dans
-    /// le formulaire de configuration : elles passent par [`Self::set_suspension`]).
-    pub fn keep_suspensions_from(&mut self, current: &RulesConfig) {
-        for (node, u) in self.units.iter_mut() {
-            u.suspended = current.units.get(node).and_then(|c| c.suspended.clone());
+    /// Mode effectif d'une unité (même règle qu'energy-manager `unit_mode`).
+    pub fn unit_mode(&self, rule: &UnitRule) -> UnitMode {
+        if rule.suspended.as_ref().is_some_and(|s| s.kind == SuspendKind::Manual) {
+            return UnitMode::Manual;
         }
+        rule.mode.unwrap_or(if self.dry_run { UnitMode::Observe } else { UnitMode::Auto })
+    }
+
+    /// Écrit le mode effectif de chaque unité et abandonne l'ancien `dry_run` global.
+    fn normalize_modes(&mut self) {
+        let modes: Vec<(String, UnitMode)> = self.units.iter().map(|(n, u)| (n.clone(), self.unit_mode(u))).collect();
+        for (n, m) in modes {
+            let u = self.units.get_mut(&n).expect("unité présente");
+            u.mode = Some(m);
+            if u.suspended.as_ref().is_some_and(|s| s.kind == SuspendKind::Manual) {
+                u.suspended = None;
+            }
+        }
+        self.dry_run = false;
+    }
+
+    /// Garde les modes et suspensions de `current` : le formulaire de configuration ne
+    /// les édite pas (ils passent par [`Self::set_mode`] / [`Self::set_suspension`]).
+    pub fn keep_runtime_from(&mut self, current: &RulesConfig) {
+        for (node, u) in self.units.iter_mut() {
+            let c = current.units.get(node);
+            u.suspended = c.and_then(|c| c.suspended.clone());
+            u.mode = Some(c.map(|c| current.unit_mode(c)).unwrap_or(UnitMode::Observe));
+        }
+        self.normalize_modes();
+    }
+
+    /// Choisit le mode d'une unité (lève toute suspension en cours).
+    pub fn set_mode(&mut self, node: &str, mode: UnitMode) -> Result<(), String> {
+        if !self.units.contains_key(node) {
+            return Err(format!("aucune règle pour {node}"));
+        }
+        self.normalize_modes();
+        let u = self.units.get_mut(node).expect("unité présente");
+        u.mode = Some(mode);
+        u.suspended = None;
+        Ok(())
     }
 
     /// Pose (`Some`) ou lève (`None`) la suspension de la règle d'une unité.
@@ -203,11 +253,32 @@ mod tests {
         c.validate().unwrap();
         let mut edited: RulesConfig = serde_json::from_str(CFG).unwrap();
         edited.budget_w = 800.0;
-        edited.keep_suspensions_from(&c);
+        edited.keep_runtime_from(&c);
         assert_eq!(edited.units["Shorai-31"].suspended, Some(sp));
+        assert_eq!(edited.units["Shorai-31"].mode, Some(UnitMode::Observe), "ancien dry_run → observation");
+        assert!(!edited.dry_run);
+        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
+        assert_eq!(c.units["Shorai-31"].mode, Some(UnitMode::Auto));
+        assert!(c.units["Shorai-31"].suspended.is_none(), "changer de mode lève la suspension");
+        c.set_suspension("Shorai-31", Some(SuspendKind::NextSlot), now).unwrap();
         c.set_suspension("Shorai-31", None, now).unwrap();
         assert!(c.units["Shorai-31"].suspended.is_none());
         assert!(c.set_suspension("Shorai-99", None, now).is_err());
+    }
+
+    #[test]
+    fn set_mode_is_per_unit_and_migrates_legacy_dry_run() {
+        let mut c: RulesConfig = serde_json::from_str(CFG).unwrap();
+        assert_eq!(c.unit_mode(&c.units["Shorai-33"]), UnitMode::Observe);
+        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
+        assert!(!c.dry_run);
+        assert_eq!(c.units["Shorai-31"].mode, Some(UnitMode::Auto));
+        assert_eq!(c.units["Shorai-33"].mode, Some(UnitMode::Observe), "l'autre unité garde son mode");
+        assert!(c.set_mode("Shorai-99", UnitMode::Auto).is_err());
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(json.contains("\"mode\":\"auto\""));
+        let back: RulesConfig = serde_json::from_str(&json).unwrap();
+        back.validate().unwrap();
     }
 
     #[test]

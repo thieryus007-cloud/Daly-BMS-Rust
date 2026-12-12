@@ -130,7 +130,7 @@ pub async fn ota_toshiba(
 // Règles (energy-manager logic/toshiba_ac/schedule.rs)
 // ---------------------------------------------------------------------------
 
-use crate::toshiba_rules::{self as rules, RulesConfig, SuspendKind};
+use crate::toshiba_rules::{self as rules, RulesConfig, SuspendKind, UnitMode};
 
 /// Configuration en vigueur (retenue), désérialisée.
 async fn current_rules(state: &AppState) -> Result<RulesConfig, Response> {
@@ -157,7 +157,8 @@ async fn publish_rules(state: &AppState, cfg: &RulesConfig) -> Response {
         Ok(()) => {
             // Mise à jour immédiate du cache (l'écho retenu suit).
             state.toshiba_rules.write().await.config = serde_json::to_value(cfg).ok();
-            tracing::info!("[Toshiba] règles publiées (dry_run={}, budget {} W)", cfg.dry_run, cfg.budget_w);
+            let modes: Vec<String> = cfg.units.iter().map(|(n, u)| format!("{n}={:?}", cfg.unit_mode(u))).collect();
+            tracing::info!("[Toshiba] règles publiées (budget {} W, {})", cfg.budget_w, modes.join(" "));
             Json(json!({ "ok": true, "config": cfg })).into_response()
         }
         Err(e) => error(StatusCode::BAD_GATEWAY, e),
@@ -176,14 +177,14 @@ pub async fn get_rules(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-/// PUT /api/v1/toshiba/rules — configuration complète (les suspensions en cours sont
-/// conservées : elles se changent par /suspend).
+/// PUT /api/v1/toshiba/rules — configuration complète (les modes et suspensions en
+/// cours sont conservés : ils se changent par /mode et /suspend).
 pub async fn put_rules(State(state): State<AppState>, Json(mut cfg): Json<RulesConfig>) -> Response {
     let current = match current_rules(&state).await {
         Ok(c) => c,
         Err(r) => return r,
     };
-    cfg.keep_suspensions_from(&current);
+    cfg.keep_runtime_from(&current);
     publish_rules(&state, &cfg).await
 }
 
@@ -213,5 +214,27 @@ pub async fn suspend_rule(
         return error(StatusCode::NOT_FOUND, e);
     }
     tracing::info!("[Toshiba] règle {node} : suspension {}", req.mode);
+    publish_rules(&state, &cfg).await
+}
+#[derive(Deserialize)]
+pub struct ModeRequest {
+    /// `auto` (commandes envoyées), `observe` (rien d'envoyé), `manual` (règle inactive).
+    pub mode: UnitMode,
+}
+
+/// POST /api/v1/toshiba/rules/{node}/mode
+pub async fn set_rule_mode(
+    State(state): State<AppState>,
+    Path(node): Path<String>,
+    Json(req): Json<ModeRequest>,
+) -> Response {
+    let mut cfg = match current_rules(&state).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if let Err(e) = cfg.set_mode(&node, req.mode) {
+        return error(StatusCode::NOT_FOUND, e);
+    }
+    tracing::info!("[Toshiba] règle {node} : mode {:?}", req.mode);
     publish_rules(&state, &cfg).await
 }

@@ -127,6 +127,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/toshiba/{node}/ota",      post(toshiba::ota_toshiba))
         .route("/api/v1/toshiba/rules",           get(toshiba::get_rules).put(toshiba::put_rules))
         .route("/api/v1/toshiba/rules/{node}/suspend", post(toshiba::suspend_rule))
+        .route("/api/v1/toshiba/rules/{node}/mode", post(toshiba::set_rule_mode))
         // ── Shelly ───────────────────────────────────────────────────────────
         .route("/api/v1/shelly",                             get(shelly::list_shelly))
         .route("/api/v1/shelly/{id}/status",                  get(shelly::get_shelly_status))

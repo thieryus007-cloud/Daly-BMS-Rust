@@ -80,12 +80,28 @@ pub struct Suspension {
     pub since: String,
 }
 
+/// Mode de pilotage d'une unité, choisi depuis la page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnitMode {
+    /// La règle s'applique : commandes envoyées.
+    Auto,
+    /// La règle est calculée et affichée, aucune commande envoyée.
+    Observe,
+    /// La règle ne fait rien : unité pilotée à la main (page, HA, télécommande).
+    Manual,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitRule {
     /// 1 = la plus prioritaire (démarre en premier, jamais délestée en premier).
     pub priority: u8,
     pub slots: Vec<Slot>,
+    /// Absent (configurations antérieures) → déduit de `RulesConfig::dry_run`.
+    #[serde(default)]
+    pub mode: Option<UnitMode>,
+    /// Suspension temporaire (jusqu'au prochain créneau) d'une unité en automatique.
     #[serde(default)]
     pub suspended: Option<Suspension>,
 }
@@ -108,7 +124,9 @@ pub struct RulesConfig {
     /// Durée minimale d'arrêt d'une unité délestée avant relance, minutes.
     #[serde(default = "default_shed_min_off_min")]
     pub shed_min_off_min: u32,
-    /// Mode observation : tout est calculé et affiché, aucune commande n'est envoyée.
+    /// Ancien mode global (remplacé par `UnitRule::mode`) : mode des unités qui n'en
+    /// ont pas (`true` → observation, `false` → automatique).
+    #[serde(default)]
     pub dry_run: bool,
     pub units: BTreeMap<String, UnitRule>,
 }
@@ -128,6 +146,7 @@ impl Default for RulesConfig {
             UnitRule {
                 priority: 1,
                 slots: vec![slot("09:00", SlotAction::Off), slot("17:00", SlotAction::Eco50)],
+                mode: Some(UnitMode::Observe),
                 suspended: None,
             },
         );
@@ -140,12 +159,18 @@ impl Default for RulesConfig {
                     slot("17:00", SlotAction::Eco50),
                     slot("23:00", SlotAction::Off),
                 ],
+                mode: Some(UnitMode::Observe),
                 suspended: None,
             },
         );
         units.insert(
             "Shorai-33".into(),
-            UnitRule { priority: 3, slots: vec![slot("00:00", SlotAction::Off)], suspended: None },
+            UnitRule {
+                priority: 3,
+                slots: vec![slot("00:00", SlotAction::Off)],
+                mode: Some(UnitMode::Observe),
+                suspended: None,
+            },
         );
         Self {
             winter_start: "11-01".into(),
@@ -154,7 +179,7 @@ impl Default for RulesConfig {
             start_below_w: default_start_below_w(),
             settle_min: default_settle_min(),
             shed_min_off_min: default_shed_min_off_min(),
-            dry_run: true,
+            dry_run: false,
             units,
         }
     }
@@ -227,6 +252,15 @@ impl RulesConfig {
         let d = (date.month(), date.day());
         if s <= e { s <= d && d <= e } else { d >= s || d <= e }
     }
+
+    /// Mode effectif d'une unité (configurations antérieures : `dry_run` global ;
+    /// ancienne suspension « jusqu'à réactivation » = manuel).
+    pub fn unit_mode(&self, rule: &UnitRule) -> UnitMode {
+        if rule.suspended.as_ref().is_some_and(|s| s.kind == SuspendKind::Manual) {
+            return UnitMode::Manual;
+        }
+        rule.mode.unwrap_or(if self.dry_run { UnitMode::Observe } else { UnitMode::Auto })
+    }
 }
 
 /// Créneau en cours à `local` : (action, début du créneau, début du créneau suivant).
@@ -283,6 +317,8 @@ struct UnitRt {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UnitStatus {
+    /// Mode effectif : `auto` / `observe` / `manual`.
+    pub mode: UnitMode,
     /// Action du créneau en cours (`off` / `eco50` / `free`), `null` hors saison.
     pub action: Option<SlotAction>,
     /// Heure locale du prochain créneau `HH:MM`.
@@ -305,7 +341,6 @@ pub struct Event {
 pub struct Status {
     pub ts: DateTime<Utc>,
     pub season: bool,
-    pub dry_run: bool,
     pub budget_w: f64,
     pub power_w: Option<f64>,
     pub avg15_w: Option<f64>,
@@ -388,18 +423,32 @@ impl Engine {
         let settle_left_s = self.last_change.map_or(0, |t| (settle_s - (now - t).num_seconds()).max(0));
         let mut cmds: Vec<Cmd> = Vec::new();
         let mut status: BTreeMap<String, UnitStatus> = BTreeMap::new();
-        let tag = if cfg.dry_run { " (observation)" } else { "" };
-
-        // Unités pilotées en eco50 : en marche (candidates au délestage) / à démarrer.
-        let mut running: Vec<(u8, String)> = Vec::new();
-        let mut to_start: Vec<(u8, String)> = Vec::new();
+        // Unités pilotées en eco50 : en marche (candidates au délestage) / à démarrer,
+        // avec `true` si l'unité est en automatique (seules celles-là reçoivent des
+        // commandes ; les unités en observation sont simulées sans peser sur les autres).
+        let mut running: Vec<(u8, String, bool)> = Vec::new();
+        let mut to_start: Vec<(u8, String, bool)> = Vec::new();
+        let mut observed: Vec<String> = Vec::new();
 
         let mut order: Vec<(&String, &UnitRule)> = cfg.units.iter().collect();
         order.sort_by_key(|(n, u)| (u.priority, (*n).clone()));
 
         for (node, rule) in order {
             let o = obs.get(node).cloned().unwrap_or_default();
-            let mut st = UnitStatus { action: None, until: None, suspended: None, shed: false, text: String::new() };
+            let mode = cfg.unit_mode(rule);
+            let auto = mode == UnitMode::Auto;
+            let tag = if mode == UnitMode::Observe { " (observation)" } else { "" };
+            if mode == UnitMode::Observe {
+                observed.push(node.clone());
+            }
+            let mut st =
+                UnitStatus { mode, action: None, until: None, suspended: None, shed: false, text: String::new() };
+            if mode == UnitMode::Manual {
+                st.text = "Mode manuel : la règle ne fait rien".into();
+                self.units.entry(node.clone()).or_default().shed_at = None;
+                status.insert(node.clone(), st);
+                continue;
+            }
             if !season {
                 st.text = "Hors période d'hiver : règle inactive".into();
                 self.units.entry(node.clone()).or_default().shed_at = None;
@@ -463,7 +512,7 @@ impl Engine {
                     if on {
                         self.units.entry(node.clone()).or_default().shed_at = None;
                         self.units.entry(node.clone()).or_default().prep_since = None;
-                        running.push((rule.priority, node.clone()));
+                        running.push((rule.priority, node.clone(), auto));
                         if !o.eco50() {
                             st.text = "Correction ECO + 50 %".into();
                             if self.can_cmd(node, now) {
@@ -483,7 +532,7 @@ impl Engine {
                             st.text = format!("Délestée (budget) : relance possible dans {} min", (left + 59) / 60);
                         } else {
                             st.shed = shed_left.is_some();
-                            to_start.push((rule.priority, node.clone()));
+                            to_start.push((rule.priority, node.clone(), auto));
                             st.text = "Démarrage en attente".into();
                         }
                     }
@@ -496,9 +545,16 @@ impl Engine {
         let settled = settle_left_s == 0;
         let over = data_ok && avg.is_some_and(|a| a > cfg.budget_w);
         let mut changed = false;
-        if over && settled && running.len() >= 2 {
-            running.sort();
-            let (_, victim) = running.last().unwrap().clone();
+        running.sort();
+        // Victime : l'unité automatique en marche la moins prioritaire, jamais la plus
+        // prioritaire de toutes celles en marche.
+        let victim = running
+            .iter()
+            .skip(1)
+            .rev()
+            .find(|(_, _, auto)| *auto)
+            .map(|(_, n, _)| n.clone());
+        if let Some(victim) = victim.filter(|_| over && settled) {
             let st = status.get_mut(&victim).unwrap();
             st.shed = true;
             st.text = format!("Délestée : moyenne {:.0} W > {:.0} W", avg.unwrap_or(0.0), cfg.budget_w);
@@ -511,23 +567,38 @@ impl Engine {
             self.event(
                 now,
                 &victim,
-                format!("Délestage : moyenne 15 min {:.0} W > budget {:.0} W{tag}", avg.unwrap_or(0.0), cfg.budget_w),
+                format!("Délestage : moyenne 15 min {:.0} W > budget {:.0} W", avg.unwrap_or(0.0), cfg.budget_w),
             );
         }
 
         // ---- Démarrage échelonné : une seule unité, la plus prioritaire en attente ----
+        let gate_why = if changed || !settled {
+            Some(format!("attente stabilisation ({} min)", (settle_left_s + 59) / 60))
+        } else if !data_ok {
+            Some("mesure de consommation indisponible".to_string())
+        } else if avg.is_some_and(|a| a >= cfg.start_below_w) {
+            Some(format!("moyenne {:.0} W ≥ {:.0} W", avg.unwrap_or(0.0), cfg.start_below_w))
+        } else {
+            None
+        };
         to_start.sort();
-        if let Some((_, node)) = to_start.first().cloned() {
-            let o = obs.get(&node).cloned().unwrap_or_default();
-            let gate_why = if changed || !settled {
-                Some(format!("attente stabilisation ({} min)", (settle_left_s + 59) / 60))
-            } else if !data_ok {
-                Some("mesure de consommation indisponible".to_string())
-            } else if avg.is_some_and(|a| a >= cfg.start_below_w) {
-                Some(format!("moyenne {:.0} W ≥ {:.0} W", avg.unwrap_or(0.0), cfg.start_below_w))
-            } else {
-                None
+        // Unités en observation : ce qu'elles feraient, sans bloquer les automatiques.
+        for (_, node, _) in to_start.iter().filter(|(_, _, auto)| !*auto) {
+            let text = match &gate_why {
+                Some(why) => format!("Observation : démarrage en attente ({why})"),
+                None => "Observation : serait mise en marche ECO 50 % maintenant".to_string(),
             };
+            if gate_why.is_none() {
+                self.event(now, node, "Mise en marche chauffage ECO 50 % (observation)".into());
+            }
+            if let Some(s) = status.get_mut(node) {
+                s.text = text;
+            }
+        }
+        let to_start: Vec<(u8, String, bool)> = to_start.into_iter().filter(|(_, _, auto)| *auto).collect();
+        if let Some((_, node, _)) = to_start.first().cloned() {
+            let o = obs.get(&node).cloned().unwrap_or_default();
+            let gate_why = gate_why.clone();
             let st = status.get_mut(&node).unwrap();
             match gate_why {
                 Some(why) => st.text = format!("Démarrage en attente : {why}"),
@@ -542,32 +613,30 @@ impl Engine {
                         rt.shed_at = None;
                         self.last_change = Some(now);
                         st.text = "Mise en marche ECO 50 % envoyée".into();
-                        self.event(now, &node, format!("Mise en marche chauffage ECO 50 %{tag}"));
+                        self.event(now, &node, "Mise en marche chauffage ECO 50 %".to_string());
                     } else {
                         cmds.push(Cmd { node: node.clone(), payload: CMD_PREP.into() });
                         let rt = self.units.entry(node.clone()).or_default();
                         rt.last_cmd_at = Some(now);
                         rt.prep_since.get_or_insert(now);
                         st.text = "Préparation ECO + 50 % avant mise en marche".into();
-                        self.event(now, &node, format!("Préparation ECO + 50 % avant mise en marche{tag}"));
+                        self.event(now, &node, "Préparation ECO + 50 % avant mise en marche".to_string());
                     }
                 }
                 None => st.text = "Mise en marche en cours".into(),
             }
-            for (_, other) in to_start.iter().skip(1) {
+            for (_, other, _) in to_start.iter().skip(1) {
                 if let Some(s) = status.get_mut(other) {
                     s.text = "Démarrage en attente : une unité plus prioritaire démarre d'abord".into();
                 }
             }
         }
 
-        if cfg.dry_run {
-            cmds.clear();
-        }
+        // Observation : rien n'est envoyé pour ces unités.
+        cmds.retain(|c| !observed.contains(&c.node));
         let status = Status {
             ts: now,
             season,
-            dry_run: cfg.dry_run,
             budget_w: cfg.budget_w,
             power_w,
             avg15_w: avg.map(|a| (a * 10.0).round() / 10.0),
@@ -601,7 +670,9 @@ mod tests {
         UnitObs { online: true, power: Some(power), preset: Some(preset.into()), pwr_level: Some(lvl), updated: Some(at) }
     }
     fn active(mut c: RulesConfig) -> RulesConfig {
-        c.dry_run = false;
+        for u in c.units.values_mut() {
+            u.mode = Some(UnitMode::Auto);
+        }
         c
     }
     /// Remplit 15 min de mesures à `w` jusqu'à `end`.
@@ -617,7 +688,7 @@ mod tests {
         c.validate().unwrap();
         let back: RulesConfig = serde_json::from_str(&default_config_json()).unwrap();
         assert_eq!(back, c);
-        assert!(c.dry_run, "observation par défaut");
+        assert!(c.units.values().all(|u| c.unit_mode(u) == UnitMode::Observe), "observation par défaut");
     }
 
     #[test]
@@ -822,6 +893,68 @@ mod tests {
     }
 
     #[test]
+    fn legacy_global_dry_run_maps_to_unit_modes() {
+        let json = r#"{"winter_start":"11-01","winter_end":"03-31","budget_w":900.0,"dry_run":true,
+            "units":{"Shorai-33":{"priority":3,"slots":[{"at":"00:00","action":"off"}],"suspended":null}}}"#;
+        let c: RulesConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(c.unit_mode(&c.units["Shorai-33"]), UnitMode::Observe);
+        let c: RulesConfig = serde_json::from_str(&json.replace("true", "false")).unwrap();
+        assert_eq!(c.unit_mode(&c.units["Shorai-33"]), UnitMode::Auto);
+    }
+
+    #[test]
+    fn modes_are_per_unit() {
+        // 33 en manuel (rallumée) : rien ; 31 en observation (allumée hors créneau) :
+        // rien d'envoyé mais décision journalisée ; 32 en automatique : arrêt envoyé.
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-33").unwrap().mode = Some(UnitMode::Manual);
+        c.units.get_mut("Shorai-31").unwrap().mode = Some(UnitMode::Observe);
+        let now = utc("2026-12-12 12:00");
+        let obs = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(true, "eco", 50, now)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, now)),
+            ("Shorai-33".to_string(), unit(true, "eco", 50, now)),
+        ]);
+        let (cmds, st) = Engine::default().tick(&c, &obs, now, local("2026-12-12 12:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: CMD_OFF.into() }]);
+        assert!(st.units["Shorai-33"].text.contains("manuel"));
+        assert!(st.events.iter().any(|e| e.node == "Shorai-31" && e.text.contains("observation")));
+    }
+
+    #[test]
+    fn observed_unit_does_not_block_automatic_start() {
+        // 32 (priorité 1) en observation, 31 en automatique : la 31 démarre seule.
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().mode = Some(UnitMode::Observe);
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 17:00");
+        feed(&mut e, t0, 13.0);
+        let obs = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(false, "eco", 50, t0)),
+            ("Shorai-32".to_string(), unit(false, "eco", 50, t0)),
+        ]);
+        let (cmds, st) = e.tick(&c, &obs, t0, local("2026-12-12 17:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-31".into(), payload: CMD_START.into() }]);
+        assert!(st.units["Shorai-32"].text.starts_with("Observation"));
+    }
+
+    #[test]
+    fn shedding_only_targets_automatic_units() {
+        // 31 en observation : pas de délestage simulé qui toucherait la 32.
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-31").unwrap().mode = Some(UnitMode::Observe);
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 20:00");
+        feed(&mut e, t0, 1300.0);
+        let obs = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(true, "eco", 50, t0)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, t0)),
+        ]);
+        let (cmds, _) = e.tick(&c, &obs, t0, local("2026-12-12 20:00"));
+        assert!(cmds.is_empty(), "32 = la plus prioritaire, 31 en observation");
+    }
+
+    #[test]
     fn suspension_leaves_the_unit_alone() {
         let mut c = active(RulesConfig::default());
         let now = utc("2026-12-12 12:00");
@@ -830,7 +963,7 @@ mod tests {
         let obs = BTreeMap::from([("Shorai-33".to_string(), unit(true, "standard", 100, now))]);
         let (cmds, st) = Engine::default().tick(&c, &obs, now, local("2026-12-12 12:00"));
         assert!(cmds.is_empty());
-        assert_eq!(st.units["Shorai-33"].suspended, Some(SuspendKind::Manual));
+        assert_eq!(st.units["Shorai-33"].mode, UnitMode::Manual, "ancienne suspension manuelle = mode manuel");
 
         // Jusqu'au prochain créneau : active dans le créneau où elle a été posée…
         let mut c = active(RulesConfig::default());

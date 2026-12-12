@@ -195,7 +195,8 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                             .and_then(|c| c.validate().map(|_| c))
                         {
                             Ok(c) => {
-                                info!(dry_run = c.dry_run, budget_w = c.budget_w, "toshiba_ac règles : configuration reçue");
+                                let modes: Vec<String> = c.units.iter().map(|(n, u)| format!("{n}={:?}", c.unit_mode(u))).collect();
+                                info!(budget_w = c.budget_w, modes = %modes.join(" "), "toshiba_ac règles : configuration reçue");
                                 rules_cfg = Some(c);
                                 rules_cfg_error = None;
                             }

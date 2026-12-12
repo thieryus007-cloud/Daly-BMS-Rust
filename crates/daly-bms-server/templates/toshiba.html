@@ -517,6 +517,34 @@
   let formDirty = false;
   let formBuilt = false;     // formulaire construit une fois, puis seulement après Enregistrer / Annuler
   const pendingSusp = {};    // node → { mode, until } : retour immédiat après un clic
+  const pendingMode = {};    // node → { mode, until }
+  const MODE_LBL = { auto: 'Automatique', observe: 'Observation', manual: 'Manuel' };
+  const MODE_HINT = {
+    auto: 'la règle envoie les commandes',
+    observe: 'la règle calcule mais n’envoie aucune commande',
+    manual: 'la règle ne fait rien, pilotage à la main',
+  };
+
+  // Mode effectif d'une unité : clic récent, sinon statut energy-manager, sinon config.
+  function modeOf(node) {
+    const p = pendingMode[node];
+    if (p && Date.now() < p.until) return p.mode;
+    const st = rules && rules.status && rules.status.units ? rules.status.units[node] : null;
+    if (st && st.mode) return st.mode;
+    const c = rules && rules.config, u = c && c.units ? c.units[node] : null;
+    if (!u) return null;
+    if (u.suspended && u.suspended.kind === 'manual') return 'manual';
+    return u.mode || (c.dry_run ? 'observe' : 'auto');
+  }
+
+  async function setMode(node, mode) {
+    if (mode === 'auto' && !confirm(`${node} en mode Automatique : la règle enverra des commandes à ce climatiseur. Continuer ?`)) return false;
+    await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/mode`, { mode });
+    pendingMode[node] = { mode, until: Date.now() + 15000 };
+    delete pendingSusp[node];
+    await loadRules();
+    return true;
+  }
 
   async function req(method, url, body) {
     const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -532,23 +560,36 @@
     if (!rc) return '<div class="ts-rule">🕒 Aucune règle pour cette unité.</div>';
     const st = rules.status && rules.status.units ? rules.status.units[node] : null;
     const p = pendingSusp[node] && Date.now() < pendingSusp[node].until ? pendingSusp[node] : null;
-    let susp = st ? st.suspended : null;
+    const mode = modeOf(node);
+    const pm = pendingMode[node] && Date.now() < pendingMode[node].until && (!st || st.mode !== mode);
+    let susp = st && st.suspended === 'next_slot' ? 'next_slot' : null;
     let text = st ? st.text : 'En attente du statut d’energy-manager';
-    if (p) { susp = p.mode === 'none' ? null : p.mode; text = p.mode === 'none' ? 'Réactivation en cours…' : 'Suspension en cours…'; }
-    const obs = rules.config.dry_run && !susp ? ' <span style="color:var(--yellow)">— observation, aucune commande envoyée</span>' : '';
+    if (p) { susp = p.mode === 'none' ? null : p.mode; text = p.mode === 'none' ? 'Reprise en cours…' : 'Suspension en cours…'; }
+    if (pm) text = `Passage en mode ${MODE_LBL[mode]}…`;
     const until = st && st.until ? st.until : null;
-    const acts = susp
-      ? '<button class="ts-btn primary" data-rule="none">Réactiver la règle</button>'
-      : `<button class="ts-btn" data-rule="next_slot">Suspendre ${until ? 'jusqu’à ' + esc(until) : 'jusqu’au prochain créneau'}</button><button class="ts-btn" data-rule="manual">Suspendre jusqu’à réactivation</button>`;
-    return `<div class="ts-rule ${susp ? 'susp' : 'active'}">🕒 <b>Règle</b> : ${esc(text)}${obs}<div class="acts">${acts}</div></div>`;
+    const seg = Object.keys(MODE_LBL).map(m =>
+      `<button class="ts-btn${m === mode ? ' primary' : ''}" data-mode="${m}" title="${esc(MODE_HINT[m])}">${MODE_LBL[m]}</button>`).join('');
+    let extra = '';
+    if (mode === 'auto') {
+      extra = susp
+        ? '<button class="ts-btn" data-rule="none">Reprendre la règle</button>'
+        : `<button class="ts-btn" data-rule="next_slot">Suspendre ${until ? 'jusqu’à ' + esc(until) : 'jusqu’au prochain créneau'}</button>`;
+    }
+    const cls = mode === 'auto' && !susp ? 'active' : 'susp';
+    const hint = mode === 'observe' ? ' <span style="color:var(--yellow)">— observation, aucune commande envoyée</span>' : '';
+    return `<div class="ts-rule ${cls}">🕒 <b>Règle</b> : ${esc(text)}${hint}<div class="acts"><span class="cs-note">Mode :</span> ${seg}${extra ? ' · ' + extra : ''}</div></div>`;
   };
 
   $('ts-grid').addEventListener('click', async e => {
-    const b = e.target.closest('button[data-rule]'); if (!b) return;
+    const b = e.target.closest('button[data-rule], button[data-mode]'); if (!b) return;
     const node = b.closest('.ts-card').dataset.node;
-    const mode = b.dataset.rule;
     b.disabled = true;
     try {
+      if (b.dataset.mode) {
+        if (b.dataset.mode !== modeOf(node)) await setMode(node, b.dataset.mode);
+        return;
+      }
+      const mode = b.dataset.rule;
       await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/suspend`, { mode });
       pendingSusp[node] = { mode, until: Date.now() + 15000 };
       await loadRules();
@@ -570,8 +611,11 @@
   function unitBlock(n, u, count) {
     const pr = Array.from({ length: Math.max(count, u.priority) }, (_, i) => i + 1)
       .map(i => `<option value="${i}"${i === u.priority ? ' selected' : ''}>${i}</option>`).join('');
+    const md = modeOf(n);
+    const mo = Object.entries(MODE_LBL).map(([k, l]) => `<option value="${k}"${k === md ? ' selected' : ''}>${l}</option>`).join('');
     return `<div class="rl-unit" data-unit="${esc(n)}">
-      <h4>${esc(n)} <span style="font-weight:400;color:var(--muted)">priorité</span> <select data-k="prio">${pr}</select>
+      <h4>${esc(n)} <span style="font-weight:400;color:var(--muted)">mode</span> <select data-k="mode" title="Appliqué immédiatement">${mo}</select>
+        <span style="font-weight:400;color:var(--muted)">priorité</span> <select data-k="prio">${pr}</select>
         <span class="cs-note">1 = démarre en premier, jamais délestée en premier</span></h4>
       <div data-slots>${u.slots.map(slotRow).join('')}</div>
       <button class="ts-btn" data-rf="add">+ créneau</button>
@@ -591,9 +635,7 @@
         · <label>démarrage seulement sous</label><input type="number" id="rf-sb" min="0" step="50" value="${c.start_below_w}"> W
         · <label>stabilisation</label><input type="number" id="rf-st" min="1" max="120" value="${c.settle_min}"> min
         · <label>arrêt mini après délestage</label><input type="number" id="rf-sh" min="1" max="240" value="${c.shed_min_off_min}"> min</div>
-      <div class="row"><label>Mode</label>
-        <label><input type="radio" name="rf-mode" value="dry"${c.dry_run ? ' checked' : ''}> Observation (aucune commande)</label>
-        <label><input type="radio" name="rf-mode" value="live"${c.dry_run ? '' : ' checked'}> Actif</label></div>
+      <div class="cs-note">Mode de chaque unité (appliqué dès qu’on le change, comme sur les cartes) : <b>Automatique</b> = ${MODE_HINT.auto} ; <b>Observation</b> = ${MODE_HINT.observe} ; <b>Manuel</b> = ${MODE_HINT.manual}.</div>
       ${units.map(([n, u]) => unitBlock(n, u, units.length)).join('')}
       <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « ECO 50 % » met l’unité en marche (chauffage, ECO, puissance 50 %) en respectant le budget ; « Libre » : la règle ne fait rien.</div>
       <div class="ts-actions"><button class="ts-btn primary" data-rf="save">Enregistrer</button>
@@ -612,7 +654,7 @@
       winter_start: md($('rf-ws').value), winter_end: md($('rf-we').value),
       budget_w: Number($('rf-b').value), start_below_w: Number($('rf-sb').value),
       settle_min: Number($('rf-st').value), shed_min_off_min: Number($('rf-sh').value),
-      dry_run: document.querySelector('input[name="rf-mode"]:checked').value === 'dry',
+      dry_run: false,
       units: {},
     };
     document.querySelectorAll('#rl-form .rl-unit').forEach(el => {
@@ -625,7 +667,19 @@
     return cfg;
   }
 
-  $('rl-form').addEventListener('input', () => { formDirty = true; });
+  $('rl-form').addEventListener('input', e => { if (e.target.dataset.k !== 'mode') formDirty = true; });
+  $('rl-form').addEventListener('change', async e => {
+    const sel = e.target.closest('select[data-k="mode"]'); if (!sel) return;
+    const node = sel.closest('.rl-unit').dataset.unit;
+    sel.disabled = true;
+    try {
+      if (!(await setMode(node, sel.value))) sel.value = modeOf(node);
+    } catch (err) {
+      alert(`Échec : ${err.message}`); sel.value = modeOf(node);
+    } finally {
+      sel.disabled = false;
+    }
+  });
   $('rl-form').addEventListener('click', async e => {
     const b = e.target.closest('button[data-rf]'); if (!b) return;
     const act = b.dataset.rf;
@@ -636,8 +690,6 @@
       const msgEl = $('rf-msg');
       try {
         const cfg = collect();
-        if (!cfg.dry_run && rules.config.dry_run &&
-            !confirm('Passer en mode actif : les règles enverront des commandes aux climatiseurs. Continuer ?')) return;
         b.disabled = true;
         await req('PUT', '/api/v1/toshiba/rules', cfg);
         msgEl.textContent = 'Règles enregistrées (publiées sur MQTT, prises en compte par energy-manager sous 10 s).';
@@ -662,9 +714,18 @@
       $('rl-sum').innerHTML = 'Règles non publiées par energy-manager (option <code>energy_manager.toshiba_ac.rules_enabled</code>).';
       return;
     }
-    badge.textContent = c.dry_run ? 'Observation' : 'Actives';
-    badge.className = 'ts-badge ' + (c.dry_run ? 'ts-unk' : 'ts-on');
-    $('ts-tab-rules').textContent = c.dry_run ? '(observation)' : '(actives)';
+    const nodes = Object.keys(c.units || {});
+    const count = { auto: 0, observe: 0, manual: 0 };
+    nodes.forEach(n => { const m = modeOf(n); if (m in count) count[m]++; });
+    const only = Object.keys(count).find(m => count[m] === nodes.length);
+    badge.textContent = only ? MODE_LBL[only] : 'Modes mixtes';
+    badge.className = 'ts-badge ' + (count.auto ? 'ts-on' : 'ts-unk');
+    $('ts-tab-rules').textContent = '(' + Object.keys(count).filter(m => count[m])
+      .map(m => only ? MODE_LBL[m].toLowerCase() : `${count[m]} ${MODE_LBL[m].toLowerCase()}`).join(' · ') + ')';
+    // Garde le sélecteur de mode du formulaire à jour (il n'est pas soumis par Enregistrer).
+    document.querySelectorAll('#rl-form select[data-k="mode"]').forEach(sel => {
+      if (!sel.disabled && document.activeElement !== sel) sel.value = modeOf(sel.closest('.rl-unit').dataset.unit) || sel.value;
+    });
     if (!formBuilt && !formDirty) buildForm();
     const age = rules.status_at ? Math.round((Date.now() - new Date(rules.status_at).getTime()) / 1000) : null;
     const parts = [
