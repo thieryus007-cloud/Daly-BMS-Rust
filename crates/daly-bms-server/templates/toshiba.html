@@ -526,6 +526,7 @@
       .map(([v, l]) => [v, `relance en ${l}`])],
     temp_low: Array.from({ length: 21 }, (_, i) => [String(5 + i), `sous ${5 + i} °C`]),
     temp_high: Array.from({ length: 21 }, (_, i) => [String(6 + i), `retour ≥ ${6 + i} °C`]),
+    reg_sensor: [['', 'capteur pièce'], ['unit', 'capteur unité'], ['max', 'le plus chaud des 2']],
     fan: [['', 'ventil. libre'], ['auto', 'Ventil. auto'], ['quiet', 'Silencieux'], ['low', 'Ventil. 1'], ['low_medium', 'Ventil. 2'],
           ['medium', 'Ventil. 3'], ['medium_high', 'Ventil. 4'], ['high', 'Ventil. 5']],
   };
@@ -651,8 +652,8 @@
     };
     return `<div class="rl-slot">à partir de <input type="time" step="60" value="${esc(s.at)}" data-k="at"> → <select data-k="act">${opts}</select>
       <span class="rl-set"${s.action === 'on' ? '' : ' hidden'}>${['mode', 'preset', 'power_level', 'target_temp', 'fan'].map(sel).join(' ')}
-        <span class="rl-reg" title="Régulation sur la température lue par l’unité : préréglage de relance sous le seuil bas, retour au préréglage choisi au-dessus du seuil haut (20 min mini entre deux bascules)">🌡 ${sel('preset_below')}
-          <span class="rl-th"${s.preset_below ? '' : ' hidden'}>${sel('temp_low')} ${sel('temp_high')}</span></span></span>
+        <span class="rl-reg" title="Régulation : préréglage de relance sous le seuil bas, retour au préréglage choisi au-dessus du seuil haut (20 min mini entre deux bascules). Capteur : pièce (sinon unité), unité seule, ou le plus chaud des deux (retour dès que l’un atteint le seuil haut, relance seulement si les deux sont sous le seuil bas)">🌡 ${sel('preset_below')}
+          <span class="rl-th"${s.preset_below ? '' : ' hidden'}>${sel('temp_low')} ${sel('temp_high')} ${sel('reg_sensor')}</span></span></span>
       <button class="rl-x" data-rf="del" title="Supprimer ce créneau">✕</button></div>`;
   }
 
@@ -685,7 +686,7 @@
         · <label>arrêt mini après délestage</label><input type="number" id="rf-sh" min="1" max="240" value="${c.shed_min_off_min}"> min</div>
       <div class="cs-note">Mode de chaque unité (appliqué dès qu’on le change, comme sur les cartes) : <b>Automatique</b> = ${MODE_HINT.auto} ; <b>Observation</b> = ${MODE_HINT.observe} ; <b>Manuel</b> = ${MODE_HINT.manual}.</div>
       ${units.map(([n, u]) => unitBlock(n, u, units.length)).join('')}
-      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « Marche » met l’unité en marche en respectant le budget, avec les réglages choisis (mode, préréglage, puissance, consigne, ventilation) ; un réglage imposé est rétabli s’il est changé, un réglage « libre » n’est jamais touché. « Arrêt » : arrêt imposé. « Libre » : la règle ne fait rien. 🌡 Régulation (facultative) : sous le seuil bas (température lue par l’unité), préréglage de relance ; au-dessus du seuil haut, retour au préréglage choisi ; 20 min minimum entre deux bascules. Repère mesuré : 32 seule ≈ 320 W en ECO 50 %, ≈ 1140 W en standard 50 %.</div>
+      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « Marche » met l’unité en marche en respectant le budget, avec les réglages choisis (mode, préréglage, puissance, consigne, ventilation) ; un réglage imposé est rétabli s’il est changé, un réglage « libre » n’est jamais touché. « Arrêt » : arrêt imposé. « Libre » : la règle ne fait rien. 🌡 Régulation (facultative) : sous le seuil bas, préréglage de relance ; au-dessus du seuil haut, retour au préréglage choisi ; 20 min minimum entre deux bascules. Capteur : « pièce » (capteur indépendant, sinon l’unité), « unité » seule, ou « le plus chaud des 2 » (retour au préréglage normal dès que l’un atteint le seuil haut). Repère mesuré : 32 seule ≈ 320 W en ECO 50 %, ≈ 1140 W en standard 50 %.</div>
       <div class="ts-actions"><button class="ts-btn primary" data-rf="save">Enregistrer</button>
         <button class="ts-btn" data-rf="reset">Annuler les modifications</button></div>
       <div class="ts-msg" id="rf-msg"></div>`;
@@ -713,7 +714,7 @@
             const k = x.dataset.s;
             if (x.value !== '') s[k] = ['power_level', 'target_temp', 'temp_low', 'temp_high'].includes(k) ? Number(x.value) : x.value;
           });
-          if (!s.preset_below) { delete s.temp_low; delete s.temp_high; }
+          if (!s.preset_below) { delete s.temp_low; delete s.temp_high; delete s.reg_sensor; }
         }
         return s;
       });

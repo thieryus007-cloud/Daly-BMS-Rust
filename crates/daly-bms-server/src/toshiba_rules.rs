@@ -94,7 +94,12 @@ pub struct Slot {
     pub temp_low: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temp_high: Option<u8>,
+    /// Capteur de la régulation : `room` (défaut), `unit`, `max` (le plus chaud des deux).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reg_sensor: Option<String>,
 }
+
+const REG_SENSORS: [&str; 3] = ["room", "unit", "max"];
 
 impl Slot {
     /// Mêmes contrôles qu'energy-manager (`schedule::Slot::validate`).
@@ -107,7 +112,8 @@ impl Slot {
             || self.fan.is_some()
             || self.preset_below.is_some()
             || self.temp_low.is_some()
-            || self.temp_high.is_some();
+            || self.temp_high.is_some()
+            || self.reg_sensor.is_some();
         if has && matches!(self.action, SlotAction::Off | SlotAction::Free) {
             return Err(format!("{node} {at} : réglages seulement pour un créneau de marche"));
         }
@@ -127,8 +133,11 @@ impl Slot {
             return Err(format!("{node} {at} : ventilation invalide"));
         }
         match (&self.preset_below, self.temp_low, self.temp_high) {
-            (None, None, None) => {}
+            (None, None, None) if self.reg_sensor.is_none() => {}
             (Some(p), Some(lo), Some(hi)) => {
+                if self.reg_sensor.as_deref().is_some_and(|s| !REG_SENSORS.contains(&s)) {
+                    return Err(format!("{node} {at} : capteur de régulation invalide"));
+                }
                 if !PRESETS.contains(&p.as_str()) {
                     return Err(format!("{node} {at} : préréglage de relance invalide"));
                 }
@@ -346,6 +355,16 @@ mod tests {
         c.validate().unwrap();
         let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, &reg.replace("16", "14"))).unwrap();
         assert!(c.validate().is_err(), "seuils inversés");
+        let max = format!(r#"{reg},"reg_sensor":"max""#);
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, &max)).unwrap();
+        c.validate().unwrap();
+        assert!(serde_json::to_string(&c).unwrap().contains(r#""reg_sensor":"max""#));
+        let bad = format!(r#"{reg},"reg_sensor":"moyenne""#);
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, &bad)).unwrap();
+        assert!(c.validate().is_err(), "capteur inconnu");
+        let alone = r#""action":"on","preset":"eco","reg_sensor":"max""#;
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, alone)).unwrap();
+        assert!(c.validate().is_err(), "capteur sans régulation");
         let s = CFG.replace(r#"{"at":"09:00","action":"off"}"#, r#"{"at":"09:00","action":"off","preset":"eco"}"#);
         assert!(serde_json::from_str::<RulesConfig>(&s).unwrap().validate().is_err());
     }

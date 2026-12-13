@@ -103,7 +103,16 @@ pub struct Slot {
     pub temp_low: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temp_high: Option<u8>,
+    /// Capteur de la régulation (cf. [`REG_SENSORS`]) ; absent = `room`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reg_sensor: Option<String>,
 }
+
+/// Capteurs de régulation : `room` = capteur de pièce s'il a déjà été reçu, sinon
+/// l'unité ; `unit` = capteur de l'unité seul ; `max` = le plus chaud des deux (retour
+/// au préréglage normal dès que l'un atteint le seuil haut, relance seulement si les
+/// deux sont sous le seuil bas).
+pub const REG_SENSORS: [&str; 3] = ["room", "unit", "max"];
 
 /// Régulation d'un créneau de marche (cf. [`Slot::preset_below`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +120,7 @@ pub struct Regulation {
     pub preset_below: String,
     pub temp_low: u8,
     pub temp_high: u8,
+    pub sensor: String,
 }
 
 /// Réglages imposés par un créneau de marche.
@@ -216,6 +226,7 @@ impl Slot {
             preset_below: None,
             temp_low: None,
             temp_high: None,
+            reg_sensor: None,
         }
     }
 
@@ -225,6 +236,7 @@ impl Slot {
             preset_below: self.preset_below.clone()?,
             temp_low: self.temp_low?,
             temp_high: self.temp_high?,
+            sensor: self.reg_sensor.clone().unwrap_or_else(|| "room".into()),
         })
     }
 
@@ -257,7 +269,8 @@ impl Slot {
             || self.fan.is_some()
             || self.preset_below.is_some()
             || self.temp_low.is_some()
-            || self.temp_high.is_some();
+            || self.temp_high.is_some()
+            || self.reg_sensor.is_some();
         if has_settings && matches!(self.action, SlotAction::Off | SlotAction::Free) {
             return Err(format!("{node} {} : réglages seulement pour un créneau de marche", self.at));
         }
@@ -276,13 +289,21 @@ impl Slot {
         if self.fan.as_deref().is_some_and(|f| !FANS.contains(&f)) {
             return Err(format!("{node} {} : ventilation invalide", self.at));
         }
-        let reg = [self.preset_below.is_some(), self.temp_low.is_some(), self.temp_high.is_some()];
+        let reg = [
+            self.preset_below.is_some(),
+            self.temp_low.is_some(),
+            self.temp_high.is_some(),
+            self.reg_sensor.is_some(),
+        ];
         if reg.iter().any(|x| *x) {
             let Some(r) = self.regulation() else {
                 return Err(format!("{node} {} : régulation incomplète (préréglage de relance + seuils bas et haut)", self.at));
             };
             if !PRESETS.contains(&r.preset_below.as_str()) {
                 return Err(format!("{node} {} : préréglage de relance invalide", self.at));
+            }
+            if !REG_SENSORS.contains(&r.sensor.as_str()) {
+                return Err(format!("{node} {} : capteur de régulation invalide", self.at));
             }
             if self.preset.is_none() {
                 return Err(format!("{node} {} : régulation sans préréglage normal", self.at));
@@ -552,6 +573,32 @@ impl UnitObs {
         }
         (self.room_temp.map(f32::from), "unité")
     }
+
+    /// Température utilisée par la régulation selon son capteur (cf. [`REG_SENSORS`]).
+    /// Renvoie (°C, libellé de la source). En `max`, un capteur de pièce déjà reçu mais
+    /// trop vieux suspend la régulation (comme en `room`) : l'unité seule, faussée vers
+    /// le bas en ECO, déclencherait des relances à tort.
+    pub fn reg_temp(&self, now: DateTime<Utc>, sensor: &str) -> (Option<f32>, String) {
+        let unit = self.room_temp.map(f32::from);
+        match sensor {
+            "unit" => (unit, "unité".into()),
+            "max" if self.room_ext_at.is_some() => {
+                let (room, _) = self.reference_temp(now);
+                match (room, unit) {
+                    (Some(r), Some(u)) => {
+                        (Some(r.max(u)), format!("plus chaud (pièce {r:.1} / unité {u:.0}) :"))
+                    }
+                    (Some(r), None) => (Some(r), "capteur pièce".into()),
+                    (None, _) => (None, "capteur pièce".into()),
+                }
+            }
+            "max" => (unit, "unité".into()),
+            _ => {
+                let (t, src) = self.reference_temp(now);
+                (t, src.into())
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -774,6 +821,9 @@ impl Engine {
                     let mut rs = slot.run_settings().unwrap_or_default();
                     let mut reg_note = String::new();
                     if let Some(reg) = slot.regulation() {
+                        let (ref_t, ref_src) = o.reg_temp(now, &reg.sensor);
+                        st.room_temp_c = ref_t;
+                        st.room_src = Some(ref_src.clone());
                         let rt = self.units.entry(node.clone()).or_default();
                         let dwell_ok =
                             rt.reg_changed_at.is_none_or(|t| (now - t).num_seconds() >= REG_MIN_DWELL_S);
@@ -1479,5 +1529,58 @@ mod tests {
         let (cmds, st) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o)]), t1, local("2026-12-12 20:30"));
         assert!(cmds.is_empty());
         assert!(st.units["Shorai-32"].text.contains("indisponible"));
+    }
+
+    #[test]
+    fn regulation_on_warmest_sensor() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = Slot {
+            preset: Some("eco".into()),
+            preset_below: Some("standard".into()),
+            temp_low: Some(16),
+            temp_high: Some(17),
+            reg_sensor: Some("max".into()),
+            ..Slot::new("17:00", SlotAction::On)
+        };
+        c.validate().unwrap();
+        let obs = |t: DateTime<Utc>, preset: &str, unit_t: i8, room: f32| {
+            let mut o = unit(true, preset, 50, t);
+            o.room_temp = Some(unit_t);
+            o.room_ext = Some(room);
+            o.room_ext_at = Some(t);
+            BTreeMap::from([("Shorai-32".to_string(), o)])
+        };
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-13 20:00");
+        feed(&mut e, t0, 300.0);
+        // Les deux sous 16 °C → relance.
+        let (cmds, st) = e.tick(&c, &obs(t0, "eco", 12, 15.5), t0, local("2026-12-13 20:00"));
+        assert_eq!(cmds[0].payload, r#"{"preset":"standard"}"#);
+        assert_eq!(st.units["Shorai-32"].room_temp_c, Some(15.5));
+        // 20 min plus tard : pièce 16,4 mais unité 17 → le plus chaud atteint 17 → ECO.
+        let t1 = t0 + Duration::minutes(20);
+        feed(&mut e, t1, 1400.0);
+        let (cmds, st) = e.tick(&c, &obs(t1, "standard", 17, 16.4), t1, local("2026-12-13 20:20"));
+        assert_eq!(cmds[0].payload, r#"{"preset":"eco"}"#);
+        assert_eq!(st.units["Shorai-32"].room_temp_c, Some(17.0));
+        let src = st.units["Shorai-32"].room_src.clone().unwrap_or_default();
+        assert!(src.contains("pièce 16.4 / unité 17"), "{src}");
+        // Pièce 17,2 alors que l'unité lit 12 en ECO : pas de relance.
+        let t2 = t1 + Duration::minutes(30);
+        feed(&mut e, t2, 300.0);
+        let (cmds, _) = e.tick(&c, &obs(t2, "eco", 12, 17.2), t2, local("2026-12-13 20:50"));
+        assert!(cmds.is_empty());
+        // Capteur de pièce muet : régulation suspendue, l'unité seule ne relance pas.
+        let t3 = t2 + Duration::minutes(30);
+        feed(&mut e, t3, 300.0);
+        let mut o = obs(t3, "eco", 12, 15.0);
+        o.get_mut("Shorai-32").unwrap().room_ext_at = Some(t2);
+        let (cmds, st) = e.tick(&c, &o, t3, local("2026-12-13 21:20"));
+        assert!(cmds.is_empty());
+        assert!(st.units["Shorai-32"].text.contains("indisponible"));
+        // Capteur inconnu : refusé.
+        let mut bad = c.clone();
+        bad.units.get_mut("Shorai-32").unwrap().slots[1].reg_sensor = Some("moyenne".into());
+        assert!(bad.validate().is_err());
     }
 }
