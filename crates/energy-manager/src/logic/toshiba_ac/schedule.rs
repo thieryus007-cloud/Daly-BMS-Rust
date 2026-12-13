@@ -44,6 +44,10 @@ pub const POWER_STALE_S: i64 = 300;
 pub const MIN_COVERAGE_S: i64 = 300;
 /// Fenêtre de la moyenne glissante (délai de réaction de l'unité extérieure 5-15 min).
 pub const AVG_WINDOW_S: i64 = 900;
+/// Régulation : durée minimale entre deux bascules de préréglage (chaque bascule arrête
+/// le compresseur 2-3 min puis il remonte en ~10 min ; le capteur de l'unité intérieure
+/// réagit vite aux changements de soufflage).
+pub const REG_MIN_DWELL_S: i64 = 1200;
 /// Nombre d'événements gardés pour la page.
 pub const MAX_EVENTS: usize = 30;
 
@@ -87,6 +91,22 @@ pub struct Slot {
     pub target_temp: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fan: Option<String>,
+    /// Régulation sur la température lue par l'unité : sous `temp_low` → préréglage
+    /// `preset_below` (relance), au-dessus de `temp_high` → retour à `preset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_below: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_low: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_high: Option<u8>,
+}
+
+/// Régulation d'un créneau de marche (cf. [`Slot::preset_below`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Regulation {
+    pub preset_below: String,
+    pub temp_low: u8,
+    pub temp_high: u8,
 }
 
 /// Réglages imposés par un créneau de marche.
@@ -181,7 +201,27 @@ impl RunSettings {
 
 impl Slot {
     pub fn new(at: &str, action: SlotAction) -> Self {
-        Slot { at: at.into(), action, mode: None, preset: None, power_level: None, target_temp: None, fan: None }
+        Slot {
+            at: at.into(),
+            action,
+            mode: None,
+            preset: None,
+            power_level: None,
+            target_temp: None,
+            fan: None,
+            preset_below: None,
+            temp_low: None,
+            temp_high: None,
+        }
+    }
+
+    /// Régulation configurée (les trois champs présents).
+    pub fn regulation(&self) -> Option<Regulation> {
+        Some(Regulation {
+            preset_below: self.preset_below.clone()?,
+            temp_low: self.temp_low?,
+            temp_high: self.temp_high?,
+        })
     }
 
     /// Réglages d'un créneau de marche (`None` pour `off` / `free`).
@@ -210,7 +250,10 @@ impl Slot {
             || self.preset.is_some()
             || self.power_level.is_some()
             || self.target_temp.is_some()
-            || self.fan.is_some();
+            || self.fan.is_some()
+            || self.preset_below.is_some()
+            || self.temp_low.is_some()
+            || self.temp_high.is_some();
         if has_settings && matches!(self.action, SlotAction::Off | SlotAction::Free) {
             return Err(format!("{node} {} : réglages seulement pour un créneau de marche", self.at));
         }
@@ -228,6 +271,21 @@ impl Slot {
         }
         if self.fan.as_deref().is_some_and(|f| !FANS.contains(&f)) {
             return Err(format!("{node} {} : ventilation invalide", self.at));
+        }
+        let reg = [self.preset_below.is_some(), self.temp_low.is_some(), self.temp_high.is_some()];
+        if reg.iter().any(|x| *x) {
+            let Some(r) = self.regulation() else {
+                return Err(format!("{node} {} : régulation incomplète (préréglage de relance + seuils bas et haut)", self.at));
+            };
+            if !PRESETS.contains(&r.preset_below.as_str()) {
+                return Err(format!("{node} {} : préréglage de relance invalide", self.at));
+            }
+            if self.preset.is_none() {
+                return Err(format!("{node} {} : régulation sans préréglage normal", self.at));
+            }
+            if !(5..=30).contains(&r.temp_low) || !(5..=30).contains(&r.temp_high) || r.temp_low >= r.temp_high {
+                return Err(format!("{node} {} : seuils de régulation invalides (bas < haut, 5-30 °C)", self.at));
+            }
         }
         Ok(())
     }
@@ -472,6 +530,8 @@ pub struct UnitObs {
     pub target_temp: Option<u8>,
     pub fan: Option<String>,
     pub mode: Option<String>,
+    /// Température lue par l'unité intérieure (°C).
+    pub room_temp: Option<i8>,
     pub updated: Option<DateTime<Utc>>,
 }
 
@@ -481,6 +541,9 @@ struct UnitRt {
     shed_at: Option<DateTime<Utc>>,
     prep_since: Option<DateTime<Utc>>,
     last_event: Option<String>,
+    /// Régulation : relance en cours, et heure de la dernière bascule.
+    reg_boost: bool,
+    reg_changed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -677,7 +740,42 @@ impl Engine {
                     }
                 }
                 SlotAction::Eco50 | SlotAction::On => {
-                    let rs = slot.run_settings().unwrap_or_default();
+                    let mut rs = slot.run_settings().unwrap_or_default();
+                    let mut reg_note = String::new();
+                    if let Some(reg) = slot.regulation() {
+                        let rt = self.units.entry(node.clone()).or_default();
+                        let dwell_ok =
+                            rt.reg_changed_at.is_none_or(|t| (now - t).num_seconds() >= REG_MIN_DWELL_S);
+                        let want = match o.room_temp {
+                            Some(t) if t < reg.temp_low as i8 => true,
+                            Some(t) if t >= reg.temp_high as i8 => false,
+                            _ => rt.reg_boost,
+                        };
+                        if want != rt.reg_boost && (dwell_ok || !on) {
+                            rt.reg_boost = want;
+                            rt.reg_changed_at = Some(now);
+                            let temp = o.room_temp.map_or("?".into(), |t| t.to_string());
+                            let ev = if want {
+                                format!("Régulation : {temp} °C < {} °C → {}", reg.temp_low, reg.preset_below)
+                            } else {
+                                format!("Régulation : {temp} °C ≥ {} °C → {}", reg.temp_high, rs.preset.clone().unwrap_or_default())
+                            };
+                            if on {
+                                self.event(now, node, format!("{ev}{tag}"));
+                            }
+                        }
+                        let rt = &self.units[node];
+                        if rt.reg_boost {
+                            rs.preset = Some(reg.preset_below.clone());
+                        }
+                        reg_note = format!(
+                            " · régulation {}-{} °C, lu {} °C{}",
+                            reg.temp_low,
+                            reg.temp_high,
+                            o.room_temp.map_or("?".into(), |t| t.to_string()),
+                            if rt.reg_boost { " (relance)" } else { "" }
+                        );
+                    }
                     let label = rs.label();
                     if on {
                         self.units.entry(node.clone()).or_default().shed_at = None;
@@ -695,7 +793,7 @@ impl Engine {
                                 self.event(now, node, format!("Correction : {label}{tag}"));
                             }
                         } else {
-                            st.text = format!("En marche {label} jusqu'à {}", next.format("%H:%M"));
+                            st.text = format!("En marche {label} jusqu'à {}{reg_note}", next.format("%H:%M"));
                         }
                     } else {
                         let shed_left = self.units.get(node).and_then(|r| r.shed_at).map(|t| {
@@ -1262,5 +1360,55 @@ mod tests {
         // Ancienne forme eco50 : toujours acceptée, même comportement.
         let s: Slot = serde_json::from_str(r#"{"at":"17:00","action":"eco50"}"#).unwrap();
         assert_eq!(s.run_settings().unwrap().label(), "chauffage ECO 50 %");
+    }
+
+    #[test]
+    fn regulation_switches_preset_on_room_temperature_with_dwell() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = Slot {
+            mode: Some("heat".into()),
+            preset: Some("eco".into()),
+            power_level: Some(50),
+            preset_below: Some("standard".into()),
+            temp_low: Some(15),
+            temp_high: Some(16),
+            ..Slot::new("17:00", SlotAction::On)
+        };
+        c.validate().unwrap();
+        let mut e = Engine::default();
+        let at = |t: DateTime<Utc>, preset: &str, room: i8| {
+            let mut o = unit(true, preset, 50, t);
+            o.room_temp = Some(room);
+            BTreeMap::from([("Shorai-32".to_string(), o)])
+        };
+        let t0 = utc("2026-12-12 20:00");
+        feed(&mut e, t0, 320.0);
+        // 13 °C < 15 → relance standard.
+        let (cmds, st) = e.tick(&c, &at(t0, "eco", 13), t0, local("2026-12-12 20:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"preset":"standard"}"#.into() }]);
+        assert!(st.events.iter().any(|e| e.text.contains("→ standard")));
+        // 16 °C atteint après 10 min : bascule retenue (20 min mini).
+        let t1 = t0 + Duration::minutes(10);
+        feed(&mut e, t1, 1270.0);
+        let (cmds, st) = e.tick(&c, &at(t1, "standard", 16), t1, local("2026-12-12 20:10"));
+        assert!(cmds.is_empty());
+        assert!(st.units["Shorai-32"].text.contains("(relance)"));
+        // 20 min : retour ECO.
+        let t2 = t0 + Duration::minutes(20);
+        feed(&mut e, t2, 1270.0);
+        let (cmds, _) = e.tick(&c, &at(t2, "standard", 16), t2, local("2026-12-12 20:20"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"preset":"eco"}"#.into() }]);
+        // 15 °C (entre les seuils) : reste en ECO.
+        let t3 = t2 + Duration::minutes(30);
+        feed(&mut e, t3, 320.0);
+        let (cmds, _) = e.tick(&c, &at(t3, "eco", 15), t3, local("2026-12-12 20:50"));
+        assert!(cmds.is_empty());
+        // Régulation incomplète ou seuils inversés : refusés.
+        let mut bad = c.clone();
+        bad.units.get_mut("Shorai-32").unwrap().slots[1].temp_high = None;
+        assert!(bad.validate().is_err());
+        let mut bad = c.clone();
+        bad.units.get_mut("Shorai-32").unwrap().slots[1].temp_high = Some(14);
+        assert!(bad.validate().is_err());
     }
 }

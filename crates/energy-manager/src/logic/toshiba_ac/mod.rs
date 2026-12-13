@@ -159,6 +159,7 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                         o.target_temp = payload.target_temp;
                         o.fan = payload.fan.clone();
                         o.mode = payload.mode.clone();
+                        o.room_temp = payload.current_temp;
                         o.updated = Some(now);
                     }
                     let snap = snapshot_from_payload(payload, now);

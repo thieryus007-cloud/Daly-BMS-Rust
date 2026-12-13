@@ -111,7 +111,8 @@
   .rl-unit h4 { margin:0 0 .3rem; font-size:.85rem; color:var(--text); display:flex; gap:.8rem; align-items:center; }
   .rl-slot { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.25rem 0; }
   .rl-set { display:inline-flex; flex-wrap:wrap; gap:.35rem; }
-  .rl-set[hidden] { display:none; }
+  .rl-set[hidden], .rl-th[hidden] { display:none; }
+  .rl-reg { display:inline-flex; gap:.35rem; align-items:center; }
   .rl-x { border:none; background:none; color:var(--red); cursor:pointer; font-size:1rem; }
   .ts-rule { border-radius:var(--radius-sm); padding:.45rem .6rem; margin-bottom:.7rem; font-size:.78rem; border:1px solid var(--border); background:var(--surface2); color:var(--text2); }
   .ts-rule.active { border-color:rgba(47,111,224,.45); }
@@ -521,6 +522,10 @@
              ['fireplace_1', 'Cheminée 1'], ['fireplace_2', 'Cheminée 2']],
     power_level: [['', 'puissance libre'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']],
     target_temp: [['', 'consigne libre'], ...Array.from({ length: 14 }, (_, i) => [String(17 + i), `${17 + i} °C`])],
+    preset_below: [['', 'sans régulation'], ...[['eco', 'ECO'], ['standard', 'Standard'], ['hi_power', 'Hi POWER'], ['comfort', 'Confort']]
+      .map(([v, l]) => [v, `relance en ${l}`])],
+    temp_low: Array.from({ length: 21 }, (_, i) => [String(5 + i), `sous ${5 + i} °C`]),
+    temp_high: Array.from({ length: 21 }, (_, i) => [String(6 + i), `retour ≥ ${6 + i} °C`]),
     fan: [['', 'ventil. libre'], ['auto', 'Ventil. auto'], ['quiet', 'Silencieux'], ['low', 'Ventil. 1'], ['low_medium', 'Ventil. 2'],
           ['medium', 'Ventil. 3'], ['medium_high', 'Ventil. 4'], ['high', 'Ventil. 5']],
   };
@@ -639,12 +644,15 @@
   function slotRow(s0) {
     const s = normSlot(s0);
     const opts = Object.entries(ACTION_LBL).map(([k, l]) => `<option value="${k}"${k === s.action ? ' selected' : ''}>${l}</option>`).join('');
+    const DEF = { mode: 'heat', temp_low: '15', temp_high: '16' };
     const sel = k => {
-      const cur = s[k] === undefined || s[k] === null ? (k === 'mode' ? 'heat' : '') : String(s[k]);
+      const cur = s[k] === undefined || s[k] === null ? (DEF[k] || '') : String(s[k]);
       return `<select data-s="${k}">${SLOT_OPTS[k].map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     };
     return `<div class="rl-slot">à partir de <input type="time" step="60" value="${esc(s.at)}" data-k="at"> → <select data-k="act">${opts}</select>
-      <span class="rl-set"${s.action === 'on' ? '' : ' hidden'}>${['mode', 'preset', 'power_level', 'target_temp', 'fan'].map(sel).join(' ')}</span>
+      <span class="rl-set"${s.action === 'on' ? '' : ' hidden'}>${['mode', 'preset', 'power_level', 'target_temp', 'fan'].map(sel).join(' ')}
+        <span class="rl-reg" title="Régulation sur la température lue par l’unité : préréglage de relance sous le seuil bas, retour au préréglage choisi au-dessus du seuil haut (20 min mini entre deux bascules)">🌡 ${sel('preset_below')}
+          <span class="rl-th"${s.preset_below ? '' : ' hidden'}>${sel('temp_low')} ${sel('temp_high')}</span></span></span>
       <button class="rl-x" data-rf="del" title="Supprimer ce créneau">✕</button></div>`;
   }
 
@@ -677,7 +685,7 @@
         · <label>arrêt mini après délestage</label><input type="number" id="rf-sh" min="1" max="240" value="${c.shed_min_off_min}"> min</div>
       <div class="cs-note">Mode de chaque unité (appliqué dès qu’on le change, comme sur les cartes) : <b>Automatique</b> = ${MODE_HINT.auto} ; <b>Observation</b> = ${MODE_HINT.observe} ; <b>Manuel</b> = ${MODE_HINT.manual}.</div>
       ${units.map(([n, u]) => unitBlock(n, u, units.length)).join('')}
-      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « Marche » met l’unité en marche en respectant le budget, avec les réglages choisis (mode, préréglage, puissance, consigne, ventilation) ; un réglage imposé est rétabli s’il est changé, un réglage « libre » n’est jamais touché. « Arrêt » : arrêt imposé. « Libre » : la règle ne fait rien. Repère mesuré : 32 seule ≈ 320 W en ECO 50 %, ≈ 1140 W en standard 50 %.</div>
+      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « Marche » met l’unité en marche en respectant le budget, avec les réglages choisis (mode, préréglage, puissance, consigne, ventilation) ; un réglage imposé est rétabli s’il est changé, un réglage « libre » n’est jamais touché. « Arrêt » : arrêt imposé. « Libre » : la règle ne fait rien. 🌡 Régulation (facultative) : sous le seuil bas (température lue par l’unité), préréglage de relance ; au-dessus du seuil haut, retour au préréglage choisi ; 20 min minimum entre deux bascules. Repère mesuré : 32 seule ≈ 320 W en ECO 50 %, ≈ 1140 W en standard 50 %.</div>
       <div class="ts-actions"><button class="ts-btn primary" data-rf="save">Enregistrer</button>
         <button class="ts-btn" data-rf="reset">Annuler les modifications</button></div>
       <div class="ts-msg" id="rf-msg"></div>`;
@@ -703,8 +711,9 @@
         if (s.action === 'on') {
           r.querySelectorAll('select[data-s]').forEach(x => {
             const k = x.dataset.s;
-            if (x.value !== '') s[k] = (k === 'power_level' || k === 'target_temp') ? Number(x.value) : x.value;
+            if (x.value !== '') s[k] = ['power_level', 'target_temp', 'temp_low', 'temp_high'].includes(k) ? Number(x.value) : x.value;
           });
+          if (!s.preset_below) { delete s.temp_low; delete s.temp_high; }
         }
         return s;
       });
@@ -715,6 +724,10 @@
 
   $('rl-form').addEventListener('input', e => { if (e.target.dataset.k !== 'mode') formDirty = true; });
   $('rl-form').addEventListener('change', async e => {
+    if (e.target.dataset.s === 'preset_below') {
+      e.target.closest('.rl-reg').querySelector('.rl-th').hidden = !e.target.value;
+      return;
+    }
     if (e.target.dataset.k === 'act') {
       e.target.closest('.rl-slot').querySelector('.rl-set').hidden = e.target.value !== 'on';
       return;

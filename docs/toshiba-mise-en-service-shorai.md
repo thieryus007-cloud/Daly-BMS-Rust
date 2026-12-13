@@ -156,12 +156,18 @@ affiche :
 
 - puissance instantanée, **moyenne 15 min** (celle des règles) face au budget, kWh
   aujourd'hui / hier ;
-- courbe 24 h / 48 h / 7 j avec la ligne de budget, les créneaux « ECO 50 % » grisés et,
-  dessous, une bande par Shorai (en marche, couleur = puissance max 50 / 75 / 100 %) ;
+- courbe 24 h / 48 h / 7 j avec la ligne de budget, les créneaux « Marche » grisés et,
+  dessous, une bande par Shorai en marche, couleur = préréglage (vert ECO, orange
+  standard, rouge Hi POWER, gris autre), préréglage et puissance max dans l'infobulle
+  (séries `toshiba_ac_preset_code` / `toshiba_ac_mode_code`) ;
 - énergie par jour sur 31 jours.
 
 Ordres de grandeur mesurés : tout arrêté ≈ 13 W ; une unité qui démarre à 100 % peut
-monter vers 3 kW pendant près d'une heure ; deux unités à 50 % en régime établi ≈ 900 W.
+monter vers 3 kW pendant près d'une heure ; à puissance 50 %, Shorai-32 seule ≈ 320 W en
+ECO et ≈ 1270 W en standard (c'est le préréglage ECO qui réduit la consommation). Une
+unité en ECO bride tout le groupe extérieur (multi-split) : 32 en standard + 31 en ECO
+≈ 835 W, et 32 ne chauffe plus (16 → 13 °C lus). La 🌡 régulation d'un créneau Marche
+alterne préréglage normal / préréglage de relance selon la température lue par l'unité.
 
 ### 8.2 Règles
 
@@ -175,17 +181,19 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
 | Shorai-33 | cuisine | 3 | 00:00 arrêt (toute la journée) |
 
 - Une action court jusqu'au créneau suivant (cycle de 24 h). **Arrêt** : l'unité est
-  arrêtée (et ré-arrêtée si on la rallume). **ECO 50 %** : mise en marche automatique en
-  chauffage, préréglage ECO, puissance 50 % ; si l'unité tourne avec un autre préréglage
-  ou une autre puissance, la règle les corrige (la consigne de température reste libre).
-  **Libre** : la règle ne fait rien.
-- **Démarrage** : ECO + 50 % sont envoyés d'abord, l'unité arrêtée ; la mise en marche
-  suit une fois ces réglages relus (jamais de démarrage à 100 %).
+  arrêtée (et ré-arrêtée si on la rallume). **Marche** : mise en marche automatique avec
+  les réglages du créneau — mode (chauffage, froid, auto, déshumidification,
+  ventilation), préréglage (ECO, standard, Hi POWER, silent, confort, sommeil, 8 °C…),
+  puissance (50 / 75 / 100 %), consigne (17-30 °C), ventilation ; chaque réglage est
+  soit imposé (rétabli si on le change), soit « libre » (jamais touché). « ECO 50 % »
+  = Marche chauffage, ECO, 50 %. **Libre** : la règle ne fait rien.
+- **Démarrage** : les réglages imposés sont envoyés d'abord, l'unité arrêtée ; la mise
+  en marche suit une fois ces réglages relus.
 - **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
   - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
     seulement si la moyenne est sous 750 W ;
   - moyenne au-dessus du budget (15 min après le dernier changement) → arrêt de l'unité
-    « ECO 50 % » en marche **la moins prioritaire** ; l'unité la plus prioritaire en
+    en créneau « Marche » **la moins prioritaire** ; l'unité la plus prioritaire en
     marche n'est jamais arrêtée par le budget ; relance après 30 min minimum, quand la
     moyenne le permet ;
   - mesure absente (Tasmota muet) : aucun démarrage ; unité hors ligne : aucune action.
@@ -201,7 +209,8 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
   créneau, puis la règle reprend (*Reprendre la règle* l'annule). Quel que soit le mode,
   la consommation de l'unité reste comptée dans le budget ; le délestage ne vise que des
   unités en Automatique, et une unité en Observation ne bloque pas le démarrage des
-  autres.
+  autres. Une commande envoyée depuis une card à une unité en Automatique demande
+  d'abord de la passer en Manuel (sinon la règle l'annulerait en quelques secondes).
 - **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et seuils,
   priorités et créneaux de chaque unité (*Enregistrer* ne change ni les modes ni les
   suspensions).

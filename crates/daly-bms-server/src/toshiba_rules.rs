@@ -73,6 +73,13 @@ pub struct Slot {
     pub target_temp: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fan: Option<String>,
+    /// Régulation : sous `temp_low` → `preset_below`, au-dessus de `temp_high` → `preset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_below: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_low: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_high: Option<u8>,
 }
 
 impl Slot {
@@ -83,7 +90,10 @@ impl Slot {
             || self.preset.is_some()
             || self.power_level.is_some()
             || self.target_temp.is_some()
-            || self.fan.is_some();
+            || self.fan.is_some()
+            || self.preset_below.is_some()
+            || self.temp_low.is_some()
+            || self.temp_high.is_some();
         if has && matches!(self.action, SlotAction::Off | SlotAction::Free) {
             return Err(format!("{node} {at} : réglages seulement pour un créneau de marche"));
         }
@@ -101,6 +111,21 @@ impl Slot {
         }
         if self.fan.as_deref().is_some_and(|f| !FANS.contains(&f)) {
             return Err(format!("{node} {at} : ventilation invalide"));
+        }
+        match (&self.preset_below, self.temp_low, self.temp_high) {
+            (None, None, None) => {}
+            (Some(p), Some(lo), Some(hi)) => {
+                if !PRESETS.contains(&p.as_str()) {
+                    return Err(format!("{node} {at} : préréglage de relance invalide"));
+                }
+                if self.preset.is_none() {
+                    return Err(format!("{node} {at} : régulation sans préréglage normal"));
+                }
+                if !(5..=30).contains(&lo) || !(5..=30).contains(&hi) || lo >= hi {
+                    return Err(format!("{node} {at} : seuils de régulation invalides (bas < haut, 5-30 °C)"));
+                }
+            }
+            _ => return Err(format!("{node} {at} : régulation incomplète (préréglage de relance + seuils bas et haut)")),
         }
         Ok(())
     }
@@ -302,6 +327,11 @@ mod tests {
             let c: RulesConfig = serde_json::from_str(&s).unwrap();
             assert!(c.validate().is_err(), "{bad}");
         }
+        let reg = r#""action":"on","preset":"eco","preset_below":"standard","temp_low":15,"temp_high":16"#;
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, reg)).unwrap();
+        c.validate().unwrap();
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, &reg.replace("16", "14"))).unwrap();
+        assert!(c.validate().is_err(), "seuils inversés");
         let s = CFG.replace(r#"{"at":"09:00","action":"off"}"#, r#"{"at":"09:00","action":"off","preset":"eco"}"#);
         assert!(serde_json::from_str::<RulesConfig>(&s).unwrap().validate().is_err());
     }
