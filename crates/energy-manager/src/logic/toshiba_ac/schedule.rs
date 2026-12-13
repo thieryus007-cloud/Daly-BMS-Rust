@@ -48,6 +48,10 @@ pub const AVG_WINDOW_S: i64 = 900;
 /// le compresseur 2-3 min puis il remonte en ~10 min ; le capteur de l'unité intérieure
 /// réagit vite aux changements de soufflage).
 pub const REG_MIN_DWELL_S: i64 = 1200;
+/// Capteur de pièce (`santuario/toshiba_rules/room/<node>`) plus vieux que ça → ignoré
+/// (la régulation garde alors son état ; elle ne retombe pas sur le capteur de l'unité,
+/// faussé par son propre soufflage).
+pub const ROOM_STALE_S: i64 = 1200;
 /// Nombre d'événements gardés pour la page.
 pub const MAX_EVENTS: usize = 30;
 
@@ -530,9 +534,24 @@ pub struct UnitObs {
     pub target_temp: Option<u8>,
     pub fan: Option<String>,
     pub mode: Option<String>,
-    /// Température lue par l'unité intérieure (°C).
+    /// Température lue par l'unité intérieure (°C, entière, faussée par le soufflage).
     pub room_temp: Option<i8>,
+    /// Capteur de pièce indépendant (°C) et heure de réception.
+    pub room_ext: Option<f32>,
+    pub room_ext_at: Option<DateTime<Utc>>,
     pub updated: Option<DateTime<Utc>>,
+}
+
+impl UnitObs {
+    /// Température de référence : capteur de pièce s'il a déjà été reçu (`None` s'il est
+    /// trop vieux), sinon celle de l'unité. Renvoie (°C, source).
+    pub fn reference_temp(&self, now: DateTime<Utc>) -> (Option<f32>, &'static str) {
+        if self.room_ext_at.is_some() {
+            let fresh = self.room_ext_at.is_some_and(|t| (now - t).num_seconds() <= ROOM_STALE_S);
+            return (self.room_ext.filter(|_| fresh), "capteur pièce");
+        }
+        (self.room_temp.map(f32::from), "unité")
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -557,6 +576,9 @@ pub struct UnitStatus {
     /// Suspension en vigueur (`next_slot` / `manual`), `null` si règle active.
     pub suspended: Option<SuspendKind>,
     pub shed: bool,
+    /// Température de référence de la régulation (°C) et sa source.
+    pub room_temp_c: Option<f32>,
+    pub room_src: Option<String>,
     /// Ce que fait la règle, en clair.
     pub text: String,
 }
@@ -671,8 +693,17 @@ impl Engine {
             if mode == UnitMode::Observe {
                 observed.push(node.clone());
             }
-            let mut st =
-                UnitStatus { mode, action: None, until: None, suspended: None, shed: false, text: String::new() };
+            let (ref_t, ref_src) = o.reference_temp(now);
+            let mut st = UnitStatus {
+                mode,
+                action: None,
+                until: None,
+                suspended: None,
+                shed: false,
+                room_temp_c: ref_t,
+                room_src: Some(ref_src.to_string()),
+                text: String::new(),
+            };
             if mode == UnitMode::Manual {
                 st.text = "Mode manuel : la règle ne fait rien".into();
                 self.units.entry(node.clone()).or_default().shed_at = None;
@@ -746,15 +777,15 @@ impl Engine {
                         let rt = self.units.entry(node.clone()).or_default();
                         let dwell_ok =
                             rt.reg_changed_at.is_none_or(|t| (now - t).num_seconds() >= REG_MIN_DWELL_S);
-                        let want = match o.room_temp {
-                            Some(t) if t < reg.temp_low as i8 => true,
-                            Some(t) if t >= reg.temp_high as i8 => false,
+                        let want = match ref_t {
+                            Some(t) if t < f32::from(reg.temp_low) => true,
+                            Some(t) if t >= f32::from(reg.temp_high) => false,
                             _ => rt.reg_boost,
                         };
                         if want != rt.reg_boost && (dwell_ok || !on) {
                             rt.reg_boost = want;
                             rt.reg_changed_at = Some(now);
-                            let temp = o.room_temp.map_or("?".into(), |t| t.to_string());
+                            let temp = ref_t.map_or("?".into(), |t| format!("{t:.1}"));
                             let ev = if want {
                                 format!("Régulation : {temp} °C < {} °C → {}", reg.temp_low, reg.preset_below)
                             } else {
@@ -769,10 +800,11 @@ impl Engine {
                             rs.preset = Some(reg.preset_below.clone());
                         }
                         reg_note = format!(
-                            " · régulation {}-{} °C, lu {} °C{}",
+                            " · régulation {}-{} °C, {} {}{}",
                             reg.temp_low,
                             reg.temp_high,
-                            o.room_temp.map_or("?".into(), |t| t.to_string()),
+                            ref_src,
+                            ref_t.map_or("indisponible".into(), |t| format!("{t:.1} °C")),
                             if rt.reg_boost { " (relance)" } else { "" }
                         );
                     }
@@ -1410,5 +1442,42 @@ mod tests {
         let mut bad = c.clone();
         bad.units.get_mut("Shorai-32").unwrap().slots[1].temp_high = Some(14);
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn regulation_prefers_room_sensor_and_holds_when_stale() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = Slot {
+            preset: Some("eco".into()),
+            preset_below: Some("standard".into()),
+            temp_low: Some(15),
+            temp_high: Some(16),
+            ..Slot::new("17:00", SlotAction::On)
+        };
+        let t0 = utc("2026-12-12 20:00");
+        let mut e = Engine::default();
+        feed(&mut e, t0, 320.0);
+        // Unité : 12 °C (faussé) ; pièce : 15,2 °C → pas de relance.
+        let mut o = unit(true, "eco", 50, t0);
+        o.room_temp = Some(12);
+        o.room_ext = Some(15.2);
+        o.room_ext_at = Some(t0);
+        let (cmds, st) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o.clone())]), t0, local("2026-12-12 20:00"));
+        assert!(cmds.is_empty());
+        assert_eq!(st.units["Shorai-32"].room_src.as_deref(), Some("capteur pièce"));
+        assert!(st.units["Shorai-32"].text.contains("15.2 °C"));
+        // Pièce à 14,9 °C → relance.
+        o.room_ext = Some(14.9);
+        let (cmds, _) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o.clone())]), t0, local("2026-12-12 20:00"));
+        assert_eq!(cmds[0].payload, r#"{"preset":"standard"}"#);
+        // Capteur muet depuis 30 min : état gardé, jamais de repli sur l'unité.
+        let t1 = t0 + Duration::minutes(30);
+        feed(&mut e, t1, 1270.0);
+        o.preset = Some("standard".into());
+        o.room_temp = Some(18);
+        o.updated = Some(t1);
+        let (cmds, st) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o)]), t1, local("2026-12-12 20:30"));
+        assert!(cmds.is_empty());
+        assert!(st.units["Shorai-32"].text.contains("indisponible"));
     }
 }

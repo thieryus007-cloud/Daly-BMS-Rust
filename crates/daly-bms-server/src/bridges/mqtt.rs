@@ -632,6 +632,11 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                     crate::toshiba::apply_message(&mut *state.toshiba.write().await, topic, &p.payload);
                 } else if topic.starts_with(crate::toshiba_rules::PREFIX) {
                     crate::toshiba_rules::apply_message(&mut *state.toshiba_rules.write().await, topic, &p.payload);
+                    if let (Some(zone), Some(store)) = (topic.strip_prefix(crate::toshiba_rules::ROOM_PREFIX), state.metrics_store()) {
+                        if let Some(t) = crate::toshiba_rules::room_temp(&p.payload).filter(|_| crate::toshiba::valid_node(zone)) {
+                            crate::redb_writes::write_toshiba_room_temp(&store.writer(), &state.redb_rl, zone, t);
+                        }
+                    }
                     continue;
                 }
 

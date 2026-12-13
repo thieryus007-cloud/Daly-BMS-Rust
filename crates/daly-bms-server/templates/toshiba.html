@@ -924,8 +924,11 @@
       ...units.flatMap(u => [series(`toshiba_ac_power{zone="${u}"}`, start, end, step),
                              series(`toshiba_ac_pwr_level_pct{zone="${u}"}`, start, end, step),
                              series(`toshiba_ac_preset_code{zone="${u}"}`, start, end, step)]),
+      ...units.map(u => series(`toshiba_room_temp_c{zone="${u}"}`, start, end, step)),
     ]);
     const pw = all[0];
+    const rooms = units.map((u, i) => ({ u, d: all[1 + 3 * units.length + i] })).filter(r => r.d.length);
+    const ROOM_COLOR = ['#58a6ff', '#bc8cff', '#3fb950'];
     const segs = units.flatMap((u, i) => bands(all[1 + 3 * i], all[2 + 3 * i], all[3 + 3 * i], i, step));
     const budget = rules && rules.config ? rules.config.budget_w : 900;
     const axisTxt = { color: '#6e7681', fontSize: 10 };
@@ -937,13 +940,14 @@
         formatter: ps => {
           const p = ps.find(x => x.seriesName === 'Puissance'); if (!p) return '';
           const t = p.value[0];
+          const temps = ps.filter(x => x.seriesName.endsWith(' pièce')).map(x => `${x.seriesName} : <b>${x.value[1].toFixed(1)} °C</b>`);
           const on = segs.filter(g => g[0] <= t && t < g[1])
             .map(g => `${units[g[2]]} ${PRESET_CODES[g[4]] ? PRESET_LBL[PRESET_CODES[g[4]]] + ' ' : ''}${g[3]} %`);
-          return `${new Date(t).toLocaleString('fr-FR')}<br>Puissance : <b>${Math.round(p.value[1])} W</b><br>En marche : ${on.length ? on.join(', ') : 'aucune'}`;
+          return `${new Date(t).toLocaleString('fr-FR')}<br>Puissance : <b>${Math.round(p.value[1])} W</b><br>En marche : ${on.length ? on.join(', ') : 'aucune'}${temps.length ? '<br>' + temps.join('<br>') : ''}`;
         },
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
-      grid: [{ left: 56, right: 18, top: 22, height: 205 }, { left: 56, right: 18, top: 258, height: 64 }],
+      grid: [{ left: 56, right: 48, top: 22, height: 205 }, { left: 56, right: 48, top: 258, height: 64 }],
       xAxis: [
         { type: 'time', gridIndex: 0, min: start * 1000, max: end * 1000, axisLabel: axisTxt, axisLine: { lineStyle: { color: '#30363d' } } },
         { type: 'time', gridIndex: 1, min: start * 1000, max: end * 1000, axisLabel: { show: false }, axisLine: { lineStyle: { color: '#30363d' } } },
@@ -951,6 +955,7 @@
       yAxis: [
         { type: 'value', gridIndex: 0, name: 'W', nameTextStyle: axisTxt, axisLabel: axisTxt, splitLine: { lineStyle: { color: '#21262d' } } },
         { type: 'category', gridIndex: 1, data: units, axisLabel: { color: '#8b949e', fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false } },
+        { type: 'value', gridIndex: 0, position: 'right', name: '°C pièce', nameTextStyle: axisTxt, axisLabel: axisTxt, scale: true, splitLine: { show: false }, show: rooms.length > 0 },
       ],
       series: [
         {
@@ -961,6 +966,8 @@
           markArea: { silent: true, itemStyle: { color: 'rgba(110,118,129,0.13)' }, data: budgetAreas(start * 1000, end * 1000) },
         },
         { name: 'Marche', type: 'custom', xAxisIndex: 1, yAxisIndex: 1, renderItem: renderBand, encode: { x: [0, 1], y: 2 }, data: segs },
+        ...rooms.map((r, i) => ({ name: `${r.u} pièce`, type: 'line', xAxisIndex: 0, yAxisIndex: 2, data: r.d, showSymbol: false,
+                                  lineStyle: { color: ROOM_COLOR[i % 3], width: 1.4, type: 'dashed' } })),
       ],
     }, true);
   }

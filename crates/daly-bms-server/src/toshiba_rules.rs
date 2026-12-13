@@ -19,6 +19,20 @@ use serde_json::Value;
 pub const PREFIX: &str = "santuario/toshiba_rules/";
 pub const CONFIG_TOPIC: &str = "santuario/toshiba_rules/config";
 pub const STATUS_TOPIC: &str = "santuario/toshiba_rules/status";
+/// Capteurs de pièce publiés par Home Assistant : `santuario/toshiba_rules/room/<node>`.
+pub const ROOM_PREFIX: &str = "santuario/toshiba_rules/room/";
+
+/// Température de pièce : `15.3`, `"15.3"` ou `{"temperature": 15.3}` ; plage -20..50 °C.
+pub fn room_temp(payload: &[u8]) -> Option<f64> {
+    let v: Value = serde_json::from_slice(payload).ok()?;
+    let t = match &v {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse().ok()?,
+        Value::Object(m) => m.get("temperature")?.as_f64()?,
+        _ => return None,
+    };
+    (-20.0..=50.0).contains(&t).then_some(t)
+}
 
 /// Derniers messages retenus reçus.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -372,6 +386,15 @@ mod tests {
         assert!(json.contains("\"mode\":\"auto\""));
         let back: RulesConfig = serde_json::from_str(&json).unwrap();
         back.validate().unwrap();
+    }
+
+    #[test]
+    fn room_temperature_formats() {
+        assert_eq!(room_temp(b"15.3"), Some(15.3));
+        assert_eq!(room_temp(br#""15.3""#), Some(15.3));
+        assert_eq!(room_temp(br#"{"temperature":14.9}"#), Some(14.9));
+        assert_eq!(room_temp(br#""unavailable""#), None);
+        assert_eq!(room_temp(b"99"), None);
     }
 
     #[test]

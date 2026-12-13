@@ -402,6 +402,14 @@ pub const TOSHIBA_PRESETS: [&str; 11] = [
 ];
 pub const TOSHIBA_MODES: [&str; 6] = ["off", "heat_cool", "cool", "heat", "dry", "fan_only"];
 
+/// Température d'un capteur de pièce associé à une clim (`santuario/toshiba_rules/room/<zone>`).
+pub fn write_toshiba_room_temp(writer: &Writer, rl: &RateLimiter, zone: &str, t: f64) {
+    let ts = now_ms();
+    push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_room_temp_c:{zone}"),
+         || Sample::new("toshiba_room_temp_c", ts, t)
+            .with_label("zone", zone.to_string()));
+}
+
 /// Index de `v` dans `list` (code historisé).
 pub fn toshiba_code(list: &[&str], v: Option<&str>) -> Option<f32> {
     let v = v?;

@@ -43,6 +43,9 @@ use schedule::{Engine, RulesConfig, UnitObs};
 pub const RULES_CONFIG_TOPIC: &str = "santuario/toshiba_rules/config";
 /// Statut des règles (retenu, lu par la page).
 pub const RULES_STATUS_TOPIC: &str = "santuario/toshiba_rules/status";
+/// Capteurs de pièce (température °C, nombre ou `{"temperature": x}`), un par unité —
+/// publiés par Home Assistant (automatisation `mqtt.publish`).
+pub const ROOM_TOPIC_PREFIX: &str = "santuario/toshiba_rules/room/";
 /// Période d'évaluation des règles.
 const RULES_TICK: Duration = Duration::from_secs(10);
 /// Sans configuration retenue reçue après ce délai → publication des défauts.
@@ -53,7 +56,11 @@ pub fn rules_subscriptions(cfg: &ToshibaAcConfig) -> Vec<String> {
     if !(cfg.enabled && cfg.rules_enabled) {
         return Vec::new();
     }
-    let mut v = vec!["santuario/toshiba/+/availability".to_string(), RULES_CONFIG_TOPIC.to_string()];
+    let mut v = vec![
+        "santuario/toshiba/+/availability".to_string(),
+        RULES_CONFIG_TOPIC.to_string(),
+        format!("{ROOM_TOPIC_PREFIX}+"),
+    ];
     if !cfg.tasmota_id.is_empty() {
         v.push(format!("tele/{}/SENSOR", cfg.tasmota_id));
     }
@@ -76,6 +83,18 @@ pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergySt
         "toshiba_ac activé"
     );
     crate::supervise::spawn_critical(run(cfg, bus, state));
+}
+
+/// Température de pièce : `15.3`, `"15.3"` ou `{"temperature": 15.3}` ; plage -20..50 °C.
+fn parse_room_temp(s: &str) -> Option<f32> {
+    let v: serde_json::Value = serde_json::from_str(s).ok()?;
+    let t = match &v {
+        serde_json::Value::Number(n) => n.as_f64()?,
+        serde_json::Value::String(x) => x.trim().parse().ok()?,
+        serde_json::Value::Object(m) => m.get("temperature")?.as_f64()?,
+        _ => return None,
+    };
+    (-20.0..=50.0).contains(&t).then_some(t as f32)
 }
 
 /// Extrait `ENERGY.Power` d'un `tele/<id>/SENSOR` Tasmota.
@@ -192,6 +211,18 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                         }
                         continue;
                     }
+                    // 3b) Capteur de pièce indépendant.
+                    if let Some(zone) = msg.topic.strip_prefix(ROOM_TOPIC_PREFIX).filter(|z| !z.is_empty()) {
+                        match parse_room_temp(msg.payload_str().trim()) {
+                            Some(t) => {
+                                let o = obs.entry(zone.to_string()).or_default();
+                                o.room_ext = Some(t);
+                                o.room_ext_at = Some(chrono::Utc::now());
+                            }
+                            None => debug!("toshiba_ac: température de pièce illisible sur {}", msg.topic),
+                        }
+                        continue;
+                    }
                     // 4) Configuration des règles (retenue).
                     if msg.topic == RULES_CONFIG_TOPIC {
                         match serde_json::from_str::<RulesConfig>(msg.payload_str().trim())
@@ -225,5 +256,20 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::parse_room_temp;
+
+    #[test]
+    fn room_temperature_formats() {
+        assert_eq!(parse_room_temp("15.3"), Some(15.3));
+        assert_eq!(parse_room_temp("\"15.3\""), Some(15.3));
+        assert_eq!(parse_room_temp(r#"{"temperature":14.9}"#), Some(14.9));
+        assert_eq!(parse_room_temp("unavailable"), None);
+        assert_eq!(parse_room_temp("\"unknown\""), None);
+        assert_eq!(parse_room_temp("99"), None);
     }
 }
