@@ -44,15 +44,66 @@ pub fn apply_message(cache: &mut RulesCache, topic: &str, payload: &[u8]) {
 #[serde(rename_all = "snake_case")]
 pub enum SlotAction {
     Off,
+    /// Ancienne forme de `on` : chauffage, ECO, 50 %.
     Eco50,
+    On,
     Free,
 }
+
+const MODES: [&str; 5] = ["heat", "cool", "heat_cool", "dry", "fan_only"];
+const PRESETS: [&str; 11] = [
+    "standard", "hi_power", "silent_1", "eco", "eight_deg", "sleep", "floor", "comfort",
+    "silent_2", "fireplace_1", "fireplace_2",
+];
+const FANS: [&str; 7] = ["auto", "quiet", "low", "low_medium", "medium", "medium_high", "high"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
     pub at: String,
     pub action: SlotAction,
+    /// Réglages d'un créneau `on` (absent = non imposé).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_level: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_temp: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fan: Option<String>,
+}
+
+impl Slot {
+    /// Mêmes contrôles qu'energy-manager (`schedule::Slot::validate`).
+    fn validate(&self, node: &str) -> Result<(), String> {
+        let at = &self.at;
+        let has = self.mode.is_some()
+            || self.preset.is_some()
+            || self.power_level.is_some()
+            || self.target_temp.is_some()
+            || self.fan.is_some();
+        if has && matches!(self.action, SlotAction::Off | SlotAction::Free) {
+            return Err(format!("{node} {at} : réglages seulement pour un créneau de marche"));
+        }
+        if self.mode.as_deref().is_some_and(|m| !MODES.contains(&m)) {
+            return Err(format!("{node} {at} : mode invalide"));
+        }
+        if self.preset.as_deref().is_some_and(|p| !PRESETS.contains(&p)) {
+            return Err(format!("{node} {at} : préréglage invalide"));
+        }
+        if self.power_level.is_some_and(|l| ![50, 75, 100].contains(&l)) {
+            return Err(format!("{node} {at} : puissance 50, 75 ou 100 %"));
+        }
+        if self.target_temp.is_some_and(|t| !(5..=30).contains(&t)) {
+            return Err(format!("{node} {at} : consigne hors plage 5-30 °C"));
+        }
+        if self.fan.as_deref().is_some_and(|f| !FANS.contains(&f)) {
+            return Err(format!("{node} {at} : ventilation invalide"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +203,7 @@ impl RulesConfig {
                     return Err(format!("{node} : deux créneaux à {}", s.at));
                 }
                 seen.push(t);
+                s.validate(node)?;
             }
             if let Some(sp) = &u.suspended {
                 NaiveDateTime::parse_from_str(&sp.since, "%Y-%m-%dT%H:%M:%S")
@@ -241,6 +293,17 @@ mod tests {
         c.units.get_mut("Shorai-31").unwrap().slots.clear();
         assert!(c.validate().is_err());
         assert!(serde_json::from_str::<RulesConfig>(&CFG.replace("\"eco50\"", "\"turbo\"")).is_err());
+        let on = r#""action":"on","mode":"heat","preset":"standard","power_level":75,"target_temp":20"#;
+        let c: RulesConfig = serde_json::from_str(&CFG.replace(r#""action":"eco50""#, on)).unwrap();
+        c.validate().unwrap();
+        assert!(serde_json::to_string(&c).unwrap().contains(r#""preset":"standard""#));
+        for bad in [r#""power_level":60"#, r#""preset":"turbo""#, r#""target_temp":40"#, r#""fan":"max""#] {
+            let s = CFG.replace(r#""action":"eco50""#, &format!(r#""action":"on",{bad}"#));
+            let c: RulesConfig = serde_json::from_str(&s).unwrap();
+            assert!(c.validate().is_err(), "{bad}");
+        }
+        let s = CFG.replace(r#"{"at":"09:00","action":"off"}"#, r#"{"at":"09:00","action":"off","preset":"eco"}"#);
+        assert!(serde_json::from_str::<RulesConfig>(&s).unwrap().validate().is_err());
     }
 
     #[test]

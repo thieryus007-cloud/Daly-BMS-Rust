@@ -9,8 +9,10 @@
 //! Politique (cf. docs/toshiba-mise-en-service-shorai.md §9) :
 //! - Hors période d'hiver : aucune action (unités libres).
 //! - Par unité, des créneaux journaliers `HH:MM → action` (l'action court jusqu'au
-//!   créneau suivant, cycle sur 24 h) : `off` (arrêt imposé), `eco50` (chauffage,
-//!   préréglage ECO, puissance 50 % ; mise en marche automatique), `free` (libre).
+//!   créneau suivant, cycle sur 24 h) : `off` (arrêt imposé), `on` (mise en marche
+//!   automatique avec les réglages du créneau : mode, préréglage, puissance, consigne,
+//!   ventilation — chacun imposé ou laissé libre), `free` (libre). `eco50` (ancienne
+//!   forme) = `on` chauffage, ECO, 50 %.
 //! - Règle d'une unité **suspendue** depuis la page : plus aucune action sur elle,
 //!   jusqu'au prochain créneau ou jusqu'à réactivation.
 //! - Budget (moyenne glissante 15 min de la puissance mesurée) : démarrages échelonnés
@@ -18,9 +20,11 @@
 //!   moyenne est sous `start_below_w`) ; au-delà de `budget_w`, arrêt de l'unité `eco50`
 //!   en marche la moins prioritaire — jamais la plus prioritaire en marche — puis
 //!   relance après `shed_min_off_min` quand la moyenne le permet.
-//! - Démarrage : ECO + 50 % envoyés d'abord (unité arrêtée), mise en marche une fois
-//!   relus (le firmware applique `power` avant `preset`/`power_level` dans une même
-//!   commande) ; repli au bout de `PREP_TIMEOUT_S` : commande complète.
+//! - Démarrage : réglages (préréglage, puissance, consigne, ventilation) envoyés d'abord
+//!   (unité arrêtée), mise en marche une fois relus (le firmware applique `power` avant
+//!   `preset`/`power_level` dans une même commande) ; repli au bout de
+//!   `PREP_TIMEOUT_S` : commande complète. En marche, tout écart à un réglage imposé
+//!   est corrigé.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -30,7 +34,7 @@ use serde_json::json;
 
 /// Délai minimal entre deux commandes à une même unité (relecture d'état ≈ 1-2 s).
 pub const CMD_GAP_S: i64 = 60;
-/// Préparation ECO + 50 % non relue après ce délai → commande de démarrage complète.
+/// Préparation (réglages) non relue après ce délai → commande de démarrage complète.
 pub const PREP_TIMEOUT_S: i64 = 60;
 /// État d'une unité plus vieux que ça → considérée hors ligne (aucune action).
 pub const UNIT_STALE_S: i64 = 300;
@@ -51,9 +55,20 @@ pub const MAX_EVENTS: usize = 30;
 #[serde(rename_all = "snake_case")]
 pub enum SlotAction {
     Off,
+    /// Ancienne forme de `On` : chauffage, ECO, 50 %.
     Eco50,
+    On,
     Free,
 }
+
+/// Valeurs acceptées (mêmes listes que le firmware et la page).
+pub const MODES: [&str; 5] = ["heat", "cool", "heat_cool", "dry", "fan_only"];
+pub const PRESETS: [&str; 11] = [
+    "standard", "hi_power", "silent_1", "eco", "eight_deg", "sleep", "floor", "comfort",
+    "silent_2", "fireplace_1", "fireplace_2",
+];
+pub const FANS: [&str; 7] = ["auto", "quiet", "low", "low_medium", "medium", "medium_high", "high"];
+pub const POWER_LEVELS: [u8; 3] = [50, 75, 100];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +76,161 @@ pub struct Slot {
     /// Heure locale `HH:MM`.
     pub at: String,
     pub action: SlotAction,
+    /// Réglages d'un créneau `on` (absent = non imposé ; mode absent = chauffage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_level: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_temp: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fan: Option<String>,
+}
+
+/// Réglages imposés par un créneau de marche.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RunSettings {
+    pub mode: String,
+    pub preset: Option<String>,
+    pub power_level: Option<u8>,
+    pub target_temp: Option<u8>,
+    pub fan: Option<String>,
+}
+
+impl RunSettings {
+    /// Texte court : « chauffage ECO 50 % 19 °C ».
+    pub fn label(&self) -> String {
+        let mode = match self.mode.as_str() {
+            "heat" => "chauffage",
+            "cool" => "froid",
+            "heat_cool" => "auto",
+            "dry" => "déshumidification",
+            "fan_only" => "ventilation",
+            m => m,
+        };
+        let mut s = mode.to_string();
+        if let Some(p) = &self.preset {
+            s.push(' ');
+            s.push_str(&match p.as_str() {
+                "eco" => "ECO".to_string(),
+                "standard" => "standard".to_string(),
+                "hi_power" => "Hi POWER".to_string(),
+                other => other.replace('_', " "),
+            });
+        }
+        if let Some(l) = self.power_level {
+            s.push_str(&format!(" {l} %"));
+        }
+        if let Some(t) = self.target_temp {
+            s.push_str(&format!(" {t} °C"));
+        }
+        if let Some(f) = &self.fan {
+            s.push_str(&format!(" ventil. {}", f.replace('_', " ")));
+        }
+        s
+    }
+
+    /// Réglages (hors marche/mode) qui diffèrent de l'état observé.
+    fn diff(&self, o: &UnitObs) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        if let Some(p) = &self.preset {
+            if o.preset.as_deref() != Some(p.as_str()) {
+                m.insert("preset".into(), json!(p));
+            }
+        }
+        if let Some(l) = self.power_level {
+            if o.pwr_level != Some(l) {
+                m.insert("power_level".into(), json!(l));
+            }
+        }
+        if let Some(t) = self.target_temp {
+            if o.target_temp != Some(t) {
+                m.insert("target_temp".into(), json!(t));
+            }
+        }
+        if let Some(f) = &self.fan {
+            if o.fan.as_deref() != Some(f.as_str()) {
+                m.insert("fan".into(), json!(f));
+            }
+        }
+        m
+    }
+
+    /// Commande de mise en marche complète.
+    fn start_cmd(&self) -> String {
+        let mut m = serde_json::Map::new();
+        m.insert("power".into(), json!(true));
+        m.insert("mode".into(), json!(self.mode));
+        if let Some(p) = &self.preset {
+            m.insert("preset".into(), json!(p));
+        }
+        if let Some(l) = self.power_level {
+            m.insert("power_level".into(), json!(l));
+        }
+        if let Some(t) = self.target_temp {
+            m.insert("target_temp".into(), json!(t));
+        }
+        if let Some(f) = &self.fan {
+            m.insert("fan".into(), json!(f));
+        }
+        serde_json::Value::Object(m).to_string()
+    }
+}
+
+impl Slot {
+    pub fn new(at: &str, action: SlotAction) -> Self {
+        Slot { at: at.into(), action, mode: None, preset: None, power_level: None, target_temp: None, fan: None }
+    }
+
+    /// Réglages d'un créneau de marche (`None` pour `off` / `free`).
+    pub fn run_settings(&self) -> Option<RunSettings> {
+        match self.action {
+            SlotAction::Eco50 => Some(RunSettings {
+                mode: "heat".into(),
+                preset: Some("eco".into()),
+                power_level: Some(50),
+                target_temp: self.target_temp,
+                fan: self.fan.clone(),
+            }),
+            SlotAction::On => Some(RunSettings {
+                mode: self.mode.clone().unwrap_or_else(|| "heat".into()),
+                preset: self.preset.clone(),
+                power_level: self.power_level,
+                target_temp: self.target_temp,
+                fan: self.fan.clone(),
+            }),
+            SlotAction::Off | SlotAction::Free => None,
+        }
+    }
+
+    fn validate(&self, node: &str) -> Result<(), String> {
+        let has_settings = self.mode.is_some()
+            || self.preset.is_some()
+            || self.power_level.is_some()
+            || self.target_temp.is_some()
+            || self.fan.is_some();
+        if has_settings && matches!(self.action, SlotAction::Off | SlotAction::Free) {
+            return Err(format!("{node} {} : réglages seulement pour un créneau de marche", self.at));
+        }
+        if self.mode.as_deref().is_some_and(|m| !MODES.contains(&m)) {
+            return Err(format!("{node} {} : mode invalide", self.at));
+        }
+        if self.preset.as_deref().is_some_and(|p| !PRESETS.contains(&p)) {
+            return Err(format!("{node} {} : préréglage invalide", self.at));
+        }
+        if self.power_level.is_some_and(|l| !POWER_LEVELS.contains(&l)) {
+            return Err(format!("{node} {} : puissance 50, 75 ou 100 %", self.at));
+        }
+        if self.target_temp.is_some_and(|t| !(5..=30).contains(&t)) {
+            return Err(format!("{node} {} : consigne hors plage 5-30 °C", self.at));
+        }
+        if self.fan.as_deref().is_some_and(|f| !FANS.contains(&f)) {
+            return Err(format!("{node} {} : ventilation invalide", self.at));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +309,7 @@ impl Default for RulesConfig {
     /// Règles d'hiver décidées le 12/12/2026 (Shorai-32 = chambre 2 prioritaire,
     /// Shorai-31 = chambre 1, Shorai-33 = cuisine).
     fn default() -> Self {
-        let slot = |at: &str, action| Slot { at: at.into(), action };
+        let slot = Slot::new;
         let mut units = BTreeMap::new();
         units.insert(
             "Shorai-32".into(),
@@ -234,6 +404,7 @@ impl RulesConfig {
                     return Err(format!("{node} : deux créneaux à {}", s.at));
                 }
                 seen.push(t);
+                s.validate(node)?;
             }
             if let Some(sp) = &u.suspended {
                 NaiveDateTime::parse_from_str(&sp.since, "%Y-%m-%dT%H:%M:%S")
@@ -264,9 +435,9 @@ impl RulesConfig {
 }
 
 /// Créneau en cours à `local` : (action, début du créneau, début du créneau suivant).
-pub fn current_slot(slots: &[Slot], local: NaiveDateTime) -> Option<(SlotAction, NaiveDateTime, NaiveDateTime)> {
-    let mut parsed: Vec<(NaiveTime, SlotAction)> =
-        slots.iter().filter_map(|s| parse_hhmm(&s.at).map(|t| (t, s.action))).collect();
+pub fn current_slot(slots: &[Slot], local: NaiveDateTime) -> Option<(Slot, NaiveDateTime, NaiveDateTime)> {
+    let mut parsed: Vec<(NaiveTime, &Slot)> =
+        slots.iter().filter_map(|s| parse_hhmm(&s.at).map(|t| (t, s))).collect();
     if parsed.is_empty() {
         return None;
     }
@@ -274,10 +445,10 @@ pub fn current_slot(slots: &[Slot], local: NaiveDateTime) -> Option<(SlotAction,
     let today = local.date();
     let now_t = local.time();
     let (start, action) = match parsed.iter().rev().find(|(t, _)| *t <= now_t) {
-        Some(&(t, a)) => (today.and_time(t), a),
+        Some(&(t, a)) => (today.and_time(t), a.clone()),
         None => {
             let &(t, a) = parsed.last().unwrap();
-            ((today - Duration::days(1)).and_time(t), a)
+            ((today - Duration::days(1)).and_time(t), a.clone())
         }
     };
     let next = match parsed.iter().find(|(t, _)| *t > now_t) {
@@ -298,13 +469,10 @@ pub struct UnitObs {
     pub power: Option<bool>,
     pub preset: Option<String>,
     pub pwr_level: Option<u8>,
+    pub target_temp: Option<u8>,
+    pub fan: Option<String>,
+    pub mode: Option<String>,
     pub updated: Option<DateTime<Utc>>,
-}
-
-impl UnitObs {
-    fn eco50(&self) -> bool {
-        self.preset.as_deref() == Some("eco") && self.pwr_level == Some(50)
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -319,7 +487,7 @@ struct UnitRt {
 pub struct UnitStatus {
     /// Mode effectif : `auto` / `observe` / `manual`.
     pub mode: UnitMode,
-    /// Action du créneau en cours (`off` / `eco50` / `free`), `null` hors saison.
+    /// Action du créneau en cours (`off` / `on` / `eco50` / `free`), `null` hors saison.
     pub action: Option<SlotAction>,
     /// Heure locale du prochain créneau `HH:MM`.
     pub until: Option<String>,
@@ -369,8 +537,6 @@ pub struct Engine {
 }
 
 const CMD_OFF: &str = r#"{"power":false}"#;
-const CMD_PREP: &str = r#"{"preset":"eco","power_level":50}"#;
-const CMD_START: &str = r#"{"power":true,"mode":"heat","preset":"eco","power_level":50}"#;
 
 impl Engine {
     /// Mesure de l'unité extérieure (W).
@@ -423,11 +589,12 @@ impl Engine {
         let settle_left_s = self.last_change.map_or(0, |t| (settle_s - (now - t).num_seconds()).max(0));
         let mut cmds: Vec<Cmd> = Vec::new();
         let mut status: BTreeMap<String, UnitStatus> = BTreeMap::new();
-        // Unités pilotées en eco50 : en marche (candidates au délestage) / à démarrer,
+        // Unités en créneau de marche : en marche (candidates au délestage) / à démarrer,
         // avec `true` si l'unité est en automatique (seules celles-là reçoivent des
         // commandes ; les unités en observation sont simulées sans peser sur les autres).
         let mut running: Vec<(u8, String, bool)> = Vec::new();
         let mut to_start: Vec<(u8, String, bool)> = Vec::new();
+        let mut settings: BTreeMap<String, RunSettings> = BTreeMap::new();
         let mut observed: Vec<String> = Vec::new();
 
         let mut order: Vec<(&String, &UnitRule)> = cfg.units.iter().collect();
@@ -455,11 +622,12 @@ impl Engine {
                 status.insert(node.clone(), st);
                 continue;
             }
-            let Some((action, slot_start, next)) = current_slot(&rule.slots, local) else {
+            let Some((slot, slot_start, next)) = current_slot(&rule.slots, local) else {
                 st.text = "Aucun créneau".into();
                 status.insert(node.clone(), st);
                 continue;
             };
+            let action = slot.action;
             st.action = Some(action);
             st.until = Some(next.format("%H:%M").to_string());
 
@@ -508,20 +676,26 @@ impl Engine {
                         st.text = format!("Arrêtée jusqu'à {}", next.format("%H:%M"));
                     }
                 }
-                SlotAction::Eco50 => {
+                SlotAction::Eco50 | SlotAction::On => {
+                    let rs = slot.run_settings().unwrap_or_default();
+                    let label = rs.label();
                     if on {
                         self.units.entry(node.clone()).or_default().shed_at = None;
                         self.units.entry(node.clone()).or_default().prep_since = None;
                         running.push((rule.priority, node.clone(), auto));
-                        if !o.eco50() {
-                            st.text = "Correction ECO + 50 %".into();
+                        let mut fix = rs.diff(&o);
+                        if o.mode.as_deref().is_some_and(|m| m != rs.mode) {
+                            fix.insert("mode".into(), json!(rs.mode));
+                        }
+                        if !fix.is_empty() {
+                            st.text = format!("Correction : {label}");
                             if self.can_cmd(node, now) {
-                                cmds.push(Cmd { node: node.clone(), payload: CMD_PREP.into() });
+                                cmds.push(Cmd { node: node.clone(), payload: serde_json::Value::Object(fix).to_string() });
                                 self.units.entry(node.clone()).or_default().last_cmd_at = Some(now);
-                                self.event(now, node, format!("Correction ECO + 50 %{tag}"));
+                                self.event(now, node, format!("Correction : {label}{tag}"));
                             }
                         } else {
-                            st.text = format!("En marche ECO 50 % jusqu'à {}", next.format("%H:%M"));
+                            st.text = format!("En marche {label} jusqu'à {}", next.format("%H:%M"));
                         }
                     } else {
                         let shed_left = self.units.get(node).and_then(|r| r.shed_at).map(|t| {
@@ -536,6 +710,7 @@ impl Engine {
                             st.text = "Démarrage en attente".into();
                         }
                     }
+                    settings.insert(node.clone(), rs);
                 }
             }
             status.insert(node.clone(), st);
@@ -584,12 +759,13 @@ impl Engine {
         to_start.sort();
         // Unités en observation : ce qu'elles feraient, sans bloquer les automatiques.
         for (_, node, _) in to_start.iter().filter(|(_, _, auto)| !*auto) {
+            let label = settings.get(node).map(RunSettings::label).unwrap_or_default();
             let text = match &gate_why {
                 Some(why) => format!("Observation : démarrage en attente ({why})"),
-                None => "Observation : serait mise en marche ECO 50 % maintenant".to_string(),
+                None => format!("Observation : serait mise en marche ({label}) maintenant"),
             };
             if gate_why.is_none() {
-                self.event(now, node, "Mise en marche chauffage ECO 50 % (observation)".into());
+                self.event(now, node, format!("Mise en marche {label} (observation)"));
             }
             if let Some(s) = status.get_mut(node) {
                 s.text = text;
@@ -598,6 +774,9 @@ impl Engine {
         let to_start: Vec<(u8, String, bool)> = to_start.into_iter().filter(|(_, _, auto)| *auto).collect();
         if let Some((_, node, _)) = to_start.first().cloned() {
             let o = obs.get(&node).cloned().unwrap_or_default();
+            let rs = settings.get(&node).cloned().unwrap_or_default();
+            let label = rs.label();
+            let prep = rs.diff(&o);
             let gate_why = gate_why.clone();
             let st = status.get_mut(&node).unwrap();
             match gate_why {
@@ -605,22 +784,22 @@ impl Engine {
                 None if self.can_cmd(&node, now) => {
                     let prep_since = self.units.get(&node).and_then(|r| r.prep_since);
                     let prep_timed_out = prep_since.is_some_and(|t| (now - t).num_seconds() >= PREP_TIMEOUT_S);
-                    if o.eco50() || prep_timed_out {
-                        cmds.push(Cmd { node: node.clone(), payload: CMD_START.into() });
+                    if prep.is_empty() || prep_timed_out {
+                        cmds.push(Cmd { node: node.clone(), payload: rs.start_cmd() });
                         let rt = self.units.entry(node.clone()).or_default();
                         rt.last_cmd_at = Some(now);
                         rt.prep_since = None;
                         rt.shed_at = None;
                         self.last_change = Some(now);
-                        st.text = "Mise en marche ECO 50 % envoyée".into();
-                        self.event(now, &node, "Mise en marche chauffage ECO 50 %".to_string());
+                        st.text = format!("Mise en marche envoyée ({label})");
+                        self.event(now, &node, format!("Mise en marche {label}"));
                     } else {
-                        cmds.push(Cmd { node: node.clone(), payload: CMD_PREP.into() });
+                        cmds.push(Cmd { node: node.clone(), payload: serde_json::Value::Object(prep).to_string() });
                         let rt = self.units.entry(node.clone()).or_default();
                         rt.last_cmd_at = Some(now);
                         rt.prep_since.get_or_insert(now);
-                        st.text = "Préparation ECO + 50 % avant mise en marche".into();
-                        self.event(now, &node, "Préparation ECO + 50 % avant mise en marche".to_string());
+                        st.text = format!("Préparation des réglages avant mise en marche ({label})");
+                        self.event(now, &node, format!("Préparation avant mise en marche ({label})"));
                     }
                 }
                 None => st.text = "Mise en marche en cours".into(),
@@ -660,6 +839,9 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
+    const CMD_PREP: &str = r#"{"power_level":50,"preset":"eco"}"#;
+    const CMD_START: &str = r#"{"mode":"heat","power":true,"power_level":50,"preset":"eco"}"#;
+
     fn local(d: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(d, "%Y-%m-%d %H:%M").unwrap()
     }
@@ -667,7 +849,15 @@ mod tests {
         Utc.from_utc_datetime(&local(d))
     }
     fn unit(power: bool, preset: &str, lvl: u8, at: DateTime<Utc>) -> UnitObs {
-        UnitObs { online: true, power: Some(power), preset: Some(preset.into()), pwr_level: Some(lvl), updated: Some(at) }
+        UnitObs {
+            online: true,
+            power: Some(power),
+            preset: Some(preset.into()),
+            pwr_level: Some(lvl),
+            mode: Some("heat".into()),
+            updated: Some(at),
+            ..Default::default()
+        }
     }
     fn active(mut c: RulesConfig) -> RulesConfig {
         for u in c.units.values_mut() {
@@ -722,18 +912,18 @@ mod tests {
     fn slots_cycle_over_24h() {
         let r = &RulesConfig::default().units["Shorai-31"];
         let (a, start, next) = current_slot(&r.slots, local("2026-12-12 08:00")).unwrap();
-        assert_eq!(a, SlotAction::Off, "08:00 = créneau 23:00 de la veille");
+        assert_eq!(a.action, SlotAction::Off, "08:00 = créneau 23:00 de la veille");
         assert_eq!(start, local("2026-12-11 23:00"));
         assert_eq!(next, local("2026-12-12 09:00"));
-        assert_eq!(current_slot(&r.slots, local("2026-12-12 12:00")).unwrap().0, SlotAction::Off);
+        assert_eq!(current_slot(&r.slots, local("2026-12-12 12:00")).unwrap().0.action, SlotAction::Off);
         let (a, _, next) = current_slot(&r.slots, local("2026-12-12 17:00")).unwrap();
-        assert_eq!(a, SlotAction::Eco50);
+        assert_eq!(a.action, SlotAction::Eco50);
         assert_eq!(next, local("2026-12-12 23:00"));
         let (a, _, next) = current_slot(&r.slots, local("2026-12-12 23:30")).unwrap();
-        assert_eq!(a, SlotAction::Off);
+        assert_eq!(a.action, SlotAction::Off);
         assert_eq!(next, local("2026-12-13 09:00"));
         let k = &RulesConfig::default().units["Shorai-33"];
-        assert_eq!(current_slot(&k.slots, local("2026-12-12 19:00")).unwrap().0, SlotAction::Off);
+        assert_eq!(current_slot(&k.slots, local("2026-12-12 19:00")).unwrap().0.action, SlotAction::Off);
     }
 
     #[test]
@@ -996,5 +1186,81 @@ mod tests {
         let obs = BTreeMap::from([("Shorai-33".to_string(), off)]);
         let (cmds, _) = Engine::default().tick(&c, &obs, t0, local("2026-12-12 17:00"));
         assert!(cmds.is_empty());
+    }
+
+    fn comfort_slot() -> Slot {
+        Slot {
+            mode: Some("heat".into()),
+            preset: Some("standard".into()),
+            power_level: Some(75),
+            target_temp: Some(20),
+            ..Slot::new("17:00", SlotAction::On)
+        }
+    }
+
+    #[test]
+    fn on_slot_applies_its_own_settings() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = comfort_slot();
+        c.validate().unwrap();
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 17:00");
+        feed(&mut e, t0, 13.0);
+        let obs = BTreeMap::from([("Shorai-32".to_string(), unit(false, "eco", 50, t0))]);
+        let (cmds, st) = e.tick(&c, &obs, t0, local("2026-12-12 17:00"));
+        assert_eq!(cmds[0].payload, r#"{"power_level":75,"preset":"standard","target_temp":20}"#);
+        assert!(st.units["Shorai-32"].text.contains("standard 75 % 20 °C"));
+        // Réglages relus → mise en marche complète.
+        let t1 = t0 + Duration::seconds(60);
+        feed(&mut e, t1, 13.0);
+        let mut o = unit(false, "standard", 75, t1);
+        o.target_temp = Some(20);
+        let (cmds, _) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o.clone())]), t1, local("2026-12-12 17:01"));
+        assert_eq!(cmds[0].payload, r#"{"mode":"heat","power":true,"power_level":75,"preset":"standard","target_temp":20}"#);
+        // En marche, consigne changée à la main → corrigée ; ventilation non imposée : libre.
+        let t2 = t1 + Duration::minutes(20);
+        feed(&mut e, t2, 600.0);
+        o.power = Some(true);
+        o.target_temp = Some(23);
+        o.fan = Some("high".into());
+        o.updated = Some(t2);
+        let (cmds, _) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o)]), t2, local("2026-12-12 17:21"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"target_temp":20}"#.into() }]);
+    }
+
+    #[test]
+    fn on_slot_without_settings_only_powers_on() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = Slot::new("17:00", SlotAction::On);
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 17:00");
+        feed(&mut e, t0, 13.0);
+        let obs = BTreeMap::from([("Shorai-32".to_string(), unit(false, "standard", 100, t0))]);
+        let (cmds, _) = e.tick(&c, &obs, t0, local("2026-12-12 17:00"));
+        assert_eq!(cmds[0].payload, r#"{"mode":"heat","power":true}"#);
+    }
+
+    #[test]
+    fn slot_settings_are_validated_and_roundtrip() {
+        let mut c = RulesConfig::default();
+        c.units.get_mut("Shorai-31").unwrap().slots[1] = comfort_slot();
+        let back: RulesConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back, c);
+        let bad = |f: fn(&mut Slot)| {
+            let mut c = RulesConfig::default();
+            let mut s = comfort_slot();
+            f(&mut s);
+            c.units.get_mut("Shorai-31").unwrap().slots[1] = s;
+            c.validate().is_err()
+        };
+        assert!(bad(|s| s.power_level = Some(60)));
+        assert!(bad(|s| s.preset = Some("turbo".into())));
+        assert!(bad(|s| s.target_temp = Some(35)));
+        assert!(bad(|s| s.mode = Some("off".into())));
+        assert!(bad(|s| s.fan = Some("max".into())));
+        assert!(bad(|s| s.action = SlotAction::Off), "réglages sur un créneau d'arrêt");
+        // Ancienne forme eco50 : toujours acceptée, même comportement.
+        let s: Slot = serde_json::from_str(r#"{"at":"17:00","action":"eco50"}"#).unwrap();
+        assert_eq!(s.run_settings().unwrap().label(), "chauffage ECO 50 %");
     }
 }

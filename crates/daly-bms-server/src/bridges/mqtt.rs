@@ -1164,6 +1164,10 @@ fn handle_toshiba_state_topic(state: &AppState, topic: &str, json: &Value) {
         power_w:        f("power_w"),
         energy_today_wh: f("energy_today_wh"),
         compressor_load_pct: f("compressor_load_pct"),
+        preset_code: crate::redb_writes::toshiba_code(
+            &crate::redb_writes::TOSHIBA_PRESETS, json.get("preset").and_then(|v| v.as_str())),
+        mode_code: crate::redb_writes::toshiba_code(
+            &crate::redb_writes::TOSHIBA_MODES, json.get("mode").and_then(|v| v.as_str())),
     };
     crate::redb_writes::write_toshiba_ac(&store.writer(), &state.redb_rl, zone, &metrics);
 }

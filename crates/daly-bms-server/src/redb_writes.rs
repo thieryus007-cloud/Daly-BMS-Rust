@@ -393,9 +393,24 @@ pub fn write_et112(writer: &Writer, rl: &RateLimiter, snap: &Et112Snapshot) {
 // santuario/toshiba/<zone>/state ; séries labellisées par `zone`)
 // =============================================================================
 
+/// Codes numériques historisés pour le préréglage (`toshiba_ac_preset_code`) et le
+/// mode (`toshiba_ac_mode_code`) : index dans ces listes (même ordre que les choix de
+/// l'API /api/v1/toshiba et que la page /dashboard/toshiba).
+pub const TOSHIBA_PRESETS: [&str; 11] = [
+    "standard", "hi_power", "silent_1", "eco", "eight_deg", "sleep", "floor", "comfort",
+    "silent_2", "fireplace_1", "fireplace_2",
+];
+pub const TOSHIBA_MODES: [&str; 6] = ["off", "heat_cool", "cool", "heat", "dry", "fan_only"];
+
+/// Index de `v` dans `list` (code historisé).
+pub fn toshiba_code(list: &[&str], v: Option<&str>) -> Option<f32> {
+    let v = v?;
+    list.iter().position(|x| *x == v).map(|i| i as f32)
+}
+
 /// Métriques numériques d'une clim Toshiba (tous champs optionnels — l'unité
-/// renseigne au fil de l'eau). Les champs chaîne (mode/fan/swing/preset) ne sont
-/// pas historisés ici (non numériques).
+/// renseigne au fil de l'eau). Préréglage et mode : codes de [`TOSHIBA_PRESETS`] /
+/// [`TOSHIBA_MODES`] ; ventilation / volets ne sont pas historisés.
 #[derive(Default)]
 pub struct ToshibaAcMetrics {
     pub power: Option<bool>,
@@ -409,6 +424,8 @@ pub struct ToshibaAcMetrics {
     /// Énergie consommée depuis minuit, horloge de l'unité (Wh).
     pub energy_today_wh: Option<f32>,
     pub compressor_load_pct: Option<f32>,
+    pub preset_code: Option<f32>,
+    pub mode_code: Option<f32>,
 }
 
 pub fn write_toshiba_ac(writer: &Writer, rl: &RateLimiter, zone: &str, m: &ToshibaAcMetrics) {
@@ -437,6 +454,16 @@ pub fn write_toshiba_ac(writer: &Writer, rl: &RateLimiter, zone: &str, m: &Toshi
     if let Some(v) = m.pwr_level_pct {
         push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_pwr_level_pct:{zone}"),
              || Sample::new("toshiba_ac_pwr_level_pct", ts, v as f64)
+                .with_label("zone", zone.to_string()));
+    }
+    if let Some(v) = m.preset_code {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_preset_code:{zone}"),
+             || Sample::new("toshiba_ac_preset_code", ts, v as f64)
+                .with_label("zone", zone.to_string()));
+    }
+    if let Some(v) = m.mode_code {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("toshiba_ac_mode_code:{zone}"),
+             || Sample::new("toshiba_ac_mode_code", ts, v as f64)
                 .with_label("zone", zone.to_string()));
     }
     if let Some(sc) = m.self_clean {
@@ -1204,5 +1231,19 @@ pub fn write_process_memory(writer: &Writer, rl: &RateLimiter, m: &ProcessMemory
             push(writer, rl, MIN_WRITE_INTERVAL, format_args!("{name}"),
                  || Sample::new(name, ts, v as f64));
         }
+    }
+}
+
+#[cfg(test)]
+mod toshiba_code_tests {
+    use super::*;
+
+    #[test]
+    fn preset_and_mode_codes() {
+        assert_eq!(toshiba_code(&TOSHIBA_PRESETS, Some("standard")), Some(0.0));
+        assert_eq!(toshiba_code(&TOSHIBA_PRESETS, Some("eco")), Some(3.0));
+        assert_eq!(toshiba_code(&TOSHIBA_MODES, Some("heat")), Some(3.0));
+        assert_eq!(toshiba_code(&TOSHIBA_MODES, Some("turbo")), None);
+        assert_eq!(toshiba_code(&TOSHIBA_MODES, None), None);
     }
 }

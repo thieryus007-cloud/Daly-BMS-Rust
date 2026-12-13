@@ -109,7 +109,9 @@
   .rl-form input[type=number] { width:90px; } .rl-form input.md { width:64px; text-align:center; }
   .rl-unit { border:1px solid var(--border); border-radius:var(--radius-sm); padding:.5rem .7rem; margin:.5rem 0; }
   .rl-unit h4 { margin:0 0 .3rem; font-size:.85rem; color:var(--text); display:flex; gap:.8rem; align-items:center; }
-  .rl-slot { display:flex; gap:.5rem; align-items:center; margin:.25rem 0; }
+  .rl-slot { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.25rem 0; }
+  .rl-set { display:inline-flex; flex-wrap:wrap; gap:.35rem; }
+  .rl-set[hidden] { display:none; }
   .rl-x { border:none; background:none; color:var(--red); cursor:pointer; font-size:1rem; }
   .ts-rule { border-radius:var(--radius-sm); padding:.45rem .6rem; margin-bottom:.7rem; font-size:.78rem; border:1px solid var(--border); background:var(--surface2); color:var(--text2); }
   .ts-rule.active { border-color:rgba(47,111,224,.45); }
@@ -160,7 +162,7 @@
   </div>
   <div class="cs-range"><button class="ts-btn on" data-range="24">24 h</button><button class="ts-btn" data-range="48">48 h</button><button class="ts-btn" data-range="168">7 j</button></div>
   <div id="cs-chart" style="height:340px"></div>
-  <div class="cs-note">Bande grisée : créneaux « ECO 50 % » des règles (budget de puissance). Sous la courbe : marche de chaque Shorai et sa puissance max. La consommation est mesurée pour l'ensemble des unités (unité extérieure), pas par unité intérieure.</div>
+  <div class="cs-note">Bande grisée : créneaux « Marche » des règles (budget de puissance). Sous la courbe : marche de chaque Shorai, couleur = préréglage (vert ECO, orange standard, rouge Hi POWER, gris autre ; avant le 13/12 : couleur = puissance max 50/75/100 %), détail dans l’infobulle. La consommation est mesurée pour l'ensemble des unités (unité extérieure), pas par unité intérieure.</div>
   <div id="cs-days" style="height:190px;margin-top:.6rem"></div>
 </div>
 </div>
@@ -371,6 +373,9 @@
   }
 
   async function post(url, body) {
+    // Unité en mode Automatique : proposer le passage en Manuel (sinon la règle annule la commande).
+    const m = /^\/api\/v1\/toshiba\/([^/]+)\/command$/.exec(url);
+    if (m && window.tsGuardCommand) await window.tsGuardCommand(decodeURIComponent(m[1]));
     const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
     let j = {}; try { j = await r.json(); } catch (_) {}
     if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
@@ -506,8 +511,25 @@
 (function () {
   const CLIM_TASMOTA = 'tongou_3BC764';
   const DEFAULT_UNITS = ['Shorai-31', 'Shorai-32', 'Shorai-33'];
-  const ACTION_LBL = { off: 'Arrêt', eco50: 'ECO 50 % (marche auto)', free: 'Libre' };
+  const ACTION_LBL = { off: 'Arrêt', on: 'Marche', free: 'Libre' };
   const LVL_COLOR = { 50: '#2ea043', 75: '#d29922', 100: '#f85149' };
+  // Réglages d'un créneau « Marche » ([valeur, libellé]) ; '' = non imposé.
+  const SLOT_OPTS = {
+    mode: [['heat', 'Chauffage'], ['cool', 'Froid'], ['heat_cool', 'Auto'], ['dry', 'Déshum.'], ['fan_only', 'Ventilation']],
+    preset: [['', 'préréglage libre'], ['eco', 'ECO'], ['standard', 'Standard'], ['hi_power', 'Hi POWER'], ['silent_1', 'Silent 1'],
+             ['silent_2', 'Silent 2'], ['comfort', 'Confort'], ['sleep', 'Sommeil'], ['eight_deg', '8 °C'], ['floor', 'Sol'],
+             ['fireplace_1', 'Cheminée 1'], ['fireplace_2', 'Cheminée 2']],
+    power_level: [['', 'puissance libre'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']],
+    target_temp: [['', 'consigne libre'], ...Array.from({ length: 14 }, (_, i) => [String(17 + i), `${17 + i} °C`])],
+    fan: [['', 'ventil. libre'], ['auto', 'Ventil. auto'], ['quiet', 'Silencieux'], ['low', 'Ventil. 1'], ['low_medium', 'Ventil. 2'],
+          ['medium', 'Ventil. 3'], ['medium_high', 'Ventil. 4'], ['high', 'Ventil. 5']],
+  };
+  // Codes historisés toshiba_ac_preset_code (même ordre que redb_writes::TOSHIBA_PRESETS).
+  const PRESET_CODES = ['standard', 'hi_power', 'silent_1', 'eco', 'eight_deg', 'sleep', 'floor', 'comfort', 'silent_2', 'fireplace_1', 'fireplace_2'];
+  const PRESET_LBL = Object.fromEntries(SLOT_OPTS.preset.filter(([v]) => v));
+  const PRESET_COLOR = { eco: '#2ea043', standard: '#d29922', hi_power: '#f85149' };
+  // Ancienne action eco50 = Marche chauffage ECO 50 %.
+  const normSlot = s => s.action === 'eco50' ? { ...s, action: 'on', mode: 'heat', preset: 'eco', power_level: 50 } : s;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const $ = id => document.getElementById(id);
   const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '—';
@@ -536,6 +558,17 @@
     if (u.suspended && u.suspended.kind === 'manual') return 'manual';
     return u.mode || (c.dry_run ? 'observe' : 'auto');
   }
+
+  window.tsGuardCommand = async function (node) {
+    if (modeOf(node) !== 'auto') return;
+    if (!confirm(`${node} est en mode Automatique : sa règle annulerait cette commande en quelques secondes.\n\nPasser ${node} en mode Manuel et envoyer la commande ?`)) {
+      throw new Error('commande non envoyée (unité en mode Automatique)');
+    }
+    await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/mode`, { mode: 'manual' });
+    pendingMode[node] = { mode: 'manual', until: Date.now() + 15000 };
+    delete pendingSusp[node];
+    loadRules();
+  };
 
   async function setMode(node, mode) {
     if (mode === 'auto' && !confirm(`${node} en mode Automatique : la règle enverra des commandes à ce climatiseur. Continuer ?`)) return false;
@@ -603,9 +636,16 @@
   // ---------------------------------------------------------------- règles : panneau
   const dm = s => { const [m, d] = String(s).split('-'); return `${d}/${m}`; };
 
-  function slotRow(s) {
+  function slotRow(s0) {
+    const s = normSlot(s0);
     const opts = Object.entries(ACTION_LBL).map(([k, l]) => `<option value="${k}"${k === s.action ? ' selected' : ''}>${l}</option>`).join('');
-    return `<div class="rl-slot">à partir de <input type="time" step="60" value="${esc(s.at)}" data-k="at"> → <select data-k="act">${opts}</select><button class="rl-x" data-rf="del" title="Supprimer ce créneau">✕</button></div>`;
+    const sel = k => {
+      const cur = s[k] === undefined || s[k] === null ? (k === 'mode' ? 'heat' : '') : String(s[k]);
+      return `<select data-s="${k}">${SLOT_OPTS[k].map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    };
+    return `<div class="rl-slot">à partir de <input type="time" step="60" value="${esc(s.at)}" data-k="at"> → <select data-k="act">${opts}</select>
+      <span class="rl-set"${s.action === 'on' ? '' : ' hidden'}>${['mode', 'preset', 'power_level', 'target_temp', 'fan'].map(sel).join(' ')}</span>
+      <button class="rl-x" data-rf="del" title="Supprimer ce créneau">✕</button></div>`;
   }
 
   function unitBlock(n, u, count) {
@@ -637,7 +677,7 @@
         · <label>arrêt mini après délestage</label><input type="number" id="rf-sh" min="1" max="240" value="${c.shed_min_off_min}"> min</div>
       <div class="cs-note">Mode de chaque unité (appliqué dès qu’on le change, comme sur les cartes) : <b>Automatique</b> = ${MODE_HINT.auto} ; <b>Observation</b> = ${MODE_HINT.observe} ; <b>Manuel</b> = ${MODE_HINT.manual}.</div>
       ${units.map(([n, u]) => unitBlock(n, u, units.length)).join('')}
-      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « ECO 50 % » met l’unité en marche (chauffage, ECO, puissance 50 %) en respectant le budget ; « Libre » : la règle ne fait rien.</div>
+      <div class="cs-note">Chaque action court jusqu’au créneau suivant (cycle de 24 h). « Marche » met l’unité en marche en respectant le budget, avec les réglages choisis (mode, préréglage, puissance, consigne, ventilation) ; un réglage imposé est rétabli s’il est changé, un réglage « libre » n’est jamais touché. « Arrêt » : arrêt imposé. « Libre » : la règle ne fait rien. Repère mesuré : 32 seule ≈ 320 W en ECO 50 %, ≈ 1140 W en standard 50 %.</div>
       <div class="ts-actions"><button class="ts-btn primary" data-rf="save">Enregistrer</button>
         <button class="ts-btn" data-rf="reset">Annuler les modifications</button></div>
       <div class="ts-msg" id="rf-msg"></div>`;
@@ -658,10 +698,16 @@
       units: {},
     };
     document.querySelectorAll('#rl-form .rl-unit').forEach(el => {
-      const slots = [...el.querySelectorAll('.rl-slot')].map(r => ({
-        at: r.querySelector('[data-k="at"]').value.slice(0, 5),
-        action: r.querySelector('[data-k="act"]').value,
-      }));
+      const slots = [...el.querySelectorAll('.rl-slot')].map(r => {
+        const s = { at: r.querySelector('[data-k="at"]').value.slice(0, 5), action: r.querySelector('[data-k="act"]').value };
+        if (s.action === 'on') {
+          r.querySelectorAll('select[data-s]').forEach(x => {
+            const k = x.dataset.s;
+            if (x.value !== '') s[k] = (k === 'power_level' || k === 'target_temp') ? Number(x.value) : x.value;
+          });
+        }
+        return s;
+      });
       cfg.units[el.dataset.unit] = { priority: Number(el.querySelector('[data-k="prio"]').value), slots, suspended: null };
     });
     return cfg;
@@ -669,6 +715,10 @@
 
   $('rl-form').addEventListener('input', e => { if (e.target.dataset.k !== 'mode') formDirty = true; });
   $('rl-form').addEventListener('change', async e => {
+    if (e.target.dataset.k === 'act') {
+      e.target.closest('.rl-slot').querySelector('.rl-set').hidden = e.target.value !== 'on';
+      return;
+    }
     const sel = e.target.closest('select[data-k="mode"]'); if (!sel) return;
     const node = sel.closest('.rl-unit').dataset.unit;
     sel.disabled = true;
@@ -802,13 +852,13 @@
     const s = sm * 100 + sd, e = em * 100 + ed;
     return s <= e ? (k >= s && k <= e) : (k >= s || k <= e);
   }
-  // Intervalles où au moins une règle est en « ECO 50 % » (budget actif).
+  // Intervalles où au moins une règle est en « Marche » (budget actif).
   function budgetAreas(startMs, endMs) {
     const c = rules && rules.config; if (!c) return [];
     const out = []; let open = null;
     for (let t = startMs; t <= endMs; t += 5 * 60000) {
       const d = new Date(t), minute = d.getHours() * 60 + d.getMinutes();
-      const on = inWinter(c, d) && Object.values(c.units).some(u => actionAt(u.slots, minute) === 'eco50');
+      const on = inWinter(c, d) && Object.values(c.units).some(u => ['eco50', 'on'].includes(actionAt(u.slots, minute)));
       if (on && open === null) open = t;
       if (!on && open !== null) { out.push([{ xAxis: open }, { xAxis: t }]); open = null; }
     }
@@ -816,17 +866,20 @@
     return out;
   }
 
-  // Segments de marche [début, fin, ligne, niveau] à partir des séries état / niveau.
-  function bands(onSer, lvlSer, row, step) {
+  // Segments de marche [début, fin, ligne, niveau, code préréglage (-1 inconnu)] à partir
+  // des séries état / niveau / préréglage.
+  function bands(onSer, lvlSer, preSer, row, step) {
     const lvlAt = new Map(lvlSer.map(([t, v]) => [t, v]));
+    const preAt = new Map(preSer.map(([t, v]) => [t, v]));
     const out = []; let cur = null;
-    const close = t => { if (cur) { out.push([cur.s, t, row, cur.l]); cur = null; } };
+    const close = t => { if (cur) { out.push([cur.s, t, row, cur.l, cur.p]); cur = null; } };
     let prevT = null;
     for (const [t, v] of onSer) {
       if (prevT !== null && t - prevT > 3 * step * 1000) close(prevT + step * 1000);
       const l = v >= 0.5 ? (lvlAt.get(t) || (cur ? cur.l : 100)) : 0;
-      if (cur && cur.l !== l) close(t);
-      if (l && !cur) cur = { s: t, l };
+      const p = preAt.has(t) ? preAt.get(t) : (cur ? cur.p : -1);
+      if (cur && (cur.l !== l || cur.p !== p)) close(t);
+      if (l && !cur) cur = { s: t, l, p };
       prevT = t;
     }
     if (prevT !== null) close(prevT + step * 1000);
@@ -840,7 +893,9 @@
     const shape = echarts.graphic.clipRectByRect(
       { x: s[0], y: s[1] - h / 2, width: Math.max(e[0] - s[0], 1), height: h },
       { x: cs.x, y: cs.y, width: cs.width, height: cs.height });
-    return shape && { type: 'rect', shape, style: { fill: LVL_COLOR[api.value(3)] || '#8b949e' } };
+    const pre = PRESET_CODES[api.value(4)];
+    const fill = pre ? (PRESET_COLOR[pre] || '#8b949e') : (LVL_COLOR[api.value(3)] || '#8b949e');
+    return shape && { type: 'rect', shape, style: { fill } };
   }
 
   let chart = null, daysChart = null;
@@ -854,10 +909,11 @@
     const all = await Promise.all([
       series(`tasmota_power_w{id="${climId}"}`, start, end, step),
       ...units.flatMap(u => [series(`toshiba_ac_power{zone="${u}"}`, start, end, step),
-                             series(`toshiba_ac_pwr_level_pct{zone="${u}"}`, start, end, step)]),
+                             series(`toshiba_ac_pwr_level_pct{zone="${u}"}`, start, end, step),
+                             series(`toshiba_ac_preset_code{zone="${u}"}`, start, end, step)]),
     ]);
     const pw = all[0];
-    const segs = units.flatMap((u, i) => bands(all[1 + 2 * i], all[2 + 2 * i], i, step));
+    const segs = units.flatMap((u, i) => bands(all[1 + 3 * i], all[2 + 3 * i], all[3 + 3 * i], i, step));
     const budget = rules && rules.config ? rules.config.budget_w : 900;
     const axisTxt = { color: '#6e7681', fontSize: 10 };
     if (!chart) { chart = echarts.init($('cs-chart')); window.addEventListener('resize', () => chart.resize()); }
@@ -868,7 +924,8 @@
         formatter: ps => {
           const p = ps.find(x => x.seriesName === 'Puissance'); if (!p) return '';
           const t = p.value[0];
-          const on = segs.filter(g => g[0] <= t && t < g[1]).map(g => `${units[g[2]]} ${g[3]} %`);
+          const on = segs.filter(g => g[0] <= t && t < g[1])
+            .map(g => `${units[g[2]]} ${PRESET_CODES[g[4]] ? PRESET_LBL[PRESET_CODES[g[4]]] + ' ' : ''}${g[3]} %`);
           return `${new Date(t).toLocaleString('fr-FR')}<br>Puissance : <b>${Math.round(p.value[1])} W</b><br>En marche : ${on.length ? on.join(', ') : 'aucune'}`;
         },
       },
