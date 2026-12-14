@@ -146,13 +146,35 @@ pub struct InstanceStatus {
     pub state:  InstanceState,
 }
 
-/// Règle native pour l'API : BMS sur lesquels elle est déclenchée.
+/// Règle native pour l'API : condition, réglages et BMS sur lesquels elle est
+/// déclenchée.
 #[derive(Debug, Clone, Serialize)]
 pub struct NativeRuleStatus {
-    pub id:          &'static str,
-    pub description: &'static str,
-    pub severity:    &'static str,
-    pub firing:      Vec<String>,
+    pub id:            &'static str,
+    pub description:   &'static str,
+    pub severity:      &'static str,
+    pub condition:     NativeCondition,
+    /// Durée minimale de la condition avant déclenchement (0 = immédiat).
+    pub for_secs:      u64,
+    pub cooldown_secs: u64,
+    pub firing:        Vec<String>,
+}
+
+/// Condition d'une règle native, pour l'affichage seulement : l'évaluation reste
+/// dans les closures `trigger` et `clear`, écrites à côté dans `build_rules`.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct NativeCondition {
+    /// `"above"` ou `"below"`, comme les règles PromQL.
+    pub cmp:       &'static str,
+    pub threshold: f32,
+    /// Seuil d'effacement (strict, comme la closure `clear`).
+    pub clear:     f32,
+    pub unit:      &'static str,
+    /// Donnée lue par la règle.
+    pub source:    &'static str,
+    /// Expression PromQL qui lit la même donnée (valeurs en direct sur la page
+    /// « Règles en graphe »).
+    pub expr:      &'static str,
 }
 
 /// Réponse de `GET /api/v1/alerts/rules`.
@@ -163,6 +185,8 @@ pub struct AlertRulesStatus {
     pub enabled:        bool,
     /// `false` = observation (journal et `alerts_firing`, aucune notification).
     pub notify:         bool,
+    /// Jeton et chat Telegram renseignés (aucune valeur exposée).
+    pub telegram:       bool,
     pub interval_secs:  u64,
     pub loaded_at_ms:   Option<i64>,
     pub load_error:     Option<Vec<String>>,
@@ -255,6 +279,9 @@ pub struct AlertRule {
     /// Durée minimale pendant laquelle la condition doit rester vraie avant de déclencher.
     /// `None` = déclencher immédiatement (comportement legacy).
     pub min_duration: Option<Duration>,
+    /// Condition affichée (API et page « Règles en graphe ») ; doit décrire
+    /// `trigger` et `clear`.
+    pub condition:    NativeCondition,
     pub trigger:      AlertTriggerFn,
     pub clear:        AlertClearFn,
 }
@@ -649,10 +676,13 @@ impl AlertEngine {
             .rules
             .iter()
             .map(|r| NativeRuleStatus {
-                id:          r.id,
-                description: r.description,
-                severity:    r.severity.as_str(),
-                firing:      firing
+                id:            r.id,
+                description:   r.description,
+                severity:      r.severity.as_str(),
+                condition:     r.condition,
+                for_secs:      r.min_duration.map_or(0, |d| d.as_secs()),
+                cooldown_secs: r.cooldown.as_secs(),
+                firing:        firing
                     .iter()
                     .filter(|(id, _, _)| *id == r.id)
                     .map(|(_, _, addr)| format!("0x{addr:02x}"))
@@ -663,6 +693,7 @@ impl AlertEngine {
             rules_file:    p.path.clone(),
             enabled:       p.file.is_some(),
             notify:        p.file.as_ref().is_some_and(|f| f.notify),
+            telegram:      !self.cfg.telegram_token.is_empty() && !self.cfg.telegram_chat_id.is_empty(),
             interval_secs: p.file.as_ref().map_or(alert_rules::DEFAULT_INTERVAL_SECS, |f| f.interval_secs),
             loaded_at_ms:  p.loaded_at_ms,
             load_error:    p.load_error.clone(),
@@ -793,6 +824,14 @@ fn discharge_current_a(ctx: &AlertContext) -> f32 {
     (-i).max(0.0)
 }
 
+/// Condition affichée d'une règle native (voir [`NativeCondition`]).
+fn cond(
+    cmp: &'static str, threshold: f32, clear: f32,
+    unit: &'static str, source: &'static str, expr: &'static str,
+) -> NativeCondition {
+    NativeCondition { cmp, threshold, clear, unit, source, expr }
+}
+
 fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
     let t = cfg.thresholds.clone();
 
@@ -804,6 +843,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: None,
+            condition:    cond("above", t.cell_ovp_v, t.cell_ovp_v - 0.05, "V", "tension cellule max du BMS", "bms_max_cell_voltage"),
             trigger: Box::new(move |ctx| {
                 let v = ctx.snap.system.max_cell_voltage;
                 if v > ctx.cfg.thresholds.cell_ovp_v { Some(v) } else { None }
@@ -818,6 +858,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: None,
+            condition:    cond("below", t.cell_uvp_v, t.cell_uvp_v + 0.05, "V", "tension cellule min du BMS", "bms_min_cell_voltage"),
             trigger: Box::new(|ctx| {
                 let v = ctx.snap.system.min_cell_voltage;
                 if v < ctx.cfg.thresholds.cell_uvp_v { Some(v) } else { None }
@@ -832,6 +873,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Warning,
             cooldown:     Duration::from_secs(600),
             min_duration: None,
+            condition:    cond("above", t.cell_delta_mv, t.cell_delta_mv - 10.0, "mV", "écart entre cellules du BMS", "bms_cell_delta_mv"),
             trigger: Box::new(|ctx| {
                 let d = ctx.snap.system.cell_delta_mv();
                 if d > ctx.cfg.thresholds.cell_delta_mv { Some(d) } else { None }
@@ -848,6 +890,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Warning,
             cooldown:     Duration::from_secs(900),
             min_duration: dur_opt(cfg.soc_low_for_secs),
+            condition:    cond("below", t.soc_low_percent, t.soc_low_percent + 5.0, "%", "SOC du BMS", "bms_soc"),
             trigger: Box::new(|ctx| {
                 let s = ctx.snap.soc;
                 if s < ctx.cfg.thresholds.soc_low_percent { Some(s) } else { None }
@@ -862,6 +905,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: dur_opt(cfg.soc_critical_for_secs),
+            condition:    cond("below", t.soc_critical_percent, t.soc_critical_percent + 2.0, "%", "SOC du BMS", "bms_soc"),
             trigger: Box::new(|ctx| {
                 let s = ctx.snap.soc;
                 if s < ctx.cfg.thresholds.soc_critical_percent { Some(s) } else { None }
@@ -876,6 +920,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: dur_opt(cfg.temp_high_for_secs),
+            condition:    cond("above", t.temp_high_c, t.temp_high_c - 2.0, "°C", "température cellule max du BMS", "bms_temp_max"),
             trigger: Box::new(|ctx| {
                 let t = ctx.snap.system.max_cell_temperature;
                 if t > ctx.cfg.thresholds.temp_high_c { Some(t) } else { None }
@@ -890,6 +935,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Warning,
             cooldown:     Duration::from_secs(60),
             min_duration: dur_opt(cfg.current_high_for_secs),
+            condition:    cond("above", t.current_high_a, t.current_high_a - 5.0, "A", "courant de décharge (SmartShunt, sinon BMS)", "-venus_shunt_current_a"),
             // Décharge seulement (courant négatif, convention Victron) : la valeur absolue
             // déclenchait l'alerte sur la charge solaire (> 100 A à midi).
             trigger: Box::new(|ctx| {
@@ -906,6 +952,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: dur_opt(cfg.voltage_for_secs),
+            condition:    cond("above", t.pack_ovp_v, t.pack_ovp_v - 0.5, "V", "tension du pack", "bms_voltage"),
             trigger: Box::new(|ctx| {
                 let v = ctx.snap.dc.voltage;
                 if v > ctx.cfg.thresholds.pack_ovp_v { Some(v) } else { None }
@@ -920,6 +967,7 @@ fn build_rules(cfg: &AlertsConfig) -> Vec<AlertRule> {
             severity:     Severity::Critical,
             cooldown:     Duration::from_secs(300),
             min_duration: dur_opt(cfg.voltage_for_secs),
+            condition:    cond("below", t.pack_uvp_v, t.pack_uvp_v + 0.5, "V", "tension du pack", "bms_voltage"),
             trigger: Box::new(|ctx| {
                 let v = ctx.snap.dc.voltage;
                 if v < ctx.cfg.thresholds.pack_uvp_v { Some(v) } else { None }
@@ -1169,6 +1217,23 @@ mod tests {
     fn native_ids_match_built_rules() {
         let ids: Vec<&str> = build_rules(&AlertsConfig::default()).iter().map(|r| r.id).collect();
         assert_eq!(ids, NATIVE_RULE_IDS);
+    }
+
+    #[test]
+    fn native_conditions_are_consistent() {
+        for r in build_rules(&AlertsConfig::default()) {
+            let c = r.condition;
+            match c.cmp {
+                "above" => assert!(c.clear < c.threshold, "{} : clear du mauvais côté", r.id),
+                "below" => assert!(c.clear > c.threshold, "{} : clear du mauvais côté", r.id),
+                other => panic!("{} : comparaison inconnue {other}", r.id),
+            }
+            assert!(!c.unit.is_empty() && !c.source.is_empty(), "{}", r.id);
+            assert!(
+                metrics_store::promql::parse_and_validate(c.expr).is_ok(),
+                "{} : expression PromQL invalide {}", r.id, c.expr
+            );
+        }
     }
 
     #[test]

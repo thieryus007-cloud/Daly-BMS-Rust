@@ -786,6 +786,19 @@ pub async fn dashboard_alerts(State(state): State<AppState>) -> Response {
 }
 
 #[derive(Template)]
+#[template(path = "alerts_graph.html")]
+struct AlertsGraphTemplate {
+    alerts_enabled: bool,
+}
+
+/// Page « Règles en graphe » : règles natives et PromQL en nœuds, lecture seule
+/// (données chargées en JS via /api/v1/alerts/rules et /api/v1/query).
+pub async fn dashboard_alerts_graph(State(state): State<AppState>) -> Response {
+    let alerts_enabled = state.alert_engine.is_some();
+    render(AlertsGraphTemplate { alerts_enabled })
+}
+
+#[derive(Template)]
 #[template(path = "toshiba.html")]
 struct ToshibaTemplate;
 
@@ -813,4 +826,5 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/visualization",     get(dashboard_visualization))
         .route("/visualization",               get(dashboard_visualization))
         .route("/dashboard/alerts",            get(dashboard_alerts))
+        .route("/dashboard/alerts/graph",      get(dashboard_alerts_graph))
 }

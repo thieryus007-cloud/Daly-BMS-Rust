@@ -665,7 +665,7 @@ Lien dans la sidebar : **Alertes** (section Système, icône cloche).
 - **Règles d'alerte** : règles natives déclenchées (par BMS) ; règles PromQL avec mode
   (observation / notifications), fichier, dernière évaluation, erreur de chargement, et pour
   chaque règle son expression, sa condition, sa durée et son état (OK, en attente, déclenchée,
-  erreur). Bouton « Relire le fichier de règles » (§14.6).
+  erreur). Bouton « Relire le fichier de règles » (§14.6) et lien « Voir en graphe ».
 - **Filtres** :
   - Sévérité : Toutes / Critique / Warning
   - Statut : Tous / Déclenchements seulement
@@ -678,11 +678,30 @@ Lien dans la sidebar : **Alertes** (section Système, icône cloche).
   - Rouge : N alerte(s) déclenchée(s) (dont celles des règles PromQL en observation)
   - Vert : Aucune alerte déclenchée
 
+**Page « Règles en graphe »** : `http://<Pi5>:8080/dashboard/alerts/graph`, en lecture seule.
+
+- À gauche, les règles PromQL et les 9 règles natives, avec leur état (inactive, en attente,
+  déclenchée, erreur) et une recherche par identifiant ou description.
+- Au centre, la règle choisie en nœuds reliés : métrique (et filtre), opération éventuelle (−x),
+  seuil (seuil de retour, durée minimale), alerte (gravité, délai entre notifications), sorties
+  (journal, `alerts_firing`, Telegram actif, coupé en observation ou non configuré). Une expression
+  qui ne se découpe pas en métrique et filtre s'affiche en un seul nœud « expression PromQL ».
+- Un clic sur un nœud affiche ses propriétés.
+- « Instances — valeurs en direct » : valeur actuelle de chaque série (`GET /api/v1/query` sur
+  l'expression) et état d'après l'AlertEngine. Pour une règle native, les valeurs viennent de
+  l'expression PromQL qui lit la même donnée (`condition.expr`, §14.6) ; l'état reste celui du
+  moteur natif.
+- « Définition » : la règle telle qu'elle s'écrit dans le fichier de règles (PromQL), ou
+  l'emplacement du code et des réglages (native).
+- Rafraîchissement à chaque intervalle d'évaluation (`interval_secs`) ; la règle choisie est
+  gardée dans l'adresse (`#promql:pq_soc_low`, `#bms:soc_low`).
+
 **État désactivé** : si `alerts.db_path` est vide dans `Config.toml`, le dashboard affiche
 un encart « AlertEngine désactivé » avec un lien vers la section de configuration.
 
-Le template Askama est compilé dans le binaire (`templates/alerts.html`). Tout changement au
-template nécessite `make build-arm` et un redéploiement du binaire.
+Les templates Askama sont compilés dans le binaire (`templates/alerts.html`,
+`templates/alerts_graph.html`). Tout changement de template nécessite `make build-arm` et un
+redéploiement du binaire.
 
 ---
 
@@ -759,6 +778,9 @@ AlertRule {
     severity:     Severity::Warning,    // ou Severity::Critical
     cooldown:     Duration::from_secs(300),
     min_duration: dur_opt(cfg.xxx_for_secs), // None = immédiat (0 s dans le config)
+    // Affichage seulement (API, page « Règles en graphe ») : doit décrire trigger et clear.
+    condition:    cond("above", t.ma_valeur, t.ma_valeur - 0.5, "V",
+                       "tension du pack", "bms_voltage"),
     trigger: Box::new(|ctx| {
         // Retourner Some(valeur) si la règle doit se déclencher
         let v = ctx.snap.dc.voltage;
@@ -773,6 +795,12 @@ AlertRule {
 
 La fonction utilitaire `dur_opt(secs: u64) -> Option<Duration>` retourne `None` si `secs == 0`
 (déclenchement immédiat, comportement legacy) et `Some(Duration::from_secs(secs))` sinon.
+
+`cond(cmp, seuil, retour, unité, donnée, expr)` décrit la condition pour l'affichage : `"above"`
+ou `"below"`, seuil, seuil de retour (le même calcul que la closure `clear`), unité, donnée lue,
+et expression PromQL qui lit la même donnée. Elle n'intervient pas dans l'évaluation. Le test
+`native_conditions_are_consistent` vérifie le côté du seuil de retour et la validité de
+l'expression.
 
 ### 12.2 Contexte disponible dans les closures
 
@@ -812,8 +840,9 @@ La fonction utilitaire `dur_opt(secs: u64) -> Option<Duration>` retourne `None` 
 | `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des deux boucles, validation du fichier de règles par `--check-config` |
 | `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `reload_rules` ; types `AlertListResponse`, `AlertListQuery` |
 | `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules`, `/rules/reload` |
-| `crates/daly-bms-server/src/dashboard/mod.rs` | Route `/dashboard/alerts` (rendu SSR Askama) |
+| `crates/daly-bms-server/src/dashboard/mod.rs` | Routes `/dashboard/alerts` et `/dashboard/alerts/graph` (rendu SSR Askama) |
 | `crates/daly-bms-server/templates/alerts.html` | Template Askama du dashboard alertes (compilé dans le binaire) |
+| `crates/daly-bms-server/templates/alerts_graph.html` | Template de la page « Règles en graphe » (lecture seule, JavaScript sans dépendance externe) |
 | `Config.toml` | Sections `[alerts]` et `[alerts.thresholds]` (configuration Pi5 production) |
 
 ---
@@ -950,6 +979,7 @@ n'exporte plus d'âge ; sa série disparaît au bout de 5 minutes et l'alerte s'
   "rules_file": "/etc/daly-bms/alert-rules.toml",
   "enabled": true,
   "notify": false,
+  "telegram": true,
   "interval_secs": 15,
   "loaded_at_ms": 1765700000000,
   "load_error": null,
@@ -968,13 +998,24 @@ n'exporte plus d'âge ; sa série disparaît au bout de 5 minutes et l'alerte s'
     }
   ],
   "native": [
-    { "id": "soc_low", "description": "SOC bas", "severity": "warning", "firing": [] }
+    {
+      "id": "soc_low", "description": "SOC bas", "severity": "warning",
+      "condition": { "cmp": "below", "threshold": 20.0, "clear": 25.0, "unit": "%",
+                     "source": "SOC du BMS", "expr": "bms_soc" },
+      "for_secs": 300, "cooldown_secs": 900,
+      "firing": []
+    }
   ]
 }
 ```
 
 `instances` liste les instances en attente (`pending`), déclenchées (`firing`) ou effacées dont le
 cooldown court encore (`inactive`).
+
+`telegram` indique si le jeton et le chat Telegram sont renseignés ; aucune de ces valeurs n'est
+exposée. Pour une règle native, `condition` décrit la condition pour l'affichage (§12.1) :
+`expr` est l'expression PromQL qui lit la même donnée, pas une règle évaluée ; `firing` liste
+les BMS où la règle est déclenchée.
 
 `POST /api/v1/alerts/rules/reload` : relit le fichier du Pi5. Aucun contenu n'est accepté dans la
 requête : seul le fichier sur disque fait foi.
