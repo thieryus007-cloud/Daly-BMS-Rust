@@ -5,7 +5,10 @@ l'étape en cours, la méthode de travail et la suite.
 
 **État** : version A2a en production depuis le 14/12/2026 à 10:54 UTC, **en observation**
 (journal et série `alerts_firing`, aucune notification Telegram des règles PromQL). L'étape en
-cours est A3 : sept jours de comparaison avec les règles natives (§3).
+cours est A3 : sept jours de comparaison avec les règles natives (§3). La page Alertes avec
+l'éditeur des règles PromQL est en service depuis le 14/12 à 15:41 UTC (§ 4.1) : une règle
+modifiée dans l'éditeur pendant A3 change la comparaison ; l'historique des versions (onglet
+Graphe, « Versions ») en garde la date et l'origine.
 
 **Pour reprendre** :
 
@@ -38,24 +41,24 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 
 | Élément | État |
 |---------|------|
-| Binaire `daly-bms-server` | Compilé depuis `main` @ `ce5c23a`, déployé le 14/12/2026 (service redémarré à 14:17:31 UTC). Contient A2a (règles PromQL) et la page « Règles en graphe » |
-| `main` sur GitHub | Code identique au binaire en service (`ce5c23a`) ; les commits suivants ne touchent que la documentation |
-| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `ce5c23a` |
-| Page « Règles en graphe » | En service : `/dashboard/alerts/graph` (lecture seule), lien « Voir en graphe » sur `/dashboard/alerts`. Voir § 4.1 |
-| Branche `feat/alertes-editeur` | Locale, ni poussée, ni fusionnée, ni déployée (accord de l'utilisateur requis). Contient : compte des dashboards Grafana corrigé ; versions des règles PromQL en base et API d'édition ; page Alertes en deux onglets (Graphe avec l'éditeur, Journal). Voir § 4.1 et § 5.2 bis |
-| Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut |
+| Binaire `daly-bms-server` | Compilé depuis `main` @ `40c5dce`, déployé le 14/12/2026 (service redémarré à 15:41:06 UTC, 16:41:06 heure locale). Contient A2a (règles PromQL), les versions des règles en base, l'API d'édition et la page Alertes en deux onglets |
+| `main` sur GitHub | Code identique au binaire en service (`40c5dce`) ; les commits suivants ne touchent que la documentation |
+| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `40c5dce` |
+| Page Alertes | En service : `/dashboard/alerts`, onglet « Graphe » (principal : règles en nœuds, éditeur des règles PromQL) et onglet « Journal » (`#journal`). `/dashboard/alerts/graph` redirige vers la page (308). Voir § 4.1 |
+| Versions des règles | Version n°1 en vigueur (origine `fichier`, 14 règles), importée de `/etc/daly-bms/alert-rules.toml` au démarrage du 14/12 ; table `alert_rule_versions` dans `alerts.db`. Le fichier n'est plus relu que par « Relire le fichier » (§ 4.1) |
+| Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
-| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
-| Désactiver seulement PromQL | Binaire en service : supprimer `/etc/daly-bms/alert-rules.toml` puis redémarrer `daly-bms` (le relire par l'API ne suffit pas : un fichier absent est refusé et les règles en vigueur restent). Avec la branche éditeur : `rules_file = ""` dans `[alerts]` puis redémarrer (docs/alertes.md § 5.4) |
+| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261214-avant-editeur` (A2a et page « Règles en graphe » en lecture seule, sans versions ni éditeur : lire § 5.2 bis avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
+| Désactiver seulement PromQL | `rules_file = ""` dans `[alerts]` de `/etc/daly-bms/config.toml`, puis redémarrer `daly-bms` (docs/alertes.md § 5.4). Supprimer le fichier de règles ne suffit pas : au démarrage, la dernière version en base est chargée |
 
-Vérifié au démarrage : règles chargées (« Règles d'alerte PromQL chargées … rules=14
-notify=false »), évaluation toutes les 15 s en 5 à 9 ms, aucune erreur de règle, aucun WARN ni
-ERROR, `test-api.sh` 22/22, page `/dashboard/alerts` servie avec le panneau des règles, RSS
-64 Mo à 12 min (référence 76 Mo, § 3.3).
-
-Déploiement de la page (14:17:31 UTC) : `test-api.sh` réussi, aucun WARN ni ERROR au journal,
-14 règles chargées, évaluation en 4 ms, aucune erreur de règle, conditions des 9 règles natives
-exposées par l'API (seuils identiques aux `pq_*`), `/dashboard/alerts/graph` servie (200).
+Vérifié au démarrage du binaire en service : « Règles d'alerte PromQL chargées version=1
+origin=fichier rules=14 notify=false interval_secs=15 », « metrics-store ouvert » sans réparation,
+aucun WARN ni ERROR au journal, `test-api.sh` réussi, 23 dashboards dans le dossier Grafana
+Daly-BMS, évaluation en 4 ms sans erreur de règle, bibliothèques `/static/vendor/` servies (200,
+cache `immutable`). Page contrôlée dans Chrome sans écran, sans aucune écriture : graphe, valeurs
+en direct, historique (version n°1), brouillon validé puis erreur de seuil renvoyée par le
+serveur, brouillon annulé, onglet Journal, aucune erreur JavaScript. RSS 55 Mo à 2 min
+(référence 76 Mo, § 3.3).
 
 `daly-bms` redémarre chaque jour (`RuntimeMaxSec=86400`) : les PID changent, l'état des alertes
 est relu depuis `alert_state`.
@@ -133,8 +136,8 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 | Étape | Contenu | Remarques |
 |-------|---------|-----------|
 | A2b | Silences (table SQLite, API, page), inhibition (`soc_critical` masque `soc_low`, et leurs `pq_`), groupement (attente avant notification), routage MQTT `santuario/alerts/…` | Sur une branche, tests sur le Pi5 (§ 5.1). Les sources du routage MQTT : `AppState` est déjà passé à `run_promql_alerts` |
-| A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (branche éditeur déployée), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double) |
-| Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Avec la branche éditeur, le fichier ne sert qu'à l'import de la version n°1 et à « Relire le fichier » | Proposition d'installation automatique abandonnée si l'éditeur est déployé |
+| A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur, ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double) |
+| Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
 | B1 | Essai d'EdgeLinkd 5.0.9 sur le Pi5 (processus séparé, compte sans `dialout`, flux MQTT de test) | **Installation : accord explicite requis.** Attendu : RSS 15 à 40 Mo, PID de `daly-bms` et `energy-manager` inchangés |
 | B2 | Reprise des premiers automatismes non critiques de Home Assistant | Après B1 |
 | Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana) |
@@ -149,7 +152,7 @@ claude.ai, hors dépôt).
 | Étape | Contenu | État |
 |-------|---------|------|
 | 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | En service depuis le 14/12 (14:17 UTC) |
-| 2. Édition des règles PromQL | Page Alertes en deux onglets : « Graphe » (principal, éditeur) et « Journal ». Brouillon, validation en direct, versions en base, restauration, relecture du fichier (docs/alertes.md § 10 et § 14.7) | Branche `feat/alertes-editeur` @ `7c5c2bf`, testée (§ 5.1) ; fusion et déploiement en attente d'accord |
+| 2. Édition des règles PromQL | Page Alertes en deux onglets : « Graphe » (principal, éditeur) et « Journal ». Brouillon, validation en direct, versions en base, restauration, relecture du fichier (docs/alertes.md § 10 et § 14.7) | En service depuis le 14/12 (15:41 UTC), `main` @ `40c5dce` |
 | 3. Routage | Nœuds silence, inhibition, groupement, route, récepteur | Avec A2b |
 
 Décisions de l'utilisateur pour l'étape 2 (14/12) :
@@ -192,11 +195,11 @@ Durées mesurées : premier `cargo test` du clone 4 min 30 ; `make build-arm` (r
 `make build-energy-arm` 1 min 30. Lancer les commandes longues avec `nohup setsid … &` et un
 fichier de code retour, pour qu'une coupure SSH ne les interrompe pas.
 
-État au 14/12 : branche éditeur `7c5c2bf` : 116 tests réussis, clippy propre sur tout le workspace. Le clone contient les branches
+État au 14/12 : `7c5c2bf` (code de `main` @ `40c5dce`) : 116 tests réussis, clippy propre sur tout le workspace. Le clone contient les branches
 `aev2` (`ce031e5`), `clippyfix` (`fa3396d`), `graph` (`c393968`), `editeur` (`b998449`) et
 `editeur-b` (`7c5c2bf`).
 
-Page Alertes : `tools/alerts-page-bench/` (README) la rend comme Askama, sert les bibliothèques
+Page Alertes : `scripts/alerts-page-bench/` (README) la rend comme Askama, sert les bibliothèques
 embarquées, relaie au Pi5 les lectures (`GET`) et simule les points d'API d'édition ; aucune
 écriture n'atteint la production. `test.mjs` la parcourt dans Chrome sans écran : 71 vérifications
 (lecture, édition, erreurs rattachées aux nœuds, enregistrement, versions, restauration, onglets,
@@ -220,13 +223,12 @@ thème sombre, recadrage en 420 px).
 Le script affiche parfois « metrics-store : init non détectée » alors que la ligne
 « metrics-store ouvert » est bien au journal : vérifier le journal plutôt que ce message.
 
-« Dashboards visibles dans le dossier Daly-BMS : 0 » (étape Grafana, `scripts/fix-grafana.sh`)
-est un faux compte avec le script de `main` : Grafana 13 ignore le filtre `folderIds`. La branche
-éditeur filtre par `folderUIDs` (23 dashboards attendus, vérifié le 14/12).
+Étape Grafana (`scripts/fix-grafana.sh`) : « Dashboards visibles dans le dossier Daly-BMS : 23 »
+attendu. Le compte filtre par `folderUIDs` (Grafana 13 ignore `folderIds`, qui donnait 0).
 
-### 5.2 bis Déployer la branche éditeur
+### 5.2 bis Versions des règles : déploiement et retour arrière
 
-En plus de § 5.2 :
+En plus de § 5.2, pour un binaire qui gère les versions des règles :
 
 - Étape 5, sortie attendue : « Règles d'alerte PromQL OK : 14 règle(s), notify = false
   (/etc/daly-bms/alert-rules.toml, importé comme première version au démarrage) ».
