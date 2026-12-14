@@ -163,7 +163,9 @@ affiche :
 - énergie par jour sur 31 jours.
 
 Ordres de grandeur mesurés (puissance totale de l'unité extérieure ; « lit » = capteur de
-pièce de la chambre 2, cf. § 8.2) :
+pièce provisoire de la chambre 2, cf. § 8.2). Les puissances sont fiables ; les
+températures « lit » et « unité » sont à reprendre avec les capteurs de pièce définitifs,
+jugés plus fiables que les deux capteurs actuels :
 
 | Situation | Puissance | Effet mesuré |
 |---|---|---|
@@ -203,6 +205,14 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
 | Shorai-31 | chambre 1 | 2 | 09:00 arrêt · 17:00 ECO 50 % · 23:00 arrêt |
 | Shorai-33 | cuisine | 3 | 00:00 arrêt (toute la journée) |
 
+Créneaux en service (essai « ECO toute la journée », toutes les unités en Automatique) :
+
+| Unité | Créneau |
+|---|---|
+| Shorai-32 | 00:00 Marche chauffage ECO 50 %, consigne 22 °C, 🌡 ECO sous 15 °C / ≥ 17 °C sur « le plus chaud des 2 » |
+| Shorai-31 | 00:00 Marche chauffage ECO 50 %, consigne 20 °C |
+| Shorai-33 | 00:00 arrêt |
+
 - Une action court jusqu'au créneau suivant (cycle de 24 h). **Arrêt** : l'unité est
   arrêtée (et ré-arrêtée si on la rallume). **Marche** : mise en marche automatique avec
   les réglages du créneau — mode (chauffage, froid, auto, déshumidification,
@@ -232,8 +242,11 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
   `automation.temperature_chambre_2_vers_regles_shorai_32` à chaque changement et toutes
   les 5 min. **Pendant sa charge** (`sensor.entree_matter_accessory_battery_charge_state`
   = en charge), le Thingy chauffe et lit jusqu'à 6 °C de trop : ne pas se fier à sa
-  valeur tant qu'il charge. Shorai-31 et Shorai-33 n'ont pas de capteur de pièce (même
-  principe pour en ajouter un : une automatisation HA qui publie sur leur topic).
+  valeur tant qu'il charge. Ce capteur est provisoire : de nouveaux capteurs de pièce
+  vont le remplacer. Shorai-31 et Shorai-33 n'ont pas de capteur de pièce. Pour brancher
+  un capteur (nouveau ou remplaçant) : une automatisation HA qui publie sa température,
+  retenue, sur le topic de l'unité, à chaque changement et toutes les 5 min (modèle :
+  l'automatisation de Shorai-32, dont on change l'entité source).
 - **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
   - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
     seulement si la moyenne est sous 750 W ;
