@@ -32,7 +32,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ),
 ];
 
-fn find(name: &str) -> Option<(&'static str, &'static [u8])> {
+pub(super) fn find(name: &str) -> Option<(&'static str, &'static [u8])> {
     ASSETS.iter().find(|(n, _, _)| *n == name).map(|(_, mime, body)| (*mime, *body))
 }
 

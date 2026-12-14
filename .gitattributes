@@ -1,0 +1,4 @@
+# Bibliothèques JavaScript embarquées dans le binaire : octets conservés tels quels
+# (empreintes sha256 de static/vendor/README.md), aucune conversion de fin de ligne.
+crates/daly-bms-server/static/vendor/*.js -text
+crates/daly-bms-server/static/vendor/*.css -text

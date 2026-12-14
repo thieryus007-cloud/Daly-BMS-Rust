@@ -3,100 +3,224 @@
 {% block page_title %}Alertes{% endblock %}
 {% block nav_alerts %}active{% endblock %}
 
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/reactflow-11.11.4.css">
+<style>
+  /* Onglets */
+  .al-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1.25rem; }
+  .al-tab { padding: 0.55rem 1.1rem; margin-bottom: -1px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+  .al-tab:hover { color: var(--text); background: var(--surface2); }
+  .al-tab[aria-selected="true"] { color: var(--accent); background: var(--surface); border-color: var(--border); }
+  .al-tab:focus-visible, .al-btn:focus-visible, .al-row:focus-visible, .al-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Éditeur */
+  .al-layout { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
+  .al-list { flex: 1 1 250px; max-width: 310px; padding: 0.75rem; }
+  .al-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
+  .al-small { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 0.25rem; }
+  .al-group { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin: 0.85rem 0 0.35rem; }
+  .al-row { display: flex; align-items: center; gap: 0.4rem; width: 100%; min-height: 36px; padding: 0.3rem 0.5rem; margin-bottom: 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+  .al-row:hover { background: var(--surface2); }
+  .al-row.sel { border-color: var(--accent); background: var(--surface3); }
+  .al-id { flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .al-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .al-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
+  .chip-crit, .chip-fire { background: #fee2e2; color: #b91c1c; }
+  .chip-warn { background: #fef3c7; color: #92400e; }
+  .chip-ok { background: #dcfce7; color: #15803d; }
+  .chip-pend { background: #ffedd5; color: #c2410c; }
+  .chip-err { background: #fee2e2; color: #7f1d1d; }
+  .chip-pq { background: #ede9fe; color: #6d28d9; }
+  .chip-bms { background: #e2e8f0; color: #1e293b; }
+  .al-legend { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; font-size: 0.7rem; color: var(--muted); }
+  .al-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+  /* .bms-card est un flex en colonne : direction et rétrécissement fixés explicitement. */
+  .al-toolbar { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; justify-content: space-between; padding: 0.7rem 1rem; margin-bottom: 1rem; font-size: 0.8rem; }
+  .al-toolbar.editing { flex-direction: column; align-items: stretch; border: 1px solid var(--orange); }
+  .al-tb-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+  .al-tb-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .al-inline { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; }
+  .al-check { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; cursor: pointer; }
+  .al-btn { padding: 0.35rem 0.8rem; border-radius: 6px; border: 1px solid var(--border2); background: var(--surface2); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+  .al-btn:hover:not(:disabled) { background: var(--surface3); }
+  .al-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .al-btn.primary:hover:not(:disabled) { background: var(--accent2); }
+  .al-btn.danger { color: var(--red); }
+  .al-btn.full { width: 100%; margin-top: 0.6rem; }
+  .al-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .al-input { width: 100%; box-sizing: border-box; padding: 0.4rem 0.55rem; border: 1px solid var(--border2); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; }
+  .al-input.small { width: 4.5rem; }
+  .al-input.grow { flex: 1 1 220px; width: auto; }
+  .al-input.mono, textarea.al-input { font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; }
+  .al-input[aria-invalid="true"] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+  .al-field { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.75rem; }
+  .al-field > label { font-size: 0.74rem; font-weight: 600; color: var(--muted); }
+  .al-fhint { font-size: 0.72rem; color: var(--muted); }
+  .al-summary { margin-top: 0.25rem; padding: 0.5rem 0.65rem; border-radius: 6px; background: var(--surface2); font-size: 0.78rem; }
+  .al-seg { display: inline-flex; flex-wrap: wrap; flex-shrink: 0; align-self: flex-start; margin-bottom: 0.75rem; border: 1px solid var(--border2); border-radius: 6px; overflow: hidden; }
+  .al-seg button { padding: 0.3rem 0.7rem; border: none; background: var(--surface); color: var(--text); font: inherit; font-size: 0.76rem; cursor: pointer; }
+  .al-seg button + button { border-left: 1px solid var(--border2); }
+  .al-seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .al-seg button.bad { color: var(--red); font-weight: 700; }
+  .al-seg button[aria-pressed="true"].bad { background: var(--red); color: #fff; }
+  .al-seg button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .al-valid { font-size: 0.76rem; color: var(--muted); }
+  .al-valid.good { color: var(--green); }
+  .al-valid.bad { color: var(--red); font-weight: 600; }
+  .al-msg { padding: 0.55rem 0.8rem; margin-bottom: 1rem; border: 1px solid; border-radius: 8px; font-size: 0.8rem; }
+  .al-msg.ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+  .al-msg.err { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+  .al-msg.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+  .al-msg.inset { margin: 0.75rem 1rem 0; }
+  .al-errlist { padding-left: 1.6rem; }
+  .al-empty { padding: 2rem; text-align: center; color: var(--muted); }
+  .al-rulecard { overflow: hidden; }
+  .al-rule-hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); }
+  .al-rule-hdr h2 { margin: 0; font-size: 0.95rem; font-family: 'JetBrains Mono', monospace; }
+  .al-hdr-actions { margin-left: auto; display: inline-flex; gap: 0.4rem; }
+  .al-muted { color: var(--muted); font-size: 0.8rem; }
+  .al-canvas { height: 250px; background: var(--surface2); }
+  .al-node { width: 190px; box-sizing: border-box; padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 3px; background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow); cursor: pointer; text-align: left; }
+  .al-node.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .al-node.err { outline: 2px solid var(--red); outline-offset: -1px; }
+  .al-node .react-flow__handle { opacity: 0; pointer-events: none; }
+  .al-ntype { display: flex; align-items: center; gap: 6px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
+  .al-ntitle { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; font-weight: 600; overflow-wrap: anywhere; }
+  .al-nline { font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; }
+  .al-nfoot { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 0.72rem; font-weight: 600; }
+  .react-flow__node-al:focus-visible .al-node { outline: 2px solid var(--accent); outline-offset: 2px; }
+  html.dark .react-flow__controls-button { background: var(--surface2); border-bottom-color: var(--border); fill: var(--text); }
+  html.dark .react-flow__attribution { background: rgba(0, 0, 0, 0.35); }
+  html.dark .react-flow__attribution a { color: var(--muted); }
+  .al-cards { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
+  .al-card { flex: 1 1 320px; min-width: 0; padding: 0.9rem 1rem; }
+  .al-card h3 { margin: 0 0 0.6rem; font-size: 0.88rem; }
+  .al-side { padding: 0.9rem 1rem; }
+  .al-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 0.9rem; margin: 0; font-size: 0.8rem; }
+  .al-dl dt { color: var(--muted); }
+  .al-dl dd { margin: 0; overflow-wrap: anywhere; }
+  .al-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+  .al-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--border); }
+  .al-table td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .al-table tr:last-child td { border-bottom: none; }
+  .al-table tr.al-active td { background: var(--surface2); }
+  .al-note { max-width: 18rem; overflow-wrap: anywhere; }
+  .al-mono { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; overflow-wrap: anywhere; }
+  .al-side-hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; font-size: 0.8rem; }
+  .al-pre { margin: 0; max-height: 420px; overflow: auto; padding: 0.6rem 0.75rem; background: #0f172a; color: #e2e8f0; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .al-hint { margin: 0.6rem 0 0; font-size: 0.72rem; color: var(--muted); }
+  @media (max-width: 700px) { .al-list { max-width: none; } .al-hdr-actions { margin-left: 0; } }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-hdr">
   <h1>🔔 Alertes</h1>
+  {% if alerts_enabled %}
   <div class="page-hdr-meta">
     <span>Màj : <span id="alert-ts">—</span></span>
     <span class="sep">·</span>
-    <span id="alert-status-badge" class="bms-badge" style="background:#e2e8f0;color:#64748b">Chargement…</span>
-    <button onclick="loadAlerts()" style="margin-left:0.5rem;padding:0.25rem 0.75rem;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer;font-size:0.8rem;">↻ Rafraîchir</button>
+    <span id="alert-status-badge" class="al-chip chip-bms">Chargement…</span>
+    <span id="al-mode" class="al-chip chip-bms"></span>
+    <span id="al-eval"></span>
   </div>
+  {% endif %}
 </div>
 
 {% if !alerts_enabled %}
-<div class="bms-card" style="padding:2rem;text-align:center;color:#64748b;">
+<div class="bms-card" style="padding:2rem;text-align:center;color:var(--muted);">
   <div style="font-size:2rem;margin-bottom:0.5rem;">⚠️</div>
   <div style="font-weight:600;margin-bottom:0.25rem;">AlertEngine désactivé</div>
-  <div style="font-size:0.85rem;">Activez <code>alerts.db_path</code> dans <code>Config.toml</code> pour utiliser le journal d'alertes.</div>
+  <div style="font-size:0.85rem;">Activez <code>alerts.db_path</code> dans <code>Config.toml</code> pour utiliser les alertes.</div>
 </div>
 {% else %}
 
-<!-- Stats bar -->
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;margin-bottom:1.25rem;">
-  <div class="bms-card" style="padding:1rem;text-align:center;">
-    <div style="font-size:1.6rem;font-weight:700;color:#ef4444;" id="stat-triggered">—</div>
-    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Déclenchements (total)</div>
-  </div>
-  <div class="bms-card" style="padding:1rem;text-align:center;">
-    <div style="font-size:1.6rem;font-weight:700;color:#f59e0b;" id="stat-unack">—</div>
-    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Non acquittées</div>
-  </div>
-  <div class="bms-card" style="padding:1rem;text-align:center;">
-    <div style="font-size:1.6rem;font-weight:700;color:#dc2626;" id="stat-critical">—</div>
-    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Critiques (total)</div>
-  </div>
-  <div class="bms-card" style="padding:1rem;text-align:center;">
-    <div style="font-size:1.6rem;font-weight:700;color:#475569;" id="stat-total">—</div>
-    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Total journalisés</div>
-  </div>
+<div class="al-tabs" role="tablist" aria-label="Vues des alertes">
+  <button type="button" class="al-tab" role="tab" id="tab-graphe" aria-controls="panel-graphe" aria-selected="true">Graphe</button>
+  <button type="button" class="al-tab" role="tab" id="tab-journal" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Journal</button>
 </div>
 
-<!-- Filtres -->
-<div class="bms-card" style="padding:0.75rem 1rem;margin-bottom:1.25rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-  <label style="font-size:0.8rem;color:#64748b;font-weight:500;">Sévérité :</label>
-  <select id="filter-severity" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
-    <option value="">Toutes</option>
-    <option value="critical">Critique</option>
-    <option value="warning">Warning</option>
-  </select>
-  <label style="font-size:0.8rem;color:#64748b;font-weight:500;">Statut :</label>
-  <select id="filter-active" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
-    <option value="">Tous</option>
-    <option value="true">Déclenchements seulement</option>
-  </select>
-  <label style="font-size:0.8rem;color:#64748b;font-weight:500;">Origine :</label>
-  <select id="filter-origin" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
-    <option value="">Toutes</option>
-    <option value="bms">Règles BMS natives</option>
-    <option value="promql">Règles PromQL</option>
-  </select>
-  <button onclick="resetFilters()" style="padding:0.25rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f1f5f9;cursor:pointer;font-size:0.8rem;color:#64748b;">Réinitialiser</button>
-</div>
+<!-- Onglet principal : règles en graphe, lecture et édition -->
+<section id="panel-graphe" role="tabpanel" aria-labelledby="tab-graphe">
+  <div id="al-editor"><div class="bms-card al-empty">Chargement…</div></div>
+</section>
 
-<!-- Règles : état courant (natives + PromQL) -->
-<div class="bms-card" style="margin-bottom:1.25rem;">
-  <div class="bms-hdr bms-hdr-sky">
-    <div class="bms-hdr-left"><span class="bms-hdr-name">🧮 Règles d'alerte</span></div>
-    <a href="/dashboard/alerts/graph" style="margin-left:auto;margin-right:0.5rem;padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:inherit;text-decoration:none;font-size:0.75rem;">Voir en graphe</a>
-    <button onclick="reloadRules()" style="margin-right:0.75rem;padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer;font-size:0.75rem;">Relire le fichier de règles</button>
+<!-- Onglet Journal -->
+<section id="panel-journal" role="tabpanel" aria-labelledby="tab-journal" hidden>
+  <!-- Stats bar -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;margin-bottom:1.25rem;">
+    <div class="bms-card" style="padding:1rem;text-align:center;">
+      <div style="font-size:1.6rem;font-weight:700;color:#ef4444;" id="stat-triggered">—</div>
+      <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Déclenchements (total)</div>
+    </div>
+    <div class="bms-card" style="padding:1rem;text-align:center;">
+      <div style="font-size:1.6rem;font-weight:700;color:#f59e0b;" id="stat-unack">—</div>
+      <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Non acquittées</div>
+    </div>
+    <div class="bms-card" style="padding:1rem;text-align:center;">
+      <div style="font-size:1.6rem;font-weight:700;color:#dc2626;" id="stat-critical">—</div>
+      <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Critiques (total)</div>
+    </div>
+    <div class="bms-card" style="padding:1rem;text-align:center;">
+      <div style="font-size:1.6rem;font-weight:700;color:#475569;" id="stat-total">—</div>
+      <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Total journalisés</div>
+    </div>
   </div>
-  <div id="rules-status" style="padding:0.75rem 1rem;font-size:0.8rem;color:#475569;">Chargement…</div>
-</div>
 
-<!-- Liste des événements -->
-<div class="bms-card">
-  <div class="bms-hdr bms-hdr-sky">
-    <div class="bms-hdr-left"><span class="bms-hdr-name">📋 Journal d'alertes</span></div>
-    <div id="alert-count-label" style="font-size:0.75rem;color:#94a3b8;margin-right:0.75rem;"></div>
+  <!-- Filtres -->
+  <div class="bms-card" style="padding:0.75rem 1rem;margin-bottom:1.25rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+    <label for="filter-severity" style="font-size:0.8rem;color:#64748b;font-weight:500;">Sévérité :</label>
+    <select id="filter-severity" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
+      <option value="">Toutes</option>
+      <option value="critical">Critique</option>
+      <option value="warning">Warning</option>
+    </select>
+    <label for="filter-active" style="font-size:0.8rem;color:#64748b;font-weight:500;">Statut :</label>
+    <select id="filter-active" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
+      <option value="">Tous</option>
+      <option value="true">Déclenchements seulement</option>
+    </select>
+    <label for="filter-origin" style="font-size:0.8rem;color:#64748b;font-weight:500;">Origine :</label>
+    <select id="filter-origin" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
+      <option value="">Toutes</option>
+      <option value="bms">Règles BMS natives</option>
+      <option value="promql">Règles PromQL</option>
+    </select>
+    <button onclick="resetFilters()" style="padding:0.25rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f1f5f9;cursor:pointer;font-size:0.8rem;color:#64748b;">Réinitialiser</button>
+    <button onclick="loadAlerts()" style="margin-left:auto;padding:0.25rem 0.75rem;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer;font-size:0.8rem;">↻ Rafraîchir</button>
   </div>
-  <div id="alerts-list" style="padding:0.5rem;">
-    <div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>
+
+  <!-- Liste des événements -->
+  <div class="bms-card">
+    <div class="bms-hdr bms-hdr-sky">
+      <div class="bms-hdr-left"><span class="bms-hdr-name">📋 Journal d'alertes</span></div>
+      <div id="alert-count-label" style="font-size:0.75rem;color:#94a3b8;margin-right:0.75rem;"></div>
+    </div>
+    <div id="alerts-list" style="padding:0.5rem;">
+      <div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>
+    </div>
+    <!-- Pagination simple -->
+    <div id="pagination" style="display:none;padding:0.75rem 1rem;border-top:1px solid #e2e8f0;gap:0.5rem;align-items:center;font-size:0.8rem;color:#64748b;">
+      <button id="btn-prev" onclick="prevPage()" style="padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;background:#f8fafc;">‹ Préc.</button>
+      <span id="page-info">Page 1</span>
+      <button id="btn-next" onclick="nextPage()" style="padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;background:#f8fafc;">Suiv. ›</button>
+    </div>
   </div>
-  <!-- Pagination simple -->
-  <div id="pagination" style="display:none;padding:0.75rem 1rem;border-top:1px solid #e2e8f0;display:flex;gap:0.5rem;align-items:center;font-size:0.8rem;color:#64748b;">
-    <button id="btn-prev" onclick="prevPage()" style="padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;background:#f8fafc;">‹ Préc.</button>
-    <span id="page-info">Page 1</span>
-    <button id="btn-next" onclick="nextPage()" style="padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;cursor:pointer;background:#f8fafc;">Suiv. ›</button>
-  </div>
-</div>
+</section>
 
 {% endif %}
+{% endblock %}
 
+{% block scripts %}
+<script src="/static/vendor/react-18.3.1.production.min.js"></script>
+<script src="/static/vendor/react-dom-18.3.1.production.min.js"></script>
+<script src="/static/vendor/reactflow-11.11.4.umd.js"></script>
 <script>
+// ── Journal ─────────────────────────────────────────────────────────────────
 const PAGE_SIZE = 50;
 let currentPage = 0;
 let totalEvents = 0;
+let journalTimer = null;
 
 function severityColor(sev) {
   return sev === 'critical' ? '#dc2626' : '#f59e0b';
@@ -120,9 +244,6 @@ function labelsText(json) {
     return Object.entries(l).map(([k, v]) => `${k}=${v}`).join(', ');
   } catch (e) { return ''; }
 }
-function fmtMs(ms) {
-  return ms ? new Date(ms).toLocaleString('fr-FR') : '—';
-}
 
 async function loadStats() {
   try {
@@ -134,84 +255,7 @@ async function loadStats() {
     document.getElementById('stat-unack').textContent      = s.unacknowledged;
     document.getElementById('stat-critical').textContent   = s.critical;
     document.getElementById('stat-total').textContent      = s.total;
-    document.getElementById('alert-ts').textContent = new Date().toLocaleTimeString('fr-FR');
   } catch(e) { /* silencieux */ }
-}
-
-// Alertes réellement déclenchées maintenant (et non le total du journal).
-function setBadge(nativeFiring, promqlFiring, observation) {
-  const badge = document.getElementById('alert-status-badge');
-  const n = nativeFiring + promqlFiring;
-  if (n > 0) {
-    badge.style.background = '#fef2f2';
-    badge.style.color      = '#dc2626';
-    badge.textContent      = `${n} alerte(s) déclenchée(s)` + (promqlFiring && observation ? ` dont ${promqlFiring} PromQL en observation` : '');
-  } else {
-    badge.style.background = '#f0fdf4';
-    badge.style.color      = '#16a34a';
-    badge.textContent      = 'Aucune alerte déclenchée';
-  }
-}
-
-function ruleCondition(r) {
-  if (r.above != null) return `> ${r.above}` + (r.clear != null ? ` (effacement < ${r.clear})` : '');
-  if (r.below != null) return `< ${r.below}` + (r.clear != null ? ` (effacement > ${r.clear})` : '');
-  return 'série présente';
-}
-
-async function loadRules() {
-  const box = document.getElementById('rules-status');
-  try {
-    const r = await fetch('/api/v1/alerts/rules');
-    if (!r.ok) { box.textContent = 'État des règles indisponible'; return; }
-    const s = await r.json();
-    const nativeFiring = s.native.reduce((n, x) => n + x.firing.length, 0);
-    const promqlFiring = s.promql.reduce((n, x) => n + x.instances.filter(i => i.phase === 'firing').length, 0);
-    setBadge(nativeFiring, promqlFiring, !s.notify);
-
-    const nat = s.native.filter(x => x.firing.length)
-      .map(x => `<span style="color:${severityColor(x.severity)};font-weight:600;">${esc(x.description)}</span> (${x.firing.map(esc).join(', ')})`);
-    let html = `<div style="margin-bottom:0.5rem;"><strong>Règles BMS natives :</strong> ${nat.length ? nat.join(' · ') : 'aucune déclenchée'}</div>`;
-
-    let mode;
-    if (!s.enabled) mode = '<span style="color:#64748b;">désactivées</span>';
-    else if (s.notify) mode = '<span style="color:#16a34a;font-weight:600;">notifications actives</span>';
-    else mode = '<span style="color:#f59e0b;font-weight:600;">observation (sans notification)</span>';
-    html += `<div style="margin-bottom:0.35rem;"><strong>Règles PromQL :</strong> ${mode} · fichier <code>${esc(s.rules_file || '—')}</code>`
-      + (s.enabled ? ` · toutes les ${s.interval_secs} s · dernière évaluation ${fmtMs(s.last_eval_ms)}` + (s.last_eval_duration_ms != null ? ` (${s.last_eval_duration_ms} ms)` : '') : '')
-      + `</div>`;
-    if (s.load_error && s.load_error.length) {
-      html += `<div style="margin:0.35rem 0;padding:0.4rem 0.6rem;border-radius:6px;background:#fef2f2;color:#b91c1c;">Dernier chargement refusé :<br>${s.load_error.map(esc).join('<br>')}</div>`;
-    }
-    if (s.promql.length) {
-      html += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.75rem;">'
-        + '<tr style="text-align:left;color:#64748b;"><th style="padding:0.25rem;">Règle</th><th>Expression</th><th>Condition</th><th>Durée</th><th>Sévérité</th><th>État</th></tr>';
-      for (const r of s.promql) {
-        const firing  = r.instances.filter(i => i.phase === 'firing');
-        const pending = r.instances.filter(i => i.phase === 'pending');
-        let st;
-        if (r.error) st = `<span style="color:#b91c1c;">erreur : ${esc(r.error)}</span>`;
-        else if (firing.length) st = firing.map(i => `<span style="color:${severityColor(r.severity)};font-weight:600;">🔴 ${esc(labelsText(i.labels)) || 'déclenchée'}</span> ${i.value.toFixed(2)}`).join('<br>');
-        else if (pending.length) st = pending.map(i => `⏳ ${esc(labelsText(i.labels))}`).join('<br>');
-        else st = '<span style="color:#16a34a;">OK</span>';
-        html += `<tr style="border-top:1px solid #e2e8f0;vertical-align:top;">`
-          + `<td style="padding:0.25rem;"><strong>${esc(r.id)}</strong><br><span style="color:#64748b;">${esc(r.description)}</span></td>`
-          + `<td><code>${esc(r.expr)}</code></td><td>${esc(ruleCondition(r))}</td><td>${r.for_secs} s</td>`
-          + `<td>${esc(r.severity)}</td><td>${st}</td></tr>`;
-      }
-      html += '</table></div>';
-    }
-    box.innerHTML = html;
-  } catch(e) { box.textContent = 'État des règles indisponible'; }
-}
-
-async function reloadRules() {
-  try {
-    const r = await fetch('/api/v1/alerts/rules/reload', { method: 'POST' });
-    const d = await r.json().catch(() => ({}));
-    alert(r.ok ? `Fichier relu : ${d.rules} règle(s).` : `Fichier refusé, règles précédentes conservées :\n${(d.errors || []).join('\n')}`);
-  } catch(e) { alert('Erreur réseau'); }
-  loadRules();
 }
 
 async function loadAlerts() {
@@ -227,7 +271,6 @@ async function loadAlerts() {
 
   const list = document.getElementById('alerts-list');
   list.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>';
-
   try {
     const r = await fetch(url);
     if (!r.ok) { list.innerHTML = '<div class="empty-state"><div class="empty-icon">❌</div><div class="empty-title">Erreur chargement</div></div>'; return; }
@@ -238,7 +281,6 @@ async function loadAlerts() {
     updatePagination();
     renderAlerts(data.events);
     loadStats();
-    loadRules();
   } catch(e) {
     list.innerHTML = '<div class="empty-state"><div class="empty-icon">❌</div><div class="empty-title">Erreur réseau</div></div>';
   }
@@ -308,8 +350,45 @@ function resetFilters() {
   loadAlerts();
 }
 
-// Chargement initial + auto-refresh 30s
-loadAlerts();
-setInterval(loadAlerts, 30000);
+// ── Onglets : Graphe (principal) et Journal (#journal) ─────────────────────────
+const AL_TABS = ['graphe', 'journal'];
+function showTab(name, focus) {
+  for (const t of AL_TABS) {
+    const on = t === name;
+    const tab = document.getElementById('tab-' + t);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    tab.tabIndex = on ? 0 : -1;
+    document.getElementById('panel-' + t).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+  if (name === 'journal') {
+    if (location.hash !== '#journal') history.replaceState(null, '', '#journal');
+    loadAlerts();
+    if (!journalTimer) journalTimer = setInterval(loadAlerts, 30000);
+  } else if (journalTimer) {
+    clearInterval(journalTimer);
+    journalTimer = null;
+  }
+  document.dispatchEvent(new CustomEvent('al-tab', { detail: name }));
+}
+if (document.getElementById('tab-graphe')) {
+  for (const t of AL_TABS) {
+    const tab = document.getElementById('tab-' + t);
+    tab.addEventListener('click', () => showTab(t, false));
+    tab.addEventListener('keydown', e => {
+      const i = AL_TABS.indexOf(t);
+      let j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % AL_TABS.length;
+      else if (e.key === 'ArrowLeft') j = (i + AL_TABS.length - 1) % AL_TABS.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = AL_TABS.length - 1;
+      if (j != null) { e.preventDefault(); showTab(AL_TABS[j], true); }
+    });
+  }
+  showTab(location.hash === '#journal' ? 'journal' : 'graphe', false);
+}
+</script>
+<script>
+{% include "alerts_editor.js" %}
 </script>
 {% endblock %}

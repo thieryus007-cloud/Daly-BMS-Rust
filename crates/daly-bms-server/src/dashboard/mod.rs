@@ -780,7 +780,8 @@ struct AlertsTemplate {
     alerts_enabled: bool,
 }
 
-/// Page journal des alertes.
+/// Page Alertes : onglet « Graphe » (règles en nœuds, lecture et édition,
+/// templates/alerts_editor.js) et onglet « Journal » (#journal).
 pub async fn dashboard_alerts(State(state): State<AppState>) -> Response {
     let alerts_enabled = state.alert_engine.is_some();
     render(AlertsTemplate { alerts_enabled })
@@ -822,4 +823,29 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/alerts",            get(dashboard_alerts))
         .route("/dashboard/alerts/graph",      get(redirect_alerts_graph))
         .route("/static/vendor/{file}",        get(vendor::vendor_asset))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La page Alertes ne charge que des bibliothèques embarquées dans le binaire,
+    /// et contient ses deux onglets et l'éditeur.
+    #[test]
+    fn alerts_page_uses_embedded_assets_only() {
+        let html = AlertsTemplate { alerts_enabled: true }.render().expect("rendu");
+        let mut refs = 0;
+        for part in html.split("/static/vendor/").skip(1) {
+            let name: String = part.chars().take_while(|c| !matches!(c, '"' | '\'' | ' ' | '>')).collect();
+            assert!(vendor::find(&name).is_some(), "/static/vendor/{name} absent du binaire");
+            refs += 1;
+        }
+        assert_eq!(refs, 4, "React, ReactDOM, ReactFlow et sa feuille de style");
+        for needle in ["id=\"tab-graphe\"", "id=\"tab-journal\"", "id=\"al-editor\"", "ReactDOM.createRoot"] {
+            assert!(html.contains(needle), "{needle} manquant");
+        }
+        let off = AlertsTemplate { alerts_enabled: false }.render().expect("rendu");
+        assert!(off.contains("AlertEngine désactivé"));
+        assert!(!off.contains("id=\"tab-graphe\""));
+    }
 }
