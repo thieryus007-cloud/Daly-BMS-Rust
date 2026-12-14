@@ -166,6 +166,16 @@ async fn handle_query_range(state: AppState, params: RangeQueryParams) -> Respon
     }
 }
 
+/// `GET /api/v1/labels` — Liste les labels distincts via scan du
+/// catalogue `series_meta` (délègue à `api::redb::run_list_labels`).
+pub async fn list_metrics(State(state): State<AppState>) -> Response {
+    if !state.is_query_backend_ready() {
+        return Json(json!({"status": "error", "error": "metrics-store backend not enabled"}))
+            .into_response();
+    }
+    redb_api::run_list_labels(&state).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,14 +190,4 @@ mod tests {
         assert!(invalid_query("sum(").is_some(), "erreur de syntaxe");
         assert!(invalid_query("max_over_time(solar_total_w[1h])").is_none());
     }
-}
-
-/// `GET /api/v1/labels` — Liste les labels distincts via scan du
-/// catalogue `series_meta` (délègue à `api::redb::run_list_labels`).
-pub async fn list_metrics(State(state): State<AppState>) -> Response {
-    if !state.is_query_backend_ready() {
-        return Json(json!({"status": "error", "error": "metrics-store backend not enabled"}))
-            .into_response();
-    }
-    redb_api::run_list_labels(&state).await
 }
