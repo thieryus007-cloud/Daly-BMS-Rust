@@ -39,7 +39,7 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 | Élément | État |
 |---------|------|
 | Binaire `daly-bms-server` | Compilé depuis `main` @ `ce5c23a`, déployé le 14/12/2026 (service redémarré à 14:17:31 UTC). Contient A2a (règles PromQL) et la page « Règles en graphe » |
-| `main` sur GitHub | `ce5c23a` (= binaire en service) |
+| `main` sur GitHub | Code identique au binaire en service (`ce5c23a`) ; les commits suivants ne touchent que la documentation |
 | Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `ce5c23a` |
 | Page « Règles en graphe » | En service : `/dashboard/alerts/graph` (lecture seule), lien « Voir en graphe » sur `/dashboard/alerts`. Voir § 4.1 |
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut |
