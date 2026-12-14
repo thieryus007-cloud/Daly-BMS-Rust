@@ -586,6 +586,7 @@ Dashboard SSR (Askama) : `/dashboard`, `/dashboard/bms/:id`,
 | Grafana — 23 dashboards (liste, datasource, provisioning) | `docs/grafana-dashboards.md` |
 | MQTT / Mosquitto (topics, bridge, anti-boucle, migration Docker→natif) | `docs/mqtt-mosquitto.md` |
 | Alertes (AlertEngine natif, règles, hysteresis, notifications) | `docs/alertes.md` |
+| **AlertEngine v2 — règles PromQL** (en production en **observation** depuis le 14/12/2026, étape A3). **Reprise de session → lire ce doc en entier.** | `docs/TRANSITION-alertengine-v2.md` |
 | Ajouter un appareil / BMS Daly, ATS CHINT, ET112, PRALRAN | `docs/integration-materiel.md` |
 | **Clim Toshiba SHORAI EDGE — VOIE RETENUE = firmware RUST natif ESP32** (protocole SUZUMI CN22 vérifié vs pedobry + o0Zz ; PAS ESPHome). **Reprise de session → §0 du doc.** Crate détaché `firmware/toshiba-suzumi-rs/` (couche protocole pure faite + testée host ; ESP32 en attente matériel). Test : `cargo test --manifest-path firmware/toshiba-suzumi-rs/Cargo.toml` | `docs/toshiba-suzumi-rs-plan.md` |
 | Clim Toshiba / FP2 — **référence opérationnelle des ponts & crates** (contrat MQTT, carte des composants A–E, pipeline présence, HomeKit **D** vs Matter **E**, commandes/tests). Allège le plan. | `docs/toshiba-bridges.md` |

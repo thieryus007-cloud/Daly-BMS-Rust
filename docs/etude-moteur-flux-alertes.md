@@ -6,6 +6,7 @@
 > **Décision de l'utilisateur (14/12/2026)** : lancer la variante recommandée (§ 6), sans la
 > migration des appareils BLE et Matter, qui fait l'objet d'un chantier séparé. Les travaux
 > commencent par la brique A (§ 8, étapes A1 à A4).
+> Avancement et reprise de session : [TRANSITION-alertengine-v2.md](./TRANSITION-alertengine-v2.md).
 >
 > **Demande** : réunir dans le binaire Rust du Pi5 les règles d'energy-manager, les règles
 > des climatiseurs Toshiba et les alertes Telegram dans un moteur de flux unifié :
