@@ -162,12 +162,35 @@ affiche :
   (séries `toshiba_ac_preset_code` / `toshiba_ac_mode_code`) ;
 - énergie par jour sur 31 jours.
 
-Ordres de grandeur mesurés : tout arrêté ≈ 13 W ; une unité qui démarre à 100 % peut
-monter vers 3 kW pendant près d'une heure ; à puissance 50 %, Shorai-32 seule ≈ 320 W en
-ECO et ≈ 1270 W en standard (c'est le préréglage ECO qui réduit la consommation). Une
-unité en ECO bride tout le groupe extérieur (multi-split) : 32 en standard + 31 en ECO
-≈ 835 W, et 32 ne chauffe plus (16 → 13 °C lus). La 🌡 régulation d'un créneau Marche
-alterne préréglage normal / préréglage de relance selon la température lue par l'unité.
+Ordres de grandeur mesurés (puissance totale de l'unité extérieure ; « lit » = capteur de
+pièce de la chambre 2, cf. § 8.2) :
+
+| Situation | Puissance | Effet mesuré |
+|---|---|---|
+| Tout arrêté | ≈ 13 W | — |
+| Une unité qui démarre à 100 % | jusqu'à ≈ 3 kW pendant près d'1 h | — |
+| Shorai-32 seule, ECO 50 % ou 75 % (extérieur 10-14 °C) | ≈ 300-440 W | lit ≈ 14 °C en lente baisse ; 50 % et 75 % identiques |
+| Shorai-32 seule, standard 50 % | ≈ 1140-1600 W | air repris par l'unité 14 → 19 °C, lit + 0,1 °C en 40 min |
+| Shorai-32 seule, silent 1 | ≈ 525 W | pas plus chaud qu'en ECO |
+| Shorai-32 seule, 8 °C (hors gel) | ≈ 16 W | lit − 1,7 °C/h |
+| 32 en standard + 31 en ECO | ≈ 835 W | 32 ne chauffe plus (16 → 13 °C lus) |
+| 31 et 32 en ECO 50 %, nuit (extérieur 4-6 °C) | ≈ 290-385 W, moyenne ≈ 340 W (≈ 3,7 kWh en 11 h) | lit 13,3 → 12,1 °C (≈ − 0,1 °C/h) |
+| 32 en régulation ECO ↔ standard sur « le plus chaud des 2 », 16/17 °C | ≈ 950 W en moyenne | aucun gain au lit |
+
+Ce qu'il faut en retenir pour régler les créneaux :
+
+- C'est le **préréglage** qui fixe la consommation : en ECO, la puissance max (50 / 75 %)
+  ne change rien. Une unité en ECO bride tout le groupe extérieur (multi-split) : les
+  autres unités en marche ne chauffent presque plus, même en standard.
+- Le **capteur de l'unité** (air repris, pas de 1 °C) lit 0,5 °C (standard) à 3 °C (ECO)
+  de moins que la pièce, et monte vite en standard sans que la pièce suive : il ne
+  représente pas la température au lit.
+- En standard, l'unité ralentit dès que son propre capteur atteint la consigne : un
+  créneau de relance doit imposer une consigne haute (≥ 21 °C), sinon la relance s'arrête
+  aussitôt (à 17 °C, elle s'arrête quand l'unité lit 17 °C).
+- Les relances en standard (≈ 1,5 kW) chauffent l'air autour de l'unité mais presque pas
+  le lit ; les volets en vertical n'y changent rien. Aucun réglage testé n'a donné à la
+  fois plus de 18 °C au lit et moins de 400 W avec une seule unité.
 
 ### 8.2 Règles
 
@@ -189,6 +212,28 @@ appliquées uniquement pendant la **période d'hiver** (défaut du 1er novembre 
   = Marche chauffage, ECO, 50 %. **Libre** : la règle ne fait rien.
 - **Démarrage** : les réglages imposés sont envoyés d'abord, l'unité arrêtée ; la mise
   en marche suit une fois ces réglages relus.
+- **🌡 Régulation** (option d'un créneau Marche, réglage 🌡 du créneau dans l'onglet **Règles**) :
+  sous le seuil bas → préréglage de relance (ex. standard) ; au seuil haut ou au-dessus →
+  retour au préréglage du créneau ; au moins 20 min entre deux bascules ; seuils
+  5-30 °C, bas < haut. Température utilisée, au choix :
+  - **capteur pièce** (défaut) : le capteur de pièce de l'unité s'il a déjà publié,
+    sinon le capteur de l'unité ;
+  - **capteur unité** : celui de l'unité ;
+  - **le plus chaud des 2** : le plus élevé des deux (capteur de l'unité seul s'il n'y
+    a pas de capteur de pièce).
+
+  Capteur de pièce muet depuis plus de 20 min → la régulation ne bascule plus (statut
+  « indisponible ») jusqu'à son retour.
+- **Capteur de pièce** : une température publiée (retenue) sur
+  `santuario/toshiba_rules/room/<node>` est prise comme température de la pièce et
+  enregistrée dans redb (`toshiba_room_temp_c{zone="<node>"}`). Shorai-32 : capteur
+  Matter « Entrée » (Nordic Thingy:53, `sensor.entree_matter_accessory_temperature`),
+  placé près du lit, publié par l'automatisation HA
+  `automation.temperature_chambre_2_vers_regles_shorai_32` à chaque changement et toutes
+  les 5 min. **Pendant sa charge** (`sensor.entree_matter_accessory_battery_charge_state`
+  = en charge), le Thingy chauffe et lit jusqu'à 6 °C de trop : ne pas se fier à sa
+  valeur tant qu'il charge. Shorai-31 et Shorai-33 n'ont pas de capteur de pièce (même
+  principe pour en ajouter un : une automatisation HA qui publie sur leur topic).
 - **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
   - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
     seulement si la moyenne est sous 750 W ;
@@ -223,6 +268,8 @@ Technique :
 | Configuration | `santuario/toshiba_rules/config` (JSON retenu ; écrit par `PUT /api/v1/toshiba/rules`, `POST /api/v1/toshiba/rules/<node>/mode` (`auto`/`observe`/`manual`) et `POST /api/v1/toshiba/rules/<node>/suspend` ; défauts publiés par energy-manager s'il n'existe pas) |
 | Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, mode et texte par unité, journal) |
 | Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
+| Capteur de pièce | `santuario/toshiba_rules/room/<node>` (°C, retenu) → redb `toshiba_room_temp_c` ; capteur de régulation par créneau : `reg_sensor` = absent (pièce) / `unit` / `max` |
+| Historique | redb `toshiba_ac_preset_code`, `toshiba_ac_mode_code`, `toshiba_ac_current_temp_c`, `toshiba_ac_target_temp_c`, `toshiba_ac_power` par `zone` ; puissance `tasmota_power_w{id="1"}` |
 | Journal | `journalctl -u energy-manager \| grep 'règle'` |
 
 ## 9. Hors périmètre (suites éventuelles)
