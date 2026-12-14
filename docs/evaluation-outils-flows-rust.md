@@ -5,6 +5,10 @@ occupation mémoire et disque minimale, capable de tourner sur le Pi5.
 
 **Décision (04/12/2026) : aucun outil installé.** Analyse consignée sans action.
 
+Suite : [etude-moteur-flux-alertes.md](./etude-moteur-flux-alertes.md) (14/12/2026) étudie
+l'intégration d'EdgeLink dans le binaire du Pi5, des alertes façon Alertmanager et l'éditeur
+C.A.F.E., avec l'objectif de se passer de Home Assistant.
+
 ## 1. Contexte de l'installation
 
 - Node-RED ne tourne plus sur le Pi5. Son rôle est tenu par `energy-manager` (Rust,
