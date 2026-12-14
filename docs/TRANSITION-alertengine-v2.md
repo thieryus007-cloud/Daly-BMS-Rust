@@ -41,6 +41,7 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 | Binaire `daly-bms-server` | Compilé depuis `main` @ `ce031e5`, déployé le 14/12/2026 (service redémarré à 10:54:43 UTC) |
 | `main` sur GitHub | `fa3396d` (correctif clippy, sans changement de comportement, pas encore déployé ; partira au prochain déploiement) |
 | Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `ce031e5` (`make sync` l'amènera à `fa3396d`) |
+| Page « Règles en graphe » | Branche `feat/alertes-graphe-lecture` (`c393968`), testée sur le clone du Pi5 (112 tests, clippy propre), **ni fusionnée ni déployée** : attend l'accord de l'utilisateur. Voir § 4.1 |
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
 | Retour arrière complet | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/daly-bms-server.bak-20261214-avant-aev2 /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegarde aussi de `energy-manager.bak-20261214-avant-aev2` (binaire identique à celui en service) |
@@ -131,6 +132,23 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle aujourd'hui). Proposition : l'installer seulement s'il est absent, comme `config.toml` | À proposer, pas fait |
 | B1 | Essai d'EdgeLinkd 5.0.9 sur le Pi5 (processus séparé, compte sans `dialout`, flux MQTT de test) | **Installation : accord explicite requis.** Attendu : RSS 15 à 40 Mo, PID de `daly-bms` et `energy-manager` inchangés |
 | B2 | Reprise des premiers automatismes non critiques de Home Assistant | Après B1 |
+| Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana) |
+
+### 4.1 Éditeur de règles en nœuds
+
+Principe : le graphe est une façon d'éditer les règles, pas un second moteur. À l'enregistrement,
+la page produira le même fichier de règles, validé par le même code que `--check-config`, puis
+rechargé à chaud. Une maquette cliquable des trois étapes existe (artefact privé de l'utilisateur
+sur claude.ai, hors dépôt).
+
+| Étape | Contenu | État |
+|-------|---------|------|
+| 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | Branche `feat/alertes-graphe-lecture`, testée, non déployée. Script de la page vérifié hors navigateur contre l'API réelle du Pi5 |
+| 2. Édition des règles PromQL | Champs modifiables, validation en direct, enregistrement versionné, rechargement | Trois décisions préalables : authentification de l'API (`api_key` jamais appliquée, CORS ouvert) ; emplacement d'écriture (le service `dalybms` ne peut pas écrire `/etc/daly-bms/alert-rules.toml`, propriété de root) avec historique des versions ; React et ReactFlow embarqués dans le binaire plutôt que chargés par CDN |
+| 3. Routage | Nœuds silence, inhibition, groupement, route, récepteur | Avec A2b |
+
+L'étape 1 n'utilise aucune bibliothèque externe (JavaScript simple) ; ReactFlow, déjà utilisé par
+la page Visualisation, ne servira qu'à partir de l'étape 2 (déplacer et relier des nœuds).
 
 ---
 
