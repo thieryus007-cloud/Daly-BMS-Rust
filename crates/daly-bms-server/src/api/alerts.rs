@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use crate::state::AppState;
-use crate::bridges::alerts::{AlertEventRow, AlertRulesStatus, AlertStats, ORIGIN_BMS, ORIGIN_PROMQL};
+use crate::bridges::alert_rules::{RuleCfg, RulesFile};
+use crate::bridges::alerts::{
+    render_rules, AlertEventRow, AlertRulesStatus, AlertStats, RulesVersion, ORIGIN_BMS, ORIGIN_PROMQL,
+};
 
 // =============================================================================
 // Types de réponse
@@ -145,37 +148,165 @@ pub async fn list_rules(
 
 #[derive(Serialize)]
 pub struct ReloadResponse {
-    pub ok:     bool,
-    pub rules:  usize,
-    pub errors: Vec<String>,
+    pub ok:      bool,
+    pub rules:   i64,
+    /// Version en vigueur après l'opération.
+    pub version: Option<RulesVersion>,
+    pub errors:  Vec<String>,
 }
 
-/// Relit le fichier de règles PromQL du Pi5 (`[alerts] rules_file`). N'accepte
-/// aucun contenu : seul le fichier sur disque fait foi. Fichier absent ou invalide
-/// → 422 avec les erreurs, règles en vigueur conservées.
+type RulesResult = Result<Json<ReloadResponse>, (StatusCode, Json<ReloadResponse>)>;
+
+fn rules_error(code: StatusCode, errors: Vec<String>) -> (StatusCode, Json<ReloadResponse>) {
+    (code, Json(ReloadResponse { ok: false, rules: 0, version: None, errors }))
+}
+
+/// Exécute une opération de version (synchrone) sous `spawn_blocking`.
+async fn version_op<F>(state: &AppState, f: F) -> RulesResult
+where
+    F: FnOnce(&crate::bridges::alerts::AlertEngine) -> Result<RulesVersion, Vec<String>> + Send + 'static,
+{
+    let engine = state
+        .alert_engine
+        .as_ref()
+        .ok_or_else(|| rules_error(StatusCode::SERVICE_UNAVAILABLE, vec!["AlertEngine désactivé".into()]))?
+        .clone();
+    let res = spawn_blocking(move || f(&engine))
+        .await
+        .map_err(|e| rules_error(StatusCode::INTERNAL_SERVER_ERROR, vec![format!("{e}")]))?;
+    match res {
+        Ok(v) => Ok(Json(ReloadResponse { ok: true, rules: v.rules, version: Some(v), errors: vec![] })),
+        Err(errors) => Err(rules_error(StatusCode::UNPROCESSABLE_ENTITY, errors)),
+    }
+}
+
+/// Importe le fichier de règles PromQL du Pi5 (`[alerts] rules_file`) comme
+/// nouvelle version et l'applique. N'accepte aucun contenu : seul le fichier sur
+/// disque fait foi. Fichier absent ou invalide → 422, règles en vigueur conservées.
 ///
 /// `POST /api/v1/alerts/rules/reload`
-pub async fn reload_rules(
+pub async fn reload_rules(State(state): State<AppState>) -> RulesResult {
+    version_op(&state, |e| e.reload_promql_rules()).await
+}
+
+/// Règles envoyées par la page Alertes (même contenu qu'un fichier de règles).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RulesRequest {
+    #[serde(default = "default_interval")]
+    pub interval_secs: u64,
+    #[serde(default)]
+    pub notify:        bool,
+    #[serde(default)]
+    pub rules:         Vec<RuleCfg>,
+    /// Note de la version (enregistrement seulement).
+    #[serde(default)]
+    pub note:          String,
+}
+
+fn default_interval() -> u64 {
+    crate::bridges::alert_rules::DEFAULT_INTERVAL_SECS
+}
+
+/// Corps JSON lu sans l'extracteur `Json` : une erreur de forme revient dans
+/// `errors`, comme une erreur de validation.
+fn parse_request(body: serde_json::Value) -> Result<(RulesFile, String), Vec<String>> {
+    let r: RulesRequest = serde_json::from_value(body).map_err(|e| vec![format!("requête : {e}")])?;
+    Ok((RulesFile { interval_secs: r.interval_secs, notify: r.notify, rules: r.rules }, r.note))
+}
+
+/// Enregistre les règles comme nouvelle version et les applique. Règles invalides
+/// → 422 avec les erreurs, rien n'est enregistré.
+///
+/// `POST /api/v1/alerts/rules`
+pub async fn save_rules(State(state): State<AppState>, Json(body): Json<serde_json::Value>) -> RulesResult {
+    let (file, note) = parse_request(body).map_err(|e| rules_error(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    version_op(&state, move |e| e.save_promql_rules(file, &note)).await
+}
+
+#[derive(Serialize)]
+pub struct ValidateResponse {
+    pub ok:     bool,
+    pub errors: Vec<String>,
+    /// Texte TOML qui serait enregistré (vide si invalide).
+    pub toml:   String,
+}
+
+/// Valide des règles sans rien enregistrer ; renvoie le TOML qui serait enregistré.
+///
+/// `POST /api/v1/alerts/rules/validate`
+pub async fn validate_rules(Json(body): Json<serde_json::Value>) -> Json<ValidateResponse> {
+    let res = match parse_request(body) {
+        Ok((file, _)) => spawn_blocking(move || render_rules(&file).map(|(text, _)| text))
+            .await
+            .unwrap_or_else(|e| Err(vec![format!("{e}")])),
+        Err(e) => Err(e),
+    };
+    Json(match res {
+        Ok(toml) => ValidateResponse { ok: true, errors: vec![], toml },
+        Err(errors) => ValidateResponse { ok: false, errors, toml: String::new() },
+    })
+}
+
+#[derive(Deserialize)]
+pub struct VersionsQuery {
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct VersionsResponse {
+    pub versions: Vec<RulesVersion>,
+}
+
+/// Versions des règles PromQL, de la plus récente à la plus ancienne (50 par défaut).
+///
+/// `GET /api/v1/alerts/rules/versions`
+pub async fn list_rule_versions(
     State(state): State<AppState>,
-) -> Result<Json<ReloadResponse>, (StatusCode, Json<ReloadResponse>)> {
-    let unavailable = || (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(ReloadResponse { ok: false, rules: 0, errors: vec!["AlertEngine désactivé".into()] }),
-    );
-    let engine = state.alert_engine.as_ref().ok_or_else(unavailable)?.clone();
-    let res = spawn_blocking(move || engine.reload_promql_rules())
+    Query(q): Query<VersionsQuery>,
+) -> Result<Json<VersionsResponse>, (StatusCode, String)> {
+    let engine = state.alert_engine.as_ref()
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "AlertEngine désactivé".to_string()))?
+        .clone();
+    let limit = q.limit.unwrap_or(50);
+    let versions = spawn_blocking(move || engine.rules_versions(limit))
         .await
-        .map_err(|e| (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ReloadResponse { ok: false, rules: 0, errors: vec![format!("{e}")] }),
-        ))?;
-    match res {
-        Ok(n) => Ok(Json(ReloadResponse { ok: true, rules: n, errors: vec![] })),
-        Err(errors) => Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(ReloadResponse { ok: false, rules: 0, errors }),
-        )),
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(VersionsResponse { versions }))
+}
+
+#[derive(Serialize)]
+pub struct VersionResponse {
+    pub version: RulesVersion,
+    pub toml:    String,
+}
+
+/// Texte TOML d'une version.
+///
+/// `GET /api/v1/alerts/rules/versions/{id}`
+pub async fn get_rule_version(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<VersionResponse>, (StatusCode, String)> {
+    let engine = state.alert_engine.as_ref()
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "AlertEngine désactivé".to_string()))?
+        .clone();
+    let found = spawn_blocking(move || engine.rules_version_text(id))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    match found {
+        Some((version, toml)) => Ok(Json(VersionResponse { version, toml })),
+        None => Err((StatusCode::NOT_FOUND, format!("version n°{id} introuvable"))),
     }
+}
+
+/// Rétablit une version antérieure (copiée comme nouvelle version, puis appliquée).
+///
+/// `POST /api/v1/alerts/rules/versions/{id}/restore`
+pub async fn restore_rule_version(State(state): State<AppState>, Path(id): Path<i64>) -> RulesResult {
+    version_op(&state, move |e| e.restore_promql_rules(id)).await
 }
 
 // =============================================================================

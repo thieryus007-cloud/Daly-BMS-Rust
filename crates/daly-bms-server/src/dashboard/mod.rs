@@ -9,6 +9,7 @@
 //! - `GET /dashboard/bms/:id`  → détail complet d'un BMS
 
 pub mod charts;
+pub mod vendor;
 
 use crate::state::AppState;
 use askama::Template;
@@ -785,17 +786,10 @@ pub async fn dashboard_alerts(State(state): State<AppState>) -> Response {
     render(AlertsTemplate { alerts_enabled })
 }
 
-#[derive(Template)]
-#[template(path = "alerts_graph.html")]
-struct AlertsGraphTemplate {
-    alerts_enabled: bool,
-}
-
-/// Page « Règles en graphe » : règles natives et PromQL en nœuds, lecture seule
-/// (données chargées en JS via /api/v1/alerts/rules et /api/v1/query).
-pub async fn dashboard_alerts_graph(State(state): State<AppState>) -> Response {
-    let alerts_enabled = state.alert_engine.is_some();
-    render(AlertsGraphTemplate { alerts_enabled })
+/// Ancienne adresse de la page « Règles en graphe », devenue l'onglet principal de
+/// la page Alertes.
+pub async fn redirect_alerts_graph() -> Redirect {
+    Redirect::permanent("/dashboard/alerts")
 }
 
 #[derive(Template)]
@@ -826,5 +820,6 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/visualization",     get(dashboard_visualization))
         .route("/visualization",               get(dashboard_visualization))
         .route("/dashboard/alerts",            get(dashboard_alerts))
-        .route("/dashboard/alerts/graph",      get(dashboard_alerts_graph))
+        .route("/dashboard/alerts/graph",      get(redirect_alerts_graph))
+        .route("/static/vendor/{file}",        get(vendor::vendor_asset))
 }

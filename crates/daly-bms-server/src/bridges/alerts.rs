@@ -9,8 +9,10 @@
 //! - Les événements sont journalisés dans SQLite (table `alert_events`).
 //! - Les notifications sont envoyées par Telegram avec cooldown.
 //! - Les méthodes `query_events`, `count_stats`, `acknowledge` permettent l'accès API.
-//! - Règles PromQL (fichier `[alerts] rules_file`) : logique dans `alert_rules`,
-//!   boucle dans `alerts_promql`, état et journal communs ici.
+//! - Règles PromQL : logique dans `alert_rules`, boucle dans `alerts_promql`, état et
+//!   journal communs ici. Les règles en vigueur sont la dernière version de la table
+//!   `alert_rule_versions` ; le fichier `[alerts] rules_file` y est importé (premier
+//!   démarrage, puis « Relire le fichier »), la page Alertes y enregistre ses versions.
 //! - L'état « déclenchée » et le cooldown de chaque instance (natives comprises) sont
 //!   persistés dans la table `alert_state` et relus au démarrage : le redémarrage
 //!   quotidien ne renvoie plus une alerte déjà notifiée.
@@ -36,6 +38,18 @@ pub const NATIVE_RULE_IDS: [&str; 9] = [
 /// Origine d'un événement ou d'un état : règle BMS native ou règle PromQL.
 pub const ORIGIN_BMS: &str = "bms";
 pub const ORIGIN_PROMQL: &str = "promql";
+
+/// Origine d'une version des règles PromQL (table `alert_rule_versions`).
+pub const VERSION_FROM_FILE: &str = "fichier";
+pub const VERSION_FROM_EDITOR: &str = "editeur";
+pub const VERSION_FROM_RESTORE: &str = "restauration";
+
+/// Versions conservées ; les plus anciennes sont supprimées au-delà.
+const MAX_RULE_VERSIONS: i64 = 200;
+
+/// En-tête des versions enregistrées depuis la page Alertes.
+const EDITOR_HEADER: &str = "# Règles d'alerte PromQL — version enregistrée depuis la page Alertes.\n\
+# Format et sémantique : contrib/alert-rules.toml, docs/alertes.md § 14.\n\n";
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -99,6 +113,17 @@ pub(crate) enum DbOp {
     Delete { rule_id: String, instance: String },
 }
 
+/// Une version des règles PromQL (table `alert_rule_versions`).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RulesVersion {
+    pub id:          i64,
+    pub saved_at_ms: i64,
+    /// `fichier`, `editeur` ou `restauration`.
+    pub origin:      String,
+    pub note:        String,
+    pub rules:       i64,
+}
+
 /// Règles PromQL chargées et état de leurs instances.
 #[derive(Default)]
 pub(crate) struct PromqlRules {
@@ -106,6 +131,8 @@ pub(crate) struct PromqlRules {
     pub path:         String,
     /// Règles en vigueur ; `None` = évaluation PromQL désactivée.
     pub file:         Option<Arc<RulesFile>>,
+    /// Version en vigueur (table `alert_rule_versions`).
+    pub version:      Option<RulesVersion>,
     pub loaded_at_ms: Option<i64>,
     /// Erreurs du dernier chargement refusé (règles précédentes conservées).
     pub load_error:   Option<Vec<String>>,
@@ -120,14 +147,74 @@ pub(crate) struct PromqlRules {
 /// Lecture du fichier de règles. `Ok(None)` : chemin vide ou fichier absent
 /// (évaluation PromQL désactivée).
 pub fn load_rules_file(path: &str) -> Result<Option<RulesFile>, Vec<String>> {
+    read_rules_file(path).map(|o| o.map(|(_, f)| f))
+}
+
+/// Comme [`load_rules_file`], avec le texte du fichier (conservé tel quel dans
+/// la version importée, commentaires compris).
+fn read_rules_file(path: &str) -> Result<Option<(String, RulesFile)>, Vec<String>> {
     if path.is_empty() {
         return Ok(None);
     }
     match std::fs::read_to_string(path) {
-        Ok(text) => alert_rules::parse_rules(&text, &NATIVE_RULE_IDS).map(Some),
+        Ok(text) => alert_rules::parse_rules(&text, &NATIVE_RULE_IDS).map(|f| Some((text, f))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(vec![format!("lecture de {path} : {e}")]),
     }
+}
+
+/// Valide des règles venues de la page Alertes et produit le texte TOML de la
+/// version : même format et même validation qu'un fichier de règles (le texte
+/// produit est relu par [`alert_rules::parse_rules`]).
+pub fn render_rules(file: &RulesFile) -> Result<(String, RulesFile), Vec<String>> {
+    alert_rules::validate(file, &NATIVE_RULE_IDS)?;
+    let body = toml::to_string(file).map_err(|e| vec![format!("TOML : {e}")])?;
+    let text = format!("{EDITOR_HEADER}{body}");
+    let parsed = alert_rules::parse_rules(&text, &NATIVE_RULE_IDS)?;
+    Ok((text, parsed))
+}
+
+/// Règles PromQL qui s'appliqueraient au démarrage, pour `--check-config` :
+/// dernière version enregistrée dans la base des alertes, sinon le fichier.
+/// `Ok(None)` : évaluation PromQL désactivée.
+pub fn describe_active_rules(cfg: &AlertsConfig) -> Result<Option<String>, Vec<String>> {
+    if cfg.rules_file.is_empty() {
+        return Ok(None);
+    }
+    if !cfg.db_path.is_empty() && std::path::Path::new(&cfg.db_path).exists() {
+        let conn = Connection::open_with_flags(&cfg.db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| vec![format!("lecture de {} : {e}", cfg.db_path)])?;
+        let has_table: bool = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'alert_rule_versions'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(|e| vec![format!("lecture de {} : {e}", cfg.db_path)])?
+            > 0;
+        if has_table {
+            if let Some((v, text)) = latest_version(&conn).map_err(|e| vec![format!("lecture des versions : {e}")])? {
+                let f = alert_rules::parse_rules(&text, &NATIVE_RULE_IDS)
+                    .map_err(|errs| errs.into_iter().map(|e| format!("version n°{} : {e}", v.id)).collect::<Vec<_>>())?;
+                return Ok(Some(format!(
+                    "{} règle(s), notify = {} (version n°{} du {}, origine {}, base {})",
+                    f.rules.len(), f.notify, v.id, fmt_ms_utc(v.saved_at_ms), v.origin, cfg.db_path
+                )));
+            }
+        }
+    }
+    Ok(read_rules_file(&cfg.rules_file)?.map(|(_, f)| {
+        format!(
+            "{} règle(s), notify = {} ({}, importé comme première version au démarrage)",
+            f.rules.len(), f.notify, cfg.rules_file
+        )
+    }))
+}
+
+fn fmt_ms_utc(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+        .unwrap_or_else(|| ms.to_string())
 }
 
 /// État d'une règle PromQL pour l'API.
@@ -192,6 +279,8 @@ pub struct AlertRulesStatus {
     pub load_error:     Option<Vec<String>>,
     pub last_eval_ms:   Option<i64>,
     pub last_eval_duration_ms: Option<u64>,
+    /// Version des règles PromQL en vigueur.
+    pub version:        Option<RulesVersion>,
     pub promql:         Vec<PromqlRuleStatus>,
     pub native:         Vec<NativeRuleStatus>,
 }
@@ -296,6 +385,8 @@ pub struct AlertEngine {
     db:     Mutex<Connection>,
     pub cfg: AlertsConfig,
     pub(crate) promql: Mutex<PromqlRules>,
+    /// Sérialise les changements de version (import, enregistrement, restauration).
+    rules_edit: Mutex<()>,
 }
 
 /// Événement d'une règle native, collecté sous le verrou puis traité hors verrou.
@@ -361,8 +452,8 @@ impl AlertEngine {
 
         // ── Règles PromQL ───────────────────────────────────────────────────
         let mut promql = PromqlRules { path: cfg.rules_file.clone(), ..Default::default() };
-        match load_rules_file(&cfg.rules_file) {
-            Ok(Some(file)) => {
+        match load_startup_rules(&db, &cfg.rules_file) {
+            Ok(Some((file, version))) => {
                 let ids: Vec<&str> = file.rules.iter().map(|r| r.id.as_str()).collect();
                 for (origin, rule_id, instance, s) in &persisted {
                     if origin != ORIGIN_PROMQL {
@@ -383,13 +474,15 @@ impl AlertEngine {
                     }
                 }
                 info!(
-                    path = %cfg.rules_file,
+                    version = version.id,
+                    origin = %version.origin,
                     rules = file.rules.len(),
                     notify = file.notify,
                     interval_secs = file.interval_secs,
                     "Règles d'alerte PromQL chargées"
                 );
                 promql.file = Some(Arc::new(file));
+                promql.version = Some(version);
                 promql.loaded_at_ms = Some(now_ms());
             }
             Ok(None) => info!(
@@ -400,7 +493,7 @@ impl AlertEngine {
                 for e in &errs {
                     warn!("Règles d'alerte PromQL : {e}");
                 }
-                warn!(path = %cfg.rules_file, "Règles d'alerte PromQL invalides — évaluation PromQL désactivée");
+                warn!(path = %cfg.rules_file, "Règles d'alerte PromQL invalides ou illisibles — évaluation PromQL désactivée");
                 promql.load_error = Some(errs);
             }
         }
@@ -420,6 +513,7 @@ impl AlertEngine {
             db:     Mutex::new(db),
             cfg,
             promql: Mutex::new(promql),
+            rules_edit: Mutex::new(()),
         });
         Ok(engine)
     }
@@ -585,26 +679,78 @@ impl AlertEngine {
         out
     }
 
-    /// Relit le fichier de règles PromQL. Fichier absent, illisible ou invalide :
-    /// erreurs renvoyées, règles en vigueur conservées. Succès : les instances des
-    /// règles retirées sont oubliées (mémoire et SQLite). Synchrone (I/O disque) :
+    /// Importe le fichier de règles PromQL (`[alerts] rules_file`) comme nouvelle
+    /// version et l'applique. Fichier absent, illisible ou invalide : erreurs
+    /// renvoyées, règles en vigueur conservées. Synchrone (I/O disque et SQLite) :
     /// à appeler sous `spawn_blocking`.
-    pub fn reload_promql_rules(&self) -> Result<usize, Vec<String>> {
+    pub fn reload_promql_rules(&self) -> Result<RulesVersion, Vec<String>> {
         let path = self.cfg.rules_file.clone();
-        let file = match load_rules_file(&path) {
-            Ok(Some(f)) => f,
-            Ok(None) => {
-                let errs = vec![if path.is_empty() {
-                    "[alerts] rules_file est vide".to_string()
-                } else {
-                    format!("{path} introuvable")
-                }];
-                self.promql.lock().unwrap().load_error = Some(errs.clone());
-                return Err(errs);
-            }
-            Err(errs) => {
-                self.promql.lock().unwrap().load_error = Some(errs.clone());
-                return Err(errs);
+        let res = match read_rules_file(&path) {
+            Ok(Some((text, file))) => self.commit_version(VERSION_FROM_FILE, &path, text, file),
+            Ok(None) => Err(vec![if path.is_empty() {
+                "[alerts] rules_file est vide".to_string()
+            } else {
+                format!("{path} introuvable")
+            }]),
+            Err(errs) => Err(errs),
+        };
+        if let Err(errs) = &res {
+            self.promql.lock().unwrap().load_error = Some(errs.clone());
+        }
+        res
+    }
+
+    /// Enregistre des règles venues de la page Alertes comme nouvelle version et
+    /// les applique. Règles invalides : erreurs renvoyées, rien n'est enregistré.
+    pub fn save_promql_rules(&self, file: RulesFile, note: &str) -> Result<RulesVersion, Vec<String>> {
+        if self.cfg.rules_file.is_empty() {
+            return Err(vec!["[alerts] rules_file est vide : règles PromQL désactivées".into()]);
+        }
+        let (text, file) = render_rules(&file)?;
+        self.commit_version(VERSION_FROM_EDITOR, note, text, file)
+    }
+
+    /// Rétablit une version antérieure : copiée comme nouvelle version, puis appliquée.
+    pub fn restore_promql_rules(&self, id: i64) -> Result<RulesVersion, Vec<String>> {
+        if self.cfg.rules_file.is_empty() {
+            return Err(vec!["[alerts] rules_file est vide : règles PromQL désactivées".into()]);
+        }
+        let found = {
+            let db = self.db.lock().unwrap();
+            version_by_id(&db, id).map_err(|e| vec![format!("lecture de la version n°{id} : {e}")])?
+        };
+        let Some((_, text)) = found else {
+            return Err(vec![format!("version n°{id} introuvable")]);
+        };
+        let file = alert_rules::parse_rules(&text, &NATIVE_RULE_IDS)
+            .map_err(|errs| errs.into_iter().map(|e| format!("version n°{id} : {e}")).collect::<Vec<_>>())?;
+        self.commit_version(VERSION_FROM_RESTORE, &format!("version n°{id}"), text, file)
+    }
+
+    /// Versions enregistrées, de la plus récente à la plus ancienne.
+    pub fn rules_versions(&self, limit: i64) -> Result<Vec<RulesVersion>, String> {
+        let db = self.db.lock().unwrap();
+        list_versions(&db, limit).map_err(|e| e.to_string())
+    }
+
+    /// Texte TOML d'une version.
+    pub fn rules_version_text(&self, id: i64) -> Result<Option<(RulesVersion, String)>, String> {
+        let db = self.db.lock().unwrap();
+        version_by_id(&db, id).map_err(|e| e.to_string())
+    }
+
+    /// Enregistre `text` comme nouvelle version (sauf s'il est identique à la
+    /// dernière) puis applique `file`. Les instances des règles retirées sont
+    /// oubliées (mémoire et SQLite).
+    fn commit_version(&self, origin: &str, note: &str, text: String, file: RulesFile) -> Result<RulesVersion, Vec<String>> {
+        let _edit = self.rules_edit.lock().unwrap();
+        let version = {
+            let db = self.db.lock().unwrap();
+            let latest = latest_version(&db).map_err(|e| vec![format!("lecture des versions : {e}")])?;
+            match latest {
+                Some((v, t)) if t == text => v,
+                _ => insert_version(&db, origin, note, file.rules.len() as i64, &text)
+                    .map_err(|e| vec![format!("enregistrement de la version : {e}")])?,
             }
         };
         let n = file.rules.len();
@@ -620,8 +766,12 @@ impl AlertEngine {
                 }
             }
             p.eval_errors.retain(|id, _| keep.contains(&id.as_str()));
-            info!(path = %path, rules = n, notify = file.notify, "Règles d'alerte PromQL relues");
+            info!(
+                version = version.id, origin = %version.origin, rules = n, notify = file.notify,
+                "Règles d'alerte PromQL appliquées"
+            );
             p.file = Some(Arc::new(file));
+            p.version = Some(version.clone());
             p.loaded_at_ms = Some(now_ms());
             p.load_error = None;
             removed
@@ -636,7 +786,7 @@ impl AlertEngine {
                 error!("AlertEngine : purge des états retirés en échec : {e}");
             }
         }
-        Ok(n)
+        Ok(version)
     }
 
     /// État des règles (PromQL et natives) pour l'API.
@@ -699,6 +849,7 @@ impl AlertEngine {
             load_error:    p.load_error.clone(),
             last_eval_ms:  p.last_eval_ms,
             last_eval_duration_ms: p.last_eval_duration_ms,
+            version:       p.version.clone(),
             promql,
             native,
         }
@@ -1064,9 +1215,111 @@ fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             value            REAL    NOT NULL DEFAULT 0,
             PRIMARY KEY (rule_id, instance)
         );
+        -- Versions des règles PromQL ; la plus récente est en vigueur.
+        CREATE TABLE IF NOT EXISTS alert_rule_versions (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            saved_at_ms INTEGER NOT NULL,
+            origin      TEXT    NOT NULL,
+            note        TEXT    NOT NULL DEFAULT '',
+            rule_count  INTEGER NOT NULL,
+            toml        TEXT    NOT NULL
+        );
     ")?;
 
     Ok(())
+}
+
+/// Règles PromQL au démarrage : dernière version enregistrée ; sans version, le
+/// fichier est importé comme première version. `Ok(None)` : chemin vide, ou ni
+/// version ni fichier (évaluation PromQL désactivée).
+fn load_startup_rules(conn: &Connection, path: &str) -> Result<Option<(RulesFile, RulesVersion)>, Vec<String>> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    if let Some((v, text)) = latest_version(conn).map_err(|e| vec![format!("lecture des versions : {e}")])? {
+        let file = alert_rules::parse_rules(&text, &NATIVE_RULE_IDS)
+            .map_err(|errs| errs.into_iter().map(|e| format!("version n°{} : {e}", v.id)).collect::<Vec<_>>())?;
+        return Ok(Some((file, v)));
+    }
+    let Some((text, file)) = read_rules_file(path)? else {
+        return Ok(None);
+    };
+    let v = insert_version(conn, VERSION_FROM_FILE, path, file.rules.len() as i64, &text)
+        .map_err(|e| vec![format!("enregistrement de la version : {e}")])?;
+    Ok(Some((file, v)))
+}
+
+fn version_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(RulesVersion, String)> {
+    Ok((
+        RulesVersion {
+            id:          r.get(0)?,
+            saved_at_ms: r.get(1)?,
+            origin:      r.get(2)?,
+            note:        r.get(3)?,
+            rules:       r.get(4)?,
+        },
+        r.get(5)?,
+    ))
+}
+
+fn latest_version(conn: &Connection) -> rusqlite::Result<Option<(RulesVersion, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, saved_at_ms, origin, note, rule_count, toml FROM alert_rule_versions \
+         ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut rows = stmt.query_map([], version_row)?;
+    rows.next().transpose()
+}
+
+fn version_by_id(conn: &Connection, id: i64) -> rusqlite::Result<Option<(RulesVersion, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, saved_at_ms, origin, note, rule_count, toml FROM alert_rule_versions WHERE id = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![id], version_row)?;
+    rows.next().transpose()
+}
+
+fn list_versions(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<RulesVersion>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, saved_at_ms, origin, note, rule_count, toml FROM alert_rule_versions \
+         ORDER BY id DESC LIMIT ?1",
+    )?;
+    let rows = stmt
+        .query_map(params![limit.clamp(1, MAX_RULE_VERSIONS)], version_row)?
+        .map(|r| r.map(|(v, _)| v))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Insère une version et supprime les plus anciennes au-delà de
+/// [`MAX_RULE_VERSIONS`], dans une transaction.
+fn insert_version(conn: &Connection, origin: &str, note: &str, rules: i64, toml: &str) -> rusqlite::Result<RulesVersion> {
+    let saved_at_ms = now_ms();
+    let note: String = note.chars().take(200).collect();
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let res = (|| {
+        conn.execute(
+            "INSERT INTO alert_rule_versions (saved_at_ms, origin, note, rule_count, toml) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![saved_at_ms, origin, note, rules, toml],
+        )?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "DELETE FROM alert_rule_versions WHERE id <= ?1",
+            params![id - MAX_RULE_VERSIONS],
+        )?;
+        Ok(RulesVersion { id, saved_at_ms, origin: origin.to_string(), note: note.clone(), rules })
+    })();
+    match res {
+        Ok(v) => {
+            conn.execute_batch("COMMIT")?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
 }
 
 /// Relit la table `alert_state` : (origin, rule_id, instance, état).
@@ -1318,7 +1571,7 @@ mod tests {
 
         // Fichier corrigé : relu sans redémarrage.
         std::fs::write(tmp.0.join("rules.toml"), RULES).unwrap();
-        assert_eq!(e.reload_promql_rules(), Ok(1));
+        assert_eq!(e.reload_promql_rules().map(|v| v.rules), Ok(1));
         let st = e.rules_status();
         assert!(st.enabled && st.load_error.is_none());
 
@@ -1329,5 +1582,76 @@ mod tests {
         assert!(st.enabled);
         assert_eq!(st.promql.len(), 1);
         assert!(st.load_error.is_some());
+    }
+
+    #[test]
+    fn rule_versions_save_restore_and_restart() {
+        let tmp = Tmp::new("versions");
+        let cfg = tmp.cfg(Some(RULES));
+        let e = AlertEngine::new(cfg.clone()).unwrap();
+        // Premier démarrage : le fichier devient la version 1.
+        let v1 = e.rules_status().version.unwrap();
+        assert_eq!((v1.id, v1.origin.as_str(), v1.rules), (1, VERSION_FROM_FILE, 1));
+
+        // Enregistrement depuis la page : nouvelle version, appliquée.
+        let mut f = load_rules_file(&cfg.rules_file).unwrap().unwrap();
+        f.rules[0].below = Some(18.0);
+        f.rules.push(RuleCfg {
+            id: "pq_temp".into(),
+            description: "Température".into(),
+            expr: r#"source_last_update_age_seconds{source=~"bms_.*"}"#.into(),
+            above: Some(45.0),
+            below: None,
+            clear: Some(43.0),
+            for_secs: 60,
+            severity: "critical".into(),
+            cooldown_secs: 300,
+        });
+        let v2 = e.save_promql_rules(f.clone(), "seuil 18").unwrap();
+        assert_eq!((v2.id, v2.origin.as_str(), v2.rules, v2.note.as_str()), (2, VERSION_FROM_EDITOR, 2, "seuil 18"));
+        assert_eq!(e.rules_status().promql.len(), 2);
+        // Même contenu : pas de nouvelle version.
+        assert_eq!(e.save_promql_rules(f.clone(), "").unwrap().id, 2);
+
+        // Règles invalides : refusées, version 2 conservée.
+        let mut bad = f.clone();
+        bad.rules[0].clear = Some(10.0);
+        let errs = e.save_promql_rules(bad, "").unwrap_err();
+        assert!(errs.iter().any(|m| m.contains("clear")), "{errs:?}");
+        assert_eq!(e.rules_status().version.unwrap().id, 2);
+
+        // Le texte enregistré se relit à l'identique.
+        let (_, text) = e.rules_version_text(2).unwrap().unwrap();
+        assert_eq!(alert_rules::parse_rules(&text, &NATIVE_RULE_IDS).unwrap(), f);
+
+        // Redémarrage : la dernière version s'applique, pas le fichier.
+        drop(e);
+        let e = AlertEngine::new(cfg.clone()).unwrap();
+        assert_eq!(e.rules_status().version.unwrap().id, 2);
+        assert_eq!(e.rules_status().promql.len(), 2);
+
+        // Restauration de la version 1 : copiée en version 3, appliquée.
+        let v3 = e.restore_promql_rules(1).unwrap();
+        assert_eq!((v3.id, v3.origin.as_str(), v3.rules), (3, VERSION_FROM_RESTORE, 1));
+        assert_eq!(e.rules_status().promql.len(), 1);
+        assert!(e.restore_promql_rules(99).is_err());
+
+        // Relire le fichier : même texte que la dernière version, pas de doublon.
+        assert_eq!(e.reload_promql_rules().unwrap().id, 3);
+        let ids: Vec<i64> = e.rules_versions(10).unwrap().iter().map(|v| v.id).collect();
+        assert_eq!(ids, vec![3, 2, 1]);
+
+        // --check-config décrit la version en vigueur (base ouverte en lecture seule).
+        let d = describe_active_rules(&cfg).unwrap().unwrap();
+        assert!(d.contains("version n°3"), "{d}");
+    }
+
+    #[test]
+    fn rendered_rules_roundtrip() {
+        let text = include_str!("../../../../contrib/alert-rules.toml");
+        let f = alert_rules::parse_rules(text, &NATIVE_RULE_IDS).unwrap();
+        let (out, parsed) = render_rules(&f).unwrap();
+        assert_eq!(parsed, f);
+        assert!(out.starts_with("# Règles d'alerte PromQL"));
     }
 }

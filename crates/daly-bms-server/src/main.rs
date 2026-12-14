@@ -274,19 +274,23 @@ async fn main() -> anyhow::Result<()> {
     if args.check_config {
         if config_from_file {
             println!("Config OK");
-            // Règles d'alerte PromQL : un fichier présent doit être valide.
+            // Règles d'alerte PromQL qui s'appliqueraient au démarrage : dernière
+            // version de la base des alertes, sinon le fichier. Elles doivent être valides.
             let path = &config.alerts.rules_file;
-            match alerts::load_rules_file(path) {
-                Ok(Some(f)) => println!(
-                    "Règles d'alerte PromQL OK : {} règle(s), notify = {} ({path})",
-                    f.rules.len(), f.notify
-                ),
-                Ok(None) => println!("Règles d'alerte PromQL : aucun fichier ({path}) — évaluation désactivée"),
+            match alerts::describe_active_rules(&config.alerts) {
+                Ok(Some(d)) => println!("Règles d'alerte PromQL OK : {d}"),
+                Ok(None) => println!("Règles d'alerte PromQL : ni version enregistrée ni fichier ({path}) — évaluation désactivée"),
                 Err(errs) => {
                     for e in &errs {
                         eprintln!("Règles d'alerte PromQL : {e}");
                     }
-                    anyhow::bail!("--check-config : règles d'alerte PromQL invalides ({path})");
+                    anyhow::bail!("--check-config : règles d'alerte PromQL invalides");
+                }
+            }
+            // Le fichier lui-même (importé par « Relire le fichier ») : signalé s'il est invalide.
+            if let Err(errs) = alerts::load_rules_file(path) {
+                for e in &errs {
+                    eprintln!("Fichier de règles {path} : {e} (non bloquant : seule la version en vigueur s'applique)");
                 }
             }
             return Ok(());
