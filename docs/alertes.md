@@ -1,10 +1,11 @@
 # AlertEngine — Moteur d'alertes natif Rust — Daly-BMS-Rust
 
 > Moteur d'alertes intégré à `daly-bms-server` : évaluation de règles BMS avec hysteresis,
-> durée minimale de déclenchement, journal persistant SQLite, notifications Telegram, API REST.
+> durée minimale de déclenchement, règles PromQL déclarées dans un fichier, journal et état
+> persistants SQLite, série `alerts_firing`, notifications Telegram, API REST.
 > Remplace entièrement vmalert — aucune dépendance externe.
 > Fait partie de l'[architecture documentaire](./ARCHITECTURE.md).
-> Dernière consolidation : 2026-06-07.
+> Dernière consolidation : 2026-12-14.
 
 ## Table des matières
 
@@ -52,6 +53,13 @@
   - [12.2 Contexte disponible dans les closures](#122-contexte-disponible-dans-les-closures)
   - [12.3 Ajouter un seuil configurable](#123-ajouter-un-seuil-configurable)
 - [13. Fichiers concernés](#13-fichiers-concernés)
+- [14. Règles PromQL (fichier de règles)](#14-règles-promql-fichier-de-règles)
+  - [14.1 Fichier et chargement](#141-fichier-et-chargement)
+  - [14.2 Sémantique d'une règle](#142-sémantique-dune-règle)
+  - [14.3 Mode observation et notifications](#143-mode-observation-et-notifications)
+  - [14.4 Série `alerts_firing`](#144-série-alerts_firing)
+  - [14.5 Règles livrées et différences avec les règles natives](#145-règles-livrées-et-différences-avec-les-règles-natives)
+  - [14.6 API des règles](#146-api-des-règles)
 - [Voir aussi](#voir-aussi)
 - [Sources consolidées](#sources-consolidées)
 
@@ -60,9 +68,15 @@
 ## 1. Vue d'ensemble
 
 `AlertEngine` est le moteur d'alertes intégré à `daly-bms-server`. Il remplace entièrement **vmalert**
-(ancienne solution externe) sans aucune dépendance externe. Le moteur évalue des règles métier sur
-chaque snapshot BMS reçu via le bus broadcast interne (`AppBus`), journalise les événements dans
-SQLite et envoie des notifications Telegram.
+(ancienne solution externe) sans aucune dépendance externe. Le moteur évalue deux familles de
+règles :
+
+- les **9 règles natives**, codées en Rust, sur chaque snapshot BMS reçu par un canal dédié ;
+- les **règles PromQL** d'un fichier TOML (`/etc/daly-bms/alert-rules.toml`), évaluées toutes
+  les 15 s sur la base de métriques redb ([§14](#14-règles-promql-fichier-de-règles)).
+
+Il journalise les événements dans SQLite, y garde l'état de chaque alerte (relu au démarrage),
+écrit la série `alerts_firing` et envoie les notifications Telegram.
 
 **Statut : déployé en production** (depuis mai 2026).
 
@@ -76,6 +90,9 @@ SQLite et envoie des notifications Telegram.
 | **Acquittement** | Via dashboard ou API REST `POST /api/v1/alerts/:id/acknowledge` |
 | **Telegram** | Notification push à chaque déclenchement/effacement |
 | **Source SmartShunt** | Courant Victron SmartShunt prioritaire sur courant BMS interne pour la règle `high_current` |
+| **Règles PromQL** | Déclarées dans un fichier, relues sans redémarrage ; mode observation (sans notification) |
+| **État persisté** | Alertes déclenchées et cooldowns relus au démarrage (table `alert_state`) : le redémarrage quotidien ne renvoie pas une alerte déjà notifiée |
+| **Série `alerts_firing`** | 1 tant qu'une alerte est déclenchée, 0 à l'effacement — lisible dans Grafana et par PromQL |
 
 ---
 
@@ -84,28 +101,35 @@ SQLite et envoie des notifications Telegram.
 ### 2.1 Flux de données
 
 ```
-BmsSnapshot broadcast (AppBus)
+BmsSnapshot (canal mpsc dédié, rempli par AppState::on_snapshot)
         │
         ▼
 run_alert_engine()          ← tâche Tokio background
         │  lit shunt_current_a depuis AppState.venus_smartshunt
         │
         ▼
-AlertEngine::evaluate()     ← évalue chaque règle sur chaque BMS
+AlertEngine::evaluate()     ← évalue chaque règle native sur le BMS du snapshot
         │
         ├─ RuleState (en mémoire, HashMap keyed sur (bms_address, rule_id))
-        │     ├─ active: bool
-        │     ├─ last_notified: Option<Instant>   ← cooldown
-        │     └─ pending_since: Option<Instant>   ← timer "for:"
+        │     ├─ active, active_since_ms, value
+        │     ├─ last_notified_ms                 ← cooldown
+        │     └─ pending_since: Option<Instant>   ← timer "for:" (non persisté)
         │
-        ├─ SQLite (alert_events)                  ← journal persisté
-        │
+        ├─ SQLite alert_events                    ← journal
+        ├─ SQLite alert_state                     ← état relu au démarrage
         └─ Telegram (optionnel)
+
+run_promql_alerts()         ← tâche Tokio background, toutes les interval_secs (15 s)
+        │
+        ├─ évalue les règles PromQL du fichier sur redb (spawn_blocking)
+        ├─ SQLite alert_events (origin = 'promql') + alert_state
+        ├─ Telegram si notify = true
+        └─ écrit alerts_firing{…} pour toutes les alertes déclenchées (natives et PromQL)
 ```
 
-La boucle d'évaluation reçoit chaque lot de snapshots via `state.subscribe_ws()` (canal broadcast
-Tokio). Pour chaque snapshot, elle lit le courant SmartShunt depuis `AppState.venus_smartshunt_get()`
-une seule fois pour tous les BMS du lot, puis appelle `engine.evaluate()`.
+La boucle native reçoit chaque snapshot par un canal `mpsc` dédié (capacité 64), et non par le
+broadcast WebSocket. Pour chaque snapshot, elle lit le courant SmartShunt depuis
+`AppState.venus_smartshunt_get()`, puis appelle `engine.evaluate()`.
 
 ### 2.2 Partage entre évaluation et API REST
 
@@ -114,7 +138,8 @@ une seule fois pour tous les BMS du lot, puis appelle `engine.evaluate()`.
 - `AppState.alert_engine` (accès API REST via `spawn_blocking`, car `rusqlite` est synchrone)
 
 L'état en mémoire (`HashMap<(u8, &'static str), RuleState>`) est protégé par un `Mutex` standard.
-La connexion SQLite est également protégée par un `Mutex` distinct.
+L'état des règles PromQL (`PromqlRules` : fichier chargé, instances, erreurs) a son propre `Mutex`,
+de même que la connexion SQLite.
 
 ---
 
@@ -139,10 +164,11 @@ La connexion SQLite est également protégée par un `Mutex` distinct.
 | `pack_ovp` | Tension pack trop haute | Critical | `snap.dc.voltage` | > 57.0 V | < 56.5 V (−0.5 V) | 1 min | 5 min |
 | `pack_uvp` | Tension pack trop basse | Critical | `snap.dc.voltage` | < 44.0 V | > 44.5 V (+0.5 V) | 1 min | 5 min |
 
-> ¹ La règle `high_current` utilise `|shunt_current_a|` du Victron SmartShunt en priorité.
-> Si la valeur SmartShunt n'est pas disponible (`None`), elle se rabat sur `|snap.dc.current|`
-> (courant BMS interne). Ce comportement respecte la règle de priorisation des mesures Victron
-> (CLAUDE.md règle 13).
+> ¹ La règle `high_current` ne surveille que la **décharge** : courant du Victron SmartShunt en
+> priorité, sinon `snap.dc.current` (courant BMS interne), compté positivement en décharge et à 0
+> en charge. Ce comportement respecte la règle de priorisation des mesures Victron
+> (CLAUDE.md règle 13). Le courant SmartShunt est celui de tout le parc : la règle se déclenche
+> donc sur chacun des BMS (une instance par adresse).
 
 > **Note sur les seuils de production** : les valeurs ci-dessus sont celles du `Config.toml`
 > de production (`/etc/daly-bms/config.toml`). Les valeurs par défaut du code (section absente)
@@ -153,15 +179,15 @@ La connexion SQLite est également protégée par un `Mutex` distinct.
 La règle `high_current` illustre la priorité des mesures Victron sur les mesures BMS internes :
 
 ```rust
-let c = ctx.shunt_current_a
-    .map(|v| v.abs())
-    .unwrap_or_else(|| ctx.snap.dc.current.abs());
-if c > ctx.cfg.thresholds.current_high_a { Some(c) } else { None }
+fn discharge_current_a(ctx: &AlertContext) -> f32 {
+    let i = ctx.shunt_current_a.unwrap_or(ctx.snap.dc.current);
+    (-i).max(0.0)
+}
 ```
 
 Le courant SmartShunt est lu depuis `AppState.venus_smartshunt_get().await` (cache MQTT Victron).
-Sa valeur est en ampères, signée (positif = charge, négatif = décharge) — la valeur absolue est
-utilisée pour la comparaison.
+Sa valeur est en ampères, signée (positif = charge, négatif = décharge) ; seule la décharge est
+comparée au seuil (la valeur absolue déclenchait l'alerte sur la charge solaire, > 100 A à midi).
 
 ### 3.4 Diagramme de séquence — déclenchement avec durée minimale
 
@@ -200,9 +226,9 @@ Exemple pour `cell_ovp` :
 - Déclenchement : `max_cell_voltage > 3.60 V`
 - Effacement : `max_cell_voltage < 3.55 V` (hysteresis 50 mV)
 
-Le **cooldown** contrôle la fréquence des notifications Telegram : même si une règle reste active,
-une nouvelle notification ne sera envoyée qu'après expiration du cooldown depuis la dernière envoyée.
-L'état `active` en mémoire et le journal SQLite ne sont pas affectés par le cooldown.
+Le **cooldown** contrôle la fréquence des notifications Telegram : une règle qui se déclenche de
+nouveau moins d'un cooldown après la dernière notification est journalisée et marquée active, mais
+n'est pas notifiée. L'état `active` et le journal SQLite ne sont pas affectés par le cooldown.
 
 ### 4.2 Tableau récapitulatif hysteresis et cooldown par règle
 
@@ -236,6 +262,10 @@ check_interval_sec = 1.0
 # Telegram (optionnel)
 telegram_token   = ""
 telegram_chat_id = ""
+
+# Fichier des règles d'alerte PromQL (§14). Défaut : /etc/daly-bms/alert-rules.toml.
+# Fichier absent ou chemin vide : évaluation PromQL désactivée.
+# rules_file = "/etc/daly-bms/alert-rules.toml"
 
 # Email SMTP (optionnel)
 smtp_host     = ""
@@ -339,9 +369,37 @@ CREATE TABLE IF NOT EXISTS alert_events (
     value           REAL    NOT NULL,
     timestamp       TEXT    NOT NULL,          -- datetime('now') UTC
     acknowledged    INTEGER NOT NULL DEFAULT 0,
-    acknowledged_at TEXT                       -- NULL si non acquittée
+    acknowledged_at TEXT,                      -- NULL si non acquittée
+    origin          TEXT    NOT NULL DEFAULT 'bms',  -- 'bms' (natives) | 'promql'
+    labels          TEXT    NOT NULL DEFAULT ''      -- étiquettes de l'instance (objet JSON)
 );
 ```
+
+`bms_address` vaut 0 pour une règle PromQL ; ses étiquettes (`{"bms_id":"0x01"}`,
+`{"source":"tasmota_3"}`…) sont dans `labels`. Les événements natifs portent aussi
+`{"bms_id":"0x01"}`. Chaque déclenchement est journalisé, cooldown ou pas.
+
+### 6.1 bis Table `alert_state`
+
+État courant de chaque instance d'alerte, écrit à chaque changement et relu au démarrage :
+
+```sql
+CREATE TABLE IF NOT EXISTS alert_state (
+    rule_id          TEXT    NOT NULL,
+    instance         TEXT    NOT NULL,   -- étiquettes (objet JSON)
+    origin           TEXT    NOT NULL,   -- 'bms' | 'promql'
+    phase            TEXT    NOT NULL,   -- 'firing' | 'pending' | 'inactive'
+    since_ms         INTEGER NOT NULL DEFAULT 0,
+    last_notified_ms INTEGER,            -- cooldown
+    value            REAL    NOT NULL DEFAULT 0,
+    PRIMARY KEY (rule_id, instance)
+);
+```
+
+Au démarrage : une alerte `firing` reste déclenchée sans nouvelle notification (son effacement
+sera notifié), une attente `pending` repart de zéro, le cooldown est conservé. Une ligne PromQL
+dont la règle a disparu du fichier est supprimée ; une instance PromQL effacée est oubliée une
+fois son cooldown écoulé.
 
 ### 6.2 Index
 
@@ -354,6 +412,8 @@ CREATE INDEX IF NOT EXISTS idx_alert_event
     ON alert_events(event);
 CREATE INDEX IF NOT EXISTS idx_alert_ack
     ON alert_events(acknowledged);
+CREATE INDEX IF NOT EXISTS idx_alert_origin
+    ON alert_events(origin);
 ```
 
 ### 6.3 Migration backward-compatible
@@ -367,10 +427,13 @@ ALTER TABLE alert_events ADD COLUMN description     TEXT    NOT NULL DEFAULT '';
 ALTER TABLE alert_events ADD COLUMN severity        TEXT    NOT NULL DEFAULT 'warning';
 ALTER TABLE alert_events ADD COLUMN acknowledged    INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE alert_events ADD COLUMN acknowledged_at TEXT;
+ALTER TABLE alert_events ADD COLUMN origin          TEXT    NOT NULL DEFAULT 'bms';
+ALTER TABLE alert_events ADD COLUMN labels          TEXT    NOT NULL DEFAULT '';
 ```
 
 Cette approche garantit la compatibilité avec les bases créées avant l'ajout des colonnes
-`description`, `severity` et `acknowledged`.
+`description`, `severity`, `acknowledged`, `origin` et `labels` (événements anciens : origine
+`bms`, étiquettes vides).
 
 ---
 
@@ -414,9 +477,9 @@ avec `parse_mode: "HTML"`. L'adresse BMS est affichée en hexadécimal (ex. `0x0
 ### 7.3 Cooldown et anti-spam
 
 Les notifications respectent le cooldown défini par règle (voir [§4.2](#42-tableau-récapitulatif-hysteresis-et-cooldown-par-règle)).
-L'instant de la dernière notification est conservé dans `RuleState.last_notified` (en mémoire,
-réinitialisé au redémarrage du service). Le journal SQLite n'est pas affecté par le cooldown :
-tous les événements sont journalisés indépendamment.
+L'instant de la dernière notification est conservé dans `RuleState.last_notified_ms` et dans la
+table `alert_state` : il survit au redémarrage quotidien du service. Le journal SQLite n'est pas
+affecté par le cooldown : tous les événements sont journalisés, notifiés ou non.
 
 ### 7.4 Bilan quotidien
 
@@ -490,7 +553,8 @@ Liste les événements d'alerte avec pagination et filtres optionnels.
 | `limit` | usize | 100 | Nombre max d'événements retournés (maximum : 500) |
 | `offset` | usize | 0 | Décalage pour la pagination |
 | `severity` | string | — | Filtrer par sévérité : `critical` ou `warning` |
-| `active` | bool | false | `true` = événements `triggered` seulement (alertes actives) |
+| `active` | bool | false | `true` = événements `triggered` seulement (déclenchements) |
+| `origin` | string | — | Filtrer par origine : `bms` (règles natives) ou `promql` |
 
 **Exemple de requête :**
 
@@ -514,17 +578,20 @@ GET /api/v1/alerts/list?limit=50&offset=0&severity=critical&active=true
       "value": 13.5,
       "timestamp": "2026-05-01 14:32:11",
       "acknowledged": false,
-      "acknowledged_at": null
+      "acknowledged_at": null,
+      "origin": "bms",
+      "labels": "{\"bms_id\":\"0x01\"}"
     }
   ]
 }
 ```
 
-**Tri** : anti-chronologique (`ORDER BY timestamp DESC`).
+**Tri** : anti-chronologique (`ORDER BY timestamp DESC, id DESC`). `timestamp` est en UTC.
 
 ### 9.2 `GET /api/v1/alerts/stats`
 
-Retourne les compteurs agrégés du journal.
+Retourne les compteurs agrégés du journal, toutes origines ou une seule
+(`?origin=bms` ou `?origin=promql`).
 
 **Réponse (200 OK) :**
 
@@ -560,6 +627,9 @@ Acquitte l'alerte identifiée par son `id` SQLite. Met à jour `acknowledged = 1
 - `404 Not Found` — aucun enregistrement avec cet `id`.
 - `503 Service Unavailable` — AlertEngine désactivé.
 
+Les routes des règles (`GET /api/v1/alerts/rules`, `POST /api/v1/alerts/rules/reload`) sont
+décrites au [§14.6](#146-api-des-règles).
+
 ### 9.4 Comportement si AlertEngine désactivé
 
 ```rust
@@ -572,7 +642,7 @@ Toutes les routes API vérifient la présence du moteur avant d'appeler SQLite.
 Le pattern `spawn_blocking` est utilisé car `rusqlite` est synchrone :
 
 ```rust
-let result = spawn_blocking(move || engine.query_events(limit, offset, only_active, severity))
+let result = spawn_blocking(move || engine.query_events(limit, offset, only_active, severity, origin))
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
 ```
@@ -587,21 +657,26 @@ Lien dans la sidebar : **Alertes** (section Système, icône cloche).
 
 **Fonctionnalités :**
 
-- **Stats bar** (4 tuiles) :
-  - Actives (rouge)
+- **Stats bar** (4 tuiles, selon le filtre d'origine) :
+  - Déclenchements (total du journal, rouge)
   - Non acquittées (orange)
   - Critiques total (rouge foncé)
   - Total journalisés (gris)
+- **Règles d'alerte** : règles natives déclenchées (par BMS) ; règles PromQL avec mode
+  (observation / notifications), fichier, dernière évaluation, erreur de chargement, et pour
+  chaque règle son expression, sa condition, sa durée et son état (OK, en attente, déclenchée,
+  erreur). Bouton « Relire le fichier de règles » (§14.6).
 - **Filtres** :
   - Sévérité : Toutes / Critique / Warning
-  - Statut : Tous / Actives seulement
+  - Statut : Tous / Déclenchements seulement
+  - Origine : Toutes / Règles BMS natives / Règles PromQL
   - Bouton « Réinitialiser »
 - **Liste paginée** (50 événements/page) avec tri anti-chronologique
 - **Bouton Acquitter** par événement (affiché si `event = 'triggered'` et non encore acquitté)
 - **Auto-refresh** toutes les 30 secondes
-- **Indicateur de statut** (badge topbar) :
-  - Rouge : N alerte(s) active(s)
-  - Vert : Aucune alerte active
+- **Indicateur de statut** (badge topbar), d'après l'état courant des règles (et non le journal) :
+  - Rouge : N alerte(s) déclenchée(s) (dont celles des règles PromQL en observation)
+  - Vert : Aucune alerte déclenchée
 
 **État désactivé** : si `alerts.db_path` est vide dans `Config.toml`, le dashboard affiche
 un encart « AlertEngine désactivé » avec un lien vers la section de configuration.
@@ -617,22 +692,24 @@ template nécessite `make build-arm` et un redéploiement du binaire.
 
 ```rust
 let alert_engine = if !config.alerts.db_path.is_empty() {
-    std::fs::create_dir_all(parent)?;
-    match alerts::AlertEngine::new(config.alerts.clone()) {
+    // crée le répertoire parent, puis :
+    match alerts::AlertEngine::new(config.alerts.clone()) {   // relit alert_state + rules_file
         Ok(e)  => Some(e),
-        Err(e) => { warn!("AlertEngine: {}", e); None }
+        Err(e) => { warn!(...); None }
     }
 } else { None };
 
-let state = AppState::new(config.clone(), log_buffer, vm_handle, alert_engine.clone());
+// canal mpsc dédié (64) → AppState::new(config, log_buffer, alert_engine, alert_tx, None)
 
-if let Some(ref engine) = alert_engine {
-    tokio::spawn(alerts::run_alert_engine(state.clone(), engine.clone()));
-}
+spawn_critical(alerts::run_alert_engine(state, engine, rx));             // règles natives
+spawn_critical(alerts_promql::run_promql_alerts(state, engine));         // PromQL + alerts_firing
 ```
 
 Si la création de l'AlertEngine échoue (ex. SQLite inaccessible), le serveur démarre malgré tout
-avec `alert_engine = None` (dégradation gracieuse).
+avec `alert_engine = None` (dégradation gracieuse). Un fichier de règles PromQL absent ou invalide
+ne fait jamais échouer la création : l'évaluation PromQL est alors désactivée et l'erreur affichée
+dans l'état des règles. `--check-config` valide aussi ce fichier (sortie en erreur s'il est
+invalide).
 
 ### 11.2 `state.rs` — champ AppState
 
@@ -655,32 +732,16 @@ let result = spawn_blocking(move || engine.query_events(limit, offset, only_acti
 ### 11.4 Tâche background `run_alert_engine`
 
 ```rust
-pub async fn run_alert_engine(state: AppState, engine: Arc<AlertEngine>) {
-    info!(db = %engine.cfg.db_path, "AlertEngine démarré");
-
-    let mut rx = state.subscribe_ws();
-    loop {
-        match rx.recv().await {
-            Ok(snaps) => {
-                // Lire le courant SmartShunt une seule fois pour tous les BMS
-                let shunt_current_a = state.venus_smartshunt_get().await
-                    .and_then(|s| s.current_a);
-
-                for snap in snaps.iter() {
-                    engine.evaluate(snap, shunt_current_a).await;
-                }
-            }
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                warn!("AlertEngine : {} snapshots manqués", n);
-            }
-            Err(_) => break,
-        }
+pub async fn run_alert_engine(state: AppState, engine: Arc<AlertEngine>, mut rx: mpsc::Receiver<BmsSnapshot>) {
+    while let Some(snap) = rx.recv().await {
+        let shunt_current_a = state.venus_smartshunt_get().await.and_then(|s| s.current_a);
+        engine.evaluate(&snap, shunt_current_a).await;
     }
 }
 ```
 
-La tâche se termine proprement si le canal broadcast est fermé (arrêt du serveur). Les snapshots
-manqués (`Lagged`) sont journalisés en `warn` mais ne provoquent pas d'arrêt.
+Le `Sender` détenu par `AppState` vit aussi longtemps que le process : la boucle est infinie et
+lancée par `spawn_critical` (sa fin arrêterait le process, relancé par systemd).
 
 ---
 
@@ -742,15 +803,187 @@ La fonction utilitaire `dur_opt(secs: u64) -> Option<Duration>` retourne `None` 
 
 | Fichier | Rôle |
 |---------|------|
-| `crates/daly-bms-server/src/bridges/alerts.rs` | Moteur complet : `AlertEngine`, `AlertRule`, `RuleState`, `build_rules()`, `run_alert_engine()`, journal SQLite (`init_db()`, `log_event()`), notification Telegram (`send_telegram()`) |
+| `crates/daly-bms-server/src/bridges/alerts.rs` | Moteur : `AlertEngine`, `AlertRule`, `RuleState`, `build_rules()`, `run_alert_engine()`, journal et état SQLite (`init_db()`, `persist()`, `alert_state`), chargement des règles PromQL (`load_rules_file()`, `reload_promql_rules()`), notification Telegram (`send_telegram()`) |
+| `crates/daly-bms-server/src/bridges/alert_rules.rs` | Règles PromQL : format du fichier, validation, machine d'états (`step`, `apply`) — logique pure, testée |
+| `crates/daly-bms-server/src/bridges/alerts_promql.rs` | Boucle `run_promql_alerts()` : évaluation redb, journal, notifications, série `alerts_firing` |
+| `contrib/alert-rules.toml` | Fichier de règles livré (modèle commenté), à copier dans `/etc/daly-bms/alert-rules.toml` |
 | `crates/daly-bms-server/src/config.rs` | `AlertsConfig` (db_path, telegram, smtp, for_secs), `AlertThresholds` (9 seuils), constantes `DEFAULT_*`, `impl Default for AlertThresholds` |
 | `crates/daly-bms-server/src/state.rs` | Champ `alert_engine: Option<Arc<AlertEngine>>` dans `AppState` |
-| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `tokio::spawn(run_alert_engine(...))` |
-| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert` ; types `AlertListResponse`, `AlertListQuery` |
-| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/api/v1/alerts/stats`, `/api/v1/alerts/:id/acknowledge` |
+| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des deux boucles, validation du fichier de règles par `--check-config` |
+| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `reload_rules` ; types `AlertListResponse`, `AlertListQuery` |
+| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules`, `/rules/reload` |
 | `crates/daly-bms-server/src/dashboard/mod.rs` | Route `/dashboard/alerts` (rendu SSR Askama) |
 | `crates/daly-bms-server/templates/alerts.html` | Template Askama du dashboard alertes (compilé dans le binaire) |
 | `Config.toml` | Sections `[alerts]` et `[alerts.thresholds]` (configuration Pi5 production) |
+
+---
+
+## 14. Règles PromQL (fichier de règles)
+
+Règles d'alerte déclarées dans un fichier TOML au lieu d'être codées en Rust : une expression
+PromQL, un seuil, une durée, une sévérité. Elles s'évaluent sur la base de métriques redb, donc sur
+**toutes** les données du Pi5 (BMS, Victron, Tasmota, Shelly, ET112, fraîcheur des sources,
+energy-manager…), pas seulement sur les snapshots BMS. Le moteur PromQL est celui du serveur
+(sous-ensemble documenté dans [metriques-promql-reference.md](./metriques-promql-reference.md)).
+
+### 14.1 Fichier et chargement
+
+| Point | Comportement |
+|-------|--------------|
+| Emplacement | `[alerts] rules_file`, défaut `/etc/daly-bms/alert-rules.toml` ; modèle commenté : `contrib/alert-rules.toml` (aucun secret) |
+| Fichier absent ou chemin vide | Évaluation PromQL désactivée (les règles natives tournent normalement) |
+| Fichier invalide au démarrage | Évaluation PromQL désactivée, erreurs au journal système et dans l'état des règles ; le service démarre |
+| Validation | Clés inconnues refusées ; `id` unique, `[a-z][a-z0-9_]*`, distinct des 9 règles natives ; `above` et `below` exclusifs ; `clear` ≤ `above` (ou ≥ `below`) ; `severity` = `warning` ou `critical` ; `interval_secs` entre 5 et 3600 ; expression PromQL acceptée par le moteur |
+| Vérifier sans démarrer | `daly-bms-server --config /etc/daly-bms/config.toml --check-config` (sortie en erreur si le fichier est invalide) |
+| Relire sans redémarrer | `POST /api/v1/alerts/rules/reload` ou le bouton de la page Alertes ; fichier refusé → 422 et règles précédentes conservées |
+
+En-tête du fichier :
+
+```toml
+interval_secs = 15   # intervalle d'évaluation (s)
+notify = false       # false = observation (§14.3)
+```
+
+Une règle :
+
+```toml
+[[rule]]
+id = "pq_soc_low"          # identifiant unique
+description = "SOC bas"    # texte du journal et des notifications (défaut : id)
+expr = "bms_soc"           # expression PromQL (vecteur instantané)
+below = 20                 # ou above = … ; sans seuil : toute série renvoyée déclenche
+clear = 25                 # hystérésis (optionnel)
+for_secs = 300             # durée minimale (défaut 0)
+severity = "warning"       # warning (défaut) | critical
+cooldown_secs = 900        # délai minimal entre deux notifications (défaut 900)
+```
+
+### 14.2 Sémantique d'une règle
+
+- **Instances** : une par série renvoyée par `expr`, identifiée par ses étiquettes (sans
+  `__name__`). `bms_soc` donne trois instances (`bms_id` 0x01, 0x02, 0x03).
+- **Déclenchement** : `valeur > above` (ou `< below`) pendant `for_secs` d'évaluations
+  successives. Sans seuil, la présence de la série suffit (la condition est dans `expr`, comme
+  dans Prometheus).
+- **Effacement** : `valeur < clear` (règle `above`) ou `> clear` (règle `below`) ; sans `clear`,
+  dès que la condition de déclenchement n'est plus vraie. Une série **absente** du résultat
+  efface l'alerte de son instance. Une valeur `NaN` ne déclenche pas une règle à seuil.
+- **Erreurs** : redb pas encore ouvert, requête en échec → le cycle (ou la règle) est sauté sans
+  changer l'état. Une erreur n'est jamais lue comme une absence ; elle est affichée dans l'état
+  des règles.
+- **Résolution** : les métriques BMS sont écrites toutes les 30 s
+  (`[metrics_store] raw_write_interval_secs`), `bms_temp_max` toutes les 60 s ; une requête
+  instantanée lit le dernier point des 5 dernières minutes. Une règle PromQL réagit donc jusqu'à
+  « intervalle d'écriture + `interval_secs` » après la règle native correspondante, et ne voit
+  pas un dépassement plus court que l'intervalle d'écriture.
+- **Journal et état** : chaque transition est journalisée (`origin = 'promql'`, étiquettes dans
+  `labels`) et l'état persiste dans `alert_state` (§6.1 bis).
+
+### 14.3 Mode observation et notifications
+
+| `notify` | Journal | `alerts_firing` | Telegram |
+|----------|---------|-----------------|----------|
+| `false` (observation) | oui | oui | non |
+| `true` | oui | oui | oui, avec le cooldown de la règle |
+
+Le message Telegram reprend le format natif, les étiquettes à la place de l'adresse BMS :
+
+```
+🔴 Alerte DÉCLENCHÉE — source=tasmota_3
+Règle : Prise Tasmota ou Shelly muette
+Valeur : 412.00
+Sévérité : warning
+```
+
+### 14.4 Série `alerts_firing`
+
+À chaque cycle (`interval_secs`), le serveur écrit dans redb, pour chaque alerte déclenchée,
+**native ou PromQL** :
+
+```
+alerts_firing{rule="cell_ovp", severity="critical", origin="bms", bms_id="0x01"} 1
+alerts_firing{rule="source_stale_mqtt_devices", severity="warning", origin="promql", source="tasmota_3"} 1
+```
+
+puis une fois 0 à l'effacement. Une alerte native déclenchée puis effacée entre deux cycles
+n'apparaît pas dans la série (elle reste dans le journal). Exemples : `sum(alerts_firing)` (nombre
+d'alertes déclenchées), `alerts_firing{origin="promql"}`.
+
+### 14.5 Règles livrées et différences avec les règles natives
+
+`contrib/alert-rules.toml` contient :
+
+- les équivalents PromQL des 9 règles natives, préfixés `pq_` (mêmes seuils, durées et
+  cooldowns que la production), pour comparer les deux jeux en observation ;
+- cinq règles de **sources muettes** sur `source_last_update_age_seconds` et
+  `em_source_last_update_age_seconds` :
+
+| Règle | Sources | Seuil (effacement) | Durée | Sévérité |
+|-------|---------|--------------------|-------|----------|
+| `source_stale_bms` | `bms_*` | > 30 s (< 10 s) | 30 s | critical |
+| `source_stale_rs485` | `et112_*`, `ats`, `irradiance` | > 60 s (< 20 s) | 60 s | warning |
+| `source_stale_venus` | `venus_*` | > 180 s (< 90 s) | 60 s | warning |
+| `source_stale_mqtt_devices` | `tasmota_*`, `shelly` | > 300 s (< 120 s) | 60 s | warning |
+| `source_stale_energy_manager` | `open_meteo`, `lg_thinq` | > 1800 s (< 900 s) | — | warning |
+
+Maximums relevés sur 24 h le 14/12/2026 : BMS 2 s ; ET112, ATS, irradiance 6 s ; `venus_*` et
+`tasmota_*` 60 s ; `shelly` 30 s ; sources d'energy-manager 600 s.
+
+Différences attendues entre une règle native et son équivalent `pq_` :
+
+| Point | Règle native | Règle PromQL |
+|-------|--------------|--------------|
+| Données | Chaque snapshot BMS (≈ 1 s) | Points redb (30 s, 60 s pour la température) |
+| Délai de déclenchement | Durée minimale | Durée minimale + jusqu'à 30 s d'écriture + jusqu'à 15 s d'évaluation |
+| `high_current` | Une instance par BMS (même courant SmartShunt) ; repli sur le courant du BMS sans SmartShunt | Une seule instance (`-venus_shunt_current_a`) ; pas de repli |
+| Valeur journalisée à l'effacement | 0 | Dernière valeur lue |
+
+Limite des règles de fraîcheur : une source qui ne revient jamais après un redémarrage du service
+n'exporte plus d'âge ; sa série disparaît au bout de 5 minutes et l'alerte s'efface.
+
+### 14.6 API des règles
+
+`GET /api/v1/alerts/rules` : état courant.
+
+```json
+{
+  "rules_file": "/etc/daly-bms/alert-rules.toml",
+  "enabled": true,
+  "notify": false,
+  "interval_secs": 15,
+  "loaded_at_ms": 1765700000000,
+  "load_error": null,
+  "last_eval_ms": 1765700015000,
+  "last_eval_duration_ms": 4,
+  "promql": [
+    {
+      "id": "pq_soc_low", "description": "SOC bas", "expr": "bms_soc",
+      "above": null, "below": 20.0, "clear": 25.0, "for_secs": 300,
+      "severity": "warning", "cooldown_secs": 900,
+      "error": null,
+      "instances": [
+        { "labels": { "bms_id": "0x03" }, "phase": "pending", "since_ms": 1765699900000,
+          "value": 19.4, "last_notified_ms": null }
+      ]
+    }
+  ],
+  "native": [
+    { "id": "soc_low", "description": "SOC bas", "severity": "warning", "firing": [] }
+  ]
+}
+```
+
+`instances` liste les instances en attente (`pending`), déclenchées (`firing`) ou effacées dont le
+cooldown court encore (`inactive`).
+
+`POST /api/v1/alerts/rules/reload` : relit le fichier du Pi5. Aucun contenu n'est accepté dans la
+requête : seul le fichier sur disque fait foi.
+
+| Réponse | Cas |
+|---------|-----|
+| `200 {"ok": true, "rules": 14, "errors": []}` | Fichier valide, règles remplacées ; instances des règles retirées oubliées |
+| `422 {"ok": false, "rules": 0, "errors": [...]}` | Fichier absent ou invalide ; règles précédentes conservées |
+| `503` | AlertEngine désactivé |
 
 ---
 

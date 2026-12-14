@@ -722,9 +722,15 @@ pub struct AlertsConfig {
     /// Voir `bridges::daily_report`.
     #[serde(default = "default_daily_report_time")]
     pub daily_report_time: String,
+    /// Fichier des règles d'alerte PromQL (modèle : `contrib/alert-rules.toml`,
+    /// référence : docs/alertes.md). Fichier absent ou chemin vide = évaluation
+    /// PromQL désactivée ; fichier invalide = désactivée, erreurs au journal.
+    #[serde(default = "default_alert_rules_file")]
+    pub rules_file: String,
 }
 
 fn default_daily_report_time() -> String { "21:00".into() }
+fn default_alert_rules_file() -> String { "/etc/daly-bms/alert-rules.toml".into() }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AlertThresholds {

@@ -9,16 +9,50 @@
 //! - Les événements sont journalisés dans SQLite (table `alert_events`).
 //! - Les notifications sont envoyées par Telegram avec cooldown.
 //! - Les méthodes `query_events`, `count_stats`, `acknowledge` permettent l'accès API.
+//! - Règles PromQL (fichier `[alerts] rules_file`) : logique dans `alert_rules`,
+//!   boucle dans `alerts_promql`, état et journal communs ici.
+//! - L'état « déclenchée » et le cooldown de chaque instance (natives comprises) sont
+//!   persistés dans la table `alert_state` et relus au démarrage : le redémarrage
+//!   quotidien ne renvoie plus une alerte déjà notifiée.
 
+use crate::bridges::alert_rules::{self, InstanceState, Phase, RuleCfg, RulesFile};
 use crate::config::AlertsConfig;
 use crate::state::AppState;
 use daly_bms_core::types::BmsSnapshot;
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
+
+/// Identifiants des règles BMS natives ([`build_rules`]), réservés : une règle
+/// PromQL ne peut pas les reprendre.
+pub const NATIVE_RULE_IDS: [&str; 9] = [
+    "cell_ovp", "cell_uvp", "cell_imbalance", "soc_low", "soc_critical",
+    "temp_high", "high_current", "pack_ovp", "pack_uvp",
+];
+
+/// Origine d'un événement ou d'un état : règle BMS native ou règle PromQL.
+pub const ORIGIN_BMS: &str = "bms";
+pub const ORIGIN_PROMQL: &str = "promql";
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Étiquette d'instance d'une règle native, au format des métriques (`bms_id="0x01"`).
+fn native_instance(addr: u8) -> String {
+    let mut l = BTreeMap::new();
+    l.insert("bms_id".to_string(), format!("0x{addr:02x}"));
+    alert_rules::instance_key(&l)
+}
+
+fn native_addr(instance: &str) -> Option<u8> {
+    let labels = alert_rules::key_labels(instance);
+    let id = labels.get("bms_id")?;
+    u8::from_str_radix(id.strip_prefix("0x")?, 16).ok()
+}
 
 // =============================================================================
 // Types publics pour l'API REST
@@ -28,6 +62,7 @@ use tracing::{error, info, warn};
 #[derive(Debug, Clone, Serialize)]
 pub struct AlertEventRow {
     pub id:              i64,
+    /// Adresse du BMS (règles natives) ; 0 pour une règle PromQL.
     pub bms_address:     u8,
     pub rule_id:         String,
     pub description:     String,
@@ -37,6 +72,104 @@ pub struct AlertEventRow {
     pub timestamp:       String,
     pub acknowledged:    bool,
     pub acknowledged_at: Option<String>,
+    /// `bms` ou `promql`.
+    pub origin:          String,
+    /// Étiquettes de l'instance (objet JSON) ; vide pour les événements antérieurs.
+    pub labels:          String,
+}
+
+/// Ligne à écrire dans le journal.
+#[derive(Debug, Clone)]
+pub(crate) struct JournalEntry {
+    pub origin:      &'static str,
+    pub bms_address: u8,
+    pub rule_id:     String,
+    pub description: String,
+    pub severity:    String,
+    pub event:       &'static str,
+    pub value:       f64,
+    pub labels:      String,
+}
+
+/// Écriture SQLite groupée (une transaction par lot, sous `spawn_blocking`).
+#[derive(Debug, Clone)]
+pub(crate) enum DbOp {
+    Event(JournalEntry),
+    Upsert { origin: &'static str, rule_id: String, instance: String, state: InstanceState },
+    Delete { rule_id: String, instance: String },
+}
+
+/// Règles PromQL chargées et état de leurs instances.
+#[derive(Default)]
+pub(crate) struct PromqlRules {
+    /// Chemin du fichier (`[alerts] rules_file`) ; vide = désactivé.
+    pub path:         String,
+    /// Règles en vigueur ; `None` = évaluation PromQL désactivée.
+    pub file:         Option<Arc<RulesFile>>,
+    pub loaded_at_ms: Option<i64>,
+    /// Erreurs du dernier chargement refusé (règles précédentes conservées).
+    pub load_error:   Option<Vec<String>>,
+    /// rule_id → clé d'instance → état.
+    pub instances:    HashMap<String, HashMap<String, InstanceState>>,
+    pub last_eval_ms: Option<i64>,
+    pub last_eval_duration_ms: Option<u64>,
+    /// rule_id → erreur de la dernière évaluation.
+    pub eval_errors:  HashMap<String, String>,
+}
+
+/// Lecture du fichier de règles. `Ok(None)` : chemin vide ou fichier absent
+/// (évaluation PromQL désactivée).
+pub fn load_rules_file(path: &str) -> Result<Option<RulesFile>, Vec<String>> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => alert_rules::parse_rules(&text, &NATIVE_RULE_IDS).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(vec![format!("lecture de {path} : {e}")]),
+    }
+}
+
+/// État d'une règle PromQL pour l'API.
+#[derive(Debug, Clone, Serialize)]
+pub struct PromqlRuleStatus {
+    #[serde(flatten)]
+    pub rule:      RuleCfg,
+    pub error:     Option<String>,
+    pub instances: Vec<InstanceStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstanceStatus {
+    pub labels: BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub state:  InstanceState,
+}
+
+/// Règle native pour l'API : BMS sur lesquels elle est déclenchée.
+#[derive(Debug, Clone, Serialize)]
+pub struct NativeRuleStatus {
+    pub id:          &'static str,
+    pub description: &'static str,
+    pub severity:    &'static str,
+    pub firing:      Vec<String>,
+}
+
+/// Réponse de `GET /api/v1/alerts/rules`.
+#[derive(Debug, Clone, Serialize)]
+pub struct AlertRulesStatus {
+    pub rules_file:     String,
+    /// Règles PromQL chargées et évaluées.
+    pub enabled:        bool,
+    /// `false` = observation (journal et `alerts_firing`, aucune notification).
+    pub notify:         bool,
+    pub interval_secs:  u64,
+    pub loaded_at_ms:   Option<i64>,
+    pub load_error:     Option<Vec<String>>,
+    pub last_eval_ms:   Option<i64>,
+    pub last_eval_duration_ms: Option<u64>,
+    pub promql:         Vec<PromqlRuleStatus>,
+    pub native:         Vec<NativeRuleStatus>,
 }
 
 /// Compteurs agrégés pour le dashboard.
@@ -62,7 +195,7 @@ pub enum Severity {
 }
 
 impl Severity {
-    fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(&self) -> &'static str {
         match self {
             Self::Warning  => "warning",
             Self::Critical => "critical",
@@ -73,12 +206,31 @@ impl Severity {
 /// État d'une règle pour une clé (adresse BMS, rule_id).
 #[derive(Debug, Clone, Default)]
 struct RuleState {
-    /// Règle actuellement déclenchée (notification envoyée).
-    active:         bool,
-    /// Dernière notification envoyée (pour cooldown).
-    last_notified:  Option<Instant>,
-    /// Instant où la condition a commencé à être vraie (pour `min_duration`).
-    pending_since:  Option<Instant>,
+    /// Règle actuellement déclenchée (même si le cooldown a retenu la notification).
+    active:          bool,
+    /// Début du déclenchement en cours (horodatage Unix ms, persisté).
+    active_since_ms: i64,
+    /// Valeur au déclenchement.
+    value:           f64,
+    /// Dernière notification envoyée (horodatage Unix ms, persisté : cooldown).
+    last_notified_ms: Option<i64>,
+    /// Instant où la condition a commencé à être vraie (pour `min_duration`,
+    /// non persisté : l'attente repart de zéro après un redémarrage).
+    pending_since:   Option<Instant>,
+}
+
+impl RuleState {
+    fn persisted(&self) -> InstanceState {
+        InstanceState {
+            phase: if self.active {
+                Phase::Firing { since_ms: self.active_since_ms }
+            } else {
+                Phase::Inactive
+            },
+            value: self.value,
+            last_notified_ms: self.last_notified_ms,
+        }
+    }
 }
 
 /// Contexte d'évaluation passé à chaque règle.
@@ -116,10 +268,25 @@ pub struct AlertEngine {
     states: Mutex<HashMap<(u8, &'static str), RuleState>>,
     db:     Mutex<Connection>,
     pub cfg: AlertsConfig,
+    pub(crate) promql: Mutex<PromqlRules>,
+}
+
+/// Événement d'une règle native, collecté sous le verrou puis traité hors verrou.
+struct NativeEvent {
+    addr:        u8,
+    rule_id:     &'static str,
+    description: &'static str,
+    severity:    &'static str,
+    value:       f32,
+    triggered:   bool,
+    notify:      bool,
+    state:       InstanceState,
 }
 
 impl AlertEngine {
-    /// Crée le moteur d'alertes et initialise la base SQLite.
+    /// Crée le moteur d'alertes, initialise la base SQLite, relit l'état persisté
+    /// et charge le fichier de règles PromQL (absent ou invalide : évaluation
+    /// PromQL désactivée, jamais d'échec du service pour autant).
     pub fn new(cfg: AlertsConfig) -> anyhow::Result<Arc<Self>> {
         let db = Connection::open(&cfg.db_path)?;
         // Audit 2026-06 §10 : WAL (les lectures API ne bloquent plus l'INSERT
@@ -133,11 +300,99 @@ impl AlertEngine {
         }
         init_db(&db)?;
 
+        let rules = build_rules(&cfg);
+        let persisted = load_states(&db)?;
+
+        // ── État des règles natives ─────────────────────────────────────────
+        let mut states: HashMap<(u8, &'static str), RuleState> = HashMap::new();
+        for (origin, rule_id, instance, s) in &persisted {
+            if origin != ORIGIN_BMS {
+                continue;
+            }
+            let (Some(rule), Some(addr)) =
+                (rules.iter().find(|r| r.id == rule_id), native_addr(instance))
+            else {
+                continue;
+            };
+            let s = alert_rules::restored(s.clone());
+            let (active, since) = match s.phase {
+                Phase::Firing { since_ms } => (true, since_ms),
+                _ => (false, 0),
+            };
+            states.insert(
+                (addr, rule.id),
+                RuleState {
+                    active,
+                    active_since_ms: since,
+                    value: s.value,
+                    last_notified_ms: s.last_notified_ms,
+                    pending_since: None,
+                },
+            );
+        }
+        let native_firing = states.values().filter(|s| s.active).count();
+
+        // ── Règles PromQL ───────────────────────────────────────────────────
+        let mut promql = PromqlRules { path: cfg.rules_file.clone(), ..Default::default() };
+        match load_rules_file(&cfg.rules_file) {
+            Ok(Some(file)) => {
+                let ids: Vec<&str> = file.rules.iter().map(|r| r.id.as_str()).collect();
+                for (origin, rule_id, instance, s) in &persisted {
+                    if origin != ORIGIN_PROMQL {
+                        continue;
+                    }
+                    if ids.contains(&rule_id.as_str()) {
+                        promql
+                            .instances
+                            .entry(rule_id.clone())
+                            .or_default()
+                            .insert(instance.clone(), alert_rules::restored(s.clone()));
+                    } else {
+                        // Règle retirée du fichier pendant l'arrêt : état oublié.
+                        db.execute(
+                            "DELETE FROM alert_state WHERE rule_id = ?1 AND instance = ?2",
+                            params![rule_id, instance],
+                        )?;
+                    }
+                }
+                info!(
+                    path = %cfg.rules_file,
+                    rules = file.rules.len(),
+                    notify = file.notify,
+                    interval_secs = file.interval_secs,
+                    "Règles d'alerte PromQL chargées"
+                );
+                promql.file = Some(Arc::new(file));
+                promql.loaded_at_ms = Some(now_ms());
+            }
+            Ok(None) => info!(
+                path = %cfg.rules_file,
+                "Règles d'alerte PromQL : aucun fichier — évaluation PromQL désactivée"
+            ),
+            Err(errs) => {
+                for e in &errs {
+                    warn!("Règles d'alerte PromQL : {e}");
+                }
+                warn!(path = %cfg.rules_file, "Règles d'alerte PromQL invalides — évaluation PromQL désactivée");
+                promql.load_error = Some(errs);
+            }
+        }
+        let promql_firing = promql
+            .instances
+            .values()
+            .flat_map(|m| m.values())
+            .filter(|s| matches!(s.phase, Phase::Firing { .. }))
+            .count();
+        if native_firing + promql_firing > 0 {
+            info!(native_firing, promql_firing, "Alertes déclenchées relues depuis SQLite");
+        }
+
         let engine = Arc::new(Self {
-            rules:  build_rules(&cfg),
-            states: Mutex::new(HashMap::new()),
+            rules,
+            states: Mutex::new(states),
             db:     Mutex::new(db),
             cfg,
+            promql: Mutex::new(promql),
         });
         Ok(engine)
     }
@@ -145,11 +400,15 @@ impl AlertEngine {
     /// Évalue toutes les règles sur un snapshot et envoie les notifications.
     ///
     /// `shunt_current_a` : courant SmartShunt courant (None si non disponible).
+    ///
+    /// Chaque déclenchement est journalisé, même quand le cooldown retient la
+    /// notification (docs/alertes.md : le journal n'est pas soumis au cooldown).
     pub async fn evaluate(self: &Arc<Self>, snap: &BmsSnapshot, shunt_current_a: Option<f32>) {
         let ctx = AlertContext { snap, cfg: &self.cfg, shunt_current_a };
+        let now = now_ms();
 
         // Collecter les actions (sans tenir le Mutex pendant les await)
-        let mut notifications: Vec<(u8, &'static str, &'static str, &'static str, f32, bool)> = Vec::new();
+        let mut events: Vec<NativeEvent> = Vec::new();
 
         {
             let mut states = self.states.lock().unwrap();
@@ -159,33 +418,37 @@ impl AlertEngine {
 
                 if !state.active {
                     if let Some(value) = (rule.trigger)(&ctx) {
-                        if let Some(min_dur) = rule.min_duration {
-                            // Condition vraie — démarrer ou continuer le timer pending
-                            let ps = state.pending_since.get_or_insert_with(Instant::now);
-                            if ps.elapsed() >= min_dur {
-                                // Durée atteinte → déclencher
-                                state.active        = true;
-                                state.pending_since = None;
-                                let should_notify = state.last_notified
-                                    .map(|t| t.elapsed() >= rule.cooldown)
-                                    .unwrap_or(true);
-                                if should_notify {
-                                    state.last_notified = Some(Instant::now());
-                                    notifications.push((snap.address, rule.id, rule.description, rule.severity.as_str(), value, true));
-                                }
+                        // Sans durée minimale : déclenchement immédiat ; sinon la
+                        // condition doit tenir `min_duration` (timer pending).
+                        let due = match rule.min_duration {
+                            Some(min_dur) => {
+                                let ps = state.pending_since.get_or_insert_with(Instant::now);
+                                ps.elapsed() >= min_dur
                             }
-                            // Sinon : toujours en attente, pas encore déclenché
-                        } else {
-                            // Pas de durée minimale → déclencher immédiatement
-                            state.active        = true;
-                            state.pending_since = None;
-                            let should_notify = state.last_notified
-                                .map(|t| t.elapsed() >= rule.cooldown)
-                                .unwrap_or(true);
-                            if should_notify {
-                                state.last_notified = Some(Instant::now());
-                                notifications.push((snap.address, rule.id, rule.description, rule.severity.as_str(), value, true));
+                            None => true,
+                        };
+                        if due {
+                            state.active          = true;
+                            state.active_since_ms = now;
+                            state.value           = value as f64;
+                            state.pending_since   = None;
+                            let cooldown_ms = rule.cooldown.as_millis() as i64;
+                            let notify = state
+                                .last_notified_ms
+                                .is_none_or(|t| now.saturating_sub(t) >= cooldown_ms);
+                            if notify {
+                                state.last_notified_ms = Some(now);
                             }
+                            events.push(NativeEvent {
+                                addr: snap.address,
+                                rule_id: rule.id,
+                                description: rule.description,
+                                severity: rule.severity.as_str(),
+                                value,
+                                triggered: true,
+                                notify,
+                                state: state.persisted(),
+                            });
                         }
                     } else {
                         // Condition non vraie → réinitialiser le timer pending
@@ -194,51 +457,219 @@ impl AlertEngine {
                 } else if (rule.clear)(&ctx) {
                     state.active        = false;
                     state.pending_since = None;
-                    notifications.push((snap.address, rule.id, rule.description, rule.severity.as_str(), 0.0, false));
+                    events.push(NativeEvent {
+                        addr: snap.address,
+                        rule_id: rule.id,
+                        description: rule.description,
+                        severity: rule.severity.as_str(),
+                        value: 0.0,
+                        triggered: false,
+                        notify: true,
+                        state: state.persisted(),
+                    });
                 }
             }
         } // Mutex relâché ici
 
-        // Envoyer notifications hors du lock
-        for (addr, rule_id, description, severity, value, triggered) in notifications {
-            let event = if triggered { "triggered" } else { "cleared" };
-            self.log_event(addr, rule_id, description, severity, event, value).await;
+        if events.is_empty() {
+            return;
+        }
 
-            let icon   = if triggered { "🔴" } else { "✅" };
-            let action = if triggered { "DÉCLENCHÉE" } else { "EFFACÉE" };
+        // Journal + état persisté (une transaction), puis notifications hors du lock
+        let mut ops = Vec::with_capacity(events.len() * 2);
+        for ev in &events {
+            let instance = native_instance(ev.addr);
+            ops.push(DbOp::Event(JournalEntry {
+                origin:      ORIGIN_BMS,
+                bms_address: ev.addr,
+                rule_id:     ev.rule_id.to_string(),
+                description: ev.description.to_string(),
+                severity:    ev.severity.to_string(),
+                event:       if ev.triggered { "triggered" } else { "cleared" },
+                value:       ev.value as f64,
+                labels:      instance.clone(),
+            }));
+            ops.push(DbOp::Upsert {
+                origin: ORIGIN_BMS,
+                rule_id: ev.rule_id.to_string(),
+                instance,
+                state: ev.state.clone(),
+            });
+        }
+        self.persist(ops).await;
+
+        for ev in events {
+            let icon   = if ev.triggered { "🔴" } else { "✅" };
+            let action = if ev.triggered { "DÉCLENCHÉE" } else { "EFFACÉE" };
             let msg = format!(
                 "{} Alerte {} — BMS {:#04x}\nRègle : {}\nValeur : {:.2}\nSévérité : {}",
-                icon, action, addr, description, value, severity
+                icon, action, ev.addr, ev.description, ev.value, ev.severity
             );
+            if !ev.notify {
+                info!("{msg} (notification retenue : cooldown)");
+                continue;
+            }
             info!("{}", msg);
-            if !self.cfg.telegram_token.is_empty() && !self.cfg.telegram_chat_id.is_empty() {
-                if let Err(e) = send_telegram(&self.cfg.telegram_token, &self.cfg.telegram_chat_id, &msg).await {
-                    error!("Telegram erreur : {:?}", e);
-                }
+            self.notify_telegram(&msg).await;
+        }
+    }
+
+    /// Envoie un message Telegram si le canal est configuré.
+    pub(crate) async fn notify_telegram(&self, msg: &str) {
+        if !self.cfg.telegram_token.is_empty() && !self.cfg.telegram_chat_id.is_empty() {
+            if let Err(e) = send_telegram(&self.cfg.telegram_token, &self.cfg.telegram_chat_id, msg).await {
+                error!("Telegram erreur : {:?}", e);
             }
         }
     }
 
-    /// Journalise un événement. I/O SQLite déportée en `spawn_blocking`
-    /// (audit 2026-06 §10) : l'INSERT bloquait un worker tokio pendant
-    /// l'écriture disque — sensible en cas d'orage d'alertes + disque lent.
-    async fn log_event(self: &Arc<Self>, addr: u8, rule_id: &str, description: &str, severity: &str, event: &str, value: f32) {
+    /// Écrit un lot (journal + état) dans une transaction. I/O SQLite déportée en
+    /// `spawn_blocking` (audit 2026-06 §10) : l'INSERT bloquait un worker tokio
+    /// pendant l'écriture disque — sensible en cas d'orage d'alertes + disque lent.
+    pub(crate) async fn persist(self: &Arc<Self>, ops: Vec<DbOp>) {
+        if ops.is_empty() {
+            return;
+        }
         let engine = self.clone();
-        let (rule_id, description, severity, event) =
-            (rule_id.to_string(), description.to_string(), severity.to_string(), event.to_string());
         let res = tokio::task::spawn_blocking(move || {
-            if let Ok(db) = engine.db.lock() {
-                let _ = db.execute(
-                    "INSERT INTO alert_events \
-                     (bms_address, rule_id, description, severity, event, value, timestamp) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
-                    params![addr, rule_id, description, severity, event, value],
-                );
-            }
+            let mut db = engine.db.lock().unwrap();
+            apply_ops(&mut db, &ops)
         })
         .await;
-        if let Err(e) = res {
-            error!("AlertEngine log_event : tâche blocking en échec : {e}");
+        match res {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => error!("AlertEngine : écriture SQLite en échec : {e}"),
+            Err(e) => error!("AlertEngine : tâche blocking en échec : {e}"),
+        }
+    }
+
+    /// Règles natives actuellement déclenchées : (rule_id, sévérité, adresse BMS).
+    pub(crate) fn native_firing(&self) -> Vec<(&'static str, &'static str, u8)> {
+        let states = self.states.lock().unwrap();
+        let mut out: Vec<_> = states
+            .iter()
+            .filter(|(_, s)| s.active)
+            .filter_map(|((addr, id), _)| {
+                let rule = self.rules.iter().find(|r| r.id == *id)?;
+                Some((rule.id, rule.severity.as_str(), *addr))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Relit le fichier de règles PromQL. Fichier absent, illisible ou invalide :
+    /// erreurs renvoyées, règles en vigueur conservées. Succès : les instances des
+    /// règles retirées sont oubliées (mémoire et SQLite). Synchrone (I/O disque) :
+    /// à appeler sous `spawn_blocking`.
+    pub fn reload_promql_rules(&self) -> Result<usize, Vec<String>> {
+        let path = self.cfg.rules_file.clone();
+        let file = match load_rules_file(&path) {
+            Ok(Some(f)) => f,
+            Ok(None) => {
+                let errs = vec![if path.is_empty() {
+                    "[alerts] rules_file est vide".to_string()
+                } else {
+                    format!("{path} introuvable")
+                }];
+                self.promql.lock().unwrap().load_error = Some(errs.clone());
+                return Err(errs);
+            }
+            Err(errs) => {
+                self.promql.lock().unwrap().load_error = Some(errs.clone());
+                return Err(errs);
+            }
+        };
+        let n = file.rules.len();
+        let removed: Vec<(String, String)> = {
+            let mut p = self.promql.lock().unwrap();
+            let keep: Vec<&str> = file.rules.iter().map(|r| r.id.as_str()).collect();
+            let gone: Vec<String> =
+                p.instances.keys().filter(|id| !keep.contains(&id.as_str())).cloned().collect();
+            let mut removed = Vec::new();
+            for id in gone {
+                if let Some(m) = p.instances.remove(&id) {
+                    removed.extend(m.into_keys().map(|inst| (id.clone(), inst)));
+                }
+            }
+            p.eval_errors.retain(|id, _| keep.contains(&id.as_str()));
+            info!(path = %path, rules = n, notify = file.notify, "Règles d'alerte PromQL relues");
+            p.file = Some(Arc::new(file));
+            p.loaded_at_ms = Some(now_ms());
+            p.load_error = None;
+            removed
+        };
+        if !removed.is_empty() {
+            let ops: Vec<DbOp> = removed
+                .into_iter()
+                .map(|(rule_id, instance)| DbOp::Delete { rule_id, instance })
+                .collect();
+            let mut db = self.db.lock().unwrap();
+            if let Err(e) = apply_ops(&mut db, &ops) {
+                error!("AlertEngine : purge des états retirés en échec : {e}");
+            }
+        }
+        Ok(n)
+    }
+
+    /// État des règles (PromQL et natives) pour l'API.
+    pub fn rules_status(&self) -> AlertRulesStatus {
+        let p = self.promql.lock().unwrap();
+        let promql: Vec<PromqlRuleStatus> = p
+            .file
+            .as_ref()
+            .map(|f| {
+                f.rules
+                    .iter()
+                    .map(|r| {
+                        let mut instances: Vec<InstanceStatus> = p
+                            .instances
+                            .get(&r.id)
+                            .map(|m| {
+                                m.iter()
+                                    .map(|(k, s)| InstanceStatus {
+                                        labels: alert_rules::key_labels(k),
+                                        state:  s.clone(),
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        instances.sort_by(|a, b| a.labels.cmp(&b.labels));
+                        PromqlRuleStatus {
+                            rule: r.clone(),
+                            error: p.eval_errors.get(&r.id).cloned(),
+                            instances,
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let firing = self.native_firing();
+        let native: Vec<NativeRuleStatus> = self
+            .rules
+            .iter()
+            .map(|r| NativeRuleStatus {
+                id:          r.id,
+                description: r.description,
+                severity:    r.severity.as_str(),
+                firing:      firing
+                    .iter()
+                    .filter(|(id, _, _)| *id == r.id)
+                    .map(|(_, _, addr)| format!("0x{addr:02x}"))
+                    .collect(),
+            })
+            .collect();
+        AlertRulesStatus {
+            rules_file:    p.path.clone(),
+            enabled:       p.file.is_some(),
+            notify:        p.file.as_ref().is_some_and(|f| f.notify),
+            interval_secs: p.file.as_ref().map_or(alert_rules::DEFAULT_INTERVAL_SECS, |f| f.interval_secs),
+            loaded_at_ms:  p.loaded_at_ms,
+            load_error:    p.load_error.clone(),
+            last_eval_ms:  p.last_eval_ms,
+            last_eval_duration_ms: p.last_eval_duration_ms,
+            promql,
+            native,
         }
     }
 
@@ -254,6 +685,7 @@ impl AlertEngine {
         offset:        usize,
         only_active:   bool,
         severity_filter: Option<String>,
+        origin_filter: Option<&'static str>,
     ) -> rusqlite::Result<(i64, Vec<AlertEventRow>)> {
         let db = self.db.lock().unwrap();
 
@@ -263,6 +695,10 @@ impl AlertEngine {
         }
         if let Some(ref sev) = severity_filter {
             where_parts.push(format!("severity = '{}'", sev.replace('\'', "''")));
+        }
+        // Valeur prise dans les constantes ORIGIN_* (jamais une saisie brute).
+        if let Some(origin) = origin_filter {
+            where_parts.push(format!("origin = '{origin}'"));
         }
         let where_clause = if where_parts.is_empty() {
             String::new()
@@ -278,9 +714,9 @@ impl AlertEngine {
 
         let mut stmt = db.prepare(&format!(
             "SELECT id, bms_address, rule_id, description, severity, event, value, \
-                    timestamp, acknowledged, acknowledged_at \
+                    timestamp, acknowledged, acknowledged_at, origin, labels \
              FROM alert_events {} \
-             ORDER BY timestamp DESC \
+             ORDER BY timestamp DESC, id DESC \
              LIMIT {} OFFSET {}",
             where_clause, limit, offset
         ))?;
@@ -297,27 +733,35 @@ impl AlertEngine {
                 timestamp:       row.get(7)?,
                 acknowledged:    row.get::<_, i64>(8)? != 0,
                 acknowledged_at: row.get(9)?,
+                origin:          row.get(10)?,
+                labels:          row.get(11)?,
             })
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
 
         Ok((count, rows))
     }
 
-    /// Compteurs agrégés pour le dashboard.
-    pub fn count_stats(&self) -> rusqlite::Result<AlertStats> {
+    /// Compteurs agrégés pour le dashboard, toutes origines ou une seule.
+    pub fn count_stats(&self, origin_filter: Option<&'static str>) -> rusqlite::Result<AlertStats> {
         let db = self.db.lock().unwrap();
 
-        let q = |sql: &str| -> rusqlite::Result<i64> {
-            db.query_row(sql, [], |r| r.get(0))
+        // Valeur prise dans les constantes ORIGIN_* (jamais une saisie brute).
+        let origin = origin_filter.map(|o| format!(" AND origin = '{o}'")).unwrap_or_default();
+        let q = |cond: &str| -> rusqlite::Result<i64> {
+            db.query_row(
+                &format!("SELECT COUNT(*) FROM alert_events WHERE {cond}{origin}"),
+                [],
+                |r| r.get(0),
+            )
         };
 
         Ok(AlertStats {
-            total:          q("SELECT COUNT(*) FROM alert_events")?,
-            triggered:      q("SELECT COUNT(*) FROM alert_events WHERE event = 'triggered'")?,
-            cleared:        q("SELECT COUNT(*) FROM alert_events WHERE event = 'cleared'")?,
-            critical:       q("SELECT COUNT(*) FROM alert_events WHERE severity = 'critical'")?,
-            warning:        q("SELECT COUNT(*) FROM alert_events WHERE severity = 'warning'")?,
-            unacknowledged: q("SELECT COUNT(*) FROM alert_events WHERE acknowledged = 0 AND event = 'triggered'")?,
+            total:          q("1 = 1")?,
+            triggered:      q("event = 'triggered'")?,
+            cleared:        q("event = 'cleared'")?,
+            critical:       q("severity = 'critical'")?,
+            warning:        q("severity = 'warning'")?,
+            unacknowledged: q("acknowledged = 0 AND event = 'triggered'")?,
         })
     }
 
@@ -553,8 +997,99 @@ fn init_db(conn: &Connection) -> rusqlite::Result<()> {
     let _ = conn.execute("ALTER TABLE alert_events ADD COLUMN severity TEXT NOT NULL DEFAULT 'warning'", []);
     let _ = conn.execute("ALTER TABLE alert_events ADD COLUMN acknowledged INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE alert_events ADD COLUMN acknowledged_at TEXT", []);
+    let _ = conn.execute("ALTER TABLE alert_events ADD COLUMN origin TEXT NOT NULL DEFAULT 'bms'", []);
+    let _ = conn.execute("ALTER TABLE alert_events ADD COLUMN labels TEXT NOT NULL DEFAULT ''", []);
+
+    // État courant des instances (déclenchée + cooldown), relu au démarrage.
+    // Une ligne par (règle, instance) ; les identifiants natifs et PromQL sont
+    // disjoints (validation du fichier de règles).
+    conn.execute_batch("
+        CREATE INDEX IF NOT EXISTS idx_alert_origin
+            ON alert_events(origin);
+        CREATE TABLE IF NOT EXISTS alert_state (
+            rule_id          TEXT    NOT NULL,
+            instance         TEXT    NOT NULL,
+            origin           TEXT    NOT NULL,
+            phase            TEXT    NOT NULL,
+            since_ms         INTEGER NOT NULL DEFAULT 0,
+            last_notified_ms INTEGER,
+            value            REAL    NOT NULL DEFAULT 0,
+            PRIMARY KEY (rule_id, instance)
+        );
+    ")?;
 
     Ok(())
+}
+
+/// Relit la table `alert_state` : (origin, rule_id, instance, état).
+fn load_states(conn: &Connection) -> rusqlite::Result<Vec<(String, String, String, InstanceState)>> {
+    let mut stmt = conn.prepare(
+        "SELECT origin, rule_id, instance, phase, since_ms, last_notified_ms, value FROM alert_state",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            let phase: String = r.get(3)?;
+            let since_ms: i64 = r.get(4)?;
+            let phase = match phase.as_str() {
+                "firing" => Phase::Firing { since_ms },
+                "pending" => Phase::Pending { since_ms },
+                _ => Phase::Inactive,
+            };
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                InstanceState { phase, value: r.get(6)?, last_notified_ms: r.get(5)? },
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// SQLite range NaN en NULL, refusé par les colonnes `value REAL NOT NULL` (et
+/// une valeur refusée ferait échouer tout le lot) : valeur non finie → 0.
+fn sql_value(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// Applique un lot d'écritures dans une transaction.
+fn apply_ops(conn: &mut Connection, ops: &[DbOp]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    for op in ops {
+        match op {
+            DbOp::Event(e) => {
+                tx.execute(
+                    "INSERT INTO alert_events \
+                     (bms_address, rule_id, description, severity, event, value, timestamp, origin, labels) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'), ?7, ?8)",
+                    params![e.bms_address, e.rule_id, e.description, e.severity, e.event, sql_value(e.value), e.origin, e.labels],
+                )?;
+            }
+            DbOp::Upsert { origin, rule_id, instance, state } => {
+                let (phase, since_ms) = match state.phase {
+                    Phase::Firing { since_ms } => ("firing", since_ms),
+                    Phase::Pending { since_ms } => ("pending", since_ms),
+                    Phase::Inactive => ("inactive", 0),
+                };
+                tx.execute(
+                    "INSERT INTO alert_state \
+                     (rule_id, instance, origin, phase, since_ms, last_notified_ms, value) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                     ON CONFLICT(rule_id, instance) DO UPDATE SET \
+                     origin = excluded.origin, phase = excluded.phase, since_ms = excluded.since_ms, \
+                     last_notified_ms = excluded.last_notified_ms, value = excluded.value",
+                    params![rule_id, instance, origin, phase, since_ms, state.last_notified_ms, sql_value(state.value)],
+                )?;
+            }
+            DbOp::Delete { rule_id, instance } => {
+                tx.execute(
+                    "DELETE FROM alert_state WHERE rule_id = ?1 AND instance = ?2",
+                    params![rule_id, instance],
+                )?;
+            }
+        }
+    }
+    tx.commit()
 }
 
 // =============================================================================
@@ -583,5 +1118,151 @@ pub async fn run_alert_engine(
         let shunt_current_a = state.venus_smartshunt_get().await
             .and_then(|s| s.current_a);
         engine.evaluate(&snap, shunt_current_a).await;
+    }
+}
+
+// =============================================================================
+// Tests
+// =============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Base SQLite et fichier de règles temporaires, supprimés en fin de test.
+    struct Tmp(std::path::PathBuf);
+    impl Tmp {
+        fn new(name: &str) -> Self {
+            let d = std::env::temp_dir().join(format!("alerts-test-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Self(d)
+        }
+        fn cfg(&self, rules: Option<&str>) -> AlertsConfig {
+            let rules_file = self.0.join("rules.toml");
+            if let Some(text) = rules {
+                std::fs::write(&rules_file, text).unwrap();
+            }
+            AlertsConfig {
+                db_path: self.0.join("alerts.db").to_string_lossy().into_owned(),
+                rules_file: rules_file.to_string_lossy().into_owned(),
+                ..Default::default()
+            }
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const RULES: &str = r#"
+        notify = false
+        [[rule]]
+        id = "pq_soc_low"
+        expr = "bms_soc"
+        below = 20
+        clear = 25
+    "#;
+
+    #[test]
+    fn native_ids_match_built_rules() {
+        let ids: Vec<&str> = build_rules(&AlertsConfig::default()).iter().map(|r| r.id).collect();
+        assert_eq!(ids, NATIVE_RULE_IDS);
+    }
+
+    #[test]
+    fn native_instance_roundtrip() {
+        assert_eq!(native_instance(1), r#"{"bms_id":"0x01"}"#);
+        assert_eq!(native_addr(&native_instance(0x2a)), Some(0x2a));
+        assert_eq!(native_addr("{}"), None);
+    }
+
+    #[test]
+    fn state_is_restored_after_restart() {
+        let tmp = Tmp::new("restore");
+        let cfg = tmp.cfg(Some(RULES));
+        {
+            let e = AlertEngine::new(cfg.clone()).unwrap();
+            assert!(e.rules_status().enabled);
+            let firing = |since_ms| InstanceState {
+                phase: Phase::Firing { since_ms },
+                value: 1.0,
+                last_notified_ms: Some(since_ms),
+            };
+            let ops = vec![
+                DbOp::Upsert { origin: ORIGIN_BMS, rule_id: "cell_ovp".into(), instance: native_instance(1), state: firing(10) },
+                DbOp::Upsert { origin: ORIGIN_PROMQL, rule_id: "pq_soc_low".into(), instance: native_instance(3), state: firing(20) },
+                DbOp::Upsert {
+                    origin: ORIGIN_PROMQL,
+                    rule_id: "pq_soc_low".into(),
+                    instance: native_instance(2),
+                    state: InstanceState { phase: Phase::Pending { since_ms: 5 }, value: 19.0, last_notified_ms: None },
+                },
+                DbOp::Upsert { origin: ORIGIN_PROMQL, rule_id: "retiree".into(), instance: "{}".into(), state: firing(30) },
+                DbOp::Event(JournalEntry {
+                    origin: ORIGIN_PROMQL,
+                    bms_address: 0,
+                    rule_id: "pq_soc_low".into(),
+                    description: "SOC bas".into(),
+                    severity: "warning".into(),
+                    event: "triggered",
+                    value: f64::NAN,
+                    labels: native_instance(3),
+                }),
+            ];
+            apply_ops(&mut e.db.lock().unwrap(), &ops).unwrap();
+        }
+
+        let e = AlertEngine::new(cfg).unwrap();
+        assert_eq!(e.native_firing(), vec![("cell_ovp", "critical", 1)]);
+        let st = e.rules_status();
+        let pq = &st.promql[0];
+        assert_eq!(pq.instances.len(), 2);
+        let phases: Vec<_> = pq.instances.iter().map(|i| i.state.phase).collect();
+        assert!(phases.contains(&Phase::Firing { since_ms: 20 }));
+        assert!(phases.contains(&Phase::Inactive), "attente repartie de zéro");
+        // Ligne d'une règle retirée du fichier : supprimée au démarrage.
+        let n: i64 = e.db.lock().unwrap()
+            .query_row("SELECT COUNT(*) FROM alert_state WHERE rule_id = 'retiree'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        // Valeur NaN journalisée comme 0 (colonne NOT NULL), origine et étiquettes lues.
+        let (_, rows) = e.query_events(10, 0, false, None, Some(ORIGIN_PROMQL)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].value, 0.0);
+        assert_eq!(rows[0].labels, native_instance(3));
+        assert_eq!(e.count_stats(Some(ORIGIN_BMS)).unwrap().total, 0);
+        assert_eq!(e.count_stats(None).unwrap().total, 1);
+    }
+
+    #[test]
+    fn missing_or_invalid_rules_file_disables_promql_only() {
+        let tmp = Tmp::new("files");
+        let e = AlertEngine::new(tmp.cfg(None)).unwrap();
+        let st = e.rules_status();
+        assert!(!st.enabled);
+        assert!(st.load_error.is_none());
+        assert!(e.reload_promql_rules().is_err(), "fichier absent : refusé");
+
+        let e = AlertEngine::new(tmp.cfg(Some("[[rule]]\nid = \"x\"\nexpr = \"rate(\"\n"))).unwrap();
+        let st = e.rules_status();
+        assert!(!st.enabled);
+        assert!(st.load_error.is_some());
+        assert_eq!(st.native.len(), 9, "règles natives toujours actives");
+
+        // Fichier corrigé : relu sans redémarrage.
+        std::fs::write(tmp.0.join("rules.toml"), RULES).unwrap();
+        assert_eq!(e.reload_promql_rules(), Ok(1));
+        let st = e.rules_status();
+        assert!(st.enabled && st.load_error.is_none());
+
+        // Fichier de nouveau cassé : refusé, règles en vigueur conservées.
+        std::fs::write(tmp.0.join("rules.toml"), "interval_secs = 0").unwrap();
+        assert!(e.reload_promql_rules().is_err());
+        let st = e.rules_status();
+        assert!(st.enabled);
+        assert_eq!(st.promql.len(), 1);
+        assert!(st.load_error.is_some());
     }
 }

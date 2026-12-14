@@ -274,6 +274,21 @@ async fn main() -> anyhow::Result<()> {
     if args.check_config {
         if config_from_file {
             println!("Config OK");
+            // Règles d'alerte PromQL : un fichier présent doit être valide.
+            let path = &config.alerts.rules_file;
+            match alerts::load_rules_file(path) {
+                Ok(Some(f)) => println!(
+                    "Règles d'alerte PromQL OK : {} règle(s), notify = {} ({path})",
+                    f.rules.len(), f.notify
+                ),
+                Ok(None) => println!("Règles d'alerte PromQL : aucun fichier ({path}) — évaluation désactivée"),
+                Err(errs) => {
+                    for e in &errs {
+                        eprintln!("Règles d'alerte PromQL : {e}");
+                    }
+                    anyhow::bail!("--check-config : règles d'alerte PromQL invalides ({path})");
+                }
+            }
             return Ok(());
         }
         anyhow::bail!("--check-config : aucun fichier de config trouvé");
@@ -451,6 +466,12 @@ async fn main() -> anyhow::Result<()> {
         spawn_critical({
             let (s, e) = (state.clone(), engine.clone());
             async move { alerts::run_alert_engine(s, e, rx).await }
+        });
+        // Règles PromQL + série alerts_firing (natives comprises). Boucle infinie
+        // qui saute ses cycles tant que redb n'est pas ouvert.
+        spawn_critical({
+            let (s, e) = (state.clone(), engine.clone());
+            async move { crate::bridges::alerts_promql::run_promql_alerts(s, e).await }
         });
     }
 

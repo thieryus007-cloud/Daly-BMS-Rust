@@ -104,10 +104,10 @@ set ops `and`/`or`/`unless`, vector matching `on`/`ignoring`/`group_left|right`,
 
 | Métrique              | Unité | Labels supplémentaires |
 |-----------------------|-------|------------------------|
-| `bms_cell_voltage`    | mV    | `cell` (1…N)           |
+| `bms_cell_voltage`    | V     | `cell` (1…N)           |
 | `bms_cell_balancing`  | 0/1   | `cell`                 |
-| `bms_min_cell_voltage`| mV    | —                      |
-| `bms_max_cell_voltage`| mV    | —                      |
+| `bms_min_cell_voltage`| V     | —                      |
+| `bms_max_cell_voltage`| V     | —                      |
 | `bms_cell_delta_mv`   | mV    | Delta max−min          |
 
 #### Températures
@@ -591,6 +591,24 @@ pvinv_power_w
 **Requête :**
 ```promql
 rate(rule_eval_total[5m])
+```
+
+---
+
+### 17. Alertes — AlertEngine
+
+**Labels :** `rule`, `severity` (`warning` | `critical`), `origin` (`bms` | `promql`), plus les
+étiquettes de l'instance (`bms_id`, `source`…). Écrite toutes les `interval_secs` (15 s) par
+`daly-bms-server` ; référence : [alertes.md §14.4](./alertes.md#144-série-alerts_firing).
+
+| Métrique        | Valeur | Description                                                  |
+|-----------------|--------|--------------------------------------------------------------|
+| `alerts_firing` | 1 / 0  | 1 tant que l'alerte est déclenchée, 0 une fois à l'effacement |
+
+**Requêtes :**
+```promql
+sum(alerts_firing)                    # nombre d'alertes déclenchées
+alerts_firing{origin="promql"}        # règles PromQL déclenchées
 ```
 
 ---

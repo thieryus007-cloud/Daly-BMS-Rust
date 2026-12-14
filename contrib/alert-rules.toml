@@ -1,0 +1,189 @@
+# Règles d'alerte PromQL du daly-bms-server (AlertEngine v2).
+#
+# Emplacement sur le Pi5 : /etc/daly-bms/alert-rules.toml (clé [alerts] rules_file
+# de config.toml ; c'est la valeur par défaut). Fichier absent = évaluation PromQL
+# désactivée. Ce fichier ne contient aucun secret.
+#
+# Vérifier avant de l'activer :
+#   daly-bms-server --config /etc/daly-bms/config.toml --check-config
+# Prendre en compte une modification sans redémarrer :
+#   curl -X POST http://localhost:8080/api/v1/alerts/rules/reload
+#   (fichier refusé → HTTP 422 + erreurs, règles précédentes conservées)
+# État courant : GET /api/v1/alerts/rules, ou la page Alertes.
+#
+# Référence complète (sémantique, comparaison avec les règles natives) :
+# docs/alertes.md § « Règles PromQL ».
+#
+# Champs d'une règle [[rule]] :
+#   id            identifiant unique, [a-z][a-z0-9_]*, distinct des 9 règles natives
+#   description   texte du journal et des notifications
+#   expr          expression PromQL (vecteur instantané) ; une instance par série
+#   above / below seuil de déclenchement (exclusifs) ; sans seuil, toute série
+#                 renvoyée déclenche (la condition est alors dans expr)
+#   clear         seuil d'effacement (hystérésis) ; sans clear, effacement dès
+#                 que la condition de déclenchement n'est plus vraie
+#   for_secs      durée pendant laquelle la condition doit tenir (défaut 0)
+#   severity      warning (défaut) | critical
+#   cooldown_secs délai minimal entre deux notifications d'une même instance
+#                 (défaut 900) ; le journal enregistre tout, cooldown ou pas
+#
+# Une série absente du résultat efface l'alerte de son instance. Une requête en
+# échec ne change rien (l'erreur est affichée dans l'état des règles).
+# Résolution : les métriques BMS sont écrites toutes les 30 s
+# ([metrics_store] raw_write_interval_secs), bms_temp_max toutes les 60 s.
+
+# Intervalle d'évaluation (secondes, 5 à 3600).
+interval_secs = 15
+
+# false = observation : journal (origine « promql ») et série alerts_firing, aucune
+# notification Telegram. Passer à true après comparaison avec les règles natives.
+notify = false
+
+# ── Équivalents PromQL des 9 règles natives (seuils de production 14/12/2026) ──
+# Préfixe pq_ : les deux jeux tournent en parallèle pendant l'observation.
+
+[[rule]]
+id = "pq_cell_ovp"
+description = "Sur-tension cellule"
+expr = "bms_max_cell_voltage"
+above = 3.60
+clear = 3.55
+severity = "critical"
+cooldown_secs = 300
+
+[[rule]]
+id = "pq_cell_uvp"
+description = "Sous-tension cellule"
+expr = "bms_min_cell_voltage"
+below = 2.90
+clear = 2.95
+severity = "critical"
+cooldown_secs = 300
+
+[[rule]]
+id = "pq_cell_imbalance"
+description = "Déséquilibre cellules"
+expr = "bms_cell_delta_mv"
+above = 100
+clear = 90
+severity = "warning"
+cooldown_secs = 600
+
+[[rule]]
+id = "pq_soc_low"
+description = "SOC bas"
+expr = "bms_soc"
+below = 20
+clear = 25
+for_secs = 300
+severity = "warning"
+cooldown_secs = 900
+
+[[rule]]
+id = "pq_soc_critical"
+description = "SOC critique"
+expr = "bms_soc"
+below = 15
+clear = 17
+for_secs = 180
+severity = "critical"
+cooldown_secs = 300
+
+[[rule]]
+id = "pq_temp_high"
+description = "Sur-température batterie"
+expr = "bms_temp_max"
+above = 45
+clear = 43
+for_secs = 180
+severity = "critical"
+cooldown_secs = 300
+
+# Courant de décharge du SmartShunt (négatif = décharge, convention Victron).
+# La règle native vaut pour chaque BMS (3 instances sur le même courant) ; celle-ci
+# n'a qu'une instance. Sans SmartShunt, la native se rabat sur le courant du BMS.
+[[rule]]
+id = "pq_high_current"
+description = "Sur-courant décharge"
+expr = "-venus_shunt_current_a"
+above = 100
+clear = 95
+for_secs = 120
+severity = "warning"
+cooldown_secs = 60
+
+[[rule]]
+id = "pq_pack_ovp"
+description = "Tension pack trop haute"
+expr = "bms_voltage"
+above = 57
+clear = 56.5
+for_secs = 60
+severity = "critical"
+cooldown_secs = 300
+
+[[rule]]
+id = "pq_pack_uvp"
+description = "Tension pack trop basse"
+expr = "bms_voltage"
+below = 44
+clear = 44.5
+for_secs = 60
+severity = "critical"
+cooldown_secs = 300
+
+# ── Sources muettes (nouveau) ───────────────────────────────────────────────────
+# Âge de la dernière donnée reçue, exporté toutes les 30 s. Valeurs maximales
+# relevées sur 24 h le 14/12/2026 : BMS 2 s ; ET112, ATS, irradiance 6 s ;
+# venus_* et tasmota_* 60 s ; shelly 30 s ; sources d'energy-manager 600 s.
+# Limite : une source jamais revenue après un redémarrage du service n'exporte
+# plus d'âge ; sa série disparaît après 5 min et l'alerte s'efface.
+
+[[rule]]
+id = "source_stale_bms"
+description = "BMS muet (RS485)"
+expr = 'source_last_update_age_seconds{source=~"bms_.*"}'
+above = 30
+clear = 10
+for_secs = 30
+severity = "critical"
+cooldown_secs = 900
+
+[[rule]]
+id = "source_stale_rs485"
+description = "Appareil RS485 muet (ET112, ATS, irradiance)"
+expr = 'source_last_update_age_seconds{source=~"et112_.*|ats|irradiance"}'
+above = 60
+clear = 20
+for_secs = 60
+severity = "warning"
+cooldown_secs = 1800
+
+[[rule]]
+id = "source_stale_venus"
+description = "Donnée Victron (GX) muette"
+expr = 'source_last_update_age_seconds{source=~"venus_.*"}'
+above = 180
+clear = 90
+for_secs = 60
+severity = "warning"
+cooldown_secs = 1800
+
+[[rule]]
+id = "source_stale_mqtt_devices"
+description = "Prise Tasmota ou Shelly muette"
+expr = 'source_last_update_age_seconds{source=~"tasmota_.*|shelly"}'
+above = 300
+clear = 120
+for_secs = 60
+severity = "warning"
+cooldown_secs = 3600
+
+[[rule]]
+id = "source_stale_energy_manager"
+description = "Source d'energy-manager muette (météo, LG ThinQ)"
+expr = "em_source_last_update_age_seconds"
+above = 1800
+clear = 900
+severity = "warning"
+cooldown_secs = 3600

@@ -2,4 +2,6 @@
 
 pub mod mqtt;
 pub mod alerts;
+pub mod alert_rules;
+pub mod alerts_promql;
 pub mod daily_report;

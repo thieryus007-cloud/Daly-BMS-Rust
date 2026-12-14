@@ -26,7 +26,7 @@
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;margin-bottom:1.25rem;">
   <div class="bms-card" style="padding:1rem;text-align:center;">
     <div style="font-size:1.6rem;font-weight:700;color:#ef4444;" id="stat-triggered">—</div>
-    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Actives</div>
+    <div style="font-size:0.75rem;color:#64748b;margin-top:0.2rem;">Déclenchements (total)</div>
   </div>
   <div class="bms-card" style="padding:1rem;text-align:center;">
     <div style="font-size:1.6rem;font-weight:700;color:#f59e0b;" id="stat-unack">—</div>
@@ -53,9 +53,24 @@
   <label style="font-size:0.8rem;color:#64748b;font-weight:500;">Statut :</label>
   <select id="filter-active" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
     <option value="">Tous</option>
-    <option value="true">Actives seulement</option>
+    <option value="true">Déclenchements seulement</option>
+  </select>
+  <label style="font-size:0.8rem;color:#64748b;font-weight:500;">Origine :</label>
+  <select id="filter-origin" onchange="loadAlerts()" style="padding:0.25rem 0.5rem;border-radius:6px;border:1px solid #cbd5e1;font-size:0.8rem;">
+    <option value="">Toutes</option>
+    <option value="bms">Règles BMS natives</option>
+    <option value="promql">Règles PromQL</option>
   </select>
   <button onclick="resetFilters()" style="padding:0.25rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f1f5f9;cursor:pointer;font-size:0.8rem;color:#64748b;">Réinitialiser</button>
+</div>
+
+<!-- Règles : état courant (natives + PromQL) -->
+<div class="bms-card" style="margin-bottom:1.25rem;">
+  <div class="bms-hdr bms-hdr-sky">
+    <div class="bms-hdr-left"><span class="bms-hdr-name">🧮 Règles d'alerte</span></div>
+    <button onclick="reloadRules()" style="margin-right:0.75rem;padding:0.2rem 0.6rem;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer;font-size:0.75rem;">Relire le fichier de règles</button>
+  </div>
+  <div id="rules-status" style="padding:0.75rem 1rem;font-size:0.8rem;color:#475569;">Chargement…</div>
 </div>
 
 <!-- Liste des événements -->
@@ -94,39 +109,120 @@ function severityBorder(sev) {
 function eventIcon(ev) {
   return ev === 'triggered' ? '🔴' : '✅';
 }
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function labelsText(json) {
+  if (!json) return '';
+  try {
+    const l = typeof json === 'string' ? JSON.parse(json) : json;
+    return Object.entries(l).map(([k, v]) => `${k}=${v}`).join(', ');
+  } catch (e) { return ''; }
+}
+function fmtMs(ms) {
+  return ms ? new Date(ms).toLocaleString('fr-FR') : '—';
+}
 
 async function loadStats() {
   try {
-    const r = await fetch('/api/v1/alerts/stats');
+    const origin = document.getElementById('filter-origin').value;
+    const r = await fetch('/api/v1/alerts/stats' + (origin ? `?origin=${origin}` : ''));
     if (!r.ok) return;
     const s = await r.json();
     document.getElementById('stat-triggered').textContent  = s.triggered;
     document.getElementById('stat-unack').textContent      = s.unacknowledged;
     document.getElementById('stat-critical').textContent   = s.critical;
     document.getElementById('stat-total').textContent      = s.total;
-
-    const badge = document.getElementById('alert-status-badge');
-    if (s.triggered > 0) {
-      badge.style.background = '#fef2f2';
-      badge.style.color      = '#dc2626';
-      badge.textContent      = s.triggered + ' alerte(s) active(s)';
-    } else {
-      badge.style.background = '#f0fdf4';
-      badge.style.color      = '#16a34a';
-      badge.textContent      = 'Aucune alerte active';
-    }
     document.getElementById('alert-ts').textContent = new Date().toLocaleTimeString('fr-FR');
   } catch(e) { /* silencieux */ }
+}
+
+// Alertes réellement déclenchées maintenant (et non le total du journal).
+function setBadge(nativeFiring, promqlFiring, observation) {
+  const badge = document.getElementById('alert-status-badge');
+  const n = nativeFiring + promqlFiring;
+  if (n > 0) {
+    badge.style.background = '#fef2f2';
+    badge.style.color      = '#dc2626';
+    badge.textContent      = `${n} alerte(s) déclenchée(s)` + (promqlFiring && observation ? ` dont ${promqlFiring} PromQL en observation` : '');
+  } else {
+    badge.style.background = '#f0fdf4';
+    badge.style.color      = '#16a34a';
+    badge.textContent      = 'Aucune alerte déclenchée';
+  }
+}
+
+function ruleCondition(r) {
+  if (r.above != null) return `> ${r.above}` + (r.clear != null ? ` (effacement < ${r.clear})` : '');
+  if (r.below != null) return `< ${r.below}` + (r.clear != null ? ` (effacement > ${r.clear})` : '');
+  return 'série présente';
+}
+
+async function loadRules() {
+  const box = document.getElementById('rules-status');
+  try {
+    const r = await fetch('/api/v1/alerts/rules');
+    if (!r.ok) { box.textContent = 'État des règles indisponible'; return; }
+    const s = await r.json();
+    const nativeFiring = s.native.reduce((n, x) => n + x.firing.length, 0);
+    const promqlFiring = s.promql.reduce((n, x) => n + x.instances.filter(i => i.phase === 'firing').length, 0);
+    setBadge(nativeFiring, promqlFiring, !s.notify);
+
+    const nat = s.native.filter(x => x.firing.length)
+      .map(x => `<span style="color:${severityColor(x.severity)};font-weight:600;">${esc(x.description)}</span> (${x.firing.map(esc).join(', ')})`);
+    let html = `<div style="margin-bottom:0.5rem;"><strong>Règles BMS natives :</strong> ${nat.length ? nat.join(' · ') : 'aucune déclenchée'}</div>`;
+
+    let mode;
+    if (!s.enabled) mode = '<span style="color:#64748b;">désactivées</span>';
+    else if (s.notify) mode = '<span style="color:#16a34a;font-weight:600;">notifications actives</span>';
+    else mode = '<span style="color:#f59e0b;font-weight:600;">observation (sans notification)</span>';
+    html += `<div style="margin-bottom:0.35rem;"><strong>Règles PromQL :</strong> ${mode} · fichier <code>${esc(s.rules_file || '—')}</code>`
+      + (s.enabled ? ` · toutes les ${s.interval_secs} s · dernière évaluation ${fmtMs(s.last_eval_ms)}` + (s.last_eval_duration_ms != null ? ` (${s.last_eval_duration_ms} ms)` : '') : '')
+      + `</div>`;
+    if (s.load_error && s.load_error.length) {
+      html += `<div style="margin:0.35rem 0;padding:0.4rem 0.6rem;border-radius:6px;background:#fef2f2;color:#b91c1c;">Dernier chargement refusé :<br>${s.load_error.map(esc).join('<br>')}</div>`;
+    }
+    if (s.promql.length) {
+      html += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.75rem;">'
+        + '<tr style="text-align:left;color:#64748b;"><th style="padding:0.25rem;">Règle</th><th>Expression</th><th>Condition</th><th>Durée</th><th>Sévérité</th><th>État</th></tr>';
+      for (const r of s.promql) {
+        const firing  = r.instances.filter(i => i.phase === 'firing');
+        const pending = r.instances.filter(i => i.phase === 'pending');
+        let st;
+        if (r.error) st = `<span style="color:#b91c1c;">erreur : ${esc(r.error)}</span>`;
+        else if (firing.length) st = firing.map(i => `<span style="color:${severityColor(r.severity)};font-weight:600;">🔴 ${esc(labelsText(i.labels)) || 'déclenchée'}</span> ${i.value.toFixed(2)}`).join('<br>');
+        else if (pending.length) st = pending.map(i => `⏳ ${esc(labelsText(i.labels))}`).join('<br>');
+        else st = '<span style="color:#16a34a;">OK</span>';
+        html += `<tr style="border-top:1px solid #e2e8f0;vertical-align:top;">`
+          + `<td style="padding:0.25rem;"><strong>${esc(r.id)}</strong><br><span style="color:#64748b;">${esc(r.description)}</span></td>`
+          + `<td><code>${esc(r.expr)}</code></td><td>${esc(ruleCondition(r))}</td><td>${r.for_secs} s</td>`
+          + `<td>${esc(r.severity)}</td><td>${st}</td></tr>`;
+      }
+      html += '</table></div>';
+    }
+    box.innerHTML = html;
+  } catch(e) { box.textContent = 'État des règles indisponible'; }
+}
+
+async function reloadRules() {
+  try {
+    const r = await fetch('/api/v1/alerts/rules/reload', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    alert(r.ok ? `Fichier relu : ${d.rules} règle(s).` : `Fichier refusé, règles précédentes conservées :\n${(d.errors || []).join('\n')}`);
+  } catch(e) { alert('Erreur réseau'); }
+  loadRules();
 }
 
 async function loadAlerts() {
   const severity = document.getElementById('filter-severity').value;
   const active   = document.getElementById('filter-active').value;
+  const origin   = document.getElementById('filter-origin').value;
   const offset   = currentPage * PAGE_SIZE;
 
   let url = `/api/v1/alerts/list?limit=${PAGE_SIZE}&offset=${offset}`;
   if (severity) url += `&severity=${severity}`;
   if (active)   url += `&active=${active}`;
+  if (origin)   url += `&origin=${origin}`;
 
   const list = document.getElementById('alerts-list');
   list.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>';
@@ -141,6 +237,7 @@ async function loadAlerts() {
     updatePagination();
     renderAlerts(data.events);
     loadStats();
+    loadRules();
   } catch(e) {
     list.innerHTML = '<div class="empty-state"><div class="empty-icon">❌</div><div class="empty-title">Erreur réseau</div></div>';
   }
@@ -165,14 +262,16 @@ function renderAlerts(events) {
       <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.15rem;">
           <span>${eventIcon(ev.event)}</span>
-          <span style="font-weight:600;font-size:0.85rem;color:${col};">${ev.description}</span>
-          <span style="font-size:0.7rem;padding:0.1rem 0.4rem;border-radius:4px;background:${border};color:${col};">${ev.severity}</span>
-          <span style="font-size:0.7rem;color:#94a3b8;">${ev.rule_id}</span>
-          <span style="font-size:0.7rem;color:#94a3b8;">BMS ${ev.bms_address}</span>
+          <span style="font-weight:600;font-size:0.85rem;color:${col};">${esc(ev.description)}</span>
+          <span style="font-size:0.7rem;padding:0.1rem 0.4rem;border-radius:4px;background:${border};color:${col};">${esc(ev.severity)}</span>
+          <span style="font-size:0.7rem;color:#94a3b8;">${esc(ev.rule_id)}</span>
+          ${ev.origin === 'promql'
+            ? `<span style="font-size:0.7rem;padding:0.1rem 0.4rem;border-radius:4px;background:#e0e7ff;color:#4338ca;">PromQL</span><span style="font-size:0.7rem;color:#94a3b8;">${esc(labelsText(ev.labels))}</span>`
+            : `<span style="font-size:0.7rem;color:#94a3b8;">BMS 0x${ev.bms_address.toString(16).padStart(2, '0')}</span>`}
         </div>
         <div style="font-size:0.75rem;color:#475569;">
           Valeur : <strong>${ev.value.toFixed(2)}</strong>
-          &nbsp;·&nbsp;${ev.timestamp}
+          &nbsp;·&nbsp;${esc(ev.timestamp)} UTC
           ${ev.acknowledged_at ? `&nbsp;·&nbsp;Ack : ${ev.acknowledged_at}` : ''}
         </div>
       </div>
@@ -203,6 +302,7 @@ function nextPage() { currentPage++; loadAlerts(); }
 function resetFilters() {
   document.getElementById('filter-severity').value = '';
   document.getElementById('filter-active').value   = '';
+  document.getElementById('filter-origin').value   = '';
   currentPage = 0;
   loadAlerts();
 }
