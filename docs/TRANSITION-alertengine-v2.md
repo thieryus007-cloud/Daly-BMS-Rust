@@ -38,19 +38,23 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 
 | Élément | État |
 |---------|------|
-| Binaire `daly-bms-server` | Compilé depuis `main` @ `ce031e5`, déployé le 14/12/2026 (service redémarré à 10:54:43 UTC) |
-| `main` sur GitHub | `fa3396d` (correctif clippy, sans changement de comportement, pas encore déployé ; partira au prochain déploiement) |
-| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `ce031e5` (`make sync` l'amènera à `fa3396d`) |
-| Page « Règles en graphe » | Branche `feat/alertes-graphe-lecture` (`c393968`), testée sur le clone du Pi5 (112 tests, clippy propre), **ni fusionnée ni déployée** : attend l'accord de l'utilisateur. Voir § 4.1 |
+| Binaire `daly-bms-server` | Compilé depuis `main` @ `ce5c23a`, déployé le 14/12/2026 (service redémarré à 14:17:31 UTC). Contient A2a (règles PromQL) et la page « Règles en graphe » |
+| `main` sur GitHub | `ce5c23a` (= binaire en service) |
+| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `ce5c23a` |
+| Page « Règles en graphe » | En service : `/dashboard/alerts/graph` (lecture seule), lien « Voir en graphe » sur `/dashboard/alerts`. Voir § 4.1 |
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
-| Retour arrière complet | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/daly-bms-server.bak-20261214-avant-aev2 /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegarde aussi de `energy-manager.bak-20261214-avant-aev2` (binaire identique à celui en service) |
+| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
 | Désactiver seulement PromQL | Supprimer `/etc/daly-bms/alert-rules.toml` puis redémarrer `daly-bms` (le relire par l'API ne suffit pas : un fichier absent est refusé et les règles en vigueur restent) |
 
 Vérifié au démarrage : règles chargées (« Règles d'alerte PromQL chargées … rules=14
 notify=false »), évaluation toutes les 15 s en 5 à 9 ms, aucune erreur de règle, aucun WARN ni
 ERROR, `test-api.sh` 22/22, page `/dashboard/alerts` servie avec le panneau des règles, RSS
 64 Mo à 12 min (référence 76 Mo, § 3.3).
+
+Déploiement de la page (14:17:31 UTC) : `test-api.sh` réussi, aucun WARN ni ERROR au journal,
+14 règles chargées, évaluation en 4 ms, aucune erreur de règle, conditions des 9 règles natives
+exposées par l'API (seuils identiques aux `pq_*`), `/dashboard/alerts/graph` servie (200).
 
 `daly-bms` redémarre chaque jour (`RuntimeMaxSec=86400`) : les PID changent, l'état des alertes
 est relu depuis `alert_state`.
@@ -143,7 +147,7 @@ sur claude.ai, hors dépôt).
 
 | Étape | Contenu | État |
 |-------|---------|------|
-| 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | Branche `feat/alertes-graphe-lecture`, testée, non déployée. Script de la page vérifié hors navigateur contre l'API réelle du Pi5 |
+| 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | En service depuis le 14/12 (14:17 UTC). Script de la page vérifié hors navigateur contre l'API réelle du Pi5 |
 | 2. Édition des règles PromQL | Champs modifiables, validation en direct, enregistrement versionné, rechargement | Trois décisions préalables : authentification de l'API (`api_key` jamais appliquée, CORS ouvert) ; emplacement d'écriture (le service `dalybms` ne peut pas écrire `/etc/daly-bms/alert-rules.toml`, propriété de root) avec historique des versions ; React et ReactFlow embarqués dans le binaire plutôt que chargés par CDN |
 | 3. Routage | Nœuds silence, inhibition, groupement, route, récepteur | Avec A2b |
 
@@ -176,8 +180,8 @@ Durées mesurées : premier `cargo test` du clone 4 min 30 ; `make build-arm` (r
 `make build-energy-arm` 1 min 30. Lancer les commandes longues avec `nohup setsid … &` et un
 fichier de code retour, pour qu'une coupure SSH ne les interrompe pas.
 
-État au 14/12 : 111 tests réussis, clippy propre sur tout le workspace. Le clone contient
-les branches `aev2` (`ce031e5`) et `clippyfix` (`fa3396d`).
+État au 14/12 : 112 tests réussis, clippy propre sur tout le workspace. Le clone contient
+les branches `aev2` (`ce031e5`), `clippyfix` (`fa3396d`) et `graph` (`c393968`).
 
 ### 5.2 Déployer
 
@@ -196,6 +200,10 @@ les branches `aev2` (`ce031e5`) et `clippyfix` (`fa3396d`).
 
 Le script affiche parfois « metrics-store : init non détectée » alors que la ligne
 « metrics-store ouvert » est bien au journal : vérifier le journal plutôt que ce message.
+
+« Dashboards visibles dans le dossier Daly-BMS : 0 » (étape Grafana, `scripts/fix-grafana.sh`)
+est un faux compte : Grafana 13 ignore le filtre `folderIds` du script ; filtré par
+`folderUIDs=daly-bms-folder`, le dossier contient bien les 23 dashboards (vérifié le 14/12).
 
 ---
 
