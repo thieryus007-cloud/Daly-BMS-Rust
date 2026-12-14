@@ -1,0 +1,12 @@
+{
+  "name": "alerts-page-bench",
+  "private": true,
+  "description": "Banc de test de la page Alertes de daly-bms-server (Chrome sans écran)",
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs shots"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

@@ -60,6 +60,7 @@
   - [14.4 Série `alerts_firing`](#144-série-alerts_firing)
   - [14.5 Règles livrées et différences avec les règles natives](#145-règles-livrées-et-différences-avec-les-règles-natives)
   - [14.6 API des règles](#146-api-des-règles)
+  - [14.7 Versions des règles et éditeur](#147-versions-des-règles-et-éditeur)
 - [Voir aussi](#voir-aussi)
 - [Sources consolidées](#sources-consolidées)
 
@@ -264,7 +265,8 @@ telegram_token   = ""
 telegram_chat_id = ""
 
 # Fichier des règles d'alerte PromQL (§14). Défaut : /etc/daly-bms/alert-rules.toml.
-# Fichier absent ou chemin vide : évaluation PromQL désactivée.
+# Importé comme version n°1 au premier démarrage, puis seulement par « Relire le fichier »
+# (§14.7). Chemin vide : évaluation PromQL désactivée.
 # rules_file = "/etc/daly-bms/alert-rules.toml"
 
 # Email SMTP (optionnel)
@@ -349,6 +351,9 @@ db_path = ""
 Le service démarre normalement ; les routes API retournent `503 Service Unavailable`.
 Le dashboard `/dashboard/alerts` affiche le message « AlertEngine désactivé ».
 
+Pour désactiver seulement les règles PromQL, mettre `rules_file = ""` dans `[alerts]` puis
+redémarrer : supprimer le fichier ne suffit plus dès qu'une version existe (§14.7).
+
 ---
 
 ## 6. Persistance SQLite
@@ -400,6 +405,12 @@ Au démarrage : une alerte `firing` reste déclenchée sans nouvelle notificatio
 sera notifié), une attente `pending` repart de zéro, le cooldown est conservé. Une ligne PromQL
 dont la règle a disparu du fichier est supprimée ; une instance PromQL effacée est oubliée une
 fois son cooldown écoulé.
+
+### 6.1 ter Table `alert_rule_versions`
+
+Versions des règles PromQL (§14.7) : `id` (croissant), `saved_at_ms`, `origin` (`fichier`,
+`editeur`, `restauration`), `note`, `rule_count`, `toml` (texte complet). La dernière ligne est
+la version en vigueur ; les 200 dernières sont conservées. Table créée au démarrage si absente.
 
 ### 6.2 Index
 
@@ -651,57 +662,82 @@ let result = spawn_blocking(move || engine.query_events(limit, offset, only_acti
 
 ## 10. Dashboard web `/dashboard/alerts`
 
-URL : `http://<Pi5>:8080/dashboard/alerts`
+URL : `http://<Pi5>:8080/dashboard/alerts`. Lien dans la sidebar : **Alertes** (section Système,
+icône cloche). L'ancienne adresse `/dashboard/alerts/graph` redirige vers cette page.
 
-Lien dans la sidebar : **Alertes** (section Système, icône cloche).
+**En-tête** : heure du dernier rafraîchissement ; badge d'après l'état courant des règles (rouge :
+N alerte(s) déclenchée(s), dont celles des règles PromQL en observation ; vert : aucune) ; mode des
+règles PromQL (observation, notifications actives, désactivées) ; intervalle et dernière évaluation.
 
-**Fonctionnalités :**
+La page a deux onglets.
 
-- **Stats bar** (4 tuiles, selon le filtre d'origine) :
-  - Déclenchements (total du journal, rouge)
-  - Non acquittées (orange)
-  - Critiques total (rouge foncé)
-  - Total journalisés (gris)
-- **Règles d'alerte** : règles natives déclenchées (par BMS) ; règles PromQL avec mode
-  (observation / notifications), fichier, dernière évaluation, erreur de chargement, et pour
-  chaque règle son expression, sa condition, sa durée et son état (OK, en attente, déclenchée,
-  erreur). Bouton « Relire le fichier de règles » (§14.6) et lien « Voir en graphe ».
-- **Filtres** :
-  - Sévérité : Toutes / Critique / Warning
-  - Statut : Tous / Déclenchements seulement
-  - Origine : Toutes / Règles BMS natives / Règles PromQL
-  - Bouton « Réinitialiser »
-- **Liste paginée** (50 événements/page) avec tri anti-chronologique
-- **Bouton Acquitter** par événement (affiché si `event = 'triggered'` et non encore acquitté)
-- **Auto-refresh** toutes les 30 secondes
-- **Indicateur de statut** (badge topbar), d'après l'état courant des règles (et non le journal) :
-  - Rouge : N alerte(s) déclenchée(s) (dont celles des règles PromQL en observation)
-  - Vert : Aucune alerte déclenchée
+### Onglet « Graphe » (principal)
 
-**Page « Règles en graphe »** : `http://<Pi5>:8080/dashboard/alerts/graph`, en lecture seule.
+Les règles en nœuds, en lecture et en édition. React 18 et ReactFlow 11 sont embarqués dans le
+binaire (`/static/vendor/`, provenance dans `static/vendor/README.md`) : la page ne charge aucune
+bibliothèque depuis Internet.
 
-- À gauche, les règles PromQL et les 9 règles natives, avec leur état (inactive, en attente,
+- **Barre du haut** : version des règles PromQL en vigueur (numéro, date, origine, note),
+  « Modifier les règles », « Relire le fichier ».
+- **Liste** : règles PromQL puis les 9 règles natives, avec leur état (inactive, en attente,
   déclenchée, erreur) et une recherche par identifiant ou description.
-- Au centre, la règle choisie en nœuds reliés : métrique (et filtre), opération éventuelle (−x),
-  seuil (seuil de retour, durée minimale), alerte (gravité, délai entre notifications), sorties
-  (journal, `alerts_firing`, Telegram actif, coupé en observation ou non configuré). Une expression
-  qui ne se découpe pas en métrique et filtre s'affiche en un seul nœud « expression PromQL ».
-- Un clic sur un nœud affiche ses propriétés.
-- « Instances — valeurs en direct » : valeur actuelle de chaque série (`GET /api/v1/query` sur
-  l'expression) et état d'après l'AlertEngine. Pour une règle native, les valeurs viennent de
-  l'expression PromQL qui lit la même donnée (`condition.expr`, §14.6) ; l'état reste celui du
-  moteur natif.
-- « Définition » : la règle telle qu'elle s'écrit dans le fichier de règles (PromQL), ou
-  l'emplacement du code et des réglages (native).
-- Rafraîchissement à chaque intervalle d'évaluation (`interval_secs`) ; la règle choisie est
-  gardée dans l'adresse (`#promql:pq_soc_low`, `#bms:soc_low`).
+- **Graphe** : la règle choisie en nœuds reliés : métrique (et filtre), opération éventuelle
+  (−x), seuil (seuil de retour, durée minimale), alerte (gravité, délai entre notifications),
+  sorties (journal, `alerts_firing`, Telegram actif, coupé en observation ou non configuré). Une
+  expression qui ne se découpe pas en métrique et filtre s'affiche en un seul nœud
+  « expression PromQL ». Un clic sur un nœud, ou sur son nom au-dessus des propriétés, affiche ses
+  propriétés.
+- **Valeurs en direct** : valeur actuelle de chaque série (`GET /api/v1/query` sur l'expression)
+  et état d'après l'AlertEngine. Pour une règle native, les valeurs viennent de l'expression
+  PromQL qui lit la même donnée (`condition.expr`, §14.6) ; l'état reste celui du moteur natif.
+- **Définition TOML / Versions** : texte de la version en vigueur ; historique des versions
+  (§14.7) avec « Voir » et « Restaurer ».
+- Rafraîchissement à chaque intervalle d'évaluation (`interval_secs`, 5 s au moins) ; la règle
+  choisie est gardée dans l'adresse (`#promql:pq_soc_low`, `#bms:soc_low`).
 
-**État désactivé** : si `alerts.db_path` est vide dans `Config.toml`, le dashboard affiche
-un encart « AlertEngine désactivé » avec un lien vers la section de configuration.
+**Édition** (« Modifier les règles ») : un brouillon des règles PromQL ; rien n'est appliqué avant
+« Enregistrer et appliquer ».
 
-Les templates Askama sont compilés dans le binaire (`templates/alerts.html`,
-`templates/alerts_graph.html`). Tout changement de template nécessite `make build-arm` et un
-redéploiement du binaire.
+| Nœud | Champs |
+|------|--------|
+| Métrique | Constructeur : métrique (suggestions tirées de `/api/v1/label/__name__/values`), filtre de séries (`bms_id="0x01"`), changement de signe (−x) ; ou expression libre |
+| Seuil | Condition (au-dessus, en dessous, toute série renvoyée), seuil, seuil de retour, durée minimale ; phrase de synthèse |
+| Alerte | Identifiant, description, gravité, délai entre notifications |
+| Sorties | Lecture seule ; Telegram suit le réglage global « Notifications » |
+
+- Réglages globaux dans la barre d'édition : intervalle d'évaluation, notifications Telegram des
+  règles PromQL (`notify`). Activer les notifications demande une confirmation à l'enregistrement.
+- Nouvelle règle, dupliquer, supprimer. Les règles natives restent en lecture seule (seuils dans
+  `config.toml`).
+- Validation à chaque modification : saisie (nombres, identifiant) dans le navigateur, puis
+  `POST /api/v1/alerts/rules/validate`, qui applique la validation de l'enregistrement (§14.1).
+  Les erreurs s'affichent sous la règle et en rouge sur le nœud concerné ; l'enregistrement reste
+  bloqué tant qu'il y en a.
+- Pendant l'édition, « Valeurs en direct » interroge l'expression du brouillon ; la colonne
+  « Brouillon » indique quelles séries déclencheraient avec le seuil modifié.
+- Barre d'édition : résumé des changements (nouvelles, modifiées, supprimées, réglages globaux),
+  note de version, « Enregistrer et appliquer », « Annuler les modifications ». Quitter la page
+  avec un brouillon modifié demande une confirmation.
+- Changer l'identifiant d'une règle la traite comme une nouvelle règle : son état et ses
+  instances repartent de zéro.
+
+### Onglet « Journal » (`#journal`)
+
+- **Stats bar** (4 tuiles, selon le filtre d'origine) : déclenchements (total du journal),
+  non acquittées, critiques (total), total journalisés.
+- **Filtres** : sévérité, statut (tous / déclenchements seulement), origine (règles BMS natives,
+  règles PromQL), « Réinitialiser », « Rafraîchir ».
+- **Liste paginée** (50 événements/page), anti-chronologique, bouton **Acquitter** par
+  déclenchement non acquitté.
+- Rafraîchissement toutes les 30 s tant que l'onglet est affiché.
+
+**État désactivé** : si `alerts.db_path` est vide dans `Config.toml`, la page affiche un encart
+« AlertEngine désactivé », sans onglets.
+
+Les templates Askama sont compilés dans le binaire (`templates/alerts.html`, qui inclut
+`templates/alerts_editor.js`). Tout changement de template nécessite `make build-arm` et un
+redéploiement du binaire. Ces deux fichiers passent par Askama : jamais deux accolades ouvrantes
+de suite, ni une accolade ouvrante suivie de `%` ou `#`, dans le JavaScript ou le CSS.
 
 ---
 
@@ -831,25 +867,28 @@ l'expression.
 
 | Fichier | Rôle |
 |---------|------|
-| `crates/daly-bms-server/src/bridges/alerts.rs` | Moteur : `AlertEngine`, `AlertRule`, `RuleState`, `build_rules()`, `run_alert_engine()`, journal et état SQLite (`init_db()`, `persist()`, `alert_state`), chargement des règles PromQL (`load_rules_file()`, `reload_promql_rules()`), notification Telegram (`send_telegram()`) |
+| `crates/daly-bms-server/src/bridges/alerts.rs` | Moteur : `AlertEngine`, `AlertRule`, `RuleState`, `build_rules()`, `run_alert_engine()`, journal et état SQLite (`init_db()`, `persist()`, `alert_state`), règles PromQL : versions (`alert_rule_versions`, `save_promql_rules()`, `restore_promql_rules()`, `reload_promql_rules()`), rendu TOML (`render_rules()`), notification Telegram (`send_telegram()`) |
 | `crates/daly-bms-server/src/bridges/alert_rules.rs` | Règles PromQL : format du fichier, validation, machine d'états (`step`, `apply`) — logique pure, testée |
 | `crates/daly-bms-server/src/bridges/alerts_promql.rs` | Boucle `run_promql_alerts()` : évaluation redb, journal, notifications, série `alerts_firing` |
 | `contrib/alert-rules.toml` | Fichier de règles livré (modèle commenté), à copier dans `/etc/daly-bms/alert-rules.toml` |
 | `crates/daly-bms-server/src/config.rs` | `AlertsConfig` (db_path, telegram, smtp, for_secs), `AlertThresholds` (9 seuils), constantes `DEFAULT_*`, `impl Default for AlertThresholds` |
 | `crates/daly-bms-server/src/state.rs` | Champ `alert_engine: Option<Arc<AlertEngine>>` dans `AppState` |
-| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des deux boucles, validation du fichier de règles par `--check-config` |
-| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `reload_rules` ; types `AlertListResponse`, `AlertListQuery` |
-| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules`, `/rules/reload` |
-| `crates/daly-bms-server/src/dashboard/mod.rs` | Routes `/dashboard/alerts` et `/dashboard/alerts/graph` (rendu SSR Askama) |
-| `crates/daly-bms-server/templates/alerts.html` | Template Askama du dashboard alertes (compilé dans le binaire) |
-| `crates/daly-bms-server/templates/alerts_graph.html` | Template de la page « Règles en graphe » (lecture seule, JavaScript sans dépendance externe) |
+| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des deux boucles, `--check-config` (règles PromQL qui s'appliqueraient au démarrage) |
+| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `save_rules`, `validate_rules`, `reload_rules`, `list_rule_versions`, `get_rule_version`, `restore_rule_version` |
+| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules` (GET, POST), `/rules/validate`, `/rules/reload`, `/rules/versions`, `/rules/versions/{id}`, `/rules/versions/{id}/restore` |
+| `crates/daly-bms-server/src/dashboard/mod.rs` | Route `/dashboard/alerts` (rendu SSR Askama), redirection de `/dashboard/alerts/graph`, route `/static/vendor/{file}` |
+| `crates/daly-bms-server/src/dashboard/vendor.rs` | Bibliothèques JavaScript embarquées (`include_bytes!`), servies avec un cache d'un an |
+| `crates/daly-bms-server/static/vendor/` | React 18.3.1, ReactDOM 18.3.1, ReactFlow 11.11.4 (UMD et CSS), licences MIT, `README.md` (provenance, empreintes) |
+| `crates/daly-bms-server/templates/alerts.html` | Template Askama de la page Alertes : onglets, journal, styles (compilé dans le binaire) |
+| `crates/daly-bms-server/templates/alerts_editor.js` | Onglet « Graphe » : éditeur React/ReactFlow, inclus par `alerts.html` |
 | `Config.toml` | Sections `[alerts]` et `[alerts.thresholds]` (configuration Pi5 production) |
 
 ---
 
 ## 14. Règles PromQL (fichier de règles)
 
-Règles d'alerte déclarées dans un fichier TOML au lieu d'être codées en Rust : une expression
+Règles d'alerte déclarées en TOML (fichier de règles, puis versions modifiables depuis la page
+Alertes, §14.7) au lieu d'être codées en Rust : une expression
 PromQL, un seuil, une durée, une sévérité. Elles s'évaluent sur la base de métriques redb, donc sur
 **toutes** les données du Pi5 (BMS, Victron, Tasmota, Shelly, ET112, fraîcheur des sources,
 energy-manager…), pas seulement sur les snapshots BMS. Le moteur PromQL est celui du serveur
@@ -860,11 +899,13 @@ energy-manager…), pas seulement sur les snapshots BMS. Le moteur PromQL est ce
 | Point | Comportement |
 |-------|--------------|
 | Emplacement | `[alerts] rules_file`, défaut `/etc/daly-bms/alert-rules.toml` ; modèle commenté : `contrib/alert-rules.toml` (aucun secret) |
-| Fichier absent ou chemin vide | Évaluation PromQL désactivée (les règles natives tournent normalement) |
-| Fichier invalide au démarrage | Évaluation PromQL désactivée, erreurs au journal système et dans l'état des règles ; le service démarre |
+| Démarrage | Dernière version enregistrée dans la base des alertes (§14.7). Aucune version : le fichier est importé comme version n°1, puis n'est plus lu au démarrage |
+| Chemin vide (`rules_file = ""`) | Évaluation PromQL désactivée, édition refusée (les règles natives tournent normalement) |
+| Fichier absent, aucune version | Évaluation PromQL désactivée |
+| Version ou fichier invalide au démarrage | Évaluation PromQL désactivée, erreurs au journal système et dans l'état des règles ; le service démarre |
 | Validation | Clés inconnues refusées ; `id` unique, `[a-z][a-z0-9_]*`, distinct des 9 règles natives ; `above` et `below` exclusifs ; `clear` ≤ `above` (ou ≥ `below`) ; `severity` = `warning` ou `critical` ; `interval_secs` entre 5 et 3600 ; expression PromQL acceptée par le moteur |
-| Vérifier sans démarrer | `daly-bms-server --config /etc/daly-bms/config.toml --check-config` (sortie en erreur si le fichier est invalide) |
-| Relire sans redémarrer | `POST /api/v1/alerts/rules/reload` ou le bouton de la page Alertes ; fichier refusé → 422 et règles précédentes conservées |
+| Vérifier sans démarrer | `daly-bms-server --config /etc/daly-bms/config.toml --check-config` : décrit les règles qui s'appliqueraient au démarrage (version n°… ou fichier) ; sortie en erreur si elles sont invalides. Un fichier invalide alors que des versions existent est signalé sans bloquer |
+| Prendre en compte le fichier modifié | `POST /api/v1/alerts/rules/reload` ou « Relire le fichier » (page Alertes) : le fichier devient une nouvelle version s'il diffère de la version en vigueur ; fichier refusé → 422 et règles en vigueur conservées. Modifier le fichier sans le relire n'a aucun effet, même après redémarrage |
 
 En-tête du fichier :
 
@@ -985,6 +1026,8 @@ n'exporte plus d'âge ; sa série disparaît au bout de 5 minutes et l'alerte s'
   "load_error": null,
   "last_eval_ms": 1765700015000,
   "last_eval_duration_ms": 4,
+  "version": { "id": 3, "saved_at_ms": 1765700000000, "origin": "editeur",
+               "note": "seuil SOC bas à 22 %", "rules": 14 },
   "promql": [
     {
       "id": "pq_soc_low", "description": "SOC bas", "expr": "bms_soc",
@@ -1017,14 +1060,52 @@ exposée. Pour une règle native, `condition` décrit la condition pour l'affich
 `expr` est l'expression PromQL qui lit la même donnée, pas une règle évaluée ; `firing` liste
 les BMS où la règle est déclenchée.
 
-`POST /api/v1/alerts/rules/reload` : relit le fichier du Pi5. Aucun contenu n'est accepté dans la
-requête : seul le fichier sur disque fait foi.
+`version` : version des règles PromQL en vigueur (§14.7) ; `null` si l'évaluation PromQL est
+désactivée.
+
+`POST /api/v1/alerts/rules/reload` : importe le fichier du Pi5 comme nouvelle version (s'il
+diffère de la version en vigueur) et l'applique. Aucun contenu n'est accepté dans la requête :
+seul le fichier sur disque fait foi.
 
 | Réponse | Cas |
 |---------|-----|
-| `200 {"ok": true, "rules": 14, "errors": []}` | Fichier valide, règles remplacées ; instances des règles retirées oubliées |
-| `422 {"ok": false, "rules": 0, "errors": [...]}` | Fichier absent ou invalide ; règles précédentes conservées |
+| `200 {"ok": true, "rules": 14, "version": {…}, "errors": []}` | Fichier valide, règles remplacées ; instances des règles retirées oubliées. `version` : la nouvelle version, ou la version en vigueur si le contenu est identique |
+| `422 {"ok": false, "rules": 0, "version": null, "errors": [...]}` | Fichier absent ou invalide ; règles en vigueur conservées |
 | `503` | AlertEngine désactivé |
+
+### 14.7 Versions des règles et éditeur
+
+Chaque jeu de règles PromQL appliqué est une **version** enregistrée dans la base des alertes
+(table `alert_rule_versions` de `alerts.db_path`) : texte TOML complet, date, origine, note,
+nombre de règles. La dernière version est celle en vigueur, et celle chargée au démarrage.
+
+| Origine | Créée par |
+|---------|-----------|
+| `fichier` | Import du fichier : premier démarrage sans version, ou « Relire le fichier » (note : chemin du fichier) |
+| `editeur` | « Enregistrer et appliquer » sur la page Alertes (note saisie, 200 caractères au plus) |
+| `restauration` | « Restaurer » d'une version antérieure, recopiée comme nouvelle version (note : `version n°X`) |
+
+- Un contenu identique à la version en vigueur ne crée pas de version : la réponse renvoie la
+  version en vigueur.
+- Les 200 dernières versions sont conservées ; les plus anciennes sont supprimées.
+- Appliquer une version remplace les règles immédiatement ; les instances des règles retirées
+  sont oubliées (mémoire et `alert_state`).
+- Le texte enregistré par l'éditeur est produit par le serveur (TOML normalisé, sans les
+  commentaires du fichier d'origine).
+
+API (sans authentification : réseau local uniquement) :
+
+| Requête | Effet |
+|---------|-------|
+| `POST /api/v1/alerts/rules` | Corps : `{"interval_secs": 15, "notify": false, "rules": [...], "note": "…"}`, règles au format de `promql` ci-dessus (sans `error` ni `instances`) ; champ inconnu refusé. Valide, enregistre une version et l'applique → même réponse que `reload` ; règles invalides → 422 et rien n'est enregistré |
+| `POST /api/v1/alerts/rules/validate` | Même corps. N'enregistre rien. `200 {"ok": true, "errors": [], "toml": "…"}` (texte qui serait enregistré) ou `{"ok": false, "errors": [...], "toml": ""}` |
+| `GET /api/v1/alerts/rules/versions?limit=50` | `{"versions": [{id, saved_at_ms, origin, note, rules}, …]}`, de la plus récente à la plus ancienne (`limit` de 1 à 200) |
+| `GET /api/v1/alerts/rules/versions/{id}` | `{"version": {…}, "toml": "…"}` ; 404 si la version n'existe pas |
+| `POST /api/v1/alerts/rules/versions/{id}/restore` | Recopie la version comme nouvelle version et l'applique → même réponse que `reload` ; version absente → 422 |
+
+Les erreurs de validation ont la forme `règle « id » : message` ; la page Alertes les rattache à
+la règle et au nœud concernés. Avec `rules_file = ""`, l'enregistrement et la restauration sont
+refusés (422).
 
 ---
 
