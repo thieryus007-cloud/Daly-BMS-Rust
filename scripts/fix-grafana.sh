@@ -193,8 +193,9 @@ fi
 
 # ── 8. Vérification finale ──────────────────────────────────────────────────
 step "Vérification finale…"
+# Filtre par UID : Grafana 13 ignore folderIds (le compte valait toujours 0).
 VISIBLE=$(curl -s -u "$GRAFANA_AUTH" \
-    "$GRAFANA_URL/api/search?type=dash-db&folderIds=$FOLDER_ID" 2>/dev/null \
+    "$GRAFANA_URL/api/search?type=dash-db&folderUIDs=$FOLDER_UID" 2>/dev/null \
     | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo "?")
 info "Dashboards visibles dans le dossier Daly-BMS : $VISIBLE"
 
