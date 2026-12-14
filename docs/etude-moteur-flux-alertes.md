@@ -1,13 +1,19 @@
 # Étude — moteur de flux et d'alertes unifié sur le Pi5 (14/12/2026)
 
-> **Statut : étude.** Rien n'a été installé ni modifié sur le Pi5. EdgeLinkd et C.A.F.E. n'y
-> sont pas présents.
+> **Statut : étude.** Rien n'a été installé ni modifié sur le Pi5 pour cette étude.
+> EdgeLinkd et C.A.F.E. n'y sont pas présents.
+>
+> **Décision de l'utilisateur (14/12/2026)** : lancer la variante recommandée (§ 6), sans la
+> migration des appareils BLE et Matter, qui fait l'objet d'un chantier séparé. Les travaux
+> commencent par la brique A (§ 8, étapes A1 à A4).
 >
 > **Demande** : réunir dans le binaire Rust du Pi5 les règles d'energy-manager, les règles
 > des climatiseurs Toshiba et les alertes Telegram dans un moteur de flux unifié :
 > edgelink-core embarqué, nœuds façon Alertmanager (évaluateur PromQL, routage, silences,
 > notifications) avec état en redb, éditeur visuel C.A.F.E. et transpileur Rust.
-> **Objectif final** précisé par l'utilisateur : se passer de Home Assistant.
+> **Objectif final** précisé par l'utilisateur : se passer de Home Assistant. HA sera
+> retiré et tous les appareils BLE et Matter-over-Thread seront migrés sur le Pi5. Cette
+> migration est un chantier séparé, hors de cette étude (§ 6.1).
 >
 > Documents liés : [evaluation-outils-flows-rust.md](./evaluation-outils-flows-rust.md)
 > (décision du 04/12/2026), [alertes.md](./alertes.md),
@@ -302,6 +308,43 @@ edgelinkd                       (optionnel, processus séparé, compte dédié, 
   L'OTBR y est préparé mais désactivé.
 - Les nouveaux capteurs de pièce annoncés pour les Toshiba peuvent être choisis pour
   publier directement en MQTT.
+
+### 6.1 Cible après le retrait de Home Assistant
+
+Le Pi5 devient le centre de la maison. Chaque couche a un seul rôle, et MQTT est le seul
+point d'entrée des appareils :
+
+```
+ Appareils
+ ├── BLE (capteurs, via proxys ou récepteur du Pi5)  ┐
+ ├── Matter-over-Thread (OTBR + contrôleur Matter)   ┤ chantier séparé :
+ │                                                   ┘ pont de chaque type vers MQTT
+ ├── Tasmota / Shelly, Toshiba (ESP32), Aqara FP2     déjà en MQTT
+ └── Victron (GX, pont MQTT), RS485 (BMS, ET112, ATS) déjà sur le Pi5
+          │
+          ▼
+ Mosquitto (Pi5) ── bus unique des mesures et des commandes, ACL par compte
+          │
+          ├──► daly-bms-server ──► metrics-store (redb) ──► Grafana (historique unique)
+          │        └── AlertEngine v2 : règles BMS + règles PromQL sur toutes les séries,
+          │            silences, groupement, inhibition ──► Telegram + santuario/alerts/…
+          │
+          ├──► energy-manager : règles critiques en Rust testé
+          │        (DEYE, chauffe-eau, courant de charge, Toshiba)
+          │
+          └──► EdgeLinkd (processus séparé) : automatismes de confort repris de HA
+                   (présence, scénarios, notifications), éditeur visuel intégré,
+                   jamais sur les sorties réservées aux règles Rust (§ 5.2)
+```
+
+| Couche | Rôle | Couvert par |
+|---|---|---|
+| Intégration des appareils BLE et Matter | Faire publier chaque appareil sur MQTT | Chantier séparé |
+| Bus | Mosquitto, ACL par compte | Existant, ACL à poser |
+| Historique | redb et Grafana : toute série publiée devient consultable | Existant |
+| Alertes | Une seule chaîne pour toute la maison | Brique A |
+| Règles critiques | Énergie et Toshiba en Rust | Existant, inchangé |
+| Automatismes de confort | Remplacent les automatisations de HA | Brique B |
 
 ## 7. Risques
 
