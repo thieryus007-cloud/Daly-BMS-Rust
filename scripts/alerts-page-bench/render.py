@@ -11,7 +11,7 @@ base = (tdir / 'base.html').read_text(encoding='utf-8')
 child = (tdir / 'alerts.html').read_text(encoding='utf-8')
 inc = lambda m: (tdir / m.group(1)).read_text(encoding='utf-8')
 child = re.sub(r'\{%\s*include\s+"([^"]+)"\s*%\}', inc, child)
-for name in ['alerts_editor.js']:
+for name in ['alerts_routing.js', 'alerts_editor.js']:
     t = (tdir / name).read_text(encoding='utf-8')
     for bad in ['{{', '{%', '{#']:
         assert bad not in t, f'{name}: séquence Askama {bad!r}'

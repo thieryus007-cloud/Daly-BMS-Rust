@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { compile, defaultRouting, inhibitedBy, normRouting, routingToml, select, silenceMatches, toApi, validateSilence } from './routing-mock.mjs';
 
 const [, , htmlPath, vendorDir, PI5] = process.argv;
 const PORT = Number(process.env.PORT || 8099);
@@ -10,8 +11,16 @@ const MOCK_QUERY = process.env.MOCK_QUERY === '1';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 const RULE_KEYS = ['id', 'description', 'expr', 'above', 'below', 'clear', 'for_secs', 'severity', 'cooldown_secs'];
-const mock = { versions: [], file: null, rules: null, notify: null, interval: null, natives: [] };
+const mock = { versions: [], file: null, rules: null, notify: null, interval: null, natives: [], routing: defaultRouting(), silences: [], decisions: [] };
 const posts = [];
+// Alerte déclenchée simulée (aucune en production pendant les tests) : chemin, silence rapide.
+const FAKE_FIRING = { rule: 'cell_imbalance', bms: '0x02', value: 72, since_ms: Date.now() - 20 * 60e3 };
+function resetRouting() {
+  mock.routing = defaultRouting();
+  mock.silences = [];
+  mock.decisions = [{ at_ms: FAKE_FIRING.since_ms, rule: FAKE_FIRING.rule, instance: { bms_id: FAKE_FIRING.bms }, kind: 'fired', outcome: 'defaut : envoyée vers telegram', routes: ['defaut'] }];
+}
+resetRouting();
 
 function tomlStr(s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'; }
 function renderToml(f) {
@@ -21,6 +30,7 @@ function renderToml(f) {
     for (const k of ['above', 'below', 'clear']) if (r[k] != null) out.push(k + ' = ' + r[k]);
     out.push('for_secs = ' + r.for_secs, 'severity = ' + tomlStr(r.severity), 'cooldown_secs = ' + r.cooldown_secs);
   }
+  out.push(...routingToml(f.routing || defaultRouting()));
   return out.join('\n') + '\n';
 }
 function validate(f) {
@@ -43,13 +53,17 @@ function validate(f) {
     if (!x) e.push(`règle « ${id} » : expr invalide : expression vide`);
     else if ((x.match(/[{(]/g) || []).length !== (x.match(/[})]/g) || []).length) e.push(`règle « ${id} » : expr invalide : parenthèse ou accolade non fermée`);
   }
+  const c = compile(f.routing || defaultRouting());
+  if (c.errors) e.push(...c.errors);
   return e;
 }
 // Désérialisation stricte comme serde (deny_unknown_fields, types).
 function parseRequest(body) {
   if (!body || typeof body !== 'object') return [null, ['requête : objet JSON attendu']];
-  for (const k of Object.keys(body)) if (!['interval_secs', 'notify', 'rules', 'note'].includes(k)) return [null, [`requête : unknown field \`${k}\``]];
-  const f = { interval_secs: body.interval_secs ?? 15, notify: body.notify ?? false, rules: body.rules ?? [] };
+  for (const k of Object.keys(body)) if (!['interval_secs', 'notify', 'rules', 'routing', 'note'].includes(k)) return [null, [`requête : unknown field \`${k}\``]];
+  const [routing, rerr] = normRouting(body.routing);
+  if (rerr) return [null, [rerr]];
+  const f = { interval_secs: body.interval_secs ?? 15, notify: body.notify ?? false, rules: body.rules ?? [], routing };
   if (!Number.isInteger(f.interval_secs) || f.interval_secs < 0) return [null, ['requête : interval_secs entier attendu']];
   if (typeof f.notify !== 'boolean') return [null, ['requête : notify booléen attendu']];
   for (const r of f.rules) {
@@ -73,6 +87,7 @@ function commit(origin, note, file) {
   mock.rules = structuredClone(file.rules);
   mock.notify = file.notify;
   mock.interval = file.interval_secs;
+  mock.routing = structuredClone(file.routing || defaultRouting());
   return v;
 }
 
@@ -86,7 +101,7 @@ async function realStatus() {
   const s = JSON.parse(r.text);
   mock.natives = s.native.map(n => n.id);
   if (!mock.versions.length) {
-    mock.file = { interval_secs: s.interval_secs, notify: s.notify, rules: s.promql.map(p => Object.fromEntries(RULE_KEYS.map(k => [k, p[k] ?? null]))) };
+    mock.file = { interval_secs: s.interval_secs, notify: s.notify, rules: s.promql.map(p => Object.fromEntries(RULE_KEYS.map(k => [k, p[k] ?? null]))), routing: defaultRouting() };
     const v = commit('fichier', s.rules_file, mock.file);
     v.saved_at_ms = Date.now() - 3 * 3600e3;
   }
@@ -95,7 +110,57 @@ async function realStatus() {
   s.notify = mock.notify;
   s.interval_secs = mock.interval;
   s.version = meta(latest());
+  s.routing = toApi(mock.routing);
+  const fake = s.native.find(n => n.id === FAKE_FIRING.rule);
+  if (fake && !fake.firing.includes(FAKE_FIRING.bms)) fake.firing.push(FAKE_FIRING.bms);
   return s;
+}
+
+// ── Routage simulé (GET /routing, silences, essai) ─────────────────────────────
+function firingList(s) {
+  const out = [];
+  for (const n of s.native) {
+    for (const a of n.firing) {
+      const fake = n.id === FAKE_FIRING.rule && a === FAKE_FIRING.bms;
+      out.push({ rule: n.id, description: n.description, severity: n.severity, origin: 'bms', labels: { bms_id: a }, since_ms: fake ? FAKE_FIRING.since_ms : Date.now(), value: fake ? FAKE_FIRING.value : 0, routable: true });
+    }
+  }
+  for (const p of s.promql) {
+    for (const i of p.instances || []) {
+      if (i.phase !== 'firing') continue;
+      const labels = Object.fromEntries(Object.entries(i.labels || {}).filter(([k]) => k !== '__name__'));
+      out.push({ rule: p.id, description: p.description || p.id, severity: p.severity, origin: 'promql', labels, since_ms: i.since_ms || Date.now(), value: i.value ?? 0, routable: !!s.notify });
+    }
+  }
+  return out;
+}
+const full = f => Object.assign({}, f.labels, { rule: f.rule, severity: f.severity, origin: f.origin });
+const activeSilences = () => { const now = Date.now(); return mock.silences.filter(x => x.starts_ms <= now && now < x.ends_ms); };
+async function routingStatus() {
+  const s = await realStatus();
+  const c = compile(mock.routing);
+  const fire = firingList(s);
+  const fl = fire.map(full);
+  const act = activeSilences();
+  return {
+    config: toApi(mock.routing), version: s.version, telegram: s.telegram, mqtt: true, mqtt_topic: 'santuario/alerts/<règle>',
+    promql_routed: !!s.notify, silences_active: act.length,
+    firing: fire.map(f => {
+      const l = full(f);
+      const sb = act.find(x => silenceMatches(x, l));
+      return Object.assign({}, f, { silenced_by: sb ? sb.id : null, inhibited_by: inhibitedBy(c, l, fl), held: null, routes: select(c, l) });
+    }),
+    groups: [], decisions: mock.decisions,
+  };
+}
+async function silencesList() {
+  const fire = firingList(await realStatus());
+  const now = Date.now();
+  return mock.silences.filter(x => x.ends_ms > now - 7 * 864e5).sort((a, b) => b.id - a.id).map(x => {
+    const active = x.starts_ms <= now && now < x.ends_ms;
+    const matches = active ? fire.filter(f => silenceMatches(x, full(f))).map(f => f.rule + ' ' + Object.entries(f.labels).map(([k, v]) => k + '=' + v).join(' ')) : [];
+    return Object.assign({}, x, { active, matches });
+  });
 }
 
 // Valeurs simulées quand le metrics-store du Pi5 est indisponible.
@@ -134,7 +199,9 @@ http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(f), p.endsWith('.css') ? 'text/css' : 'text/javascript');
     }
     if (p === '/__posts') return send(res, 200, posts);
-    if (p === '/__reset') { mock.versions = []; mock.rules = null; posts.length = 0; return send(res, 200, { ok: true }); }
+    if (p === '/__reset') { mock.versions = []; mock.rules = null; posts.length = 0; resetRouting(); return send(res, 200, { ok: true }); }
+    if (req.method === 'GET' && p === '/api/v1/alerts/routing') return send(res, 200, await routingStatus());
+    if (req.method === 'GET' && p === '/api/v1/alerts/silences') return send(res, 200, { silences: await silencesList() });
     if (req.method === 'GET' && p === '/api/v1/alerts/rules') return send(res, 200, await realStatus());
     if (req.method === 'GET' && p === '/api/v1/alerts/rules/versions') {
       const lim = Math.min(200, Math.max(1, Number(u.searchParams.get('limit') || 50)));
@@ -178,6 +245,44 @@ http.createServer(async (req, res) => {
         if (errors.length) return send(res, 422, { ok: false, rules: 0, version: null, errors });
         const v = commit('editeur', req2.note, req2.file);
         return send(res, 200, { ok: true, rules: v.rules, version: meta(v), errors: [] });
+      }
+      if (p === '/api/v1/alerts/routing/preview') {
+        let body;
+        try { body = JSON.parse(text); } catch (e) { return send(res, 400, 'Failed to parse the request body as JSON', 'text/plain'); }
+        const fail = errors => send(res, 200, { ok: false, errors });
+        for (const k of Object.keys(body)) if (!['routing', 'labels'].includes(k)) return fail([`requête : unknown field \`${k}\``]);
+        if (!body.labels || typeof body.labels !== 'object') return fail(['requête : missing field `labels`']);
+        const [cfg, err] = body.routing !== undefined ? normRouting(body.routing) : [mock.routing, null];
+        if (err) return fail([err]);
+        const c = compile(cfg);
+        if (c.errors) return fail(c.errors);
+        const fl = firingList(await realStatus()).map(full);
+        const sb = activeSilences().find(x => silenceMatches(x, body.labels));
+        return send(res, 200, { ok: true, errors: [], silenced_by: sb ? sb.id : null, inhibited_by: inhibitedBy(c, body.labels, fl), routes: select(c, body.labels) });
+      }
+      if (p === '/api/v1/alerts/silences') {
+        let body;
+        try { body = JSON.parse(text); } catch (e) { return send(res, 400, 'Failed to parse the request body as JSON', 'text/plain'); }
+        const fail = errors => send(res, 422, { ok: false, errors, silence: null });
+        for (const k of Object.keys(body)) if (!['matchers', 'duration_secs', 'comment'].includes(k)) return fail([`requête : unknown field \`${k}\``]);
+        if (!Array.isArray(body.matchers) || !Number.isInteger(body.duration_secs) || body.duration_secs < 0) return fail(['requête : matchers (liste) et duration_secs (entier) attendus']);
+        const matchers = body.matchers.map(x => String(x).trim());
+        const comment = String(body.comment ?? '').trim();
+        const errors = validateSilence(matchers, body.duration_secs, comment);
+        if (errors.length) return fail(errors);
+        const now = Date.now();
+        const sil = { id: mock.silences.reduce((n, x) => Math.max(n, x.id), 0) + 1, matchers, created_ms: now, starts_ms: now, ends_ms: now + body.duration_secs * 1000, comment };
+        mock.silences.push(sil);
+        return send(res, 200, { ok: true, errors: [], silence: sil });
+      }
+      m = /^\/api\/v1\/alerts\/silences\/(\d+)\/expire$/.exec(p);
+      if (m) {
+        const sil = mock.silences.find(x => x.id === Number(m[1]));
+        if (!sil) return send(res, 404, `silence n°${m[1]} introuvable`, 'text/plain');
+        const now = Date.now();
+        const changed = sil.ends_ms > now;
+        if (changed) sil.ends_ms = now;
+        return send(res, 200, { ok: true, changed });
       }
       m = /^\/api\/v1\/alerts\/rules\/versions\/(\d+)\/restore$/.exec(p);
       if (m) {
