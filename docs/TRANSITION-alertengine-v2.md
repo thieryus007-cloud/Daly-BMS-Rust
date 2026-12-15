@@ -16,7 +16,9 @@ récepteurs Telegram et MQTT), est en service depuis le 15/12 à 09:13 UTC (`mai
 Le lot B se fait avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12). L'essai
 B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, cloisonné, avec
 le compte administrateur de l'utilisateur et un connecteur vers Mosquitto limité à
-`santuario/alerts/#`, essayé avec un message de test (§ 4.2).
+`santuario/alerts/#`, essayé avec un message de test (§ 4.2). Claude Haiku 5.5 (actif) et Sonnet
+5.5 y sont configurés par un relais local (`claude-relay`), en attente de crédit sur le compte
+Anthropic pour l'essai réel (§ 4.2, « Backend LLM »).
 
 **Pour reprendre** :
 
@@ -336,7 +338,54 @@ utilisé par aucune route (§ 1). Pour en envoyer, enregistrer une route vers `m
 Graphe ; cela change le retour arrière (§ 5.2 bis).
 
 Le brouillon `alerts` peut être rejeté (`POST /api/devices/drafts/alerts/reject`, ou depuis
-l'interface) ou laissé tel quel : il ne fait rien tant qu'il n'est pas confirmé.
+l'interface) ou laissé tel quel : il ne fait rien tant qu'il n'est pas confirmé. Deux messages au
+format réel des notifications (`status`, `rule`, `description`, `severity`, `origin`, `labels`,
+`value`, `since_ms`, `ts_ms`, `route`) y ont été ajoutés le 15/12 ; chaque échantillon relance
+l'analyse du type proposé. Pour l'enregistrer : créer d'abord un type d'appareil (Appareils,
+types, à partir d'un exemple JSON au format réel), puis le choisir dans « Device Type Selection »
+(la liste ne montre que les types existants ; taper un nom propose aussi `Create new type`).
+
+#### Backend LLM : Claude par un relais local
+
+Demande de l'utilisateur du 15/12 : Claude comme LLM de NeoMind, Sonnet 5.5 ou Haiku 5.5. NeoMind
+1.5.0 écrit ses requêtes Anthropic au format des modèles Claude 4.5 (`anthropic-version:
+2023-06-01`, réflexion à budget fixe ou désactivée, `temperature` 0,1 à 0,6 et `top_p` 0,85 fixés
+dans le code, outil forcé), que Sonnet 5.5 et Haiku 5.5 refusent (erreur 400) ; son modèle Claude
+par défaut, `claude-sonnet-4-5`, est retiré depuis le 30/11/2026. Un relais local corrige ces
+réglages : [contrib/claude-relay/](../contrib/claude-relay/).
+
+| Élément | Où, comment |
+|---------|-------------|
+| Relais | `/opt/claude-relay/claude_relay.py` (Python, bibliothèque standard seulement), unité `claude-relay.service` = [contrib/claude-relay/claude-relay.service](../contrib/claude-relay/claude-relay.service). Écoute `127.0.0.1:8791` seulement. `WantedBy=neomind.service` et `PartOf=neomind.service` : démarre et s'arrête avec NeoMind, jamais seul au démarrage du Pi5 |
+| Secrets | `/etc/claude-relay/anthropic.key` (clé API Anthropic) et `/etc/claude-relay/local.token` (jeton local tiré au hasard), root 600, passés au service par `LoadCredential=`. NeoMind ne détient que le jeton local, sans valeur hors du Pi5 : le relais le vérifie puis le remplace par la clé |
+| Corrections | Les deux modèles : `temperature`, `top_p`, `top_k` retirés ; budget de réflexion remplacé par la réflexion adaptative (effort `low` jusqu'à 4 096 jetons de budget, `medium` jusqu'à 16 384, `high` au-delà ; NeoMind demande 10 240 par défaut, donc `medium`) ; dernier message « assistant » retiré. Sonnet 5.5 : réflexion désactivée remplacée par `between_tools`, outil forcé par `auto`, repli côté serveur en cas de refus (`fallbacks: "default"`, désactivable par `RELAY_SONNET_FALLBACKS=0`). Haiku 5.5 : réflexion désactivée et outil forcé acceptés tels quels. Autres modèles : aucun changement |
+| Journal | `journalctl -u claude-relay` : une ligne par appel (modèle, corrections, statut, jetons, coût estimé, cumul du jour UTC), sans contenu ni secret |
+| Backends NeoMind | `anthropic_3bd8e89b` « Claude Haiku 5.5 (relais local) », **actif** ; `anthropic_28f0098d` « Claude Sonnet 5.5 (relais local) ». Point d'accès `http://127.0.0.1:8791`, contexte limité à 100 000 jetons (au-delà, Haiku 5.5 passe au tarif long), vision et outils déclarés |
+| Outil shell de l'agent | Désactivé par défaut dans NeoMind ; le laisser ainsi : l'API de `daly-bms-server` (8080) n'a pas d'authentification |
+
+Vérifié le 15/12 : 16 tests du relais réussis sur le Pi5 (corrections, jeton, flux SSE, fausse API
+locale) ; `systemd-analyze verify` sans remarque ; relais actif, secrets en root 600 ; mauvais
+jeton refusé (401) sans appel à l'API ; requêtes transmises avec les corrections attendues. **Pas
+encore validé en réel** : le compte Anthropic de la clé n'a pas de crédit (« Your credit balance
+is too low », sur `/v1/messages` comme sur `/v1/messages/count_tokens`), donc aucune réponse de
+modèle. Après l'ajout de crédit : relancer les essais
+(`relay_live.py`, copie de [contrib/claude-relay/relay_live.py](../contrib/claude-relay/relay_live.py) dans `/mnt/nvme/pi5-home/claude-relay-test/`, environ un centime, commande ci-dessous),
+puis un essai depuis NeoMind.
+
+```bash
+cd /mnt/nvme/pi5-home/claude-relay-test && RELAY_TOKEN="$(sudo cat /etc/claude-relay/local.token)" \
+  ANTHROPIC_KEY="$(sudo cat /etc/claude-relay/anthropic.key)" python3 -I relay_live.py
+```
+
+Changer la clé sans la faire passer par une conversation (sur le Pi5, coller la clé puis Ctrl-D) :
+
+```bash
+sudo sh -c 'umask 077; cat > /etc/claude-relay/anthropic.key' && sudo systemctl restart claude-relay
+```
+
+Retirer le relais : `sudo systemctl disable --now claude-relay && sudo rm
+/etc/systemd/system/claude-relay.service && sudo systemctl daemon-reload && sudo rm -rf
+/opt/claude-relay /etc/claude-relay`, puis supprimer les deux backends dans NeoMind.
 
 Retirer NeoMind (rien d'autre n'est touché) :
 
@@ -464,6 +513,8 @@ Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au �
 | Redémarrages brutaux du Pi5 | Coupures sans arrêt propre les 01/12, 02/12, 06/12, 07/12 et 14/12 (15:35 : coupure de l'alimentation, confirmée par l'utilisateur ; `vcgencmd get_rsts` = 0x1000, mise sous tension). Après chacune, redb répare `metrics.redb` (12 Go) en 18 à 21 min : règles PromQL, Grafana et requêtes PromQL sans données pendant ce temps ; les règles natives tournent. Cause des coupures antérieures au 14/12 non établie |
 | Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `routage.bundle`, `routage2.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log`, `routage-test.log`, `routage-clippy.log` et leurs `.rc` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log`, `~/routage-build.log`, `~/routage-deploy.log` (et `.rc`), `/tmp/daly-bms-server-new` : jetables |
 | Plafonds mémoire systemd non appliqués | Le noyau du Pi5 démarre avec `cgroup_disable=memory` (`/proc/cmdline`, constaté le 15/12) : pas de contrôleur mémoire (`/sys/fs/cgroup/cgroup.controllers` = `cpuset cpu io pids`). Les `MemoryHigh`/`MemoryMax` déclarés pour `daly-bms` (256/512 Mo), `energy-manager` (100 Mo) et `neomind` ne s'appliquent donc pas. Rétablir : `cgroup_enable=memory` dans la ligne de commande du noyau, puis redémarrage du Pi5 (accord de l'utilisateur). En attendant, `neomind` a `OOMScoreAdjust=1000` |
+| Crédit du compte Anthropic | La clé installée dans le relais Claude est valide (liste des modèles lue) mais le compte n'a pas de crédit : toute requête au modèle répond 400 « credit balance is too low ». Ajouter du crédit (et un plafond mensuel) dans la Console Claude, puis relancer les essais du relais (§ 4.2) |
+| Clé Anthropic transmise dans une conversation | La clé a été donnée en clair dans la conversation avec Claude le 15/12. La remplacer par une nouvelle clé une fois le relais validé (commande au § 4.2, sans passer par une conversation) |
 | `/favicon.ico` | Non servi (404) : le navigateur le demande d'office sur chaque page. Sans effet sur le fonctionnement ; déjà le cas avec `40c5dce` (aucune route `favicon`) |
 
 ---
