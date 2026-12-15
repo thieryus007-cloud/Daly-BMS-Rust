@@ -1,0 +1,4 @@
+# NeoMind (essai B1) : broker MQTT embarqué limité à la machine, hors du port 1883 (Mosquitto).
+[mqtt]
+listen = "127.0.0.1"
+port = 1884

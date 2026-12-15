@@ -13,7 +13,9 @@ Graphe, « Versions ») en garde la date et l'origine.
 L'étape 3 de l'éditeur, le routage des notifications (silences, inhibition, groupement, routes,
 récepteurs Telegram et MQTT), est en service depuis le 15/12 à 09:13 UTC (`main` @ `d5d7973`,
 § 4.1). Aucun routage n'est enregistré : les notifications partent sur Telegram comme avant.
-Le lot B se fera avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12, § 4.2).
+Le lot B se fait avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12). L'essai
+B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, cloisonné, en
+attente de la création du compte administrateur par l'utilisateur (§ 4.2).
 
 **Pour reprendre** :
 
@@ -56,6 +58,7 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` @ `d5d7973`, réinstallée le 15/12 (seuls les commentaires changent : exemple `[routing]` commenté) : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
 | Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261215-avant-routage` (`40c5dce` : éditeur et versions, sans routage ; lire § 5.2 bis, « Routage : retour arrière », avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-editeur` (A2a et page « Règles en graphe » en lecture seule, sans versions ni éditeur : lire § 5.2 bis avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
+| NeoMind (essai B1) | Service `neomind` actif, **non activé au démarrage**, compte `neomind`, interface `http://192.168.1.141:9375`, broker embarqué `127.0.0.1:1884`. Détails, cloisonnement et retrait : § 4.2 |
 | Désactiver seulement PromQL | `rules_file = ""` dans `[alerts]` de `/etc/daly-bms/config.toml`, puis redémarrer `daly-bms` (docs/alertes.md § 5.4). Supprimer le fichier de règles ne suffit pas : au démarrage, la dernière version en base est chargée |
 
 Vérifications après le démarrage du 15/12 à 09:13:18 UTC.
@@ -172,7 +175,7 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 | A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **En service depuis le 15/12 (09:13 UTC)** avec l'étape 3 de l'éditeur (§ 4.1), `main` @ `d5d7973`, déployé avec l'accord de l'utilisateur. Aucun routage enregistré : Telegram immédiat, comme avant. Enregistrer un routage change le retour arrière (§ 5.2 bis) |
 | A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
-| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **Installation : accord explicite requis.** Contraintes et points à mesurer : § 4.2. PID de `daly-bms` et `energy-manager` inchangés |
+| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, mesures au repos faites ; reste la création du compte administrateur et le connecteur `santuario/alerts/#` (§ 4.2). Activation au démarrage du Pi5 : accord à demander |
 | B2 | Reprise des automatismes de Home Assistant dans NeoMind, d'abord les non critiques, en vue du retrait de Home Assistant | Après B1 |
 | Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana). Il ne porte que les règles d'alerte et leur routage ; les automatismes edge iront dans NeoMind (§ 4.2) |
 
@@ -240,12 +243,80 @@ Contraintes de l'essai B1 :
 | Pas de second pilote | NeoMind ne commande aucun actionneur déjà piloté par le Pi5 (chauffe-eau, prises Tongou, onduleurs, DVCC) sans transfert explicite de la commande |
 | Point d'intégration | MQTT : `santuario/alerts/<règle>` (récepteur `mqtt` du routage, § 4.1 étape 3) et topics existants du Pi5 ; API HTTP du serveur en lecture |
 
-Non vérifié, à mesurer en B1 :
+#### Essai B1 : installation du 15/12/2026
 
-- mémoire et CPU réels sur le Pi5 ;
-- existence d'un binaire aarch64 officiel ;
-- broker externe possible ou non ;
-- authentification de l'interface web (le Pi5 n'est accessible que sur le réseau local).
+NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 (09:42 UTC), en essai, avec l'accord de
+l'utilisateur (« passe à l'essai NeoMind (B1) »). Le service est démarré mais **non activé au
+démarrage** : après un redémarrage du Pi5, il reste arrêté (`sudo systemctl start neomind` pour
+le relancer).
+
+| Élément | Où, comment |
+|---------|-------------|
+| Binaires | `/opt/neomind/neomind`, `/opt/neomind/neomind-extension-runner` (archive officielle `neomind-server-linux-arm64.tar.gz`) et interface `/opt/neomind/web` (`neomind-web.tar.gz`), appartenant à root. Empreintes SHA-256 contrôlées contre `checksums.txt` et contre l'API GitHub. Archives gardées dans `/mnt/nvme/neomind-dl/v1.5.0/` |
+| Compte | `neomind` (système, sans shell, seul groupe `neomind` : pas de `dialout`) |
+| Données | `/mnt/nvme/neomind` (`data/`, redb de NeoMind) ; `config.toml` (root:neomind 640) = copie de [contrib/neomind/config.toml.example](../contrib/neomind/config.toml.example) (le dépôt ignore les fichiers nommés `config.toml`) |
+| Unité | `/etc/systemd/system/neomind.service` = [contrib/neomind/neomind.service](../contrib/neomind/neomind.service) |
+| Écoute | Interface et API sur `0.0.0.0:9375` (réseau local) ; broker MQTT embarqué sur `127.0.0.1:1884` seulement. 1883 reste à Mosquitto seul |
+| LLM | Modèle local coupé (`NEOMIND_BUILTIN_LLM=off`) ; aucun backend LLM configuré |
+
+Cloisonnement de l'unité, vérifié depuis l'espace de noms du service :
+
+- `/dev` minimal (`PrivateDevices`) : aucun port série (`/dev/ttySC0`, `/dev/ttyUSB0`, `/dev/ttyAMA0`
+  absents) ;
+- système en lecture seule (`ProtectSystem=strict`) : écriture refusée dans `/etc`,
+  `/opt/neomind` et `/mnt/nvme/daly-bms` ; écriture possible seulement dans `/mnt/nvme/neomind` ;
+- NVMe masqué sauf `/mnt/nvme/neomind` (`TemporaryFileSystem` puis `BindPaths`) ;
+  `/etc/daly-bms` (jeton Telegram), `/var/lib/daly-bms`, `/etc/mosquitto`, Grafana et `/home`
+  illisibles ;
+- aucun privilège (`NoNewPrivileges`, aucune capacité) ;
+- au plus un cœur (`CPUQuota=100%`), `Nice=10` ;
+- `OOMScoreAdjust=1000` : score OOM 1342 pour NeoMind contre 674 pour `daly-bms`, donc NeoMind
+  est tué en premier en cas de manque de mémoire.
+
+Trouvé en lisant le code de la v1.5.0 et réglé dans l'unité :
+
+| Comportement par défaut | Réglage |
+|-------------------------|---------|
+| Broker embarqué toujours démarré, sur `0.0.0.0:1883`, sans authentification | `config.toml` : `127.0.0.1:1884` ; `NEOMIND_MQTT_BIND=127.0.0.1` |
+| Sondage d'un serveur llama.cpp sur `http://127.0.0.1:8080`, qui est l'adresse de `daly-bms-server` : 4 requêtes `GET /props` (404, sans effet) au premier démarrage | `NEOMIND_LLAMACPP_AUTOREGISTER_ENDPOINT=` (vide = désactivé) ; plus aucun sondage depuis |
+| Mise à jour depuis l'interface : le script d'installation officiel ajoute un service **root** qui remplace le binaire quand NeoMind écrit un fichier déclencheur | Service root non installé : une mise à jour préparée par l'interface ne peut pas s'appliquer d'elle-même |
+| Un connecteur MQTT externe s'abonne à `#` si aucun topic n'est donné | Toujours donner les topics (voir ci-dessous) |
+| L'agent LLM dispose d'un outil shell | Sans LLM configuré, pas d'agent ; avec un LLM, l'outil reste enfermé dans le cloisonnement ci-dessus |
+| Sauvegardes automatiques quotidiennes | `NEOMIND_BACKUP_INTERVAL_SECS=0` pendant l'essai |
+
+Mesures au repos, sans compte ni appareil : RSS 108 Mo à 25 s, puis 94 à 96 Mo sur 10 min ;
+CPU moyen 0,044 % d'un cœur sur 10 min (compteur du cgroup) ; 25 threads ; 12 Mo de données. Pendant l'essai, PID de
+`daly-bms` (72378), d'`energy-manager` (72396) et de Mosquitto (1061) inchangés, aucun WARN ni
+ERROR au journal de `daly-bms`.
+
+Réponses aux points qui n'étaient pas vérifiés :
+
+| Point | Réponse |
+|-------|---------|
+| Binaire aarch64 officiel | Oui : `neomind-server-linux-arm64.tar.gz` (glibc, fonctionne sur Debian 13 du Pi5) ; aussi un `.deb` arm64, écarté parce que ses scripts s'exécutent en root |
+| Broker externe | Oui, en plus du broker embarqué (qui ne se désactive pas) : connecteurs MQTT externes (hôte, port, identifiants, topics), réglés dans l'interface |
+| Authentification | Compte administrateur créé par l'assistant de premier lancement (`/api/setup/initialize`), puis jetons JWT. **Tant que ce compte n'existe pas, le premier visiteur de `http://192.168.1.141:9375` peut le créer** |
+| Mémoire et CPU | Voir les mesures ci-dessus |
+
+Suite de l'essai, actions de l'utilisateur dans l'interface `http://192.168.1.141:9375` :
+
+1. Créer le compte administrateur, avec son propre mot de passe (gardé hors du dépôt).
+2. Assistant : aucun backend LLM, aucun appareil.
+3. Ajouter un broker externe : hôte `127.0.0.1`, port `1883`, sans TLS ni identifiants, topics
+   **`santuario/alerts/#` seulement**. Sans topic, NeoMind s'abonnerait à tout Mosquitto (`#`),
+   et chaque émetteur inconnu déclencherait son intégration automatique d'appareils.
+
+Ensuite, contrôle par Claude : message de test publié sur `santuario/alerts/essai_neomind` et
+reçu par NeoMind, aucune publication de NeoMind sur Mosquitto, mesures refaites.
+
+Retirer NeoMind (rien d'autre n'est touché) :
+
+```bash
+sudo systemctl stop neomind
+sudo rm /etc/systemd/system/neomind.service && sudo systemctl daemon-reload
+sudo rm -rf /opt/neomind /mnt/nvme/neomind /mnt/nvme/neomind-dl
+sudo userdel neomind
+```
 
 ---
 
@@ -363,6 +434,7 @@ Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au �
 | `metriques-promql-reference.md` § 16 | Décrit `rule_eval_total` de l'ancien moteur de règles retiré en 06/2026 : à vérifier puis retirer |
 | Redémarrages brutaux du Pi5 | Coupures sans arrêt propre les 01/12, 02/12, 06/12, 07/12 et 14/12 (15:35 : coupure de l'alimentation, confirmée par l'utilisateur ; `vcgencmd get_rsts` = 0x1000, mise sous tension). Après chacune, redb répare `metrics.redb` (12 Go) en 18 à 21 min : règles PromQL, Grafana et requêtes PromQL sans données pendant ce temps ; les règles natives tournent. Cause des coupures antérieures au 14/12 non établie |
 | Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `routage.bundle`, `routage2.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log`, `routage-test.log`, `routage-clippy.log` et leurs `.rc` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log`, `~/routage-build.log`, `~/routage-deploy.log` (et `.rc`), `/tmp/daly-bms-server-new` : jetables |
+| Plafonds mémoire systemd non appliqués | Le noyau du Pi5 démarre avec `cgroup_disable=memory` (`/proc/cmdline`, constaté le 15/12) : pas de contrôleur mémoire (`/sys/fs/cgroup/cgroup.controllers` = `cpuset cpu io pids`). Les `MemoryHigh`/`MemoryMax` déclarés pour `daly-bms` (256/512 Mo), `energy-manager` (100 Mo) et `neomind` ne s'appliquent donc pas. Rétablir : `cgroup_enable=memory` dans la ligne de commande du noyau, puis redémarrage du Pi5 (accord de l'utilisateur). En attendant, `neomind` a `OOMScoreAdjust=1000` |
 | `/favicon.ico` | Non servi (404) : le navigateur le demande d'office sur chaque page. Sans effet sur le fonctionnement ; déjà le cas avec `40c5dce` (aucune route `favicon`) |
 
 ---

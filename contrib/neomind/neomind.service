@@ -1,0 +1,72 @@
+[Unit]
+Description=NeoMind (essai B1) - plateforme edge en processus separe, sans acces RS485
+Documentation=https://github.com/camthink-ai/NeoMind
+After=network-online.target mosquitto-broker.service
+Wants=network-online.target
+RequiresMountsFor=/mnt/nvme
+
+[Service]
+Type=simple
+User=neomind
+Group=neomind
+WorkingDirectory=/mnt/nvme/neomind
+ExecStart=/opt/neomind/neomind serve --host 0.0.0.0 --port 9375
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+Environment=RUST_LOG=info
+Environment=NEOMIND_WEB_DIR=/opt/neomind/web
+Environment=NEOMIND_API_BASE=http://localhost:9375/api
+Environment=NEOMIND_DATA_DIR=/mnt/nvme/neomind/data
+Environment=NEOMIND_STRICT_DATA_DIR=1
+# LLM local coupe : un modele de 2,4 Go ne tient pas a cote des services du Pi5.
+Environment=NEOMIND_BUILTIN_LLM=off
+# Pas de sondage llama.cpp : son adresse par defaut (127.0.0.1:8080) est celle de daly-bms-server.
+Environment=NEOMIND_LLAMACPP_AUTOREGISTER_ENDPOINT=
+# Broker MQTT embarque : machine locale seulement (port 1884, config.toml).
+Environment=NEOMIND_MQTT_BIND=127.0.0.1
+Environment=NEOMIND_TELEMETRY_CACHE_MB=64
+Environment=NEOMIND_BACKUP_INTERVAL_SECS=0
+
+# Ressources : ne jamais priver daly-bms ni energy-manager.
+Nice=10
+CPUQuota=100%
+TasksMax=256
+# Le noyau du Pi5 demarre avec cgroup_disable=memory : MemoryHigh/MemoryMax ne
+# sont pas appliques (gardes pour le jour ou le controleur memoire sera actif).
+MemoryHigh=400M
+MemoryMax=600M
+# En manque de memoire, le noyau tue NeoMind en premier, jamais daly-bms avant lui.
+OOMScoreAdjust=1000
+
+# Cloisonnement : aucun peripherique (ports serie, CAN), systeme en lecture seule,
+# ecriture limitee au dossier de donnees, aucun privilege.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+# Le NVMe est masque (systeme de fichiers vide) sauf le dossier de NeoMind.
+TemporaryFileSystem=/mnt/nvme:ro
+BindPaths=/mnt/nvme/neomind
+ReadWritePaths=/mnt/nvme/neomind
+# Configurations et donnees des autres services illisibles (dont le jeton Telegram).
+InaccessiblePaths=-/etc/daly-bms -/var/lib/daly-bms -/etc/mosquitto -/etc/grafana -/var/lib/grafana
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
