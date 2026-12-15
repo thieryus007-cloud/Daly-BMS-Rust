@@ -11,9 +11,9 @@ modifiée dans l'éditeur pendant A3 change la comparaison ; l'historique des ve
 Graphe, « Versions ») en garde la date et l'origine.
 
 L'étape 3 de l'éditeur, le routage des notifications (silences, inhibition, groupement, routes,
-récepteurs Telegram et MQTT), est terminée sur la branche `feat/alertes-routage`. Elle n'est ni
-fusionnée ni déployée (§ 4.1). Le lot B se fera avec NeoMind et non plus EdgeLinkd (décision de
-l'utilisateur du 15/12, § 4.2).
+récepteurs Telegram et MQTT), est en service depuis le 15/12 à 09:13 UTC (`main` @ `d5d7973`,
+§ 4.1). Aucun routage n'est enregistré : les notifications partent sur Telegram comme avant.
+Le lot B se fera avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12, § 4.2).
 
 **Pour reprendre** :
 
@@ -47,24 +47,50 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 
 | Élément | État |
 |---------|------|
-| Binaire `daly-bms-server` | Compilé depuis `main` @ `40c5dce`, déployé le 14/12/2026 (service redémarré à 15:41:06 UTC, 16:41:06 heure locale). Contient A2a (règles PromQL), les versions des règles en base, l'API d'édition et la page Alertes en deux onglets |
-| `main` sur GitHub | Code identique au binaire en service (`40c5dce`) ; les commits suivants ne touchent que la documentation |
-| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `40c5dce` |
-| Page Alertes | En service : `/dashboard/alerts`, onglet « Graphe » (principal : règles en nœuds, éditeur des règles PromQL) et onglet « Journal » (`#journal`). `/dashboard/alerts/graph` redirige vers la page (308). Voir § 4.1 |
+| Binaire `daly-bms-server` | Compilé depuis `main` @ `d5d7973`, déployé le 15/12/2026 (service redémarré à 09:13:18 UTC, 10:13:18 heure locale). Contient A2a (règles PromQL), les versions des règles en base, l'API d'édition, la page Alertes en deux onglets et le routage des notifications (A2b, étape 3) |
+| `main` sur GitHub | `d5d7973`, identique au binaire en service ; les commits suivants ne touchent que la documentation |
+| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `d5d7973` |
+| Page Alertes | En service : `/dashboard/alerts`, onglet « Graphe » (principal : entrée « routage », règles en nœuds, éditeur des règles PromQL et du routage) et onglet « Journal » (`#journal`). `/dashboard/alerts/graph` redirige vers la page (308). Voir § 4.1 |
+| Routage | Aucune section `[routing]` enregistrée : routage par défaut (`default_receivers = ["telegram"]`, aucune route, aucune inhibition), donc envoi immédiat sur Telegram comme avant. Récepteur MQTT disponible (`santuario/alerts/<règle>`), utilisé par aucune route. Aucun silence. Table `alert_silences` créée dans `alerts.db` |
 | Versions des règles | Version n°1 en vigueur (origine `fichier`, 14 règles), importée de `/etc/daly-bms/alert-rules.toml` au démarrage du 14/12 ; table `alert_rule_versions` dans `alerts.db`. Le fichier n'est plus relu que par « Relire le fichier » (§ 4.1) |
-| Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
+| Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` @ `d5d7973`, réinstallée le 15/12 (seuls les commentaires changent : exemple `[routing]` commenté) : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
-| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261214-avant-editeur` (A2a et page « Règles en graphe » en lecture seule, sans versions ni éditeur : lire § 5.2 bis avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
+| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261215-avant-routage` (`40c5dce` : éditeur et versions, sans routage ; lire § 5.2 bis, « Routage : retour arrière », avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-editeur` (A2a et page « Règles en graphe » en lecture seule, sans versions ni éditeur : lire § 5.2 bis avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
 | Désactiver seulement PromQL | `rules_file = ""` dans `[alerts]` de `/etc/daly-bms/config.toml`, puis redémarrer `daly-bms` (docs/alertes.md § 5.4). Supprimer le fichier de règles ne suffit pas : au démarrage, la dernière version en base est chargée |
 
-Vérifié au démarrage du binaire en service : « Règles d'alerte PromQL chargées version=1
-origin=fichier rules=14 notify=false interval_secs=15 », « metrics-store ouvert » sans réparation,
-aucun WARN ni ERROR au journal, `test-api.sh` réussi, 23 dashboards dans le dossier Grafana
-Daly-BMS, évaluation en 4 ms sans erreur de règle, bibliothèques `/static/vendor/` servies (200,
-cache `immutable`). Page contrôlée dans Chrome sans écran, sans aucune écriture : graphe, valeurs
-en direct, historique (version n°1), brouillon validé puis erreur de seuil renvoyée par le
-serveur, brouillon annulé, onglet Journal, aucune erreur JavaScript. RSS 55 Mo à 2 min
-(référence 76 Mo, § 3.3).
+Vérifications après le démarrage du 15/12 à 09:13:18 UTC.
+
+Seul `daly-bms` a été redémarré, avec `energy-manager` qui le suit (dry-run : `energy-manager`
+inchangé). PID 72378 et 72396 ; avant : 7364 et 7379.
+
+Journal :
+- « Règles d'alerte PromQL chargées version=1 origin=fichier rules=14 notify=false
+  interval_secs=15 routes=0 inhibits=0 » ;
+- « Routage des notifications d'alerte démarré » ;
+- « Routage des alertes : récepteur MQTT disponible topic=santuario/alerts/<règle> » ;
+- « metrics-store ouvert » sans réparation (0 s) ;
+- aucun WARN ni ERROR.
+
+Déploiement : `test-api.sh` à 22/22, 23 dashboards dans le dossier Grafana Daly-BMS, 43/43
+métriques présentes.
+
+API :
+- `/api/v1/alerts/rules` : version n°1, routage par défaut, 14 règles sans erreur,
+  évaluation en 4 ms ;
+- `/api/v1/alerts/routing` : Telegram et MQTT disponibles, 0 silence ;
+- `/api/v1/alerts/silences` et `/dashboard/alerts` : 200 ; `/dashboard/alerts/graph` : 308.
+
+Page contrôlée dans Chrome sans écran, toute écriture bloquée (seul l'aperçu du routage, sans
+effet, est passé) :
+- vue « routage », nœuds tous visibles, Telegram configuré, MQTT actif, essai par défaut ;
+- graphe d'une règle native par changement d'adresse ;
+- onglet Journal par `#journal` ;
+- aucune erreur de script. Seule erreur de la console : le 404 de `/favicon.ico`, demandé
+  d'office par le navigateur et jamais servi, déjà le cas avant.
+
+RSS de `daly-bms-server` : 44 Mo à 39 s, 59 Mo à 12 min (référence : 76 Mo à 12 min, § 3.3 ;
+cycle précédent : 64 Mo à 12 min). À 12 min, toujours aucun WARN ni ERROR, évaluation en
+4 ms sans erreur.
 
 `daly-bms` redémarre chaque jour (`RuntimeMaxSec=86400`) : les PID changent, l'état des alertes
 est relu depuis `alert_state`.
@@ -91,8 +117,8 @@ Changements de comportement des règles natives, voulus :
   renvoyée au redémarrage quotidien ; son effacement sera notifié.
 
 Non livré avec A2a (reste de A2, devient A2b, § 4) : silences, inhibition, groupement, routage
-MQTT. A2b est réalisé depuis sur la branche `feat/alertes-routage`, avec l'étape 3 de l'éditeur
-(§ 4.1), mais n'est pas déployé.
+MQTT. A2b est livré depuis, avec l'étape 3 de l'éditeur (§ 4.1), et en service depuis le 15/12
+(§ 1).
 
 ---
 
@@ -143,7 +169,7 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 
 | Étape | Contenu | Remarques |
 |-------|---------|-----------|
-| A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **Fait sur la branche `feat/alertes-routage`** avec l'étape 3 de l'éditeur (§ 4.1). Fusion, push et déploiement : accord de l'utilisateur. Sans section `[routing]`, rien ne change : Telegram immédiat, comme aujourd'hui. Avant de déployer, lire le retour arrière du § 5.2 bis |
+| A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **En service depuis le 15/12 (09:13 UTC)** avec l'étape 3 de l'éditeur (§ 4.1), `main` @ `d5d7973`, déployé avec l'accord de l'utilisateur. Aucun routage enregistré : Telegram immédiat, comme avant. Enregistrer un routage change le retour arrière (§ 5.2 bis) |
 | A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
 | B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **Installation : accord explicite requis.** Contraintes et points à mesurer : § 4.2. PID de `daly-bms` et `energy-manager` inchangés |
@@ -161,7 +187,7 @@ claude.ai, hors dépôt).
 |-------|---------|------|
 | 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | En service depuis le 14/12 (14:17 UTC) |
 | 2. Édition des règles PromQL | Page Alertes en deux onglets : « Graphe » (principal, éditeur) et « Journal ». Brouillon, validation en direct, versions en base, restauration, relecture du fichier (docs/alertes.md § 10 et § 14.7) | En service depuis le 14/12 (15:41 UTC), `main` @ `40c5dce` |
-| 3. Routage | Entrée « routage » de la liste de l'onglet Graphe : nœuds source, silences, inhibition, routes (correspondance, groupement, rappels), récepteurs Telegram et MQTT. Testeur (alerte fictive, chemin surligné, décision), alertes en cours (« Chemin », « Silence 2 h »), silences (création, levée), groupes en attente et dernières décisions. Le routage s'édite dans le même brouillon que les règles et s'enregistre dans la même version (docs/alertes.md § 10, § 14.8 à 14.10) | Terminé sur la branche `feat/alertes-routage` avec A2b ; non fusionné, non déployé |
+| 3. Routage | Entrée « routage » de la liste de l'onglet Graphe : nœuds source, silences, inhibition, routes (correspondance, groupement, rappels), récepteurs Telegram et MQTT. Testeur (alerte fictive, chemin surligné, décision), alertes en cours (« Chemin », « Silence 2 h »), silences (création, levée), groupes en attente et dernières décisions. Le routage s'édite dans le même brouillon que les règles et s'enregistre dans la même version (docs/alertes.md § 10, § 14.8 à 14.10) | En service depuis le 15/12 (09:13 UTC), `main` @ `d5d7973`, avec A2b |
 
 Décisions de l'utilisateur pour l'étape 2 (14/12) :
 
@@ -336,8 +362,8 @@ Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au �
 | Fraîcheur des sources après redémarrage | Une source qui ne revient jamais après un redémarrage du service n'exporte plus d'âge : sa série disparaît au bout de 5 min et l'alerte `source_stale_*` s'efface. Piste : règle `absent_over_time` par source attendue |
 | `metriques-promql-reference.md` § 16 | Décrit `rule_eval_total` de l'ancien moteur de règles retiré en 06/2026 : à vérifier puis retirer |
 | Redémarrages brutaux du Pi5 | Coupures sans arrêt propre les 01/12, 02/12, 06/12, 07/12 et 14/12 (15:35 : coupure de l'alimentation, confirmée par l'utilisateur ; `vcgencmd get_rsts` = 0x1000, mise sous tension). Après chacune, redb répare `metrics.redb` (12 Go) en 18 à 21 min : règles PromQL, Grafana et requêtes PromQL sans données pendant ce temps ; les règles natives tournent. Cause des coupures antérieures au 14/12 non établie |
-| Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `routage.bundle`, `routage2.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log`, `routage-test.log`, `routage-clippy.log` et leurs `.rc` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log` : jetables |
-| Graphe ReactFlow de la production (`40c5dce`) | Le défaut corrigé sur la branche par `0351f66` existe aussi dans le binaire en service : nœuds du graphe parfois invisibles après un nouveau rendu. Observé sur le banc avec le graphe de routage (3 chargements sur 20), non mesuré sur le graphe des règles en service. Corrigé au prochain déploiement |
+| Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `routage.bundle`, `routage2.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log`, `routage-test.log`, `routage-clippy.log` et leurs `.rc` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log`, `~/routage-build.log`, `~/routage-deploy.log` (et `.rc`), `/tmp/daly-bms-server-new` : jetables |
+| `/favicon.ico` | Non servi (404) : le navigateur le demande d'office sur chaque page. Sans effet sur le fonctionnement ; déjà le cas avec `40c5dce` (aucune route `favicon`) |
 
 ---
 
@@ -349,4 +375,4 @@ Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au �
 | Moteur d'alertes (natif + PromQL), API, schéma SQLite | [alertes.md](./alertes.md) |
 | Moteur PromQL du serveur (fonctions acceptées, catalogue) | [metriques-promql-reference.md](./metriques-promql-reference.md) |
 | Déploiement Pi5 | [deploiement-exploitation.md](./deploiement-exploitation.md), `scripts/deploy-pi5.sh` |
-| Commits | `ce031e5` (A2a), `fa3396d` (clippy) ; branche `feat/alertes-routage` : `0cdf779` (moteur de routage), `9d31a59` (vue « routage »), `1f1414b` (banc), `0351f66` (graphe invisible, adresse), puis la documentation |
+| Commits | `ce031e5` (A2a), `fa3396d` (clippy) ; branche `feat/alertes-routage` : `0cdf779` (moteur de routage), `9d31a59` (vue « routage »), `1f1414b` (banc), `0351f66` (graphe invisible, adresse), `d5d7973` (documentation) : fusionnés sur `main` en avance rapide et déployés le 15/12 |
