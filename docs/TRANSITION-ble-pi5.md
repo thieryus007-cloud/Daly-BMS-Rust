@@ -19,7 +19,7 @@ ESPHome sous PowerShell uniquement.
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
 | Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
-| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | Code sur `feat/ble-pi5` (`a701149`), testé sur le Pi5 (140 tests, clippy sans avertissement). **Pas encore déployée** : le redémarrage de `daly-bms` attend l'accord de l'utilisateur (§ 4.1) |
+| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | Code dans `main` (fusion `3301b01` du 15/12), testé sur le Pi5 (140 tests, clippy sans avertissement), binaire release validé par `--check-config`. **Pas encore déployée** : le redémarrage de `daly-bms` attend l'accord de l'utilisateur (§ 4.1) |
 | NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
 | Heure du réseau local | chrony sur le Pi5, serveur pour 192.168.1.0/24 (§ 6) |
@@ -217,8 +217,9 @@ découverte (« legacy 1:1 topic bind » dans son journal).
 2. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
 3. Appareils BLE autres que les portes, reçus aujourd'hui par HA via les relais (brosse à dents
    Oral-B, iBeacon) : décider s'ils sont repris. La passerelle ne publie que le BTHome.
-4. Merge de `feat/ble-pi5` (et de `docs/neomind-passerelle-ble`, sur laquelle elle repose) dans
-   `main` : accord de l'utilisateur.
+
+`feat/ble-pi5` (avec `docs/neomind-passerelle-ble`) est fusionnée dans `main` : PR #678 jusqu'à
+`04b4528`, puis fusion `3301b01` le 15/12.
 
 ### 5.2 Retrait de Home Assistant : ce que HA fait encore
 
