@@ -73,7 +73,9 @@
 (function () {
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const num = (v, unit, d = 0) => (v === undefined || v === null || !isFinite(v)) ? '—' : `${Number(v).toFixed(d)}${unit ? ' ' + unit : ''}`;
+  // Angle collé à son signe (12,5°), autres unités séparées (5,9 °C) ; virgule décimale.
+  const num = (v, unit, d = 0) => (v === undefined || v === null || !isFinite(v)) ? '—'
+    : `${Number(v).toFixed(d).replace('.', ',')}${unit === '°' ? '°' : unit ? ' ' + unit : ''}`;
   const age = secs => {
     if (secs === null || secs === undefined || !isFinite(secs)) return '—';
     secs = Math.max(0, Math.round(secs));
