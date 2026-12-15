@@ -2,3 +2,6 @@
 # (empreintes sha256 de static/vendor/README.md), aucune conversion de fin de ligne.
 crates/daly-bms-server/static/vendor/*.js -text
 crates/daly-bms-server/static/vendor/*.css -text
+
+# Fichiers copiés tels quels sur le Pi5 (script sh, unité systemd, Python) : toujours en LF.
+contrib/ble-gateway/* text eol=lf

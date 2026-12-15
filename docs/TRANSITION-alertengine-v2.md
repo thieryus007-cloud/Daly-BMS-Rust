@@ -18,7 +18,8 @@ B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, 
 le compte administrateur de l'utilisateur et un connecteur vers Mosquitto limité à
 `santuario/alerts/#`, essayé avec un message de test (§ 4.2). Claude Haiku 5.5 (actif) et Sonnet
 5.5 y sont configurés par un relais local (`claude-relay`), en attente de crédit sur le compte
-Anthropic pour l'essai réel (§ 4.2, « Backend LLM »).
+Anthropic pour l'essai réel (§ 4.2, « Backend LLM »). Les 3 BMS et les 6 MPPT y sont enregistrés
+en lecture seule, par la passerelle `neomind-bridge` (§ 4.2, « Appareils »).
 
 **Pour reprendre** :
 
@@ -178,7 +179,7 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 | A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **En service depuis le 15/12 (09:13 UTC)** avec l'étape 3 de l'éditeur (§ 4.1), `main` @ `d5d7973`, déployé avec l'accord de l'utilisateur. Aucun routage enregistré : Telegram immédiat, comme avant. Enregistrer un routage change le retour arrière (§ 5.2 bis) |
 | A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
-| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, compte administrateur créé, connecteur `santuario/alerts/#` actif et essayé (§ 4.2). Aucune alerte réelle n'y arrive tant qu'aucune route n'utilise le récepteur `mqtt`. Activation au démarrage du Pi5 : accord à demander |
+| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, compte administrateur créé, connecteur `santuario/alerts/#` actif et essayé, 3 BMS et 6 MPPT en lecture seule par la passerelle `neomind-bridge` (§ 4.2). Aucune alerte réelle n'y arrive tant qu'aucune route n'utilise le récepteur `mqtt`. Activation au démarrage du Pi5 : accord à demander |
 | B2 | Reprise des automatismes de Home Assistant dans NeoMind, d'abord les non critiques, en vue du retrait de Home Assistant | Après B1 |
 | Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana). Il ne porte que les règles d'alerte et leur routage ; les automatismes edge iront dans NeoMind (§ 4.2) |
 
@@ -258,7 +259,7 @@ le relancer).
 | Binaires | `/opt/neomind/neomind`, `/opt/neomind/neomind-extension-runner` (archive officielle `neomind-server-linux-arm64.tar.gz`) et interface `/opt/neomind/web` (`neomind-web.tar.gz`), appartenant à root. Empreintes SHA-256 contrôlées contre `checksums.txt` et contre l'API GitHub. Archives gardées dans `/mnt/nvme/neomind-dl/v1.5.0/` |
 | Compte | `neomind` (système, sans shell, seul groupe `neomind` : pas de `dialout`) |
 | Données | `/mnt/nvme/neomind` (`data/`, redb de NeoMind) ; `config.toml` (root:neomind 640) = copie de [contrib/neomind/config.toml.example](../contrib/neomind/config.toml.example) (le dépôt ignore les fichiers nommés `config.toml`) |
-| Unité | `/etc/systemd/system/neomind.service` = [contrib/neomind/neomind.service](../contrib/neomind/neomind.service) |
+| Unité | `/etc/systemd/system/neomind.service` = [contrib/neomind/neomind.service](../contrib/neomind/neomind.service), plus `/etc/systemd/system/neomind.service.d/20-logs.conf` = [contrib/neomind/20-logs.conf](../contrib/neomind/20-logs.conf) : `RUST_LOG=info` sauf l'extracteur de métriques et le gestionnaire des backends LLM (`warn`), et au plus 2 000 lignes de journal par 30 s. Sans ce filtre, NeoMind écrit une ligne INFO par métrique et par message MQTT, dans le journal système (sortie d'erreur) et dans `data/logs/` (gardé 7 jours) |
 | Écoute | Interface et API sur `0.0.0.0:9375` (réseau local) ; broker MQTT embarqué sur `127.0.0.1:1884` seulement. 1883 reste à Mosquitto seul |
 | LLM | Modèle local coupé (`NEOMIND_BUILTIN_LLM=off`) ; aucun backend LLM configuré |
 
@@ -387,14 +388,66 @@ Retirer le relais : `sudo systemctl disable --now claude-relay && sudo rm
 /etc/systemd/system/claude-relay.service && sudo systemctl daemon-reload && sudo rm -rf
 /opt/claude-relay /etc/claude-relay`, puis supprimer les deux backends dans NeoMind.
 
-Retirer NeoMind (rien d'autre n'est touché) :
+#### Appareils : BMS et MPPT par la passerelle `neomind-bridge`
+
+En service depuis le 15/12 (13:17 UTC), avec l'accord de l'utilisateur : 3 BMS et 6 MPPT
+enregistrés dans NeoMind, en lecture seule, alimentés par une passerelle qui publie toutes les
+10 s un JSON réduit par appareil.
+
+| Élément | Où, comment |
+|---------|-------------|
+| Passerelle | `/opt/neomind-bridge/neomind_bridge.py` (Python, paho-mqtt du paquet Debian `python3-paho-mqtt`), unité `neomind-bridge.service` = [contrib/neomind-bridge/](../contrib/neomind-bridge/). `WantedBy=neomind.service` et `PartOf=neomind.service` : démarre et s'arrête avec NeoMind. Cloisonnée comme le relais, réseau limité à localhost |
+| Version en service | Installée le 15/12 à 13:17 UTC : signale toute suspension par « muette : plus publiée », sans la cause. La version du dépôt (cause précisée) n'est pas installée ; aucun déploiement prévu pour l'instant |
+| Entrées (lecture seule) | `santuario/bms/+/status` et `N/d81d13b31a8b/solarcharger/+/<chemin>` pour 11 chemins (abonnements explicites, aucun `#`) |
+| Sorties | `neomind/bms/<n>` (36 champs, ~765 octets) et `neomind/mppt/<inst>` (11 champs, ~200 octets), QoS 0, non conservés. Le préfixe `neomind/` n'a aucun consommateur de production et n'est pas transmis au Cerbo (le pont Mosquitto ne sort que des préfixes listés) |
+| Source suspendue | BMS sans message depuis 30 s, MPPT sans message depuis 120 s ou dont Venus a effacé toutes les valeurs (`null`, quand l'appareil disparaît côté Cerbo) : plus publié, donc l'appareil passe hors ligne dans NeoMind après 120 s ; le journal le signale une fois avec la cause, puis le retour |
+| Journal | `journalctl -u neomind-bridge` : démarrage, connexion, sources suspendues (avec la cause) ou revenues, bilan après 1 min puis toutes les heures |
+| Types NeoMind | `daly_bms` « Daly_BMS » (36 métriques) et `victron_mppt` « Victron_MPPT » (11 métriques : tension et puissance PV, tension et courant batterie, état, mode, suivi MPPT, raison d'arrêt, production du jour et totale, puissance max du jour), noms et unités en français, aucune commande |
+| Appareils NeoMind | `daly_bms_1` à `daly_bms_3` sur `neomind/bms/<n>` ; `victron_mppt_273`, `_288`, `_289`, `_290`, `_291`, `_292` sur `neomind/mppt/<inst>` ; connecteur `external-broker_23f12206` |
+| Installation | [contrib/neomind-bridge/neomind_devices_setup.py](../contrib/neomind-bridge/neomind_devices_setup.py) (identifiants administrateur en JSON sur l'entrée standard) : `python3 -I neomind_devices_setup.py --bms 1 2 3 --mppt 273 288 289 290 291 292` crée ou remplace les deux types puis enregistre les appareils |
+| Tests | `python3 -m unittest -v test_neomind_bridge` (14 tests : réduction du JSON, regroupement des MPPT, sources suspendues et leur cause, messages invalides, correspondance entre champs publiés et métriques déclarées). Essai réel sous un préfixe de test avant le déploiement |
+
+Pourquoi une passerelle : défaut de NeoMind 1.5.0, vu dans le code et en essai réel.
+
+| Constat | Détail |
+|---------|--------|
+| Liste de métriques du type ignorée à la réception MQTT | L'extracteur de chaque connecteur MQTT est construit sur un registre de types privé et vide (`MqttAdapter::new`, `crates/neomind-devices/src/adapters/mqtt/connection.rs`) ; `set_shared_device_registry` ne remplace que le registre des appareils. L'extracteur ne trouve donc jamais le type : il enregistre tous les champs reçus, aplatis, et `store_raw` du type est ignoré aussi. Le type ne sert qu'à l'affichage (noms, unités) |
+| Sans passerelle | BMS lié directement à `santuario/bms/1/status` pendant 152 s (`bms_1`, retiré ensuite) : 118 champs par seconde ; fichier de télémétrie passé de 2,6 à 9,0 Mo, soit de l'ordre de 1,5 à 3,5 Go par jour pour un BMS (redb agrandit son fichier par blocs : ordre de grandeur seulement). Aucune déduplication ni limite de fréquence à l'écriture. Les données de `bms_1` restent dans la base jusqu'à la purge (30 jours) |
+| Avec la passerelle | Environ 17 points par seconde pour les 9 appareils, contre 118 pour un seul BMS sans passerelle. Après 8 min (13:17 à 13:25 UTC le 15/12), fichier de télémétrie inchangé à 9,0 Mo : les points tiennent dans l'espace déjà réservé par redb. Majorant tiré de l'essai sans passerelle : 0,5 Go par jour au plus, soit ~15 Go sur 30 jours ; taille du fichier à relever le 16/12 pour le confirmer. NeoMind ~148 Mo de RSS et ~0,2 % de CPU ; passerelle 24 Mo et ~0,2 % |
+| Rétention | Réglable seulement pour toutes les données (`PUT /api/settings/retention`, `default_retention` en heures, 720 par défaut) : les exceptions par type existent dans le code, mais l'API ne les expose pas |
+| Victron MPPT | NeoMind lit un seul topic JSON par appareil ; les MPPT publient une valeur par topic (`N/<portail>/solarcharger/<inst>/…`) : la passerelle les regroupe |
+
+Retirer la passerelle : supprimer les 9 appareils dans NeoMind, puis `sudo systemctl disable --now
+neomind-bridge && sudo rm /etc/systemd/system/neomind-bridge.service && sudo systemctl
+daemon-reload && sudo rm -rf /opt/neomind-bridge`.
+
+Retirer NeoMind (rien d'autre n'est touché ; retirer d'abord la passerelle et le relais,
+commandes ci-dessus) :
 
 ```bash
 sudo systemctl stop neomind
-sudo rm /etc/systemd/system/neomind.service && sudo systemctl daemon-reload
+sudo rm -rf /etc/systemd/system/neomind.service /etc/systemd/system/neomind.service.d
+sudo systemctl daemon-reload
 sudo rm -rf /opt/neomind /mnt/nvme/neomind /mnt/nvme/neomind-dl
 sudo userdel neomind
 ```
+
+### 4.3 Suite décidée le 15/12/2026 : BLE puis Matter sans Home Assistant
+
+Objectif de l'utilisateur : pouvoir retirer Home Assistant. Ordre retenu : le BLE d'abord (portes
+XIAO en BTHome), reçu par le Pi5 (radio interne et dongle USB) et par les relais BLE ESPHome ;
+Matter ensuite, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5, une fois
+le BLE en place. Les BMS et les MPPT restent dans NeoMind tels quels, sans autre travail pour
+l'instant. Suivi détaillé du BLE : [TRANSITION-ble-pi5.md](TRANSITION-ble-pi5.md).
+
+| Élément | État relevé le 15/12 |
+|---------|----------------------|
+| Appareils BLE (dans HA) | 13 portes XIAO, intégration `bthome`, reçues par les 4 relais ESPHome `xiao-ble-proxy-1` à `-4` (192.168.1.31 à .34). Toutes ne sont pas alimentées |
+| Trame des portes | BTHome v2 en clair (pas de clé), publicité classique non connectable, en-tête 0x44 : à chaque événement, plus un heartbeat par heure (firmware `xiao_door_sensor`, dépôt séparé) |
+| Radios du Pi5 | `hci0` interne Cypress, Bluetooth 5.0 sur UART, LE 1M seulement. `hci1` dongle TP-Link UB500 (Realtek RTL8761BU, Bluetooth 5.1, USB), LE 1M, 2M et Coded, branché le 15/12 à 13:34 UTC, éteint par défaut. `bluetoothd` actif, aucun service ne s'en sert |
+| Relais ESPHome | L'API native n'envoie les publicités BLE qu'à un seul abonné, le plus récent prenant la place (`bluetooth_proxy.cpp`, `subscribe_api_connection`) : le Pi5 ne peut pas les lire par cette voie tant que HA est branché |
+| Appareils Matter (dans HA) | 26 sur Thread : IKEA KAJPLATS ×6, GRILLPLATS ×4 (mesure d'énergie), MYGGSPRAY ×10, MYGGBETT, BILRESA ; Nanoleaf ×2 ; serrure Sciener ; station météo Nordic (Thingy:53) |
+| OpenThread sur le Pi5 | `otbr-agent` installé en juillet (`/usr/sbin`, configuré pour un RCP sur `/dev/ttyACM0`), arrêté et non lancé au démarrage : le laisser arrêté |
 
 ---
 
@@ -515,6 +568,8 @@ Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au �
 | Plafonds mémoire systemd non appliqués | Le noyau du Pi5 démarre avec `cgroup_disable=memory` (`/proc/cmdline`, constaté le 15/12) : pas de contrôleur mémoire (`/sys/fs/cgroup/cgroup.controllers` = `cpuset cpu io pids`). Les `MemoryHigh`/`MemoryMax` déclarés pour `daly-bms` (256/512 Mo), `energy-manager` (100 Mo) et `neomind` ne s'appliquent donc pas. Rétablir : `cgroup_enable=memory` dans la ligne de commande du noyau, puis redémarrage du Pi5 (accord de l'utilisateur). En attendant, `neomind` a `OOMScoreAdjust=1000` |
 | Crédit du compte Anthropic | La clé installée dans le relais Claude est valide (liste des modèles lue) mais le compte n'a pas de crédit : toute requête au modèle répond 400 « credit balance is too low ». Ajouter du crédit (et un plafond mensuel) dans la Console Claude, puis relancer les essais du relais (§ 4.2) |
 | Clé Anthropic transmise dans une conversation | La clé a été donnée en clair dans la conversation avec Claude le 15/12. La remplacer par une nouvelle clé une fois le relais validé (commande au § 4.2, sans passer par une conversation) |
+| Types d'appareils ignorés par NeoMind 1.5.0 à la réception MQTT | Contourné par la passerelle `neomind-bridge` (§ 4.2, « Appareils »). Tout nouvel appareil MQTT (BLE, Matter, autres) doit publier un JSON déjà réduit, sinon NeoMind stocke tous ses champs. Signaler le défaut au projet NeoMind : à décider |
+| MPPT 289 à 292 effacés par Venus | Le 15/12 vers 13:26:00 UTC, toutes les valeurs suivies des MPPT 289 à 292 sont passées à `null` pendant 10 à 20 s (télémétrie NeoMind du 290 : valeurs jusqu'à 13:25:54, aucune à 13:26:04 et 13:26:14, reprise à 13:26:24) ; 273 et 288 non touchés ; rien dans les journaux de production. Effet sur les règles d'`energy-manager`, qui lit ces topics, non vérifié ; cause côté Cerbo non recherchée |
 | `/favicon.ico` | Non servi (404) : le navigateur le demande d'office sur chaque page. Sans effet sur le fonctionnement ; déjà le cas avec `40c5dce` (aucune route `favicon`) |
 
 ---
