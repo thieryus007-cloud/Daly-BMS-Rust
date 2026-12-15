@@ -15,11 +15,14 @@ ESPHome sous PowerShell uniquement.
 
 | Élément | État |
 |---------|------|
-| Passerelle `ble-gateway` | **En service sur le Pi5** (`ble-gateway.service`, activé au démarrage, utilisateur système `ble-gateway`) : écoute passive sur `hci0` et `hci1`, relais sur `ble/relay/+/bthome`, publication sous `santuario/ble/`. 24 tests ; installation au § 3.2 |
+| Passerelle `ble-gateway` | **En service sur le Pi5** (`ble-gateway.service`, activé au démarrage, utilisateur système `ble-gateway`) : écoute passive sur `hci0` et `hci1`, relais sur `ble/relay/+/bthome`, publication sous `santuario/ble/`, bilan toutes les 60 s sur `santuario/ble/gateway/stats`. 25 tests ; installation au § 3.2 |
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
-| Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
+| Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
+| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | Code sur `feat/ble-pi5` (`a701149`), testé sur le Pi5 (140 tests, clippy sans avertissement). **Pas encore déployée** : le redémarrage de `daly-bms` attend l'accord de l'utilisateur (§ 4.1) |
+| NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
+| Heure du réseau local | chrony sur le Pi5, serveur pour 192.168.1.0/24 (§ 6) |
 
 ## 2. Appareils et radios
 
@@ -30,7 +33,7 @@ ESPHome sous PowerShell uniquement.
 | `hci0` | Radio interne du Pi5 : Cypress, Bluetooth 5.0 sur UART, LE 1M seulement. N'a reçu aucune trame des portes en 65 min d'écoute brute (15/12) ; reçoit les appareils du voisinage |
 | `hci1` | Dongle TP-Link UB500 (Realtek RTL8761BU, Bluetooth 5.1, USB, branché le 15/12 à 13:34 UTC) : LE 1M, 2M et Coded. Arrivé bloqué par rfkill ; débloqué, état enregistré par systemd (`/var/lib/systemd/rfkill/platform-xhci-hcd.1-usb-0:1:1.0:bluetooth` = 0, valable sur ce port USB ; non vérifié par un redémarrage réel). Le script de préparation de la passerelle le débloque aussi |
 | Appareils Victron | 9 adresses émettent la lecture instantanée Victron (données constructeur 0x02E1), dont un qui change de contenu environ 300 fois par minute : sonde utile pour mesurer une réception. Lecture directe des Victron en BLE : piste pour plus tard |
-| Relais ESPHome | `xiao-ble-proxy-1` à `-4` (192.168.1.31 à .34), configuration dans `C:\ncs\projects\xiao_esp32s3_ble_proxy`. L'API native n'envoie les publicités BLE qu'à un seul abonné, le plus récent prenant la place (`bluetooth_proxy.cpp`, `subscribe_api_connection`) : le Pi5 ne peut pas les lire par cette voie tant que HA est branché, d'où l'envoi MQTT ci-dessous. Leur heure vient de HA (`time: platform: homeassistant`) : autre source à prévoir avant le retrait de HA |
+| Relais ESPHome | `xiao-ble-proxy-1` à `-4` (192.168.1.31 à .34), configuration dans `C:\ncs\projects\xiao_esp32s3_ble_proxy`. L'API native n'envoie les publicités BLE qu'à un seul abonné, le plus récent prenant la place (`bluetooth_proxy.cpp`, `subscribe_api_connection`) : le Pi5 ne peut pas les lire par cette voie tant que HA est branché, d'où l'envoi MQTT ci-dessous. Heure prise sur le Pi5 (§ 6) |
 | Usage dans HA | Aucune automatisation, aucun script, aucun tableau de bord enregistré n'utilise les portes (recherche du 15/12) : HA ne fait que les afficher |
 
 ## 3. Passerelle `ble-gateway`
@@ -45,11 +48,11 @@ Code : [contrib/ble-gateway/](../contrib/ble-gateway/). Python, paquets Debian `
 | Décodage | [bthome.py](../contrib/ble-gateway/bthome.py) : BTHome v2 complet, table des objets reprise de la bibliothèque de référence `bthome-ble` 3.27.1 ; trames chiffrées refusées. Noms répétés numérotés comme dans HA (`rotation_1`…, `acceleration_1`…) ; profil `xiao_door` : `activity`, `pitch`, `roll`, `yaw`, `accel_magnitude`, `accel_x/y/z` |
 | Doublons | Une trame entendue plusieurs fois (rafale de 700 ms) ou par plusieurs récepteurs (même appareil, même numéro de paquet, mêmes octets, moins de 30 s) n'est publiée qu'une fois |
 | Appareils non déclarés | Ignorés (comptés et signalés une fois dans le journal) : des appareils BTHome du voisinage pourraient émettre plusieurs trames par seconde. `BLE_PUBLISH_UNKNOWN=1` les publie ; sans liste d'appareils, tout est publié |
-| Sorties | Sous `santuario/ble/<mac sans « : », minuscules>/` : `frame` (chaque nouvelle trame, non conservé), `state` (dernier état, toutes trames confondues, conservé), `status` (`online`, ou `offline` après 40 min sans trame ; conservé). `santuario/ble/gateway/status` : `online`/`offline` (testament MQTT). Préfixe non transmis au Cerbo |
+| Sorties | Sous `santuario/ble/<mac sans « : », minuscules>/` : `frame` (chaque nouvelle trame, non conservé), `state` (dernier état, toutes trames confondues, conservé), `status` (`online`, ou `offline` après 40 min sans trame ; conservé). `santuario/ble/gateway/status` : `online`/`offline` (testament MQTT). `santuario/ble/gateway/stats` (conservé, toutes les 60 s) : compteurs depuis le démarrage, appareils en ligne, dernière publicité reçue par récepteur (`hci1`, `relay:<relais>`, secondes Unix). Préfixe non transmis au Cerbo |
 | Surveillance | Écoute passive : si aucun adaptateur n'a reçu de trame BTHome depuis 30 min, le service s'arrête et systemd le redémarre (`Restart=on-failure`). Un adaptateur seul peut n'entendre aucune porte (`hci0`). Écoute active : chaque adaptateur doit recevoir une publicité toutes les 5 min |
 | Appareils | `/etc/ble-gateway/devices.json` sur le Pi5 (adresses du site, hors dépôt ; modèle : [devices.example.json](../contrib/ble-gateway/devices.example.json)) : nom, zone et profil des 13 portes, repris de HA |
 | Unité | [ble-gateway.service](../contrib/ble-gateway/ble-gateway.service) : utilisateur système `ble-gateway` ([ble-gateway.sysusers](../contrib/ble-gateway/ble-gateway.sysusers)), système de fichiers en lecture seule, réseau limité à localhost, mémoire 96 Mo au plus (non appliqué tant que le noyau a `cgroup_disable=memory`). Pas de `DynamicUser` : le Pi5 n'a pas le module NSS `systemd` (`passwd: files`), `dbus-daemon` ne résout pas un UID dynamique et coupe la connexion au bus (« Transport endpoint is not connected »). Avant la passerelle, [ble-adapters-setup.sh](../contrib/ble-gateway/ble-adapters-setup.sh) en root : déblocage rfkill, retrait du PHY LE Coded ; `btmgmt` y reçoit un tube vide en entrée, car il reste bloqué quand son entrée est `/dev/null` (cas sous systemd). Redémarre avec `bluetooth.service` (`PartOf`) |
-| Tests | `python3 -m unittest -v test_ble_gateway`, depuis le dossier du code (24 tests : trames A, B et C du firmware, profil, refus, motifs du moniteur selon la règle de BlueZ, doublons, appareils non déclarés, état cumulé, hors ligne et retour, surveillance active et passive, messages des relais) |
+| Tests | `python3 -m unittest -v test_ble_gateway`, depuis le dossier du code (25 tests : trames A, B et C du firmware, profil, refus, motifs du moniteur selon la règle de BlueZ, doublons, appareils non déclarés, état cumulé, hors ligne et retour, surveillance active et passive, messages des relais, bilan) |
 | Diagnostic | [btsnoop_bthome.py](../contrib/ble-gateway/btsnoop_bthome.py) : décode les trames BTHome d'une capture `btmon -w` (rapports classiques et étendus) |
 
 ### 3.1 Réception par les adaptateurs du Pi5
@@ -104,8 +107,12 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ble-gateway
 ```
 
 Contrôles : `journalctl -u ble-gateway` (« écoute BLE démarrée sur hci0 / hci1 ») ;
-`mosquitto_sub -v -t 'santuario/ble/#'`. Aucun service de production ne s'abonne à
-`santuario/ble/` ni à `ble/relay/`, et le pont mosquitto vers le Cerbo ne les transmet pas.
+`mosquitto_sub -v -t 'santuario/ble/#'`. Lecteurs de `santuario/ble/` et `ble/relay/`, en
+lecture seule : NeoMind (états des portes, § 4.2) et, une fois déployée, la page « Relais BLE »
+de daly-bms-server (§ 4.1), qui publie seulement la commande de redémarrage d'un relais. Le
+pont mosquitto vers le Cerbo ne transmet aucun de ces topics. Mise à jour du code : mêmes
+commandes `install` pour les fichiers `.py`, puis `sudo systemctl restart ble-gateway`
+(copie de l'avant-dernière version : `/opt/ble-gateway/ble_gateway.py.bak-20261215-avant-stats`).
 
 ## 4. Relais ESPHome vers MQTT
 
@@ -116,28 +123,129 @@ redémarrage si le broker est injoignable (`reboot_timeout: 0s`, au lieu de 15 m
 et un `on_ble_advertise` qui ne publie que les trames BTHome sur `ble/relay/<relais>/bthome`.
 Statut conservé sur `ble/relay/<relais>/status` (`online` / `offline`). L'API native et
 `bluetooth_proxy` restent : HA et le Pi5 reçoivent en parallèle pendant la transition.
-ESPHome 2026.8.0 ; RAM 40,0 %, flash 70,8 % (1 299 223 octets, +117 Ko : client MQTT et filtre
-BTHome). Compilation et téléversement : `python -m esphome compile proxy-N.yaml`, puis
+
+Sans Home Assistant (`common.yaml`) : heure prise sur le Pi5 (`time: platform: sntp`,
+serveur 192.168.1.141, § 6) au lieu de HA, et `api: reboot_timeout: 0s` (sinon le relais
+redémarre toutes les 15 min sans client de l'API native).
+
+Mesures de gestion, publiées sous `ble/relay/<relais>/` (conservées ; une valeur texte par
+topic, toutes les 60 s) : `uptime` (secondes depuis le démarrage), `wifi_rssi` (dBm),
+`version` (version ESPHome, empreinte de configuration et date de compilation), `ip`,
+`adverts` (publicités BLE reçues depuis le démarrage, toutes sortes), `bthome_count` (trames
+BTHome relayées). Commande : `PRESS` sur `ble/relay/<relais>/restart` redémarre le relais
+(bouton `restart` d'ESPHome) ; jamais en message conservé, sinon le relais redémarrerait à
+chaque reconnexion.
+
+ESPHome 2026.8.0 ; RAM 40,3 %, flash 71,8 % (1 317 743 octets). Compilation et
+téléversement : `python -m esphome compile proxy-N.yaml`, puis
 `python -m esphome upload proxy-N.yaml --device <IP>`, sous PowerShell uniquement, après
 contrôle de l'adresse MAC de l'IP visée.
 
 Chaîne vérifiée de bout en bout : trames d'une porte publiées par la passerelle avec
 `"via": "relay:xiao-ble-proxy-1"`, et la même trame reçue au même instant par HA par l'API
-native.
+native. Après le téléversement des builds actuels : mesures publiées par les trois relais,
+durées de fonctionnement cohérentes avec l'heure du téléversement (pas de redémarrage ni de
+retour arrière), chaque relais listé par `sudo chronyc clients` du Pi5, et `sw_version` des
+trois appareils dans HA = date de compilation. HA reçoit aussi les mesures de gestion par
+l'API native (7 entités par relais, dont le bouton « Redemarrer »).
 
 Les adresses MAC des relais (contrôle avant téléversement) sont dans les notes locales du
 projet des relais, pas dans ce dépôt public.
 
 | Relais | IP | Zone dans HA | Firmware (compilation) |
 |--------|----|--------------|------------------------|
-| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 20:17:05), avec MQTT |
-| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 20:25:31), avec MQTT |
+| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 21:03:37) : MQTT, mesures de gestion, heure du Pi5 |
+| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 21:07:34) : MQTT, mesures de gestion, heure du Pi5 |
 | `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-09-01), **sans MQTT** — **débranché** depuis le 15/12 (utilisateur) : injoignable, alors que HA affiche toujours son intégration « chargée ». `proxy-3.yaml` inclut déjà `ble-mqtt.yaml` : à téléverser quand il sera rebranché |
-| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-15 20:31:24), avec MQTT |
+| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-15 21:11:49) : MQTT, mesures de gestion, heure du Pi5 |
+
+### 4.1 Page « Relais BLE » du Pi5
+
+Page `/dashboard/ble` de daly-bms-server (menu « Relais BLE », entre « Clims Toshiba » et
+« ATS CHINT »), rafraîchie toutes les 10 s :
+
+- passerelle : statut, appareils en ligne, trames publiées, doublons, trames invalides,
+  appareils non déclarés, dernière trame par récepteur (bilan `santuario/ble/gateway/stats`) ;
+- une carte par relais : statut, IP, signal Wi-Fi, durée de fonctionnement, firmware,
+  publicités reçues, trames relayées, bouton « Redémarrer » (confirmation demandée, actif
+  seulement si le relais est en ligne) ;
+- tableau des portes : statut, dernière trame, récepteur, RSSI, batterie, tension,
+  température, tangage et roulis, mouvement, et toutes les valeurs reçues.
+
+API : `GET /api/v1/ble` ; `POST /api/v1/ble/relay/{name}/restart` avec `{"confirm": true}`
+(publie `PRESS`, QoS 1, non conservé, sur `ble/relay/<relais>/restart` ; refusé si le relais
+est inconnu ou hors ligne). Code : `crates/daly-bms-server/src/ble.rs` (registre, abonnements :
+les mesures des relais, `santuario/ble/+/state`, `+/status` et `gateway/stats`, pas les
+trames brutes), `src/api/ble.rs`, `templates/ble.html`. Un message conservé remis à
+l'abonnement ne reçoit pas d'heure de réception : la page n'affiche que les dates connues
+(`last_seen` de la passerelle pour les portes).
+
+Déploiement : procédure de `TRANSITION-alertengine-v2.md` § 5.2 (sauvegarde du binaire,
+`--check-config`, `deploy-pi5.sh`), après accord de l'utilisateur.
+
+### 4.2 NeoMind
+
+Type `Porte_XIAO_BLE` (20 mesures, libellés et unités) et un appareil `ble_<id>` par porte
+déclarée dans `/etc/ble-gateway/devices.json` (13), créés par
+[neomind_devices_setup.py](../contrib/neomind-bridge/neomind_devices_setup.py) :
+
+```sh
+# identifiants administrateur NeoMind en JSON sur l'entrée standard, jamais en argument
+python3 -I neomind_devices_setup.py --ble-devices /etc/ble-gateway/devices.json
+```
+
+NeoMind lit directement `santuario/ble/<id>/frame` par son connecteur Mosquitto, en lecture
+seule (aucune commande) : une trame réelle par message, déjà réduite à une porte (pas besoin
+de `neomind-bridge`). Chaque mesure n'est enregistrée que lorsque la porte l'envoie. Hors
+ligne après 40 min sans trame, comme la passerelle (trame batterie toutes les 15 min) ; après
+un redémarrage de NeoMind, une porte réapparaît à sa trame suivante.
+
+Pas le topic conservé `state` : le 15/12, à l'ajout des appareils, l'état conservé de 499C est
+arrivé avant que NeoMind n'associe le topic à l'appareil ; NeoMind l'a traité comme un appareil
+inconnu et a créé un brouillon nommé d'après le champ `mac` du message (rejeté depuis,
+`POST /api/devices/drafts/<id>/reject` avec un corps `{}`). Changer le topic d'un appareil ne
+désabonne pas l'ancien : redémarrer NeoMind ensuite (`sudo systemctl restart neomind`, qui
+redémarre aussi `neomind-bridge`), fait le 15/12 à 21:17. Au redémarrage, NeoMind marque les
+appareils existants pour que les champs d'identité d'un message ne les détournent plus vers la
+découverte (« legacy 1:1 topic bind » dans son journal).
 
 ## 5. Suite
 
-1. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
-2. Remplacer ce que HA fournit encore : heure des relais (`time: platform: homeassistant`), affichage des portes.
-3. Avant de retirer HA : `api: reboot_timeout: 0s` dans `common.yaml`. Sinon, sans client API, chaque relais redémarre toutes les 15 min (défaut ESPHome).
-4. Ensuite : Matter avec matter-rust.
+### 5.1 BLE
+
+1. Déployer la page « Relais BLE » (§ 4.1) : accord de l'utilisateur.
+2. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
+3. Appareils BLE autres que les portes, reçus aujourd'hui par HA via les relais (brosse à dents
+   Oral-B, iBeacon) : décider s'ils sont repris. La passerelle ne publie que le BTHome.
+4. Merge de `feat/ble-pi5` (et de `docs/neomind-passerelle-ble`, sur laquelle elle repose) dans
+   `main` : accord de l'utilisateur.
+
+### 5.2 Retrait de Home Assistant : ce que HA fait encore
+
+Inventaire des intégrations et automatisations de HA (15/12). Réglé pour le BLE : réception des
+portes, heure et redémarrage des relais (§ 4, § 6).
+
+| Élément | Dans HA | À faire avant le retrait |
+|---------|---------|--------------------------|
+| Température de la chambre 2 vers la régulation Shorai-32 | Automatisation active : toutes les 5 min, température du capteur Matter (Thingy:53, Thread) publiée sur `santuario/toshiba_rules/room/Shorai-32` (conservé) | Bloquant : sans elle, `energy-manager` n'a plus la température de la pièce. Remplacer la source (contrôleur Matter sur le Pi5 avec matter-rust, ou capteur BTHome lu par la passerelle) |
+| Matter et Thread | Intégrations `matter` et `thread` (capteur Matter ci-dessus) | matter-rust sur le Pi5, avec un routeur de bordure Thread |
+| Appareils ESPHome hors relais | Radars HLK-LD6001A et LD6001B, radar MR60BHA2, 4 caméras `xiao-cam`, par l'API native ; carte des radars (`radar_map_manager`, intégration ajoutée) | Envoi MQTT (comme les relais) ou autre lecture ; `api: reboot_timeout: 0s` sur chacun avant le retrait |
+| Automatisations DEYE (`deye_surproduction.yaml`) | Actives, mais elles agissent sur les entités de l'intégration `solarman`, désactivée par l'utilisateur : sans effet | Rien à reprendre : la commande du DEYE est dans `energy-manager` (`deye_command`). À supprimer avec HA |
+| Export quotidien des entités | Automatisation vers un script interne à HA | Sans objet sans HA |
+| Doublons du Pi5 | Shelly, Tasmota, Victron (GX et VRM), MQTT : le Pi5 les lit déjà | Vérifier qu'aucun affichage utile n'existe que dans HA |
+| Autres intégrations | Sonos, réseau UniFi, compteur gPlug, météo, application mobile (notifications), Node-RED, go2rtc, serveur MCP (accès de Claude à HA) | Décider, une par une, de leur remplacement ou de leur abandon |
+
+## 6. Heure du réseau local
+
+Le Pi5 sert l'heure au réseau local avec chrony (paquet Debian, qui remplace
+`systemd-timesyncd`) : client du pool Debian comme avant, serveur pour 192.168.1.0/24,
+et son horloge reste servie (strate 10) si Internet est coupé.
+[chrony-lan.conf](../contrib/ble-gateway/chrony-lan.conf) va dans `/etc/chrony/conf.d/lan.conf`.
+Après un démarrage de chrony, il faut quelques minutes avant que la strate passe de 10 à 3 :
+le réglage Debian `maxupdateskew 100` interdit de corriger l'horloge tant que l'estimation
+de fréquence est incertaine. Contrôles : `chronyc tracking` (référence et strate),
+`sudo chronyc clients` (relais qui interrogent le Pi5). Retour arrière :
+`sudo apt-get install systemd-timesyncd` (retire chrony).
+
+Les relais prennent leur heure du Pi5 (`time: platform: sntp`, serveur 192.168.1.141) et ne
+redémarrent plus sans client API (`api: reboot_timeout: 0s`).

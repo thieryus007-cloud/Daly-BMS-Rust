@@ -187,8 +187,8 @@ class SetupCoherence(unittest.TestCase):
         finally:
             pathlib.Path(f.name).unlink()
         self.assertEqual(doors, [
-            ("xiao_door", "ble_c0ffee000001", "Porte exemple", "santuario/ble/c0ffee000001/state"),
-            ("xiao_door", "ble_c0ffee000002", "Porte XIAO 0002", "santuario/ble/c0ffee000002/state"),
+            ("xiao_door", "ble_c0ffee000001", "Porte exemple", "santuario/ble/c0ffee000001/frame"),
+            ("xiao_door", "ble_c0ffee000002", "Porte XIAO 0002", "santuario/ble/c0ffee000002/frame"),
         ])
 
 

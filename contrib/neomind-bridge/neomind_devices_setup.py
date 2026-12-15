@@ -3,10 +3,13 @@ les appareils.
 
 Chaque appareil est lu en lecture seule via le connecteur MQTT externe vers Mosquitto ; aucun
 sujet de commande. BMS et MPPT : topic publié par la passerelle neomind-bridge (neomind/bms/<n>,
-neomind/mppt/<inst>). Portes BLE : topic conservé de la passerelle ble-gateway
-(santuario/ble/<id>/state, un JSON par appareil, déjà réduit), lu directement. Les noms de
-métriques suivent les champs publiés : NeoMind 1.5.0 enregistre tous les champs reçus et ne
-prend du type que les noms et unités affichés.
+neomind/mppt/<inst>). Portes BLE : trames de la passerelle ble-gateway
+(santuario/ble/<id>/frame, une par trame reçue, non conservée), lues directement. Pas le topic
+conservé `state` : remis à l'abonnement avant que NeoMind n'associe le topic à l'appareil, il
+part dans la découverte automatique (brouillon nommé d'après son champ `mac`), et il répète
+à chaque trame les valeurs des trames précédentes. Les noms de métriques suivent les champs
+publiés : NeoMind 1.5.0 enregistre tous les champs reçus et ne prend du type que les noms et
+unités affichés.
 
 Identifiants administrateur NeoMind lus en JSON sur l'entrée standard ; aucun secret affiché.
 Usage : python3 -I neomind_devices_setup.py --bms 1 2 3 --mppt 273 288 289 290 291 292
@@ -77,7 +80,7 @@ MPPT_METRICS = [
     ("YieldTotal", "Production totale", F, "kWh"),
 ]
 
-# Champs de santuario/ble/<id>/state pour le profil xiao_door de ble-gateway (firmware
+# Champs de santuario/ble/<id>/frame pour le profil xiao_door de ble-gateway (firmware
 # xiao_door_sensor : trames A, B et C ; une trame ne porte qu'une partie des champs).
 DOOR_METRICS = [
     ("activity", "Activité (code firmware)", I, ""),
@@ -100,8 +103,6 @@ DOOR_METRICS = [
     ("rssi", "Signal reçu", I, "dBm"),
     ("via", "Récepteur (hci1 ou relais)", S, ""),
     ("pid", "Numéro de trame", I, ""),
-    ("last_seen", "Dernière trame (secondes Unix)", I, "s"),
-    ("name", "Nom", S, ""),
 ]
 # Trame batterie toutes les 15 min, heartbeat toutes les heures : hors ligne après 40 min sans
 # trame, comme ble-gateway (BLE_OFFLINE).
@@ -144,7 +145,7 @@ TYPES = [
     template(
         "xiao_door", "Porte_XIAO_BLE",
         "Capteur de porte XIAO nRF54LM20A (BTHome v2), décodé par ble-gateway sur le Pi5 (dongle "
-        "et relais ESPHome) ; dernières valeurs sur santuario/ble/<id>/state, à chaque trame. "
+        "et relais ESPHome) ; une trame par message sur santuario/ble/<id>/frame. "
         "Lecture seule : aucune commande. Hors ligne après 40 min sans trame.",
         ["sensor", "security"], DOOR_METRICS, offline_s=DOOR_OFFLINE_S),
 ]
@@ -179,7 +180,7 @@ def load_doors(path):
         if len(mac_id) != 12 or any(c not in "0123456789abcdef" for c in mac_id):
             sys.exit(f"adresse refusée dans {path} : {mac!r}")
         name = cfg.get("name") or f"Porte XIAO {mac_id[-4:].upper()}"
-        out.append(("xiao_door", f"ble_{mac_id}", name, f"santuario/ble/{mac_id}/state"))
+        out.append(("xiao_door", f"ble_{mac_id}", name, f"santuario/ble/{mac_id}/frame"))
     return out
 
 
