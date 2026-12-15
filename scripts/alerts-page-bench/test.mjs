@@ -52,8 +52,9 @@ async function setInput(sel, value) {
   await page.keyboard.press('Backspace');
   if (value) await page.type(sel, value);
 }
+// Un nœud masqué par ReactFlow (visibility: hidden, non mesuré) compte comme largeur 0.
 async function flowNodes() {
-  return page.$$eval('.react-flow__node', ns => ns.map(n => ({ id: n.dataset.id, w: n.getBoundingClientRect().width, cls: n.querySelector('.al-node').className, t: n.textContent })));
+  return page.$$eval('.react-flow__node', ns => ns.map(n => ({ id: n.dataset.id, w: getComputedStyle(n).visibility === 'hidden' ? 0 : n.getBoundingClientRect().width, cls: n.querySelector('.al-node').className, t: n.textContent })));
 }
 async function nodeClick(id) { await page.click('.react-flow__node[data-id="' + id + '"]'); await sleep(150); }
 
@@ -229,8 +230,10 @@ nodes = await flowNodes();
 ok(nodes.length >= 4 && nodes.every(n => n.w > 50), 'graphe visible après retour');
 
 console.log('9. Ouverture directe sur #journal, puis Graphe');
+// about:blank d'abord : sinon seul le fragment change et la page n'est pas rechargée.
+await page.goto('about:blank');
 await page.goto(BASE + '/dashboard/alerts#journal', { waitUntil: 'domcontentloaded' });
-ok(await waitText('#alert-count-label', 'événement'), 'journal affiché d\'emblée');
+ok(await waitText('#alert-count-label', 'événement') && !(await page.$eval('#panel-journal', e => e.hidden)), 'journal affiché d\'emblée');
 await sleep(800);
 await page.click('#tab-graphe');
 await sleep(800);
@@ -258,8 +261,9 @@ await page.screenshot({ path: SHOTS + '/04-mobile.png', fullPage: true });
 console.log('11. Routage : lecture');
 await page.setViewport({ width: 1440, height: 1100 });
 await fetch(BASE + '/__reset');
+await page.goto('about:blank');
 await page.goto(BASE + '/dashboard/alerts#routage', { waitUntil: 'domcontentloaded' });
-ok(await waitText('.al-rule-hdr h2', 'routage'), 'lien #routage → vue du routage');
+ok(await waitText('.al-rule-hdr h2', 'routage'), 'ouverture sur #routage → vue du routage');
 ok(await waitText('.al-group', 'Notifications'), 'groupe Notifications dans la liste');
 await sleep(800);
 nodes = await flowNodes();
@@ -271,6 +275,16 @@ await nodeClick('rx:mqtt');
 ok((await text('.al-card .al-dl')).includes('santuario/alerts'), 'nœud MQTT → topic');
 await page.screenshot({ path: SHOTS + '/05-routage.png', fullPage: true });
 await hitTest('routage (lecture)');
+// Adresse changée sans rechargement (lien interne, précédent/suivant).
+await page.evaluate(() => { window.__sansRecharge = 1; location.hash = '#bms:cell_ovp'; });
+ok(await waitText('.al-rule-hdr h2', 'cell_ovp'), '#bms:cell_ovp sans rechargement → règle native');
+await page.evaluate(() => { location.hash = '#journal'; });
+ok(await page.waitForFunction(() => !document.getElementById('panel-journal').hidden, { timeout: 4000 }).then(() => true, () => false), '#journal sans rechargement → onglet Journal');
+await page.goBack();
+ok(await page.waitForFunction(() => !document.getElementById('panel-graphe').hidden && location.hash === '#bms:cell_ovp', { timeout: 4000 }).then(() => true, () => false), 'précédent → onglet Graphe, #bms:cell_ovp');
+await page.evaluate(() => { location.hash = '#routage'; });
+ok(await waitText('.al-rule-hdr h2', 'routage') && await page.evaluate(() => window.__sansRecharge === 1), '#routage sans rechargement → vue du routage');
+await sleep(600);
 
 console.log('12. Silences');
 await clickText('.al-table .al-btn', 'Silence 2 h');

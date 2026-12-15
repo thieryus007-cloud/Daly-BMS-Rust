@@ -256,11 +256,34 @@
       ro.observe(box.current);
       return () => ro.disconnect();
     }, []);
+    // Dimensions mesurées par ReactFlow, renvoyées avec les nœuds. Les nœuds sont
+    // reconstruits à chaque rendu ; sans width/height, ReactFlow 11 les repasse en
+    // « non mesurés », donc invisibles (visibility: hidden), et la nouvelle mesure ne
+    // revient pas toujours : graphe vide. Clé : graphe + nœud.
+    const dims = useRef(new Map());
+    const [, setDimsRev] = useState(0);
+    const onNodesChange = useCallback(changes => {
+      let changed = false;
+      for (const c of changes) {
+        if (c.type !== 'dimensions' || !c.dimensions) continue;
+        const k = (props.flowKey || '') + '|' + c.id;
+        const d = dims.current.get(k);
+        if (!d || d.width !== c.dimensions.width || d.height !== c.dimensions.height) {
+          dims.current.set(k, { width: c.dimensions.width, height: c.dimensions.height });
+          changed = true;
+        }
+      }
+      if (changed) setDimsRev(x => x + 1);
+    }, [props.flowKey]);
     const hl = props.hl && props.hl.size ? props.hl : null;
-    const nodes = props.nodes.map((n, i) => ({
-      id: n.key, type: 'al', position: n.pos || { x: i * 230, y: 0 }, draggable: false, connectable: false,
-      data: Object.assign({}, n, { sel: n.key === props.sel, err: props.errNodes.has(n.key), hl: !!(hl && hl.has(n.key)), dim: !!(hl && !hl.has(n.key)) }),
-    }));
+    const nodes = props.nodes.map((n, i) => {
+      const d = dims.current.get((props.flowKey || '') + '|' + n.key);
+      return {
+        id: n.key, type: 'al', position: n.pos || { x: i * 230, y: 0 }, draggable: false, connectable: false,
+        width: d ? d.width : undefined, height: d ? d.height : undefined,
+        data: Object.assign({}, n, { sel: n.key === props.sel, err: props.errNodes.has(n.key), hl: !!(hl && hl.has(n.key)), dim: !!(hl && !hl.has(n.key)) }),
+      };
+    });
     const pairs = props.edges || props.nodes.slice(1).map((n, i) => [props.nodes[i].key, n.key]);
     const edges = pairs.map(e => {
       const on = !!(hl && hl.has(e[0]) && hl.has(e[1]));
@@ -274,7 +297,7 @@
     return h('div', { className: 'al-canvas', ref: box, style: props.height ? { height: props.height + 'px' } : undefined },
       h(ReactFlow, {
         key: props.flowKey, nodes, edges, nodeTypes: NODE_TYPES, fitView: true, fitViewOptions: { padding: 0.12 },
-        onInit: i => { inst.current = i; },
+        onInit: i => { inst.current = i; }, onNodesChange,
         nodesDraggable: false, nodesConnectable: false, elementsSelectable: true, zoomOnScroll: false,
         zoomOnDoubleClick: false, preventScrolling: false, minZoom: 0.3, maxZoom: 1.5,
         onNodeClick: (e, n) => props.onSel(n.id),
@@ -624,10 +647,8 @@
       return list;
     }, [pqRules, natives, liveById, errByUid, changes, rstatus]);
 
-    // Sélection : lien (#routage, #promql:id, #bms:id), sinon première alerte
-    // déclenchée, sinon première règle.
-    useEffect(() => {
-      if (!status || items.some(x => x.key === sel)) return;
+    // Entrée de la liste désignée par l'adresse (#routage, #promql:id, #bms:id), ou null.
+    const keyOfHash = () => {
       const hs = decodeURIComponent(location.hash.slice(1));
       let want = null;
       if (hs === 'routage') {
@@ -638,11 +659,32 @@
       } else if (hs.startsWith('bms:')) {
         want = 'bms/' + hs.slice(4);
       }
-      if (!items.some(x => x.key === want)) want = null;
+      return items.some(x => x.key === want) ? want : null;
+    };
+
+    // Sélection : lien, sinon première alerte déclenchée, sinon première règle.
+    useEffect(() => {
+      if (!status || items.some(x => x.key === sel)) return;
+      // L'entrée « routage » n'existe qu'une fois l'état du routage reçu : l'attendre,
+      // sinon la sélection retombe sur une règle si les règles arrivent avant.
+      if (location.hash === '#routage' && RT && !rstatus && !rstatusErr) return;
+      const want = keyOfHash();
       const firing = items.find(x => x.state === 'fire');
       const first = items.find(x => x.group !== 'rt');
       setSel(want || (firing && firing.key) || (first && first.key) || null);
-    }, [status, items, sel, pqRules]);
+    }, [status, items, sel, pqRules, rstatus, rstatusErr]);
+
+    // Adresse changée sans rechargement (lien interne, précédent/suivant, saisie) :
+    // la sélection suit. replaceState (synchronisation ci-dessous) ne déclenche pas
+    // hashchange, donc pas de boucle.
+    useEffect(() => {
+      const onHash = () => {
+        const want = keyOfHash();
+        if (want) setSel(want);
+      };
+      window.addEventListener('hashchange', onHash);
+      return () => window.removeEventListener('hashchange', onHash);
+    }, [items, pqRules]);
 
     const cur = useMemo(() => {
       if (!sel) return null;

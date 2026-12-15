@@ -393,6 +393,12 @@ if (document.getElementById('tab-graphe')) {
     });
   }
   showTab(location.hash === '#journal' ? 'journal' : 'graphe', false);
+  // Adresse changée sans rechargement (lien interne, précédent/suivant) : #journal
+  // ouvre le Journal, toute autre adresse ramène au Graphe.
+  window.addEventListener('hashchange', () => {
+    const journal = location.hash === '#journal';
+    if (journal === document.getElementById('panel-journal').hidden) showTab(journal ? 'journal' : 'graphe', false);
+  });
 }
 </script>
 <script>
