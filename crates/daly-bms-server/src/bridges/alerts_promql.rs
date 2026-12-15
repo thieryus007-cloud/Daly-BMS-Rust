@@ -5,7 +5,9 @@
 //!    `spawn_blocking`) ;
 //! 2. fait avancer l'état de chaque instance (`alert_rules::apply`), journalise les
 //!    transitions et persiste l'état (SQLite, table `alert_state`) ;
-//! 3. notifie par Telegram si le fichier a `notify = true` (sinon : observation) ;
+//! 3. si le fichier a `notify = true`, soumet les notifications dues au routage
+//!    (`alert_routing` : silences, inhibitions, routes, Telegram, MQTT) ; sinon :
+//!    observation, rien n'est envoyé ;
 //! 4. écrit `alerts_firing{rule, severity, origin, <étiquettes de l'instance>}` :
 //!    1 à chaque cycle tant qu'une alerte (PromQL ou native) est déclenchée, 0 une
 //!    fois à son effacement.
@@ -13,8 +15,9 @@
 //! Base redb pas encore ouverte, requête en échec : le cycle (ou la règle) est
 //! sauté sans toucher à l'état — une erreur n'est jamais lue comme une absence.
 
+use crate::bridges::alert_routing::{html_escape, NoteKind};
 use crate::bridges::alert_rules::{self, EventKind, RulesFile};
-use crate::bridges::alerts::{AlertEngine, DbOp, JournalEntry, ORIGIN_BMS, ORIGIN_PROMQL};
+use crate::bridges::alerts::{make_note, AlertEngine, DbOp, JournalEntry, ORIGIN_BMS, ORIGIN_PROMQL};
 use crate::state::AppState;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -49,23 +52,20 @@ fn evaluate_all(store: &metrics_store::MetricsStore, file: &RulesFile, now_ms: i
         .collect()
 }
 
-/// Échappe le texte inséré dans un message Telegram (`parse_mode` HTML).
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
 /// `bms_id=0x01, source=…` pour les messages.
 fn labels_text(labels: &BTreeMap<String, String>) -> String {
     labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")
 }
 
-/// Notification Telegram (ou journal système) d'une transition PromQL.
+/// Transition PromQL à journaliser (journal système) et, si `send`, à router.
 struct Notice {
     kind:        EventKind,
+    rule:        String,
     description: String,
     severity:    String,
     labels:      BTreeMap<String, String>,
     value:       f64,
+    since_ms:    i64,
     send:        bool,
 }
 
@@ -130,10 +130,12 @@ async fn promql_cycle(engine: &Arc<AlertEngine>, store: Arc<metrics_store::Metri
                     }));
                     notices.push(Notice {
                         kind:        t.kind,
+                        rule:        id.clone(),
                         description: if rule.description.is_empty() { id.clone() } else { rule.description.clone() },
                         severity:    rule.severity.clone(),
                         labels,
                         value:       t.value,
+                        since_ms:    if t.kind == EventKind::Fired { now_ms } else { 0 },
                         send:        t.notify && file.notify,
                     });
                 }
@@ -154,6 +156,7 @@ async fn promql_cycle(engine: &Arc<AlertEngine>, store: Arc<metrics_store::Metri
     }
     engine.persist(ops).await;
 
+    let mut notes = Vec::new();
     for n in notices {
         let (icon, action) = match n.kind {
             EventKind::Fired => ("🔴", "DÉCLENCHÉE"),
@@ -169,11 +172,16 @@ async fn promql_cycle(engine: &Arc<AlertEngine>, store: Arc<metrics_store::Metri
         );
         if n.send {
             info!("[PromQL] {msg}");
-            engine.notify_telegram(&msg).await;
+            let kind = match n.kind {
+                EventKind::Fired => NoteKind::Fired,
+                EventKind::Resolved => NoteKind::Resolved,
+            };
+            notes.push(make_note(kind, &n.rule, &n.description, &n.severity, ORIGIN_PROMQL, n.labels, n.value, n.since_ms));
         } else {
             info!("[PromQL] {msg} (sans notification : observation ou cooldown)");
         }
     }
+    engine.route_notes(notes).await;
 }
 
 /// Étiquettes de chaque série `alerts_firing` à 1 (clé : identifiant de série).

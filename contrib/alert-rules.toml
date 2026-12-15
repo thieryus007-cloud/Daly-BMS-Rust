@@ -36,7 +36,8 @@
 interval_secs = 15
 
 # false = observation : journal (origine « promql ») et série alerts_firing, aucune
-# notification Telegram. Passer à true après comparaison avec les règles natives.
+# notification. Passer à true après comparaison avec les règles natives ; les
+# notifications suivent alors le routage (section [routing] en fin de fichier).
 notify = false
 
 # ── Équivalents PromQL des 9 règles natives (seuils de production 14/12/2026) ──
@@ -187,3 +188,34 @@ above = 1800
 clear = 900
 severity = "warning"
 cooldown_secs = 3600
+
+# ── Routage des notifications (docs/alertes.md § 14.8) ──────────────────────────
+# Sans section [routing], toute notification due part immédiatement sur Telegram.
+# Se modifie aussi dans la page Alertes, entrée « routage ». Exemple, à décommenter :
+#
+# [routing]
+# default_receivers = ["telegram"]     # notifications qu'aucune route ne prend
+#
+# [[routing.route]]
+# name = "critique"
+# matchers = ['severity="critical"']
+# receivers = ["telegram"]
+# repeat_secs = 14400                  # rappel toutes les 4 h tant que déclenchée
+# continue = true                      # les routes suivantes la voient aussi
+#
+# [[routing.route]]
+# name = "avertissements"
+# matchers = ['severity="warning"']
+# receivers = ["telegram"]
+# group_wait_secs = 30                 # un message pour les notifications des 30 s
+# group_by = ["rule"]
+# continue = true
+#
+# [[routing.route]]
+# name = "tout_mqtt"
+# receivers = ["mqtt"]                 # santuario/alerts/<règle>, JSON
+#
+# [[routing.inhibit]]
+# source = ['rule="soc_critical"']     # SOC critique déclenché…
+# target = ['rule="soc_low"']          # …masque le SOC bas…
+# equal = ["bms_id"]                   # …du même BMS

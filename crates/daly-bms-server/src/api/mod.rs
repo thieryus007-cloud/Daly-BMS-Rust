@@ -171,6 +171,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/alerts/rules/versions",    get(alerts::list_rule_versions))
         .route("/api/v1/alerts/rules/versions/{id}",         get(alerts::get_rule_version))
         .route("/api/v1/alerts/rules/versions/{id}/restore", post(alerts::restore_rule_version))
+        .route("/api/v1/alerts/routing",           get(alerts::routing_status))
+        .route("/api/v1/alerts/routing/preview",   post(alerts::preview_routing))
+        .route("/api/v1/alerts/silences",          get(alerts::list_silences).post(alerts::create_silence))
+        .route("/api/v1/alerts/silences/{id}/expire", post(alerts::expire_silence))
         .route("/api/v1/alerts/daily-report",      get(alerts::preview_daily_report))
         .route("/api/v1/alerts/daily-report/send", post(alerts::send_daily_report))
 

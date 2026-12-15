@@ -16,7 +16,14 @@
 //! - L'état « déclenchée » et le cooldown de chaque instance (natives comprises) sont
 //!   persistés dans la table `alert_state` et relus au démarrage : le redémarrage
 //!   quotidien ne renvoie plus une alerte déjà notifiée.
+//! - Routage des notifications (natives et PromQL) : logique dans `alert_routing`,
+//!   configuration dans la section `[routing]` de la version des règles en vigueur,
+//!   silences dans la table `alert_silences`, envoi (Telegram, MQTT) ici.
 
+use crate::bridges::alert_routing::{
+    self, CompiledRouting, CompiledSilence, Ctx, Decision, Dispatch, Firing, GroupInfo, Labels, Note,
+    NoteKind, RouteSpec, RouterState, RoutingCfg, Silence, DEFAULT_ROUTE, RECEIVER_MQTT, RECEIVER_TELEGRAM,
+};
 use crate::bridges::alert_rules::{self, InstanceState, Phase, RuleCfg, RulesFile};
 use crate::config::AlertsConfig;
 use crate::state::AppState;
@@ -24,9 +31,13 @@ use daly_bms_core::types::BmsSnapshot;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
+
+/// Silences terminés gardés en base (affichage « récents » : 7 jours).
+const SILENCE_KEEP_MS: i64 = 30 * 24 * 3600 * 1000;
+const SILENCE_RECENT_MS: i64 = 7 * 24 * 3600 * 1000;
 
 /// Identifiants des règles BMS natives ([`build_rules`]), réservés : une règle
 /// PromQL ne peut pas les reprendre.
@@ -57,15 +68,51 @@ fn now_ms() -> i64 {
 
 /// Étiquette d'instance d'une règle native, au format des métriques (`bms_id="0x01"`).
 fn native_instance(addr: u8) -> String {
-    let mut l = BTreeMap::new();
-    l.insert("bms_id".to_string(), format!("0x{addr:02x}"));
-    alert_rules::instance_key(&l)
+    alert_rules::instance_key(&native_labels(addr))
 }
 
 fn native_addr(instance: &str) -> Option<u8> {
     let labels = alert_rules::key_labels(instance);
     let id = labels.get("bms_id")?;
     u8::from_str_radix(id.strip_prefix("0x")?, 16).ok()
+}
+
+/// Notification d'une alerte (native ou PromQL) pour le routage.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_note(
+    kind: NoteKind, rule: &str, description: &str, severity: &str, origin: &str,
+    instance: Labels, value: f64, since_ms: i64,
+) -> Note {
+    Note {
+        kind,
+        key: format!("{rule}|{}", alert_rules::instance_key(&instance)),
+        labels: alert_routing::alert_labels(rule, severity, origin, &instance),
+        instance,
+        rule: rule.to_string(),
+        description: description.to_string(),
+        severity: severity.to_string(),
+        origin: origin.to_string(),
+        value,
+        since_ms,
+    }
+}
+
+/// `bms_id=0x01, source=…`.
+fn labels_text(l: &Labels) -> String {
+    l.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")
+}
+
+fn native_labels(addr: u8) -> Labels {
+    let mut l = Labels::new();
+    l.insert("bms_id".to_string(), format!("0x{addr:02x}"));
+    l
+}
+
+/// Connexion MQTT du pont (`bridges::mqtt`), pour le récepteur `mqtt`.
+struct MqttOut {
+    client: rumqttc::AsyncClient,
+    /// Racine des topics d'alerte (`santuario/alerts`).
+    base:   String,
 }
 
 // =============================================================================
@@ -142,6 +189,33 @@ pub(crate) struct PromqlRules {
     pub last_eval_duration_ms: Option<u64>,
     /// rule_id → erreur de la dernière évaluation.
     pub eval_errors:  HashMap<String, String>,
+    /// Routage de la version en vigueur (par défaut sans version).
+    pub routing:      Arc<CompiledRouting>,
+}
+
+/// Routage compilé d'une version validée (la validation l'a déjà compilé : un échec
+/// ici est une incohérence, signalée et remplacée par le routage par défaut).
+fn compile_routing(cfg: &RoutingCfg) -> Arc<CompiledRouting> {
+    match CompiledRouting::compile(cfg) {
+        Ok(r) => Arc::new(r),
+        Err(errs) => {
+            error!("Routage des alertes invalide malgré la validation ({}) — routage par défaut", errs.join(" ; "));
+            Arc::new(CompiledRouting::default())
+        }
+    }
+}
+
+/// « , routage : 2 route(s), 1 inhibition(s) » ; vide pour le routage par défaut.
+fn routing_summary(r: &RoutingCfg) -> String {
+    if r.is_default() {
+        return String::new();
+    }
+    format!(
+        ", routage : {} route(s), {} inhibition(s), par défaut → {}",
+        r.routes.len(),
+        r.inhibits.len(),
+        if r.default_receivers.is_empty() { "aucun envoi".to_string() } else { r.default_receivers.join(", ") }
+    )
 }
 
 /// Lecture du fichier de règles. `Ok(None)` : chemin vide ou fichier absent
@@ -197,16 +271,16 @@ pub fn describe_active_rules(cfg: &AlertsConfig) -> Result<Option<String>, Vec<S
                 let f = alert_rules::parse_rules(&text, &NATIVE_RULE_IDS)
                     .map_err(|errs| errs.into_iter().map(|e| format!("version n°{} : {e}", v.id)).collect::<Vec<_>>())?;
                 return Ok(Some(format!(
-                    "{} règle(s), notify = {} (version n°{} du {}, origine {}, base {})",
-                    f.rules.len(), f.notify, v.id, fmt_ms_utc(v.saved_at_ms), v.origin, cfg.db_path
+                    "{} règle(s), notify = {}{} (version n°{} du {}, origine {}, base {})",
+                    f.rules.len(), f.notify, routing_summary(&f.routing), v.id, fmt_ms_utc(v.saved_at_ms), v.origin, cfg.db_path
                 )));
             }
         }
     }
     Ok(read_rules_file(&cfg.rules_file)?.map(|(_, f)| {
         format!(
-            "{} règle(s), notify = {} ({}, importé comme première version au démarrage)",
-            f.rules.len(), f.notify, cfg.rules_file
+            "{} règle(s), notify = {}{} ({}, importé comme première version au démarrage)",
+            f.rules.len(), f.notify, routing_summary(&f.routing), cfg.rules_file
         )
     }))
 }
@@ -283,6 +357,68 @@ pub struct AlertRulesStatus {
     pub version:        Option<RulesVersion>,
     pub promql:         Vec<PromqlRuleStatus>,
     pub native:         Vec<NativeRuleStatus>,
+    /// Section `[routing]` de la version en vigueur (défaut sans section) : l'éditeur
+    /// la renvoie telle quelle quand seules les règles changent.
+    pub routing:        RoutingCfg,
+}
+
+/// Alerte déclenchée et ce que le routage en fait.
+#[derive(Debug, Clone, Serialize)]
+pub struct FiringRoute {
+    pub rule:         String,
+    pub description:  String,
+    pub severity:     String,
+    pub origin:       String,
+    /// Étiquettes de l'instance.
+    pub labels:       Labels,
+    pub since_ms:     i64,
+    pub value:        f64,
+    /// `false` : règle PromQL en observation (ni notification, ni rappel).
+    pub routable:     bool,
+    pub silenced_by:  Option<i64>,
+    pub inhibited_by: Option<usize>,
+    /// Déclenchement retenu (silence, inhibition) en attente d'envoi.
+    pub held:         Option<String>,
+    pub routes:       Vec<RouteSpec>,
+}
+
+/// Réponse de `GET /api/v1/alerts/routing`.
+#[derive(Debug, Clone, Serialize)]
+pub struct RoutingStatus {
+    /// Routage en vigueur (section `[routing]` de la version des règles).
+    pub config:          RoutingCfg,
+    pub version:         Option<RulesVersion>,
+    /// Jeton et chat Telegram renseignés.
+    pub telegram:        bool,
+    /// Pont MQTT actif (récepteur `mqtt` utilisable).
+    pub mqtt:            bool,
+    /// Topic des notifications MQTT (`santuario/alerts/<règle>`), vide sans pont.
+    pub mqtt_topic:      String,
+    /// Les règles PromQL passent par le routage (`notify = true`).
+    pub promql_routed:   bool,
+    pub silences_active: usize,
+    pub firing:          Vec<FiringRoute>,
+    pub groups:          Vec<GroupInfo>,
+    /// Dernières décisions, la plus récente d'abord.
+    pub decisions:       Vec<Decision>,
+}
+
+/// Silence pour l'API.
+#[derive(Debug, Clone, Serialize)]
+pub struct SilenceStatus {
+    #[serde(flatten)]
+    pub silence: Silence,
+    pub active:  bool,
+    /// Alertes déclenchées qu'il couvre en ce moment (« règle bms_id=0x02 »).
+    pub matches: Vec<String>,
+}
+
+/// Résultat d'un essai de routage (`POST /api/v1/alerts/routing/preview`).
+#[derive(Debug, Clone, Serialize)]
+pub struct RoutingPreview {
+    pub silenced_by:  Option<i64>,
+    pub inhibited_by: Option<usize>,
+    pub routes:       Vec<RouteSpec>,
 }
 
 /// Compteurs agrégés pour le dashboard.
@@ -387,6 +523,11 @@ pub struct AlertEngine {
     pub(crate) promql: Mutex<PromqlRules>,
     /// Sérialise les changements de version (import, enregistrement, restauration).
     rules_edit: Mutex<()>,
+    /// Silences en cours ou à venir (les terminés sont retirés au fil de l'eau).
+    silences: Mutex<Vec<CompiledSilence>>,
+    router:   Mutex<RouterState>,
+    /// Renseigné par le pont MQTT à son démarrage.
+    mqtt:     OnceLock<MqttOut>,
 }
 
 /// Événement d'une règle native, collecté sous le verrou puis traité hors verrou.
@@ -479,8 +620,11 @@ impl AlertEngine {
                     rules = file.rules.len(),
                     notify = file.notify,
                     interval_secs = file.interval_secs,
+                    routes = file.routing.routes.len(),
+                    inhibits = file.routing.inhibits.len(),
                     "Règles d'alerte PromQL chargées"
                 );
+                promql.routing = compile_routing(&file.routing);
                 promql.file = Some(Arc::new(file));
                 promql.version = Some(version);
                 promql.loaded_at_ms = Some(now_ms());
@@ -507,6 +651,11 @@ impl AlertEngine {
             info!(native_firing, promql_firing, "Alertes déclenchées relues depuis SQLite");
         }
 
+        let silences = load_silences(&db)?;
+        if !silences.is_empty() {
+            info!(silences = silences.len(), "Silences d'alerte en cours relus depuis SQLite");
+        }
+
         let engine = Arc::new(Self {
             rules,
             states: Mutex::new(states),
@@ -514,8 +663,293 @@ impl AlertEngine {
             cfg,
             promql: Mutex::new(promql),
             rules_edit: Mutex::new(()),
+            silences: Mutex::new(silences),
+            router:   Mutex::new(RouterState::default()),
+            mqtt:     OnceLock::new(),
         });
         Ok(engine)
+    }
+
+    /// Branche le récepteur `mqtt` sur la connexion du pont MQTT (appelé une fois).
+    pub fn set_mqtt(&self, client: rumqttc::AsyncClient, base: String) {
+        info!(topic = %format!("{base}/<règle>"), "Routage des alertes : récepteur MQTT disponible");
+        let _ = self.mqtt.set(MqttOut { client, base });
+    }
+
+    fn routing(&self) -> Arc<CompiledRouting> {
+        self.promql.lock().unwrap().routing.clone()
+    }
+
+    /// Silences en cours ou à venir ; retire ceux qui sont terminés.
+    fn current_silences(&self, now: i64) -> Vec<CompiledSilence> {
+        let mut s = self.silences.lock().unwrap();
+        s.retain(|x| x.silence.ends_ms > now);
+        s.clone()
+    }
+
+    /// Alertes déclenchées (natives et PromQL), avec leurs étiquettes de routage.
+    pub(crate) fn firing_alerts(&self) -> Vec<Firing> {
+        let mut out = Vec::new();
+        {
+            let states = self.states.lock().unwrap();
+            for ((addr, id), s) in states.iter().filter(|(_, s)| s.active) {
+                if let Some(rule) = self.rules.iter().find(|r| r.id == *id) {
+                    out.push(Firing {
+                        note: make_note(
+                            NoteKind::Fired, rule.id, rule.description, rule.severity.as_str(), ORIGIN_BMS,
+                            native_labels(*addr), s.value, s.active_since_ms,
+                        ),
+                        routable: true,
+                    });
+                }
+            }
+        }
+        let p = self.promql.lock().unwrap();
+        if let Some(file) = &p.file {
+            for rule in &file.rules {
+                let Some(m) = p.instances.get(&rule.id) else { continue };
+                for (key, s) in m {
+                    if let Phase::Firing { since_ms } = s.phase {
+                        let desc = if rule.description.is_empty() { &rule.id } else { &rule.description };
+                        out.push(Firing {
+                            note: make_note(
+                                NoteKind::Fired, &rule.id, desc, &rule.severity, ORIGIN_PROMQL,
+                                alert_rules::key_labels(key), s.value, since_ms,
+                            ),
+                            routable: file.notify,
+                        });
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.note.key.cmp(&b.note.key));
+        out
+    }
+
+    /// Soumet des notifications dues au routage, puis envoie ce qu'il décide.
+    pub(crate) async fn route_notes(&self, notes: Vec<Note>) {
+        if notes.is_empty() {
+            return;
+        }
+        let now = now_ms();
+        let firing = self.firing_alerts();
+        let routing = self.routing();
+        let silences = self.current_silences(now);
+        let dispatches = {
+            let ctx = Ctx { now_ms: now, routing: &routing, silences: &silences, firing: &firing };
+            let mut r = self.router.lock().unwrap();
+            let mut out = Vec::new();
+            for n in notes {
+                let (rule, inst) = (n.rule.clone(), alert_rules::instance_key(&n.instance));
+                out.extend(r.submit(n, &ctx));
+                if let Some(d) = r.last_decision() {
+                    info!(rule = %rule, instance = %inst, "Routage : {}", d.outcome);
+                }
+            }
+            out
+        };
+        self.send(dispatches).await;
+    }
+
+    /// Tâche périodique du routage : groupes échus, fins de silence, rappels.
+    pub(crate) async fn router_tick(&self) {
+        let now = now_ms();
+        let routing = self.routing();
+        let silences = self.current_silences(now);
+        let busy = !self.router.lock().unwrap().is_idle() || routing.has_repeat();
+        if !busy {
+            return;
+        }
+        let firing = self.firing_alerts();
+        let dispatches = {
+            let ctx = Ctx { now_ms: now, routing: &routing, silences: &silences, firing: &firing };
+            self.router.lock().unwrap().tick(&ctx)
+        };
+        self.send(dispatches).await;
+    }
+
+    /// Envoie les notifications décidées par le routage.
+    async fn send(&self, dispatches: Vec<Dispatch>) {
+        for d in dispatches {
+            if d.route != DEFAULT_ROUTE || d.notes.len() > 1 {
+                info!(
+                    route = %d.route,
+                    receivers = %d.receivers.join(","),
+                    notes = d.notes.len(),
+                    "Routage : envoi"
+                );
+            }
+            for r in &d.receivers {
+                match r.as_str() {
+                    RECEIVER_TELEGRAM => self.notify_telegram(&alert_routing::telegram_text(&d.notes)).await,
+                    RECEIVER_MQTT => self.publish_mqtt(&d),
+                    other => warn!("Routage : récepteur inconnu « {other} » ignoré"),
+                }
+            }
+        }
+    }
+
+    fn publish_mqtt(&self, d: &Dispatch) {
+        let Some(m) = self.mqtt.get() else {
+            warn!(
+                route = %d.route,
+                "Routage : récepteur mqtt sans pont MQTT actif ([mqtt] enabled = false) — {} notification(s) non publiée(s)",
+                d.notes.len()
+            );
+            return;
+        };
+        let now = now_ms();
+        for n in &d.notes {
+            let topic = format!("{}/{}", m.base, n.rule);
+            let payload = alert_routing::mqtt_payload(n, &d.route, now).to_string();
+            match m.client.try_publish(topic.clone(), rumqttc::QoS::AtLeastOnce, false, payload) {
+                Ok(()) => debug!(topic = %topic, "Routage : notification publiée en MQTT"),
+                Err(e) => warn!(topic = %topic, "Routage : publication MQTT en échec ({e})"),
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Silences et état du routage (API)
+    // -------------------------------------------------------------------------
+
+    /// Crée un silence qui commence maintenant. Synchrone (SQLite) : à appeler sous
+    /// `spawn_blocking`.
+    pub fn create_silence(&self, matchers: Vec<String>, duration_secs: u64, comment: String) -> Result<Silence, Vec<String>> {
+        let matchers: Vec<String> = matchers.iter().map(|m| m.trim().to_string()).collect();
+        let comment = comment.trim().to_string();
+        alert_routing::validate_silence(&matchers, duration_secs, &comment)?;
+        let now = now_ms();
+        let ends = now + (duration_secs as i64) * 1000;
+        let json = serde_json::to_string(&matchers).map_err(|e| vec![format!("silence : {e}")])?;
+        let id = {
+            let db = self.db.lock().unwrap();
+            db.execute(
+                "INSERT INTO alert_silences (created_ms, starts_ms, ends_ms, matchers, comment) VALUES (?1, ?1, ?2, ?3, ?4)",
+                params![now, ends, json, comment],
+            )
+            .map_err(|e| vec![format!("enregistrement du silence : {e}")])?;
+            db.last_insert_rowid()
+        };
+        let silence = Silence { id, matchers, created_ms: now, starts_ms: now, ends_ms: ends, comment };
+        let compiled = CompiledSilence::new(silence.clone())?;
+        self.silences.lock().unwrap().push(compiled);
+        info!(id, matchers = ?silence.matchers, until = %fmt_ms_utc(ends), comment = %silence.comment, "Silence d'alerte créé");
+        Ok(silence)
+    }
+
+    /// Termine un silence maintenant. `Ok(None)` : silence inconnu ; `Ok(Some(false))` :
+    /// déjà terminé.
+    pub fn expire_silence(&self, id: i64) -> Result<Option<bool>, String> {
+        let now = now_ms();
+        let changed = {
+            let db = self.db.lock().unwrap();
+            let exists: i64 = db
+                .query_row("SELECT COUNT(*) FROM alert_silences WHERE id = ?1", params![id], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if exists == 0 {
+                return Ok(None);
+            }
+            db.execute(
+                "UPDATE alert_silences SET ends_ms = ?1 WHERE id = ?2 AND ends_ms > ?1",
+                params![now, id],
+            )
+            .map_err(|e| e.to_string())?
+                > 0
+        };
+        self.silences.lock().unwrap().retain(|s| s.silence.id != id);
+        if changed {
+            info!(id, "Silence d'alerte levé");
+        }
+        Ok(Some(changed))
+    }
+
+    /// Silences en cours, à venir et terminés depuis 7 jours (100 au plus).
+    pub fn list_silences(&self) -> Result<Vec<SilenceStatus>, String> {
+        let now = now_ms();
+        let rows = recent_silences(&self.db.lock().unwrap(), now).map_err(|e| e.to_string())?;
+        let firing = self.firing_alerts();
+        Ok(rows
+            .into_iter()
+            .map(|s| {
+                let active = s.starts_ms <= now && now < s.ends_ms;
+                let matches = match (active, CompiledSilence::new(s.clone())) {
+                    (true, Ok(c)) => firing
+                        .iter()
+                        .filter(|f| c.matches(&f.note.labels))
+                        .map(|f| {
+                            let l = labels_text(&f.note.instance);
+                            if l.is_empty() { f.note.rule.clone() } else { format!("{} {l}", f.note.rule) }
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                SilenceStatus { silence: s, active, matches }
+            })
+            .collect())
+    }
+
+    /// État du routage : configuration, alertes déclenchées et leur chemin, groupes en
+    /// attente, dernières décisions.
+    pub fn routing_status(&self) -> RoutingStatus {
+        let now = now_ms();
+        let routing = self.routing();
+        let silences = self.current_silences(now);
+        let firing = self.firing_alerts();
+        let (version, promql_routed) = {
+            let p = self.promql.lock().unwrap();
+            (p.version.clone(), p.file.as_ref().is_some_and(|f| f.notify))
+        };
+        let router = self.router.lock().unwrap();
+        let firing_routes = firing
+            .iter()
+            .map(|f| {
+                let n = &f.note;
+                FiringRoute {
+                    rule:         n.rule.clone(),
+                    description:  n.description.clone(),
+                    severity:     n.severity.clone(),
+                    origin:       n.origin.clone(),
+                    labels:       n.instance.clone(),
+                    since_ms:     n.since_ms,
+                    value:        n.value,
+                    routable:     f.routable,
+                    silenced_by:  alert_routing::silenced_by(&silences, &n.labels, now),
+                    inhibited_by: routing.inhibited_by(&n.labels, firing.iter().map(|x| &x.note.labels)),
+                    held:         router.held_reason(&n.key).map(str::to_string),
+                    routes:       routing.select(&n.labels).into_iter().cloned().collect(),
+                }
+            })
+            .collect();
+        RoutingStatus {
+            config: routing.cfg.clone(),
+            version,
+            telegram: !self.cfg.telegram_token.is_empty() && !self.cfg.telegram_chat_id.is_empty(),
+            mqtt: self.mqtt.get().is_some(),
+            mqtt_topic: self.mqtt.get().map(|m| format!("{}/<règle>", m.base)).unwrap_or_default(),
+            promql_routed,
+            silences_active: silences.iter().filter(|s| s.active(now)).count(),
+            firing: firing_routes,
+            groups: router.groups(),
+            decisions: router.decisions(),
+        }
+    }
+
+    /// Chemin d'une alerte (étiquettes complètes) dans le routage en vigueur ou dans
+    /// un brouillon, avec les silences et alertes déclenchées du moment.
+    pub fn preview_routing(&self, draft: Option<&RoutingCfg>, labels: &Labels) -> Result<RoutingPreview, Vec<String>> {
+        let routing = match draft {
+            Some(cfg) => Arc::new(CompiledRouting::compile(cfg)?),
+            None => self.routing(),
+        };
+        let now = now_ms();
+        let silences = self.current_silences(now);
+        let firing = self.firing_alerts();
+        Ok(RoutingPreview {
+            silenced_by:  alert_routing::silenced_by(&silences, labels, now),
+            inhibited_by: routing.inhibited_by(labels, firing.iter().map(|f| &f.note.labels)),
+            routes:       routing.select(labels).into_iter().cloned().collect(),
+        })
     }
 
     /// Évalue toutes les règles sur un snapshot et envoie les notifications.
@@ -619,6 +1053,8 @@ impl AlertEngine {
         }
         self.persist(ops).await;
 
+        // Notifications dues (hors cooldown) → routage (silences, inhibitions, routes).
+        let mut notes = Vec::new();
         for ev in events {
             let icon   = if ev.triggered { "🔴" } else { "✅" };
             let action = if ev.triggered { "DÉCLENCHÉE" } else { "EFFACÉE" };
@@ -631,8 +1067,17 @@ impl AlertEngine {
                 continue;
             }
             info!("{}", msg);
-            self.notify_telegram(&msg).await;
+            let since_ms = match ev.state.phase {
+                Phase::Firing { since_ms } => since_ms,
+                _ => 0,
+            };
+            notes.push(make_note(
+                if ev.triggered { NoteKind::Fired } else { NoteKind::Resolved },
+                ev.rule_id, ev.description, ev.severity, ORIGIN_BMS,
+                native_labels(ev.addr), ev.value as f64, since_ms,
+            ));
         }
+        self.route_notes(notes).await;
     }
 
     /// Envoie un message Telegram si le canal est configuré.
@@ -768,8 +1213,10 @@ impl AlertEngine {
             p.eval_errors.retain(|id, _| keep.contains(&id.as_str()));
             info!(
                 version = version.id, origin = %version.origin, rules = n, notify = file.notify,
+                routes = file.routing.routes.len(), inhibits = file.routing.inhibits.len(),
                 "Règles d'alerte PromQL appliquées"
             );
+            p.routing = compile_routing(&file.routing);
             p.file = Some(Arc::new(file));
             p.version = Some(version.clone());
             p.loaded_at_ms = Some(now_ms());
@@ -852,6 +1299,7 @@ impl AlertEngine {
             version:       p.version.clone(),
             promql,
             native,
+            routing:       p.file.as_ref().map(|f| f.routing.clone()).unwrap_or_default(),
         }
     }
 
@@ -1224,9 +1672,64 @@ fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             rule_count  INTEGER NOT NULL,
             toml        TEXT    NOT NULL
         );
+        -- Silences du routage ; un silence levé a ends_ms = instant de la levée.
+        CREATE TABLE IF NOT EXISTS alert_silences (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_ms INTEGER NOT NULL,
+            starts_ms  INTEGER NOT NULL,
+            ends_ms    INTEGER NOT NULL,
+            matchers   TEXT    NOT NULL,
+            comment    TEXT    NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_alert_silences_ends
+            ON alert_silences(ends_ms);
     ")?;
 
     Ok(())
+}
+
+fn silence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Silence> {
+    let matchers: String = r.get(4)?;
+    Ok(Silence {
+        id:         r.get(0)?,
+        created_ms: r.get(1)?,
+        starts_ms:  r.get(2)?,
+        ends_ms:    r.get(3)?,
+        matchers:   serde_json::from_str(&matchers).unwrap_or_default(),
+        comment:    r.get(5)?,
+    })
+}
+
+/// Silences en cours ou à venir, puis terminés depuis 7 jours (100 au plus).
+fn recent_silences(conn: &Connection, now: i64) -> rusqlite::Result<Vec<Silence>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, created_ms, starts_ms, ends_ms, matchers, comment FROM alert_silences \
+         WHERE ends_ms > ?1 ORDER BY (ends_ms > ?2) DESC, ends_ms DESC LIMIT 100",
+    )?;
+    let rows = stmt
+        .query_map(params![now - SILENCE_RECENT_MS, now], silence_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Silences en cours ou à venir ; purge ceux terminés depuis plus de 30 jours. Un
+/// silence illisible est ignoré (signalé au journal), jamais bloquant.
+fn load_silences(conn: &Connection) -> rusqlite::Result<Vec<CompiledSilence>> {
+    let now = now_ms();
+    conn.execute("DELETE FROM alert_silences WHERE ends_ms < ?1", params![now - SILENCE_KEEP_MS])?;
+    let mut stmt = conn.prepare(
+        "SELECT id, created_ms, starts_ms, ends_ms, matchers, comment FROM alert_silences WHERE ends_ms > ?1",
+    )?;
+    let rows = stmt.query_map(params![now], silence_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|s| {
+            let id = s.id;
+            CompiledSilence::new(s)
+                .map_err(|e| warn!(id, "Silence d'alerte illisible ignoré : {}", e.join(" ; ")))
+                .ok()
+        })
+        .collect())
 }
 
 /// Règles PromQL au démarrage : dernière version enregistrée ; sans version, le
@@ -1419,6 +1922,18 @@ pub async fn run_alert_engine(
         let shunt_current_a = state.venus_smartshunt_get().await
             .and_then(|s| s.current_a);
         engine.evaluate(&snap, shunt_current_a).await;
+    }
+}
+
+/// Boucle du routage (infinie : lancée par `spawn_critical`) : toutes les 2 s,
+/// groupes échus, fins de silence et d'inhibition, rappels.
+pub async fn run_alert_router(engine: Arc<AlertEngine>) {
+    info!("Routage des notifications d'alerte démarré");
+    let mut ticker = tokio::time::interval(Duration::from_secs(2));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        engine.router_tick().await;
     }
 }
 
@@ -1646,6 +2161,80 @@ mod tests {
         assert!(d.contains("version n°3"), "{d}");
     }
 
+    #[tokio::test]
+    async fn silences_hold_notifications_and_survive_restart() {
+        let tmp = Tmp::new("silences");
+        let cfg = tmp.cfg(Some(RULES));
+        let e = AlertEngine::new(cfg.clone()).unwrap();
+        assert!(e.create_silence(vec![], 3600, String::new()).is_err(), "sans filtre : refusé");
+        assert!(e.create_silence(vec![r#"bms_id!="0x02""#.into()], 3600, String::new()).is_err(), "trop large");
+        let s = e.create_silence(vec![r#" bms_id="0x02" "#.into()], 3600, " maintenance ".into()).unwrap();
+        assert_eq!((s.matchers[0].as_str(), s.comment.as_str()), (r#"bms_id="0x02""#, "maintenance"));
+
+        // Déclenchement du BMS 0x02 retenu ; celui du 0x01 part (Telegram non configuré
+        // ici : aucun envoi réel).
+        let note = |addr| make_note(NoteKind::Fired, "cell_uvp", "Sous-tension cellule", "critical", ORIGIN_BMS, native_labels(addr), 2.8, 1);
+        e.route_notes(vec![note(2), note(1)]).await;
+        let st = e.routing_status();
+        assert_eq!(st.silences_active, 1);
+        assert!(st.decisions[1].outcome.contains(&format!("silence n°{}", s.id)), "{:?}", st.decisions);
+        assert_eq!(st.decisions[0].outcome, "defaut : envoyée vers telegram");
+        let l = e.list_silences().unwrap();
+        assert!(l[0].active);
+
+        // Redémarrage : le silence est relu.
+        drop(e);
+        let e = AlertEngine::new(cfg).unwrap();
+        assert_eq!(e.routing_status().silences_active, 1);
+        assert_eq!(e.expire_silence(s.id).unwrap(), Some(true));
+        assert_eq!(e.expire_silence(s.id).unwrap(), Some(false), "déjà levé");
+        assert_eq!(e.expire_silence(999).unwrap(), None);
+        assert_eq!(e.routing_status().silences_active, 0);
+        let l = e.list_silences().unwrap();
+        assert!(!l[0].active, "levé, toujours listé (7 jours)");
+    }
+
+    #[test]
+    fn routing_is_saved_with_the_rules_and_applied() {
+        let tmp = Tmp::new("routing");
+        let cfg = tmp.cfg(Some(RULES));
+        let e = AlertEngine::new(cfg.clone()).unwrap();
+        assert!(e.routing_status().config.is_default());
+        assert!(e.rules_status().routing.is_default());
+        let mut f = load_rules_file(&cfg.rules_file).unwrap().unwrap();
+        f.routing = toml::from_str(
+            "default_receivers = []\n[[route]]\nname = \"crit\"\nmatchers = ['severity=\"critical\"']\nreceivers = [\"telegram\", \"mqtt\"]\n",
+        )
+        .unwrap();
+        assert_eq!(e.save_promql_rules(f.clone(), "routage").unwrap().id, 2);
+        let st = e.routing_status();
+        assert_eq!(st.config.routes[0].name, "crit");
+        assert!(!st.mqtt, "pas de pont MQTT dans le test");
+        // GET /rules expose le routage en vigueur : l'éditeur le renvoie tel quel.
+        assert_eq!(e.rules_status().routing, f.routing);
+
+        let crit = alert_routing::alert_labels("cell_ovp", "critical", ORIGIN_BMS, &native_labels(1));
+        assert_eq!(e.preview_routing(None, &crit).unwrap().routes[0].name, "crit");
+        let warn_ = alert_routing::alert_labels("soc_low", "warning", ORIGIN_BMS, &native_labels(1));
+        let p = e.preview_routing(None, &warn_).unwrap();
+        assert_eq!(p.routes[0].name, DEFAULT_ROUTE);
+        assert!(p.routes[0].receivers.is_empty());
+
+        // Brouillon invalide : essai et enregistrement refusés, version 2 conservée.
+        let bad: RoutingCfg = toml::from_str("default_receivers = [\"sms\"]").unwrap();
+        assert!(e.preview_routing(Some(&bad), &warn_).is_err());
+        f.routing = bad;
+        assert!(e.save_promql_rules(f, "").is_err());
+        assert_eq!(e.routing_status().version.unwrap().id, 2);
+
+        // Redémarrage : routage de la version en vigueur relu ; --check-config le décrit.
+        drop(e);
+        let e = AlertEngine::new(cfg.clone()).unwrap();
+        assert_eq!(e.routing_status().config.routes.len(), 1);
+        let d = describe_active_rules(&cfg).unwrap().unwrap();
+        assert!(d.contains("routage : 1 route(s), 0 inhibition(s), par défaut → aucun envoi"), "{d}");
+    }
+
     #[test]
     fn rendered_rules_roundtrip() {
         let text = include_str!("../../../../contrib/alert-rules.toml");
@@ -1653,5 +2242,23 @@ mod tests {
         let (out, parsed) = render_rules(&f).unwrap();
         assert_eq!(parsed, f);
         assert!(out.starts_with("# Règles d'alerte PromQL"));
+    }
+
+    #[test]
+    fn contrib_routing_example_is_valid() {
+        // L'exemple [routing] commenté du fichier livré, décommenté, doit être valide.
+        let text = include_str!("../../../../contrib/alert-rules.toml");
+        let start = text.find("# [routing]").expect("exemple [routing] dans contrib/alert-rules.toml");
+        let example: Vec<&str> = text[start..]
+            .lines()
+            .map(|l| l.strip_prefix("# ").unwrap_or(if l.trim_end() == "#" { "" } else { l }))
+            .collect();
+        let full = format!("{}{}\n", &text[..start], example.join("\n"));
+        let f = alert_rules::parse_rules(&full, &NATIVE_RULE_IDS).unwrap();
+        assert_eq!(f.routing.routes.len(), 3);
+        assert_eq!(f.routing.inhibits.len(), 1);
+        let crit = alert_routing::alert_labels("cell_ovp", "critical", ORIGIN_BMS, &native_labels(1));
+        let names: Vec<String> = CompiledRouting::compile(&f.routing).unwrap().select(&crit).iter().map(|r| r.name.clone()).collect();
+        assert_eq!(names, ["critique", "tout_mqtt"]);
     }
 }

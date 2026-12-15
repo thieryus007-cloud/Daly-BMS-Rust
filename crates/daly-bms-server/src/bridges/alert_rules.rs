@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use crate::bridges::alert_routing::{self, RoutingCfg};
+
 /// Intervalle d'évaluation minimal / maximal accepté (secondes).
 pub const MIN_INTERVAL_SECS: u64 = 5;
 pub const MAX_INTERVAL_SECS: u64 = 3600;
@@ -44,6 +46,10 @@ pub struct RulesFile {
     /// Règles (`[[rule]]` dans le TOML).
     #[serde(default, rename = "rule")]
     pub rules: Vec<RuleCfg>,
+    /// Routage des notifications, natives comprises (`[routing]`, voir
+    /// `alert_routing`). Absent : tout part immédiatement sur Telegram.
+    #[serde(default, skip_serializing_if = "RoutingCfg::is_default")]
+    pub routing: RoutingCfg,
 }
 
 /// Une règle PromQL.
@@ -164,6 +170,9 @@ pub fn validate(file: &RulesFile, reserved: &[&str]) -> Result<(), Vec<String>> 
         if let Err(e) = metrics_store::promql::parse_and_validate(&r.expr) {
             errors.push(format!("règle « {id} » : expr invalide : {}", e.message()));
         }
+    }
+    if let Err(e) = alert_routing::validate(&file.routing) {
+        errors.extend(e);
     }
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
@@ -632,6 +641,38 @@ mod tests {
         }
         let hc = f.rules.iter().find(|r| r.id == "pq_high_current").unwrap();
         assert_eq!((hc.above, hc.clear, hc.for_secs), (Some(100.0), Some(95.0), 120));
+    }
+
+    #[test]
+    fn routing_section_is_parsed_validated_and_optional() {
+        let text = r#"
+            [[rule]]
+            id = "a"
+            expr = "bms_soc"
+            below = 20.0
+
+            [routing]
+            default_receivers = ["telegram"]
+            [[routing.route]]
+            name = "critique"
+            matchers = ['severity="critical"']
+            receivers = ["telegram", "mqtt"]
+            [[routing.inhibit]]
+            source = ['rule="soc_critical"']
+            target = ['rule="soc_low"']
+            equal = ["bms_id"]
+        "#;
+        let f = parse_rules(text, &[]).expect("valide");
+        assert_eq!((f.routing.routes.len(), f.routing.inhibits.len()), (1, 1));
+        let out = toml::to_string(&f).unwrap();
+        assert_eq!(parse_rules(&out, &[]).unwrap(), f, "{out}");
+        // Sans section : routage par défaut, rien d'écrit (versions existantes inchangées).
+        let f = parse_rules("[[rule]]\nid = \"a\"\nexpr = \"bms_soc\"\n", &[]).unwrap();
+        assert!(f.routing.is_default());
+        assert!(!toml::to_string(&f).unwrap().contains("routing"));
+        // Erreurs de routage remontées avec celles des règles.
+        let errs = parse_rules("[routing]\ndefault_receivers = [\"sms\"]\n", &[]).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("« sms »")), "{errs:?}");
     }
 
     #[test]

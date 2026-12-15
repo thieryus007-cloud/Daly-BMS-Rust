@@ -78,6 +78,12 @@ pub async fn run_mqtt_bridge(state: AppState, cfg: MqttConfig, addr_map: HashMap
 
     let (client, mut eventloop) = AsyncClient::new(opts, EVENTLOOP_CAP);
 
+    // Récepteur « mqtt » du routage des alertes : même connexion, topics
+    // {base}/alerts/<règle> (docs/alertes.md § 14.8).
+    if let Some(engine) = &state.alert_engine {
+        engine.set_mqtt(client.clone(), format!("{}/alerts", scalar_base(&cfg)));
+    }
+
     // Spawner la boucle d'événements MQTT (requis pour rumqttc async).
     // Timeout ajouté pour éviter les blocages infinis qui empêcheraient
     // la libération des buffers réseau internes.

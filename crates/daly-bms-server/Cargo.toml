@@ -39,6 +39,8 @@ uuid           = { workspace = true }
 futures        = { workspace = true }
 bytes          = { workspace = true }
 askama         = "0.12"
+# Filtres =~ / !~ du routage des alertes (déjà compilé pour metrics-store).
+regex          = "1"
 # tokio-modbus supprimé — remplacé par rs485_bus::modbus_rtu (pur Rust)
 
 # ── Monitoring ────────────────────────────────────────────────────────────────

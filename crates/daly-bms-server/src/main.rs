@@ -477,6 +477,11 @@ async fn main() -> anyhow::Result<()> {
             let (s, e) = (state.clone(), engine.clone());
             async move { crate::bridges::alerts_promql::run_promql_alerts(s, e).await }
         });
+        // Routage des notifications : groupes, fins de silence, rappels (boucle infinie).
+        spawn_critical({
+            let e = engine.clone();
+            async move { alerts::run_alert_router(e).await }
+        });
     }
 
     // ── Bilan quotidien Telegram ────────────────────────────────────────────────

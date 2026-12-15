@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use crate::state::AppState;
+use crate::bridges::alert_routing::{Labels, RoutingCfg, Silence};
 use crate::bridges::alert_rules::{RuleCfg, RulesFile};
 use crate::bridges::alerts::{
-    render_rules, AlertEventRow, AlertRulesStatus, AlertStats, RulesVersion, ORIGIN_BMS, ORIGIN_PROMQL,
+    render_rules, AlertEventRow, AlertRulesStatus, AlertStats, RoutingPreview, RoutingStatus, RulesVersion,
+    SilenceStatus, ORIGIN_BMS, ORIGIN_PROMQL,
 };
 
 // =============================================================================
@@ -199,6 +201,9 @@ pub struct RulesRequest {
     pub notify:        bool,
     #[serde(default)]
     pub rules:         Vec<RuleCfg>,
+    /// Routage des notifications (absent : routage par défaut).
+    #[serde(default)]
+    pub routing:       RoutingCfg,
     /// Note de la version (enregistrement seulement).
     #[serde(default)]
     pub note:          String,
@@ -212,7 +217,7 @@ fn default_interval() -> u64 {
 /// `errors`, comme une erreur de validation.
 fn parse_request(body: serde_json::Value) -> Result<(RulesFile, String), Vec<String>> {
     let r: RulesRequest = serde_json::from_value(body).map_err(|e| vec![format!("requête : {e}")])?;
-    Ok((RulesFile { interval_secs: r.interval_secs, notify: r.notify, rules: r.rules }, r.note))
+    Ok((RulesFile { interval_secs: r.interval_secs, notify: r.notify, rules: r.rules, routing: r.routing }, r.note))
 }
 
 /// Enregistre les règles comme nouvelle version et les applique. Règles invalides
@@ -307,6 +312,147 @@ pub async fn get_rule_version(
 /// `POST /api/v1/alerts/rules/versions/{id}/restore`
 pub async fn restore_rule_version(State(state): State<AppState>, Path(id): Path<i64>) -> RulesResult {
     version_op(&state, move |e| e.restore_promql_rules(id)).await
+}
+
+// =============================================================================
+// Routage des notifications et silences
+// =============================================================================
+
+fn engine_of(state: &AppState) -> Result<std::sync::Arc<crate::bridges::alerts::AlertEngine>, (StatusCode, String)> {
+    state
+        .alert_engine
+        .clone()
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "AlertEngine désactivé".to_string()))
+}
+
+/// Routage en vigueur, alertes déclenchées et leur chemin, groupes en attente,
+/// dernières décisions.
+///
+/// `GET /api/v1/alerts/routing`
+pub async fn routing_status(State(state): State<AppState>) -> Result<Json<RoutingStatus>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    Ok(Json(engine.routing_status()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewRequest {
+    /// Brouillon de routage ; absent : routage en vigueur.
+    #[serde(default)]
+    pub routing: Option<RoutingCfg>,
+    /// Étiquettes complètes de l'alerte (`rule`, `severity`, `origin`, `bms_id`…).
+    pub labels:  Labels,
+}
+
+#[derive(Serialize)]
+pub struct PreviewResponse {
+    pub ok:      bool,
+    pub errors:  Vec<String>,
+    #[serde(flatten)]
+    pub preview: Option<RoutingPreview>,
+}
+
+/// Chemin qu'une alerte suivrait (silence, inhibition, routes). N'envoie rien.
+///
+/// `POST /api/v1/alerts/routing/preview`
+pub async fn preview_routing(
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<PreviewResponse>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    let fail = |errors| Json(PreviewResponse { ok: false, errors, preview: None });
+    let req: PreviewRequest = match serde_json::from_value(body) {
+        Ok(r) => r,
+        Err(e) => return Ok(fail(vec![format!("requête : {e}")])),
+    };
+    let res = spawn_blocking(move || engine.preview_routing(req.routing.as_ref(), &req.labels))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(match res {
+        Ok(p) => Json(PreviewResponse { ok: true, errors: vec![], preview: Some(p) }),
+        Err(errors) => fail(errors),
+    })
+}
+
+#[derive(Serialize)]
+pub struct SilencesResponse {
+    pub silences: Vec<SilenceStatus>,
+}
+
+/// Silences en cours, à venir et terminés depuis 7 jours.
+///
+/// `GET /api/v1/alerts/silences`
+pub async fn list_silences(State(state): State<AppState>) -> Result<Json<SilencesResponse>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    let silences = spawn_blocking(move || engine.list_silences())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(SilencesResponse { silences }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SilenceRequest {
+    pub matchers:      Vec<String>,
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub comment:       String,
+}
+
+#[derive(Serialize)]
+pub struct SilenceResponse {
+    pub ok:      bool,
+    pub errors:  Vec<String>,
+    pub silence: Option<Silence>,
+}
+
+/// Crée un silence qui commence maintenant. Demande invalide → 422 avec les erreurs.
+///
+/// `POST /api/v1/alerts/silences`
+pub async fn create_silence(
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<SilenceResponse>, (StatusCode, Json<SilenceResponse>)> {
+    let fail = |code, errors| (code, Json(SilenceResponse { ok: false, errors, silence: None }));
+    let engine = state
+        .alert_engine
+        .clone()
+        .ok_or_else(|| fail(StatusCode::SERVICE_UNAVAILABLE, vec!["AlertEngine désactivé".into()]))?;
+    let req: SilenceRequest = serde_json::from_value(body)
+        .map_err(|e| fail(StatusCode::UNPROCESSABLE_ENTITY, vec![format!("requête : {e}")]))?;
+    let res = spawn_blocking(move || engine.create_silence(req.matchers, req.duration_secs, req.comment))
+        .await
+        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, vec![e.to_string()]))?;
+    match res {
+        Ok(s) => Ok(Json(SilenceResponse { ok: true, errors: vec![], silence: Some(s) })),
+        Err(errors) => Err(fail(StatusCode::UNPROCESSABLE_ENTITY, errors)),
+    }
+}
+
+#[derive(Serialize)]
+pub struct ExpireResponse {
+    pub ok:      bool,
+    /// `false` : le silence était déjà terminé.
+    pub changed: bool,
+}
+
+/// Lève un silence (le termine maintenant). Inconnu → 404.
+///
+/// `POST /api/v1/alerts/silences/{id}/expire`
+pub async fn expire_silence(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<ExpireResponse>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    let res = spawn_blocking(move || engine.expire_silence(id))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    match res {
+        Some(changed) => Ok(Json(ExpireResponse { ok: true, changed })),
+        None => Err((StatusCode::NOT_FOUND, format!("silence n°{id} introuvable"))),
+    }
 }
 
 // =============================================================================

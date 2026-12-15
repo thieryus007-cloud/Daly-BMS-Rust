@@ -774,6 +774,7 @@ dependencies = [
  "lettre",
  "libc",
  "metrics-store",
+ "regex",
  "reqwest",
  "rs485-bus",
  "rumqttc",
