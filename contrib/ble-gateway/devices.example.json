@@ -1,0 +1,4 @@
+{
+  "_comment": "Copie à installer en /etc/ble-gateway/devices.json (non versionnée : adresses du site). Clé = adresse MAC ; profile xiao_door = noms parlants pour le firmware xiao_door_sensor (pitch, roll, yaw, accel_x...). Un appareil BTHome absent de la liste est ignoré (BLE_PUBLISH_UNKNOWN=1 : publié avec les noms génériques). Adresse ci-dessous fictive.",
+  "C0:FF:EE:00:00:01": {"name": "Porte XIAO exemple", "profile": "xiao_door"}
+}

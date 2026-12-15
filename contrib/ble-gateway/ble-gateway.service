@@ -1,0 +1,68 @@
+# Passerelle BLE du Pi5 : trames BTHome (portes XIAO) -> MQTT santuario/ble/,
+# sans Home Assistant. Lecture seule : écoute Bluetooth passive via BlueZ (D-Bus,
+# moniteur de publicités), aucune connexion aux appareils, aucune émission.
+# Code : /opt/ble-gateway (= contrib/ble-gateway du dépôt). Paquets Debian :
+# python3-bleak, python3-paho-mqtt. L'écoute passive demande, dans
+# /etc/bluetooth/main.conf : « Experimental = true » ([General]) et
+# « ScanIntervalAdvMonitor=0x0012 », « ScanWindowAdvMonitor=0x0012 » ([LE]).
+[Unit]
+Description=Passerelle BLE BTHome -> MQTT (santuario/ble)
+After=network-online.target bluetooth.service mosquitto-broker.service
+Wants=network-online.target bluetooth.service
+# Redémarre avec bluetooth.service : le moniteur et le réglage PHY sont alors à refaire.
+PartOf=bluetooth.service
+
+[Service]
+Type=simple
+# En root, hors bac à sable : déblocage rfkill et retrait du PHY LE Coded (voir le script).
+ExecStartPre=+/bin/sh /opt/ble-gateway/ble-adapters-setup.sh
+ExecStart=/usr/bin/python3 -I /opt/ble-gateway/ble_gateway.py
+Environment=BLE_MQTT_HOST=127.0.0.1
+Environment=BLE_MQTT_PORT=1883
+Environment=BLE_PREFIX=santuario/ble
+Environment=BLE_ADAPTERS=hci0,hci1
+Environment=BLE_SCAN_MODE=passive
+Environment=BLE_RELAY_TOPIC=ble/relay/+/bthome
+Environment=BLE_DEVICES=/etc/ble-gateway/devices.json
+Environment=BLE_DEDUP=30
+Environment=BLE_OFFLINE=2400
+Environment=BLE_RECEIVER_SILENCE=1800
+Environment=BLE_PUBLISH_UNKNOWN=0
+Environment=BLE_CLIENT_ID=ble-gateway
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=10
+
+DynamicUser=yes
+Nice=5
+CPUQuota=20%
+TasksMax=32
+MemoryHigh=64M
+MemoryMax=96M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+InaccessiblePaths=-/etc/daly-bms -/etc/claude-relay -/mnt/nvme
+
+[Install]
+WantedBy=multi-user.target
