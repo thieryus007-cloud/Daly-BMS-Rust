@@ -167,6 +167,15 @@ class Gateway:
             online = sum(1 for d in self._dev.values() if d.online)
             return {**self.stats, "devices": len(self._dev), "online": online}
 
+    def stats_message(self, now: float, started: float, adapters: list[str], mode: str) -> tuple[str, str, bool]:
+        """Bilan conservé pour la page « Relais BLE » de daly-bms-server : compteurs depuis le
+        démarrage et dernière publicité reçue par récepteur (secondes Unix)."""
+        body = self.snapshot()
+        with self._lock:
+            body["receivers"] = {k: int(v) for k, v in sorted(self.receivers.items())}
+        body.update(adapters=list(adapters), mode=mode, started=int(started), at=int(now))
+        return f"{self.prefix}/gateway/stats", _dump(body), True
+
 
 def parse_relay_message(topic: str, payload: bytes) -> tuple[str, bytes, int | None, str] | None:
     """`ble/relay/<relais>/bthome` -> (mac, données, rssi, récepteur) ; None si invalide."""
@@ -347,6 +356,7 @@ async def amain() -> int:
     tasks = [asyncio.create_task(scan_adapter(a.strip(), gw, publish, mode, stop)) for a in adapters]
     started = time.time()
     next_report = started + 60
+    next_stats = started + 30
     code = 0
     try:
         while not stop.is_set():
@@ -363,6 +373,9 @@ async def amain() -> int:
                           int(receiver_silence), ", ".join(muted))
                 code = 1
                 stop.set()
+            if now >= next_stats:
+                publish(*gw.stats_message(now, started, adapters, mode))
+                next_stats = now + 60
             if now >= next_report:
                 log.info("bilan : %s", gw.snapshot())
                 next_report = now + 3600

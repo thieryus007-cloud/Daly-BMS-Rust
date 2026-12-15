@@ -163,6 +163,19 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(bg.muted_adapters(self.gw, ["hci0", "hci1"], "passive", 2801.0, 0.0, 0), [])  # désactivée
 
 
+    def test_bilan_publie(self):
+        self.gw.on_advert(MAC, frame_a(1), -60, "relay:xiao-ble-proxy-1", now=1000.0)
+        self.gw.seen_receiver("relay:xiao-ble-proxy-1", 1000.4)
+        self.gw.seen_receiver("hci1", 990.0)
+        topic, payload, retain = self.gw.stats_message(1010.7, 500.0, ["hci0", "hci1"], "passive")
+        self.assertEqual((topic, retain), ("santuario/ble/gateway/stats", True))
+        body = json.loads(payload)
+        self.assertEqual((body["frames"], body["devices"], body["online"]), (1, 1, 1))
+        self.assertEqual(body["receivers"], {"hci1": 990, "relay:xiao-ble-proxy-1": 1000})
+        self.assertEqual((body["adapters"], body["mode"], body["started"], body["at"]),
+                         (["hci0", "hci1"], "passive", 500, 1010))
+
+
 class Relay(unittest.TestCase):
     def test_message_valide(self):
         payload = json.dumps({"mac": "c0:ff:ee:00:00:01", "rssi": -71, "data": frame_b(4).hex(".")}).encode()

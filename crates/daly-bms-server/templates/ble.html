@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Relais BLE — ESS Monitor{% endblock %}
+{% block page_title %}Relais BLE{% endblock %}
+{% block nav_ble %}active{% endblock %}
+
+{% block content %}
+<style>
+  .bl-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:1.2rem; align-items:start; margin-bottom:1.4rem; }
+  .bl-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem; }
+  .bl-wide { margin-bottom:1.4rem; }
+  .bl-head { display:flex; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.7rem; }
+  .bl-name { font-size:1.05rem; font-weight:700; color:var(--text); }
+  .bl-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
+  .bl-on  { background:rgba(22,163,74,.15); color:var(--green); }
+  .bl-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .bl-unk { background:var(--surface3); color:var(--muted); }
+  .bl-rows { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:.82rem; }
+  .bl-rows .l { color:var(--muted); }
+  .bl-rows .v { color:var(--text); font-family:'JetBrains Mono',monospace; font-size:.78rem; word-break:break-word; }
+  .bl-sec { font-weight:700; font-size:.9rem; color:var(--text); margin:0 0 .6rem; }
+  .bl-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
+  .bl-btn.danger { background:var(--red); border-color:var(--red); color:#fff; }
+  .bl-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .bl-actions { display:flex; gap:.5rem; align-items:center; margin-top:.8rem; }
+  .bl-msg { font-size:.76rem; } .bl-msg.ok { color:var(--green); } .bl-msg.err { color:var(--red); }
+  .bl-note { font-size:.72rem; color:var(--muted); margin-top:.6rem; line-height:1.5; }
+  .bl-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+  .bl-table th { text-align:left; color:var(--muted); font-weight:600; font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .bl-table td { padding:.4rem .5rem; border-bottom:1px solid var(--border); color:var(--text); vertical-align:top; }
+  .bl-table td.n { font-family:'JetBrains Mono',monospace; font-size:.76rem; white-space:nowrap; }
+  .bl-table code { font-family:'JetBrains Mono',monospace; font-size:.7rem; color:var(--muted); }
+  .bl-table details summary { cursor:pointer; color:var(--text2); font-size:.74rem; }
+  .bl-table details pre { margin:.3rem 0 0; font-size:.7rem; white-space:pre-wrap; color:var(--text2); }
+  .bl-scroll { overflow-x:auto; }
+</style>
+
+<div class="page-hdr">
+  <h1>📡 Relais BLE</h1>
+  <div class="page-hdr-meta">
+    <span>Màj : <span id="bl-ts">—</span></span>
+    <span class="sep">·</span>
+    <span id="bl-count">—</span>
+  </div>
+</div>
+
+<div class="bl-card bl-wide" id="bl-gw">
+  <div class="bl-head"><span class="bl-name">Passerelle du Pi5 (ble-gateway)</span><span class="bl-badge bl-unk" id="bl-gw-badge">—</span></div>
+  <div class="bl-rows" id="bl-gw-rows"><span class="l">État</span><span class="v">Chargement…</span></div>
+  <div class="bl-note">Décode les trames BTHome reçues par le dongle du Pi5 et par les relais, publie chaque appareil sur <code>santuario/ble/&lt;id&gt;/state</code>.</div>
+</div>
+
+<div class="bl-sec">Relais ESPHome (XIAO ESP32-S3)</div>
+<div id="bl-relays-empty" class="bl-card bl-wide" style="display:none;text-align:center;color:var(--muted);padding:2rem;">
+  Aucun relais vu sur MQTT (<code>ble/relay/+/…</code>) depuis le démarrage du serveur.
+</div>
+<div class="bl-grid" id="bl-relays"></div>
+
+<div class="bl-card bl-wide">
+  <div class="bl-head"><span class="bl-name">Appareils BTHome</span><span class="bl-badge bl-unk" id="bl-dev-badge">—</span></div>
+  <div class="bl-scroll">
+    <table class="bl-table">
+      <thead><tr>
+        <th>Appareil</th><th>État</th><th>Dernière trame</th><th>Reçue par</th><th>RSSI</th>
+        <th>Batterie</th><th>Tension</th><th>Temp.</th><th>Tangage / roulis</th><th>Mouvement</th><th>Valeurs</th>
+      </tr></thead>
+      <tbody id="bl-devices"><tr><td colspan="11" style="color:var(--muted)">Chargement…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="bl-note">Seuls les appareils déclarés dans <code>/etc/ble-gateway/devices.json</code> sont publiés. « Hors ligne » : aucune trame depuis 40 min (la trame batterie arrive toutes les 15 min).</div>
+</div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = (v, unit, d = 0) => (v === undefined || v === null || !isFinite(v)) ? '—' : `${Number(v).toFixed(d)}${unit ? ' ' + unit : ''}`;
+  const age = secs => {
+    if (secs === null || secs === undefined || !isFinite(secs)) return '—';
+    secs = Math.max(0, Math.round(secs));
+    if (secs < 60) return `il y a ${secs} s`;
+    if (secs < 3600) return `il y a ${Math.round(secs / 60)} min`;
+    if (secs < 86400) return `il y a ${(secs / 3600).toFixed(1).replace('.', ',')} h`;
+    return `il y a ${Math.round(secs / 86400)} j`;
+  };
+  const sinceEpoch = epoch => epoch ? age(Date.now() / 1000 - epoch) : '—';
+  const sinceIso = iso => iso ? age((Date.now() - new Date(iso).getTime()) / 1000) : '—';
+  const duration = s => {
+    if (s === null || s === undefined || !isFinite(s)) return '—';
+    s = Math.round(s);
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d} j ${h} h` : h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
+  };
+  const badge = status => status === 'online' ? ['bl-on', 'en ligne'] : status === 'offline' ? ['bl-off', 'hors ligne'] : ['bl-unk', 'inconnu'];
+  const rows = pairs => pairs.map(([l, v]) => `<span class="l">${esc(l)}</span><span class="v">${v}</span>`).join('');
+
+  function renderGateway(gw) {
+    const [cls, txt] = badge(gw.status);
+    const b = $('bl-gw-badge'); b.className = `bl-badge ${cls}`; b.textContent = txt;
+    const st = gw.stats || {};
+    const pairs = [];
+    if (gw.status_at) pairs.push(['Statut depuis', esc(sinceIso(gw.status_at))]);
+    if (gw.stats) {
+      pairs.push(['Appareils en ligne', `${esc(st.online ?? '—')} / ${esc(st.devices ?? '—')}`]);
+      pairs.push(['Trames publiées', esc(st.frames ?? '—')]);
+      pairs.push(['Doublons écartés', esc(st.duplicates ?? '—')]);
+      pairs.push(['Trames invalides', esc(st.invalid ?? '—')]);
+      pairs.push(['Appareils non déclarés', esc(st.unknown ?? '—')]);
+      if (st.started) pairs.push(['Démarrée', esc(sinceEpoch(st.started))]);
+      if (st.at) pairs.push(['Bilan publié', esc(sinceEpoch(st.at))]);
+      const rec = st.receivers || {};
+      Object.keys(rec).sort().forEach(k => pairs.push([`Dernière trame ${k}`, esc(sinceEpoch(rec[k]))]));
+    } else {
+      pairs.push(['Bilan', 'pas encore publié (santuario/ble/gateway/stats)']);
+    }
+    $('bl-gw-rows').innerHTML = rows(pairs);
+  }
+
+  function relayCard(r) {
+    const [cls, txt] = badge(r.status);
+    const live = r.updated_at ? sinceIso(r.updated_at) : 'aucune depuis le démarrage du serveur';
+    return `<div class="bl-card" data-relay="${esc(r.name)}">
+      <div class="bl-head"><span class="bl-name">${esc(r.name)}</span><span class="bl-badge ${cls}">${txt}</span></div>
+      <div class="bl-rows">${rows([
+        ['Adresse IP', esc(r.ip ?? '—')],
+        ['Signal Wi-Fi', esc(num(r.wifi_rssi, 'dBm'))],
+        ['En marche depuis', esc(duration(r.uptime_s))],
+        ['Firmware', esc(r.version ?? '—')],
+        ['Publicités BLE reçues', esc(num(r.adverts))],
+        ['Trames BTHome relayées', esc(num(r.bthome_count))],
+        ['Dernière mesure', esc(live)],
+      ])}</div>
+      <div class="bl-actions">
+        <button class="bl-btn danger" data-restart="${esc(r.name)}" ${r.status === 'online' ? '' : 'disabled'}>Redémarrer</button>
+        <span class="bl-msg" data-msg></span>
+      </div>
+    </div>`;
+  }
+
+  function deviceRow(d) {
+    const s = d.state || {};
+    const [cls, txt] = badge(d.status);
+    const angles = (s.pitch !== undefined || s.roll !== undefined) ? `${num(s.pitch, '°', 1)} / ${num(s.roll, '°', 1)}` : '—';
+    const moving = s.motion === undefined ? '—' : (s.motion ? 'oui' : 'non') + (s.vibration ? ' · vibration' : '') + (s.tamper ? ' · arrachement' : '');
+    const rest = Object.assign({}, s); ['mac', 'name'].forEach(k => delete rest[k]);
+    return `<tr>
+      <td><b>${esc(s.name || d.id)}</b><br><code>${esc(s.mac || d.id)}</code></td>
+      <td><span class="bl-badge ${cls}">${txt}</span></td>
+      <td class="n">${esc(sinceEpoch(s.last_seen))}</td>
+      <td class="n">${esc(s.via ?? '—')}</td>
+      <td class="n">${esc(num(s.rssi, 'dBm'))}</td>
+      <td class="n">${esc(num(s.battery, '%'))}${s.battery_low ? ' ⚠' : ''}</td>
+      <td class="n">${esc(num(s.voltage, 'V', 3))}</td>
+      <td class="n">${esc(num(s.temperature, '°C', 1))}</td>
+      <td class="n">${esc(angles)}</td>
+      <td>${esc(moving)}</td>
+      <td><details><summary>${Object.keys(rest).length} champs</summary><pre>${esc(JSON.stringify(rest, null, 1))}</pre></details></td>
+    </tr>`;
+  }
+
+  const openDetails = new Set();
+  async function load() {
+    let j;
+    try { const r = await fetch('/api/v1/ble'); if (!r.ok) return; j = await r.json(); } catch (_) { return; }
+    $('bl-ts').textContent = new Date().toLocaleTimeString('fr-FR');
+    renderGateway(j.gateway || {});
+
+    const relays = j.relays || [];
+    $('bl-relays-empty').style.display = relays.length ? 'none' : '';
+    const grid = $('bl-relays');
+    const msgs = {};
+    grid.querySelectorAll('.bl-card').forEach(c => { const m = c.querySelector('[data-msg]'); msgs[c.dataset.relay] = [m.className, m.textContent]; });
+    grid.innerHTML = relays.map(relayCard).join('');
+    grid.querySelectorAll('.bl-card').forEach(c => {
+      const keep = msgs[c.dataset.relay]; if (!keep) return;
+      const m = c.querySelector('[data-msg]'); m.className = keep[0]; m.textContent = keep[1];
+    });
+
+    const devices = (j.devices || []).slice().sort((a, b) => String((a.state || {}).name || a.id).localeCompare(String((b.state || {}).name || b.id), 'fr'));
+    document.querySelectorAll('#bl-devices details').forEach((el, i) => { if (el.open) openDetails.add(el.dataset.id); else openDetails.delete(el.dataset.id); });
+    $('bl-devices').innerHTML = devices.length ? devices.map(deviceRow).join('')
+      : '<tr><td colspan="11" style="color:var(--muted)">Aucun appareil publié par la passerelle.</td></tr>';
+    $('bl-devices').querySelectorAll('details').forEach((el, i) => { el.dataset.id = devices[i].id; el.open = openDetails.has(devices[i].id); });
+    const online = devices.filter(d => d.status === 'online').length;
+    const db = $('bl-dev-badge'); db.className = `bl-badge ${online ? 'bl-on' : 'bl-unk'}`; db.textContent = `${online} / ${devices.length} en ligne`;
+    const relOn = relays.filter(r => r.status === 'online').length;
+    $('bl-count').textContent = `${relOn} / ${relays.length} relais en ligne · ${online} / ${devices.length} appareils`;
+  }
+
+  $('bl-relays').addEventListener('click', async e => {
+    const b = e.target.closest('[data-restart]'); if (!b) return;
+    const name = b.dataset.restart;
+    if (!confirm(`Redémarrer le relais ${name} ?\nIl ne relaie plus rien pendant environ 15 s.`)) return;
+    const msg = b.parentElement.querySelector('[data-msg]');
+    b.disabled = true; msg.className = 'bl-msg'; msg.textContent = 'Envoi…';
+    try {
+      const r = await fetch(`/api/v1/ble/relay/${encodeURIComponent(name)}/restart`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+      const j = await r.json().catch(() => ({}));
+      msg.className = r.ok ? 'bl-msg ok' : 'bl-msg err';
+      msg.textContent = r.ok ? 'Redémarrage demandé' : (j.error || `HTTP ${r.status}`);
+    } catch (err) { msg.className = 'bl-msg err'; msg.textContent = String(err); }
+  });
+
+  load();
+  setInterval(load, 10000);
+})();
+</script>
+{% endblock %}

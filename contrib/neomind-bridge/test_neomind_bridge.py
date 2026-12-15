@@ -164,10 +164,32 @@ class SetupCoherence(unittest.TestCase):
 
     def test_types(self):
         ids = [t["device_type"] for t in setup.TYPES]
-        self.assertEqual(ids, ["daly_bms", "victron_mppt"])
+        self.assertEqual(ids, ["daly_bms", "victron_mppt", "xiao_door"])
         for t in setup.TYPES:
             self.assertFalse(t["commands"])
             self.assertIs(t["store_raw"], False)
+        door = setup.TYPES[2]
+        self.assertEqual(door["default_offline_timeout_secs"], 2400)
+        self.assertEqual(setup.TYPES[0]["default_offline_timeout_secs"], 120)
+
+    def test_doors_from_gateway_file(self):
+        import tempfile
+        declared = {
+            "_comment": "ignoré",
+            "C0:FF:EE:00:00:01": {"name": "Porte exemple", "profile": "xiao_door"},
+            "c0:ff:ee:00:00:02": {"profile": "xiao_door"},
+            "C0:FF:EE:00:00:03": {"name": "Autre capteur"},
+        }
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            json.dump(declared, f)
+        try:
+            doors = setup.load_doors(f.name)
+        finally:
+            pathlib.Path(f.name).unlink()
+        self.assertEqual(doors, [
+            ("xiao_door", "ble_c0ffee000001", "Porte exemple", "santuario/ble/c0ffee000001/state"),
+            ("xiao_door", "ble_c0ffee000002", "Porte XIAO 0002", "santuario/ble/c0ffee000002/state"),
+        ])
 
 
 if __name__ == "__main__":

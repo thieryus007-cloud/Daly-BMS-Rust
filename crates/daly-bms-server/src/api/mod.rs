@@ -11,6 +11,7 @@ pub mod console;
 pub mod et112;
 pub mod tasmota;
 pub mod toshiba;
+pub mod ble;
 pub mod shelly;
 pub mod chart;
 pub mod promql;
@@ -128,6 +129,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/toshiba/rules",           get(toshiba::get_rules).put(toshiba::put_rules))
         .route("/api/v1/toshiba/rules/{node}/suspend", post(toshiba::suspend_rule))
         .route("/api/v1/toshiba/rules/{node}/mode", post(toshiba::set_rule_mode))
+        // ── BLE : relais ESPHome + appareils BTHome ──────────────────────────
+        .route("/api/v1/ble",                     get(ble::list_ble))
+        .route("/api/v1/ble/relay/{name}/restart", post(ble::restart_relay))
         // ── Shelly ───────────────────────────────────────────────────────────
         .route("/api/v1/shelly",                             get(shelly::list_shelly))
         .route("/api/v1/shelly/{id}/status",                  get(shelly::get_shelly_status))

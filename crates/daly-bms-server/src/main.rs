@@ -9,6 +9,7 @@
 //! ```
 
 mod autodetect;
+mod ble;
 mod bms_can;
 mod bms_can_catalog;
 mod bms_can_params;
