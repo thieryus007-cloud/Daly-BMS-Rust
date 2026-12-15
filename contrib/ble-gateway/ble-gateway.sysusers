@@ -1,0 +1,5 @@
+# Utilisateur système de ble-gateway.service, à copier dans /etc/sysusers.d/ble-gateway.conf
+# puis à créer avec « systemd-sysusers /etc/sysusers.d/ble-gateway.conf ». Sans mot de passe,
+# sans répertoire personnel, sans shell ; aucun groupe supplémentaire n'est nécessaire (la
+# politique D-Bus de BlueZ laisse tout utilisateur parler à org.bluez).
+u ble-gateway - "Passerelle BLE BTHome -> MQTT" - -

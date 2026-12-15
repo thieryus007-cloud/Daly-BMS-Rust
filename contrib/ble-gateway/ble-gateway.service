@@ -2,7 +2,8 @@
 # sans Home Assistant. Lecture seule : écoute Bluetooth passive via BlueZ (D-Bus,
 # moniteur de publicités), aucune connexion aux appareils, aucune émission.
 # Code : /opt/ble-gateway (= contrib/ble-gateway du dépôt). Paquets Debian :
-# python3-bleak, python3-paho-mqtt. L'écoute passive demande, dans
+# python3-bleak, python3-paho-mqtt. Utilisateur : ble-gateway.sysusers copié dans
+# /etc/sysusers.d/ble-gateway.conf, puis « systemd-sysusers ». L'écoute passive demande, dans
 # /etc/bluetooth/main.conf : « Experimental = true » ([General]) et
 # « ScanIntervalAdvMonitor=0x0012 », « ScanWindowAdvMonitor=0x0012 » ([LE]).
 [Unit]
@@ -33,7 +34,12 @@ Environment=PYTHONUNBUFFERED=1
 Restart=on-failure
 RestartSec=10
 
-DynamicUser=yes
+# Utilisateur système fixe (ble-gateway.sysusers -> /etc/sysusers.d/ble-gateway.conf), pas
+# DynamicUser : le Pi5 n'a pas le module NSS « systemd » (nsswitch.conf : passwd: files), donc
+# dbus-daemon ne peut pas résoudre un UID dynamique et coupe la connexion au bus système.
+User=ble-gateway
+Group=ble-gateway
+RemoveIPC=yes
 Nice=5
 CPUQuota=20%
 TasksMax=32

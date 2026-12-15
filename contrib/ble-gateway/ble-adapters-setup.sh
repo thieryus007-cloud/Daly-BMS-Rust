@@ -8,6 +8,12 @@
 #    remet le Coded à chaque redémarrage, d'où ce réglage à chaque démarrage de la passerelle.
 # Ne touche à aucun autre réglage ; n'échoue jamais (la passerelle démarre quand même).
 
+# btmgmt (BlueZ 5.82) reste bloqué si son entrée standard est /dev/null, ce que systemd lui
+# donne : il faut un tube (même vide). timeout borne chaque appel.
+mgmt() {
+	: | timeout 10 btmgmt "$@"
+}
+
 for r in /sys/class/rfkill/rfkill*; do
 	[ -r "$r/type" ] || continue
 	if [ "$(cat "$r/type")" = bluetooth ] && [ "$(cat "$r/soft")" = 1 ]; then
@@ -15,12 +21,12 @@ for r in /sys/class/rfkill/rfkill*; do
 	fi
 done
 
-for idx in $(btmgmt info 2>/dev/null | sed -n 's/^hci\([0-9][0-9]*\):[[:space:]]*Primary controller.*/\1/p'); do
-	sel=$(btmgmt --index "$idx" phy 2>/dev/null | sed -n 's/^Selected phys: //p')
+for idx in $(mgmt info 2>/dev/null | sed -n 's/^hci\([0-9][0-9]*\):[[:space:]]*Primary controller.*/\1/p'); do
+	sel=$(mgmt --index "$idx" phy 2>/dev/null | sed -n 's/^Selected phys: //p')
 	case " $sel " in
 	*" LECODEDRX "* | *" LECODEDTX "*)
 		new=$(printf '%s\n' $sel | grep -v '^LECODED' | tr '\n' ' ')
-		if btmgmt --index "$idx" phy $new >/dev/null 2>&1; then
+		if mgmt --index "$idx" phy $new >/dev/null 2>&1; then
 			echo "hci$idx : PHY LE Coded retiré du balayage"
 		else
 			echo "hci$idx : retrait du PHY LE Coded impossible"

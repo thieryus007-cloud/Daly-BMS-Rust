@@ -15,10 +15,10 @@ ESPHome sous PowerShell uniquement.
 
 | Élément | État |
 |---------|------|
-| Passerelle `ble-gateway` | Écrite et testée (24 tests), essais réels sur le Pi5 sous le préfixe `ble-test/ble` (écoute passive validée), **pas encore installée en service** |
+| Passerelle `ble-gateway` | **En service sur le Pi5** (`ble-gateway.service`, activé au démarrage, utilisateur système `ble-gateway`) : écoute passive sur `hci0` et `hci1`, relais sur `ble/relay/+/bthome`, publication sous `santuario/ble/`. 24 tests ; installation au § 3.2 |
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
-| Relais ESPHome | Modification préparée (`ble-mqtt.yaml`), compilation d'essai réussie, **pas flashée**. `xiao-ble-proxy-3` **débranché** (voir § 4) |
+| Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
 
 ## 2. Appareils et radios
@@ -48,7 +48,7 @@ Code : [contrib/ble-gateway/](../contrib/ble-gateway/). Python, paquets Debian `
 | Sorties | Sous `santuario/ble/<mac sans « : », minuscules>/` : `frame` (chaque nouvelle trame, non conservé), `state` (dernier état, toutes trames confondues, conservé), `status` (`online`, ou `offline` après 40 min sans trame ; conservé). `santuario/ble/gateway/status` : `online`/`offline` (testament MQTT). Préfixe non transmis au Cerbo |
 | Surveillance | Écoute passive : si aucun adaptateur n'a reçu de trame BTHome depuis 30 min, le service s'arrête et systemd le redémarre (`Restart=on-failure`). Un adaptateur seul peut n'entendre aucune porte (`hci0`). Écoute active : chaque adaptateur doit recevoir une publicité toutes les 5 min |
 | Appareils | `/etc/ble-gateway/devices.json` sur le Pi5 (adresses du site, hors dépôt ; modèle : [devices.example.json](../contrib/ble-gateway/devices.example.json)) : nom, zone et profil des 13 portes, repris de HA |
-| Unité | [ble-gateway.service](../contrib/ble-gateway/ble-gateway.service) : compte dynamique, système de fichiers en lecture seule, réseau limité à localhost, mémoire 96 Mo au plus (non appliqué tant que le noyau a `cgroup_disable=memory`). Avant la passerelle, [ble-adapters-setup.sh](../contrib/ble-gateway/ble-adapters-setup.sh) en root : déblocage rfkill, retrait du PHY LE Coded. Redémarre avec `bluetooth.service` (`PartOf`) |
+| Unité | [ble-gateway.service](../contrib/ble-gateway/ble-gateway.service) : utilisateur système `ble-gateway` ([ble-gateway.sysusers](../contrib/ble-gateway/ble-gateway.sysusers)), système de fichiers en lecture seule, réseau limité à localhost, mémoire 96 Mo au plus (non appliqué tant que le noyau a `cgroup_disable=memory`). Pas de `DynamicUser` : le Pi5 n'a pas le module NSS `systemd` (`passwd: files`), `dbus-daemon` ne résout pas un UID dynamique et coupe la connexion au bus (« Transport endpoint is not connected »). Avant la passerelle, [ble-adapters-setup.sh](../contrib/ble-gateway/ble-adapters-setup.sh) en root : déblocage rfkill, retrait du PHY LE Coded ; `btmgmt` y reçoit un tube vide en entrée, car il reste bloqué quand son entrée est `/dev/null` (cas sous systemd). Redémarre avec `bluetooth.service` (`PartOf`) |
 | Tests | `python3 -m unittest -v test_ble_gateway`, depuis le dossier du code (24 tests : trames A, B et C du firmware, profil, refus, motifs du moniteur selon la règle de BlueZ, doublons, appareils non déclarés, état cumulé, hors ligne et retour, surveillance active et passive, messages des relais) |
 | Diagnostic | [btsnoop_bthome.py](../contrib/ble-gateway/btsnoop_bthome.py) : décode les trames BTHome d'une capture `btmon -w` (rapports classiques et étendus) |
 
@@ -89,28 +89,55 @@ Outils de mesure : [btsnoop_bthome.py](../contrib/ble-gateway/btsnoop_bthome.py)
 `btmon -w` prise pendant que la passerelle tourne ; pour un essai rapide d'un réglage de balayage,
 compter les contenus distincts par minute d'un appareil Victron (environ 300 sans perte).
 
-## 4. Relais ESPHome vers MQTT (préparé)
+### 3.2 Installation sur le Pi5
 
-`C:\ncs\projects\xiao_esp32s3_ble_proxy\ble-mqtt.yaml`, à ajouter aux `packages` de chaque
-relais : client MQTT vers le Pi5 (192.168.1.141:1883), sans découverte HA ni journal sur MQTT,
+Prérequis : réglages de `main.conf` du § 3.1, paquets du § 3. Depuis `contrib/ble-gateway/` :
+
+```sh
+sudo install -d -m 755 /opt/ble-gateway /etc/ble-gateway /etc/sysusers.d
+sudo install -m 644 ble_gateway.py bthome.py btsnoop_bthome.py ble-adapters-setup.sh /opt/ble-gateway/
+sudo install -m 644 ble-gateway.sysusers /etc/sysusers.d/ble-gateway.conf
+sudo systemd-sysusers /etc/sysusers.d/ble-gateway.conf
+sudo install -m 644 devices.json /etc/ble-gateway/devices.json   # liste réelle, hors dépôt
+sudo install -m 644 ble-gateway.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now ble-gateway
+```
+
+Contrôles : `journalctl -u ble-gateway` (« écoute BLE démarrée sur hci0 / hci1 ») ;
+`mosquitto_sub -v -t 'santuario/ble/#'`. Aucun service de production ne s'abonne à
+`santuario/ble/` ni à `ble/relay/`, et le pont mosquitto vers le Cerbo ne les transmet pas.
+
+## 4. Relais ESPHome vers MQTT
+
+`C:\ncs\projects\xiao_esp32s3_ble_proxy\ble-mqtt.yaml`, inclus par chaque `proxy-N.yaml`
+(`packages`, à côté de `common.yaml`) : client MQTT anonyme vers le Pi5 (192.168.1.141:1883),
+sans découverte HA (`discovery: false`, `discover_ip: false`) ni journal sur MQTT, sans
+redémarrage si le broker est injoignable (`reboot_timeout: 0s`, au lieu de 15 min par défaut),
 et un `on_ble_advertise` qui ne publie que les trames BTHome sur `ble/relay/<relais>/bthome`.
-L'API native et `bluetooth_proxy` restent : HA et le Pi5 reçoivent en parallèle pendant la
-transition. Configuration combinée validée par `esphome config` (les deux automatismes
-`on_ble_advertise` sont conservés) et compilée sous un nom d'essai
-(`test-build-ble-mqtt.yaml`, jamais téléversé) : ESPHome 2026.8.0, la version déjà sur les
-relais ; RAM 40,0 %, flash 70,8 % ; firmware de 1 299 376 octets contre 1 182 752 pour celui en
-service (+117 Ko : client MQTT et filtre BTHome).
+Statut conservé sur `ble/relay/<relais>/status` (`online` / `offline`). L'API native et
+`bluetooth_proxy` restent : HA et le Pi5 reçoivent en parallèle pendant la transition.
+ESPHome 2026.8.0 ; RAM 40,0 %, flash 70,8 % (1 299 223 octets, +117 Ko : client MQTT et filtre
+BTHome). Compilation et téléversement : `python -m esphome compile proxy-N.yaml`, puis
+`python -m esphome upload proxy-N.yaml --device <IP>`, sous PowerShell uniquement, après
+contrôle de l'adresse MAC de l'IP visée.
 
-| Relais | IP | Zone dans HA |
-|--------|----|--------------|
-| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième |
-| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine |
-| `xiao-ble-proxy-3` | 192.168.1.33 | Chambre — **débranché** depuis le 15/12 (utilisateur) : injoignable (ni ping, ni API, ni mDNS), alors que HA affiche toujours son intégration « chargée ». La suite se fait sans lui ; à flasher avec `ble-mqtt.yaml` quand il sera rebranché |
-| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée |
+Chaîne vérifiée de bout en bout : trames d'une porte publiées par la passerelle avec
+`"via": "relay:xiao-ble-proxy-1"`, et la même trame reçue au même instant par HA par l'API
+native.
+
+Les adresses MAC des relais (contrôle avant téléversement) sont dans les notes locales du
+projet des relais, pas dans ce dépôt public.
+
+| Relais | IP | Zone dans HA | Firmware (compilation) |
+|--------|----|--------------|------------------------|
+| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 20:17:05), avec MQTT |
+| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 20:25:31), avec MQTT |
+| `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-09-01), **sans MQTT** — **débranché** depuis le 15/12 (utilisateur) : injoignable, alors que HA affiche toujours son intégration « chargée ». `proxy-3.yaml` inclut déjà `ble-mqtt.yaml` : à téléverser quand il sera rebranché |
+| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-15 20:31:24), avec MQTT |
 
 ## 5. Suite
 
-1. Installer la passerelle en service (accord de l'utilisateur) : code dans `/opt/ble-gateway`, liste des portes dans `/etc/ble-gateway/devices.json`, unité `ble-gateway.service`. Les réglages de `main.conf` sont déjà en place.
-2. Flasher les relais (accord de l'utilisateur), un d'abord, puis les deux autres en service (1, 2, 4) ; `xiao-ble-proxy-3` quand il sera rebranché.
-3. Remplacer ce que HA fournit encore : heure des relais, affichage des portes.
+1. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
+2. Remplacer ce que HA fournit encore : heure des relais (`time: platform: homeassistant`), affichage des portes.
+3. Avant de retirer HA : `api: reboot_timeout: 0s` dans `common.yaml`. Sinon, sans client API, chaque relais redémarre toutes les 15 min (défaut ESPHome).
 4. Ensuite : Matter avec matter-rust.
