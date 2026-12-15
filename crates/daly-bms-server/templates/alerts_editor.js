@@ -137,11 +137,17 @@
     const iv = intOf(d.interval_secs);
     const ivOk = Number.isFinite(iv) && iv >= 5 && iv <= 3600;
     if (!ivOk) errors.push({ uid: null, node: null, msg: 'intervalle d\'évaluation : entier entre 5 et 3600 s' });
-    return { payload: { interval_secs: ivOk ? iv : 15, notify: !!d.notify, rules }, errors };
+    // Le routage fait partie du même document : toujours renvoyé, sinon un
+    // enregistrement des seules règles remettrait le routage par défaut.
+    const routing = RT && d.routing ? RT.out(d.routing, errors) : d.routingRaw;
+    return { payload: { interval_secs: ivOk ? iv : 15, notify: !!d.notify, rules, routing }, errors };
   }
-  // « règle « id » : message » → rattachée à la règle et au nœud concernés.
-  function mapServerErrors(list, rules) {
+  // « règle « id » : message » → rattachée à la règle et au nœud concernés ; erreurs
+  // de routage → entrée « routage » et nœud concerné.
+  function mapServerErrors(list, rules, routing) {
     return (list || []).map(msg => {
+      const rt = RT && routing ? RT.mapError(msg, routing) : null;
+      if (rt) return rt;
       const m = /^règle\s*«\s*(.*?)\s*»\s*:\s*([\s\S]*)$/.exec(msg);
       if (!m) return { uid: null, node: null, msg };
       const same = rules.filter(r => r.id.trim() === m[1]);
@@ -158,10 +164,10 @@
     if (live.instances.some(i => i.phase === 'pending')) return 'pend';
     return 'ok';
   }
+  // Destination des notifications d'une règle (le chemin exact dépend du routage).
   function telegramText(status, notify, origin) {
-    if (!status.telegram) return 'Telegram : non configuré';
-    if (origin === 'promql' && !notify) return 'Telegram : coupé (observation)';
-    return 'Telegram : actif';
+    if (origin === 'promql' && !notify) return 'notifications coupées (observation)';
+    return 'notifications selon le routage';
   }
 
   // ── Nœuds du graphe ─────────────────────────────────────────────────────────
@@ -222,7 +228,8 @@
 
   function AlNode(props) {
     const d = props.data;
-    return h('div', { className: 'al-node' + (d.sel ? ' sel' : '') + (d.err ? ' err' : '') },
+    const cls = (d.sel ? ' sel' : '') + (d.err ? ' err' : '') + (d.stop ? ' stop' : d.hl ? ' hl' : '') + (d.dim ? ' dim' : '');
+    return h('div', { className: 'al-node' + cls },
       h(Handle, { type: 'target', position: Position.Left, isConnectable: false }),
       h('div', { className: 'al-ntype' }, h('span', { className: 'al-dot', style: { background: d.color } }), d.type),
       h('div', { className: 'al-ntitle' }, d.title),
@@ -233,6 +240,8 @@
   }
   const NODE_TYPES = { al: AlNode };
 
+  // Nœuds en ligne par défaut ; `pos` (position), `edges` ([source, cible]) et `hl`
+  // (nœuds surlignés : chemin d'un essai de routage) pour les autres graphes.
   function FlowView(props) {
     const box = useRef(null);
     const inst = useRef(null);
@@ -247,16 +256,22 @@
       ro.observe(box.current);
       return () => ro.disconnect();
     }, []);
+    const hl = props.hl && props.hl.size ? props.hl : null;
     const nodes = props.nodes.map((n, i) => ({
-      id: n.key, type: 'al', position: { x: i * 230, y: 0 }, draggable: false, connectable: false,
-      data: Object.assign({}, n, { sel: n.key === props.sel, err: props.errNodes.has(n.key) }),
+      id: n.key, type: 'al', position: n.pos || { x: i * 230, y: 0 }, draggable: false, connectable: false,
+      data: Object.assign({}, n, { sel: n.key === props.sel, err: props.errNodes.has(n.key), hl: !!(hl && hl.has(n.key)), dim: !!(hl && !hl.has(n.key)) }),
     }));
-    const edges = props.nodes.slice(1).map((n, i) => ({
-      id: props.nodes[i].key + '-' + n.key, source: props.nodes[i].key, target: n.key, type: 'smoothstep',
-      animated: props.firing, style: { stroke: '#94a3b8', strokeWidth: 2 },
-      markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: '#94a3b8' },
-    }));
-    return h('div', { className: 'al-canvas', ref: box },
+    const pairs = props.edges || props.nodes.slice(1).map((n, i) => [props.nodes[i].key, n.key]);
+    const edges = pairs.map(e => {
+      const on = !!(hl && hl.has(e[0]) && hl.has(e[1]));
+      const color = on ? '#16a34a' : '#94a3b8';
+      return {
+        id: e[0] + '-' + e[1], source: e[0], target: e[1], type: 'smoothstep',
+        animated: props.firing || on, style: { stroke: color, strokeWidth: on ? 3 : 2 },
+        markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color },
+      };
+    });
+    return h('div', { className: 'al-canvas', ref: box, style: props.height ? { height: props.height + 'px' } : undefined },
       h(ReactFlow, {
         key: props.flowKey, nodes, edges, nodeTypes: NODE_TYPES, fitView: true, fitViewOptions: { padding: 0.12 },
         onInit: i => { inst.current = i; },
@@ -357,7 +372,7 @@
         return dl([
           ['Journal', 'chaque déclenchement et chaque retour (origine promql)'],
           ['Série', mono('alerts_firing')],
-          ['Telegram', ctx.tg + ' — réglage global « Notifications Telegram » de la barre d\'édition'],
+          ['Notifications', ctx.tg + ' — case « Notifications des règles PromQL » de la barre d\'édition ; chemin : entrée « routage » de la liste'],
         ]);
     }
   }
@@ -374,7 +389,7 @@
         case 'alerte':
           return dl([['Identifiant', mono(r.id)], ['Description', r.description], ['Gravité', sevText(r.severity)], ['Délai entre notifications', fmtSecs(r.cooldown_secs) + ' (par BMS)'], ['Modifier', 'config.toml, section [alerts] ; non modifiable ici']]);
         default:
-          return dl([['Journal', 'chaque déclenchement et chaque retour (origine bms)'], ['Série', mono('alerts_firing')], ['Telegram', tg]]);
+          return dl([['Journal', 'chaque déclenchement et chaque retour (origine bms)'], ['Série', mono('alerts_firing')], ['Notifications', tg + ' (entrée « routage » de la liste)']]);
       }
     }
     const r = cur.r;
@@ -392,7 +407,7 @@
       case 'alerte':
         return dl([['Identifiant', mono(r.id)], ['Description', r.description], ['Gravité', sevText(r.severity)], ['Délai entre notifications', fmtSecs(intOf(r.cooldown_secs)) + ' (par instance)']]);
       default:
-        return dl([['Journal', 'chaque déclenchement et chaque retour (origine promql)'], ['Série', mono('alerts_firing')], ['Telegram', tg]]);
+        return dl([['Journal', 'chaque déclenchement et chaque retour (origine promql)'], ['Série', mono('alerts_firing')], ['Notifications', tg + ' (entrée « routage » de la liste)']]);
     }
   }
 
@@ -431,6 +446,11 @@
     return { ok: resp.ok && d.ok !== false, status: resp.status, d };
   }
 
+  // Vue « Routage » (alerts_routing.js, inclus avant ce fichier).
+  const RT = window.AlRoutingFactory
+    ? window.AlRoutingFactory({ h, React, FlowView, field, input, select, checkbox, dl, mono, fmtMs, fmtSecs, fmtNum, intOf, postJson, sevText })
+    : null;
+
   // ── Composant principal ─────────────────────────────────────────────────────
   function Editor() {
     const [status, setStatus] = useState(null);
@@ -453,7 +473,21 @@
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState(null);
     const [shown, setShown] = useState(0);
+    const [rstatus, setRstatus] = useState(null);
+    const [rstatusErr, setRstatusErr] = useState(null);
     const rowSeq = useRef(0);
+
+    // État du routage : alertes déclenchées et leur chemin, silences actifs, décisions.
+    const refreshRouting = useCallback(async () => {
+      try {
+        const resp = await fetch('/api/v1/alerts/routing', { cache: 'no-store' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        setRstatus(await resp.json());
+        setRstatusErr(null);
+      } catch (e) {
+        setRstatusErr(String(e.message || e));
+      }
+    }, []);
 
     const refresh = useCallback(async () => {
       try {
@@ -475,14 +509,14 @@
       let alive = true;
       let timer = null;
       const loop = async () => {
-        const s = await refresh();
+        const [s] = await Promise.all([refresh(), refreshRouting()]);
         if (!alive) return;
         setTick(t => t + 1);
         timer = setTimeout(loop, Math.max(5, (s && s.interval_secs) || 15) * 1000);
       };
       loop();
       return () => { alive = false; clearTimeout(timer); };
-    }, [refresh]);
+    }, [refresh, refreshRouting]);
 
     // Onglet de nouveau visible : le graphe est remonté pour recalculer son cadrage.
     useEffect(() => {
@@ -499,6 +533,12 @@
       if (status) for (const x of status.promql) m.set(x.id, x);
       return m;
     }, [status]);
+    // Routage affiché : brouillon en édition, sinon section [routing] en vigueur.
+    const rview = useMemo(() => (RT && status ? RT.toDraft(status.routing) : null), [status]);
+    // Règles proposées par l'essai de routage et le formulaire de silence.
+    const ruleChoices = useMemo(() => pqRules.filter(r => r.id.trim())
+      .map(r => ({ id: r.id.trim(), severity: r.severity, origin: 'promql' }))
+      .concat(natives.map(n => ({ id: n.id, severity: n.severity, origin: 'bms' }))), [pqRules, natives]);
 
     // Validation : saisie côté navigateur, puis serveur (même code que l'enregistrement).
     const client = useMemo(() => (edit && draft ? toPayload(draft) : null), [edit, draft]);
@@ -507,13 +547,14 @@
       if (client.errors.length) { setVal({ busy: false, ok: false, errors: client.errors, toml: '' }); return undefined; }
       let alive = true;
       const rulesNow = draft.rules;
+      const routingNow = draft.routing;
       setVal(v => Object.assign({}, v, { busy: true }));
       const t = setTimeout(async () => {
         try {
           const res = await postJson('/api/v1/alerts/rules/validate', client.payload);
           if (!alive) return;
           if (res.status !== 200) throw new Error((res.d.errors || []).join(' ; ') || 'HTTP ' + res.status);
-          setVal({ busy: false, ok: !!res.d.ok, errors: mapServerErrors(res.d.errors, rulesNow), toml: res.d.toml || '' });
+          setVal({ busy: false, ok: !!res.d.ok, errors: mapServerErrors(res.d.errors, rulesNow, routingNow), toml: res.d.toml || '' });
         } catch (e) {
           if (alive) setVal({ busy: false, ok: false, errors: [{ uid: null, node: null, msg: 'validation impossible : ' + (e.message || e) }], toml: '' });
         }
@@ -535,7 +576,8 @@
       }
       const removed = status.promql.filter(x => !kept.has(x.id)).map(x => x.id);
       const globals = intOf(draft.interval_secs) !== status.interval_secs || !!draft.notify !== !!status.notify;
-      return { added, modified, removed, globals, badge, dirty: added + modified + removed.length > 0 || globals };
+      const routing = !!(RT && draft.routing) && JSON.stringify(RT.out(draft.routing)) !== RT.canon(status.routing);
+      return { added, modified, removed, globals, routing, badge, dirty: added + modified + removed.length > 0 || globals || routing };
     }, [edit, draft, status]);
 
     useEffect(() => {
@@ -568,15 +610,29 @@
       for (const n of natives) {
         list.push({ key: 'bms/' + n.id, group: 'bms', id: n.id, desc: n.description, severity: n.severity, state: n.firing.length ? 'fire' : 'ok', badge: null });
       }
+      if (RT) {
+        const nSil = rstatus ? rstatus.silences_active : 0;
+        const held = rstatus ? rstatus.firing.filter(f => f.held).length : 0;
+        let badge = null;
+        if (errByUid.has('routing')) badge = ['erreur', 'chip-err'];
+        else if (changes && changes.routing) badge = ['modifié', 'chip-pend'];
+        list.unshift({
+          key: 'routing', group: 'rt', id: 'routage', desc: 'Routage des notifications : silences, inhibitions, routes, récepteurs',
+          severity: null, state: nSil || held ? 'pend' : 'ok', badge, extra: nSil ? [nSil + ' silence(s)', 'chip-warn'] : null,
+        });
+      }
       return list;
-    }, [pqRules, natives, liveById, errByUid, changes]);
+    }, [pqRules, natives, liveById, errByUid, changes, rstatus]);
 
-    // Sélection : lien (#promql:id / #bms:id), sinon première alerte déclenchée, sinon première règle.
+    // Sélection : lien (#routage, #promql:id, #bms:id), sinon première alerte
+    // déclenchée, sinon première règle.
     useEffect(() => {
       if (!status || items.some(x => x.key === sel)) return;
       const hs = decodeURIComponent(location.hash.slice(1));
       let want = null;
-      if (hs.startsWith('promql:')) {
+      if (hs === 'routage') {
+        want = 'routing';
+      } else if (hs.startsWith('promql:')) {
         const r = pqRules.find(x => x.id === hs.slice(7));
         if (r) want = 'pq/' + r.uid;
       } else if (hs.startsWith('bms:')) {
@@ -584,11 +640,13 @@
       }
       if (!items.some(x => x.key === want)) want = null;
       const firing = items.find(x => x.state === 'fire');
-      setSel(want || (firing && firing.key) || (items[0] && items[0].key) || null);
+      const first = items.find(x => x.group !== 'rt');
+      setSel(want || (firing && firing.key) || (first && first.key) || null);
     }, [status, items, sel, pqRules]);
 
     const cur = useMemo(() => {
       if (!sel) return null;
+      if (sel === 'routing') return RT ? { kind: 'routing' } : null;
       if (sel.startsWith('pq/')) {
         const r = pqRules.find(x => 'pq/' + x.uid === sel);
         return r ? { kind: 'pq', r, live: r.origId != null ? liveById.get(r.origId) : null } : null;
@@ -597,7 +655,10 @@
       return n ? { kind: 'bms', r: n } : null;
     }, [sel, pqRules, natives, liveById]);
 
-    const hashKey = cur ? (cur.kind === 'pq' ? (cur.r.origId != null ? 'promql:' + cur.r.origId : '') : 'bms:' + cur.r.id) : null;
+    let hashKey = null;
+    if (cur && cur.kind === 'routing') hashKey = 'routage';
+    else if (cur && cur.kind === 'pq') hashKey = cur.r.origId != null ? 'promql:' + cur.r.origId : '';
+    else if (cur) hashKey = 'bms:' + cur.r.id;
     useEffect(() => {
       const pg = document.getElementById('panel-graphe');
       if (hashKey == null || (pg && pg.hidden)) return;
@@ -605,7 +666,9 @@
     }, [hashKey, shown]);
 
     // Valeurs en direct de l'expression sélectionnée (celle du brouillon en édition).
-    const qExpr = cur ? (cur.kind === 'pq' ? cur.r.expr.trim() : cur.r.condition.expr) : null;
+    let qExpr = null;
+    if (cur && cur.kind === 'pq') qExpr = cur.r.expr.trim();
+    else if (cur && cur.kind === 'bms') qExpr = cur.r.condition.expr;
     useEffect(() => {
       if (!qExpr) { setRows({ expr: qExpr, rows: null, error: null }); return undefined; }
       const seq = ++rowSeq.current;
@@ -667,23 +730,35 @@
     // ── Actions ───────────────────────────────────────────────────────────────
     function startEdit() {
       if (!status) return;
-      setDraft({ interval_secs: String(status.interval_secs), notify: !!status.notify, rules: status.promql.map(toDraft) });
+      setDraft({
+        interval_secs: String(status.interval_secs), notify: !!status.notify, rules: status.promql.map(toDraft),
+        routing: RT ? RT.toDraft(status.routing) : null, routingRaw: status.routing,
+      });
       setBaseVersion(activeId);
       setNote('');
       setMsg(null);
       setViewed(null);
       setEdit(true);
     }
-    function leaveEdit(keepId) {
+    // Sélection gardée en sortie d'édition : routage, règle PromQL (par identifiant) ou aucune.
+    function keptSel() {
+      if (cur && cur.kind === 'routing') return 'routing';
+      if (cur && cur.kind === 'pq') return cur.r.origId != null ? 'pq/id:' + cur.r.origId : null;
+      return cur ? sel : null;
+    }
+    function leaveEdit(keep) {
       setEdit(false);
       setDraft(null);
       setNote('');
-      setSel(keepId ? 'pq/id:' + keepId : null);
+      setSel(keep || null);
     }
     function cancelEdit() {
       if (changes && changes.dirty && !window.confirm('Abandonner les modifications non enregistrées ?')) return;
-      leaveEdit(cur && cur.kind === 'pq' ? cur.r.origId : null);
+      leaveEdit(keptSel());
       setMsg(null);
+    }
+    function setRouting(fn) {
+      setDraft(d => Object.assign({}, d, { routing: fn(d.routing) }));
     }
     function updRule(uid, change) {
       setDraft(d => Object.assign({}, d, { rules: d.rules.map(r => (r.uid === uid ? Object.assign({}, r, change) : r)) }));
@@ -715,20 +790,24 @@
       if (!client || client.errors.length || !val.ok || val.busy || busy) return;
       if (client.payload.notify && !status.notify
         && !window.confirm('Les notifications Telegram des règles PromQL vont être activées : chaque déclenchement enverra un message. Continuer ?')) return;
+      if (changes && changes.routing && RT
+        && !window.confirm('Le routage des notifications change : ' + RT.summary(client.payload.routing) + '. Il s\'applique dès l\'enregistrement. Continuer ?')) return;
       setBusy(true);
       setMsg(null);
-      const keepId = cur && cur.kind === 'pq' ? cur.r.id.trim() : null;
+      let keep = keptSel();
+      if (cur && cur.kind === 'pq') keep = cur.r.id.trim() ? 'pq/id:' + cur.r.id.trim() : null;
       try {
         const res = await postJson('/api/v1/alerts/rules', Object.assign({}, client.payload, { note: note.trim() }));
         if (!res.ok) {
           const errs = res.d.errors && res.d.errors.length ? res.d.errors : ['HTTP ' + res.status];
-          setVal({ busy: false, ok: false, errors: mapServerErrors(errs, draft.rules), toml: '' });
+          setVal({ busy: false, ok: false, errors: mapServerErrors(errs, draft.rules, draft.routing), toml: '' });
           setMsg({ kind: 'err', text: 'Enregistrement refusé, rien n\'a été appliqué : ' + errs.join(' ; ') });
           return;
         }
         const v = res.d.version;
         await refresh();
-        leaveEdit(keepId);
+        leaveEdit(keep);
+        refreshRouting();
         setMsg({
           kind: 'ok',
           text: v && v.id === activeId
@@ -749,7 +828,7 @@
       setMsg(null);
       try {
         const res = await postJson(url);
-        await refresh();
+        await Promise.all([refresh(), refreshRouting()]);
         if (!res.ok) {
           setMsg({ kind: 'err', text: errPrefix + (res.d.errors || []).join(' ; ') });
         } else {
@@ -804,13 +883,13 @@
         curState = pqState(cur.live);
         nodes = pqNodes(cur.r, rowsNow.rows, curState, telegramText(status, notify, 'promql'));
         if (cur.live && cur.live.error) errNodes.add('alerte');
-      } else {
+      } else if (cur.kind === 'bms') {
         curState = cur.r.firing.length ? 'fire' : 'ok';
         nodes = bmsNodes(cur.r, rowsNow.rows, telegramText(status, notify, 'bms'));
       }
     }
     const nodeKey = nodes.some(n => n.key === node) ? node : 'seuil';
-    const tg = telegramText(status, notify, cur ? (cur.kind === 'pq' ? 'promql' : 'bms') : 'promql');
+    const tg = telegramText(status, notify, cur && cur.kind === 'bms' ? 'bms' : 'promql');
     const canSave = edit && !busy && !val.busy && val.ok && client && !client.errors.length && changes && changes.dirty;
     const v = status.version;
 
@@ -819,7 +898,7 @@
     if (!edit) {
       toolbar = h('div', { className: 'bms-card al-toolbar' },
         h('div', { className: 'al-tb-info' },
-          h('strong', null, 'Règles PromQL en vigueur : '),
+          h('strong', null, 'Règles PromQL et routage en vigueur : '),
           v ? 'version n°' + v.id + ' du ' + fmtMs(v.saved_at_ms) + ' (' + originText(v.origin) + (v.note ? ' — ' + v.note : '') + ')' : 'version inconnue',
           ' · ', status.promql.length + ' règle(s)'),
         h('div', { className: 'al-tb-actions' },
@@ -830,6 +909,7 @@
       const parts = c ? [
         c.added ? c.added + ' nouvelle(s)' : '', c.modified ? c.modified + ' modifiée(s)' : '',
         c.removed.length ? c.removed.length + ' supprimée(s) (' + c.removed.join(', ') + ')' : '', c.globals ? 'réglages globaux modifiés' : '',
+        c.routing ? 'routage modifié' : '',
       ].filter(Boolean) : [];
       const nErr = val.errors.length;
       toolbar = h('div', { className: 'bms-card al-toolbar editing' },
@@ -838,7 +918,7 @@
           h('label', { className: 'al-inline', htmlFor: 'al-interval' }, 'Évaluation toutes les',
             h('input', { id: 'al-interval', className: 'al-input small', inputMode: 'numeric', value: draft.interval_secs, 'aria-invalid': globalErrors.length ? 'true' : undefined, onChange: e => { const x = e.target.value; setDraft(d => Object.assign({}, d, { interval_secs: x })); } }),
             's'),
-          checkbox('al-notify', !!draft.notify, x => setDraft(d => Object.assign({}, d, { notify: x })), 'Notifications Telegram des règles PromQL'),
+          checkbox('al-notify', !!draft.notify, x => setDraft(d => Object.assign({}, d, { notify: x })), 'Notifications des règles PromQL (selon le routage)'),
           h('span', { className: 'al-muted' }, parts.length ? 'Changements : ' + parts.join(' · ') : 'Aucun changement')),
         h('div', { className: 'al-tb-row' },
           h('label', { className: 'al-inline', htmlFor: 'al-note' }, 'Note'),
@@ -852,16 +932,18 @@
     // Liste des règles.
     const q = query.trim().toLowerCase();
     const shownItems = items.filter(x => !q || x.id.toLowerCase().includes(q) || (x.desc || '').toLowerCase().includes(q));
-    const group = (title, list) => (list.length ? [h('div', { className: 'al-group', key: 'g-' + title }, title + ' (' + list.length + ')')].concat(list.map(x =>
+    const group = (title, list, noCount) => (list.length ? [h('div', { className: 'al-group', key: 'g-' + title }, title + (noCount ? '' : ' (' + list.length + ')'))].concat(list.map(x =>
       h('button', { type: 'button', key: x.key, className: 'al-row' + (x.key === sel ? ' sel' : ''), title: x.desc, 'aria-pressed': x.key === sel, onClick: () => setSel(x.key) },
         h('span', { className: 'al-dot', style: { background: STATE[x.state][2] }, title: STATE[x.state][0] }),
         h('span', { className: 'al-id' }, x.id || '(sans identifiant)'),
         x.badge ? h('span', { className: 'al-chip ' + x.badge[1] }, x.badge[0]) : null,
-        h('span', { className: 'al-chip ' + (x.severity === 'critical' ? 'chip-crit' : 'chip-warn') }, x.severity === 'critical' ? 'crit.' : 'avert.')))) : []);
+        x.extra ? h('span', { className: 'al-chip ' + x.extra[1] }, x.extra[0]) : null,
+        x.severity ? h('span', { className: 'al-chip ' + (x.severity === 'critical' ? 'chip-crit' : 'chip-warn') }, x.severity === 'critical' ? 'crit.' : 'avert.') : null))) : []);
     const listPanel = h('aside', { className: 'bms-card al-list', 'aria-label': 'Règles' },
       h('label', { htmlFor: 'al-search', className: 'al-small' }, 'Rechercher une règle'),
       h('input', { id: 'al-search', type: 'search', className: 'al-input', value: query, placeholder: 'identifiant ou description', autoComplete: 'off', onChange: e => setQuery(e.target.value) }),
       edit ? h('button', { type: 'button', className: 'al-btn full', onClick: addRule }, '+ Nouvelle règle PromQL') : null,
+      group('Notifications', shownItems.filter(x => x.group === 'rt'), true),
       group('Règles PromQL', shownItems.filter(x => x.group === 'pq')),
       group('Règles natives Rust', shownItems.filter(x => x.group === 'bms')),
       shownItems.length ? null : h('div', { className: 'al-hint' }, 'Aucune règle ne correspond.'),
@@ -869,9 +951,15 @@
         ['ok', 'pend', 'fire', 'err'].map(k => h('span', { key: k }, h('span', { className: 'al-dot', style: { background: STATE[k][2] } }), STATE[k][0].toLowerCase()))));
 
     // Règle sélectionnée : en-tête, graphe, propriétés, valeurs.
-    let ruleCard, propsCard, instCard;
+    let ruleCard, propsCard, instCard, routingView = null;
     if (!cur) {
       ruleCard = h('section', { className: 'bms-card al-rulecard' }, h('div', { className: 'al-rule-hdr' }, h('h2', null, '—'), h('span', { className: 'al-muted' }, 'Choisir une règle dans la liste.')));
+    } else if (cur.kind === 'routing') {
+      routingView = h(RT.RoutingView, {
+        edit, view: edit ? draft.routing : rview, setR: setRouting, rs: rstatus, rsErr: rstatusErr,
+        errs: errByUid.get('routing') || [], notify, telegram: !!status.telegram, rules: ruleChoices,
+        tick, shown, setMsg, refreshRouting,
+      });
     } else {
       const r = cur.r;
       const evalErr = cur.kind === 'pq' && cur.live && cur.live.error;
@@ -1002,13 +1090,16 @@
       msg ? h('div', { className: 'al-msg ' + msg.kind, role: msg.kind === 'err' ? 'alert' : 'status' }, msg.text) : null,
       edit && baseVersion !== activeId ? h('div', { className: 'al-msg warn', role: 'status' }, 'La version en vigueur a changé pendant l\'édition (n°' + activeId + ') : enregistrer la remplacera par ce brouillon.') : null,
       globalErrors.length ? h('div', { className: 'al-msg err', role: 'alert' }, globalErrors.map(e => e.msg).join(' ; ')) : null,
+      errByUid.has('routing') && !routingView
+        ? h('div', { className: 'al-msg err', role: 'alert' }, 'Le routage du brouillon contient ' + errByUid.get('routing').length + ' erreur(s) : entrée « routage » de la liste.')
+        : null,
       status.load_error && status.load_error.length ? h('div', { className: 'al-msg err' }, 'Dernier chargement refusé, règles précédentes conservées : ' + status.load_error.join(' ; ')) : null,
       statusErr ? h('div', { className: 'al-msg warn' }, 'Rafraîchissement impossible (' + statusErr + ') : affichage du dernier état connu.') : null,
       h('div', { className: 'al-layout' },
         listPanel,
         h('div', { className: 'al-main' },
-          ruleCard,
-          cur ? h('div', { className: 'al-cards' }, propsCard, instCard) : null,
+          routingView || ruleCard,
+          cur && !routingView ? h('div', { className: 'al-cards' }, propsCard, instCard) : null,
           sideCard)));
   }
 

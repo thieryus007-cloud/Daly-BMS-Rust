@@ -83,6 +83,10 @@
   .al-node { width: 190px; box-sizing: border-box; padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 3px; background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow); cursor: pointer; text-align: left; }
   .al-node.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
   .al-node.err { outline: 2px solid var(--red); outline-offset: -1px; }
+  /* Chemin d'un essai de routage : surligné ; arrêt (silence, inhibition) en rouge. */
+  .al-node.hl { box-shadow: 0 0 0 2px #16a34a, var(--shadow); }
+  .al-node.stop { box-shadow: 0 0 0 2px #dc2626, var(--shadow); }
+  .al-node.dim { opacity: 0.55; }
   .al-node .react-flow__handle { opacity: 0; pointer-events: none; }
   .al-ntype { display: flex; align-items: center; gap: 6px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
   .al-ntitle { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -95,6 +99,9 @@
   .al-cards { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
   .al-card { flex: 1 1 320px; min-width: 0; padding: 0.9rem 1rem; }
   .al-card h3 { margin: 0 0 0.6rem; font-size: 0.88rem; }
+  .al-card h4 { margin: 1.1rem 0 0.6rem; font-size: 0.8rem; }
+  .al-subcard { padding: 0.6rem 0.75rem; margin-bottom: 0.75rem; border: 1px solid var(--border); border-radius: 8px; }
+  .al-formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 0.75rem; }
   .al-side { padding: 0.9rem 1rem; }
   .al-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 0.9rem; margin: 0; font-size: 0.8rem; }
   .al-dl dt { color: var(--muted); }
@@ -387,6 +394,9 @@ if (document.getElementById('tab-graphe')) {
   }
   showTab(location.hash === '#journal' ? 'journal' : 'graphe', false);
 }
+</script>
+<script>
+{% include "alerts_routing.js" %}
 </script>
 <script>
 {% include "alerts_editor.js" %}
