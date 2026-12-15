@@ -8,6 +8,15 @@
 > commencent par la brique A (§ 8, étapes A1 à A4).
 > Avancement et reprise de session : [TRANSITION-alertengine-v2.md](./TRANSITION-alertengine-v2.md).
 >
+> **Décision de l'utilisateur (15/12/2026), qui remplace la brique B ci-dessous** : plus
+> d'EdgeLinkd en processus séparé à partir de B1. Le lot B se fera avec **NeoMind**
+> ([camthink-ai/NeoMind](https://github.com/camthink-ai/NeoMind)), toujours en processus
+> séparé. Raisons : retirer Home Assistant à terme ; développer vite des solutions edge
+> reliant caméras, capteurs et contrôleurs au Pi5 et à Victron ; avoir l'interaction LLM.
+> Ce qui est dit ici d'EdgeLinkd (§ 3.1, § 6 B et C, § 6.1, § 7, § 8 B1, § 9, § 10) reste à
+> titre d'historique. Pour NeoMind (caractéristiques, contraintes et points à mesurer en
+> B1), voir [TRANSITION-alertengine-v2.md](./TRANSITION-alertengine-v2.md) § 4.2.
+>
 > **Demande** : réunir dans le binaire Rust du Pi5 les règles d'energy-manager, les règles
 > des climatiseurs Toshiba et les alertes Telegram dans un moteur de flux unifié :
 > edgelink-core embarqué, nœuds façon Alertmanager (évaluateur PromQL, routage, silences,

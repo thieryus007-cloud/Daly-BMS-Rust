@@ -2,10 +2,11 @@
 
 > Moteur d'alertes intégré à `daly-bms-server` : évaluation de règles BMS avec hysteresis,
 > durée minimale de déclenchement, règles PromQL déclarées dans un fichier, journal et état
-> persistants SQLite, série `alerts_firing`, notifications Telegram, API REST.
+> persistants SQLite, série `alerts_firing`, routage des notifications (silences, inhibitions,
+> routes, groupement, rappels ; Telegram et MQTT), API REST.
 > Remplace entièrement vmalert — aucune dépendance externe.
 > Fait partie de l'[architecture documentaire](./ARCHITECTURE.md).
-> Dernière consolidation : 2026-12-14.
+> Dernière consolidation : 2026-12-15.
 
 ## Table des matières
 
@@ -61,6 +62,9 @@
   - [14.5 Règles livrées et différences avec les règles natives](#145-règles-livrées-et-différences-avec-les-règles-natives)
   - [14.6 API des règles](#146-api-des-règles)
   - [14.7 Versions des règles et éditeur](#147-versions-des-règles-et-éditeur)
+  - [14.8 Routage des notifications](#148-routage-des-notifications)
+  - [14.9 Silences](#149-silences)
+  - [14.10 API du routage et des silences](#1410-api-du-routage-et-des-silences)
 - [Voir aussi](#voir-aussi)
 - [Sources consolidées](#sources-consolidées)
 
@@ -77,7 +81,8 @@ règles :
   les 15 s sur la base de métriques redb ([§14](#14-règles-promql-fichier-de-règles)).
 
 Il journalise les événements dans SQLite, y garde l'état de chaque alerte (relu au démarrage),
-écrit la série `alerts_firing` et envoie les notifications Telegram.
+écrit la série `alerts_firing` et envoie les notifications selon le routage : Telegram, MQTT
+([§14.8](#148-routage-des-notifications)).
 
 **Statut : déployé en production** (depuis mai 2026).
 
@@ -89,7 +94,8 @@ Il journalise les événements dans SQLite, y garde l'état de chaque alerte (re
 | **Cooldown par règle** | Évite le spam de notifications |
 | **Journal SQLite** | Tous les événements `triggered`/`cleared` persistés via `rusqlite` |
 | **Acquittement** | Via dashboard ou API REST `POST /api/v1/alerts/:id/acknowledge` |
-| **Telegram** | Notification push à chaque déclenchement/effacement |
+| **Telegram** | Notification push à chaque déclenchement/effacement, selon le routage |
+| **Routage** | Silences, inhibitions, routes par étiquettes, groupement, rappels ; récepteurs Telegram et MQTT ; sans configuration, tout part sur Telegram ([§14.8](#148-routage-des-notifications)) |
 | **Source SmartShunt** | Courant Victron SmartShunt prioritaire sur courant BMS interne pour la règle `high_current` |
 | **Règles PromQL** | Déclarées dans un fichier, relues sans redémarrage ; mode observation (sans notification) |
 | **État persisté** | Alertes déclenchées et cooldowns relus au démarrage (table `alert_state`) : le redémarrage quotidien ne renvoie pas une alerte déjà notifiée |
@@ -118,14 +124,18 @@ AlertEngine::evaluate()     ← évalue chaque règle native sur le BMS du snaps
         │
         ├─ SQLite alert_events                    ← journal
         ├─ SQLite alert_state                     ← état relu au démarrage
-        └─ Telegram (optionnel)
+        └─ routage des notifications (§14.8)      → Telegram, MQTT
 
 run_promql_alerts()         ← tâche Tokio background, toutes les interval_secs (15 s)
         │
         ├─ évalue les règles PromQL du fichier sur redb (spawn_blocking)
         ├─ SQLite alert_events (origin = 'promql') + alert_state
-        ├─ Telegram si notify = true
+        ├─ routage des notifications si notify = true
         └─ écrit alerts_firing{…} pour toutes les alertes déclenchées (natives et PromQL)
+
+run_alert_router()          ← tâche Tokio background, toutes les 2 s
+        │
+        └─ groupes échus, fins de silence ou d'inhibition, rappels → Telegram, MQTT
 ```
 
 La boucle native reçoit chaque snapshot par un canal `mpsc` dédié (capacité 64), et non par le
@@ -412,6 +422,25 @@ Versions des règles PromQL (§14.7) : `id` (croissant), `saved_at_ms`, `origin`
 `editeur`, `restauration`), `note`, `rule_count`, `toml` (texte complet). La dernière ligne est
 la version en vigueur ; les 200 dernières sont conservées. Table créée au démarrage si absente.
 
+### 6.1 quater Table `alert_silences`
+
+Silences des notifications (§14.9), hors versions :
+
+```sql
+CREATE TABLE IF NOT EXISTS alert_silences (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_ms INTEGER NOT NULL,
+    starts_ms  INTEGER NOT NULL,
+    ends_ms    INTEGER NOT NULL,   -- fin prévue, ou instant de la levée
+    matchers   TEXT    NOT NULL,   -- filtres (tableau JSON)
+    comment    TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_alert_silences_ends ON alert_silences(ends_ms);
+```
+
+Relue au démarrage (silences en cours ou à venir) ; les silences terminés depuis plus de 30 jours
+sont supprimés à ce moment.
+
 ### 6.2 Index
 
 ```sql
@@ -462,6 +491,9 @@ telegram_chat_id = "<votre-chat-id>"
 Si l'un des deux champs est vide, la notification Telegram est silencieusement ignorée (le journal
 SQLite est toujours mis à jour).
 
+Telegram est le récepteur `telegram` du routage (§14.8). Sans section `[routing]`, toute
+notification due y part immédiatement, au format ci-dessous.
+
 ### 7.2 Format des messages
 
 Message de déclenchement :
@@ -482,6 +514,32 @@ Valeur : 0.00
 Sévérité : critical
 ```
 
+Rappel d'une alerte toujours déclenchée (route avec `repeat_secs`, §14.8) :
+
+```
+🔁 Alerte TOUJOURS DÉCLENCHÉE (rappel) — BMS 0x02
+Règle : Déséquilibre cellules
+Valeur : 72.00
+Sévérité : warning
+Depuis : 15/12 08:56
+```
+
+Un déclenchement retenu par un silence ou une inhibition, puis envoyé à sa fin, porte
+« 🔴 Alerte DÉCLENCHÉE (silence ou inhibition terminé) ».
+
+Message groupé (route avec `group_wait_secs`) : une ligne par alerte, 30 lignes au plus.
+
+```
+🔴 3 alertes DÉCLENCHÉE — Sur-tension cellule
+Sévérité : critical
+• BMS 0x01 : 3.62
+• BMS 0x02 : 3.61
+• BMS 0x03 : 3.63
+```
+
+Un groupe qui mêle plusieurs règles ou types commence par « 🔔 N notifications d'alerte », puis
+une ligne par notification avec son type.
+
 Le message est envoyé via l'API Telegram Bot (`https://api.telegram.org/bot{token}/sendMessage`)
 avec `parse_mode: "HTML"`. L'adresse BMS est affichée en hexadécimal (ex. `0x01`).
 
@@ -490,7 +548,8 @@ avec `parse_mode: "HTML"`. L'adresse BMS est affichée en hexadécimal (ex. `0x0
 Les notifications respectent le cooldown défini par règle (voir [§4.2](#42-tableau-récapitulatif-hysteresis-et-cooldown-par-règle)).
 L'instant de la dernière notification est conservé dans `RuleState.last_notified_ms` et dans la
 table `alert_state` : il survit au redémarrage quotidien du service. Le journal SQLite n'est pas
-affecté par le cooldown : tous les événements sont journalisés, notifiés ou non.
+affecté par le cooldown : tous les événements sont journalisés, notifiés ou non. Silences et
+inhibitions (§14.8, §14.9) retiennent aussi des notifications, sans effet sur le journal.
 
 ### 7.4 Bilan quotidien
 
@@ -677,13 +736,14 @@ Les règles en nœuds, en lecture et en édition. React 18 et ReactFlow 11 sont 
 binaire (`/static/vendor/`, provenance dans `static/vendor/README.md`) : la page ne charge aucune
 bibliothèque depuis Internet.
 
-- **Barre du haut** : version des règles PromQL en vigueur (numéro, date, origine, note),
-  « Modifier les règles », « Relire le fichier ».
-- **Liste** : règles PromQL puis les 9 règles natives, avec leur état (inactive, en attente,
-  déclenchée, erreur) et une recherche par identifiant ou description.
+- **Barre du haut** : version des règles PromQL et du routage en vigueur (numéro, date, origine,
+  note), « Modifier les règles », « Relire le fichier ».
+- **Liste** : entrée « routage » (groupe Notifications, avec le nombre de silences actifs), règles
+  PromQL puis les 9 règles natives, avec leur état (inactive, en attente, déclenchée, erreur) et
+  une recherche par identifiant ou description.
 - **Graphe** : la règle choisie en nœuds reliés : métrique (et filtre), opération éventuelle
   (−x), seuil (seuil de retour, durée minimale), alerte (gravité, délai entre notifications),
-  sorties (journal, `alerts_firing`, Telegram actif, coupé en observation ou non configuré). Une
+  sorties (journal, `alerts_firing`, notifications selon le routage ou coupées en observation). Une
   expression qui ne se découpe pas en métrique et filtre s'affiche en un seul nœud
   « expression PromQL ». Un clic sur un nœud, ou sur son nom au-dessus des propriétés, affiche ses
   propriétés.
@@ -693,7 +753,26 @@ bibliothèque depuis Internet.
 - **Définition TOML / Versions** : texte de la version en vigueur ; historique des versions
   (§14.7) avec « Voir » et « Restaurer ».
 - Rafraîchissement à chaque intervalle d'évaluation (`interval_secs`, 5 s au moins) ; la règle
-  choisie est gardée dans l'adresse (`#promql:pq_soc_low`, `#bms:soc_low`).
+  choisie est gardée dans l'adresse (`#promql:pq_soc_low`, `#bms:soc_low`, `#routage`). Un
+  changement d'adresse sans rechargement (lien, précédent/suivant) change la sélection et,
+  pour `#journal`, l'onglet.
+
+**Vue « routage »** (entrée « routage » de la liste, §14.8) :
+
+- **Graphe** : notifications → silences → inhibitions → routes (dans l'ordre) et route par
+  défaut → récepteurs Telegram et MQTT, avec les compteurs du moment (alertes déclenchées,
+  silences actifs, alertes couvertes ou inhibées). Un clic sur un nœud affiche ses propriétés.
+- **Essayer le routage** : une règle, un BMS, d'autres étiquettes → silence ou inhibition qui
+  retiendrait la notification, routes et récepteurs ; le chemin est surligné dans le graphe
+  (arrêt en rouge). En édition, l'essai porte sur le brouillon. N'envoie rien.
+- **Alertes déclenchées** : chemin des notifications de chacune ; « Chemin » (essai sur cette
+  alerte) ; « Silence 2 h » (silence sur la règle et les étiquettes de cette alerte, après
+  confirmation).
+- **Silences** (§14.9) : en cours et terminés depuis 7 jours, alertes couvertes, « Lever » ;
+  « Nouveau silence » : règle, BMS, gravité, autres filtres, durée (15 min à 30 jours),
+  commentaire. Effet immédiat, hors édition et hors versions.
+- **Décisions du routage** : groupes en attente, 50 dernières décisions (envoyée, groupée,
+  retenue, non envoyée, rappel).
 
 **Édition** (« Modifier les règles ») : un brouillon des règles PromQL ; rien n'est appliqué avant
 « Enregistrer et appliquer ».
@@ -703,10 +782,16 @@ bibliothèque depuis Internet.
 | Métrique | Constructeur : métrique (suggestions tirées de `/api/v1/label/__name__/values`), filtre de séries (`bms_id="0x01"`), changement de signe (−x) ; ou expression libre |
 | Seuil | Condition (au-dessus, en dessous, toute série renvoyée), seuil, seuil de retour, durée minimale ; phrase de synthèse |
 | Alerte | Identifiant, description, gravité, délai entre notifications |
-| Sorties | Lecture seule ; Telegram suit le réglage global « Notifications » |
+| Sorties | Lecture seule ; les notifications suivent le réglage global « Notifications » et le routage |
+| Routage : route | Nom, filtres (un par ligne), récepteurs, attente et étiquettes de groupement, rappel, effacements envoyés, continuer ; monter, descendre, supprimer |
+| Routage : inhibitions | Source, cible (filtres), étiquettes égales ; ajouter, supprimer |
+| Routage : par défaut | Récepteurs des notifications qu'aucune route ne prend |
 
-- Réglages globaux dans la barre d'édition : intervalle d'évaluation, notifications Telegram des
-  règles PromQL (`notify`). Activer les notifications demande une confirmation à l'enregistrement.
+- Réglages globaux dans la barre d'édition : intervalle d'évaluation, notifications des règles
+  PromQL (`notify`). Activer les notifications demande une confirmation à l'enregistrement.
+- « + Route » et « + Inhibition » dans l'en-tête de la vue « routage ». Le routage est enregistré
+  avec les règles, dans la même version ; un changement de routage demande une confirmation à
+  l'enregistrement. Un enregistrement des seules règles renvoie le routage en vigueur tel quel.
 - Nouvelle règle, dupliquer, supprimer. Les règles natives restent en lecture seule (seuils dans
   `config.toml`).
 - Validation à chaque modification : saisie (nombres, identifiant) dans le navigateur, puis
@@ -715,8 +800,8 @@ bibliothèque depuis Internet.
   bloqué tant qu'il y en a.
 - Pendant l'édition, « Valeurs en direct » interroge l'expression du brouillon ; la colonne
   « Brouillon » indique quelles séries déclencheraient avec le seuil modifié.
-- Barre d'édition : résumé des changements (nouvelles, modifiées, supprimées, réglages globaux),
-  note de version, « Enregistrer et appliquer », « Annuler les modifications ». Quitter la page
+- Barre d'édition : résumé des changements (nouvelles, modifiées, supprimées, réglages globaux,
+  routage), note de version, « Enregistrer et appliquer », « Annuler les modifications ». Quitter la page
   avec un brouillon modifié demande une confirmation.
 - Changer l'identifiant d'une règle la traite comme une nouvelle règle : son état et ses
   instances repartent de zéro.
@@ -735,9 +820,10 @@ bibliothèque depuis Internet.
 « AlertEngine désactivé », sans onglets.
 
 Les templates Askama sont compilés dans le binaire (`templates/alerts.html`, qui inclut
-`templates/alerts_editor.js`). Tout changement de template nécessite `make build-arm` et un
-redéploiement du binaire. Ces deux fichiers passent par Askama : jamais deux accolades ouvrantes
-de suite, ni une accolade ouvrante suivie de `%` ou `#`, dans le JavaScript ou le CSS.
+`templates/alerts_routing.js` et `templates/alerts_editor.js`). Tout changement de template
+nécessite `make build-arm` et un redéploiement du binaire. Ces fichiers passent par Askama :
+jamais deux accolades ouvrantes de suite, ni une accolade ouvrante suivie de `%` ou `#`, dans le
+JavaScript ou le CSS.
 
 ---
 
@@ -868,19 +954,23 @@ l'expression.
 | Fichier | Rôle |
 |---------|------|
 | `crates/daly-bms-server/src/bridges/alerts.rs` | Moteur : `AlertEngine`, `AlertRule`, `RuleState`, `build_rules()`, `run_alert_engine()`, journal et état SQLite (`init_db()`, `persist()`, `alert_state`), règles PromQL : versions (`alert_rule_versions`, `save_promql_rules()`, `restore_promql_rules()`, `reload_promql_rules()`), rendu TOML (`render_rules()`), notification Telegram (`send_telegram()`) |
-| `crates/daly-bms-server/src/bridges/alert_rules.rs` | Règles PromQL : format du fichier, validation, machine d'états (`step`, `apply`) — logique pure, testée |
-| `crates/daly-bms-server/src/bridges/alerts_promql.rs` | Boucle `run_promql_alerts()` : évaluation redb, journal, notifications, série `alerts_firing` |
+| `crates/daly-bms-server/src/bridges/alert_rules.rs` | Règles PromQL : format du fichier (section `[routing]` comprise), validation, machine d'états (`step`, `apply`) — logique pure, testée |
+| `crates/daly-bms-server/src/bridges/alert_routing.rs` | Routage des notifications : configuration `[routing]`, filtres, silences, inhibitions, routes, groupement, rappels (`RouterState`), textes Telegram et charge MQTT — logique pure, testée |
+| `crates/daly-bms-server/src/bridges/alerts_promql.rs` | Boucle `run_promql_alerts()` : évaluation redb, journal, notifications (routage), série `alerts_firing` |
+| `crates/daly-bms-server/src/bridges/mqtt.rs` | Pont MQTT ; branche le récepteur `mqtt` du routage sur sa connexion (`set_mqtt`) |
 | `contrib/alert-rules.toml` | Fichier de règles livré (modèle commenté), à copier dans `/etc/daly-bms/alert-rules.toml` |
 | `crates/daly-bms-server/src/config.rs` | `AlertsConfig` (db_path, telegram, smtp, for_secs), `AlertThresholds` (9 seuils), constantes `DEFAULT_*`, `impl Default for AlertThresholds` |
 | `crates/daly-bms-server/src/state.rs` | Champ `alert_engine: Option<Arc<AlertEngine>>` dans `AppState` |
-| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des deux boucles, `--check-config` (règles PromQL qui s'appliqueraient au démarrage) |
-| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `save_rules`, `validate_rules`, `reload_rules`, `list_rule_versions`, `get_rule_version`, `restore_rule_version` |
-| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules` (GET, POST), `/rules/validate`, `/rules/reload`, `/rules/versions`, `/rules/versions/{id}`, `/rules/versions/{id}/restore` |
+| `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des trois boucles (native, PromQL, routage), `--check-config` (règles PromQL et routage qui s'appliqueraient au démarrage) |
+| `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `save_rules`, `validate_rules`, `reload_rules`, `list_rule_versions`, `get_rule_version`, `restore_rule_version`, `routing_status`, `preview_routing`, `list_silences`, `create_silence`, `expire_silence` |
+| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules` (GET, POST), `/rules/validate`, `/rules/reload`, `/rules/versions`, `/rules/versions/{id}`, `/rules/versions/{id}/restore`, `/routing`, `/routing/preview`, `/silences` (GET, POST), `/silences/{id}/expire` |
 | `crates/daly-bms-server/src/dashboard/mod.rs` | Route `/dashboard/alerts` (rendu SSR Askama), redirection de `/dashboard/alerts/graph`, route `/static/vendor/{file}` |
 | `crates/daly-bms-server/src/dashboard/vendor.rs` | Bibliothèques JavaScript embarquées (`include_bytes!`), servies avec un cache d'un an |
 | `crates/daly-bms-server/static/vendor/` | React 18.3.1, ReactDOM 18.3.1, ReactFlow 11.11.4 (UMD et CSS), licences MIT, `README.md` (provenance, empreintes) |
 | `crates/daly-bms-server/templates/alerts.html` | Template Askama de la page Alertes : onglets, journal, styles (compilé dans le binaire) |
 | `crates/daly-bms-server/templates/alerts_editor.js` | Onglet « Graphe » : éditeur React/ReactFlow, inclus par `alerts.html` |
+| `crates/daly-bms-server/templates/alerts_routing.js` | Vue « routage » de l'onglet Graphe (graphe du routage, essai, silences, décisions, édition des routes et inhibitions), incluse par `alerts.html` avant l'éditeur |
+| `scripts/alerts-page-bench/` | Banc de test de la page dans Chrome sans écran, sans écriture en production (`README.md`) |
 | `Config.toml` | Sections `[alerts]` et `[alerts.thresholds]` (configuration Pi5 production) |
 
 ---
@@ -951,10 +1041,10 @@ cooldown_secs = 900        # délai minimal entre deux notifications (défaut 90
 
 ### 14.3 Mode observation et notifications
 
-| `notify` | Journal | `alerts_firing` | Telegram |
-|----------|---------|-----------------|----------|
-| `false` (observation) | oui | oui | non |
-| `true` | oui | oui | oui, avec le cooldown de la règle |
+| `notify` | Journal | `alerts_firing` | Notifications |
+|----------|---------|-----------------|---------------|
+| `false` (observation) | oui | oui | non (les alertes déclenchées peuvent inhiber, §14.8) |
+| `true` | oui | oui | oui, selon le routage (§14.8), avec le cooldown de la règle |
 
 Le message Telegram reprend le format natif, les étiquettes à la place de l'adresse BMS :
 
@@ -1048,7 +1138,8 @@ n'exporte plus d'âge ; sa série disparaît au bout de 5 minutes et l'alerte s'
       "for_secs": 300, "cooldown_secs": 900,
       "firing": []
     }
-  ]
+  ],
+  "routing": { "default_receivers": ["telegram"] }
 }
 ```
 
@@ -1061,7 +1152,8 @@ exposée. Pour une règle native, `condition` décrit la condition pour l'affich
 les BMS où la règle est déclenchée.
 
 `version` : version des règles PromQL en vigueur (§14.7) ; `null` si l'évaluation PromQL est
-désactivée.
+désactivée. `routing` : section `[routing]` de cette version (§14.8), clés par défaut omises ;
+`{"default_receivers": ["telegram"]}` sans section.
 
 `POST /api/v1/alerts/rules/reload` : importe le fichier du Pi5 comme nouvelle version (s'il
 diffère de la version en vigueur) et l'applique. Aucun contenu n'est accepté dans la requête :
@@ -1076,8 +1168,8 @@ seul le fichier sur disque fait foi.
 ### 14.7 Versions des règles et éditeur
 
 Chaque jeu de règles PromQL appliqué est une **version** enregistrée dans la base des alertes
-(table `alert_rule_versions` de `alerts.db_path`) : texte TOML complet, date, origine, note,
-nombre de règles. La dernière version est celle en vigueur, et celle chargée au démarrage.
+(table `alert_rule_versions` de `alerts.db_path`) : texte TOML complet (section `[routing]`
+comprise, §14.8), date, origine, note, nombre de règles. La dernière version est celle en vigueur, et celle chargée au démarrage.
 
 | Origine | Créée par |
 |---------|-----------|
@@ -1097,15 +1189,153 @@ API (sans authentification : réseau local uniquement) :
 
 | Requête | Effet |
 |---------|-------|
-| `POST /api/v1/alerts/rules` | Corps : `{"interval_secs": 15, "notify": false, "rules": [...], "note": "…"}`, règles au format de `promql` ci-dessus (sans `error` ni `instances`) ; champ inconnu refusé. Valide, enregistre une version et l'applique → même réponse que `reload` ; règles invalides → 422 et rien n'est enregistré |
+| `POST /api/v1/alerts/rules` | Corps : `{"interval_secs": 15, "notify": false, "rules": [...], "routing": {…}, "note": "…"}`, règles au format de `promql` ci-dessus (sans `error` ni `instances`), `routing` au format de la section `[routing]` (§14.8 ; absent : routage par défaut) ; champ inconnu refusé. Valide, enregistre une version et l'applique → même réponse que `reload` ; règles invalides → 422 et rien n'est enregistré |
 | `POST /api/v1/alerts/rules/validate` | Même corps. N'enregistre rien. `200 {"ok": true, "errors": [], "toml": "…"}` (texte qui serait enregistré) ou `{"ok": false, "errors": [...], "toml": ""}` |
 | `GET /api/v1/alerts/rules/versions?limit=50` | `{"versions": [{id, saved_at_ms, origin, note, rules}, …]}`, de la plus récente à la plus ancienne (`limit` de 1 à 200) |
 | `GET /api/v1/alerts/rules/versions/{id}` | `{"version": {…}, "toml": "…"}` ; 404 si la version n'existe pas |
 | `POST /api/v1/alerts/rules/versions/{id}/restore` | Recopie la version comme nouvelle version et l'applique → même réponse que `reload` ; version absente → 422 |
 
-Les erreurs de validation ont la forme `règle « id » : message` ; la page Alertes les rattache à
-la règle et au nœud concernés. Avec `rules_file = ""`, l'enregistrement et la restauration sont
+Les erreurs de validation ont la forme `règle « id » : message`, `routage : message`,
+`route « nom » : message` (`route n°N : message` si le nom est invalide) ou
+`inhibition n°N : message` ; la page Alertes les rattache à la règle, à la route ou au nœud
+concernés. Avec `rules_file = ""`, l'enregistrement et la restauration sont
 refusés (422).
+
+### 14.8 Routage des notifications
+
+Une **notification due** est un déclenchement hors délai entre notifications (cooldown) ou un
+effacement, d'une règle native ou d'une règle PromQL avec `notify = true`. Le routage décide où
+elle part. Le journal SQLite et la série `alerts_firing` n'en dépendent pas.
+
+| Étape | Effet |
+|-------|-------|
+| 1. Silence (§14.9) | Une notification dont les étiquettes satisfont tous les filtres d'un silence actif n'est pas envoyée |
+| 2. Inhibition | Un déclenchement qui satisfait `target` n'est pas envoyé tant qu'une autre alerte déclenchée satisfait `source`, avec les mêmes valeurs pour les étiquettes `equal`. Un effacement n'est jamais inhibé |
+| 3. Routes | Parcourues dans l'ordre : la première dont les filtres sont satisfaits prend la notification, les suivantes aussi tant que la route a `continue = true`. Aucune route : récepteurs par défaut (`default_receivers`) |
+| 4. Groupement | `group_wait_secs > 0` : les notifications de la route qui ont les mêmes valeurs pour `group_by` partent ensemble, en un message, à la fin de l'attente |
+| 5. Rappel | `repeat_secs > 0` : une alerte toujours déclenchée est renvoyée à cet intervalle |
+
+- Un déclenchement retenu par un silence ou une inhibition part dès que plus rien ne le retient,
+  si l'alerte est toujours déclenchée. S'il s'efface avant, rien n'est envoyé : ni le
+  déclenchement, ni l'effacement.
+- Un effacement retenu par un silence n'est pas envoyé plus tard.
+- Déclenchée puis effacée pendant l'attente d'un groupe : rien n'est envoyé.
+- Une règle PromQL en observation (`notify = false`) n'est pas routée ; ses alertes déclenchées
+  peuvent servir de `source` à une inhibition.
+- Groupes en attente, rappels et décisions sont tenus en mémoire : après un redémarrage, les
+  rappels repartent de ce moment.
+
+**Étiquettes** d'une alerte : `rule`, `severity` (`critical`, `warning`), `origin` (`bms`,
+`promql`), puis celles de l'instance : `bms_id` (`0x01`…) pour une règle native, étiquettes de la
+série pour une règle PromQL (`source`, `bms_id`…).
+
+**Filtres** : `étiquette="valeur"`, opérateurs `=`, `!=`, `=~` et `!~` (expression régulière sur
+toute la valeur). Une étiquette absente vaut la chaîne vide. Dans la valeur, `\"` et `\\` sont des
+échappements.
+
+**Configuration** : section `[routing]` du document des règles. Elle est versionnée, validée et
+restaurée avec les règles (§14.7) et se modifie dans la vue « routage » de la page Alertes (§10).
+Sans section, toute notification due part immédiatement sur Telegram (§7.2).
+
+```toml
+[routing]
+default_receivers = ["telegram"]       # notifications qu'aucune route ne prend ([] : aucun envoi)
+
+[[routing.route]]
+name = "critique"                      # [a-z][a-z0-9_]*, 40 caractères au plus ; « defaut » réservé
+matchers = ['severity="critical"']     # vide : toutes les notifications
+receivers = ["telegram"]               # [] : rien ne part
+repeat_secs = 14400                    # rappel toutes les 4 h (0 : aucun)
+continue = true                        # les routes suivantes voient aussi la notification
+
+[[routing.route]]
+name = "avertissements"
+matchers = ['severity="warning"']
+receivers = ["telegram"]
+group_wait_secs = 30                   # un message pour les notifications des 30 s
+group_by = ["rule"]                    # un message par règle (vide : un seul groupe)
+continue = true
+
+[[routing.route]]
+name = "tout_mqtt"
+receivers = ["mqtt"]
+send_resolved = true                   # défaut ; false : effacements non envoyés
+
+[[routing.inhibit]]
+source = ['rule="soc_critical"']       # alerte déclenchée qui inhibe
+target = ['rule="soc_low"']            # alertes inhibées
+equal = ["bms_id"]                     # même BMS seulement
+```
+
+| Limite | Valeur |
+|--------|--------|
+| Routes, inhibitions | 50 chacune |
+| Filtres par liste | 20, 256 caractères chacun |
+| `group_by`, `equal` | 10 étiquettes, `[A-Za-z_][A-Za-z0-9_]*` |
+| `group_wait_secs` | 0 à 3600 |
+| `repeat_secs` | 0, ou 300 à 604800 (7 jours) |
+| Récepteurs | `telegram`, `mqtt`, chacun une fois |
+| Inhibition | `source` et `target` : au moins un filtre chacune |
+
+| Récepteur | Envoi |
+|-----------|-------|
+| `telegram` | Jeton et chat de `[alerts]` (§7.1) ; un message par notification, ou un message par groupe (§7.2) |
+| `mqtt` | Connexion du pont MQTT (`[mqtt] enabled = true`), une publication par notification, QoS 1, non retenue, sur `<base>/alerts/<règle>`. `<base>` est le préfixe des topics du pont sans son dernier segment (`santuario`). Pont désactivé : rien n'est publié, un avertissement est journalisé |
+
+Charge utile MQTT :
+
+```json
+{
+  "status": "firing",
+  "rule": "cell_imbalance",
+  "description": "Déséquilibre cellules",
+  "severity": "warning",
+  "origin": "bms",
+  "labels": { "bms_id": "0x02" },
+  "value": 72.0,
+  "since_ms": 1765785408000,
+  "ts_ms": 1765785410000,
+  "route": "tout_mqtt"
+}
+```
+
+`status` : `firing` (déclenchement, ou déclenchement envoyé à la fin d'un silence ou d'une
+inhibition), `resolved`, `reminder`. `value` vaut `null` si la valeur n'est pas finie.
+
+Chaque décision est journalisée par le service (`Routage : …`, avec la règle et l'instance), et
+les 200 dernières sont lisibles dans la vue « routage » et dans `GET /api/v1/alerts/routing`.
+
+### 14.9 Silences
+
+Un silence retient les notifications dont les étiquettes satisfont tous ses filtres, de sa
+création à sa fin. Il s'applique immédiatement et ne fait pas partie des versions des règles
+(table `alert_silences`, §6.1 quater).
+
+- Au moins un filtre, dont un qui exige une valeur : `bms_id!="0x02"` seul est refusé, un silence
+  ne peut pas tout faire taire.
+- Durée de 60 s à 30 jours ; commentaire de 200 caractères au plus.
+- « Lever » termine le silence tout de suite : les déclenchements qu'il retenait partent si leur
+  alerte est toujours déclenchée.
+- La vue « routage » liste les silences en cours et ceux terminés depuis 7 jours.
+
+### 14.10 API du routage et des silences
+
+Sans authentification, réseau local uniquement.
+
+| Requête | Effet |
+|---------|-------|
+| `GET /api/v1/alerts/routing` | Routage en vigueur (`config`, `version`), récepteurs disponibles (`telegram`, `mqtt`, `mqtt_topic`), `promql_routed`, `silences_active`, alertes déclenchées et leur chemin (`firing`), groupes en attente (`groups`), 200 dernières décisions (`decisions`, la plus récente d'abord) |
+| `POST /api/v1/alerts/routing/preview` | Corps : `{"labels": {"rule": "cell_ovp", "severity": "critical", "origin": "bms", "bms_id": "0x01"}, "routing": {…}}` (`routing` absent : routage en vigueur). N'envoie rien. `{"ok": true, "errors": [], "silenced_by": null, "inhibited_by": null, "routes": [...]}` ; brouillon invalide → `{"ok": false, "errors": [...]}` |
+| `GET /api/v1/alerts/silences` | `{"silences": [{id, matchers, created_ms, starts_ms, ends_ms, comment, active, matches}, …]}` : en cours, à venir et terminés depuis 7 jours (100 au plus) ; `matches` : alertes déclenchées couvertes |
+| `POST /api/v1/alerts/silences` | Corps : `{"matchers": ["bms_id=\"0x02\""], "duration_secs": 7200, "comment": "maintenance"}`. Crée un silence qui commence maintenant → `{"ok": true, "errors": [], "silence": {…}}` ; invalide → 422 `{"ok": false, "errors": [...], "silence": null}` |
+| `POST /api/v1/alerts/silences/{id}/expire` | Lève le silence → `{"ok": true, "changed": true}` (`false` : déjà terminé) ; inconnu → 404 |
+
+Une alerte de `firing` : `rule`, `description`, `severity`, `origin`, `labels` (instance),
+`since_ms`, `value`, `routable` (`false` : PromQL en observation), `silenced_by` (n° du silence),
+`inhibited_by` (n° de l'inhibition, à partir de 1), `held` (déclenchement retenu en attente
+d'envoi), `routes` (routes effectives : `name`, `receivers`, `group_by`, `group_wait_secs`,
+`repeat_secs`, `send_resolved`). Une décision : `at_ms`, `rule`, `instance`, `kind` (`fired`,
+`resolved`, `reminder`, `released`), `outcome` (texte), `routes`.
 
 ---
 

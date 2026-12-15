@@ -9,6 +9,10 @@ Suite : [etude-moteur-flux-alertes.md](./etude-moteur-flux-alertes.md) (14/12/20
 l'intégration d'EdgeLink dans le binaire du Pi5, des alertes façon Alertmanager et l'éditeur
 C.A.F.E., avec l'objectif de se passer de Home Assistant.
 
+**Décision ultérieure (15/12/2026)** : l'outil de flux du lot B sera **NeoMind**
+([camthink-ai/NeoMind](https://github.com/camthink-ai/NeoMind)) et non EdgeLinkd. Voir
+[TRANSITION-alertengine-v2.md](./TRANSITION-alertengine-v2.md) § 4.2.
+
 ## 1. Contexte de l'installation
 
 - Node-RED ne tourne plus sur le Pi5. Son rôle est tenu par `energy-manager` (Rust,

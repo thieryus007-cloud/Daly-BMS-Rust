@@ -10,6 +10,11 @@ l'éditeur des règles PromQL est en service depuis le 14/12 à 15:41 UTC (§ 4.
 modifiée dans l'éditeur pendant A3 change la comparaison ; l'historique des versions (onglet
 Graphe, « Versions ») en garde la date et l'origine.
 
+L'étape 3 de l'éditeur, le routage des notifications (silences, inhibition, groupement, routes,
+récepteurs Telegram et MQTT), est terminée sur la branche `feat/alertes-routage`. Elle n'est ni
+fusionnée ni déployée (§ 4.1). Le lot B se fera avec NeoMind et non plus EdgeLinkd (décision de
+l'utilisateur du 15/12, § 4.2).
+
 **Pour reprendre** :
 
 1. Lire ce document en entier.
@@ -30,7 +35,8 @@ Graphe, « Versions ») en garde la date et l'origine.
 | Déploiement | `sudo bash scripts/deploy-pi5.sh` **sans** `--apply-config` ; `--dry-run` d'abord (§ 5.2) |
 | Secrets | Aucun dans le dépôt (public). Jeton Telegram et mots de passe : seulement dans `/etc/daly-bms/config.toml` du Pi5, jamais lus ni recopiés |
 | redb | Une seule instance du serveur sur le Pi5 : redb n'accepte qu'un processus, et le serveur est le maître RS485. Ne jamais lancer une seconde instance pour tester |
-| Décisions | Fusion sur `main`, push, déploiement en production, passage à `notify = true`, toute installation sur le Pi5 (EdgeLinkd) : accord explicite de l'utilisateur |
+| Décisions | Fusion sur `main`, push, déploiement en production, passage à `notify = true`, toute installation sur le Pi5 (NeoMind) : accord explicite de l'utilisateur |
+| Plateforme edge (lot B) | Décision de l'utilisateur du 15/12/2026 : **NeoMind** ([camthink-ai/NeoMind](https://github.com/camthink-ai/NeoMind)) à partir de B1, **plus d'EdgeLinkd** en processus séparé. Objectifs : retirer Home Assistant à terme, développer vite des solutions edge reliant caméras, capteurs et contrôleurs au Pi5, à Victron et aux autres systèmes, avec interaction LLM (§ 4.2) |
 | Hors périmètre | Migration des appareils BLE et Matter/Thread de Home Assistant vers le Pi5 : chantier séparé, à ne pas commencer ici |
 
 Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-alertes.md`.
@@ -84,7 +90,9 @@ Changements de comportement des règles natives, voulus :
 - l'état déclenché et le cooldown survivent au redémarrage : une alerte déjà notifiée n'est pas
   renvoyée au redémarrage quotidien ; son effacement sera notifié.
 
-Non livré (reste de A2, devient A2b, § 4) : silences, inhibition, groupement, routage MQTT.
+Non livré avec A2a (reste de A2, devient A2b, § 4) : silences, inhibition, groupement, routage
+MQTT. A2b est réalisé depuis sur la branche `feat/alertes-routage`, avec l'étape 3 de l'éditeur
+(§ 4.1), mais n'est pas déployé.
 
 ---
 
@@ -135,12 +143,12 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 
 | Étape | Contenu | Remarques |
 |-------|---------|-----------|
-| A2b | Silences (table SQLite, API, page), inhibition (`soc_critical` masque `soc_low`, et leurs `pq_`), groupement (attente avant notification), routage MQTT `santuario/alerts/…` | Sur une branche, tests sur le Pi5 (§ 5.1). Les sources du routage MQTT : `AppState` est déjà passé à `run_promql_alerts` |
-| A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur, ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double) |
+| A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **Fait sur la branche `feat/alertes-routage`** avec l'étape 3 de l'éditeur (§ 4.1). Fusion, push et déploiement : accord de l'utilisateur. Sans section `[routing]`, rien ne change : Telegram immédiat, comme aujourd'hui. Avant de déployer, lire le retour arrière du § 5.2 bis |
+| A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
-| B1 | Essai d'EdgeLinkd 5.0.9 sur le Pi5 (processus séparé, compte sans `dialout`, flux MQTT de test) | **Installation : accord explicite requis.** Attendu : RSS 15 à 40 Mo, PID de `daly-bms` et `energy-manager` inchangés |
-| B2 | Reprise des premiers automatismes non critiques de Home Assistant | Après B1 |
-| Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana) |
+| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **Installation : accord explicite requis.** Contraintes et points à mesurer : § 4.2. PID de `daly-bms` et `energy-manager` inchangés |
+| B2 | Reprise des automatismes de Home Assistant dans NeoMind, d'abord les non critiques, en vue du retrait de Home Assistant | Après B1 |
+| Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana). Il ne porte que les règles d'alerte et leur routage ; les automatismes edge iront dans NeoMind (§ 4.2) |
 
 ### 4.1 Éditeur de règles en nœuds
 
@@ -153,7 +161,7 @@ claude.ai, hors dépôt).
 |-------|---------|------|
 | 1. Lecture seule | `/dashboard/alerts/graph` : liste des règles avec état, règle en nœuds (métrique, opération, seuil, alerte, sorties), propriétés du nœud, valeurs en direct par série, définition. API : condition des règles natives, `for_secs`, `cooldown_secs`, `telegram` (docs/alertes.md § 10 et § 14.6) | En service depuis le 14/12 (14:17 UTC) |
 | 2. Édition des règles PromQL | Page Alertes en deux onglets : « Graphe » (principal, éditeur) et « Journal ». Brouillon, validation en direct, versions en base, restauration, relecture du fichier (docs/alertes.md § 10 et § 14.7) | En service depuis le 14/12 (15:41 UTC), `main` @ `40c5dce` |
-| 3. Routage | Nœuds silence, inhibition, groupement, route, récepteur | Avec A2b |
+| 3. Routage | Entrée « routage » de la liste de l'onglet Graphe : nœuds source, silences, inhibition, routes (correspondance, groupement, rappels), récepteurs Telegram et MQTT. Testeur (alerte fictive, chemin surligné, décision), alertes en cours (« Chemin », « Silence 2 h »), silences (création, levée), groupes en attente et dernières décisions. Le routage s'édite dans le même brouillon que les règles et s'enregistre dans la même version (docs/alertes.md § 10, § 14.8 à 14.10) | Terminé sur la branche `feat/alertes-routage` avec A2b ; non fusionné, non déployé |
 
 Décisions de l'utilisateur pour l'étape 2 (14/12) :
 
@@ -168,6 +176,50 @@ Changement de comportement à connaître : une fois la version n°1 créée, mod
 `/etc/daly-bms/alert-rules.toml` n'a d'effet qu'après « Relire le fichier », même après un
 redémarrage. Le binaire précédent, lui, ne connaît pas les versions et relit le fichier au
 démarrage (§ 5.2 bis, retour arrière).
+
+### 4.2 Lot B : NeoMind à la place d'EdgeLinkd
+
+Décision de l'utilisateur du 15/12/2026 : à partir de B1, plus d'EdgeLinkd en processus séparé.
+Le lot B se fait avec **NeoMind** ([camthink-ai/NeoMind](https://github.com/camthink-ai/NeoMind)),
+pour trois raisons :
+
+- retirer Home Assistant à terme ;
+- développer vite des solutions edge reliant caméras, capteurs et contrôleurs au Pi5, à Victron
+  et aux autres systèmes ;
+- disposer de l'interaction LLM, que NeoMind fournit mieux qu'EdgeLinkd.
+
+L'étude [etude-moteur-flux-alertes.md](./etude-moteur-flux-alertes.md) (§ 6 B, § 8 B1) reste
+valable pour le partage des rôles : `daly-bms-server` garde les alertes, le RS485 et redb, et
+l'outil de flux tourne à côté, en processus séparé. Seul l'outil change.
+
+Ce que dit le dépôt de NeoMind (lu le 15/12/2026, non essayé sur le Pi5) :
+
+| Sujet | NeoMind |
+|-------|---------|
+| Langage, licence | Rust, Apache-2.0 ; v1.5.0 publiée le 14/12/2026 |
+| Déploiement | Binaire unique avec broker MQTT embarqué (port **1883** par défaut) ; interface web sur 9375 (TLS 9376) |
+| Données | Base de séries temporelles propre (redb), distincte de `metrics.redb` du serveur |
+| Automatismes | Moteur de règles ; 7 canaux de notification, dont Telegram et Webhook |
+| Extensions | Home Assistant, Modbus, BACnet, ONVIF (caméras), OPC UA, LoRaWAN |
+| LLM | llama.cpp en local (modèle 1,7 B ≈ 2,4 Go) ou service distant ; `NEOMIND_BUILTIN_LLM=off` désactive le modèle local |
+
+Contraintes de l'essai B1 :
+
+| Contrainte | Raison |
+|------------|--------|
+| Accord explicite avant toute installation | Règle du § 0 |
+| Pas de broker sur 1883 | Mosquitto occupe déjà ce port sur le Pi5. Déplacer le broker embarqué ou, si NeoMind le permet (non vérifié), se brancher sur Mosquitto |
+| LLM local désactivé au départ (`NEOMIND_BUILTIN_LLM=off`) | Pi5 à 4 Go, environ 3,4 Go disponibles : un modèle de 2,4 Go ne tient pas à côté de `daly-bms-server` (RSS 55 à 116 Mo), d'`energy-manager`, de Grafana et de Mosquitto. Mesurer la RSS au repos avant d'envisager un modèle local ; sinon, LLM distant |
+| Jamais de RS485 | Compte dédié sans `dialout`. `daly-bms-server` reste le seul maître des bus RS485 et le seul à ouvrir `metrics.redb` |
+| Pas de second pilote | NeoMind ne commande aucun actionneur déjà piloté par le Pi5 (chauffe-eau, prises Tongou, onduleurs, DVCC) sans transfert explicite de la commande |
+| Point d'intégration | MQTT : `santuario/alerts/<règle>` (récepteur `mqtt` du routage, § 4.1 étape 3) et topics existants du Pi5 ; API HTTP du serveur en lecture |
+
+Non vérifié, à mesurer en B1 :
+
+- mémoire et CPU réels sur le Pi5 ;
+- existence d'un binaire aarch64 officiel ;
+- broker externe possible ou non ;
+- authentification de l'interface web (le Pi5 n'est accessible que sur le réseau local).
 
 ---
 
@@ -195,15 +247,30 @@ Durées mesurées : premier `cargo test` du clone 4 min 30 ; `make build-arm` (r
 `make build-energy-arm` 1 min 30. Lancer les commandes longues avec `nohup setsid … &` et un
 fichier de code retour, pour qu'une coupure SSH ne les interrompe pas.
 
-État au 14/12 : `7c5c2bf` (code de `main` @ `40c5dce`) : 116 tests réussis, clippy propre sur tout le workspace. Le clone contient les branches
-`aev2` (`ce031e5`), `clippyfix` (`fa3396d`), `graph` (`c393968`), `editeur` (`b998449`) et
-`editeur-b` (`7c5c2bf`).
+État au 14/12 : `7c5c2bf` (code de `main` @ `40c5dce`) : 116 tests réussis, clippy propre sur tout
+le workspace.
 
-Page Alertes : `scripts/alerts-page-bench/` (README) la rend comme Askama, sert les bibliothèques
-embarquées, relaie au Pi5 les lectures (`GET`) et simule les points d'API d'édition ; aucune
-écriture n'atteint la production. `test.mjs` la parcourt dans Chrome sans écran : 71 vérifications
-(lecture, édition, erreurs rattachées aux nœuds, enregistrement, versions, restauration, onglets,
-thème sombre, recadrage en 420 px).
+État au 15/12, branche `feat/alertes-routage` @ `0351f66` (étape 3, A2b) : 136 tests réussis,
+dont la validité de l'exemple `[routing]` de `contrib/alert-rules.toml`, et clippy propre sur
+tout le workspace (`-D warnings`). Les commits de documentation qui suivent ne touchent pas au
+code.
+
+Le clone contient les branches `aev2` (`ce031e5`), `clippyfix` (`fa3396d`), `graph` (`c393968`),
+`editeur` (`b998449`), `editeur-b` (`7c5c2bf`), `routage-b` (`1f1414b`) et `routage-c`
+(`0351f66`). La branche `routage` (`f15fe10`, brouillon remplacé) est jetable.
+
+Page Alertes : `scripts/alerts-page-bench/` (README) la rend comme Askama et sert les
+bibliothèques embarquées. Il relaie au Pi5 les lectures (`GET`) et simule les points d'API
+d'édition, de routage et de silences : aucune écriture n'atteint la production. `test.mjs` la
+parcourt dans Chrome sans écran, en 124 vérifications :
+
+- lecture, édition, erreurs rattachées aux nœuds ;
+- enregistrement, versions, restauration ;
+- onglets, thème sombre, recadrage en 420 px ;
+- vue « routage », silences, édition du routage ;
+- navigation par l'adresse.
+
+Un nœud masqué par ReactFlow compte comme absent.
 
 ### 5.2 Déployer
 
@@ -239,6 +306,26 @@ En plus de § 5.2, pour un binaire qui gère les versions des règles :
   `/etc/daly-bms/alert-rules.toml`. Pour garder des règles modifiées dans l'éditeur, copier leur
   TOML (onglet Graphe, « Définition TOML ») dans ce fichier avant de revenir en arrière.
 
+**Routage (étape 3) : retour arrière.** Le binaire en service (`40c5dce`) et les précédents
+refusent toute clé inconnue du fichier de règles (`deny_unknown_fields`), donc une section
+`[routing]`. Or `40c5dce` charge au démarrage la dernière version en base, et une erreur de
+lecture y désactive l'évaluation PromQL ; les règles natives tournent toujours. Si une version
+avec routage a été enregistrée après le déploiement de l'étape 3, voici la marche à suivre avant
+de revenir à `40c5dce` :
+
+1. Avec le binaire de l'étape 3 encore en service, restaurer une version sans routage, ou remettre
+   le routage par défaut dans l'éditeur et enregistrer : aucune route, aucune inhibition, récepteur
+   par défaut Telegram seul. Le routage par défaut n'est pas écrit dans le TOML.
+2. Vérifier que `GET /api/v1/alerts/rules` renvoie `"routing": {"default_receivers": ["telegram"]}`
+   (sans `route` ni `inhibit`), et que la « Définition TOML » ne contient pas `[routing]`.
+3. Seulement ensuite, remettre l'ancien binaire.
+
+Pour un binaire plus ancien que les versions (`.bak-20261214-avant-editeur`), retirer
+`[routing]` du TOML copié dans `/etc/daly-bms/alert-rules.toml`.
+
+Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au § 5.2. La table
+`alert_silences` est ignorée par l'ancien binaire.
+
 ---
 
 ## 6. Points ouverts
@@ -249,7 +336,8 @@ En plus de § 5.2, pour un binaire qui gère les versions des règles :
 | Fraîcheur des sources après redémarrage | Une source qui ne revient jamais après un redémarrage du service n'exporte plus d'âge : sa série disparaît au bout de 5 min et l'alerte `source_stale_*` s'efface. Piste : règle `absent_over_time` par source attendue |
 | `metriques-promql-reference.md` § 16 | Décrit `rule_eval_total` de l'ancien moteur de règles retiré en 06/2026 : à vérifier puis retirer |
 | Redémarrages brutaux du Pi5 | Coupures sans arrêt propre les 01/12, 02/12, 06/12, 07/12 et 14/12 (15:35 : coupure de l'alimentation, confirmée par l'utilisateur ; `vcgencmd get_rsts` = 0x1000, mise sous tension). Après chacune, redb répare `metrics.redb` (12 Go) en 18 à 21 min : règles PromQL, Grafana et requêtes PromQL sans données pendant ce temps ; les règles natives tournent. Cause des coupures antérieures au 14/12 non établie |
-| Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log` : jetables |
+| Clone de test et fichiers sur le Pi5 | `/mnt/nvme/pi5-home/aev2-test` (réutilisable), `aev2.bundle`, `clippy.bundle`, `routage.bundle`, `routage2.bundle`, `aev2-test.log`, `aev2-clippy.log`, `clippy2.log`, `routage-test.log`, `routage-clippy.log` et leurs `.rc` dans `/mnt/nvme/pi5-home/` ; `~/aev2-build.log`, `~/aev2-deploy.log` : jetables |
+| Graphe ReactFlow de la production (`40c5dce`) | Le défaut corrigé sur la branche par `0351f66` existe aussi dans le binaire en service : nœuds du graphe parfois invisibles après un nouveau rendu. Observé sur le banc avec le graphe de routage (3 chargements sur 20), non mesuré sur le graphe des règles en service. Corrigé au prochain déploiement |
 
 ---
 
@@ -261,4 +349,4 @@ En plus de § 5.2, pour un binaire qui gère les versions des règles :
 | Moteur d'alertes (natif + PromQL), API, schéma SQLite | [alertes.md](./alertes.md) |
 | Moteur PromQL du serveur (fonctions acceptées, catalogue) | [metriques-promql-reference.md](./metriques-promql-reference.md) |
 | Déploiement Pi5 | [deploiement-exploitation.md](./deploiement-exploitation.md), `scripts/deploy-pi5.sh` |
-| Commits | `ce031e5` (A2a), `fa3396d` (clippy) |
+| Commits | `ce031e5` (A2a), `fa3396d` (clippy) ; branche `feat/alertes-routage` : `0cdf779` (moteur de routage), `9d31a59` (vue « routage »), `1f1414b` (banc), `0351f66` (graphe invisible, adresse), puis la documentation |
