@@ -604,9 +604,15 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
         // Règles des clims (energy-manager) : config + statut retenus.
         ("santuario/toshiba_rules/#", SUB_QOS),
     ];
+    // Relais BLE ESPHome et appareils BTHome (passerelle ble-gateway) → page /dashboard/ble.
+    let topics: Vec<(String, QoS)> = topics
+        .into_iter()
+        .map(|(t, q)| (t.to_string(), q))
+        .chain(crate::ble::subscriptions().into_iter().map(|t| (t, SUB_QOS)))
+        .collect();
 
     for (topic, qos) in &topics {
-        if let Err(e) = client.subscribe(*topic, *qos).await {
+        if let Err(e) = client.subscribe(topic.as_str(), *qos).await {
             warn!("MQTT subscribe erreur pour {}: {:?}", topic, e);
         } else {
             debug!("MQTT abonné à {}", topic);
@@ -622,7 +628,7 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                     state.console_bus.emit(ConsoleEvent::system("MQTT Venus", "Connecté/reconnecté — réabonnement aux topics"));
                 }
                 for (topic, qos) in &topics {
-                    if let Err(e) = client.subscribe(*topic, *qos).await {
+                    if let Err(e) = client.subscribe(topic.as_str(), *qos).await {
                         warn!("MQTT re-subscribe erreur pour {}: {:?}", topic, e);
                     }
                 }
@@ -632,6 +638,12 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                 let payload_str = std::str::from_utf8(&p.payload).unwrap_or("");
                 debug!("MQTT reçu {} = {}", topic, payload_str);
 
+                // Relais BLE et appareils BTHome : registre de la page /dashboard/ble
+                // (mesures texte des relais ESPHome, non JSON).
+                if topic.starts_with(crate::ble::RELAY_PREFIX) || topic.starts_with(crate::ble::GATEWAY_PREFIX) {
+                    crate::ble::apply_message(&mut *state.ble.write().await, topic, &p.payload, p.retain);
+                    continue;
+                }
                 // Clims Toshiba : registre des unités (y compris les messages
                 // texte, ex. availability "online", non JSON).
                 if topic.starts_with(crate::toshiba::TOPIC_PREFIX) {

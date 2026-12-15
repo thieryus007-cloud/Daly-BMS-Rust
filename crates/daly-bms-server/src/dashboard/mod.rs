@@ -802,6 +802,15 @@ pub async fn dashboard_toshiba() -> Response {
     render(ToshibaTemplate)
 }
 
+#[derive(Template)]
+#[template(path = "ble.html")]
+struct BleTemplate;
+
+/// Page relais BLE + appareils BTHome (données chargées en JS via /api/v1/ble).
+pub async fn dashboard_ble() -> Response {
+    render(BleTemplate)
+}
+
 /// Construit le routeur du dashboard (à fusionner dans le routeur principal).
 pub fn build_dashboard_router() -> Router<AppState> {
     Router::new()
@@ -816,6 +825,7 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/tasmota/{id}",       get(dashboard_tasmota))
         .route("/dashboard/ats",               get(dashboard_ats))
         .route("/dashboard/toshiba",           get(dashboard_toshiba))
+        .route("/dashboard/ble",               get(dashboard_ble))
         .route("/dashboard/monitor",           get(dashboard_monitor))
         .route("/dashboard/console",           get(dashboard_console))
         .route("/dashboard/visualization",     get(dashboard_visualization))
