@@ -1,0 +1,57 @@
+# Passerelle MQTT -> NeoMind : un JSON réduit par BMS et par MPPT toutes les 10 s, sous neomind/.
+# Installation : voir docs/TRANSITION-alertengine-v2.md § 4.2 (« Passerelle neomind-bridge »).
+# Démarrée et arrêtée avec neomind.service (WantedBy + PartOf), pas au démarrage du Pi5 par elle-même.
+[Unit]
+Description=Passerelle MQTT -> NeoMind (BMS et MPPT résumés, essai B1)
+After=network-online.target mosquitto-broker.service
+Wants=network-online.target
+PartOf=neomind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/neomind-bridge/neomind_bridge.py
+Environment=BRIDGE_MQTT_HOST=127.0.0.1
+Environment=BRIDGE_MQTT_PORT=1883
+Environment=BRIDGE_PREFIX=neomind
+Environment=BRIDGE_INTERVAL=10
+Environment=BRIDGE_PORTAL=d81d13b31a8b
+Environment=PYTHONDONTWRITEBYTECODE=1
+DynamicUser=yes
+Restart=on-failure
+RestartSec=10
+Nice=10
+CPUQuota=20%
+TasksMax=16
+MemoryHigh=48M
+MemoryMax=64M
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+AmbientCapabilities=
+InaccessiblePaths=-/etc/daly-bms -/var/lib/daly-bms -/mnt/nvme -/etc/mosquitto -/etc/grafana -/var/lib/grafana -/etc/claude-relay
+
+[Install]
+WantedBy=neomind.service
