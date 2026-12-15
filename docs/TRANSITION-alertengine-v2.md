@@ -14,8 +14,9 @@ L'étape 3 de l'éditeur, le routage des notifications (silences, inhibition, gr
 récepteurs Telegram et MQTT), est en service depuis le 15/12 à 09:13 UTC (`main` @ `d5d7973`,
 § 4.1). Aucun routage n'est enregistré : les notifications partent sur Telegram comme avant.
 Le lot B se fait avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12). L'essai
-B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, cloisonné, en
-attente de la création du compte administrateur par l'utilisateur (§ 4.2).
+B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, cloisonné, avec
+le compte administrateur de l'utilisateur et un connecteur vers Mosquitto limité à
+`santuario/alerts/#`, essayé avec un message de test (§ 4.2).
 
 **Pour reprendre** :
 
@@ -175,7 +176,7 @@ heures). Le cycle courant valait 64 Mo à 12 min.
 | A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **En service depuis le 15/12 (09:13 UTC)** avec l'étape 3 de l'éditeur (§ 4.1), `main` @ `d5d7973`, déployé avec l'accord de l'utilisateur. Aucun routage enregistré : Telegram immédiat, comme avant. Enregistrer un routage change le retour arrière (§ 5.2 bis) |
 | A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
-| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, mesures au repos faites ; reste la création du compte administrateur et le connecteur `santuario/alerts/#` (§ 4.2). Activation au démarrage du Pi5 : accord à demander |
+| B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, compte administrateur créé, connecteur `santuario/alerts/#` actif et essayé (§ 4.2). Aucune alerte réelle n'y arrive tant qu'aucune route n'utilise le récepteur `mqtt`. Activation au démarrage du Pi5 : accord à demander |
 | B2 | Reprise des automatismes de Home Assistant dans NeoMind, d'abord les non critiques, en vue du retrait de Home Assistant | Après B1 |
 | Éditeur en nœuds | Règles d'alerte en graphe dans une page du Pi5 (§ 4.1) | Choisi par l'utilisateur le 14/12 (option 1 : éditeur intégré, pas Node-RED ni Grafana). Il ne porte que les règles d'alerte et leur routage ; les automatismes edge iront dans NeoMind (§ 4.2) |
 
@@ -281,6 +282,9 @@ Trouvé en lisant le code de la v1.5.0 et réglé dans l'unité :
 | Sondage d'un serveur llama.cpp sur `http://127.0.0.1:8080`, qui est l'adresse de `daly-bms-server` : 4 requêtes `GET /props` (404, sans effet) au premier démarrage | `NEOMIND_LLAMACPP_AUTOREGISTER_ENDPOINT=` (vide = désactivé) ; plus aucun sondage depuis |
 | Mise à jour depuis l'interface : le script d'installation officiel ajoute un service **root** qui remplace le binaire quand NeoMind écrit un fichier déclencheur | Service root non installé : une mise à jour préparée par l'interface ne peut pas s'appliquer d'elle-même |
 | Un connecteur MQTT externe s'abonne à `#` si aucun topic n'est donné | Toujours donner les topics (voir ci-dessous) |
+| Un connecteur MQTT externe s'abonne aussi, d'office, à `device/+/+/uplink`, `device/+/+/downlink` et `$SYS/brokers/+/clients/+/connected` et `…/disconnected` (forme EMQX, que Mosquitto ne publie pas) | Aucun réglage. Aucun message sur `device/#` dans Mosquitto (écoute de 20 s le 15/12) : ne pas utiliser ce préfixe pour d'autres systèmes du Pi5, sinon NeoMind les intégrerait |
+| Un message sur un topic inconnu crée un brouillon d'appareil (intégration automatique, analyse sans LLM), qui attend une confirmation dans l'interface : aucun appareil n'est enregistré sans elle | Rien à régler |
+| Inscription libre (`POST /api/auth/register`, comptes non administrateurs) | Fermée par défaut (`allow_registration = false`, vérifié le 15/12) ; ne pas l'ouvrir |
 | L'agent LLM dispose d'un outil shell | Sans LLM configuré, pas d'agent ; avec un LLM, l'outil reste enfermé dans le cloisonnement ci-dessus |
 | Sauvegardes automatiques quotidiennes | `NEOMIND_BACKUP_INTERVAL_SECS=0` pendant l'essai |
 
@@ -289,25 +293,50 @@ CPU moyen 0,044 % d'un cœur sur 10 min (compteur du cgroup) ; 25 threads ; 12 M
 `daly-bms` (72378), d'`energy-manager` (72396) et de Mosquitto (1061) inchangés, aucun WARN ni
 ERROR au journal de `daly-bms`.
 
+Mesures avec le compte, le connecteur et un brouillon d'appareil (15/12, 10:22 UTC) : RSS 113 à
+117 Mo, CPU 0,1 %, 25 threads ; mémoire disponible du Pi5 3,4 Go.
+
 Réponses aux points qui n'étaient pas vérifiés :
 
 | Point | Réponse |
 |-------|---------|
 | Binaire aarch64 officiel | Oui : `neomind-server-linux-arm64.tar.gz` (glibc, fonctionne sur Debian 13 du Pi5) ; aussi un `.deb` arm64, écarté parce que ses scripts s'exécutent en root |
-| Broker externe | Oui, en plus du broker embarqué (qui ne se désactive pas) : connecteurs MQTT externes (hôte, port, identifiants, topics), réglés dans l'interface |
-| Authentification | Compte administrateur créé par l'assistant de premier lancement (`/api/setup/initialize`), puis jetons JWT. **Tant que ce compte n'existe pas, le premier visiteur de `http://192.168.1.141:9375` peut le créer** |
+| Broker externe | Oui, en plus du broker embarqué (qui ne se désactive pas) : connecteurs MQTT externes (hôte, port, identifiants, topics), réglés dans l'interface ou par l'API (`/api/brokers`, administrateur) |
+| Authentification | Compte administrateur créé par l'assistant de premier lancement (`/api/setup/initialize`), puis jetons JWT. Compte créé par l'utilisateur le 15/12 ; c'est le seul compte. Son mot de passe reste hors du dépôt |
 | Mémoire et CPU | Voir les mesures ci-dessus |
 
-Suite de l'essai, actions de l'utilisateur dans l'interface `http://192.168.1.141:9375` :
+Connecteur vers Mosquitto (créé le 15/12 à 10:20 UTC par l'API, avec le compte de
+l'utilisateur) :
 
-1. Créer le compte administrateur, avec son propre mot de passe (gardé hors du dépôt).
-2. Assistant : aucun backend LLM, aucun appareil.
-3. Ajouter un broker externe : hôte `127.0.0.1`, port `1883`, sans TLS ni identifiants, topics
-   **`santuario/alerts/#` seulement**. Sans topic, NeoMind s'abonnerait à tout Mosquitto (`#`),
-   et chaque émetteur inconnu déclencherait son intégration automatique d'appareils.
+| Élément | Valeur |
+|---------|--------|
+| Identifiant, nom | `broker_23f12206`, « Mosquitto Pi5 (alertes) » |
+| Broker | `127.0.0.1:1883`, sans TLS ni identifiants ; client `neomind-broker_23f12206-…` dans le journal de Mosquitto |
+| Topics | `santuario/alerts/#` (donné), plus les abonnements d'office du tableau ci-dessus. Abonnements confirmés par le journal de Mosquitto |
+| État | `connected: true` ; 13 clients sur Mosquitto au lieu de 12 |
 
-Ensuite, contrôle par Claude : message de test publié sur `santuario/alerts/essai_neomind` et
-reçu par NeoMind, aucune publication de NeoMind sur Mosquitto, mesures refaites.
+Essai du connecteur (15/12, 10:21 UTC) : message JSON publié sur
+`santuario/alerts/essai_neomind` (QoS 1, non conservé ; champs `rule`, `status` = `test`,
+`severity`, `summary`, `value`, `ts`). Résultat :
+
+- NeoMind l'a reçu en moins d'une seconde et a créé le brouillon `draft-alerts-…` : appareil
+  `alerts`, 6 champs reconnus, en attente de confirmation (1 échantillon sur 10) ;
+- l'identité vient du topic (`topic_weak`) : NeoMind prend `alerts` comme appareil, donc toutes
+  les règles (`santuario/alerts/<règle>`) iraient au même appareil. Le réglage `device_id_field`
+  du connecteur (chemin dans le message, par exemple `rule`) pourrait en faire un appareil par
+  règle : non essayé, à décider en B2 ;
+- aucun WARN ni ERROR au journal de NeoMind, aucun appel LLM (analyse « fast mode, no LLM ») ;
+- aucune publication de NeoMind : il ne publie que pour commander un appareil enregistré
+  (`device/<type>/<id>/downlink`), et aucun ne l'est ;
+- PID de `daly-bms` (72378), d'`energy-manager` (72396) et de Mosquitto (1061) inchangés, aucun
+  WARN ni ERROR au journal de `daly-bms` et d'`energy-manager`.
+
+Aucune alerte réelle n'arrive à NeoMind aujourd'hui : le récepteur `mqtt` du routage n'est
+utilisé par aucune route (§ 1). Pour en envoyer, enregistrer une route vers `mqtt` dans l'onglet
+Graphe ; cela change le retour arrière (§ 5.2 bis).
+
+Le brouillon `alerts` peut être rejeté (`POST /api/devices/drafts/alerts/reject`, ou depuis
+l'interface) ou laissé tel quel : il ne fait rien tant qu'il n'est pas confirmé.
 
 Retirer NeoMind (rien d'autre n'est touché) :
 
