@@ -18,7 +18,7 @@ ESPHome sous PowerShell uniquement.
 | Passerelle `ble-gateway` | **En service sur le Pi5** (`ble-gateway.service`, activé au démarrage, utilisateur système `ble-gateway`) : écoute passive sur `hci0` et `hci1`, relais sur `ble/relay/+/bthome`, publication sous `santuario/ble/`, bilan toutes les 60 s sur `santuario/ble/gateway/stats`. 25 tests ; installation au § 3.2 |
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
-| Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
+| Relais ESPHome | Les quatre relais `xiao-ble-proxy-1` à `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API ; diagnostic `debug` sur proxy-3 et proxy-4 (voir § 4) |
 | Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service** depuis le 16/12 (08:16), avec le diagnostic des relais depuis 11:07 ; `main` @ `c04871e`, déployée avec l'accord de l'utilisateur ; retour arrière : § 4.1 |
 | NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
@@ -167,7 +167,7 @@ projet des relais, pas dans ce dépôt public.
 |--------|----|--------------|------------------------|
 | `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 21:03:37) : MQTT, mesures de gestion, heure du Pi5 |
 | `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 21:07:34) : MQTT, mesures de gestion, heure du Pi5 |
-| `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-09-01), **sans MQTT** — **débranché** depuis le 15/12 (utilisateur) : injoignable, alors que HA affiche toujours son intégration « chargée ». `proxy-3.yaml` inclut déjà `ble-mqtt.yaml` : à téléverser quand il sera rebranché |
+| `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-12-16 11:17:22, téléversé à 11:26) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 | `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-16 08:51:22, téléversé à 08:55) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 
 ### 4.1 Page « Relais BLE » du Pi5
@@ -242,8 +242,7 @@ découverte (« legacy 1:1 topic bind » dans son journal).
 ### 5.1 BLE
 
 1. `xiao-ble-proxy-4` : redémarrages et pertes de Wi-Fi d'origine inconnue (§ 5.1.1).
-2. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
-3. Appareils BLE autres que les portes, reçus aujourd'hui par HA via les relais (brosse à dents
+2. Appareils BLE autres que les portes, reçus aujourd'hui par HA via les relais (brosse à dents
    Oral-B, iBeacon) : décider s'ils sont repris. La passerelle ne publie que le BTHome.
 
 #### 5.1.1 `xiao-ble-proxy-4` : redémarrages et pertes de Wi-Fi
