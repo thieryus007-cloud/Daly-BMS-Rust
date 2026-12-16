@@ -136,7 +136,18 @@ BTHome relayées). Commande : `PRESS` sur `ble/relay/<relais>/restart` redémarr
 (bouton `restart` d'ESPHome) ; jamais en message conservé, sinon le relais redémarrerait à
 chaque reconnexion.
 
-ESPHome 2026.8.0 ; RAM 40,3 %, flash 71,8 % (1 317 743 octets). Compilation et
+Diagnostic (composant ESPHome `debug`, dans `ble-mqtt.yaml` ; seulement sur les relais
+téléversés depuis le 16/12, voir le tableau) : `reset_reason` (raison du dernier démarrage,
+publiée au démarrage : « Reboot request from <composant> » pour un redémarrage demandé par un
+composant d'ESPHome : `wifi` après 15 min sans Wi-Fi, `restart.button` pour la commande
+`PRESS` (page du Pi5 ou bouton de HA), `esphome.ota` pour un téléversement ; sinon `exception/panic`,
+`task watchdog`, `brownout`, `power-on event`… ; « software via esp_restart » si le firmware
+précédent n'avait pas ce composant), `heap_free`, `heap_min_free` (minimum depuis le
+démarrage), `heap_block` (plus grand bloc libre), en octets, et `loop_time` (plus longue
+boucle principale de la dernière minute, ms). La page du Pi5 ne les affiche pas encore ; HA
+les reçoit (5 entités).
+
+ESPHome 2026.8.0 ; avec `debug` : RAM 40,4 %, flash 72,0 % (1 321 851 octets). Compilation et
 téléversement : `python -m esphome compile proxy-N.yaml`, puis
 `python -m esphome upload proxy-N.yaml --device <IP>`, sous PowerShell uniquement, après
 contrôle de l'adresse MAC de l'IP visée.
@@ -157,7 +168,7 @@ projet des relais, pas dans ce dépôt public.
 | `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 21:03:37) : MQTT, mesures de gestion, heure du Pi5 |
 | `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 21:07:34) : MQTT, mesures de gestion, heure du Pi5 |
 | `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-09-01), **sans MQTT** — **débranché** depuis le 15/12 (utilisateur) : injoignable, alors que HA affiche toujours son intégration « chargée ». `proxy-3.yaml` inclut déjà `ble-mqtt.yaml` : à téléverser quand il sera rebranché |
-| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-15 21:11:49) : MQTT, mesures de gestion, heure du Pi5 |
+| `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-16 08:51:22, téléversé à 08:55) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 
 ### 4.1 Page « Relais BLE » du Pi5
 
@@ -252,9 +263,13 @@ Historique UniFi dans HA (`sensor.xiao_ble_proxy_<n>_rx`, 10 jours) : en plus de
 communes aux trois relais, aux mêmes horodatages (06/12, 07/12, 14/12), proxy-4 seul a été
 hors du Wi-Fi du 09/12 08:16 au 11/12 16:33 (56 h) et le 16/12.
 
-Suite proposée : ajouter à `common.yaml` le composant ESPHome `debug` (raison du redémarrage,
-mémoire libre) publié en MQTT conservé et affiché sur la page, puis téléverser sur proxy-4
-(accord de l'utilisateur) ; la prochaine occurrence donnera la raison.
+Diagnostic en place sur proxy-4 depuis le 16/12 08:55 (§ 4, composant `debug`). À la prochaine
+coupure, lire `ble/relay/xiao-ble-proxy-4/reset_reason` (conservé) ou l'entité HA « Raison du
+redemarrage » : `Reboot request from wifi` confirme le redémarrage après 15 min sans Wi-Fi ;
+`exception/panic`, `task watchdog` ou `brownout` désignent un plantage ; `heap_min_free`
+montre si la mémoire s'est épuisée. Valeurs après le téléversement : `heap_free` ≈ 153 800,
+`heap_min_free` 145 404, `heap_block` 106 496 octets, `loop_time` 26 ms (112 ms pendant le
+démarrage). Reste à faire : afficher ces mesures sur la page (daly-bms-server).
 
 `feat/ble-pi5` (avec `docs/neomind-passerelle-ble`) est fusionnée dans `main` : PR #678 jusqu'à
 `04b4528`, puis fusion `3301b01` le 15/12.
