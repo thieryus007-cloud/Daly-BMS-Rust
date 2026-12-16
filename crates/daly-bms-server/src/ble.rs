@@ -5,7 +5,10 @@
 //! Topics lus (Mosquitto du Pi5) :
 //! - `ble/relay/<relais>/<mesure>` (retenus, firmware `ble-mqtt.yaml` des relais) : `status`
 //!   (`online` / `offline`, testament MQTT), `uptime` (s), `wifi_rssi` (dBm), `version`, `ip`,
-//!   `adverts` (publicités BLE reçues depuis le démarrage), `bthome_count` (trames relayées)
+//!   `adverts` (publicités BLE reçues depuis le démarrage), `bthome_count` (trames relayées) ;
+//!   diagnostic (composant `debug` d'ESPHome, firmware qui l'inclut) : `reset_reason` (texte),
+//!   `heap_free`, `heap_min_free` (minimum depuis le démarrage), `heap_block` (plus grand bloc
+//!   libre), en octets, et `loop_time` (boucle la plus longue sur 60 s, ms)
 //! - `santuario/ble/<id>/state`   JSON retenu : dernières valeurs décodées (`last_seen`, `via`…)
 //! - `santuario/ble/<id>/status`  `online` / `offline` (retenu) ; `<id>` = `gateway` : la passerelle
 //! - `santuario/ble/gateway/stats` JSON retenu : compteurs, dernière trame par récepteur
@@ -23,7 +26,20 @@ pub const RELAY_PREFIX: &str = "ble/relay/";
 pub const GATEWAY_PREFIX: &str = "santuario/ble/";
 
 /// Mesures publiées par un relais (une par topic) ; `bthome` (trames brutes) n'en fait pas partie.
-pub const RELAY_LEAVES: &[&str] = &["status", "uptime", "wifi_rssi", "version", "ip", "adverts", "bthome_count"];
+pub const RELAY_LEAVES: &[&str] = &[
+    "status",
+    "uptime",
+    "wifi_rssi",
+    "version",
+    "ip",
+    "adverts",
+    "bthome_count",
+    "reset_reason",
+    "heap_free",
+    "heap_min_free",
+    "heap_block",
+    "loop_time",
+];
 
 /// Abonnements MQTT nécessaires au registre (pas `#` : les trames brutes `ble/relay/+/bthome`
 /// et `santuario/ble/+/frame` n'ont rien à faire ici).
@@ -48,6 +64,14 @@ pub struct BleRelay {
     pub ip: Option<String>,
     pub adverts: Option<f64>,
     pub bthome_count: Option<f64>,
+    /// Raison du dernier redémarrage (`Reboot request from wifi`, `exception/panic`, `brownout`…).
+    pub reset_reason: Option<String>,
+    /// Mémoire libre, minimum depuis le démarrage, plus grand bloc libre (octets).
+    pub heap_free: Option<f64>,
+    pub heap_min_free: Option<f64>,
+    pub heap_block: Option<f64>,
+    /// Boucle principale la plus longue sur la dernière période (ms).
+    pub loop_time_ms: Option<f64>,
     /// Dernier message reçu en direct (n'importe quelle mesure).
     pub updated_at: Option<DateTime<Utc>>,
 }
@@ -112,6 +136,11 @@ pub fn apply_message(reg: &mut BleRegistry, topic: &str, payload: &[u8], retaine
             "ip" => r.ip = Some(text),
             "adverts" => r.adverts = number(&text),
             "bthome_count" => r.bthome_count = number(&text),
+            "reset_reason" => r.reset_reason = Some(text),
+            "heap_free" => r.heap_free = number(&text),
+            "heap_min_free" => r.heap_min_free = number(&text),
+            "heap_block" => r.heap_block = number(&text),
+            "loop_time" => r.loop_time_ms = number(&text),
             _ => {}
         }
         if now.is_some() {
@@ -186,6 +215,29 @@ mod tests {
         assert_eq!(p.bthome_count, Some(42.0));
         assert!(p.updated_at.is_some());
         assert_eq!(r.relays["xiao-ble-proxy-2"].uptime_s, None);
+        assert!(p.reset_reason.is_none() && p.heap_free.is_none(), "relais sans composant debug");
+    }
+
+    #[test]
+    fn relay_diagnostic() {
+        let mut r = BleRegistry::default();
+        let t = |leaf: &str| format!("ble/relay/xiao-ble-proxy-4/{leaf}");
+        apply_message(&mut r, &t("reset_reason"), b"Reboot request from wifi", true);
+        apply_message(&mut r, &t("heap_free"), b"153768", true);
+        apply_message(&mut r, &t("heap_min_free"), b"114416", true);
+        apply_message(&mut r, &t("heap_block"), b"106496", true);
+        apply_message(&mut r, &t("loop_time"), b"27", true);
+        let p = &r.relays["xiao-ble-proxy-4"];
+        assert_eq!(p.reset_reason.as_deref(), Some("Reboot request from wifi"));
+        assert_eq!(p.heap_free, Some(153_768.0));
+        assert_eq!(p.heap_min_free, Some(114_416.0));
+        assert_eq!(p.heap_block, Some(106_496.0));
+        assert_eq!(p.loop_time_ms, Some(27.0));
+        assert!(p.updated_at.is_none(), "messages retenus : pas d'horodatage de réception");
+        let json = serde_json::to_value(p).unwrap();
+        assert_eq!(json["reset_reason"], "Reboot request from wifi");
+        assert_eq!(json["loop_time_ms"], 27.0);
+        assert!(subscriptions().contains(&"ble/relay/+/reset_reason".to_string()));
     }
 
     #[test]
