@@ -18,7 +18,7 @@ ESPHome sous PowerShell uniquement.
 | Passerelle `ble-gateway` | **En service sur le Pi5** (`ble-gateway.service`, activé au démarrage, utilisateur système `ble-gateway`) : écoute passive sur `hci0` et `hci1`, relais sur `ble/relay/+/bthome`, publication sous `santuario/ble/`, bilan toutes les 60 s sur `santuario/ble/gateway/stats`. 25 tests ; installation au § 3.2 |
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
-| Relais ESPHome | Les quatre relais `xiao-ble-proxy-1` à `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API ; diagnostic `debug` sur proxy-3 et proxy-4 (voir § 4) |
+| Relais ESPHome | Les quatre relais `xiao-ble-proxy-1` à `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API ; diagnostic `debug` sur les quatre (voir § 4) |
 | Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service** depuis le 16/12 (08:16), avec le diagnostic des relais depuis 11:07 ; `main` @ `c04871e`, déployée avec l'accord de l'utilisateur ; retour arrière : § 4.1 |
 | NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
@@ -165,8 +165,8 @@ projet des relais, pas dans ce dépôt public.
 
 | Relais | IP | Zone dans HA | Firmware (compilation) |
 |--------|----|--------------|------------------------|
-| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-15 21:03:37) : MQTT, mesures de gestion, heure du Pi5 |
-| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-15 21:07:34) : MQTT, mesures de gestion, heure du Pi5 |
+| `xiao-ble-proxy-1` | 192.168.1.31 | Quatrième | 2026.8.0 (2026-12-16 11:40:17, téléversé à 11:44) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
+| `xiao-ble-proxy-2` | 192.168.1.32 | Cuisine | 2026.8.0 (2026-12-16 11:44:23, téléversé à 11:48) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 | `xiao-ble-proxy-3` | 192.168.1.33 | Chambre | 2026.8.0 (2026-12-16 11:17:22, téléversé à 11:26) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 | `xiao-ble-proxy-4` | 192.168.1.34 | non renseignée | 2026.8.0 (2026-12-16 08:51:22, téléversé à 08:55) : MQTT, mesures de gestion, heure du Pi5, diagnostic `debug` |
 
