@@ -407,6 +407,7 @@ impl Gateway {
             return;
         }
         let mut last_ok: HashMap<String, u64> = HashMap::new();
+        let mut seen: HashMap<String, (bool, Json)> = HashMap::new();
         let mut tick = tokio::time::interval(Duration::from_secs(self.cfg.otbr_interval_s));
         loop {
             tick.tick().await;
@@ -417,6 +418,15 @@ impl Gateway {
                     last_ok.insert(o.name.clone(), now);
                 }
                 let j = otbr::status_json(o, now, &res, last_ok.get(&o.name).copied());
+                // Journal des changements seulement (hors ligne, retour, rôle Thread).
+                let state = (res.is_ok(), j["role"].clone());
+                if seen.get(&o.name) != Some(&state) {
+                    match &res {
+                        Ok(_) => tracing::info!(otbr = %o.name, role = %state.1, "OTBR joignable"),
+                        Err(e) => tracing::warn!(otbr = %o.name, "OTBR injoignable : {e:#}"),
+                    }
+                    seen.insert(o.name.clone(), state);
+                }
                 lock(&self.otbr).insert(o.name.clone(), j.clone());
                 self.publisher
                     .publish_json(&format!("otbr/{}/state", o.name), &j, true)

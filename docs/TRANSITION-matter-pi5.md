@@ -96,10 +96,12 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
 
 ### 1.3 Réseau Thread « Santuario » vu du Pi5
 
-- Routeurs de bordure : `esp-ot-br-02`, `-03`, `-04` (192.168.1.13 à .15) sont routeurs dans
+- Routeurs de bordure : `esp-ot-br-03` et `-04` (192.168.1.14 et .15) sont routeurs dans
   la partition 622123239 (leader : routeur 55, 8 routeurs), d'après leur `GET /node`.
   `esp-ot-br-01` (192.168.1.12, RDC) est **hors du réseau** le 16/12 : pas de ping, ARP en
-  échec, absent de `_meshcop._udp`. Son firmware n'a pas de redémarrage par le réseau :
+  échec, absent de `_meshcop._udp`. `esp-ot-br-02` (192.168.1.13, Étage), routeur dans la
+  même partition à 12:42Z, ne répond plus depuis 13:08Z au plus tard (même symptôme).
+  La passerelle journalise maintenant chaque passage hors ligne et chaque retour. Son firmware n'a pas de redémarrage par le réseau :
   l'utilisateur doit couper son alimentation USB (demandé le 16/12, l'utilisateur veut les
   4 OTBR présents). Leader d'après le projet OTBR (septembre) : SMLight Nano MG24
   (192.168.1.11), non revérifié.
@@ -266,8 +268,11 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      ouverte par HA, code passé par l'entrée standard) en 5 s : valeurs publiées sur MQTT
      identiques à HA (marche, niveau 66, 454 mireds = 2203 K contre 2202 K arrondi par HA),
      reconnexion depuis l'état enregistré en 2,5 s après redémarrage de la passerelle.
+     La prise GRILLPLATS « Prise 573 Lave Linge » a suivi (8 s) : marche, 0,3 W, 230,0 V,
+     0,001 A, 10,658 kWh identiques à HA. Elle envoie la fréquence en Hz au lieu de mHz
+     (HA affiche 0,05 Hz) : la passerelle corrige (50,0 Hz).
      Mémoire : 7 Mo. Services de production : PID inchangés.
-   - Reste : mettre en service un appareil de chaque autre type (prise, contact, bouton,
+   - Reste : mettre en service un appareil de chaque autre type (contact, bouton,
      présence) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
      service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
@@ -307,10 +312,10 @@ Réponses du 16/12 :
 
 Questions ouvertes :
 
-1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge,
-   MYGGBETT, BILRESA, un MYGGSPRAY), puis tous les appareils présents ? L'ouverture de la
-   fenêtre par HA a été bloquée par le mode automatique de Claude Code le 16/12 : elle
-   demande l'autorisation de l'utilisateur.
+1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge :
+   fait ; MYGGBETT, BILRESA, un MYGGSPRAY), puis tous les appareils présents ? Chaque
+   ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
+   Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
 3. Déploiement (service systemd, nouvelle version de `daly-bms-server` avec la page) et
    fusion dans `main` : à l'accord de l'utilisateur.
