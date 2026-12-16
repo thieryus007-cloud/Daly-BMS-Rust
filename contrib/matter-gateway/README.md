@@ -79,6 +79,11 @@ sudo install -d -m 0750 -g matter-gateway /etc/matter-gateway
 sudo install -m 0640 -g matter-gateway config.example.toml /etc/matter-gateway/config.toml
 sudo cp -r <connectedhomeip>/credentials/production/paa-root-certs /etc/matter-gateway/
 sudo cp -r <connectedhomeip>/credentials/production/cd-certs /etc/matter-gateway/
+# Appareils aux identifiants de test (VID 0xFFF1, ex. Thingy:53 avec l'exemple Nordic) :
+# racines de développement publiques, lues seulement au démarrage du service
+D=<connectedhomeip>/credentials/development
+sudo cp $D/paa-root-certs/Chip-Test-PAA-FFF1-Cert.der $D/paa-root-certs/Chip-Test-PAA-NoVID-Cert.der /etc/matter-gateway/paa-root-certs/
+sudo cp $D/cd-certs/Chip-Test-CD-Cert.der /etc/matter-gateway/cd-certs/
 sudo chmod -R g+rX /etc/matter-gateway && sudo chgrp -R matter-gateway /etc/matter-gateway
 # Service
 sudo install -m 0644 matter-gateway.service /etc/systemd/system/

@@ -146,10 +146,12 @@ Lu sur le dépôt le 16/12 :
 - L'attestation des produits certifiés demande les racines PAA **et** les racines de
   signature des CD de production (`AttestationTrust::from_dirs(paa, cd)`, connectedhomeip
   `credentials/production/{paa-root-certs,cd-certs}`, fichiers `.der`). Les appareils de test
-  (VID 0xFFF1) demandent aussi les CD de production avec la PAA de test
-  (`docs/tested-devices.md` du dépôt matter-rust) : probablement le cas du Thingy:53, à
-  vérifier à l'étape 4. La racine « IKEA of Sweden Matter PAA G1 » (VID 0x117C) est dans
-  `paa-root-certs`.
+  (VID 0xFFF1) demandent en plus la PAA de test : vérifié le 16/12 avec le Thingy:53, refusé
+  (`PAA not in trust store`) jusqu'à l'ajout de `Chip-Test-PAA-FFF1-Cert.der`,
+  `Chip-Test-PAA-NoVID-Cert.der` (et `Chip-Test-CD-Cert.der` côté CD) de
+  `credentials/development` ; sa déclaration de certification est signée par la clé de
+  production 001, déjà présente. La racine « IKEA of Sweden Matter PAA G1 » (VID 0x117C) est
+  dans `paa-root-certs`.
 - Seconde fabric par fenêtre ECM : documentée par le projet (Tapo P110M en Wi-Fi, 06/06/2026)
   et **vérifiée ici sur Thread le 16/12** (§ 3, étape 2).
 - `remove_fabric` refuse de retirer la fabric du contrôleur lui-même (`WouldRemoveSelf`, sans
@@ -265,7 +267,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      (onglets Lampes, Prises, Boutons, Présence, Température, Contacts, Serrures et Autres
      s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes sur le modèle des Shorai),
      section `[matter] gateway_url`.
-   - Tests : passerelle 23 tests réussis, clippy pedantic sans avertissement (copie
+   - Tests : passerelle 24 tests réussis, clippy pedantic sans avertissement (copie
      `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
      `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 60 vérifications
      réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
@@ -288,17 +290,52 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      (`lagged`). Relecture du MYGGSPRAY : 258 attributs pour 2 perdus (258 − 256) : la file
      déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
      Mémoire : 7 Mo. Services de production : PID inchangés.
+   - Dépôt du Pi5 (`~/Daly-BMS-Rust`) avancé sur `main` le 16/12 (avance rapide, ses fichiers
+     non suivis laissés tels quels).
+   - Fabric du Pi5 le 16/12 : **19 appareils**, tous ceux disponibles dans HA sauf le MYGGBETT.
+
+     | Nœud | Appareil | Nœud | Appareil |
+     |------|----------|------|----------|
+     | 2 | Lumière Thiery (KAJPLATS) | 12 | Présence-cantina |
+     | 3 | Prise 573 Lave Linge (GRILLPLATS) | 13 | Présence-Living-1 |
+     | 4 | Présence-escalier-2 (MYGGSPRAY) | 14 | Présence-escalier-1 |
+     | 5 | BILRESA chambre | 15 | Présence-cuisine-3 |
+     | 6 | Lumière Viviana | 16 | Présence-sdb-3 |
+     | 7 | Éclairage SDB2 822 | 17 | Présence-couloir-3 |
+     | 8 | Prise 401 Frigo 3 (GRILLPLATS) | 18 | Lumière SDB3 |
+     | 9 | Présence-chambre2 | 19 | KAJPLATS Cuisine |
+     | 10 | Présence-cuisine2 | 20 | Thingy:53 Entrée |
+     | 11 | Présence-salle-de-bain-2 | | |
+
+     Indisponibles dans HA le 16/12, donc pas de fenêtre possible : Prise Cuisine 2, Prise-ch-T,
+     Nanoleaf Sense+ (Nano Switch), serrure Sciener, Lumières Living 1, Nanoleaf Essentials A19.
+     Les détecteurs endormis mettent jusqu'à quelques minutes à se réabonner après un
+     redémarrage de la passerelle (nouvelles tentatives automatiques).
    - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
      l'utilisateur), pour valider l'onglet Contacts avec un vrai capteur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
-   `C:\ncs\projects\Thingy53\thingy53_project_notes.md`, constat n°5). Son firmware vient de
-   l'exemple Nordic, avec des identifiants de développement (racines PAA de développement).
-   Lire les règles de `C:\ncs\projects\Thingy53\CLAUDE.md` avant d'y toucher. Puis bascule du
-   § 2, point 3.
-5. **Autres capteurs** (MYGGSPRAY, MYGGBETT, BILRESA, mesures des prises), page du Pi5,
-   NeoMind.
-6. **Actionneurs** : seulement sur décision de l'utilisateur, un seul pilote par appareil.
+   `C:\ncs\projects\Thingy53\thingy53_project_notes.md`, constat n°5). Lire les règles de
+   `C:\ncs\projects\Thingy53\CLAUDE.md` avant d'y toucher.
+   - Mis en service le 16/12 (nœud 20, 12 s) après l'ajout des racines de développement
+     (§ 1.4) dans `/etc/matter-gateway/{paa-root-certs,cd-certs}` (0640
+     root:matter-gateway) : température, humidité, pression, pile, LED et présence identiques
+     à HA. Premier rapport de 436 attributs (file de 256 pleine, relecture complète), puis
+     plus aucune perte malgré l'IMU rafraîchie toutes les 200 ms (intervalle minimal 1 s).
+   - Il garde le cluster ICD Management alors que l'ICD est désactivé : la passerelle le
+     disait « endormi » ; corrigé, le rôle Thread fait foi (`model::is_sleepy`).
+   - Reste : bascule du § 2, point 3 (température de la chambre 2 vers les règles Shorai-32).
+5. **Autres capteurs** (MYGGSPRAY, BILRESA, mesures des prises, Thingy:53) : faits, page du
+   Pi5 en service. Restent le MYGGBETT et NeoMind.
+6. **Actionneurs** : décision de l'utilisateur du 16/12, le Pi5 pilote les lampes et les
+   prises. `[control] enabled = true`, `allow = [2, 3, 6, 7, 8, 18, 19, 20]` dans
+   `/etc/matter-gateway/config.toml` (copie d'avant :
+   `config.toml.bak-20261216-avant-controle`). Aucune automatisation, aucun script ni aucune
+   scène HA ne vise ces appareils (vérifié le 16/12) : HA ne garde que ses commandes
+   manuelles et ses tableaux de bord. Commandes faites depuis la page le 16/12 (marche, arrêt,
+   luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =
+   niveau 99, 4405 K). La LED du Thingy:53 ne fait que marche et arrêt (pas de variation dans
+   son firmware). Serrure : indisponible dans HA, pas encore en service.
 7. **Retrait de la fabric HA** : tout à la fin, avec le reste du retrait de HA
    (TRANSITION-ble-pi5.md § 5.2).
 
@@ -313,8 +350,8 @@ Réponses du 16/12 :
    service).
 5. `esp-ot-br-01` : peut-être déconnecté.
 6. Homey : abandonné.
-7. À terme, le Pi5 pilote les lampes, les prises et la serrure (étape 6, un seul pilote par
-   appareil ; lecture seule jusque-là).
+7. Le Pi5 pilote les lampes, les prises et, quand elle sera en service, la serrure (étape 6 ;
+   pilotage des lampes et des prises activé le 16/12 sur demande de l'utilisateur).
 
 8. Appareils réellement en place : l'utilisateur n'a pas la liste ; relevé fait par Claude
    (§ 1.2).
@@ -327,17 +364,15 @@ Réponses du 16/12 :
 
 Questions ouvertes :
 
-1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge,
-   MYGGSPRAY Présence-escalier-2 et BILRESA : faits ; MYGGBETT : plus tard), puis tous les
-   appareils présents ? Le 16/12, HA lui-même échoue toutes les heures à s'abonner au MYGGBETT et à
-   un autre nœud (0x1d), et le BILRESA ne répond pas hors appui : l'ouverture de fenêtre
-   du MYGGBETT n'a pas abouti (aucune réponse) ; le BILRESA a demandé des appuis sur un
-   bouton pendant l'ouverture. Chaque
-   ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
-   Claude Code).
-2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
-3. Service `matter-gateway`, page `/dashboard/matter` et fusion dans `main` : faits
-   (accords du 16/12).
+1. MYGGBETT (porte) : plus tard, selon l'utilisateur. Le 16/12, HA lui-même échoue toutes les
+   heures à s'abonner au MYGGBETT et à un autre nœud (0x1d) ; l'ouverture de fenêtre du
+   MYGGBETT n'a pas abouti (aucune réponse). Prévoir que l'utilisateur ouvre et ferme la
+   porte pendant l'ouverture pour réveiller le capteur (le BILRESA a demandé des appuis).
+2. Appareils indisponibles dans HA (§ 3, étape 3) : à mettre en service quand ils
+   reviendront.
+3. Faits sur accord ou demande de l'utilisateur le 16/12 : service `matter-gateway`, page
+   `/dashboard/matter`, fusion dans `main`, tous les appareils disponibles mis en service,
+   pilotage des lampes et des prises par le Pi5.
 
 ## 5. Contrôles en lecture seule
 

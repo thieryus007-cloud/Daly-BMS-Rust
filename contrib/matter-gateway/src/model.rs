@@ -227,11 +227,17 @@ pub fn classify(map: &AttrMap) -> Vec<Kind> {
     kinds
 }
 
-/// Appareil endormi (ICD ou enfant endormi Thread) : rapports espacés, normal.
+/// Appareil endormi : rapports espacés, normal. Le rôle Thread fait foi quand il est connu
+/// (2 = enfant endormi ; 3 et plus = enfant éveillé, REED, routeur, leader). Le cluster
+/// ICD Management ne sert qu'en repli (pas de diagnostic Thread, ou rôle non attribué) : un
+/// firmware peut le garder alors que l'ICD est désactivé (Thingy:53, enfant toujours éveillé).
 #[must_use]
 pub fn is_sleepy(map: &AttrMap) -> bool {
-    first_ep(map, CL_ICD).is_some()
-        || get(map, 0, CL_THREAD_DIAG, 1).and_then(uint) == Some(2)
+    match get(map, 0, CL_THREAD_DIAG, 1).and_then(uint) {
+        Some(2) => true,
+        Some(r) if r >= 3 => false,
+        _ => first_ep(map, CL_ICD).is_some(),
+    }
 }
 
 // ------------------------------------------------------------- état réduit
@@ -562,6 +568,24 @@ mod tests {
         assert_eq!(v["occupied"], json!(true));
         assert_eq!(v["illuminance_lx"], json!(10.0));
         assert_eq!(v["battery_pct"], json!(85.0));
+    }
+
+    #[test]
+    fn sleepy_follows_thread_role_before_icd_cluster() {
+        let mut m = AttrMap::new();
+        m.insert((0, CL_ICD, 0), Value::Uint(3600));
+        // Sans diagnostic Thread : repli sur la présence du cluster ICD.
+        assert!(is_sleepy(&m));
+        // Enfant toujours éveillé qui garde le cluster ICD (Thingy:53) : pas endormi.
+        m.insert((0, CL_THREAD_DIAG, 1), Value::Uint(3));
+        assert!(!is_sleepy(&m));
+        // Rôle non attribué : repli sur le cluster ICD.
+        m.insert((0, CL_THREAD_DIAG, 1), Value::Uint(1));
+        assert!(is_sleepy(&m));
+        m.remove(&(0, CL_ICD, 0));
+        assert!(!is_sleepy(&m));
+        m.insert((0, CL_THREAD_DIAG, 1), Value::Uint(5));
+        assert!(!is_sleepy(&m));
     }
 
     #[test]
