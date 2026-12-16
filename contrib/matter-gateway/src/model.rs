@@ -286,7 +286,10 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
             put("current_a", json!(round(i / 1000.0, 3)));
         }
         if let Some(f) = scaled(14) {
-            put("frequency_hz", json!(round(f / 1000.0, 2)));
+            // La spécification donne des mHz ; les prises GRILLPLATS (logiciel 1.4.12)
+            // envoient des Hz (50). Un secteur sous 1 Hz n'existe pas : valeur prise en Hz.
+            let hz = if f > 0.0 && f < 1000.0 { f } else { f / 1000.0 };
+            put("frequency_hz", json!(round(hz, 2)));
         }
     }
     if let Some(ep) = first_ep_with(map, CL_EEM, 1) {
@@ -536,6 +539,12 @@ mod tests {
         assert_eq!(v["voltage_v"], json!(231.5));
         assert_eq!(v["current_a"], json!(0.54));
         assert_eq!(v["energy_kwh"], json!(12.346));
+        assert!(v.get("frequency_hz").is_none());
+
+        m.insert((2, CL_EPM, 14), Value::Int(49_980));
+        assert_eq!(derive_values(&m)["frequency_hz"], json!(49.98));
+        m.insert((2, CL_EPM, 14), Value::Int(50));
+        assert_eq!(derive_values(&m)["frequency_hz"], json!(50.0));
     }
 
     #[test]
