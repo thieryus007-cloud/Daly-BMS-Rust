@@ -269,7 +269,7 @@
     const p = v.power_w;
     return `
       <div class="lcd ${on ? '' : 'dim'}"><div class="lcd-big">${p !== undefined ? num(p, p >= 100 ? 0 : 1) : '—'}<small>W</small></div><div class="lcd-cap">${on ? 'En marche' : v.on === false ? 'Coupée' : 'Puissance'}</div></div>
-      <div class="tiles">${tile(v.voltage_v !== undefined ? `${num(v.voltage_v, 0)} V` : '—', 'Tension')}${tile(v.current_a !== undefined ? `${num(v.current_a, 2)} A` : '—', 'Courant')}${tile(v.energy_kwh !== undefined ? `${num(v.energy_kwh, v.energy_kwh >= 100 ? 0 : 2)}` : '—', 'kWh cumulés')}</div>
+      <div class="tiles">${tile(v.voltage_v !== undefined ? `${num(v.voltage_v, 0)} V` : '—', 'Tension')}${tile(v.current_a !== undefined ? (v.current_a < 1 ? `${num(v.current_a * 1000, 0)} mA` : `${num(v.current_a, 2)} A`) : '—', 'Courant')}${tile(v.energy_kwh !== undefined ? `${num(v.energy_kwh, v.energy_kwh >= 100 ? 0 : 2)}` : '—', 'kWh cumulés')}</div>
       ${v.on !== undefined ? `<div class="dv-row"><button class="rk rk-power ${on ? 'lit' : ''}" data-cmd="toggle" ${dis} title="${on ? 'Couper' : 'Mettre en marche'}">⏻</button></div>` : ''}`;
   }
 
