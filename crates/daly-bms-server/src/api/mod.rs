@@ -136,6 +136,7 @@ pub fn build_router(state: AppState) -> Router {
         // ── Matter : passerelle matter-gateway, appareils, OTBR ──────────────
         .route("/api/v1/matter",                  get(matter::list_matter))
         .route("/api/v1/matter/commission",       post(matter::commission))
+        .route("/api/v1/matter/nodes/{id}/history", get(matter::node_history))
         .route("/api/v1/matter/nodes/{id}/{action}", post(matter::node_action))
         // ── Shelly ───────────────────────────────────────────────────────────
         .route("/api/v1/shelly",                             get(shelly::list_shelly))

@@ -433,6 +433,9 @@ pub struct AppState {
     pub ble: Arc<RwLock<crate::ble::BleRegistry>>,
     /// Appareils Matter, OTBR et appuis de boutons (topics santuario/matter/…).
     pub matter: Arc<RwLock<crate::matter::MatterRegistry>>,
+    /// Historique des appareils Matter (SQLite, fenêtre de détail de la page) ; `None` si
+    /// la base n'a pas pu être ouverte.
+    pub matter_history: Option<Arc<crate::matter_history::MatterHistory>>,
     /// Compteurs de santé par appareil RS485 (indexés par adresse).
     /// Alimenté par les boucles de polling BMS / ET112 / irradiance / ATS.
     pub rs485_stats: Arc<RwLock<BTreeMap<u8, Rs485DeviceStats>>>,
@@ -627,6 +630,7 @@ impl AppState {
         alert_engine: Option<Arc<AlertEngine>>,
         alert_tx: Option<tokio::sync::mpsc::Sender<BmsSnapshot>>,
         metrics_store: Option<Arc<metrics_store::MetricsStore>>,
+        matter_history: Option<Arc<crate::matter_history::MatterHistory>>,
     ) -> Self {
         let (ws_tx, _) = broadcast::channel(WS_BROADCAST_CAPACITY);
         // Capturé avant que `config` ne soit déplacé dans l'Arc ci-dessous.
@@ -685,6 +689,7 @@ impl AppState {
             toshiba_rules: Arc::new(RwLock::new(Default::default())),
             ble: Arc::new(RwLock::new(Default::default())),
             matter: Arc::new(RwLock::new(Default::default())),
+            matter_history,
             rs485_stats: Arc::new(RwLock::new(BTreeMap::new())),
             console_bus: ConsoleBus::new(),
             shelly_latest: Arc::new(RwLock::new(BTreeMap::new())),

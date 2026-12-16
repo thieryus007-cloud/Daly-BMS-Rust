@@ -3,10 +3,12 @@
 //! GET  /api/v1/matter                          → passerelle, appareils, OTBR, appuis (cf. crate::matter)
 //! POST /api/v1/matter/commission               → mise en service par IP ({"code", "label"})
 //! POST /api/v1/matter/nodes/{id}/command       → commande ({"action": "on" | "off" | "toggle" |
-//!                                                "brightness" | "color_temp", "value"})
+//!                                                "brightness" | "color_temp", "value" ;
+//!                                                "color", "hue", "saturation"})
 //! POST /api/v1/matter/nodes/{id}/label         → renomme ({"label"})
 //! POST /api/v1/matter/nodes/{id}/resubscribe   → relance l'abonnement
 //! POST /api/v1/matter/nodes/{id}/remove        → retire la fabric Pi5 ({"confirm": true, "force"})
+//! GET  /api/v1/matter/nodes/{id}/history?hours=24 → états, mesures et appuis (cf. crate::matter_history)
 //!
 //! Les POST sont relayés vers l'API locale de la passerelle (`[matter] gateway_url`), qui
 //! décide (commandes autorisées seulement par sa section `[control]`). Le corps des requêtes
@@ -15,7 +17,7 @@
 use std::time::Duration;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -102,4 +104,40 @@ pub async fn node_action(
         _ => return error(StatusCode::NOT_FOUND, "action inconnue"),
     };
     relay(&state, &format!("/api/nodes/{id}/{action}"), &body, timeout).await
+}
+
+#[derive(serde::Deserialize)]
+pub struct HistoryQuery {
+    hours: Option<f64>,
+}
+
+/// GET /api/v1/matter/nodes/{id}/history?hours=24
+pub async fn node_history(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<HistoryQuery>,
+) -> Response {
+    let Some(id) = matter::valid_node(&id) else {
+        return error(StatusCode::BAD_REQUEST, "identifiant de nœud invalide");
+    };
+    let Some(h) = state.matter_history.clone() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "historique Matter indisponible (base non ouverte)");
+    };
+    let max_h = f64::from(h.days()) * 24.0;
+    let hours = q.hours.filter(|x| x.is_finite()).unwrap_or(24.0).clamp(0.1, max_h);
+    let to = Utc::now().timestamp_millis();
+    #[allow(clippy::cast_possible_truncation)]
+    let from = to - (hours * 3_600_000.0) as i64;
+    match tokio::task::spawn_blocking(move || h.query(id, from, to)).await {
+        Ok(Ok(mut v)) => {
+            v["ok"] = json!(true);
+            v["days"] = json!(state.config.matter.history_days);
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => {
+            tracing::warn!("[Matter] historique illisible : {e}");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "historique Matter illisible")
+        }
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "lecture de l'historique interrompue"),
+    }
 }

@@ -91,17 +91,21 @@ pub struct AppConfig {
 
 /// ```toml
 /// [matter]
-/// gateway_url = "http://127.0.0.1:8091"  # API locale de matter-gateway (http.listen)
+/// gateway_url  = "http://127.0.0.1:8091"  # API locale de matter-gateway (http.listen)
+/// history_db   = ""   # base SQLite de l'historique ; vide = à côté de metrics_store.db_path
+/// history_days = 10   # rétention de l'historique, en jours (comme HA)
 /// ```
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct MatterConfig {
     pub gateway_url: String,
+    pub history_db: String,
+    pub history_days: u32,
 }
 
 impl Default for MatterConfig {
     fn default() -> Self {
-        Self { gateway_url: "http://127.0.0.1:8091".into() }
+        Self { gateway_url: "http://127.0.0.1:8091".into(), history_db: String::new(), history_days: 10 }
     }
 }
 

@@ -21,6 +21,7 @@ mod et112;
 mod freshness;
 mod irradiance;
 mod matter;
+mod matter_history;
 mod shelly;
 mod tasmota;
 mod toshiba;
@@ -441,12 +442,37 @@ async fn main() -> anyhow::Result<()> {
     // metrics-store (redb) est la seule TSDB (lecture + écriture via le Writer du
     // shim). Le backend démarre à `None` : il est renseigné par la tâche
     // d'ouverture en arrière-plan (#2) une fois la récupération redb terminée.
+    // ── Historique Matter (SQLite, à côté de la base de mesures par défaut) ───────
+    let matter_history = {
+        let path = if config.matter.history_db.is_empty() {
+            let base = std::path::Path::new(&config.metrics_store.db_path);
+            if config.metrics_store.db_path.is_empty() {
+                "/var/lib/daly-bms/matter-history.db".to_string()
+            } else {
+                base.with_file_name("matter-history.db").to_string_lossy().into_owned()
+            }
+        } else {
+            config.matter.history_db.clone()
+        };
+        match matter_history::MatterHistory::open(&path, config.matter.history_days) {
+            Ok(h) => {
+                info!(db = %path, jours = h.days(), "Historique Matter ouvert");
+                Some(h)
+            }
+            Err(e) => {
+                warn!(db = %path, "Historique Matter indisponible : {e}");
+                None
+            }
+        }
+    };
+
     let state = AppState::new(
         config.clone(),
         log_buffer,
         alert_engine.clone(),
         alert_tx,
         None,
+        matter_history,
     );
 
     // ── Bridges en arrière-plan ─────────────────────────────────────────────────

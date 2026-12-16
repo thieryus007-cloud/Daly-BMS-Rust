@@ -649,6 +649,9 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                 // Appareils Matter, OTBR et appuis de boutons : registre de la page /dashboard/matter.
                 if topic.starts_with(crate::matter::PREFIX) {
                     crate::matter::apply_message(&mut *state.matter.write().await, topic, &p.payload, p.retain);
+                    if let Some(h) = &state.matter_history {
+                        h.on_message(topic, &p.payload, p.retain);
+                    }
                     continue;
                 }
                 // Clims Toshiba : registre des unités (y compris les messages
