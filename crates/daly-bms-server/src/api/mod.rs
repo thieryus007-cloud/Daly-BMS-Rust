@@ -12,6 +12,7 @@ pub mod et112;
 pub mod tasmota;
 pub mod toshiba;
 pub mod ble;
+pub mod matter;
 pub mod shelly;
 pub mod chart;
 pub mod promql;
@@ -132,6 +133,10 @@ pub fn build_router(state: AppState) -> Router {
         // ── BLE : relais ESPHome + appareils BTHome ──────────────────────────
         .route("/api/v1/ble",                     get(ble::list_ble))
         .route("/api/v1/ble/relay/{name}/restart", post(ble::restart_relay))
+        // ── Matter : passerelle matter-gateway, appareils, OTBR ──────────────
+        .route("/api/v1/matter",                  get(matter::list_matter))
+        .route("/api/v1/matter/commission",       post(matter::commission))
+        .route("/api/v1/matter/nodes/{id}/{action}", post(matter::node_action))
         // ── Shelly ───────────────────────────────────────────────────────────
         .route("/api/v1/shelly",                             get(shelly::list_shelly))
         .route("/api/v1/shelly/{id}/status",                  get(shelly::get_shelly_status))

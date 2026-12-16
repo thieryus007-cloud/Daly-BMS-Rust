@@ -609,6 +609,8 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
         .into_iter()
         .map(|(t, q)| (t.to_string(), q))
         .chain(crate::ble::subscriptions().into_iter().map(|t| (t, SUB_QOS)))
+        // Appareils Matter et OTBR (passerelle matter-gateway) → page /dashboard/matter.
+        .chain(crate::matter::subscriptions().into_iter().map(|t| (t, SUB_QOS)))
         .collect();
 
     for (topic, qos) in &topics {
@@ -642,6 +644,11 @@ pub async fn start_venus_mqtt_subscriber(state: AppState, cfg: MqttConfig) {
                 // (mesures texte des relais ESPHome, non JSON).
                 if topic.starts_with(crate::ble::RELAY_PREFIX) || topic.starts_with(crate::ble::GATEWAY_PREFIX) {
                     crate::ble::apply_message(&mut *state.ble.write().await, topic, &p.payload, p.retain);
+                    continue;
+                }
+                // Appareils Matter, OTBR et appuis de boutons : registre de la page /dashboard/matter.
+                if topic.starts_with(crate::matter::PREFIX) {
+                    crate::matter::apply_message(&mut *state.matter.write().await, topic, &p.payload, p.retain);
                     continue;
                 }
                 // Clims Toshiba : registre des unités (y compris les messages

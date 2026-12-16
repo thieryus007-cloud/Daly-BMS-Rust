@@ -1,0 +1,105 @@
+//! API appareils Matter — page /dashboard/matter.
+//!
+//! GET  /api/v1/matter                          → passerelle, appareils, OTBR, appuis (cf. crate::matter)
+//! POST /api/v1/matter/commission               → mise en service par IP ({"code", "label"})
+//! POST /api/v1/matter/nodes/{id}/command       → commande ({"action": "on" | "off" | "toggle" |
+//!                                                "brightness" | "color_temp", "value"})
+//! POST /api/v1/matter/nodes/{id}/label         → renomme ({"label"})
+//! POST /api/v1/matter/nodes/{id}/resubscribe   → relance l'abonnement
+//! POST /api/v1/matter/nodes/{id}/remove        → retire la fabric Pi5 ({"confirm": true, "force"})
+//!
+//! Les POST sont relayés vers l'API locale de la passerelle (`[matter] gateway_url`), qui
+//! décide (commandes autorisées seulement par sa section `[control]`). Le corps des requêtes
+//! (code d'appairage) n'est jamais journalisé.
+
+use std::time::Duration;
+
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use chrono::Utc;
+use serde_json::{json, Value};
+
+use crate::matter;
+use crate::state::AppState;
+
+fn error(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "ok": false, "error": msg.into() }))).into_response()
+}
+
+/// GET /api/v1/matter
+pub async fn list_matter(State(state): State<AppState>) -> Response {
+    let reg = state.matter.read().await.clone();
+    Json(json!({
+        "now": Utc::now(),
+        "gateway": {
+            "status": reg.gateway_status,
+            "status_at": reg.gateway_status_at,
+            "stats": reg.gateway_stats,
+        },
+        "nodes": reg.nodes.into_values().collect::<Vec<_>>(),
+        "otbr": reg.otbr.into_values().collect::<Vec<_>>(),
+        "events": reg.events,
+    }))
+    .into_response()
+}
+
+fn client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
+/// Relaie un POST JSON vers la passerelle et renvoie sa réponse (code HTTP compris).
+async fn relay(state: &AppState, path: &str, body: &Value, timeout: Duration) -> Response {
+    let url = format!("{}{path}", state.config.matter.gateway_url.trim_end_matches('/'));
+    let res = client().post(&url).json(body).timeout(timeout).send().await;
+    match res {
+        Ok(r) => {
+            let status = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            match r.json::<Value>().await {
+                Ok(v) => (status, Json(v)).into_response(),
+                Err(_) => error(StatusCode::BAD_GATEWAY, "réponse illisible de la passerelle Matter"),
+            }
+        }
+        Err(e) if e.is_timeout() => error(StatusCode::GATEWAY_TIMEOUT, "la passerelle Matter n'a pas répondu à temps"),
+        Err(_) => {
+            tracing::warn!("[Matter] passerelle injoignable : {url}");
+            error(StatusCode::BAD_GATEWAY, "passerelle Matter injoignable (matter-gateway arrêté ?)")
+        }
+    }
+}
+
+/// POST /api/v1/matter/commission
+pub async fn commission(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    if !body.get("code").is_some_and(Value::is_string) {
+        return error(StatusCode::BAD_REQUEST, "code d'appairage manquant");
+    }
+    tracing::info!("[Matter] mise en service demandée depuis la page");
+    // La passerelle abandonne après 180 s ; marge pour sa réponse.
+    relay(&state, "/api/commission", &body, Duration::from_secs(200)).await
+}
+
+/// POST /api/v1/matter/nodes/{id}/{action}
+pub async fn node_action(
+    State(state): State<AppState>,
+    Path((id, action)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(id) = matter::valid_node(&id) else {
+        return error(StatusCode::BAD_REQUEST, "identifiant de nœud invalide");
+    };
+    let timeout = match action.as_str() {
+        "command" | "label" | "resubscribe" => Duration::from_secs(20),
+        "remove" => Duration::from_secs(40),
+        _ => return error(StatusCode::NOT_FOUND, "action inconnue"),
+    };
+    relay(&state, &format!("/api/nodes/{id}/{action}"), &body, timeout).await
+}

@@ -20,6 +20,7 @@ mod console;
 mod et112;
 mod freshness;
 mod irradiance;
+mod matter;
 mod shelly;
 mod tasmota;
 mod toshiba;
@@ -248,6 +249,7 @@ async fn main() -> anyhow::Result<()> {
                 tasmota:     config::TasmotaConfig::default(),
                 shelly:      config::ShellyConfig::default(),
                 toshiba:     config::ToshibaConfig::default(),
+                matter:      config::MatterConfig::default(),
             }
         }
     };

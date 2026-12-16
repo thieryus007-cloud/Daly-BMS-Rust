@@ -1,0 +1,4 @@
+# Utilisateur système de matter-gateway.service, à copier dans /etc/sysusers.d/matter-gateway.conf
+# puis à créer avec « systemd-sysusers /etc/sysusers.d/matter-gateway.conf ». Sans mot de passe,
+# sans répertoire personnel, sans shell, sans groupe supplémentaire.
+u matter-gateway - "Passerelle Matter (matter-rust) -> MQTT" - -
