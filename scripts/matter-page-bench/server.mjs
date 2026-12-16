@@ -25,14 +25,14 @@ const node = (id, label, kind, values, extra = {}) => ({
 function reset() {
   posts.length = 0;
   state = {
-    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 8, available: 7, control_enabled: true, control_allow: [1], fabric_label: 'Pi5', otbr: 4, at: now() } },
+    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 9, available: 8, control_enabled: true, control_allow: [1, 3, 9], fabric_label: 'Pi5', otbr: 4, at: now() } },
     nodes: [
       node(1, 'Lampe salon', 'light', { on: true, onoff_ep: 1, level: 127, brightness_pct: 50, level_ep: 1, color_temp_mireds: 370, color_temp_k: 2703, ct_min_mireds: 250, ct_max_mireds: 454, color_ep: 1 },
         { control: true, thread: thread('router', 0x1c00, '00000000000000a1', [neighbor('00000000000000b5', 0x1c01, true), neighbor('00000000000000b7', 0x1c02, true, 2, -80), neighbor('00000000000000f2', 0x0800, false)]) }),
       node(2, 'Lampe chambre', 'light', { on: false, onoff_ep: 1, level: 20, brightness_pct: 8, level_ep: 1 },
         { thread: thread('router', 0x2000, '00000000000000a2', [neighbor('00000000000000f3', 0x0c00, false)]) }),
       node(3, 'Prise lave-linge', 'plug', { on: true, onoff_ep: 1, power_w: 512.3, voltage_v: 231.4, current_a: 2.215, energy_kwh: 123.456 },
-        { thread: thread('leader', 0x1800, '00000000000000a3', [neighbor('00000000000000b4', 0x1801, true, 1, -91)]) }),
+        { control: true, thread: thread('leader', 0x1800, '00000000000000a3', [neighbor('00000000000000b4', 0x1801, true, 1, -91)]) }),
       node(4, 'Télécommande', 'switch', { switches: [{ ep: 1, positions: 2, position: 0 }, { ep: 2, positions: 2, position: 0 }, { ep: 3, positions: 2, position: 0 }], battery_pct: 90 },
         { sleepy: true, thread: thread('sleepy_end_device', 0x1801, '00000000000000b4', [neighbor('00000000000000a3', 0x1800, false, 1, -91)]) }),
       node(5, 'Détecteur couloir', 'occupancy', { occupied: true, illuminance_lx: 35.5, battery_pct: 85 },
@@ -42,6 +42,10 @@ function reset() {
       node(7, 'Porte entrée', 'contact', { contact_closed: false, battery_pct: 100 },
         { sleepy: true, thread: thread('sleepy_end_device', 0x1c02, '00000000000000b7', [neighbor('00000000000000a1', 0x1c00, false, 2, -80)]) }),
       node(8, 'Prise cuisine', 'plug', {}, { available: false, link: 'failed', error: 'abonnement impossible : délai de réponse dépassé', last_report: null }),
+      // Appareil à plusieurs types (comme le Thingy:53) : une carte dans chaque onglet concerné.
+      node(9, 'Multicapteur entrée', 'light', { on: false, onoff_ep: 4, level: 254, brightness_pct: 100, level_ep: 4, switches: [{ ep: 5, positions: 3, position: 0 }],
+        occupied: false, illuminance_lx: 980, temperature_c: 17.84, humidity_pct: 61.1, pressure_hpa: 1001, battery_pct: 95 },
+        { kinds: ['light', 'switch', 'occupancy', 'climate', 'illuminance'], control: true, thread: thread('end_device', 0x2002, '00000000000000b9', [neighbor('00000000000000a2', 0x2000, false)]) }),
     ],
     otbr: [
       { name: 'otbr-1', host: '192.0.2.12', location: 'RDC', checked_at: now() - 5, last_ok: now() - 7200, online: false, error: 'pas de réponse en 5 s' },
