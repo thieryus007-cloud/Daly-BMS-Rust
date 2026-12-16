@@ -1,0 +1,12 @@
+{
+  "name": "matter-page-bench",
+  "private": true,
+  "description": "Banc de test de la page Matter de daly-bms-server (Chrome sans écran, API simulée)",
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs shots"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

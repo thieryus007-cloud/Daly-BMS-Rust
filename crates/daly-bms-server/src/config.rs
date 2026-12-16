@@ -82,6 +82,27 @@ pub struct AppConfig {
     /// Section facultative : les valeurs par défaut suffisent.
     #[serde(default)]
     pub toshiba: ToshibaConfig,
+
+    /// Appareils Matter (passerelle `contrib/matter-gateway`) — page /dashboard/matter.
+    /// Section facultative : les valeurs par défaut suffisent.
+    #[serde(default)]
+    pub matter: MatterConfig,
+}
+
+/// ```toml
+/// [matter]
+/// gateway_url = "http://127.0.0.1:8091"  # API locale de matter-gateway (http.listen)
+/// ```
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MatterConfig {
+    pub gateway_url: String,
+}
+
+impl Default for MatterConfig {
+    fn default() -> Self {
+        Self { gateway_url: "http://127.0.0.1:8091".into() }
+    }
 }
 
 /// ```toml

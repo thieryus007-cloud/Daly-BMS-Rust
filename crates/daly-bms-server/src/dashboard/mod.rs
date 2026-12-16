@@ -811,6 +811,15 @@ pub async fn dashboard_ble() -> Response {
     render(BleTemplate)
 }
 
+#[derive(Template)]
+#[template(path = "matter.html")]
+struct MatterTemplate;
+
+/// Page appareils Matter + réseau Thread + OTBR (données chargées en JS via /api/v1/matter).
+pub async fn dashboard_matter() -> Response {
+    render(MatterTemplate)
+}
+
 /// Construit le routeur du dashboard (à fusionner dans le routeur principal).
 pub fn build_dashboard_router() -> Router<AppState> {
     Router::new()
@@ -826,6 +835,7 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/ats",               get(dashboard_ats))
         .route("/dashboard/toshiba",           get(dashboard_toshiba))
         .route("/dashboard/ble",               get(dashboard_ble))
+        .route("/dashboard/matter",            get(dashboard_matter))
         .route("/dashboard/monitor",           get(dashboard_monitor))
         .route("/dashboard/console",           get(dashboard_console))
         .route("/dashboard/visualization",     get(dashboard_visualization))

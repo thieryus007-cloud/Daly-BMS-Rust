@@ -1,0 +1,55 @@
+# Configuration de matter-gateway : /etc/matter-gateway/config.toml (0640, root:matter-gateway).
+# Aucun secret ici. L'état du contrôleur (clés de la fabric Pi5) vit dans state_file (0600),
+# hors dépôt, et ne doit jamais être copié dans un dépôt, une note ou un journal.
+
+# Interrogation des OTBR (GET /node, lecture seule), en secondes.
+otbr_interval_s = 30
+
+[mqtt]
+host = "127.0.0.1"
+port = 1883
+client_id = "matter-gateway"
+prefix = "santuario/matter"
+
+[http]
+# API locale (mise en service, commandes, noms), appelée par daly-bms-server ([matter] gateway_url).
+listen = "127.0.0.1:8091"
+
+[controller]
+state_file = "/var/lib/matter-gateway/controller.bin"
+labels_file = "/var/lib/matter-gateway/labels.json"
+# Racines d'attestation de production (connectedhomeip, credentials/production/).
+paa_dir = "/etc/matter-gateway/paa-root-certs"
+cd_dir = "/etc/matter-gateway/cd-certs"
+# Fabric du Pi5 : identifiant de fabric, identifiant fabricant 0xFFF1 (VID de test officiel
+# de la CSA), libellé vu par les autres administrateurs (HA, Apple).
+fabric_id = 0x50493502
+admin_vendor_id = 0xFFF1
+fabric_label = "Pi5"
+# Intervalle maximal demandé pour les abonnements (s) ; l'appareil peut choisir plus.
+max_interval_s = 60
+
+[control]
+# Commandes (marche/arrêt, luminosité, couleur) : désactivées tant que Home Assistant pilote
+# les appareils. Jamais deux pilotes pour un même appareil : n'ajouter un nœud à « allow »
+# qu'après avoir retiré son pilotage (automatisations, tableaux de bord) côté HA.
+enabled = false
+allow = []
+
+[[otbr]]
+name = "otbr-1"
+host = "192.168.1.12"
+location = "RDC"
+
+[[otbr]]
+name = "otbr-2"
+host = "192.168.1.13"
+location = "Étage"
+
+[[otbr]]
+name = "otbr-3"
+host = "192.168.1.14"
+
+[[otbr]]
+name = "otbr-4"
+host = "192.168.1.15"

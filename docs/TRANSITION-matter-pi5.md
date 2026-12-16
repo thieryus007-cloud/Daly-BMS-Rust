@@ -5,10 +5,15 @@ Home Assistant (HA). Le BLE est fait ([TRANSITION-ble-pi5.md](TRANSITION-ble-pi5
 maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5
 (décision du 15/12/2026, [TRANSITION-alertengine-v2.md](TRANSITION-alertengine-v2.md) § 4.3).
 
-État relevé le 16/12/2026. Étapes 1 et 2 faites le 16/12 (§ 3) : matter-rust compile et passe
-ses tests sur le Pi5, et une ampoule a été mise en service par IP dans une fabric de test du Pi5,
-lue en lecture seule, puis retirée. Aucun service Matter n'est installé ; aucune fabric du Pi5
-ne reste sur un appareil.
+État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : branche
+`feat/matter-gateway` envoyée (pas encore fusionnée dans `main`). La passerelle
+`contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
+(`matter-gateway.service`, utilisateur `matter-gateway`, état repris de l'essai), commandes
+désactivées, 4 appareils dans la fabric du Pi5 (ampoule, prise, détecteur de présence,
+bouton). La page `/dashboard/matter` est en production depuis le 16/12 14:11Z
+(`daly-bms-server` compilé depuis b02b8f9 ; retour arrière :
+`/usr/local/bin/daly-bms-server.bak-20261216-avant-matter`). `energy-manager` redémarre
+avec `daly-bms` (`PartOf=daly-bms.service`).
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -78,8 +83,14 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
   ampoules KAJPLATS disponibles et la prise GRILLPLATS disponible ont toutes deux fabrics
   (Apple en index 1, HA en index 2). **Décision de l'utilisateur (16/12) : la Maison d'Apple
   reste administratrice** là où elle l'est.
-- Appareils indisponibles dans HA : ils ne sont pas tous présents physiquement (réponse de
-  l'utilisateur, 16/12) ; la liste des appareils réellement en place reste à établir.
+- Appareils réellement en place (relevé du 16/12 : disponibilité HA, annonce mDNS sur la
+  fabric HA, ping IPv6 depuis le Pi5 ; l'utilisateur n'avait pas la liste) :
+
+  | | Appareils |
+  |---|---|
+  | Présents (18) | ampoules KAJPLATS Éclairage SDB2 822, Lumière Viviana, Lumière Thiery ; prises GRILLPLATS Lave Linge, Frigo 3 (indisponible dans HA mais répond au ping) ; 10 MYGGSPRAY (4 endormis, sans ping mais disponibles dans HA) ; MYGGBETT ; BILRESA ; Thingy:53 |
+  | Absents (7) | KAJPLATS chambre et Living 1 ; GRILLPLATS Cuisine 2 et Prise-ch-T ; Nanoleaf A19/A60 et Sense+ ; serrure Sciener (Wi-Fi) |
+  | Probablement absent | KAJPLATS SDB3 (annonce mDNS périmée, pas de ping) |
 - **Point bloquant pour le retrait de HA** : l'automatisation « Température chambre 2 vers
   règles Shorai-32 » publie la température du Thingy:53 (`sensor.entree_matter_accessory_temperature`)
   sur `santuario/toshiba_rules/room/Shorai-32`, conservé, à chaque changement et toutes les
@@ -89,11 +100,19 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
 
 ### 1.3 Réseau Thread « Santuario » vu du Pi5
 
-- Routeurs de bordure annoncés en mDNS (`_meshcop._udp`) : `esp-ot-br-02`, `-03`, `-04`
-  (192.168.1.13 à .15). `esp-ot-br-01` (192.168.1.12) n'est pas annoncé le 16/12 : à vérifier
-  dans le projet OTBR. Leader d'après ce projet (septembre) : SMLight Nano MG24
-  (192.168.1.11), non revérifié. D'après l'utilisateur, `esp-ot-br-01` est peut-être
-  déconnecté (à voir dans le projet OTBR, pas ici).
+- Routeurs de bordure : `esp-ot-br-03` et `-04` (192.168.1.14 et .15) sont routeurs dans
+  la partition 622123239 (leader : routeur 55, 8 routeurs), d'après leur `GET /node`.
+  `esp-ot-br-01` (192.168.1.12, RDC) est **hors du réseau** le 16/12 : pas de ping, ARP en
+  échec, absent de `_meshcop._udp`. `esp-ot-br-02` (192.168.1.13, Étage), routeur dans la
+  même partition à 12:42Z, ne répondait plus à 13:08Z ; ni IPv4 ni IPv6 sur le Wi-Fi,
+  même après plusieurs redémarrages à son emplacement (utilisateur). Branché sur un port
+  USB du PC, il a rejoint le Wi-Fi à 13:46Z et redevient routeur (console enregistrée en
+  continu sur le PC pour voir s'il décroche). La carte branchée en USB sur le PC depuis
+  septembre est `esp-ot-br-04`. La passerelle journalise chaque passage hors ligne et
+  chaque retour. Son firmware n'a pas de redémarrage par le réseau :
+  l'utilisateur doit couper son alimentation USB (demandé le 16/12, l'utilisateur veut les
+  4 OTBR présents). Leader d'après le projet OTBR (septembre) : SMLight Nano MG24
+  (192.168.1.11), non revérifié.
 - Le Pi5 (Wi-Fi `wlan0`, NetworkManager) a une route vers le préfixe Thread, apprise par les
   annonces de routeur, avec les trois routeurs de bordure comme passerelles
   (`ip -6 route | grep "proto ra"`). Ping IPv6 d'une ampoule et d'une prise : 0 % de perte,
@@ -134,8 +153,12 @@ Lu sur le dépôt le 16/12 :
 - Seconde fabric par fenêtre ECM : documentée par le projet (Tapo P110M en Wi-Fi, 06/06/2026)
   et **vérifiée ici sur Thread le 16/12** (§ 3, étape 2).
 - `remove_fabric` refuse de retirer la fabric du contrôleur lui-même (`WouldRemoveSelf`, sans
-  option pour forcer) : retirer la fabric du Pi5 se fait depuis un autre administrateur (HA :
-  `matter/remove_matter_fabric`).
+  option pour forcer). La passerelle envoie donc elle-même `RemoveFabric` sur son propre index
+  (`CurrentFabricIndex`), puis oublie le nœud ; HA peut aussi la retirer
+  (`matter/remove_matter_fabric`).
+- Les KAJPLATS (logiciel 1.2.0) n'ont pas les attributs `ExtAddress` et `Rloc16` du
+  diagnostic Thread (ajoutés en Matter 1.4) : le RLOC16 d'un routeur est déduit de ses
+  enfants dans la table des voisins.
 - Découverte : `mdns-sd` intégré (pas avahi), à côté d'avahi et du zeroconf de
   `mqtt-homekit-sensors` sur le port 5353 sans conflit. Il voit 39 nœuds opérationnels sur le
   réseau en 10 s, tous avec une adresse.
@@ -157,11 +180,14 @@ XIAO en RCP. Le réseau réel est différent (§ 1.3) et **Homey est abandonné*
    fabric. Il est ajouté comme administrateur supplémentaire de chaque appareil : HA ouvre
    une fenêtre de mise en service (« Partager l'appareil »), le Pi5 met l'appareil en service
    par IP, sans BLE ni remise à zéro. HA continue de fonctionner.
-2. Publication MQTT sur le modèle de `ble-gateway` : `santuario/matter/<id>/state` (JSON
-   réduit, conservé), `santuario/matter/<id>/status`, `santuario/matter/gateway/stats`. Liste
-   réelle des appareils hors dépôt (`/etc/matter-gateway/`), état de la fabric en
-   `/var/lib/matter-gateway/` (0600, utilisateur système dédié, sauvegarde hors dépôt : le
-   perdre oblige à remettre en service tous les appareils).
+2. Publication MQTT sur le modèle de `ble-gateway`, préfixe `santuario/matter/` :
+   `node/<id>/state` (JSON réduit, conservé), `node/<id>/event` (appui de bouton),
+   `otbr/<nom>/state`, `gateway/status`, `gateway/stats` (détail :
+   `contrib/matter-gateway/README.md`). Mise en service, commandes et noms par l'API locale
+   de la passerelle (127.0.0.1:8091), jamais par MQTT. Noms des appareils et état de la
+   fabric en `/var/lib/matter-gateway/` (fabric en 0600, utilisateur système dédié,
+   sauvegarde hors dépôt : la perdre oblige à remettre en service tous les appareils).
+   Fabric : identifiant fabricant 0xFFF1, libellé `Pi5`.
 3. Température de la chambre 2 : le service publie `santuario/toshiba_rules/room/Shorai-32`
    (nombre, conservé, au moins toutes les 5 min). Bascule en une fois, avec l'accord de
    l'utilisateur : le service commence à publier et l'automatisation HA est désactivée au
@@ -232,8 +258,40 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      ouverture et mise en service sans copier de code à la main ; choisir l'identifiant
      fabricant de la fabric du service (0xFFF1 par défaut, « Test Vendor » dans HA) ; la
      fabric du service ne pourra être retirée que par un autre administrateur.
-3. **Service `matter-gateway`** : code dans le dépôt (`contrib/matter-gateway`), unité
-   systemd, utilisateur système, MQTT ; tests sur le Pi5 ; déploiement avec accord.
+3. **Service `matter-gateway`** — en cours (branche `feat/matter-gateway`, worktree
+   `C:\dmw` ; une seule branche à garder : elle sera fusionnée dans `main` puis supprimée).
+   - Écrit : `contrib/matter-gateway` (passerelle, unité systemd, utilisateur système,
+     exemple de configuration, README) ; dans `daly-bms-server` : registre `matter.rs`, API
+     `/api/v1/matter` (lecture et relais vers la passerelle), page `/dashboard/matter`
+     (onglets Lampes, Prises, Boutons, Présence, Température, Contacts, Serrures et Autres
+     s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes sur le modèle des Shorai),
+     section `[matter] gateway_url`.
+   - Tests : passerelle 23 tests réussis, clippy pedantic sans avertissement (copie
+     `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
+     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 60 vérifications
+     réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
+   - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test, commandes
+     désactivées, 4 OTBR interrogés ; depuis le 16/12 13:54Z, service systemd avec l'état de
+     l'essai (copie de test arrêtée, son état renommé `state.migre-vers-service-20261216`).
+     L'ampoule « Lumière Thiery » a été mise en service par l'API de la passerelle (fenêtre
+     ouverte par HA, code passé par l'entrée standard) en 5 s : valeurs publiées sur MQTT
+     identiques à HA (marche, niveau 66, 454 mireds = 2203 K contre 2202 K arrondi par HA),
+     reconnexion depuis l'état enregistré en 2,5 s après redémarrage de la passerelle.
+     La prise GRILLPLATS « Prise 573 Lave Linge » a suivi (8 s) : marche, 0,3 W, 230,0 V,
+     0,001 A, 10,658 kWh identiques à HA. Elle envoie la fréquence en Hz au lieu de mHz
+     (HA affiche 0,05 Hz) : la passerelle corrige (50,0 Hz). Le détecteur MYGGSPRAY
+     « Présence-escalier-2 » a suivi (13 s) : pas de présence, 162 lx, pile 100 % et 2,89 V
+     identiques à HA ; l'appareil fixe son intervalle maximal à 1800 s (comme avec HA).
+     Le bouton BILRESA a suivi (9 s, appuis de l'utilisateur pour le réveiller) : pile
+     93 % et 2,95 V identiques à HA, appui simple du bouton 2 reçu. File de rapports pleine
+     (256, `Lagged`) vue au premier rapport du BILRESA et une fois sur l'ampoule, cause non
+     trouvée sur le moment : la passerelle relit alors tous les attributs et compte les pertes
+     (`lagged`). Relecture du MYGGSPRAY : 258 attributs pour 2 perdus (258 − 256) : la file
+     déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
+     Mémoire : 7 Mo. Services de production : PID inchangés.
+   - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
+     l'utilisateur) ; fusionner la branche dans `main` (une seule branche au final) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
+     service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
    `C:\ncs\projects\Thingy53\thingy53_project_notes.md`, constat n°5). Son firmware vient de
@@ -260,13 +318,28 @@ Réponses du 16/12 :
 7. À terme, le Pi5 pilote les lampes, les prises et la serrure (étape 6, un seul pilote par
    appareil ; lecture seule jusque-là).
 
+8. Appareils réellement en place : l'utilisateur n'a pas la liste ; relevé fait par Claude
+   (§ 1.2).
+9. Identifiant fabricant : laissé au choix de Claude : 0xFFF1 (VID de test officiel de la
+   CSA ; celui d'un autre fabricant serait une usurpation), libellé de fabric `Pi5`.
+10. Étape 3 : oui, sur une branche dédiée, une seule branche gardée au final. Page web avec
+    un onglet par type d'appareil (cartes de type HA, modèle des Shorai), un onglet de mise
+    en service, un onglet réseau Matter, un onglet pour l'état des 4 OTBR.
+11. Les 4 OTBR doivent être présents.
+
 Questions ouvertes :
 
-1. Quels appareils indisponibles dans HA sont réellement en place (pour savoir lesquels
-   mettre en service à l'étape 5) ?
-2. Identifiant fabricant de la fabric du service : garder 0xFFF1 (« Test Vendor ») ?
-3. Étape 3 : écrire le service `contrib/matter-gateway` (branche dédiée, tests sur le Pi5,
-   déploiement avec accord) ?
+1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge,
+   MYGGSPRAY Présence-escalier-2 et BILRESA : faits ; MYGGBETT : plus tard), puis tous les
+   appareils présents ? Le 16/12, HA lui-même échoue toutes les heures à s'abonner au MYGGBETT et à
+   un autre nœud (0x1d), et le BILRESA ne répond pas hors appui : l'ouverture de fenêtre
+   du MYGGBETT n'a pas abouti (aucune réponse) ; le BILRESA a demandé des appuis sur un
+   bouton pendant l'ouverture. Chaque
+   ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
+   Claude Code).
+2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
+3. Fusion de `feat/matter-gateway` dans `main` : à l'accord de l'utilisateur. Service
+   `matter-gateway` et page `/dashboard/matter` déployés (accords du 16/12).
 
 ## 5. Contrôles en lecture seule
 
@@ -277,7 +350,7 @@ timeout 8 avahi-browse -rpt _meshcop._udp | grep -a "^="
 timeout 8 avahi-browse -pt _matter._tcp | grep -a "^+" | awk -F";" '{print $4}' | cut -d- -f1 | sort | uniq -c
 timeout 8 avahi-browse -rpt _matterc._udp | grep -a "^="
 # Services de production (PID avant et après chaque action)
-for s in daly-bms energy-manager mosquitto-broker ble-gateway neomind; do echo "$s $(systemctl show -p MainPID --value $s)"; done
+for s in daly-bms energy-manager mosquitto-broker ble-gateway neomind remootio-mqtt-rs mqtt-homekit-sensors; do echo "$s $(systemctl show -p MainPID --value $s)"; done
 ```
 
 Côté HA (serveur MCP `homeassistant` de Claude Code) : `ha_get_device(integration="matter")`
@@ -290,3 +363,17 @@ Matter de HA, dont `matter/open_commissioning_window` et `matter/remove_matter_f
 # Pi5 : découverte mDNS vue par matter-rust (copie de test, aucune requête vers un appareil)
 cd /mnt/nvme/pi5-home/matter-test && ./target/debug/examples/pi5_mdns_check
 ```
+
+```bash
+# Pi5 : service matter-gateway (jamais pgrep -f : il trouve aussi la session ssh)
+systemctl status matter-gateway; sudo journalctl -u matter-gateway -n 50 --no-pager -o cat
+curl -s 127.0.0.1:8091/api/health; curl -s 127.0.0.1:8091/api/nodes; curl -s 127.0.0.1:8091/api/otbr
+mosquitto_sub -h 127.0.0.1 -t 'santuario/matter/#' -v -W 5
+# Ne jamais relancer la copie de test /mnt/nvme/pi5-home/matter-gw en même temps que le service.
+```
+
+Mise en service par la passerelle : ouvrir la fenêtre dans HA
+(`matter/open_commissioning_window`), puis passer le code par l'entrée standard, jamais en
+argument ni dans un fichier :
+`ssh … 'curl -s -H "Content-Type: application/json" --data-binary @- 127.0.0.1:8091/api/commission'`
+avec `{"code": "…", "label": "…"}` sur l'entrée standard.

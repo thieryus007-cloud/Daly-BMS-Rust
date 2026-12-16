@@ -1,0 +1,59 @@
+# Passerelle Matter du Pi5 : appareils Matter (Thread, Wi-Fi) -> MQTT santuario/matter/, sans
+# Home Assistant. Contrôleur matter-rust (crate matter-controller), fabric propre au Pi5.
+# Binaire : /usr/local/bin/matter-gateway (= contrib/matter-gateway du dépôt, compilé sur le Pi5).
+# Utilisateur : matter-gateway.sysusers copié dans /etc/sysusers.d/matter-gateway.conf, puis
+# « systemd-sysusers ». Configuration : /etc/matter-gateway/config.toml (config.example.toml).
+# État de la fabric (clés, SECRET) : /var/lib/matter-gateway/controller.bin, 0600 ; le perdre
+# oblige à remettre en service tous les appareils : sauvegarde chiffrée, hors dépôt.
+[Unit]
+Description=Passerelle Matter (matter-rust) -> MQTT (santuario/matter)
+After=network-online.target mosquitto-broker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/matter-gateway --config /etc/matter-gateway/config.toml
+Environment=RUST_LOG=info
+Restart=on-failure
+RestartSec=10
+
+User=matter-gateway
+Group=matter-gateway
+StateDirectory=matter-gateway
+StateDirectoryMode=0700
+UMask=0077
+Nice=5
+CPUQuota=25%
+TasksMax=64
+MemoryHigh=64M
+MemoryMax=128M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+# AF_NETLINK : énumération des interfaces par la découverte mDNS (mdns-sd).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Broker local, OTBR et appareils du réseau local, réseau Thread (ULA fd00::/8 routé par les
+# OTBR), lien local IPv6 et groupes mDNS.
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.1.0/24 fd00::/8 fe80::/10 ff02::/16 224.0.0.251
+InaccessiblePaths=-/etc/daly-bms -/etc/claude-relay -/mnt/nvme
+
+[Install]
+WantedBy=multi-user.target

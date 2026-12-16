@@ -1,0 +1,30 @@
+[package]
+name = "matter-gateway"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+description = "Passerelle Matter du Pi5 (matter-rust) : appareils Matter -> MQTT santuario/matter, sans Home Assistant"
+
+# Projet autonome, hors du workspace du dépôt (matter-controller demande Rust 1.89 et ses
+# dépendances n'ont rien à faire dans daly-bms-server).
+[workspace]
+
+[dependencies]
+matter-controller = { version = "=0.19.0", default-features = false }
+matter-codec = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal"] }
+rumqttc = { version = "0.25", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

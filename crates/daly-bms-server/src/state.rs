@@ -431,6 +431,8 @@ pub struct AppState {
     pub toshiba_rules: Arc<RwLock<crate::toshiba_rules::RulesCache>>,
     /// Relais BLE ESPHome + appareils BTHome (topics ble/relay/… et santuario/ble/…).
     pub ble: Arc<RwLock<crate::ble::BleRegistry>>,
+    /// Appareils Matter, OTBR et appuis de boutons (topics santuario/matter/…).
+    pub matter: Arc<RwLock<crate::matter::MatterRegistry>>,
     /// Compteurs de santé par appareil RS485 (indexés par adresse).
     /// Alimenté par les boucles de polling BMS / ET112 / irradiance / ATS.
     pub rs485_stats: Arc<RwLock<BTreeMap<u8, Rs485DeviceStats>>>,
@@ -682,6 +684,7 @@ impl AppState {
             toshiba: Arc::new(RwLock::new(BTreeMap::new())),
             toshiba_rules: Arc::new(RwLock::new(Default::default())),
             ble: Arc::new(RwLock::new(Default::default())),
+            matter: Arc::new(RwLock::new(Default::default())),
             rs485_stats: Arc::new(RwLock::new(BTreeMap::new())),
             console_bus: ConsoleBus::new(),
             shelly_latest: Arc::new(RwLock::new(BTreeMap::new())),

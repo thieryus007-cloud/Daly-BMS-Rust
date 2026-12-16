@@ -1,0 +1,665 @@
+{% extends "base.html" %}
+{% block title %}Matter — ESS Monitor{% endblock %}
+{% block page_title %}Matter{% endblock %}
+{% block nav_matter %}active{% endblock %}
+
+{% block content %}
+<style>
+  .mt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:1.3rem; align-items:start; }
+  .mt-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem; }
+  .mt-card.down { opacity:.78; }
+  .mt-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-bottom:.75rem; }
+  .mt-name { font-size:1.05rem; font-weight:700; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mt-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
+  .mt-on  { background:rgba(22,163,74,.15); color:var(--green); }
+  .mt-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .mt-unk { background:var(--surface3); color:var(--muted); }
+  .mt-wait { background:rgba(202,138,4,.14); color:var(--yellow); }
+  .mt-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
+  .mt-err  { background:rgba(220,38,38,.10); color:var(--red); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
+  .mt-msg { font-size:.76rem; margin-top:.6rem; min-height:1.1em; text-align:center; }
+  .mt-msg.ok { color:var(--green); } .mt-msg.err { color:var(--red); }
+  .mt-ro { text-align:center; font-size:.62rem; font-weight:700; letter-spacing:.06em; color:#8a919c; margin-top:8px; text-transform:uppercase; }
+
+  /* ---- Boîtier de l'appareil (même famille visuelle que la télécommande Shorai) ---- */
+  .dv { margin:0 auto; padding:14px 14px 16px; border-radius:26px; background:linear-gradient(180deg,#f4f5f7 0%,#e3e6ea 100%);
+        border:1px solid #c9ced6; box-shadow:0 10px 24px rgba(0,0,0,.30), inset 0 1px 0 #fff; color:#2b3038; }
+  .dv-brand { text-align:center; font-size:.6rem; font-weight:800; letter-spacing:.28em; color:#8a919c; margin:0 0 9px; text-transform:uppercase;
+              overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lcd { border-radius:10px; padding:10px 12px 8px; background:linear-gradient(165deg,#d5dfcb,#bccab0); color:#16200e;
+         border:2px solid #555c66; box-shadow:inset 0 2px 8px rgba(0,0,0,.28); user-select:none; text-align:center; }
+  .lcd.dim { opacity:.55; }
+  .lcd-big { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:3.1rem; line-height:1; letter-spacing:-.04em; }
+  .lcd-big small { font-size:1.1rem; font-weight:800; margin-left:.15rem; letter-spacing:0; }
+  .lcd-cap { font-size:.58rem; font-weight:800; letter-spacing:.18em; margin-top:3px; text-transform:uppercase; }
+  .lcd-state { font-weight:800; font-size:1.25rem; letter-spacing:.06em; margin:.25rem 0 .1rem; text-transform:uppercase; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(64px,1fr)); gap:6px; margin:12px 0 4px; }
+  .tiles > div { background:#fff; border:1px solid #d6dae0; border-radius:10px; padding:6px 2px 5px; text-align:center; }
+  .tiles .v { font-family:'JetBrains Mono',monospace; font-weight:700; font-size:.92rem; color:#1f2630; white-space:nowrap; }
+  .tiles .l { font-size:.56rem; font-weight:700; color:#7c8490; text-transform:uppercase; letter-spacing:.06em; margin-top:1px; }
+  .dv-row { display:flex; justify-content:center; align-items:center; gap:12px; margin-top:12px; }
+  .rk { border:none; cursor:pointer; font-family:'Inter',sans-serif; font-weight:800; color:#2b3038; background:linear-gradient(180deg,#ffffff,#e9ecf0);
+        border-radius:12px; min-width:74px; height:36px; font-size:.68rem; letter-spacing:.06em; box-shadow:0 2px 0 #b9bfc8, 0 3px 6px rgba(0,0,0,.12); }
+  .rk:active:not(:disabled) { transform:translateY(2px); box-shadow:0 0 0 #b9bfc8, 0 1px 2px rgba(0,0,0,.15); }
+  .rk:disabled { opacity:.45; cursor:not-allowed; }
+  .rk-power { width:58px; height:58px; min-width:0; border-radius:50%; font-size:1.4rem; color:#fff;
+              background:radial-gradient(circle at 35% 30%,#ff7a6e,#d42f22); box-shadow:0 3px 0 #8f1d14, 0 4px 10px rgba(212,47,34,.45); }
+  .rk-power.lit { background:radial-gradient(circle at 35% 30%,#59d98a,#16a34a); box-shadow:0 3px 0 #0e6b31, 0 4px 12px rgba(22,163,74,.5); }
+  .slider { margin-top:12px; }
+  .slider .top { display:flex; justify-content:space-between; font-size:.58rem; font-weight:800; letter-spacing:.12em; color:#8a919c; text-transform:uppercase; }
+  .slider .top b { font-family:'JetBrains Mono',monospace; color:#2b3038; letter-spacing:0; font-size:.75rem; }
+  .slider input { width:100%; accent-color:#2f6fe0; }
+  .slider.ct input { accent-color:#e0a12f; }
+  .bulb { width:86px; height:86px; border-radius:50%; margin:2px auto 0; border:2px solid #c9ced6; transition:background .4s, box-shadow .4s; }
+  .glyph { font-size:2.6rem; line-height:1; margin:.15rem 0; }
+  .sw-keys { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:10px; }
+  .sw-key { min-width:64px; padding:8px 10px; border-radius:12px; background:linear-gradient(180deg,#ffffff,#e9ecf0); box-shadow:0 2px 0 #b9bfc8, 0 3px 6px rgba(0,0,0,.12);
+            text-align:center; font-size:.62rem; font-weight:800; letter-spacing:.06em; color:#2b3038; transition:background .3s; }
+  .sw-key.flash { background:linear-gradient(180deg,#2f6fe0,#1f56b8); color:#fff; }
+  .sw-key small { display:block; font-weight:600; letter-spacing:0; font-size:.62rem; margin-top:2px; opacity:.85; }
+
+  .mt-more { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.6rem; font-size:.8rem; color:var(--muted); }
+  .mt-more summary { cursor:pointer; font-weight:600; color:var(--text2); list-style:none; }
+  .mt-more summary::before { content:'▸ '; } .mt-more[open] summary::before { content:'▾ '; }
+  .mt-meta { line-height:1.65; font-size:.74rem; margin-top:.4rem; }
+  .mt-meta code { font-family:'JetBrains Mono',monospace; font-size:.71rem; color:var(--text2); }
+  .mt-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
+  .mt-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .mt-btn.danger  { background:var(--red); border-color:var(--red); color:#fff; }
+  .mt-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .mt-actions { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.6rem; }
+  .mt-input { padding:.35rem .5rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.82rem; }
+  .mt-wide { margin-bottom:1.3rem; }
+  .mt-note { font-size:.74rem; color:var(--muted); line-height:1.55; margin-top:.6rem; }
+  .mt-empty { text-align:center; color:var(--muted); padding:2rem; }
+
+  /* ---- Onglets (même style que la page des clims) ---- */
+  .mt-tabs { display:flex; flex-wrap:wrap; gap:.25rem; border-bottom:2px solid var(--border); margin-bottom:1.2rem; }
+  .mt-tab { padding:.5rem 1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0;
+            background:var(--surface2); color:var(--muted); font-weight:600; font-size:.85rem; user-select:none; }
+  .mt-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
+  .mt-tab .cnt { font-size:.68rem; font-weight:700; margin-left:.3rem; }
+  .mt-tab .cnt.bad { color:var(--red); }
+  .mt-tab.active .cnt.bad { color:#8f1d14; }
+
+  /* ---- Tableaux (réseau, OTBR) ---- */
+  .mt-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+  .mt-table th { text-align:left; color:var(--muted); font-weight:600; font-size:.7rem; text-transform:uppercase; letter-spacing:.04em; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .mt-table td { padding:.4rem .5rem; border-bottom:1px solid var(--border); color:var(--text); vertical-align:top; }
+  .mt-table td.n { font-family:'JetBrains Mono',monospace; font-size:.75rem; white-space:nowrap; }
+  .mt-scroll { overflow-x:auto; }
+  .mt-kv { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:.82rem; }
+  .mt-kv .l { color:var(--muted); } .mt-kv .v { font-family:'JetBrains Mono',monospace; font-size:.78rem; color:var(--text); }
+  .rt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1rem; align-items:start; }
+  .rt-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:.8rem; }
+  .rt-card.br { border-color:rgba(47,111,224,.55); }
+  .rt-title { font-weight:700; color:var(--text); display:flex; justify-content:space-between; gap:.4rem; }
+  .rt-sub { font-size:.72rem; color:var(--muted); margin:.15rem 0 .5rem; font-family:'JetBrains Mono',monospace; }
+  .chip { display:inline-block; font-size:.72rem; padding:.15rem .5rem; border-radius:999px; background:var(--surface2); border:1px solid var(--border); margin:.15rem .2rem 0 0; color:var(--text2); }
+  .chip.sleepy { border-style:dashed; }
+  .chip.unknown { color:var(--muted); }
+  .q-good { color:var(--green); } .q-mid { color:var(--orange); } .q-bad { color:var(--red); }
+</style>
+
+<div class="page-hdr">
+  <h1>🏠 Matter</h1>
+  <div class="page-hdr-meta">
+    <span>Màj : <span id="mt-ts">—</span></span>
+    <span class="sep">·</span>
+    <span id="mt-count">—</span>
+  </div>
+</div>
+
+<div id="mt-gw-banner"></div>
+
+<div class="mt-tabs" id="mt-tabs">
+  <div class="mt-tab" data-tab="light">💡 Lampes<span class="cnt" data-cnt="light"></span></div>
+  <div class="mt-tab" data-tab="plug">🔌 Prises<span class="cnt" data-cnt="plug"></span></div>
+  <div class="mt-tab" data-tab="switch">🎛️ Boutons<span class="cnt" data-cnt="switch"></span></div>
+  <div class="mt-tab" data-tab="occupancy">🚶 Présence<span class="cnt" data-cnt="occupancy"></span></div>
+  <div class="mt-tab" data-tab="climate">🌡️ Température<span class="cnt" data-cnt="climate"></span></div>
+  <div class="mt-tab" data-tab="contact">🚪 Contacts<span class="cnt" data-cnt="contact"></span></div>
+  <div class="mt-tab" data-tab="lock" hidden>🔒 Serrures<span class="cnt" data-cnt="lock"></span></div>
+  <div class="mt-tab" data-tab="other" hidden>❔ Autres<span class="cnt" data-cnt="other"></span></div>
+  <div class="mt-tab" data-tab="commission">➕ Mise en service</div>
+  <div class="mt-tab" data-tab="network">🕸️ Réseau Matter</div>
+  <div class="mt-tab" data-tab="otbr">📶 OTBR<span class="cnt" data-cnt="otbr"></span></div>
+</div>
+
+<div class="mt-panel" data-panel="light"><div class="mt-grid" data-kind="light"></div><div class="mt-card mt-empty" data-empty="light">Aucune lampe sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="plug" hidden><div class="mt-grid" data-kind="plug"></div><div class="mt-card mt-empty" data-empty="plug">Aucune prise sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="switch" hidden>
+  <div class="mt-grid" data-kind="switch"></div><div class="mt-card mt-empty" data-empty="switch">Aucun bouton sur la fabric Pi5.</div>
+  <div class="mt-card mt-wide" style="margin-top:1.3rem">
+    <div class="mt-head"><span class="mt-name">Derniers appuis</span></div>
+    <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Heure</th><th>Bouton</th><th>Touche</th><th>Action</th></tr></thead><tbody id="mt-events"></tbody></table></div>
+  </div>
+</div>
+<div class="mt-panel" data-panel="occupancy" hidden><div class="mt-grid" data-kind="occupancy"></div><div class="mt-card mt-empty" data-empty="occupancy">Aucun détecteur de présence sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="climate" hidden><div class="mt-grid" data-kind="climate"></div><div class="mt-card mt-empty" data-empty="climate">Aucun capteur de température sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="contact" hidden><div class="mt-grid" data-kind="contact"></div><div class="mt-card mt-empty" data-empty="contact">Aucun détecteur d'ouverture sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="lock" hidden><div class="mt-grid" data-kind="lock"></div><div class="mt-card mt-empty" data-empty="lock">Aucune serrure sur la fabric Pi5.</div></div>
+<div class="mt-panel" data-panel="other" hidden><div class="mt-grid" data-kind="other"></div><div class="mt-card mt-empty" data-empty="other">Aucun autre appareil.</div></div>
+
+<div class="mt-panel" data-panel="commission" hidden>
+  <div class="mt-grid">
+    <div class="mt-card">
+      <div class="mt-head"><span class="mt-name">Ajouter un appareil à la fabric Pi5</span></div>
+      <div class="mt-kv" style="grid-template-columns:110px 1fr">
+        <span class="l">Code</span><input class="mt-input" id="cm-code" autocomplete="off" spellcheck="false" placeholder="MT:… ou 11 chiffres">
+        <span class="l">Nom</span><input class="mt-input" id="cm-label" maxlength="64" placeholder="ex. Lampe salon">
+      </div>
+      <div class="mt-actions"><button class="mt-btn primary" id="cm-go">Mettre en service</button><span class="mt-msg" id="cm-msg" style="margin:0"></span></div>
+      <div class="mt-note">
+        Mise en service <b>par le réseau IP</b> : l'appareil doit déjà être sur le réseau (Thread ou Wi-Fi).<br>
+        • Appareil déjà dans Home Assistant : HA → Paramètres → Appareils et services → Matter → l'appareil → <i>Partager l'appareil</i>. HA ouvre une fenêtre de 5 minutes et affiche un code ; le coller ici. HA garde l'appareil (deux fabrics).<br>
+        • Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.<br>
+        • Appareil Thread neuf : la mise en service Bluetooth n'est pas encore disponible sur le Pi5.<br>
+        Le code n'est ni enregistré ni journalisé. Durée habituelle : 5 à 60 s.
+      </div>
+    </div>
+    <div class="mt-card">
+      <div class="mt-head"><span class="mt-name">Passerelle matter-gateway</span><span class="mt-badge mt-unk" id="gw-badge">—</span></div>
+      <div class="mt-kv" id="gw-rows"><span class="l">État</span><span class="v">Chargement…</span></div>
+      <div class="mt-note">Fabric du Pi5 : identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA), libellé visible dans HA. Les commandes ne sont envoyées qu'aux appareils listés dans la section <code>[control]</code> de la passerelle : jamais deux pilotes pour un même appareil.</div>
+    </div>
+  </div>
+  <div class="mt-card mt-wide" style="margin-top:1.3rem">
+    <div class="mt-head"><span class="mt-name">Appareils de la fabric Pi5</span></div>
+    <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Nœud</th><th>Nom</th><th>Type</th><th>Produit</th><th>Liaison</th><th>Dernier rapport</th><th>Commandes</th></tr></thead><tbody id="cm-nodes"></tbody></table></div>
+  </div>
+</div>
+
+<div class="mt-panel" data-panel="network" hidden>
+  <div class="mt-card mt-wide"><div class="mt-kv" id="nw-summary"></div></div>
+  <div class="rt-grid mt-wide" id="nw-routers"></div>
+  <div class="mt-card mt-wide">
+    <div class="mt-head"><span class="mt-name">Appareils Thread</span></div>
+    <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Appareil</th><th>Rôle</th><th>RLOC16</th><th>Parent / voisins</th><th>Lien</th><th>Abonnement</th><th>Réabonnements</th></tr></thead><tbody id="nw-nodes"></tbody></table></div>
+    <div class="mt-note">Les enfants sont rattachés à leur routeur parent par la table des voisins Thread (attribut NeighborTable de chaque appareil). RLOC16 suivi de * : déduit des enfants du routeur (attribut absent avant Matter 1.4). Qualité du lien : LQI 3 = bon, 2 = moyen, 1 = faible ; RSSI en dBm. Appareil en pointillés : endormi (rapports espacés, normal).</div>
+  </div>
+</div>
+
+<div class="mt-panel" data-panel="otbr" hidden>
+  <div id="ob-banner"></div>
+  <div class="mt-grid" id="ob-grid"></div>
+  <div class="mt-note">Routeurs de bordure ESP32-S3 + H2, interrogés toutes les 30 s par la passerelle (<code>GET /node</code>, lecture seule ; le jeu de données Thread n'est jamais lu). Pas de redémarrage par le réseau : un OTBR hors ligne se redémarre en coupant son alimentation USB.</div>
+</div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '—';
+  const ago = s => {
+    if (s === null || s === undefined) return '—';
+    const t = typeof s === 'number' ? s * 1000 : new Date(s).getTime();
+    const d = Math.round((Date.now() - t) / 1000);
+    if (d < 5) return "à l'instant";
+    if (d < 60) return `il y a ${d} s`;
+    if (d < 3600) return `il y a ${Math.round(d / 60)} min`;
+    if (d < 86400) return `il y a ${Math.round(d / 3600)} h`;
+    return new Date(t).toLocaleString('fr-FR');
+  };
+  const hex4 = v => (typeof v === 'number') ? '0x' + v.toString(16).padStart(4, '0') : '—';
+  const KIND_TABS = ['light', 'plug', 'switch', 'occupancy', 'climate', 'contact', 'lock', 'other'];
+  const KIND_LABEL = { light:'Lampe', plug:'Prise', switch:'Bouton', occupancy:'Présence', climate:'Climat', contact:'Contact', lock:'Serrure', illuminance:'Luminosité', other:'Autre' };
+  const ROLE = { leader:'Leader', router:'Routeur', reed:'REED', end_device:'Enfant', sleepy_end_device:'Enfant endormi', unassigned:'Non attribué', unspecified:'—', child:'Enfant', detached:'Détaché', disabled:'Arrêté' };
+  const EVENT = { initial_press:'Appui', short_release:'Appui court', long_press:'Appui long', long_release:'Relâché (long)', multi_press_ongoing:'Appuis…', multi_press_complete:'Appui multiple', switch_latched:'Position', unknown:'?' };
+  const TAB_HASH = { light:'#lampes', plug:'#prises', switch:'#boutons', occupancy:'#presence', climate:'#temperature', contact:'#contacts', lock:'#serrures', other:'#autres', commission:'#mise-en-service', network:'#reseau', otbr:'#otbr' };
+
+  let data = { nodes: [], otbr: [], events: [], gateway: {} };
+  const nodes = {};            // node_id → état
+  const pending = {};          // node_id → { values provisoires, until }
+  const editing = new Set();   // cartes dont un curseur ou un champ est en cours d'édition
+  const openDetails = {};      // node_id → Set des volets ouverts
+  const tabOf = n => KIND_TABS.includes(n.kind) ? (n.kind === 'illuminance' ? 'other' : n.kind) : 'other';
+
+  const view = n => {
+    const p = pending[n.node_id];
+    if (!p || Date.now() > p.until) return n.values || {};
+    return { ...(n.values || {}), ...p.values };
+  };
+
+  // ------------------------------------------------------------ cartes
+  function badge(n) {
+    if (n.available) return '<span class="mt-badge mt-on">En ligne</span>';
+    if (n.link === 'connecting') return '<span class="mt-badge mt-wait">Connexion…</span>';
+    if (n.link === 'resubscribing') return '<span class="mt-badge mt-wait">Réabonnement…</span>';
+    return '<span class="mt-badge mt-off">Hors ligne</span>';
+  }
+  const tile = (v, l, title) => `<div${title ? ` title="${esc(title)}"` : ''}><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`;
+  const brand = n => esc((n.info && (n.info.product || n.info.vendor)) || KIND_LABEL[n.kind] || 'Matter');
+  const canCmd = n => n.control && n.available;
+  // Seuls les appareils qui ont des commandes portent la mention (un capteur n'a rien à piloter).
+  const CONTROLLABLE = new Set(['light', 'plug', 'lock']);
+  const roNote = n => (n.control || !CONTROLLABLE.has(n.kind)) ? '' : '<div class="mt-ro">Lecture seule — Home Assistant pilote cet appareil</div>';
+  const battery = v => v.battery_pct !== undefined ? tile(`${num(v.battery_pct, 0)} %`, 'Batterie') : '';
+
+  function kelvinColor(k, pct) {
+    const t = Math.max(0, Math.min(1, ((k || 2700) - 2200) / (6500 - 2200)));
+    const warm = [255, 170, 90], cold = [235, 242, 255];
+    const c = warm.map((w, i) => Math.round(w + (cold[i] - w) * t));
+    const a = 0.25 + 0.75 * Math.max(0, Math.min(1, (pct || 0) / 100));
+    return { c: `rgb(${c.join(',')})`, a };
+  }
+
+  function lightBody(n, v) {
+    const on = v.on === true;
+    const pct = v.brightness_pct ?? (v.level !== undefined ? Math.round(v.level * 100 / 254) : null);
+    const k = v.color_temp_k;
+    const col = kelvinColor(k, pct);
+    const bulb = on
+      ? `background:radial-gradient(circle at 50% 45%, ${col.c} 0%, ${col.c} 35%, rgba(255,255,255,.4) 100%); box-shadow:0 0 ${Math.round(30 * col.a)}px ${Math.round(12 * col.a)}px ${col.c};`
+      : 'background:radial-gradient(circle at 50% 45%, #d6d9de 0%, #bfc4cb 100%);';
+    const dis = canCmd(n) ? '' : 'disabled';
+    const hasLevel = v.level !== undefined;
+    const hasCt = v.color_temp_mireds !== undefined;
+    const kMin = v.ct_max_mireds ? Math.round(1e6 / v.ct_max_mireds / 50) * 50 : 2200;
+    const kMax = v.ct_min_mireds ? Math.round(1e6 / v.ct_min_mireds / 50) * 50 : 6500;
+    return `
+      <div class="lcd ${on ? '' : 'dim'}"><div class="bulb" style="${bulb}"></div><div class="lcd-state">${on ? 'Allumée' : v.on === false ? 'Éteinte' : '—'}</div></div>
+      <div class="tiles">${tile(pct !== null && pct !== undefined ? `${num(pct, 0)} %` : '—', 'Luminosité')}${hasCt ? tile(k ? `${num(k, 0)} K` : '—', 'Couleur') : ''}</div>
+      <div class="dv-row"><button class="rk rk-power ${on ? 'lit' : ''}" data-cmd="toggle" ${dis} title="${on ? 'Éteindre' : 'Allumer'}">⏻</button></div>
+      ${hasLevel ? `<div class="slider"><div class="top"><span>Luminosité</span><b data-out="bri">${pct ?? '—'} %</b></div><input type="range" min="1" max="100" step="1" value="${pct ?? 50}" data-cmd="brightness" ${dis}></div>` : ''}
+      ${hasCt ? `<div class="slider ct"><div class="top"><span>Chaud</span><b data-out="ct">${k ? num(k, 0) : '—'} K</b><span>Froid</span></div><input type="range" min="${kMin}" max="${kMax}" step="50" value="${k ? Math.round(k / 50) * 50 : 2700}" data-cmd="color_temp" ${dis}></div>` : ''}`;
+  }
+
+  function plugBody(n, v) {
+    const on = v.on === true;
+    const dis = canCmd(n) ? '' : 'disabled';
+    const p = v.power_w;
+    return `
+      <div class="lcd ${on ? '' : 'dim'}"><div class="lcd-big">${p !== undefined ? num(p, p >= 100 ? 0 : 1) : '—'}<small>W</small></div><div class="lcd-cap">${on ? 'En marche' : v.on === false ? 'Coupée' : 'Puissance'}</div></div>
+      <div class="tiles">${tile(v.voltage_v !== undefined ? `${num(v.voltage_v, 0)} V` : '—', 'Tension')}${tile(v.current_a !== undefined ? (v.current_a < 1 ? `${num(v.current_a * 1000, 0)} mA` : `${num(v.current_a, 2)} A`) : '—', 'Courant')}${tile(v.energy_kwh !== undefined ? `${num(v.energy_kwh, v.energy_kwh >= 100 ? 0 : 2)}` : '—', 'kWh cumulés')}</div>
+      ${v.on !== undefined ? `<div class="dv-row"><button class="rk rk-power ${on ? 'lit' : ''}" data-cmd="toggle" ${dis} title="${on ? 'Couper' : 'Mettre en marche'}">⏻</button></div>` : ''}`;
+  }
+
+  function switchBody(n, v) {
+    const ev = n.last_events || {};
+    const eps = (v.switches || []).map(s => s.ep);
+    Object.keys(ev).forEach(e => { if (!eps.includes(Number(e))) eps.push(Number(e)); });
+    eps.sort((a, b) => a - b);
+    let last = null;
+    Object.values(ev).forEach(e => { if (!last || (e.at || 0) > (last.at || 0)) last = e; });
+    const keys = eps.map((ep, i) => {
+      const e = ev[String(ep)];
+      const fresh = e && (Date.now() / 1000 - e.at) < 4;
+      return `<div class="sw-key ${fresh ? 'flash' : ''}">TOUCHE ${i + 1}<small>${e ? esc(EVENT[e.event] || e.event) + (e.presses > 1 ? ' ×' + e.presses : '') : '—'}</small></div>`;
+    }).join('');
+    return `
+      <div class="lcd"><div class="glyph">🎛️</div><div class="lcd-cap">${last ? `${esc(EVENT[last.event] || last.event)}${last.presses > 1 ? ' ×' + last.presses : ''} · ${esc(ago(last.at))}` : 'Aucun appui reçu'}</div></div>
+      <div class="sw-keys">${keys || '<div class="mt-note">Touches inconnues (en attente des données)</div>'}</div>
+      <div class="tiles">${battery(v)}${tile(String(eps.length), 'Touches')}</div>`;
+  }
+
+  function occupancyBody(n, v) {
+    const occ = v.occupied;
+    return `
+      <div class="lcd ${occ ? '' : 'dim'}"><div class="glyph">${occ ? '🚶' : '🫥'}</div><div class="lcd-state">${occ === true ? 'Présence' : occ === false ? 'Personne' : '—'}</div></div>
+      <div class="tiles">${v.illuminance_lx !== undefined ? tile(`${num(v.illuminance_lx, v.illuminance_lx >= 10 ? 0 : 1)}`, 'Lux') : ''}${battery(v)}</div>`;
+  }
+
+  function climateBody(n, v) {
+    return `
+      <div class="lcd"><div class="lcd-big">${v.temperature_c !== undefined ? num(v.temperature_c, 1) : '—'}<small>°C</small></div><div class="lcd-cap">Température</div></div>
+      <div class="tiles">${v.humidity_pct !== undefined ? tile(`${num(v.humidity_pct, 0)} %`, 'Humidité') : ''}${v.pressure_hpa !== undefined ? tile(`${num(v.pressure_hpa, 0)}`, 'hPa') : ''}${battery(v)}</div>`;
+  }
+
+  function contactBody(n, v) {
+    const closed = v.contact_closed;
+    return `
+      <div class="lcd ${closed === false ? '' : 'dim'}"><div class="glyph">${closed === false ? '🚪' : '🔒'}</div><div class="lcd-state">${closed === true ? 'Fermé' : closed === false ? 'Ouvert' : '—'}</div></div>
+      <div class="tiles">${battery(v)}</div>`;
+  }
+
+  function lockBody(n, v) {
+    const L = { locked:'Verrouillée', unlocked:'Déverrouillée', unlatched:'Pêne libéré', not_fully_locked:'Mal verrouillée', unknown:'—' };
+    return `
+      <div class="lcd"><div class="glyph">${v.lock_state === 'locked' ? '🔒' : '🔓'}</div><div class="lcd-state">${esc(L[v.lock_state] || '—')}</div></div>
+      <div class="tiles">${battery(v)}</div>
+      <div class="mt-ro">Commandes de serrure : pas encore disponibles</div>`;
+  }
+
+  function otherBody(n, v) {
+    const rows = Object.entries(v).filter(([k]) => !k.endsWith('_ep')).map(([k, x]) => tile(esc(typeof x === 'object' ? JSON.stringify(x) : x), k)).join('');
+    return `<div class="tiles">${rows || tile('—', 'Aucune valeur')}</div>`;
+  }
+
+  const BODY = { light: lightBody, plug: plugBody, switch: switchBody, occupancy: occupancyBody, climate: climateBody, contact: contactBody, lock: lockBody };
+
+  function threadLine(n) {
+    const t = n.thread;
+    if (!t) return n.values && n.values.wifi_rssi_dbm !== undefined ? `Wi-Fi : RSSI <code>${esc(n.values.wifi_rssi_dbm)} dBm</code><br>` : 'Réseau : —<br>';
+    return `Thread : ${esc(ROLE[t.role] || t.role || '—')} · RLOC16 <code>${hex4(t.rloc16)}</code> · canal ${esc(t.channel ?? '—')} · ${(t.neighbors || []).length} voisin(s)<br>`;
+  }
+
+  function card(n) {
+    const v = view(n);
+    const open = k => (openDetails[n.node_id] && openDetails[n.node_id].has(k)) ? ' open' : '';
+    const body = (BODY[n.kind] || otherBody)(n, v);
+    const info = n.info || {};
+    const warn = !n.available && n.error ? `<div class="mt-warn">${esc(n.error)}</div>` : '';
+    return `
+    <div class="mt-card ${n.available ? '' : 'down'}" data-node="${n.node_id}">
+      <div class="mt-head"><span class="mt-name" title="${esc(n.label)}">${esc(n.label)}</span>${badge(n)}</div>
+      ${warn}
+      <div class="dv"><div class="dv-brand">${brand(n)}</div>${body}${roNote(n)}</div>
+      <div class="mt-msg" data-msg></div>
+      <details class="mt-more" data-k="tech"${open('tech')}>
+        <summary>Informations techniques</summary>
+        <div class="mt-meta">
+          Nœud Pi5 <code>${n.node_id}</code> · ${esc(info.vendor || '—')} · <code>${esc(info.product || '—')}</code> · logiciel <code>${esc(info.sw || '—')}</code><br>
+          Liaison : ${esc(n.link)} · dernier rapport ${ago(n.last_report)} · intervalle max ${esc(n.max_interval_s ?? '—')} s · réabonnements ${esc(n.resubscriptions ?? 0)}${n.sleepy ? ' · appareil endormi' : ''}<br>
+          ${threadLine(n)}
+          Types : ${esc((n.kinds || []).map(k => KIND_LABEL[k] || k).join(', '))}${n.values && n.values.reboot_count !== undefined ? ` · redémarrages ${esc(n.values.reboot_count)}` : ''}
+          <div class="mt-actions">
+            <input class="mt-input" data-f="label" value="${esc(n.label)}" maxlength="64" style="flex:1;min-width:120px">
+            <button class="mt-btn" data-act="label">Renommer</button>
+          </div>
+          <div class="mt-actions">
+            <button class="mt-btn" data-act="resubscribe">Réabonner</button>
+            <button class="mt-btn danger" data-act="remove">Retirer du Pi5</button>
+            <label style="font-size:.72rem"><input type="checkbox" data-f="force"> oubli forcé</label>
+          </div>
+        </div>
+      </details>
+    </div>`;
+  }
+
+  function renderCard(n) {
+    const tab = tabOf(n);
+    const grid = document.querySelector(`.mt-grid[data-kind="${tab}"]`);
+    const old = document.querySelector(`.mt-card[data-node="${n.node_id}"]`);
+    if (old && editing.has(n.node_id)) return;
+    const keepMsg = old ? old.querySelector('[data-msg]').outerHTML : null;
+    const tmp = document.createElement('div'); tmp.innerHTML = card(n).trim();
+    const fresh = tmp.firstElementChild;
+    if (keepMsg) fresh.querySelector('[data-msg]').outerHTML = keepMsg;
+    if (old && old.parentElement === grid) old.replaceWith(fresh);
+    else { if (old) old.remove(); grid.appendChild(fresh); }
+  }
+
+  function sortGrids() {
+    KIND_TABS.forEach(kind => {
+      const grid = document.querySelector(`.mt-grid[data-kind="${kind}"]`);
+      const cards = [...grid.children];
+      const sorted = cards.slice().sort((a, b) => (nodes[a.dataset.node]?.label || '').localeCompare(nodes[b.dataset.node]?.label || '', 'fr'));
+      sorted.forEach((c, i) => { if (grid.children[i] !== c) grid.insertBefore(c, grid.children[i]); });
+      document.querySelector(`[data-empty="${kind}"]`).style.display = cards.length ? 'none' : '';
+    });
+  }
+
+  // ------------------------------------------------------------ actions
+  function msg(id, text, ok) {
+    const el = document.querySelector(`.mt-card[data-node="${id}"] [data-msg]`);
+    if (el) { el.textContent = text; el.className = 'mt-msg ' + (ok ? 'ok' : 'err'); }
+  }
+  async function post(url, body) {
+    const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {}) });
+    let j = {}; try { j = await r.json(); } catch (_) {}
+    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  async function command(id, body, optimistic, label) {
+    pending[id] = { values: { ...(pending[id] && Date.now() < pending[id].until ? pending[id].values : {}), ...optimistic }, until: Date.now() + 8000 };
+    editing.delete(id);
+    if (nodes[id]) renderCard(nodes[id]);
+    try {
+      await post(`/api/v1/matter/nodes/${id}/command`, body);
+      msg(id, `${label} — envoyé`, true);
+    } catch (e) {
+      delete pending[id]; if (nodes[id]) renderCard(nodes[id]);
+      msg(id, `Échec : ${e.message}`, false);
+    }
+  }
+  async function act(id, action, cardEl) {
+    const n = nodes[id]; if (!n) return;
+    const base = `/api/v1/matter/nodes/${id}`;
+    try {
+      if (action === 'label') {
+        const l = cardEl.querySelector('[data-f="label"]').value.trim();
+        await post(`${base}/label`, { label: l });
+        editing.delete(id); msg(id, `Renommé : ${l}`, true);
+      } else if (action === 'resubscribe') {
+        const j = await post(`${base}/resubscribe`, {});
+        msg(id, `Réabonnement relancé (${j.subscriptions ?? 0})`, true);
+      } else if (action === 'remove') {
+        const force = cardEl.querySelector('[data-f="force"]').checked;
+        if (!confirm(`Retirer « ${n.label} » de la fabric Pi5 ?\nLes autres fabrics (Home Assistant, Apple) ne sont pas touchées.${force ? "\nOubli forcé : le Pi5 l'oublie même si l'appareil ne répond pas." : ''}`)) return;
+        const j = await post(`${base}/remove`, { confirm: true, force });
+        msg(id, j.removed_on_device ? 'Retiré' : 'Oublié par le Pi5 (appareil non joint)', true);
+      }
+    } catch (e) { msg(id, `Échec : ${e.message}`, false); }
+  }
+
+  const panels = document.querySelectorAll('.mt-panel');
+  document.addEventListener('click', e => {
+    const c = e.target.closest('.mt-card[data-node]'); if (!c) return;
+    const id = Number(c.dataset.node), n = nodes[id]; if (!n) return;
+    const k = e.target.closest('button[data-cmd]');
+    if (k && k.dataset.cmd === 'toggle') {
+      const on = view(n).on === true;
+      command(id, { action: on ? 'off' : 'on' }, { on: !on }, on ? 'Arrêt' : 'Marche');
+      return;
+    }
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    b.disabled = true;
+    act(id, b.dataset.act, c).finally(() => { b.disabled = false; });
+  });
+  document.addEventListener('input', e => {
+    const c = e.target.closest('.mt-card[data-node]'); if (!c) return;
+    const id = Number(c.dataset.node);
+    editing.add(id);
+    const cmd = e.target.dataset.cmd;
+    if (cmd === 'brightness') c.querySelector('[data-out="bri"]').textContent = `${e.target.value} %`;
+    if (cmd === 'color_temp') c.querySelector('[data-out="ct"]').textContent = `${e.target.value} K`;
+  });
+  document.addEventListener('change', e => {
+    const c = e.target.closest('.mt-card[data-node]'); if (!c) return;
+    const id = Number(c.dataset.node), x = Number(e.target.value);
+    if (e.target.dataset.cmd === 'brightness') command(id, { action: 'brightness', value: x }, { brightness_pct: x, on: true }, `Luminosité ${x} %`);
+    else if (e.target.dataset.cmd === 'color_temp') command(id, { action: 'color_temp', value: x }, { color_temp_k: x }, `Couleur ${x} K`);
+  });
+  document.addEventListener('focusout', e => {
+    const c = e.target.closest && e.target.closest('.mt-card[data-node]');
+    if (c && e.target.dataset.f === 'label') setTimeout(() => editing.delete(Number(c.dataset.node)), 300);
+  });
+  document.addEventListener('focusin', e => {
+    const c = e.target.closest && e.target.closest('.mt-card[data-node]');
+    if (c && e.target.dataset.f === 'label') editing.add(Number(c.dataset.node));
+  });
+  document.addEventListener('toggle', e => {
+    const d = e.target.closest && e.target.closest('details[data-k]'); if (!d) return;
+    const c = d.closest('.mt-card[data-node]'); if (!c) return;
+    const id = c.dataset.node;
+    openDetails[id] = openDetails[id] || new Set();
+    d.open ? openDetails[id].add(d.dataset.k) : openDetails[id].delete(d.dataset.k);
+  }, true);
+
+  $('cm-go').addEventListener('click', async () => {
+    const code = $('cm-code').value.trim(), label = $('cm-label').value.trim();
+    const m = $('cm-msg');
+    if (!code) { m.textContent = 'Code manquant'; m.className = 'mt-msg err'; return; }
+    $('cm-go').disabled = true; m.textContent = 'Mise en service en cours… (jusqu\'à 3 min)'; m.className = 'mt-msg';
+    try {
+      const j = await post('/api/v1/matter/commission', { code, label: label || null });
+      $('cm-code').value = '';
+      m.textContent = `Mis en service : nœud ${j.node_id}`; m.className = 'mt-msg ok';
+    } catch (e) { m.textContent = `Échec : ${e.message}`; m.className = 'mt-msg err'; }
+    finally { $('cm-go').disabled = false; }
+  });
+
+  // ------------------------------------------------------------ onglets fixes
+  function renderGateway() {
+    const g = data.gateway || {}, s = g.stats || {};
+    const on = g.status === 'online';
+    $('gw-badge').className = 'mt-badge ' + (on ? 'mt-on' : g.status ? 'mt-off' : 'mt-unk');
+    $('gw-badge').textContent = on ? 'En ligne' : (g.status || 'Inconnue');
+    const rows = [
+      ['Version', esc(s.version || '—')],
+      ['Démarrée', s.started_at ? ago(s.started_at) : '—'],
+      ['Appareils', `${esc(s.available ?? '—')} en ligne / ${esc(s.nodes ?? '—')}`],
+      ['Libellé de fabric', esc(s.fabric_label || '—')],
+      ['Commandes', s.control_enabled ? `activées pour ${(s.control_allow || []).length} appareil(s) : ${esc((s.control_allow || []).join(', ') || 'aucun')}` : 'désactivées (lecture seule)'],
+    ];
+    $('gw-rows').innerHTML = rows.map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
+    $('mt-gw-banner').innerHTML = on ? '' : `<div class="mt-err">Passerelle matter-gateway ${g.status ? 'hors ligne' : 'jamais vue sur MQTT'} : les états affichés ne sont plus mis à jour.</div>`;
+    $('cm-nodes').innerHTML = data.nodes.slice().sort((a, b) => a.node_id - b.node_id).map(n => `<tr>
+      <td class="n">${n.node_id}</td><td>${esc(n.label)}</td><td>${esc(KIND_LABEL[n.kind] || n.kind)}</td><td>${esc((n.info && n.info.product) || '—')}</td>
+      <td>${badge(n)}</td><td class="n">${ago(n.last_report)}</td><td>${n.control ? 'Pi5' : 'lecture seule'}</td></tr>`).join('') || '<tr><td colspan="7" class="mt-empty">Aucun appareil</td></tr>';
+  }
+
+  function renderEvents() {
+    $('mt-events').innerHTML = (data.events || []).map(e => `<tr>
+      <td class="n">${new Date((e.at || 0) * 1000).toLocaleTimeString('fr-FR')}</td><td>${esc(e.label || ('Nœud ' + e.node_id))}</td>
+      <td class="n">${esc(e.endpoint)}</td><td>${esc(EVENT[e.event] || e.event)}${e.presses > 1 ? ' ×' + e.presses : ''}</td></tr>`).join('')
+      || '<tr><td colspan="4" class="mt-empty">Aucun appui depuis le démarrage du serveur</td></tr>';
+  }
+
+  const quality = (lqi, rssi) => {
+    if (lqi === 3 || (rssi !== null && rssi !== undefined && rssi >= -70)) return 'q-good';
+    if (lqi === 2 || (rssi !== null && rssi !== undefined && rssi >= -85)) return 'q-mid';
+    return 'q-bad';
+  };
+
+  function renderNetwork() {
+    const tnodes = data.nodes.filter(n => n.thread);
+    const byExt = {}, byRouterId = {};
+    data.otbr.filter(o => o.online).forEach(o => {
+      const r = { name: o.name, br: true, ext: o.ext_address, rloc16: o.rloc16, role: o.role, children: [], neighbors: 0 };
+      if (o.ext_address) byExt[o.ext_address] = r;
+      if (typeof o.rloc16 === 'number') byRouterId[o.rloc16 >> 10] = r;
+    });
+    tnodes.forEach(n => {
+      const t = n.thread;
+      if (t.role === 'router' || t.role === 'leader') {
+        const r = { name: n.label, node: n, ext: t.ext_address, rloc16: t.rloc16, inferred: t.rloc16_inferred, role: t.role, children: [], neighbors: (t.neighbors || []).length };
+        if (t.ext_address) byExt[t.ext_address] = r;
+        if (typeof t.rloc16 === 'number') byRouterId[t.rloc16 >> 10] = r;
+      }
+    });
+    const routers = Object.values(byExt).concat(Object.values(byRouterId).filter(r => !r.ext)).filter((r, i, a) => a.indexOf(r) === i);
+    const parentOf = n => {
+      const t = n.thread;
+      if (t.role === 'router' || t.role === 'leader') return null;
+      const p = (t.neighbors || []).find(x => !x.is_child) || (t.neighbors || [])[0];
+      if (p) return { r: (p.ext_address && byExt[p.ext_address]) || (typeof p.rloc16 === 'number' && byRouterId[p.rloc16 >> 10]) || null, link: p };
+      if (typeof t.rloc16 === 'number') return { r: byRouterId[t.rloc16 >> 10] || null, link: null };
+      return null;
+    };
+    const orphans = [];
+    tnodes.forEach(n => {
+      const p = parentOf(n);
+      if (p === null) return;
+      if (p.r) p.r.children.push({ n, link: p.link }); else orphans.push(n);
+    });
+    const parts = [...new Set(tnodes.map(n => n.thread.partition_id).concat(data.otbr.map(o => o.partition_id)).filter(x => typeof x === 'number'))];
+    const chans = [...new Set(tnodes.map(n => n.thread.channel).filter(x => typeof x === 'number'))];
+    const names = [...new Set(data.otbr.map(o => o.network_name).filter(Boolean))];
+    const leaders = [...new Set(data.otbr.map(o => o.leader_router_id).concat(tnodes.map(n => n.thread.leader_router_id)).filter(x => typeof x === 'number'))];
+    $('nw-summary').innerHTML = [
+      ['Réseau Thread', esc(names.join(', ') || '—')],
+      ['Partition', parts.length > 1 ? `<span class="q-bad">${parts.length} partitions : ${esc(parts.join(', '))}</span>` : esc(parts[0] ?? '—')],
+      ['Canal', esc(chans.join(', ') || '—')],
+      ['Routeur leader (id)', esc(leaders.join(', ') || '—')],
+      ['Routeurs vus', `${routers.length} (dont ${routers.filter(r => r.br).length} OTBR)`],
+      ['Appareils Thread Pi5', `${tnodes.filter(n => n.available).length} en ligne / ${tnodes.length}`],
+    ].map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
+
+    routers.sort((a, b) => (b.br - a.br) || a.name.localeCompare(b.name, 'fr'));
+    const chip = c => {
+      const l = c.link || {};
+      const q = l.lqi !== undefined || l.avg_rssi !== undefined ? ` <span class="${quality(l.lqi, l.avg_rssi ?? l.last_rssi)}">●</span>` : '';
+      return `<span class="chip ${c.n.sleepy ? 'sleepy' : ''}" title="${esc(c.n.label)}">${esc(c.n.label)}${q}</span>`;
+    };
+    $('nw-routers').innerHTML = routers.map(r => `
+      <div class="rt-card ${r.br ? 'br' : ''}">
+        <div class="rt-title"><span>${r.br ? '📶 ' : '🔁 '}${esc(r.name)}</span><span class="mt-badge ${r.role === 'leader' ? 'mt-wait' : 'mt-on'}">${esc(ROLE[r.role] || r.role || '—')}</span></div>
+        <div class="rt-sub">RLOC16 ${hex4(r.rloc16)}${r.inferred ? ' (déduit)' : ''}${r.node ? ` · ${r.neighbors} voisin(s)` : ''}</div>
+        ${r.children.length ? r.children.map(chip).join('') : '<span class="chip unknown">aucun enfant Pi5 connu</span>'}
+      </div>`).join('') + (orphans.length ? `<div class="rt-card"><div class="rt-title">Parent inconnu</div><div class="rt-sub">table des voisins pas encore reçue</div>${orphans.map(n => `<span class="chip unknown">${esc(n.label)}</span>`).join('')}</div>` : '');
+
+    $('nw-nodes').innerHTML = tnodes.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(n => {
+      const t = n.thread, p = parentOf(n);
+      let rel = '—', lk = '—';
+      if (p) {
+        rel = p.r ? esc(p.r.name) : 'inconnu';
+        if (p.link) lk = `<span class="${quality(p.link.lqi, p.link.avg_rssi ?? p.link.last_rssi)}">LQI ${esc(p.link.lqi ?? '—')} · ${esc(p.link.avg_rssi ?? p.link.last_rssi ?? '—')} dBm</span>`;
+      } else if (t.neighbors) {
+        rel = `${t.neighbors.length} voisin(s), ${t.neighbors.filter(x => x.is_child).length} enfant(s)`;
+      }
+      return `<tr><td>${esc(n.label)}${n.sleepy ? ' 💤' : ''}</td><td>${esc(ROLE[t.role] || t.role || '—')}</td><td class="n">${hex4(t.rloc16)}${t.rloc16_inferred ? '*' : ''}</td>
+        <td>${rel}</td><td class="n">${lk}</td><td>${badge(n)} <span class="n" style="font-size:.7rem;color:var(--muted)">${ago(n.last_report)}</span></td><td class="n">${esc(n.resubscriptions ?? 0)}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="mt-empty">Aucun appareil Thread sur la fabric Pi5</td></tr>';
+  }
+
+  function renderOtbr() {
+    const list = data.otbr.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    const down = list.filter(o => !o.online);
+    const parts = [...new Set(list.filter(o => o.online).map(o => o.partition_id))];
+    $('ob-banner').innerHTML = (down.length ? `<div class="mt-err">${down.length} OTBR hors ligne : ${down.map(o => `<b>${esc(o.name)}</b>${o.location ? ' (' + esc(o.location) + ')' : ''}`).join(', ')} — couper puis rétablir son alimentation USB.</div>` : '')
+      + (parts.length > 1 ? `<div class="mt-warn">Les OTBR ne sont pas dans la même partition Thread (${esc(parts.join(', '))}) : réseau scindé.</div>` : '');
+    $('ob-grid').innerHTML = list.map(o => `
+      <div class="mt-card ${o.online ? '' : 'down'}">
+        <div class="mt-head"><span class="mt-name">📶 ${esc(o.name)}</span>${o.online ? '<span class="mt-badge mt-on">En ligne</span>' : '<span class="mt-badge mt-off">Hors ligne</span>'}</div>
+        <div class="dv"><div class="dv-brand">${esc(o.location || 'OTBR')}</div>
+          <div class="lcd ${o.online ? '' : 'dim'}"><div class="lcd-state">${esc(o.online ? (ROLE[o.role] || o.role || '—') : 'Injoignable')}</div><div class="lcd-cap">Rôle Thread</div></div>
+          <div class="tiles">${tile(esc(o.num_routers ?? '—'), 'Routeurs')}${tile(esc(o.leader_router_id ?? '—'), 'Leader')}${tile(hex4(o.rloc16), 'RLOC16')}</div>
+        </div>
+        <div class="mt-meta">Adresse <code>${esc(o.host)}</code> · réseau <code>${esc(o.network_name || '—')}</code> · partition <code>${esc(o.partition_id ?? '—')}</code><br>
+          Dernière réponse ${ago(o.last_ok)} · vérifié ${ago(o.checked_at)}${o.error ? `<br><span style="color:var(--red)">${esc(o.error)}</span>` : ''}</div>
+      </div>`).join('') || '<div class="mt-card mt-empty">Aucun OTBR configuré dans la passerelle.</div>';
+  }
+
+  function renderCounts() {
+    const cnt = {}, bad = {};
+    data.nodes.forEach(n => { const t = tabOf(n); cnt[t] = (cnt[t] || 0) + 1; if (!n.available) bad[t] = (bad[t] || 0) + 1; });
+    document.querySelectorAll('[data-cnt]').forEach(el => {
+      const k = el.dataset.cnt;
+      if (k === 'otbr') {
+        const d = data.otbr.filter(o => !o.online).length;
+        el.textContent = data.otbr.length ? `(${data.otbr.length - d}/${data.otbr.length})` : '';
+        el.className = 'cnt' + (d ? ' bad' : '');
+        return;
+      }
+      el.textContent = cnt[k] ? `(${cnt[k]}${bad[k] ? ', ' + bad[k] + ' ✕' : ''})` : '';
+      el.className = 'cnt' + (bad[k] ? ' bad' : '');
+    });
+    ['lock', 'other'].forEach(k => { document.querySelector(`.mt-tab[data-tab="${k}"]`).hidden = !cnt[k]; });
+  }
+
+  async function load() {
+    try {
+      const r = await fetch('/api/v1/matter');
+      data = await r.json();
+      $('mt-ts').textContent = new Date().toLocaleTimeString('fr-FR');
+      const up = data.nodes.filter(n => n.available).length;
+      $('mt-count').textContent = `${up}/${data.nodes.length} appareil(s) en ligne · ${data.otbr.filter(o => o.online).length}/${data.otbr.length} OTBR`;
+      const seen = new Set();
+      for (const n of data.nodes) {
+        seen.add(String(n.node_id));
+        nodes[n.node_id] = n;
+        const p = pending[n.node_id];
+        if (p && Object.entries(p.values).every(([k, v]) => (n.values || {})[k] === v)) delete pending[n.node_id];
+        renderCard(n);
+      }
+      document.querySelectorAll('.mt-card[data-node]').forEach(c => { if (!seen.has(c.dataset.node)) { c.remove(); delete nodes[c.dataset.node]; } });
+      sortGrids(); renderCounts(); renderGateway(); renderEvents(); renderNetwork(); renderOtbr();
+    } catch (e) {
+      $('mt-ts').textContent = 'erreur : ' + e.message;
+    }
+  }
+
+  function selectTab(tab) {
+    document.querySelectorAll('.mt-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    panels.forEach(p => { p.hidden = p.dataset.panel !== tab; });
+    history.replaceState(null, '', location.pathname + TAB_HASH[tab]);
+  }
+  $('mt-tabs').addEventListener('click', e => { const t = e.target.closest('.mt-tab'); if (t) selectTab(t.dataset.tab); });
+  selectTab(Object.keys(TAB_HASH).find(k => TAB_HASH[k] === location.hash) || 'light');
+  load();
+  setInterval(load, 3000);
+})();
+</script>
+{% endblock %}
