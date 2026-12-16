@@ -282,7 +282,7 @@ portes, heure et redémarrage des relais (§ 4, § 6).
 | Élément | Dans HA | À faire avant le retrait |
 |---------|---------|--------------------------|
 | Température de la chambre 2 vers la régulation Shorai-32 | Automatisation active : toutes les 5 min, température du capteur Matter (Thingy:53, Thread) publiée sur `santuario/toshiba_rules/room/Shorai-32` (conservé) | Bloquant : sans elle, `energy-manager` n'a plus la température de la pièce. Remplacer la source (contrôleur Matter sur le Pi5 avec matter-rust, ou capteur BTHome lu par la passerelle) |
-| Matter et Thread | Intégrations `matter` et `thread` (capteur Matter ci-dessus) | matter-rust sur le Pi5, avec un routeur de bordure Thread |
+| Matter et Thread | Intégrations `matter` et `thread` (capteur Matter ci-dessus) | matter-rust sur le Pi5 : [TRANSITION-matter-pi5.md](TRANSITION-matter-pi5.md) |
 | Appareils ESPHome hors relais | Radars HLK-LD6001A et LD6001B, radar MR60BHA2, 4 caméras `xiao-cam`, par l'API native ; carte des radars (`radar_map_manager`, intégration ajoutée) | Envoi MQTT (comme les relais) ou autre lecture ; `api: reboot_timeout: 0s` sur chacun avant le retrait |
 | Automatisations DEYE (`deye_surproduction.yaml`) | Actives, mais elles agissent sur les entités de l'intégration `solarman`, désactivée par l'utilisateur : sans effet | Rien à reprendre : la commande du DEYE est dans `energy-manager` (`deye_command`). À supprimer avec HA |
 | Export quotidien des entités | Automatisation vers un script interne à HA | Sans objet sans HA |

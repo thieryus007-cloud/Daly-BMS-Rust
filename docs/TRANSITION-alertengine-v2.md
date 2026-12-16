@@ -438,7 +438,8 @@ Objectif de l'utilisateur : pouvoir retirer Home Assistant. Ordre retenu : le BL
 XIAO en BTHome), reçu par le Pi5 (radio interne et dongle USB) et par les relais BLE ESPHome ;
 Matter ensuite, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5, une fois
 le BLE en place. Les BMS et les MPPT restent dans NeoMind tels quels, sans autre travail pour
-l'instant. Suivi détaillé du BLE : [TRANSITION-ble-pi5.md](TRANSITION-ble-pi5.md).
+l'instant. Suivi détaillé du BLE : [TRANSITION-ble-pi5.md](TRANSITION-ble-pi5.md) ; de Matter :
+[TRANSITION-matter-pi5.md](TRANSITION-matter-pi5.md).
 
 | Élément | État relevé le 15/12 |
 |---------|----------------------|

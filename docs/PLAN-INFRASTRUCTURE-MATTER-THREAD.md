@@ -1,5 +1,8 @@
 # Plan de mise en œuvre — Infrastructure Matter over Thread (Santuario)
 
+> **Réseau Thread réel et contrôleur Matter du Pi5 (décision du 15/12/2026, matter-rust) :**
+> voir [TRANSITION-matter-pi5.md](TRANSITION-matter-pi5.md).
+
 > **Objectif :** permettre à Homey Self-Hosted Server (Mac Mini) de découvrir et commander automatiquement des appareils Matter-over-Thread construits sur des XIAO nRF54LM20A, via un OpenThread Border Router (OTBR) hébergé sur le Raspberry Pi 5.
 >
 > **Date de rédaction :** 12 juillet 2026
