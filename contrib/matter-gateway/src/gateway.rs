@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use matter_codec::Tag;
 use matter_controller::{
-    AttributeReport, CommandPath, EventPath, EventReport, ImStatus, InvokeResult,
-    MatterController, NodeInfo, ReadPath, SubscriptionEvent, Value,
+    AttributePath, AttributeReport, CommandPath, EventPath, EventReport, ImStatus,
+    InvokeResult, MatterController, NodeInfo, ReadPath, SubscriptionEvent, Value,
 };
 use serde::Serialize;
 use serde_json::{json, Value as Json};
@@ -27,6 +27,8 @@ const BACKOFF_MIN: Duration = Duration::from_secs(10);
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
 const COMMISSION_TIMEOUT: Duration = Duration::from_secs(180);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+/// Relecture complète après des rapports perdus (appareil endormi : délai long).
+const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[must_use]
 pub fn now_s() -> u64 {
@@ -68,6 +70,10 @@ pub struct NodeEntry {
     pub last_error: Option<String>,
     pub max_interval: Option<u16>,
     pub resubscriptions: u64,
+    /// Rapports perdus (file pleine) depuis le démarrage.
+    pub lagged: u64,
+    /// Relecture complète en cours après une perte.
+    pub resyncing: bool,
     pub max_event_number: Option<u64>,
     pub last_events: BTreeMap<u16, Json>,
     pub dirty: bool,
@@ -85,6 +91,8 @@ impl NodeEntry {
             last_error: None,
             max_interval: None,
             resubscriptions: 0,
+            lagged: 0,
+            resyncing: false,
             max_event_number: None,
             last_events: BTreeMap::new(),
             dirty: true,
@@ -196,7 +204,10 @@ impl Gateway {
                                     });
                                 }
                                 Some(SubscriptionEvent::Lagged { dropped }) => {
-                                    tracing::warn!(node = node_id, dropped, "rapports perdus (retard)");
+                                    tracing::warn!(node = node_id, dropped, "rapports perdus (retard) : relecture complète");
+                                    let n = u64::try_from(dropped).unwrap_or(u64::MAX);
+                                    self.update(node_id, |e| e.lagged = e.lagged.saturating_add(n));
+                                    self.clone().spawn_resync(node_id);
                                 }
                                 Some(_) => {}
                             },
@@ -231,14 +242,52 @@ impl Gateway {
     }
 
     fn on_report(&self, node_id: u64, r: AttributeReport) {
-        let p = r.path;
-        // Listes globales (attributs, commandes, événements) et révision : inutiles ici.
-        if matches!(p.attribute, 0xFFF8..=0xFFFB | 0xFFFD) {
+        if skipped(&r.path) {
             return;
         }
         self.update(node_id, |e| {
-            e.attrs.insert((p.endpoint, p.cluster, p.attribute), r.value);
+            e.attrs.insert((r.path.endpoint, r.path.cluster, r.path.attribute), r.value);
             e.last_report = Some(now_s());
+        });
+    }
+
+    /// Relit tous les attributs du nœud (une lecture ne passe pas par la file
+    /// de l'abonnement, elle ne peut pas déborder). Une seule à la fois.
+    fn spawn_resync(self: Arc<Self>, node_id: u64) {
+        {
+            let mut nodes = lock(&self.nodes);
+            let Some(e) = nodes.get_mut(&node_id) else { return };
+            if e.resyncing {
+                return;
+            }
+            e.resyncing = true;
+        }
+        tokio::spawn(async move {
+            let node = self.controller.node(node_id);
+            let res = tokio::time::timeout(RESYNC_TIMEOUT, node.read(&[ReadPath::all()])).await;
+            let items = match res {
+                Ok(Ok(items)) => Some(items),
+                Ok(Err(err)) => {
+                    tracing::warn!(node = node_id, "relecture complète impossible : {err}");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!(node = node_id, "relecture complète : pas de réponse");
+                    None
+                }
+            };
+            let count = items.as_ref().map_or(0, Vec::len);
+            self.update(node_id, |e| {
+                for (p, v) in items.into_iter().flatten() {
+                    if !skipped(&p) {
+                        e.attrs.insert((p.endpoint, p.cluster, p.attribute), v);
+                    }
+                }
+                e.resyncing = false;
+            });
+            if count > 0 {
+                tracing::info!(node = node_id, attributs = count, "relecture complète faite");
+            }
         });
     }
 
@@ -316,6 +365,7 @@ impl Gateway {
             "last_report": e.last_report,
             "max_interval_s": e.max_interval,
             "resubscriptions": e.resubscriptions,
+            "lagged": e.lagged,
             "error": e.last_error,
             "values": model::derive_values(&e.attrs),
             "last_events": e.last_events,
@@ -625,6 +675,12 @@ impl Gateway {
         tracing::info!(node = node_id, on_device = attempt.is_ok(), "nœud retiré");
         Ok(json!({ "ok": true, "removed_on_device": attempt.is_ok() }))
     }
+}
+
+
+/// Listes globales (attributs, commandes, événements) et révision : inutiles ici.
+fn skipped(p: &AttributePath) -> bool {
+    matches!(p.attribute, 0xFFF8..=0xFFFB | 0xFFFD)
 }
 
 #[cfg(test)]

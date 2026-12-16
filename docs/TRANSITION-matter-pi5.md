@@ -273,8 +273,13 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      (HA affiche 0,05 Hz) : la passerelle corrige (50,0 Hz). Le détecteur MYGGSPRAY
      « Présence-escalier-2 » a suivi (13 s) : pas de présence, 162 lx, pile 100 % et 2,89 V
      identiques à HA ; l'appareil fixe son intervalle maximal à 1800 s (comme avec HA).
+     Le bouton BILRESA a suivi (9 s, appuis de l'utilisateur pour le réveiller) : pile
+     93 % et 2,95 V identiques à HA, appui simple du bouton 2 reçu. File de rapports pleine
+     (256, `Lagged`) vue au premier rapport du BILRESA et une fois sur l'ampoule, cause non
+     trouvée : la passerelle relit alors tous les attributs et compte les pertes (`lagged`).
      Mémoire : 7 Mo. Services de production : PID inchangés.
-   - Reste : mettre en service un appareil de chaque autre type (contact, bouton) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
+   - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
+     l'utilisateur) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
      service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
@@ -313,12 +318,12 @@ Réponses du 16/12 :
 
 Questions ouvertes :
 
-1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge et
-   MYGGSPRAY Présence-escalier-2 : faits ; MYGGBETT, BILRESA), puis tous les appareils
-   présents ? Le 16/12, HA lui-même échoue toutes les heures à s'abonner au MYGGBETT et à
+1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge,
+   MYGGSPRAY Présence-escalier-2 et BILRESA : faits ; MYGGBETT : plus tard), puis tous les
+   appareils présents ? Le 16/12, HA lui-même échoue toutes les heures à s'abonner au MYGGBETT et à
    un autre nœud (0x1d), et le BILRESA ne répond pas hors appui : l'ouverture de fenêtre
-   du MYGGBETT n'a pas abouti (aucune réponse) ; le BILRESA demandera un appui sur un
-   bouton au moment de l'ouverture. Chaque
+   du MYGGBETT n'a pas abouti (aucune réponse) ; le BILRESA a demandé des appuis sur un
+   bouton pendant l'ouverture. Chaque
    ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
    Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
