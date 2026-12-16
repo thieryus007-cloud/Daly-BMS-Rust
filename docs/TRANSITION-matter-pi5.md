@@ -10,8 +10,10 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
 (`matter-gateway.service`, utilisateur `matter-gateway`, état repris de l'essai), commandes
 désactivées, 4 appareils dans la fabric du Pi5 (ampoule, prise, détecteur de présence,
-bouton). La page `/dashboard/matter` est écrite et testée mais pas déployée :
-`daly-bms-server` de production ne l'a pas encore.
+bouton). La page `/dashboard/matter` est en production depuis le 16/12 14:11Z
+(`daly-bms-server` compilé depuis b02b8f9 ; retour arrière :
+`/usr/local/bin/daly-bms-server.bak-20261216-avant-matter`). `energy-manager` redémarre
+avec `daly-bms` (`PartOf=daly-bms.service`).
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -288,8 +290,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
      Mémoire : 7 Mo. Services de production : PID inchangés.
    - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
-     l'utilisateur) ; déployer la page (nouvelle version de `daly-bms-server`, redémarrage du
-     service de production) ; fusionner la branche dans `main` pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
+     l'utilisateur) ; fusionner la branche dans `main` (une seule branche au final) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
      service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
@@ -337,8 +338,8 @@ Questions ouvertes :
    ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
    Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
-3. Déploiement de la page (nouvelle version de `daly-bms-server`) et fusion dans `main` :
-   à l'accord de l'utilisateur. Le service `matter-gateway` est déployé (accord du 16/12).
+3. Fusion de `feat/matter-gateway` dans `main` : à l'accord de l'utilisateur. Service
+   `matter-gateway` et page `/dashboard/matter` déployés (accords du 16/12).
 
 ## 5. Contrôles en lecture seule
 
