@@ -86,6 +86,17 @@ sudo systemctl daemon-reload && sudo systemctl enable --now matter-gateway
 journalctl -u matter-gateway -f
 ```
 
+Reprendre l'état d'une passerelle de test (fabric déjà créée, appareils déjà mis en service) :
+arrêter d'abord le processus de test (jamais deux contrôleurs sur la même fabric), puis copier
+`controller.bin` et `labels.json` dans `/var/lib/matter-gateway/` (0700, fichiers 0600,
+propriétaire `matter-gateway`) avant le premier démarrage du service. Sans état, le service
+crée une nouvelle fabric et les appareils déjà mis en service ne sont plus joignables.
+
+Sur le Pi5, la comptabilité mémoire des cgroups est désactivée (`cgroup_disable=memory`) :
+`MemoryHigh` et `MemoryMax` de l'unité n'y ont pas d'effet (mémoire mesurée : environ 7 Mo).
+
+Les versions des dépendances du binaire déployé sont figées par `Cargo.lock`.
+
 `/var/lib/matter-gateway/controller.bin` contient les clés de la fabric du Pi5, en clair :
 le garder en 0600, en faire une sauvegarde chiffrée hors dépôt. Le perdre oblige à remettre en
 service tous les appareils ; le divulguer donne le contrôle des appareils.

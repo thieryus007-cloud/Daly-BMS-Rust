@@ -5,11 +5,13 @@ Home Assistant (HA). Le BLE est fait ([TRANSITION-ble-pi5.md](TRANSITION-ble-pi5
 maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5
 (décision du 15/12/2026, [TRANSITION-alertengine-v2.md](TRANSITION-alertengine-v2.md) § 4.3).
 
-État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 en cours sur la branche
-`feat/matter-gateway` (non fusionnée, non envoyée) : passerelle `contrib/matter-gateway` et page
-`/dashboard/matter` écrites et testées ; la passerelle tourne **en processus de test** sur le Pi5
-(pas en service systemd), commandes désactivées, avec un seul appareil dans la fabric du Pi5
-(l'ampoule de l'étape 2). `daly-bms-server` de production n'a pas la page (pas de déploiement).
+État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : branche
+`feat/matter-gateway` envoyée (pas encore fusionnée dans `main`). La passerelle
+`contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
+(`matter-gateway.service`, utilisateur `matter-gateway`, état repris de l'essai), commandes
+désactivées, 4 appareils dans la fabric du Pi5 (ampoule, prise, détecteur de présence,
+bouton). La page `/dashboard/matter` est écrite et testée mais pas déployée :
+`daly-bms-server` de production ne l'a pas encore.
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -266,8 +268,9 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
      `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 60 vérifications
      réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
-   - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test (état en
-     `/mnt/nvme/pi5-home/matter-gw/state`, 0700), commandes désactivées, 4 OTBR interrogés.
+   - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test, commandes
+     désactivées, 4 OTBR interrogés ; depuis le 16/12 13:54Z, service systemd avec l'état de
+     l'essai (copie de test arrêtée, son état renommé `state.migre-vers-service-20261216`).
      L'ampoule « Lumière Thiery » a été mise en service par l'API de la passerelle (fenêtre
      ouverte par HA, code passé par l'entrée standard) en 5 s : valeurs publiées sur MQTT
      identiques à HA (marche, niveau 66, 454 mireds = 2203 K contre 2202 K arrondi par HA),
@@ -280,10 +283,13 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      Le bouton BILRESA a suivi (9 s, appuis de l'utilisateur pour le réveiller) : pile
      93 % et 2,95 V identiques à HA, appui simple du bouton 2 reçu. File de rapports pleine
      (256, `Lagged`) vue au premier rapport du BILRESA et une fois sur l'ampoule, cause non
-     trouvée : la passerelle relit alors tous les attributs et compte les pertes (`lagged`).
+     trouvée sur le moment : la passerelle relit alors tous les attributs et compte les pertes
+     (`lagged`). Relecture du MYGGSPRAY : 258 attributs pour 2 perdus (258 − 256) : la file
+     déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
      Mémoire : 7 Mo. Services de production : PID inchangés.
    - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
-     l'utilisateur) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
+     l'utilisateur) ; déployer la page (nouvelle version de `daly-bms-server`, redémarrage du
+     service de production) ; fusionner la branche dans `main` pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
      service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
@@ -331,8 +337,8 @@ Questions ouvertes :
    ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
    Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
-3. Déploiement (service systemd, nouvelle version de `daly-bms-server` avec la page) et
-   fusion dans `main` : à l'accord de l'utilisateur.
+3. Déploiement de la page (nouvelle version de `daly-bms-server`) et fusion dans `main` :
+   à l'accord de l'utilisateur. Le service `matter-gateway` est déployé (accord du 16/12).
 
 ## 5. Contrôles en lecture seule
 
@@ -358,13 +364,11 @@ cd /mnt/nvme/pi5-home/matter-test && ./target/debug/examples/pi5_mdns_check
 ```
 
 ```bash
-# Pi5 : passerelle de test de l'étape 3 (processus lancé à la main, pas un service)
-pgrep -x matter-gateway                    # jamais pgrep -f : il trouve aussi la session ssh
+# Pi5 : service matter-gateway (jamais pgrep -f : il trouve aussi la session ssh)
+systemctl status matter-gateway; sudo journalctl -u matter-gateway -n 50 --no-pager -o cat
 curl -s 127.0.0.1:8091/api/health; curl -s 127.0.0.1:8091/api/nodes; curl -s 127.0.0.1:8091/api/otbr
 mosquitto_sub -h 127.0.0.1 -t 'santuario/matter/#' -v -W 5
-tail -n 50 /mnt/nvme/pi5-home/matter-gw/run/gateway.log
-# Relance (depuis /mnt/nvme/pi5-home/matter-gw) ; arrêt : kill <PID> (arrêt propre, statut offline)
-RUST_LOG=info nohup ./target/release/matter-gateway --config run/config.toml >> run/gateway.log 2>&1 &
+# Ne jamais relancer la copie de test /mnt/nvme/pi5-home/matter-gw en même temps que le service.
 ```
 
 Mise en service par la passerelle : ouvrir la fenêtre dans HA
