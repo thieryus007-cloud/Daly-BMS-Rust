@@ -100,8 +100,12 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
   la partition 622123239 (leader : routeur 55, 8 routeurs), d'après leur `GET /node`.
   `esp-ot-br-01` (192.168.1.12, RDC) est **hors du réseau** le 16/12 : pas de ping, ARP en
   échec, absent de `_meshcop._udp`. `esp-ot-br-02` (192.168.1.13, Étage), routeur dans la
-  même partition à 12:42Z, ne répond plus depuis 13:08Z au plus tard (même symptôme).
-  La passerelle journalise maintenant chaque passage hors ligne et chaque retour. Son firmware n'a pas de redémarrage par le réseau :
+  même partition à 12:42Z, ne répondait plus à 13:08Z ; ni IPv4 ni IPv6 sur le Wi-Fi,
+  même après plusieurs redémarrages à son emplacement (utilisateur). Branché sur un port
+  USB du PC, il a rejoint le Wi-Fi à 13:46Z et redevient routeur (console enregistrée en
+  continu sur le PC pour voir s'il décroche). La carte branchée en USB sur le PC depuis
+  septembre est `esp-ot-br-04`. La passerelle journalise chaque passage hors ligne et
+  chaque retour. Son firmware n'a pas de redémarrage par le réseau :
   l'utilisateur doit couper son alimentation USB (demandé le 16/12, l'utilisateur veut les
   4 OTBR présents). Leader d'après le projet OTBR (septembre) : SMLight Nano MG24
   (192.168.1.11), non revérifié.
