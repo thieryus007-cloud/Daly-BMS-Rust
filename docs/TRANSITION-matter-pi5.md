@@ -8,12 +8,13 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : code dans `main`
 (fusion e16cf1e, branche supprimée). La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
-(`matter-gateway.service`, utilisateur `matter-gateway`, état repris de l'essai), commandes
-désactivées, 4 appareils dans la fabric du Pi5 (ampoule, prise, détecteur de présence,
-bouton). La page `/dashboard/matter` est en production depuis le 16/12 14:11Z
-(`daly-bms-server` compilé depuis b02b8f9 ; retour arrière :
-`/usr/local/bin/daly-bms-server.bak-20261216-avant-matter`). `energy-manager` redémarre
-avec `daly-bms` (`PartOf=daly-bms.service`).
+(`matter-gateway.service`, utilisateur `matter-gateway`), 19 appareils dans la fabric du
+Pi5, commandes activées pour les lampes et les prises (§ 3, étape 6). La page
+`/dashboard/matter` est en production, cartes de style Home Assistant, une carte par type
+d'appareil (`daly-bms-server` compilé depuis 03a87af, déployé le 16/12 17:37Z ; retour
+arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-cartes-ha`, page à cartes de
+type Shorai ; `…bak-20261216-avant-matter`, binaire sans la page). `energy-manager`
+redémarre avec `daly-bms` (`PartOf=daly-bms.service`).
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -100,21 +101,16 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
 
 ### 1.3 Réseau Thread « Santuario » vu du Pi5
 
-- Routeurs de bordure : `esp-ot-br-03` et `-04` (192.168.1.14 et .15) sont routeurs dans
-  la partition 622123239 (leader : routeur 55, 8 routeurs), d'après leur `GET /node`.
-  `esp-ot-br-01` (192.168.1.12, RDC) est **hors du réseau** le 16/12 : pas de ping, ARP en
-  échec, absent de `_meshcop._udp`. `esp-ot-br-02` (192.168.1.13, Étage), routeur dans la
-  même partition à 12:42Z, ne répondait plus à 13:08Z ; ni IPv4 ni IPv6 sur le Wi-Fi,
-  même après plusieurs redémarrages à son emplacement (utilisateur). Branché sur un port
-  USB du PC, il a rejoint le Wi-Fi à 13:46Z et redevient routeur (console enregistrée en
-  continu sur le PC pour voir s'il décroche). La carte branchée en USB sur le PC depuis
-  septembre est `esp-ot-br-04`. La passerelle journalise chaque passage hors ligne et
-  chaque retour. Son firmware n'a pas de redémarrage par le réseau :
-  l'utilisateur doit couper son alimentation USB (demandé le 16/12, l'utilisateur veut les
-  4 OTBR présents). Leader d'après le projet OTBR (septembre) : SMLight Nano MG24
-  (192.168.1.11), non revérifié.
+- Routeurs de bordure : les 4 OTBR (`esp-ot-br-01` à `-04`, 192.168.1.12 à .15) sont
+  routeurs dans la partition 622123239 (9 routeurs) le 16/12 à 17:40Z, d'après la
+  passerelle (`GET /node` de chacun). `esp-ot-br-01` et `-02` sont alimentés par les ports
+  USB du PC. La passerelle journalise chaque passage hors ligne et chaque retour, et la page
+  les affiche (onglet OTBR). Le firmware n'a pas de redémarrage par le réseau : un OTBR
+  injoignable se redémarre en coupant son alimentation USB (c'est ce qui a remis
+  `esp-ot-br-01` et `-02` en ligne le 16/12). Leader d'après le projet OTBR (septembre) :
+  SMLight Nano MG24 (192.168.1.11), non revérifié.
 - Le Pi5 (Wi-Fi `wlan0`, NetworkManager) a une route vers le préfixe Thread, apprise par les
-  annonces de routeur, avec les trois routeurs de bordure comme passerelles
+  annonces de routeur, avec les quatre routeurs de bordure comme passerelles
   (`ip -6 route | grep "proto ra"`). Ping IPv6 d'une ampoule et d'une prise : 0 % de perte,
   47 à 142 ms. `forwarding=1` sur toutes les interfaces : relevé, origine probable du script
   OTBR de juillet, ne pas changer sans raison.
@@ -265,11 +261,13 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      exemple de configuration, README) ; dans `daly-bms-server` : registre `matter.rs`, API
      `/api/v1/matter` (lecture et relais vers la passerelle), page `/dashboard/matter`
      (onglets Lampes, Prises, Boutons, Présence, Température, Contacts, Serrures et Autres
-     s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes sur le modèle des Shorai),
-     section `[matter] gateway_url`.
+     s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes de style Home Assistant :
+     Tile, curseurs de luminosité et de couleur, interrupteur de prise, carte Entité pour la
+     température ; un appareil à plusieurs types, comme le Thingy:53, a une carte dans
+     chaque onglet concerné), section `[matter] gateway_url`.
    - Tests : passerelle 24 tests réussis, clippy pedantic sans avertissement (copie
      `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
-     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 60 vérifications
+     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 72 vérifications
      réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
    - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test, commandes
      désactivées, 4 OTBR interrogés ; depuis le 16/12 13:54Z, service systemd avec l'état de
