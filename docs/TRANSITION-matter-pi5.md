@@ -5,8 +5,8 @@ Home Assistant (HA). Le BLE est fait ([TRANSITION-ble-pi5.md](TRANSITION-ble-pi5
 maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5
 (décision du 15/12/2026, [TRANSITION-alertengine-v2.md](TRANSITION-alertengine-v2.md) § 4.3).
 
-État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : branche
-`feat/matter-gateway` envoyée (pas encore fusionnée dans `main`). La passerelle
+État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : code dans `main`
+(fusion e16cf1e, branche supprimée). La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
 (`matter-gateway.service`, utilisateur `matter-gateway`, état repris de l'essai), commandes
 désactivées, 4 appareils dans la fabric du Pi5 (ampoule, prise, détecteur de présence,
@@ -258,8 +258,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      ouverture et mise en service sans copier de code à la main ; choisir l'identifiant
      fabricant de la fabric du service (0xFFF1 par défaut, « Test Vendor » dans HA) ; la
      fabric du service ne pourra être retirée que par un autre administrateur.
-3. **Service `matter-gateway`** — en cours (branche `feat/matter-gateway`, worktree
-   `C:\dmw` ; une seule branche à garder : elle sera fusionnée dans `main` puis supprimée).
+3. **Service `matter-gateway`** — en service (code dans `main`, fusion e16cf1e).
    - Écrit : `contrib/matter-gateway` (passerelle, unité systemd, utilisateur système,
      exemple de configuration, README) ; dans `daly-bms-server` : registre `matter.rs`, API
      `/api/v1/matter` (lecture et relais vers la passerelle), page `/dashboard/matter`
@@ -290,8 +289,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
      Mémoire : 7 Mo. Services de production : PID inchangés.
    - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
-     l'utilisateur) ; fusionner la branche dans `main` (une seule branche au final) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
-     service systemd et de la page, avec l'accord de l'utilisateur.
+     l'utilisateur), pour valider l'onglet Contacts avec un vrai capteur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
    `C:\ncs\projects\Thingy53\thingy53_project_notes.md`, constat n°5). Son firmware vient de
@@ -338,8 +336,8 @@ Questions ouvertes :
    ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
    Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.
-3. Fusion de `feat/matter-gateway` dans `main` : à l'accord de l'utilisateur. Service
-   `matter-gateway` et page `/dashboard/matter` déployés (accords du 16/12).
+3. Service `matter-gateway`, page `/dashboard/matter` et fusion dans `main` : faits
+   (accords du 16/12).
 
 ## 5. Contrôles en lecture seule
 
