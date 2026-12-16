@@ -10,13 +10,16 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
 (`matter-gateway.service`, utilisateur `matter-gateway`), 19 appareils dans la fabric du
 Pi5, commandes activées pour les lampes et les prises (§ 3, étape 6). La page
-`/dashboard/matter` est en production, cartes de style Home Assistant, une carte par type
-d'appareil (`daly-bms-server` compilé depuis 03a87af, déployé le 16/12 17:37Z ; retour
-arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-cartes-ha`, page à cartes de
-type Shorai ; `…bak-20261216-avant-matter`, binaire sans la page). `energy-manager`
-redémarre avec `daly-bms` (`PartOf=daly-bms.service`). Couleur des lampes, fenêtre de
-détail (comme le « more-info » de HA) et historique : dans `main`, **pas encore déployés**
-(ni la passerelle, ni `daly-bms-server`).
+`/dashboard/matter` est en production : cartes de style Home Assistant, une carte par type
+d'appareil, fenêtre de détail comme le « more-info » de HA (couleur, blancs, historique,
+activité). `daly-bms-server` compilé depuis adcf113, déployé le 16/12 19:03Z ; retour
+arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-historique` (cartes HA sans
+fenêtre de détail ni historique), `…bak-20261216-avant-cartes-ha` (cartes de type Shorai),
+`…bak-20261216-avant-matter` (binaire sans la page). `energy-manager` redémarre avec
+`daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis adcf113 (couleur hs/xy),
+redémarrée le 16/12 18:53Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261216-avant-couleur`. L'historique Matter commence au
+16/12 19:03Z (`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris.
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -347,10 +350,12 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =
    niveau 99, 4405 K). La LED du Thingy:53 ne fait que marche et arrêt (pas de variation dans
    son firmware). Serrure : indisponible dans HA, pas encore en service.
-   Couleur : les ampoules de couleur (Lumière Thiery, Viviana, SDB3, KAJPLATS Cuisine)
-   annoncent les modes xy et température de couleur, comme dans HA ; la passerelle convertit
+   Couleur : les ampoules de couleur (Lumière Thiery, Éclairage SDB2 822, Viviana, SDB3,
+   KAJPLATS Cuisine) annoncent les modes xy et température de couleur, comme dans HA ; la passerelle convertit
    teinte et saturation en xy avec la formule de HA (`color_hs_to_xy`), et envoie
-   `MoveToHueAndSaturation` aux lampes qui ont ce mode.
+   `MoveToHueAndSaturation` aux lampes qui ont ce mode. Essai du 16/12 sur Lumière Thiery
+   (teinte 0°, saturation 100 %, par l'API de `daly-bms-server`) : xy relu 0,7006 ; 0,2993,
+   la valeur calculée par HA.
 7. **Retrait de la fabric HA** : tout à la fin, avec le reste du retrait de HA
    (TRANSITION-ble-pi5.md § 5.2).
 
