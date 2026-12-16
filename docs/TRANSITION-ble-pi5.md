@@ -19,7 +19,7 @@ ESPHome sous PowerShell uniquement.
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
 | Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
-| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | Code dans `main` (fusion `3301b01` du 15/12), testé sur le Pi5 (140 tests, clippy sans avertissement), binaire release validé par `--check-config`. **Pas encore déployée** : le redémarrage de `daly-bms` attend l'accord de l'utilisateur (§ 4.1) |
+| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service depuis le 16/12 (08:16)**, `main` @ `c86f5fa`, déployée avec l'accord de l'utilisateur ; retour arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-ble` (§ 4.1) |
 | NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
 | Heure du réseau local | chrony sur le Pi5, serveur pour 192.168.1.0/24 (§ 6) |
@@ -181,7 +181,19 @@ l'abonnement ne reçoit pas d'heure de réception : la page n'affiche que les da
 (`last_seen` de la passerelle pour les portes).
 
 Déploiement : procédure de `TRANSITION-alertengine-v2.md` § 5.2 (sauvegarde du binaire,
-`--check-config`, `deploy-pi5.sh`), après accord de l'utilisateur.
+`--check-config`, `deploy-pi5.sh`), après accord de l'utilisateur. Déployée le 16/12 à 08:16
+(`main` @ `c86f5fa`) : seul `daly-bms` redéployé, `energy-manager` redémarré avec lui
+(`PartOf=daly-bms.service`, même binaire), `test-api.sh` 22/22. Contrôles faits après
+démarrage : `GET /api/v1/ble` (passerelle, 3 relais, portes), page et lien du menu présents
+sur les autres pages, refus sans confirmation (400) et pour un relais absent (409), sans
+publication. Le bouton « Redémarrer » n'a pas été essayé sur un relais en service.
+
+Retour arrière : `sudo install -m 755 /usr/local/bin/daly-bms-server.bak-20261216-avant-ble
+/usr/local/bin/daly-bms-server && sudo systemctl restart daly-bms`. L'ancien binaire ignore
+les topics BLE ; rien d'autre à défaire.
+
+Compilation sur le Pi5 hors `deploy-pi5.sh` : un `bash -c` lancé par `nohup setsid` ne charge
+pas `~/.cargo/env` (« rustup: not found ») ; le préfixer par `. $HOME/.cargo/env;`.
 
 ### 4.2 NeoMind
 
@@ -213,10 +225,36 @@ découverte (« legacy 1:1 topic bind » dans son journal).
 
 ### 5.1 BLE
 
-1. Déployer la page « Relais BLE » (§ 4.1) : accord de l'utilisateur.
+1. `xiao-ble-proxy-4` : redémarrages et pertes de Wi-Fi d'origine inconnue (§ 5.1.1).
 2. `xiao-ble-proxy-3` : téléverser `proxy-3.yaml` quand il sera rebranché (accord de l'utilisateur).
 3. Appareils BLE autres que les portes, reçus aujourd'hui par HA via les relais (brosse à dents
    Oral-B, iBeacon) : décider s'ils sont repris. La passerelle ne publie que le BTHome.
+
+#### 5.1.1 `xiao-ble-proxy-4` : redémarrages et pertes de Wi-Fi
+
+Le 16/12, firmware du 15/12 (21:11:49), après 10 h 51 min de fonctionnement sans coupure :
+
+| Heure | Source | Fait |
+|-------|--------|------|
+| 08:07:28 | HA (API native) | Dernière durée de fonctionnement normale (39 064 s), signal Wi-Fi −58 dBm |
+| ≈ 08:07:40 | MQTT | Redémarrage : reconnexion à 08:07:43 alors que le broker tenait encore l'ancienne session, durée publiée 3 s. Aucune commande de redémarrage : bouton HA jamais pressé, page du Pi5 pas encore en service, aucun message conservé sur `…/restart` |
+| 08:09:29 | HA | Relais indisponible (API native) |
+| 08:17:53 | HA (réseau UniFi) | Client Wi-Fi absent |
+| 08:18–08:26 | Pi5 | Statut `offline`, aucun message MQTT, pas de réponse au ping, ARP `INCOMPLETE` |
+| 08:27:04 | MQTT | Nouveau démarrage (durée 2 s), de nouveau en ligne ; relais 1 et 2 sans redémarrage |
+
+Le second démarrage correspond au redémarrage d'ESPHome après 15 min sans Wi-Fi
+(`wifi: reboot_timeout`, valeur par défaut, non réglée dans `common.yaml`), si le Wi-Fi a été
+perdu vers 08:12 ; non prouvé sans le journal du relais. La cause du premier redémarrage est
+inconnue : le relais ne publie pas la raison du redémarrage.
+
+Historique UniFi dans HA (`sensor.xiao_ble_proxy_<n>_rx`, 10 jours) : en plus des coupures
+communes aux trois relais, aux mêmes horodatages (06/12, 07/12, 14/12), proxy-4 seul a été
+hors du Wi-Fi du 09/12 08:16 au 11/12 16:33 (56 h) et le 16/12.
+
+Suite proposée : ajouter à `common.yaml` le composant ESPHome `debug` (raison du redémarrage,
+mémoire libre) publié en MQTT conservé et affiché sur la page, puis téléverser sur proxy-4
+(accord de l'utilisateur) ; la prochaine occurrence donnera la raison.
 
 `feat/ble-pi5` (avec `docs/neomind-passerelle-ble`) est fusionnée dans `main` : PR #678 jusqu'à
 `04b4528`, puis fusion `3301b01` le 15/12.
