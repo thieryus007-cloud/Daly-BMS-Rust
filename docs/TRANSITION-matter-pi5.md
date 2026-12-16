@@ -260,7 +260,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      section `[matter] gateway_url`.
    - Tests : passerelle 23 tests réussis, clippy pedantic sans avertissement (copie
      `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
-     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 59 vérifications
+     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 60 vérifications
      réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
    - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test (état en
      `/mnt/nvme/pi5-home/matter-gw/state`, 0700), commandes désactivées, 4 OTBR interrogés.
@@ -270,10 +270,11 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      reconnexion depuis l'état enregistré en 2,5 s après redémarrage de la passerelle.
      La prise GRILLPLATS « Prise 573 Lave Linge » a suivi (8 s) : marche, 0,3 W, 230,0 V,
      0,001 A, 10,658 kWh identiques à HA. Elle envoie la fréquence en Hz au lieu de mHz
-     (HA affiche 0,05 Hz) : la passerelle corrige (50,0 Hz).
+     (HA affiche 0,05 Hz) : la passerelle corrige (50,0 Hz). Le détecteur MYGGSPRAY
+     « Présence-escalier-2 » a suivi (13 s) : pas de présence, 162 lx, pile 100 % et 2,89 V
+     identiques à HA ; l'appareil fixe son intervalle maximal à 1800 s (comme avec HA).
      Mémoire : 7 Mo. Services de production : PID inchangés.
-   - Reste : mettre en service un appareil de chaque autre type (contact, bouton,
-     présence) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
+   - Reste : mettre en service un appareil de chaque autre type (contact, bouton) pour valider leurs valeurs et les appuis de bouton ; puis déploiement en
      service systemd et de la page, avec l'accord de l'utilisateur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
    End Device toujours à l'écoute (SED et ICD désactivés le 18/09/2026 :
@@ -312,8 +313,12 @@ Réponses du 16/12 :
 
 Questions ouvertes :
 
-1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge :
-   fait ; MYGGBETT, BILRESA, un MYGGSPRAY), puis tous les appareils présents ? Chaque
+1. Mettre en service dans la fabric du Pi5 un appareil de chaque type (prise Lave Linge et
+   MYGGSPRAY Présence-escalier-2 : faits ; MYGGBETT, BILRESA), puis tous les appareils
+   présents ? Le 16/12, HA lui-même échoue toutes les heures à s'abonner au MYGGBETT et à
+   un autre nœud (0x1d), et le BILRESA ne répond pas hors appui : l'ouverture de fenêtre
+   du MYGGBETT n'a pas abouti (aucune réponse) ; le BILRESA demandera un appui sur un
+   bouton au moment de l'ouverture. Chaque
    ouverture de fenêtre par HA demande l'autorisation de l'utilisateur (mode automatique de
    Claude Code).
 2. Thingy:53 dans la fabric du Pi5 (étape 4) : après lecture de ses règles propres.

@@ -9,7 +9,7 @@ l'API. Aucune requête vers le Pi5 ; appareils, adresses (192.0.2.0/24) et ident
 |---------|------|
 | `render.py` | Rend `templates/matter.html` comme Askama (blocs de `base.html`) ; refuse une séquence Askama restée dans la page |
 | `server.mjs` | Page rendue et `/api/v1/matter` simulée : 8 appareils (lampes, prises dont une hors ligne, télécommande à 3 touches, présence, climat, contact), 4 OTBR dont un hors ligne. Commandes, mise en service (`MT:BAD` = code refusé), nom, retrait simulés. `/__reset`, `/__posts` (écritures reçues), `/__press?node=&ep=&event=&presses=` (appui de bouton), `/__gateway?status=` |
-| `test.mjs` | Parcours (59 vérifications) : onglets et compteurs, commandes et affichage immédiat, lecture seule, curseurs, prises, appui de bouton, mise en service (code jamais gardé), réseau (rattachement des enfants), OTBR, renommer, retirer, passerelle hors ligne, adresse `#reseau`, écran de 420 px, aucune erreur JavaScript |
+| `test.mjs` | Parcours (60 vérifications) : onglets et compteurs, commandes et affichage immédiat, lecture seule, curseurs, prises, appui de bouton, mise en service (code jamais gardé), réseau (rattachement des enfants), OTBR, renommer, retirer, passerelle hors ligne, adresse `#reseau`, écran de 420 px, aucune erreur JavaScript |
 
 ## Lancer
 

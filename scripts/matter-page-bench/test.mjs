@@ -96,6 +96,7 @@ console.log('— Présence, température, contacts');
 await tab('occupancy');
 ok((await txt(`${card(5)} .lcd-state`)) === 'Présence', 'présence détectée');
 ok((await txt(`${card(5)} .tiles`)).includes('36'), 'luminosité en lux');
+ok((await page.$(`${card(5)} .mt-ro`)) === null, 'capteur : pas de mention lecture seule');
 await tab('climate');
 ok((await txt(`${card(6)} .lcd-big`)).startsWith('21.3'), 'température 21.3 °C');
 ok((await txt(`${card(6)} .tiles`)).includes('46 %'), 'humidité affichée');

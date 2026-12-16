@@ -231,7 +231,9 @@
   const tile = (v, l, title) => `<div${title ? ` title="${esc(title)}"` : ''}><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`;
   const brand = n => esc((n.info && (n.info.product || n.info.vendor)) || KIND_LABEL[n.kind] || 'Matter');
   const canCmd = n => n.control && n.available;
-  const roNote = n => n.control ? '' : '<div class="mt-ro">Lecture seule — Home Assistant pilote cet appareil</div>';
+  // Seuls les appareils qui ont des commandes portent la mention (un capteur n'a rien à piloter).
+  const CONTROLLABLE = new Set(['light', 'plug', 'lock']);
+  const roNote = n => (n.control || !CONTROLLABLE.has(n.kind)) ? '' : '<div class="mt-ro">Lecture seule — Home Assistant pilote cet appareil</div>';
   const battery = v => v.battery_pct !== undefined ? tile(`${num(v.battery_pct, 0)} %`, 'Batterie') : '';
 
   function kelvinColor(k, pct) {
