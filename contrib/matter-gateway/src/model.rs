@@ -265,7 +265,7 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
         }
         put("level_ep", json!(ep));
     }
-    if let Some(ep) = first_ep_with(map, CL_COLOR, 7) {
+    if let Some(ep) = first_ep(map, CL_COLOR) {
         if let Some(m) = get(map, ep, CL_COLOR, 7).and_then(uint).filter(|m| *m > 0) {
             put("color_temp_mireds", json!(m));
             #[allow(clippy::cast_precision_loss)]
@@ -276,6 +276,23 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
         }
         if let Some(x) = get(map, ep, CL_COLOR, 0x400C).and_then(uint) {
             put("ct_max_mireds", json!(x));
+        }
+        let modes = color_modes(map, ep);
+        if !modes.is_empty() {
+            put("color_modes", json!(modes));
+        }
+        // ColorMode : 0 teinte/saturation, 1 xy, 2 température de couleur.
+        if let Some(m) = get(map, ep, CL_COLOR, 8).and_then(uint) {
+            put("color_mode", json!(["hs", "xy", "ct"].get(usize::try_from(m).unwrap_or(9)).copied()));
+        }
+        let at = |a: u32| get(map, ep, CL_COLOR, a).and_then(num);
+        if let (Some(x), Some(y)) = (at(3), at(4)) {
+            put("color_x", json!(round(x / 65_536.0, 4)));
+            put("color_y", json!(round(y / 65_536.0, 4)));
+        }
+        if let (Some(h), Some(s)) = (at(0), at(1)) {
+            put("hue_deg", json!(round(h * 360.0 / 254.0, 1)));
+            put("saturation_pct", json!(round(s * 100.0 / 254.0, 1)));
         }
         put("color_ep", json!(ep));
     }
@@ -380,6 +397,19 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
         put("reboot_count", json!(n));
     }
     v
+}
+
+/// Modes de couleur acceptés par la lampe (`ColorCapabilities`, sinon attributs présents) :
+/// `hs` teinte/saturation, `xy` coordonnées CIE, `ct` température de couleur.
+#[must_use]
+pub fn color_modes(map: &AttrMap, ep: u16) -> Vec<&'static str> {
+    let has = |a: u32| get(map, ep, CL_COLOR, a).is_some();
+    let caps = get(map, ep, CL_COLOR, 0x400A).and_then(uint);
+    let bit = |b: u64, fallback: bool| caps.map_or(fallback, |c| c & b != 0);
+    [("hs", bit(1, has(0) && has(1))), ("xy", bit(8, has(3) && has(4))), ("ct", bit(16, has(7)))]
+        .into_iter()
+        .filter_map(|(m, ok)| ok.then_some(m))
+        .collect()
 }
 
 /// Endpoints portant le cluster Switch (boutons, molettes).
@@ -525,7 +555,33 @@ mod tests {
         assert_eq!(v["color_temp_mireds"], json!(454));
         assert_eq!(v["color_temp_k"], json!(2203.0));
         assert_eq!(v["onoff_ep"], json!(1));
+        assert_eq!(v["color_modes"], json!(["ct"]));
+        assert!(v.get("color_mode").is_none() && v.get("color_x").is_none());
         assert_eq!(basic_info(&m)["product"], json!("Ampoule"));
+    }
+
+    #[test]
+    fn xy_color_light_reports_mode_and_coordinates() {
+        let mut m = light();
+        // ColorCapabilities : xy + température de couleur (comme les KAJPLATS).
+        m.insert((1, CL_COLOR, 0x400A), Value::Uint(0x18));
+        m.insert((1, CL_COLOR, 8), Value::Uint(1));
+        m.insert((1, CL_COLOR, 3), Value::Uint(11_468));
+        m.insert((1, CL_COLOR, 4), Value::Uint(48_300));
+        let v = derive_values(&m);
+        assert_eq!(v["color_modes"], json!(["xy", "ct"]));
+        assert_eq!(v["color_mode"], json!("xy"));
+        assert_eq!(v["color_x"], json!(0.175));
+        assert_eq!(v["color_y"], json!(0.737));
+        // Sans ColorCapabilities : déduit des attributs présents.
+        m.remove(&(1, CL_COLOR, 0x400A));
+        assert_eq!(color_modes(&m, 1), vec!["xy", "ct"]);
+        m.insert((1, CL_COLOR, 0), Value::Uint(127));
+        m.insert((1, CL_COLOR, 1), Value::Uint(254));
+        let v = derive_values(&m);
+        assert_eq!(v["color_modes"], json!(["hs", "xy", "ct"]));
+        assert_eq!(v["hue_deg"], json!(180.0));
+        assert_eq!(v["saturation_pct"], json!(100.0));
     }
 
     #[test]

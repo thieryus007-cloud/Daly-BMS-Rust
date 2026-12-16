@@ -28,6 +28,10 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 | `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
 
+Couleur d'une lampe dans `values` : `color_modes` (`hs`, `xy`, `ct` d'après `ColorCapabilities`),
+`color_mode` (mode actif), `color_x`/`color_y`, `hue_deg`/`saturation_pct`, `color_temp_k`. Les
+commandes de couleur s'appliquent aussi lampe éteinte (`ExecuteIfOff`).
+
 `<id>` est l'identifiant du nœud dans la fabric du Pi5 (pas celui de HA). Tout est republié à
 chaque reconnexion au broker.
 
@@ -40,7 +44,8 @@ d'appairage passe par elle, jamais par MQTT, et n'est ni enregistré ni journali
 |---------|-------|
 | `GET /api/health`, `GET /api/nodes`, `GET /api/otbr` | état courant |
 | `POST /api/commission` `{"code", "label"}` | mise en service par IP (180 s au plus, une à la fois) |
-| `POST /api/nodes/<id>/command` `{"action": "on" \| "off" \| "toggle" \| "brightness" \| "color_temp", "value"}` | commande, seulement si `[control]` l'autorise |
+| `POST /api/nodes/<id>/command` `{"action": "on" \| "off" \| "toggle" \| "brightness" \| "color_temp", "value"}` | commande, seulement si `[control]` l'autorise ; `brightness` en %, `color_temp` en K |
+| `POST /api/nodes/<id>/command` `{"action": "color", "hue", "saturation"}` | couleur (teinte 0–360°, saturation 0–100 %) : `MoveToHueAndSaturation` si la lampe a ce mode, sinon `MoveToColor` en CIE xy (conversion de HA, `color_hs_to_xy`) |
 | `POST /api/nodes/<id>/label` `{"label"}` | nom côté Pi5 |
 | `POST /api/nodes/<id>/resubscribe` | relance l'abonnement |
 | `POST /api/nodes/<id>/remove` `{"confirm": true, "force"}` | retire la fabric Pi5 de l'appareil (`RemoveFabric` sur notre index ; HA et Apple non touchés), puis oublie le nœud ; `force` : oublier même si l'appareil ne répond pas |

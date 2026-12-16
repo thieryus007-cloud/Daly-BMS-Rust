@@ -5,10 +5,14 @@ use matter_codec::Tag;
 use matter_controller::{CommandPath, Value};
 use serde::Deserialize;
 
-use crate::model::{first_ep, first_ep_with, uint, AttrMap, CL_COLOR, CL_LEVEL, CL_ONOFF};
+use crate::model::{color_modes, first_ep, first_ep_with, uint, AttrMap, CL_COLOR, CL_LEVEL, CL_ONOFF};
 
 /// Durée de transition des variations, en dixièmes de seconde.
 const TRANSITION_DS: u64 = 5;
+
+/// `OptionsMask` / `OptionsOverride` des commandes de couleur : `ExecuteIfOff`, la couleur
+/// s'applique aussi à une lampe éteinte (la page la rallume ensuite, comme HA).
+const EXECUTE_IF_OFF: u64 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -20,6 +24,40 @@ pub enum Action {
     Brightness { value: f64 },
     /// Température de couleur en kelvins.
     ColorTemp { value: f64 },
+    /// Couleur : teinte en degrés (0 à 360), saturation en pour cent (0 à 100), comme la
+    /// roue chromatique de HA. Convertie en xy pour les lampes sans teinte/saturation.
+    Color { hue: f64, saturation: f64 },
+}
+
+/// Teinte/saturation -> coordonnées CIE xy, comme `color_hs_to_xy` de Home Assistant :
+/// couleur RVB pleine (valeur 100 %), gamma sRGB, matrice « Wide RGB D65 ».
+#[must_use]
+pub fn hs_to_xy(hue: f64, saturation: f64) -> (f64, f64) {
+    let sector = hue.rem_euclid(360.0) / 60.0;
+    let chroma = (saturation / 100.0).clamp(0.0, 1.0);
+    let second = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+    let (red, green, blue) = match sector {
+        z if z < 1.0 => (chroma, second, 0.0),
+        z if z < 2.0 => (second, chroma, 0.0),
+        z if z < 3.0 => (0.0, chroma, second),
+        z if z < 4.0 => (0.0, second, chroma),
+        z if z < 5.0 => (second, 0.0, chroma),
+        _ => (chroma, 0.0, second),
+    };
+    let base = 1.0 - chroma;
+    let linear = |c: f64| {
+        let c = c + base;
+        if c > 0.040_45 { ((c + 0.055) / 1.055).powf(2.4) } else { c / 12.92 }
+    };
+    let (red, green, blue) = (linear(red), linear(green), linear(blue));
+    let cie_x = red * 0.664_511 + green * 0.154_324 + blue * 0.162_028;
+    let cie_y = red * 0.283_881 + green * 0.668_433 + blue * 0.047_685;
+    let cie_z = red * 0.000_088 + green * 0.072_310 + blue * 0.986_039;
+    let sum = cie_x + cie_y + cie_z;
+    if sum <= 0.0 {
+        return (0.0, 0.0);
+    }
+    (cie_x / sum, cie_y / sum)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,8 +118,32 @@ pub fn plan(action: Action, map: &AttrMap) -> Result<Planned, String> {
                 mireds = mireds.min(max);
             }
             // MoveToColorTemperature : mireds, transition, OptionsMask, OptionsOverride.
-            let f = ctx(vec![(0, mireds), (1, TRANSITION_DS), (2, 0), (3, 0)]);
+            let f = ctx(vec![(0, mireds), (1, TRANSITION_DS), (2, EXECUTE_IF_OFF), (3, EXECUTE_IF_OFF)]);
             (ep, CL_COLOR, 0x0A, f)
+        }
+        Action::Color { hue, saturation } => {
+            if !(0.0..=360.0).contains(&hue) || !(0.0..=100.0).contains(&saturation) {
+                return Err(format!("couleur hors plage : teinte {hue}°, saturation {saturation} %"));
+            }
+            let ep = first_ep(map, CL_COLOR).ok_or_else(|| "l'appareil n'a pas de couleur".to_owned())?;
+            let modes = color_modes(map, ep);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let to_u = |v: f64, max: u64| (v.round().max(0.0) as u64).min(max);
+            if modes.contains(&"hs") {
+                // MoveToHueAndSaturation : teinte et saturation sur 0 à 254.
+                let h = to_u(hue.rem_euclid(360.0) * 254.0 / 360.0, 254);
+                let s = to_u(saturation * 254.0 / 100.0, 254);
+                let f = ctx(vec![(0, h), (1, s), (2, TRANSITION_DS), (3, EXECUTE_IF_OFF), (4, EXECUTE_IF_OFF)]);
+                (ep, CL_COLOR, 0x06, f)
+            } else if modes.contains(&"xy") {
+                // MoveToColor : x et y sur 0 à 0xFEFF (valeur / 65536).
+                let (x, y) = hs_to_xy(hue, saturation);
+                let (cx, cy) = (to_u(x * 65_536.0, 0xFEFF), to_u(y * 65_536.0, 0xFEFF));
+                let f = ctx(vec![(0, cx), (1, cy), (2, TRANSITION_DS), (3, EXECUTE_IF_OFF), (4, EXECUTE_IF_OFF)]);
+                (ep, CL_COLOR, 0x07, f)
+            } else {
+                return Err("la lampe n'accepte que la température de couleur".to_owned());
+            }
         }
     };
     Ok(Planned {
@@ -129,9 +191,36 @@ mod tests {
     fn color_temperature_is_clamped_to_device_limits() {
         // 6500 K = 154 mireds, sous le minimum de l'ampoule (250).
         let p = plan(Action::ColorTemp { value: 6500.0 }, &bulb()).expect("plan");
-        assert_eq!(p.fields, ctx(vec![(0, 250), (1, 5), (2, 0), (3, 0)]));
+        assert_eq!(p.fields, ctx(vec![(0, 250), (1, 5), (2, 1), (3, 1)]));
         let p = plan(Action::ColorTemp { value: 2700.0 }, &bulb()).expect("plan");
-        assert_eq!(p.fields, ctx(vec![(0, 370), (1, 5), (2, 0), (3, 0)]));
+        assert_eq!(p.fields, ctx(vec![(0, 370), (1, 5), (2, 1), (3, 1)]));
+    }
+
+    #[test]
+    fn hs_to_xy_matches_home_assistant() {
+        // Valeurs de color_util.color_hs_to_xy (HA) : rouge, vert, blanc.
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 0.001 && (a.1 - b.1).abs() < 0.001;
+        assert!(close(hs_to_xy(0.0, 100.0), (0.7006, 0.2993)), "{:?}", hs_to_xy(0.0, 100.0));
+        assert!(close(hs_to_xy(120.0, 100.0), (0.1724, 0.7468)), "{:?}", hs_to_xy(120.0, 100.0));
+        assert!(close(hs_to_xy(0.0, 0.0), (0.3227, 0.3290)), "{:?}", hs_to_xy(0.0, 0.0));
+    }
+
+    #[test]
+    fn color_uses_hs_when_supported_else_xy() {
+        let mut m = bulb();
+        // Sans teinte/saturation ni xy : refus.
+        assert!(plan(Action::Color { hue: 120.0, saturation: 100.0 }, &m).is_err());
+        m.insert((1, CL_COLOR, 0x400A), Value::Uint(0x18));
+        let p = plan(Action::Color { hue: 0.0, saturation: 100.0 }, &m).expect("xy");
+        assert_eq!((p.path.cluster, p.path.command), (CL_COLOR, 0x07));
+        assert_eq!(p.fields, ctx(vec![(0, 45_915), (1, 19_615), (2, 5), (3, 1), (4, 1)]));
+        m.insert((1, CL_COLOR, 0x400A), Value::Uint(0x19));
+        let p = plan(Action::Color { hue: 180.0, saturation: 50.0 }, &m).expect("hs");
+        assert_eq!(p.path.command, 0x06);
+        assert_eq!(p.fields, ctx(vec![(0, 127), (1, 127), (2, 5), (3, 1), (4, 1)]));
+        assert!(plan(Action::Color { hue: 400.0, saturation: 50.0 }, &m).is_err());
+        let a: Action = serde_json::from_str(r#"{"action":"color","hue":120,"saturation":80}"#).expect("json");
+        assert_eq!(a, Action::Color { hue: 120.0, saturation: 80.0 });
     }
 
     #[test]
