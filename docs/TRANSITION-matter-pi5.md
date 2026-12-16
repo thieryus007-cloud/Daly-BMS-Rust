@@ -14,7 +14,9 @@ Pi5, commandes activées pour les lampes et les prises (§ 3, étape 6). La page
 d'appareil (`daly-bms-server` compilé depuis 03a87af, déployé le 16/12 17:37Z ; retour
 arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-cartes-ha`, page à cartes de
 type Shorai ; `…bak-20261216-avant-matter`, binaire sans la page). `energy-manager`
-redémarre avec `daly-bms` (`PartOf=daly-bms.service`).
+redémarre avec `daly-bms` (`PartOf=daly-bms.service`). Couleur des lampes, fenêtre de
+détail (comme le « more-info » de HA) et historique : dans `main`, **pas encore déployés**
+(ni la passerelle, ni `daly-bms-server`).
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -264,10 +266,21 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes de style Home Assistant :
      Tile, curseurs de luminosité et de couleur, interrupteur de prise, carte Entité pour la
      température ; un appareil à plusieurs types, comme le Thingy:53, a une carte dans
-     chaque onglet concerné), section `[matter] gateway_url`.
-   - Tests : passerelle 24 tests réussis, clippy pedantic sans avertissement (copie
-     `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 145 tests réussis (copie
-     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 72 vérifications
+     chaque onglet concerné), section `[matter] gateway_url`. Un clic sur le nom ou l'état
+     d'une carte ouvre une fenêtre de détail comme le « more-info » de HA : curseur vertical
+     de luminosité, roue des couleurs, curseur des blancs, favoris par défaut de HA, grand
+     interrupteur de prise ; historique (frise Allumé/Éteint, Détecté/Non détecté,
+     Ouvert/Fermé avec les coupures de liaison, graphiques de température, humidité,
+     pression, luminosité et puissance ; 24 h, 3 jours, 10 jours) et activité par jour.
+   - Historique : `daly-bms-server` (`matter_history.rs`) enregistre les messages MQTT
+     `santuario/matter/node/<id>/state` et `…/event` dans SQLite, `matter-history.db` à côté
+     de la base metrics-store (NVMe du Pi5 : `/mnt/nvme/daly-bms/`), 10 jours : états à
+     chaque changement (disponibilité, marche, présence, contact, serrure), mesures au plus
+     une par minute, appuis de bouton. Lecture : `GET /api/v1/matter/nodes/{id}/history?hours=`.
+     Réglages facultatifs `[matter] history_db` (chemin) et `history_days`.
+   - Tests : passerelle 27 tests réussis, clippy pedantic sans avertissement (copie
+     `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 149 tests réussis (copie
+     `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 110 vérifications
      réussies dans Chrome, et rendu avec les données réelles de la passerelle (mode `LIVE`).
    - Essai sur le Pi5 : passerelle lancée à la main depuis la copie de test, commandes
      désactivées, 4 OTBR interrogés ; depuis le 16/12 13:54Z, service systemd avec l'état de
@@ -334,6 +347,10 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =
    niveau 99, 4405 K). La LED du Thingy:53 ne fait que marche et arrêt (pas de variation dans
    son firmware). Serrure : indisponible dans HA, pas encore en service.
+   Couleur : les ampoules de couleur (Lumière Thiery, Viviana, SDB3, KAJPLATS Cuisine)
+   annoncent les modes xy et température de couleur, comme dans HA ; la passerelle convertit
+   teinte et saturation en xy avec la formule de HA (`color_hs_to_xy`), et envoie
+   `MoveToHueAndSaturation` aux lampes qui ont ce mode.
 7. **Retrait de la fabric HA** : tout à la fin, avec le reste du retrait de HA
    (TRANSITION-ble-pi5.md § 5.2).
 

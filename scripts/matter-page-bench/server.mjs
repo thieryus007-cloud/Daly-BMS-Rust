@@ -27,7 +27,8 @@ function reset() {
   state = {
     gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 9, available: 8, control_enabled: true, control_allow: [1, 3, 9], fabric_label: 'Pi5', otbr: 4, at: now() } },
     nodes: [
-      node(1, 'Lampe salon', 'light', { on: true, onoff_ep: 1, level: 127, brightness_pct: 50, level_ep: 1, color_temp_mireds: 370, color_temp_k: 2703, ct_min_mireds: 250, ct_max_mireds: 454, color_ep: 1 },
+      node(1, 'Lampe salon', 'light', { on: true, onoff_ep: 1, level: 127, brightness_pct: 50, level_ep: 1, color_temp_mireds: 370, color_temp_k: 2703, ct_min_mireds: 250, ct_max_mireds: 454,
+        color_ep: 1, color_modes: ['xy', 'ct'], color_mode: 'ct' },
         { control: true, thread: thread('router', 0x1c00, '00000000000000a1', [neighbor('00000000000000b5', 0x1c01, true), neighbor('00000000000000b7', 0x1c02, true, 2, -80), neighbor('00000000000000f2', 0x0800, false)]) }),
       node(2, 'Lampe chambre', 'light', { on: false, onoff_ep: 1, level: 20, brightness_pct: 8, level_ep: 1 },
         { thread: thread('router', 0x2000, '00000000000000a2', [neighbor('00000000000000f3', 0x0c00, false)]) }),
@@ -56,6 +57,45 @@ function reset() {
   };
 }
 reset();
+
+// Teinte/saturation -> CIE xy, comme color_hs_to_xy de Home Assistant (et la passerelle).
+function hsToXy(h, s) {
+  const hh = (h % 360) / 60, c = s / 100, i = Math.floor(hh), f = hh - i;
+  const p = 1 - c, q = 1 - c * f, t = 1 - c * (1 - f);
+  const rgb = [[1, t, p], [q, 1, p], [p, 1, t], [p, q, 1], [t, p, 1], [1, p, q]][i % 6];
+  const [R, G, B] = rgb.map(x => x > 0.04045 ? Math.pow((x + 0.055) / 1.055, 2.4) : x / 12.92);
+  const X = R * 0.664511 + G * 0.154324 + B * 0.162028, Y = R * 0.283881 + G * 0.668433 + B * 0.047685, Z = R * 0.000088 + G * 0.072310 + B * 0.986039;
+  const sum = X + Y + Z || 1;
+  return [Math.round(X / sum * 1e4) / 1e4, Math.round(Y / sum * 1e4) / 1e4];
+}
+
+// Historique simulé, relatif à l'heure courante : quelques changements d'état, une coupure de
+// liaison (porte entrée), des mesures toutes les 15 min et des appuis (télécommande).
+function history(n, hours) {
+  const to = Date.now(), from = to - hours * 3600e3, series = {}, presses = [];
+  const ago = m => to - m * 60e3;
+  const put = (f, start, pts) => {
+    const before = pts.filter(q => q[0] < from);
+    series[f] = { start: before.length ? before[before.length - 1][1] : start, points: pts.filter(q => q[0] >= from) };
+  };
+  const v = n.values;
+  for (const f of ['on', 'occupied', 'contact_closed']) {
+    if (typeof v[f] !== 'boolean') continue;
+    const mins = [3000, 1500, 600, 300, 240, 90, 6], cur = v[f] ? 1 : 0;
+    const pts = mins.map((m, i) => [ago(m), (mins.length - 1 - i) % 2 === 0 ? cur : 1 - cur]);
+    put(f, 1 - pts[0][1], pts);
+  }
+  put('available', 1, n.node_id === 7 ? [[ago(200), 0], [ago(180), 1]] : n.available ? [] : [[ago(700), 0]]);
+  for (const f of ['brightness_pct', 'temperature_c', 'humidity_pct', 'pressure_hpa', 'illuminance_lx', 'power_w']) {
+    if (typeof v[f] !== 'number') continue;
+    const at = t => Math.round(v[f] * (1 + 0.06 * Math.sin(t / 3.6e6 / 3)) * 100) / 100;
+    const pts = [];
+    for (let t = Math.ceil(from / 9e5) * 9e5; t <= to; t += 9e5) pts.push([t, at(t)]);
+    series[f] = { start: at(from - 9e5), points: pts };
+  }
+  if (n.node_id === 4) presses.push([ago(50), { ep: 2, event: 'short_release', presses: 1 }], [ago(20), { ep: 1, event: 'multi_press_complete', presses: 2 }]);
+  return { ok: true, days: 10, node_id: n.node_id, from, to, series, presses: presses.filter(q => q[0] >= from) };
+}
 
 const body = req => new Promise(res => { let b = ''; req.on('data', c => { b += c; }); req.on('end', () => { try { res(JSON.parse(b || '{}')); } catch (_) { res(null); } }); });
 const send = (res, status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -91,6 +131,12 @@ http.createServer(async (req, res) => {
     if (n3) n3.values.power_w = Math.round((500 + Math.random() * 30) * 10) / 10;
     return send(res, 200, { now: new Date().toISOString(), ...state });
   }
+  const hm = /^\/api\/v1\/matter\/nodes\/(\d+)\/history$/.exec(p);
+  if (req.method === 'GET' && hm) {
+    const n = state.nodes.find(x => x.node_id === Number(hm[1]));
+    if (!n) return send(res, 404, { ok: false, error: 'nœud inconnu' });
+    return send(res, 200, history(n, Math.min(240, Math.max(0.1, Number(url.searchParams.get('hours') || 24)))));
+  }
   if (req.method !== 'POST' || !p.startsWith('/api/v1/matter/')) return send(res, 404, { ok: false, error: 'introuvable' });
 
   const b = await body(req);
@@ -116,7 +162,8 @@ http.createServer(async (req, res) => {
         else if (b.action === 'off') v.on = false;
         else if (b.action === 'toggle') v.on = !v.on;
         else if (b.action === 'brightness') { v.on = true; v.brightness_pct = b.value; v.level = Math.round(b.value * 254 / 100); }
-        else if (b.action === 'color_temp') { v.color_temp_k = b.value; v.color_temp_mireds = Math.round(1e6 / b.value); }
+        else if (b.action === 'color_temp') { v.color_temp_k = b.value; v.color_temp_mireds = Math.round(1e6 / b.value); v.color_mode = 'ct'; }
+        else if (b.action === 'color') { [v.color_x, v.color_y] = hsToXy(b.hue, b.saturation); v.color_mode = 'xy'; }
       }, 400);
       return send(res, 200, { ok: true });
     }

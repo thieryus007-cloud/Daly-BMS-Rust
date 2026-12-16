@@ -137,6 +137,94 @@
   .chip.sleepy { border-style:dashed; }
   .chip.unknown { color:var(--muted); }
   .q-good { color:var(--green); } .q-mid { color:var(--orange); } .q-bad { color:var(--red); }
+  /* ---- Fenêtre de détail (more-info de HA) ---- */
+  .ha-card[data-node] .tile-info, .ha-card[data-node] .ent-head, .ha-card[data-node] .ent-info, .ha-card[data-node] .ha-heading span:first-child { cursor:pointer; }
+  .row .sw { display:inline-block; width:18px; height:18px; border-radius:50%; vertical-align:middle; border:1px solid rgba(0,0,0,.15); }
+  dialog.mi { --ha-amber:#ffc107; --ha-inactive:#9e9e9e; --ha-unavail:#bdbdbd; --ha-icon:#44739e;
+              width:min(560px, calc(100vw - 16px)); max-height:calc(100vh - 32px); margin:auto; padding:0; border:none; border-radius:28px;
+              background:var(--surface); color:var(--text); box-shadow:0 8px 32px rgba(0,0,0,.28); overflow:hidden; }
+  dialog.mi::backdrop { background:rgba(0,0,0,.32); }
+  .mi-wrap { display:flex; flex-direction:column; max-height:calc(100vh - 32px); }
+  .mi-head { display:flex; align-items:center; gap:8px; padding:12px 16px 4px 8px; }
+  .mi-x { flex:none; width:48px; height:48px; border:none; background:none; border-radius:50%; cursor:pointer; color:var(--text); display:flex; align-items:center; justify-content:center; }
+  .mi-x:hover { background:var(--surface2); }
+  .mi-x svg { width:24px; height:24px; fill:currentColor; }
+  .mi-title { flex:1; min-width:0; font-size:22px; line-height:28px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mi-body { padding:4px 24px 24px; overflow-y:auto; }
+  .mi-big { text-align:center; font-size:36px; line-height:44px; margin-top:12px; }
+  .mi-sub { text-align:center; font-size:14px; font-weight:500; color:var(--muted); min-height:20px; margin:4px 0 20px; }
+  .mi-ctl { display:flex; flex-direction:column; align-items:center; gap:24px; }
+  .mi-ctl.ro .vslider, .mi-ctl.ro .wheel, .mi-ctl.ro .fav, .mi-ctl.ro .vswitch { pointer-events:none; opacity:.6; }
+  .mi-msg { text-align:center; font-size:12px; min-height:16px; margin-top:8px; }
+  .mi-msg.ok { color:var(--green); } .mi-msg.err { color:var(--red); }
+  .vslider { --c:var(--ha-amber); --p:0%; position:relative; width:130px; height:min(320px, 42vh); border-radius:36px; overflow:hidden; cursor:pointer;
+             touch-action:none; outline:none; background:color-mix(in srgb, var(--c) 20%, transparent); }
+  .vslider:focus-visible { box-shadow:0 0 0 3px var(--accent); }
+  .vslider .fill { position:absolute; left:0; right:0; bottom:0; height:var(--p); background:var(--c); }
+  .vslider .fill::after { content:''; position:absolute; top:12px; left:30%; right:30%; height:4px; border-radius:2px; background:#fff; }
+  .vslider.off { background:color-mix(in srgb, var(--ha-unavail) 25%, transparent); }
+  .vslider.off .fill { display:none; }
+  .vslider.ct { background:linear-gradient(to top, var(--grad)); }
+  .vslider.ct .fill { display:none; }
+  .vslider.ct .knob { position:absolute; left:10px; right:10px; height:10px; bottom:clamp(6px, calc(var(--p) - 5px), calc(100% - 16px)); border-radius:5px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+  .vslider.ct.off { opacity:.45; }
+  .vswitch { position:relative; width:130px; height:min(320px, 42vh); border:none; padding:6px; border-radius:36px; cursor:pointer; background:color-mix(in srgb, var(--ha-unavail) 25%, transparent); }
+  .vswitch .knob { position:absolute; left:6px; right:6px; bottom:6px; height:calc(50% - 6px); border-radius:30px; background:var(--surface); display:flex; align-items:center; justify-content:center; color:var(--ha-inactive); transition:bottom 180ms, background 180ms; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  .vswitch.on { background:color-mix(in srgb, var(--ha-amber) 25%, transparent); }
+  .vswitch.on .knob { bottom:50%; background:var(--ha-amber); color:#fff; }
+  .vswitch .knob svg { width:32px; height:32px; fill:currentColor; }
+  .vswitch:disabled { cursor:not-allowed; opacity:.6; }
+  .wheel { position:relative; width:min(280px, 70vw); aspect-ratio:1; touch-action:none; cursor:pointer; }
+  .wheel canvas { width:100%; height:100%; display:block; border-radius:50%; }
+  .wheel .mk { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.45); pointer-events:none; }
+  .mi-modes { display:flex; align-items:center; gap:4px; padding:4px; border-radius:28px; background:var(--surface2); }
+  .mi-modes button { width:40px; height:40px; border:none; border-radius:50%; background:none; cursor:pointer; display:flex; align-items:center; justify-content:center; color:var(--text); padding:0; }
+  .mi-modes button svg { width:24px; height:24px; fill:currentColor; }
+  .mi-modes button.sel { background:var(--text); color:var(--surface); }
+  .mi-modes button.lit { color:var(--ha-amber); }
+  .mi-modes button:disabled { opacity:.45; cursor:not-allowed; }
+  .mi-modes .sep { width:1px; height:28px; background:var(--border2); margin:0 2px; }
+  .mi-modes .dot { width:24px; height:24px; border-radius:50%; }
+  .mi-modes .dot.rainbow { background:radial-gradient(circle, #fff 0, rgba(255,255,255,0) 70%), conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+  .mi-modes .dot.ctg { background:linear-gradient(#ffa000, #fff 55%, #a6d1ff); border:1px solid rgba(0,0,0,.1); }
+  .mi-favs { display:grid; grid-template-columns:repeat(4, 40px); gap:16px 24px; justify-content:center; }
+  .mi-favs .fav { width:40px; height:40px; border-radius:50%; border:1px solid rgba(0,0,0,.14); cursor:pointer; padding:0; }
+  .mi-rows { align-self:stretch; }
+  .mi-rows .rows { padding:0; }
+  .mi-ro { text-align:center; font-size:12px; color:var(--muted); margin-top:4px; }
+  .mi-h { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:20px; font-weight:500; margin:28px 0 12px; }
+  .mi-range { display:flex; gap:4px; }
+  .mi-range button { border:1px solid var(--border2); background:none; color:var(--text2); border-radius:14px; padding:2px 10px; font-size:12px; cursor:pointer; }
+  .mi-range button.sel { background:var(--text); color:var(--surface); border-color:var(--text); }
+  .mi-note { font-size:13px; color:var(--muted); }
+  .tl-name { font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  .tl { position:relative; height:24px; overflow:hidden; border-radius:3px; }
+  .tl .seg { position:absolute; top:0; bottom:0; display:flex; align-items:center; padding-left:6px; font-size:12px; overflow:hidden; white-space:nowrap; box-sizing:border-box; border-right:1px solid var(--surface); }
+  .tl .seg.unav { background-image:repeating-linear-gradient(45deg, rgba(255,255,255,.4) 0 4px, transparent 4px 8px); }
+  .axis { position:relative; height:18px; font-size:11px; color:var(--text2); margin:3px 0 4px; }
+  .axis .tk { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+  .axis .tk.day { font-weight:700; color:var(--text); }
+  .chart { margin-top:10px; }
+  .ch-head { display:flex; justify-content:space-between; font-size:13px; color:var(--text2); margin-bottom:2px; }
+  .ch-head .cur { color:var(--text); font-weight:500; }
+  .ch-plot { position:relative; height:100px; border-bottom:1px solid var(--border); }
+  .ch-plot svg { width:100%; height:100%; display:block; overflow:visible; }
+  .ch-plot .ln { fill:none; stroke:#03a9f4; stroke-width:2; stroke-linejoin:round; }
+  .ch-plot .ar { fill:rgba(3,169,244,.12); stroke:none; }
+  .ch-plot .ymax, .ch-plot .ymin { position:absolute; left:2px; font-size:10px; color:var(--muted); background:color-mix(in srgb, var(--surface) 70%, transparent); padding:0 2px; }
+  .ch-plot .ymax { top:0; } .ch-plot .ymin { bottom:2px; }
+  .lg-day { font-size:14px; font-weight:500; margin:14px 0 4px; }
+  .lg { position:relative; display:flex; align-items:center; gap:14px; min-height:44px; border-bottom:1px solid var(--border); padding-left:4px; }
+  .lg::before { content:''; position:absolute; left:8px; top:0; bottom:0; width:2px; background:var(--border); }
+  .lg .dot { position:relative; width:10px; height:10px; border-radius:50%; flex:none; }
+  .lg .tx { flex:1; min-width:0; font-size:14px; }
+  .lg .tm { font-size:13px; color:var(--text2); font-variant-numeric:tabular-nums; }
+  .mi-more { margin-top:10px; }
+  @media (max-width:450px) {
+    dialog.mi { width:100vw; max-width:100vw; height:100vh; max-height:100vh; border-radius:0; }
+    .mi-wrap { max-height:100vh; height:100vh; }
+    .mi-body { padding:4px 16px 24px; }
+  }
 </style>
 
 <div class="page-hdr">
@@ -224,6 +312,19 @@
   <div class="mt-note">Routeurs de bordure ESP32-S3 + H2, interrogés toutes les 30 s par la passerelle (<code>GET /node</code>, lecture seule ; le jeu de données Thread n'est jamais lu). Pas de redémarrage par le réseau : un OTBR hors ligne se redémarre en coupant son alimentation USB.</div>
 </div>
 
+<dialog class="mi" id="mi" aria-labelledby="mi-title">
+  <div class="mi-wrap">
+    <div class="mi-head"><button class="mi-x" data-mi="close" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button><span class="mi-title" id="mi-title"></span></div>
+    <div class="mi-body">
+      <div id="mi-ctl"></div>
+      <div class="mi-h"><span>Historique</span><span class="mi-range" id="mi-range"></span></div>
+      <div id="mi-hist"></div>
+      <div class="mi-h"><span>Activité</span></div>
+      <div id="mi-log"></div>
+    </div>
+  </div>
+</dialog>
+
 <script>
 (function () {
   const $ = id => document.getElementById(id);
@@ -248,7 +349,7 @@
   const TAB_HASH = { light:'#lampes', plug:'#prises', switch:'#boutons', occupancy:'#presence', climate:'#temperature', contact:'#contacts', lock:'#serrures', other:'#autres', commission:'#mise-en-service', network:'#reseau', otbr:'#otbr' };
 
   // Icônes Material Design Icons (Pictogrammers, licence Apache 2.0), celles de Home Assistant.
-  const MDI = {"lightbulb":"M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z","lightbulb-off":"M12,2C9.76,2 7.78,3.05 6.5,4.68L16.31,14.5C17.94,13.21 19,11.24 19,9A7,7 0 0,0 12,2M3.28,4L2,5.27L5.04,8.3C5,8.53 5,8.76 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H14.73L18.73,22L20,20.72L3.28,4M9,20V21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9Z","power-plug":"M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z","power-plug-off":"M20.84 22.73L15.31 17.2L14.5 18V21H9.5V18L6 14.5V9C6 8.7 6.1 8.41 6.25 8.14L1.11 3L2.39 1.73L22.11 21.46L20.84 22.73M18 14.5V9C18 8 17 7 16 7V3H14V7H10.2L17.85 14.65L18 14.5M10 3H8V4.8L10 6.8V3Z","home":"M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z","home-outline":"M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22","thermometer":"M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z","water-percent":"M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z","gauge":"M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12C20,14.4 19,16.5 17.3,18C15.9,16.7 14,16 12,16C10,16 8.2,16.7 6.7,18C5,16.5 4,14.4 4,12A8,8 0 0,1 12,4M14,5.89C13.62,5.9 13.26,6.15 13.1,6.54L11.81,9.77L11.71,10C11,10.13 10.41,10.6 10.14,11.26C9.73,12.29 10.23,13.45 11.26,13.86C12.29,14.27 13.45,13.77 13.86,12.74C14.12,12.08 14,11.32 13.57,10.76L13.67,10.5L14.96,7.29L14.97,7.26C15.17,6.75 14.92,6.17 14.41,5.96C14.28,5.91 14.15,5.89 14,5.89M10,6A1,1 0 0,0 9,7A1,1 0 0,0 10,8A1,1 0 0,0 11,7A1,1 0 0,0 10,6M7,9A1,1 0 0,0 6,10A1,1 0 0,0 7,11A1,1 0 0,0 8,10A1,1 0 0,0 7,9M17,9A1,1 0 0,0 16,10A1,1 0 0,0 17,11A1,1 0 0,0 18,10A1,1 0 0,0 17,9Z","brightness-5":"M12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z","flash":"M7,2V13H10V22L17,10H13L17,2H7Z","lightning-bolt":"M11 15H6L13 1V9H18L11 23V15Z","sine-wave":"M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z","current-ac":"M12.43 11C12.28 10.84 10 7 7 7S2.32 10.18 2 11V13H11.57C11.72 13.16 14 17 17 17S21.68 13.82 22 13V11H12.43M7 9C8.17 9 9.18 9.85 10 11H4.31C4.78 10.17 5.54 9 7 9M17 15C15.83 15 14.82 14.15 14 13H19.69C19.22 13.83 18.46 15 17 15Z","gesture-tap-button":"M13 5C15.21 5 17 6.79 17 9C17 10.5 16.2 11.77 15 12.46V11.24C15.61 10.69 16 9.89 16 9C16 7.34 14.66 6 13 6S10 7.34 10 9C10 9.89 10.39 10.69 11 11.24V12.46C9.8 11.77 9 10.5 9 9C9 6.79 10.79 5 13 5M20 20.5C19.97 21.32 19.32 21.97 18.5 22H13C12.62 22 12.26 21.85 12 21.57L8 17.37L8.74 16.6C8.93 16.39 9.2 16.28 9.5 16.28H9.7L12 18V9C12 8.45 12.45 8 13 8S14 8.45 14 9V13.47L15.21 13.6L19.15 15.79C19.68 16.03 20 16.56 20 17.14V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.11 2.9 14 4 14H8V12L4 12L4 4H20L20 12H18V14H20V13.96L20.04 14C21.13 14 22 13.09 22 12V4C22 2.9 21.11 2 20 2Z","door-open":"M12,3C10.89,3 10,3.89 10,5H3V19H2V21H22V19H21V5C21,3.89 20.11,3 19,3H12M12,5H19V19H12V5M5,11H7V13H5V11Z","door-closed":"M16,11H18V13H16V11M12,3H19C20.11,3 21,3.89 21,5V19H22V21H2V19H10V5C10,3.89 10.89,3 12,3M12,5V19H19V5H12Z","lock":"M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z","lock-open-variant":"M18 1C15.24 1 13 3.24 13 6V8H4C2.9 8 2 8.89 2 10V20C2 21.11 2.9 22 4 22H16C17.11 22 18 21.11 18 20V10C18 8.9 17.11 8 16 8H15V6C15 4.34 16.34 3 18 3C19.66 3 21 4.34 21 6V8H23V6C23 3.24 20.76 1 18 1M10 13C11.1 13 12 13.89 12 15C12 16.11 11.11 17 10 17C8.9 17 8 16.11 8 15C8 13.9 8.9 13 10 13Z","power":"M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13","router-wireless":"M20.2,5.9L21,5.1C19.6,3.7 17.8,3 16,3C14.2,3 12.4,3.7 11,5.1L11.8,5.9C13,4.8 14.5,4.2 16,4.2C17.5,4.2 19,4.8 20.2,5.9M19.3,6.7C18.4,5.8 17.2,5.3 16,5.3C14.8,5.3 13.6,5.8 12.7,6.7L13.5,7.5C14.2,6.8 15.1,6.5 16,6.5C16.9,6.5 17.8,6.8 18.5,7.5L19.3,6.7M19,13H17V9H15V13H5A2,2 0 0,0 3,15V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V15A2,2 0 0,0 19,13M8,18H6V16H8V18M11.5,18H9.5V16H11.5V18M15,18H13V16H15V18Z","help-circle-outline":"M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z","battery":"M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-alert-variant-outline":"M14 20H6V6H14M14.67 4H13V2H7V4H5.33C4.6 4 4 4.6 4 5.33V20.67C4 21.4 4.6 22 5.33 22H14.67C15.4 22 16 21.4 16 20.67V5.33C16 4.6 15.4 4 14.67 4M21 7H19V13H21V8M21 15H19V17H21V15Z","battery-10":"M16,18H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-20":"M16,17H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-30":"M16,15H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-40":"M16,14H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-50":"M16,13H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-60":"M16,12H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-70":"M16,10H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-80":"M16,9H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-90":"M16,8H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z"};
+  const MDI = {"lightbulb":"M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z","lightbulb-off":"M12,2C9.76,2 7.78,3.05 6.5,4.68L16.31,14.5C17.94,13.21 19,11.24 19,9A7,7 0 0,0 12,2M3.28,4L2,5.27L5.04,8.3C5,8.53 5,8.76 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H14.73L18.73,22L20,20.72L3.28,4M9,20V21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9Z","power-plug":"M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z","power-plug-off":"M20.84 22.73L15.31 17.2L14.5 18V21H9.5V18L6 14.5V9C6 8.7 6.1 8.41 6.25 8.14L1.11 3L2.39 1.73L22.11 21.46L20.84 22.73M18 14.5V9C18 8 17 7 16 7V3H14V7H10.2L17.85 14.65L18 14.5M10 3H8V4.8L10 6.8V3Z","home":"M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z","home-outline":"M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22","thermometer":"M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z","water-percent":"M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z","gauge":"M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12C20,14.4 19,16.5 17.3,18C15.9,16.7 14,16 12,16C10,16 8.2,16.7 6.7,18C5,16.5 4,14.4 4,12A8,8 0 0,1 12,4M14,5.89C13.62,5.9 13.26,6.15 13.1,6.54L11.81,9.77L11.71,10C11,10.13 10.41,10.6 10.14,11.26C9.73,12.29 10.23,13.45 11.26,13.86C12.29,14.27 13.45,13.77 13.86,12.74C14.12,12.08 14,11.32 13.57,10.76L13.67,10.5L14.96,7.29L14.97,7.26C15.17,6.75 14.92,6.17 14.41,5.96C14.28,5.91 14.15,5.89 14,5.89M10,6A1,1 0 0,0 9,7A1,1 0 0,0 10,8A1,1 0 0,0 11,7A1,1 0 0,0 10,6M7,9A1,1 0 0,0 6,10A1,1 0 0,0 7,11A1,1 0 0,0 8,10A1,1 0 0,0 7,9M17,9A1,1 0 0,0 16,10A1,1 0 0,0 17,11A1,1 0 0,0 18,10A1,1 0 0,0 17,9Z","brightness-5":"M12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z","flash":"M7,2V13H10V22L17,10H13L17,2H7Z","lightning-bolt":"M11 15H6L13 1V9H18L11 23V15Z","sine-wave":"M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z","current-ac":"M12.43 11C12.28 10.84 10 7 7 7S2.32 10.18 2 11V13H11.57C11.72 13.16 14 17 17 17S21.68 13.82 22 13V11H12.43M7 9C8.17 9 9.18 9.85 10 11H4.31C4.78 10.17 5.54 9 7 9M17 15C15.83 15 14.82 14.15 14 13H19.69C19.22 13.83 18.46 15 17 15Z","gesture-tap-button":"M13 5C15.21 5 17 6.79 17 9C17 10.5 16.2 11.77 15 12.46V11.24C15.61 10.69 16 9.89 16 9C16 7.34 14.66 6 13 6S10 7.34 10 9C10 9.89 10.39 10.69 11 11.24V12.46C9.8 11.77 9 10.5 9 9C9 6.79 10.79 5 13 5M20 20.5C19.97 21.32 19.32 21.97 18.5 22H13C12.62 22 12.26 21.85 12 21.57L8 17.37L8.74 16.6C8.93 16.39 9.2 16.28 9.5 16.28H9.7L12 18V9C12 8.45 12.45 8 13 8S14 8.45 14 9V13.47L15.21 13.6L19.15 15.79C19.68 16.03 20 16.56 20 17.14V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.11 2.9 14 4 14H8V12L4 12L4 4H20L20 12H18V14H20V13.96L20.04 14C21.13 14 22 13.09 22 12V4C22 2.9 21.11 2 20 2Z","door-open":"M12,3C10.89,3 10,3.89 10,5H3V19H2V21H22V19H21V5C21,3.89 20.11,3 19,3H12M12,5H19V19H12V5M5,11H7V13H5V11Z","door-closed":"M16,11H18V13H16V11M12,3H19C20.11,3 21,3.89 21,5V19H22V21H2V19H10V5C10,3.89 10.89,3 12,3M12,5V19H19V5H12Z","lock":"M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z","lock-open-variant":"M18 1C15.24 1 13 3.24 13 6V8H4C2.9 8 2 8.89 2 10V20C2 21.11 2.9 22 4 22H16C17.11 22 18 21.11 18 20V10C18 8.9 17.11 8 16 8H15V6C15 4.34 16.34 3 18 3C19.66 3 21 4.34 21 6V8H23V6C23 3.24 20.76 1 18 1M10 13C11.1 13 12 13.89 12 15C12 16.11 11.11 17 10 17C8.9 17 8 16.11 8 15C8 13.9 8.9 13 10 13Z","power":"M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13","router-wireless":"M20.2,5.9L21,5.1C19.6,3.7 17.8,3 16,3C14.2,3 12.4,3.7 11,5.1L11.8,5.9C13,4.8 14.5,4.2 16,4.2C17.5,4.2 19,4.8 20.2,5.9M19.3,6.7C18.4,5.8 17.2,5.3 16,5.3C14.8,5.3 13.6,5.8 12.7,6.7L13.5,7.5C14.2,6.8 15.1,6.5 16,6.5C16.9,6.5 17.8,6.8 18.5,7.5L19.3,6.7M19,13H17V9H15V13H5A2,2 0 0,0 3,15V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V15A2,2 0 0,0 19,13M8,18H6V16H8V18M11.5,18H9.5V16H11.5V18M15,18H13V16H15V18Z","help-circle-outline":"M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z","battery":"M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-alert-variant-outline":"M14 20H6V6H14M14.67 4H13V2H7V4H5.33C4.6 4 4 4.6 4 5.33V20.67C4 21.4 4.6 22 5.33 22H14.67C15.4 22 16 21.4 16 20.67V5.33C16 4.6 15.4 4 14.67 4M21 7H19V13H21V8M21 15H19V17H21V15Z","battery-10":"M16,18H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-20":"M16,17H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-30":"M16,15H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-40":"M16,14H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-50":"M16,13H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-60":"M16,12H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-70":"M16,10H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-80":"M16,9H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-90":"M16,8H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","close":"M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z","brightness-6":"M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z","palette":"M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z"};
   const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MDI[name] || MDI['help-circle-outline']}"/></svg>`;
   // Couleurs d'état de Home Assistant (thème par défaut).
   const HA = { amber:'#ffc107', inactive:'#9e9e9e', unavail:'#bdbdbd', icon:'#44739e', red:'#f44336', green:'#4caf50', orange:'#ff9800' };
@@ -292,11 +393,30 @@
     const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
     return [r + m, g + m, b + m].map(Math.round);
   }
+  // Coordonnées CIE xy -> RVB, comme color_xy_brightness_to_RGB de HA (luminosité pleine).
+  function xyToRgb(x, y) {
+    if (!y) return [255, 255, 255];
+    const Y = 1, X = (Y / y) * x, Z = (Y / y) * (1 - x - y);
+    let rgb = [X * 1.656492 - Y * 0.354851 - Z * 0.255038, -X * 0.707196 + Y * 1.655397 + Z * 0.036152, X * 0.051713 - Y * 0.121364 + Z * 1.011530]
+      .map(c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055).map(c => Math.max(0, c));
+    const m = Math.max(...rgb); if (m > 1) rgb = rgb.map(c => c / m);
+    return rgb.map(c => Math.floor(c * 255));
+  }
+  // Couleur actuelle d'une lampe selon son mode (teinte/saturation, xy, température).
+  function lightRgb(v) {
+    if (v.color_mode === 'hs' && v.hue_deg !== undefined) return hsvToRgb([v.hue_deg, (v.saturation_pct ?? 100) / 100, 255]);
+    if (v.color_mode === 'xy' && v.color_x !== undefined) return xyToRgb(v.color_x, v.color_y);
+    if (v.color_temp_k) return kelvinRgb(v.color_temp_k);
+    return null;
+  }
+  const colorModes = v => v.color_modes || (v.color_temp_mireds !== undefined ? ['ct'] : []);
+  const hasColor = v => colorModes(v).some(m => m === 'xy' || m === 'hs');
   // Icône d'une lampe allumée : sa couleur, éclaircie comme le fait la carte Tile de HA.
   function lightColor(v) {
     if (v.on !== true) return HA.inactive;
-    if (!v.color_temp_k) return HA.amber;
-    const hsv = rgbToHsv(kelvinRgb(v.color_temp_k));
+    const rgb = lightRgb(v);
+    if (!rgb) return HA.amber;
+    const hsv = rgbToHsv(rgb);
     if (hsv[1] < 0.4) { if (hsv[1] < 0.1) hsv[2] = 225; else hsv[1] = 0.4; }
     return `rgb(${hsvToRgb(hsv).join(',')})`;
   }
@@ -333,7 +453,7 @@
     // Injoignable : dernier état connu ignoré, curseurs vides et grisés (comme HA).
     const live = n.available, on = live && v.on === true, cmd = canCmd(n);
     const pct = v.brightness_pct ?? (v.level !== undefined ? Math.max(1, Math.round(v.level * 100 / 254)) : null);
-    const state = !live ? linkText(n) : on ? `Allumée${pct !== null && pct !== undefined ? ` · ${fr(pct, 0)} %` : ''}` : v.on === false ? 'Éteinte' : '—';
+    const state = !live ? linkText(n) : on ? `Allumé${pct !== null && pct !== undefined ? ` · ${fr(pct, 0)} %` : ''}` : v.on === false ? 'Éteint' : '—';
     const color = live ? lightColor(v) : HA.unavail;
     const feats = [];
     if (v.level !== undefined) {
@@ -348,38 +468,49 @@
     }
     return tileHtml({ ic: on || !live ? 'lightbulb' : 'lightbulb-off', color, name: n.label, state, tap: cmd, title: on ? 'Éteindre' : 'Allumer' })
       + (feats.length ? `<div class="features">${feats.join('')}</div>` : '')
-      + (v.color_temp_k && live ? rowsHtml([row('thermometer', 'Température de couleur', `${fr(v.color_temp_k, 0)} K`)]) : '');
+      + (!live ? '' : (v.color_mode === 'xy' || v.color_mode === 'hs') && lightRgb(v)
+        ? rowsHtml([row('palette', 'Couleur', `<span class="sw" style="background:rgb(${lightRgb(v).join(',')})"></span>`)])
+        : v.color_temp_k ? rowsHtml([row('thermometer', 'Température de couleur', `${fr(v.color_temp_k, 0)} K`)]) : '');
   }
 
   function plugCard(n, v) {
     const live = n.available, on = live && v.on === true, cmd = canCmd(n);
     const p = v.power_w;
-    const state = !live ? linkText(n) : `${on ? 'En marche' : v.on === false ? 'Coupée' : '—'}${p !== undefined ? ` · ${fr(p, p >= 100 ? 0 : 1)} W` : ''}`;
+    const state = !live ? linkText(n) : `${on ? 'Allumé' : v.on === false ? 'Éteint' : '—'}${p !== undefined ? ` · ${fr(p, p >= 100 ? 0 : 1)} W` : ''}`;
     const color = !live ? HA.unavail : on ? HA.amber : HA.inactive;
     const sw = v.on !== undefined
       ? `<div class="features"><button class="ha-switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-cmd="toggle" title="${on ? 'Couper' : 'Mettre en marche'}" ${cmd ? '' : 'disabled'}><span class="knob">${icon('power')}</span></button></div>`
       : '';
-    // Mesures instantanées masquées quand la prise ne répond plus (dernière valeur périmée) ;
-    // l'énergie cumulée reste affichée.
-    const i = live ? v.current_a : undefined, pw = live ? p : undefined;
-    return tileHtml({ ic: on || !live ? 'power-plug' : 'power-plug-off', color, name: n.label, state, tap: cmd, title: on ? 'Couper' : 'Mettre en marche' }) + sw + rowsHtml([
+    return tileHtml({ ic: on || !live ? 'power-plug' : 'power-plug-off', color, name: n.label, state, tap: cmd, title: on ? 'Couper' : 'Mettre en marche' }) + sw + plugRows(n, v);
+  }
+  // Mesures instantanées masquées quand la prise ne répond plus (dernière valeur périmée) ;
+  // l'énergie cumulée reste affichée.
+  function plugRows(n, v) {
+    const live = n.available, i = live ? v.current_a : undefined, pw = live ? v.power_w : undefined;
+    return rowsHtml([
       pw !== undefined ? row('flash', 'Puissance', `${fr(pw, pw >= 100 ? 0 : 1)} W`) : '',
       live && v.voltage_v !== undefined ? row('sine-wave', 'Tension', `${fr(v.voltage_v, 0)} V`) : '',
       i !== undefined ? row('current-ac', 'Courant', i < 1 ? `${fr(i * 1000, 0)} mA` : `${fr(i, 2)} A`) : '',
-      v.energy_kwh !== undefined ? row('lightning-bolt', 'Énergie', `${fr(v.energy_kwh, v.energy_kwh >= 100 ? 0 : 2)} kWh`) : '',
+      v.energy_kwh !== undefined ? row('lightning-bolt', 'Énergie', `${fr(v.energy_kwh, 3)} kWh`) : '',
       live && v.frequency_hz !== undefined ? row('sine-wave', 'Fréquence', `${fr(v.frequency_hz, 1)} Hz`) : '',
     ]);
   }
 
+  // Touches d'un bouton, numérotées dans l'ordre de leurs endpoints.
+  function switchEps(n, v) {
+    const eps = (v.switches || []).map(s => s.ep);
+    Object.keys(n.last_events || {}).forEach(e => { if (!eps.includes(Number(e))) eps.push(Number(e)); });
+    return eps.sort((a, b) => a - b);
+  }
+  const keyName = (eps, ep) => eps.length > 1 ? `Touche ${eps.indexOf(ep) + 1 || ep}` : 'Bouton';
+  const pressText = e => `${EVENT[e.event] || e.event}${e.presses > 1 ? ' ×' + e.presses : ''}`;
   function switchCard(n, v) {
     const ev = n.last_events || {};
-    const eps = (v.switches || []).map(s => s.ep);
-    Object.keys(ev).forEach(e => { if (!eps.includes(Number(e))) eps.push(Number(e)); });
-    eps.sort((a, b) => a - b);
+    const eps = switchEps(n, v);
     const keys = eps.map((ep, i) => {
       const e = ev[String(ep)];
       const fresh = e && (Date.now() / 1000 - e.at) < 4;
-      const what = e ? `${esc(EVENT[e.event] || e.event)}${e.presses > 1 ? ' ×' + e.presses : ''} · ${esc(ago(e.at))}` : 'Aucun appui';
+      const what = e ? `${esc(pressText(e))} · ${esc(ago(e.at))}` : 'Aucun appui';
       return `<div class="sw-key ${fresh ? 'flash' : ''}">${tileHtml({ ic: 'gesture-tap-button', color: fresh ? HA.amber : n.available ? HA.icon : HA.unavail, name: eps.length > 1 ? `Touche ${i + 1}` : 'Bouton', state: what })}</div>`;
     }).join('');
     return `<div class="ha-heading"><span title="${esc(n.label)}">${esc(n.label)}</span><span class="sub">${n.available ? `${eps.length} touche${eps.length > 1 ? 's' : ''}` : esc(linkText(n))}</span></div>
@@ -389,22 +520,24 @@
 
   function occupancyCard(n, v) {
     const occ = v.occupied, live = n.available;
-    const state = !live ? linkText(n) : occ === true ? 'Détecté' : occ === false ? 'Dégagé' : '—';
+    const state = !live ? linkText(n) : occ === true ? 'Détecté' : occ === false ? 'Non détecté' : '—';
     return tileHtml({ ic: occ ? 'home' : 'home-outline', color: !live ? HA.unavail : occ ? HA.amber : HA.inactive, name: n.label, state })
       + rowsHtml([luxRow(v), batteryRow(v)]);
   }
 
   function climateCard(n, v) {
     const t = v.temperature_c;
-    const lux = (n.kinds || []).includes('occupancy') ? '' : luxRow(v);
     return `<div class="ent-head"><span class="name" title="${esc(n.label)}">${esc(n.label)}</span>${icon('thermometer')}</div>
       <div class="ent-info"><span class="value" data-temp>${t !== undefined ? fr(t, 1) : '—'}</span><span class="measurement">°C</span></div>
       ${n.available ? '' : `<div class="ent-state">${esc(linkText(n))}</div>`}
-      ${rowsHtml([
-        v.humidity_pct !== undefined ? row('water-percent', 'Humidité', `${fr(v.humidity_pct, 0)} %`) : '',
-        v.pressure_hpa !== undefined ? row('gauge', 'Pression', `${fr(v.pressure_hpa, 0)} hPa`) : '',
-        lux, batteryRow(v),
-      ])}`;
+      ${rowsHtml(climateRows(n, v))}`;
+  }
+  function climateRows(n, v) {
+    return [
+      v.humidity_pct !== undefined ? row('water-percent', 'Humidité', `${fr(v.humidity_pct, 0)} %`) : '',
+      v.pressure_hpa !== undefined ? row('gauge', 'Pression', `${fr(v.pressure_hpa, 0)} hPa`) : '',
+      (n.kinds || []).includes('occupancy') ? '' : luxRow(v), batteryRow(v),
+    ];
   }
 
   function contactCard(n, v) {
@@ -414,18 +547,21 @@
       + rowsHtml([batteryRow(v)]);
   }
 
+  const LOCK = { locked:'Verrouillée', unlocked:'Déverrouillée', unlatched:'Pêne libéré', not_fully_locked:'Mal verrouillée', unknown:'—' };
+  const lockColor = s => s === 'locked' ? HA.green : s === 'unlocked' || s === 'unlatched' ? HA.red : s === 'not_fully_locked' ? HA.orange : HA.inactive;
   function lockCard(n, v) {
-    const L = { locked:'Verrouillée', unlocked:'Déverrouillée', unlatched:'Pêne libéré', not_fully_locked:'Mal verrouillée', unknown:'—' };
     const s = v.lock_state, live = n.available;
-    const color = !live ? HA.unavail : s === 'locked' ? HA.green : s === 'unlocked' || s === 'unlatched' ? HA.red : s === 'not_fully_locked' ? HA.orange : HA.inactive;
-    return tileHtml({ ic: s === 'locked' ? 'lock' : 'lock-open-variant', color, name: n.label, state: live ? esc(L[s] || '—') : linkText(n) })
+    return tileHtml({ ic: s === 'locked' ? 'lock' : 'lock-open-variant', color: live ? lockColor(s) : HA.unavail, name: n.label, state: live ? esc(LOCK[s] || '—') : linkText(n) })
       + rowsHtml([batteryRow(v)]) + '<div class="mt-ro">Commandes de serrure : pas encore disponibles</div>';
   }
 
-  function otherCard(n, v) {
+  function otherRows(v) {
     const rows = Object.entries(v).filter(([k]) => !k.endsWith('_ep')).map(([k, x]) => row('help-circle-outline', k, esc(typeof x === 'object' ? JSON.stringify(x) : x)));
+    return rows.length ? rows : [row('help-circle-outline', 'Aucune valeur', '—')];
+  }
+  function otherCard(n, v) {
     return tileHtml({ ic: 'help-circle-outline', color: n.available ? HA.icon : HA.unavail, name: n.label, state: n.available ? 'En ligne' : linkText(n) })
-      + rowsHtml(rows.length ? rows : [row('help-circle-outline', 'Aucune valeur', '—')]);
+      + rowsHtml(otherRows(v));
   }
 
   const BODY = { light: lightCard, plug: plugCard, switch: switchCard, occupancy: occupancyCard, climate: climateCard, contact: contactCard, lock: lockCard, other: otherCard };
@@ -500,6 +636,7 @@
   function msg(id, kind, text, ok) {
     const el = cardEl(id, kind)?.querySelector('[data-msg]');
     if (el) { el.textContent = text; el.className = 'mt-msg ' + (ok ? 'ok' : 'err'); }
+    if (mi.id === id) { mi.msg = { text, ok }; showMiMsg(); }
   }
   async function post(url, body) {
     const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {}) });
@@ -511,12 +648,17 @@
     pending[id] = { values: { ...(pending[id] && Date.now() < pending[id].until ? pending[id].values : {}), ...optimistic }, until: Date.now() + 8000 };
     editing.delete(id);
     if (nodes[id]) renderCard(nodes[id]);
+    if (mi.id === id) renderMore();
     try {
       await post(`/api/v1/matter/nodes/${id}/command`, body);
       msg(id, kind, `${label} — envoyé`, true);
+      if (mi.id === id) { clearTimeout(mi.histTimer); mi.histTimer = setTimeout(loadHistory, 2500); }
+      return true;
     } catch (e) {
       delete pending[id]; if (nodes[id]) renderCard(nodes[id]);
+      if (mi.id === id) renderMore();
       msg(id, kind, `Échec : ${e.message}`, false);
+      return false;
     }
   }
   async function act(id, kind, action, el) {
@@ -544,13 +686,9 @@
     const c = e.target.closest('.mt-card[data-node]'); if (!c) return;
     const id = Number(c.dataset.node), kind = c.dataset.kind, n = nodes[id]; if (!n) return;
     const k = e.target.closest('button[data-cmd]');
-    if (k && k.dataset.cmd === 'toggle') {
-      const on = view(n).on === true;
-      // Couper une prise (frigo, lave-linge) demande une confirmation.
-      if (on && kind === 'plug' && !confirm(`Couper la prise « ${n.label} » ?`)) return;
-      command(id, kind, { action: on ? 'off' : 'on' }, { on: !on }, on ? 'Arrêt' : 'Marche');
-      return;
-    }
+    if (k && k.dataset.cmd === 'toggle') { toggle(id, kind); return; }
+    // Nom, état ou valeur de la carte : fenêtre de détail (comme un clic sur une carte HA).
+    if (e.target.closest('.tile-info, .ent-head, .ent-info, .ha-heading > span:first-child')) { openMore(id, kind); return; }
     const b = e.target.closest('button[data-act]'); if (!b) return;
     b.disabled = true;
     act(id, kind, b.dataset.act, c).finally(() => { b.disabled = false; });
@@ -588,6 +726,407 @@
     openDetails[key] = openDetails[key] || new Set();
     d.open ? openDetails[key].add(d.dataset.k) : openDetails[key].delete(d.dataset.k);
   }, true);
+
+  // ------------------------------------------------------------ fenêtre de détail (more-info de HA)
+  const dlg = $('mi');
+  const mi = { id: null, kind: null, view: null, hours: 24, days: 10, hist: null, histAt: 0, seq: 0, drag: null, kbdTimer: null,
+               showAll: false, msg: null, lastHtml: '', histTimer: null, charts: {} };
+  const RANGES = [[24, '24 h'], [72, '3 jours'], [240, '10 jours']];
+  const rangeLabel = () => (RANGES.find(([h]) => h === mi.hours) || [0, `${mi.hours} h`])[1];
+  const RTF = new Intl.RelativeTimeFormat('fr', { numeric: 'auto' });
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  function relTime(ms) {
+    const s = Math.round((ms - Date.now()) / 1000), a = Math.abs(s);
+    if (a < 45) return cap(RTF.format(0, 'second'));
+    const [x, u] = a < 2700 ? [Math.round(s / 60), 'minute'] : a < 79200 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86400), 'day'];
+    return cap(RTF.format(x, u));
+  }
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  const hhmm = d => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const fmtTime = ms => { const d = new Date(ms); return sameDay(d, new Date()) ? hhmm(d) : `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${hhmm(d)}`; };
+  function dayLabel(d) {
+    const full = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    if (sameDay(d, new Date())) return `Aujourd'hui · ${full}`;
+    if (sameDay(d, y)) return `Hier · ${full}`;
+    return cap(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+  }
+
+  const brightPct = v => v.brightness_pct ?? (v.level !== undefined ? Math.max(1, Math.round(v.level * 100 / 254)) : null);
+  const ctRange = v => [v.ct_max_mireds ? Math.round(1e6 / v.ct_max_mireds) : 2000, v.ct_min_mireds ? Math.round(1e6 / v.ct_min_mireds) : 6500];
+  // Favoris par défaut de HA : 4 blancs de la plage de la lampe, puis 4 couleurs.
+  const FAV_RGB = [[127, 172, 255], [215, 150, 255], [255, 158, 243], [255, 110, 84]];
+  function favorites(v) {
+    const out = [];
+    if (colorModes(v).includes('ct')) {
+      const [lo, hi] = ctRange(v);
+      for (let i = 0; i < 4; i++) { const k = Math.round(lo + (hi - lo) * i / 3); out.push({ k, rgb: kelvinRgb(k) }); }
+    }
+    if (hasColor(v)) FAV_RGB.forEach(rgb => { const [h, sat] = rgbToHsv(rgb); out.push({ h: Math.round(h), s: Math.round(sat * 100), rgb }); });
+    return out;
+  }
+  function hsOf(v) {
+    if (v.color_mode === 'hs' && v.hue_deg !== undefined) return [v.hue_deg, (v.saturation_pct ?? 100) / 100];
+    const [h, sat] = rgbToHsv(lightRgb(v) || [255, 255, 255]);
+    return [h, sat];
+  }
+  const wheelPos = (h, sat) => { const a = h * Math.PI / 180; return [50 + 50 * sat * Math.cos(a), 50 - 50 * sat * Math.sin(a)]; };
+
+  // Historique : champ d'état de chaque type, libellés et couleurs de la frise.
+  const TL = {
+    light:     { f: 'on', lab: x => x ? 'Allumé' : 'Éteint', col: x => x ? HA.amber : HA.inactive },
+    plug:      { f: 'on', lab: x => x ? 'Allumé' : 'Éteint', col: x => x ? HA.amber : HA.inactive },
+    occupancy: { f: 'occupied', lab: x => x ? 'Détecté' : 'Non détecté', col: x => x ? HA.amber : HA.inactive },
+    contact:   { f: 'contact_closed', lab: x => x ? 'Fermé' : 'Ouvert', col: x => x ? HA.inactive : HA.amber },
+    lock:      { f: 'lock_state', lab: x => LOCK[x] || String(x), col: lockColor },
+  };
+  const AVAIL = { f: 'available', lab: x => x ? 'Disponible' : 'Indisponible', col: x => x ? HA.green : HA.unavail };
+  function chartsFor(n, kind) {
+    if (kind === 'plug') return [['power_w', 'Puissance', 'W', 1]];
+    if (kind === 'occupancy') return [['illuminance_lx', 'Luminosité', 'lx', 0]];
+    if (kind !== 'climate') return [];
+    return [['temperature_c', 'Température', '°C', 1], ['humidity_pct', 'Humidité', '%', 0], ['pressure_hpa', 'Pression', 'hPa', 0]]
+      .concat((n.kinds || []).includes('occupancy') ? [] : [['illuminance_lx', 'Luminosité', 'lx', 0]]);
+  }
+
+  function lastPress(n) {
+    const eps = switchEps(n, view(n));
+    let best = null;
+    Object.entries(n.last_events || {}).forEach(([ep, e]) => { if (e && (!best || e.at > best.at)) best = { ...e, key: keyName(eps, Number(ep)) }; });
+    return best;
+  }
+  function subText(n) {
+    if (mi.kind === 'switch') { const e = lastPress(n); return e ? `${e.key} · ${relTime(e.at * 1000)}` : ''; }
+    const f = mi.kind === 'climate' ? 'temperature_c' : TL[mi.kind]?.f;
+    const s = f && mi.hist && mi.hist.series[f];
+    if (!s) return '';
+    if (s.points.length) return relTime(s.points[s.points.length - 1][0]);
+    return s.start !== null && s.start !== undefined ? `Inchangé depuis ${rangeLabel()}` : '';
+  }
+
+  // ---- commandes (fenêtre)
+  const vswitchHtml = (on, n, ic) => `<button class="vswitch ${on ? 'on' : ''}" data-mi-act="toggle" role="switch" aria-checked="${on}" aria-label="${on ? 'Éteindre' : 'Allumer'}" ${canCmd(n) ? '' : 'disabled'}><span class="knob">${icon(ic)}</span></button>`;
+  const MODE_BTN = { brightness: [icon('brightness-6'), 'Luminosité'], color: ['<span class="dot rainbow"></span>', 'Couleur'], ct: ['<span class="dot ctg"></span>', 'Température de couleur'] };
+  function lightMore(n, v) {
+    const live = n.available, on = live && v.on === true, pct = brightPct(v);
+    const views = [v.level !== undefined && 'brightness', hasColor(v) && 'color', colorModes(v).includes('ct') && 'ct'].filter(Boolean);
+    if (!views.includes(mi.view)) mi.view = views[0] || null;
+    let main;
+    if (mi.view === 'brightness') {
+      const p = on ? pct ?? 0 : 0;
+      main = `<div class="vslider ${on ? '' : 'off'}" data-mi-sl="brightness" role="slider" tabindex="0" aria-label="Luminosité" aria-valuemin="1" aria-valuemax="100" aria-valuenow="${p}" style="--c:${on ? lightColor(v) : HA.amber};--p:${p}%"><div class="fill"></div></div>`;
+    } else if (mi.view === 'color') {
+      const [h, sat] = hsOf(v), [x, y] = wheelPos(h, sat);
+      main = `<div class="wheel" data-mi-wheel aria-label="Couleur"><canvas width="400" height="400"></canvas><div class="mk" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;background:rgb(${hsvToRgb([h, sat, 255]).join(',')})"></div></div>`;
+    } else if (mi.view === 'ct') {
+      const [lo, hi] = ctRange(v), k = v.color_temp_k ?? lo;
+      main = `<div class="vslider ct ${on ? '' : 'off'}" data-mi-sl="ct" role="slider" tabindex="0" aria-label="Température de couleur" aria-valuemin="${lo}" aria-valuemax="${hi}" aria-valuenow="${Math.round(k)}" style="--grad:${ctGradient(lo, hi)};--p:${fillPos(k, lo, hi)}"><div class="knob"></div></div>`;
+    } else main = vswitchHtml(on, n, on ? 'lightbulb' : 'lightbulb-off');
+    const bar = !views.length ? '' : `<div class="mi-modes"><button data-mi-act="toggle" class="${on ? 'lit' : ''}" title="${on ? 'Éteindre' : 'Allumer'}" aria-label="${on ? 'Éteindre' : 'Allumer'}" ${canCmd(n) ? '' : 'disabled'}>${icon('power')}</button>`
+      + (views.length > 1 ? '<span class="sep"></span>' + views.map(w => `<button data-mi-view="${w}" class="${mi.view === w ? 'sel' : ''}" title="${MODE_BTN[w][1]}" aria-label="${MODE_BTN[w][1]}" aria-pressed="${mi.view === w}">${MODE_BTN[w][0]}</button>`).join('') : '')
+      + '</div>';
+    const favs = favorites(v);
+    const fav = !favs.length ? '' : `<div class="mi-favs">${favs.map(f => `<button class="fav" ${f.k ? `data-mi-k="${f.k}" title="${fr(f.k, 0)} K"` : `data-mi-h="${f.h}" data-mi-s="${f.s}" title="Couleur"`} style="background:rgb(${f.rgb.join(',')})"></button>`).join('')}</div>`;
+    const big = !live ? linkText(n) : on ? (pct !== null ? `${fr(pct, 0)} %` : 'Allumé') : v.on === false ? 'Éteint' : '—';
+    return { big, body: main + bar + fav };
+  }
+  function plugMore(n, v) {
+    const live = n.available, on = live && v.on === true;
+    const big = !live ? linkText(n) : on ? 'Allumé' : v.on === false ? 'Éteint' : '—';
+    return { big, body: (v.on !== undefined ? vswitchHtml(on, n, 'power') : '') + `<div class="mi-rows">${plugRows(n, v)}</div>` };
+  }
+  function infoMore(n, v) {
+    const k = mi.kind;
+    let big = '—', rows = [batteryRow(v)];
+    if (k === 'occupancy') { big = v.occupied === true ? 'Détecté' : v.occupied === false ? 'Non détecté' : '—'; rows = [luxRow(v), batteryRow(v)]; }
+    else if (k === 'climate') { big = v.temperature_c !== undefined ? `${fr(v.temperature_c, 1)} °C` : '—'; rows = climateRows(n, v); }
+    else if (k === 'contact') big = v.contact_closed === true ? 'Fermé' : v.contact_closed === false ? 'Ouvert' : '—';
+    else if (k === 'lock') big = LOCK[v.lock_state] || '—';
+    else if (k === 'switch') { const e = lastPress(n); big = e ? pressText(e) : 'Aucun appui'; }
+    else { big = 'En ligne'; rows = otherRows(v); }
+    return { big: n.available ? big : linkText(n), body: `<div class="mi-rows">${rowsHtml(rows)}</div>` };
+  }
+  function focusKey(el) {
+    if (!el || !$('mi-ctl').contains(el)) return null;
+    return [...el.attributes].filter(a => a.name.startsWith('data-mi')).map(a => `[${a.name}="${a.value}"]`).join('') || null;
+  }
+  function showMiMsg() {
+    const el = $('mi-msg');
+    if (el && mi.msg) { el.textContent = mi.msg.text; el.className = 'mi-msg ' + (mi.msg.ok ? 'ok' : 'err'); }
+  }
+  let wheelImg = null;
+  function drawWheel() {
+    const cv = $('mi-ctl').querySelector('[data-mi-wheel] canvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), N = cv.width, c = N / 2;
+    if (!wheelImg) {
+      wheelImg = ctx.createImageData(N, N);
+      const d = wheelImg.data;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const dx = x + 0.5 - c, dy = c - y - 0.5, r = Math.hypot(dx, dy) / c, i = (y * N + x) * 4;
+        if (r > 1) continue;
+        let h = Math.atan2(dy, dx) * 180 / Math.PI; if (h < 0) h += 360;
+        const [R, G, B] = hsvToRgb([h, r, 255]);
+        d[i] = R; d[i + 1] = G; d[i + 2] = B; d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(wheelImg, 0, 0);
+  }
+  function renderMore() {
+    const n = nodes[mi.id]; if (!n || mi.drag) return;
+    const v = view(n);
+    const r = mi.kind === 'light' ? lightMore(n, v) : mi.kind === 'plug' ? plugMore(n, v) : infoMore(n, v);
+    $('mi-title').textContent = n.label;
+    const html = `<div class="mi-big" id="mi-big">${esc(r.big)}</div><div class="mi-sub" id="mi-sub">${esc(subText(n))}</div>`
+      + `<div class="mi-ctl ${canCmd(n) ? '' : 'ro'}">${r.body}</div><div class="mi-msg" id="mi-msg"></div>`
+      + (CONTROLLABLE.has(mi.kind) && !n.control ? '<div class="mi-ro">Lecture seule — Home Assistant pilote cet appareil</div>' : '');
+    if (html === mi.lastHtml) return;
+    const fk = focusKey(document.activeElement);
+    $('mi-ctl').innerHTML = html; mi.lastHtml = html;
+    showMiMsg(); drawWheel();
+    if (fk) $('mi-ctl').querySelector(fk)?.focus();
+  }
+  async function commitLight(type, val) {
+    const id = mi.id, n = nodes[id]; if (!n) return;
+    const wasOn = view(n).on === true;
+    let ok;
+    if (type === 'brightness') ok = await command(id, 'light', { action: 'brightness', value: val }, { brightness_pct: val, on: true }, `Luminosité ${val} %`);
+    else if (type === 'ct') ok = await command(id, 'light', { action: 'color_temp', value: val }, { color_temp_k: val, color_mode: 'ct' }, `Couleur ${fr(val, 0)} K`);
+    else {
+      const hue = Math.round(val[0]) % 360, sat = Math.round(val[1] * 100);
+      ok = await command(id, 'light', { action: 'color', hue, saturation: sat }, { color_mode: 'hs', hue_deg: hue, saturation_pct: sat }, 'Couleur');
+    }
+    // Comme HA : choisir une couleur allume la lampe.
+    if (ok && type !== 'brightness' && !wasOn) command(id, 'light', { action: 'on' }, { on: true }, 'Marche');
+  }
+  function setSlider(el, type, f) {
+    el.classList.remove('off');
+    if (type === 'brightness') {
+      const p = Math.max(1, Math.round(f * 100));
+      el.style.setProperty('--p', `${p}%`); el.setAttribute('aria-valuenow', p);
+      $('mi-big').textContent = `${p} %`;
+      return p;
+    }
+    const [lo, hi] = ctRange(view(nodes[mi.id]));
+    const k = Math.min(hi, Math.max(lo, Math.round((lo + f * (hi - lo)) / 10) * 10));
+    el.style.setProperty('--p', fillPos(k, lo, hi)); el.setAttribute('aria-valuenow', k);
+    $('mi-big').textContent = `${fr(k, 0)} K`;
+    return k;
+  }
+  function dragMove(e) {
+    const d = mi.drag, r = d.el.getBoundingClientRect();
+    if (d.type === 'color') {
+      const dx = e.clientX - (r.left + r.width / 2), dy = r.top + r.height / 2 - e.clientY;
+      const sat = Math.min(1, Math.hypot(dx, dy) / (r.width / 2));
+      let h = Math.atan2(dy, dx) * 180 / Math.PI; if (h < 0) h += 360;
+      d.val = [h, sat];
+      const mk = d.el.querySelector('.mk'), [x, y] = wheelPos(h, sat);
+      mk.style.left = `${x}%`; mk.style.top = `${y}%`; mk.style.background = `rgb(${hsvToRgb([h, sat, 255]).join(',')})`;
+      return;
+    }
+    d.val = setSlider(d.el, d.type, Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)));
+  }
+  function toggle(id, kind) {
+    const n = nodes[id]; if (!n) return;
+    const on = view(n).on === true;
+    // Couper une prise (frigo, lave-linge) demande une confirmation.
+    if (on && kind === 'plug' && !confirm(`Couper la prise « ${n.label} » ?`)) return;
+    command(id, kind, { action: on ? 'off' : 'on' }, { on: !on }, on ? 'Arrêt' : 'Marche');
+  }
+
+  // ---- historique
+  // Paliers d'un champ : [[ms, valeur]…] en commençant par la valeur au début de la fenêtre.
+  function steps(s, from) {
+    const out = [];
+    if (s && s.start !== null && s.start !== undefined) out.push([from, s.start]);
+    (s?.points || []).forEach(p => out.push([Math.max(from, p[0]), p[1]]));
+    return out;
+  }
+  // Segments de la frise ; une période d'indisponibilité recouvre l'état.
+  function segments(main, avail, from, to) {
+    const ev = steps(main, from).map(([t, x]) => [t, 0, x]).concat(steps(avail, from).map(([t, x]) => [t, 1, x])).sort((a, b) => a[0] - b[0]);
+    let m = null, a = null; const seg = [];
+    ev.forEach(([t, f, x], i) => {
+      if (f) a = x; else m = x;
+      if (i + 1 < ev.length && ev[i + 1][0] === t) return;
+      const val = a === 0 ? 'unav' : m, last = seg[seg.length - 1];
+      if (last && last.v === val) return;
+      if (last) last.b = t;
+      seg.push({ a: t, b: to, v: val });
+    });
+    return seg.filter(g => g.b > g.a && g.v !== null && g.v !== undefined);
+  }
+  const textOn = c => c === HA.amber || c === HA.unavail ? 'rgba(0,0,0,.78)' : '#fff';
+  function timeline(name, main, avail, spec, from, to) {
+    const segs = segments(main, avail, from, to); if (!segs.length) return '';
+    const span = to - from;
+    return `<div class="tl-name">${esc(name)}</div><div class="tl">${segs.map(g => {
+      const un = g.v === 'unav', lab = un ? 'Indisponible' : spec.lab(g.v), col = un ? HA.unavail : spec.col(g.v);
+      return `<div class="seg ${un ? 'unav' : ''}" style="left:${((g.a - from) * 100 / span).toFixed(3)}%;width:${((g.b - g.a) * 100 / span).toFixed(3)}%;background-color:${col};color:${textOn(col)}" title="${esc(`${lab} · ${fmtTime(g.a)} → ${fmtTime(g.b)}`)}">${esc(lab)}</div>`;
+    }).join('')}</div>`;
+  }
+  // Au plus 2 points (min et max) par colonne : 10 jours de mesures à la minute restent légers.
+  function downsample(pts, from, to, nb) {
+    if (pts.length <= nb * 2) return pts;
+    const out = [], w = (to - from) / nb;
+    let cur = null;
+    const flush = () => { if (cur) out.push(...(cur.lo[0] <= cur.hi[0] ? [cur.lo, cur.hi] : [cur.hi, cur.lo])); };
+    pts.forEach(p => {
+      const k = Math.min(nb - 1, Math.floor((p[0] - from) / w));
+      if (!cur || cur.k !== k) { flush(); cur = { k, lo: p, hi: p }; }
+      else { if (p[1] < cur.lo[1]) cur.lo = p; if (p[1] > cur.hi[1]) cur.hi = p; }
+    });
+    flush();
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+  function chart([f, name, unit, dec], s, live, from, to) {
+    const pts = steps(s, from).filter(p => typeof p[1] === 'number'); if (!pts.length) return '';
+    const all = pts.concat([[to, pts[pts.length - 1][1]]]);
+    let lo = Infinity, hi = -Infinity;
+    all.forEach(p => { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
+    const pad = hi - lo < 1e-9 ? 1 : (hi - lo) * 0.08, y0 = lo - pad, y1 = hi + pad;
+    const X = t => ((t - from) * 1000 / (to - from)).toFixed(1), Y = x => (100 - (x - y0) * 100 / (y1 - y0)).toFixed(2);
+    const red = downsample(all, from, to, 600);
+    const d = red.map((p, i) => `${i ? 'L' : 'M'}${X(p[0])},${Y(p[1])}`).join('');
+    const cur = `${fr(typeof live === 'number' ? live : pts[pts.length - 1][1], dec)} ${unit}`;
+    mi.charts[f] = { pts, dec, unit, cur };
+    return `<div class="chart" data-mi-chart="${f}"><div class="ch-head"><span>${esc(name)}</span><span class="cur" data-cur>${esc(cur)}</span></div>
+      <div class="ch-plot"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="ar" d="${d}L${X(to)},100L${X(red[0][0])},100Z"/><path class="ln" d="${d}" vector-effect="non-scaling-stroke"/></svg>`
+      + `<span class="ymax">${fr(hi, dec)}</span><span class="ymin">${fr(lo, dec)}</span></div></div>`;
+  }
+  function axis(from, to) {
+    const step = mi.hours <= 24 ? 4 : mi.hours <= 72 ? 12 : 48;
+    const d = new Date(from); d.setHours(0, 0, 0, 0);
+    const ticks = [];
+    for (; d.getTime() <= to; d.setHours(d.getHours() + step)) {
+      const pos = (d.getTime() - from) * 100 / (to - from);
+      if (pos < 3 || pos > 97) continue;
+      const mid = d.getHours() === 0;
+      ticks.push(`<span class="tk ${mid ? 'day' : ''}" style="left:${pos.toFixed(2)}%">${mid ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : hhmm(d)}</span>`);
+    }
+    return `<div class="axis">${ticks.join('')}</div>`;
+  }
+  function renderHistory() {
+    const h = mi.hist, n = nodes[mi.id]; if (!h || !n) return;
+    const S = h.series || {}, tl = TL[mi.kind], v = view(n), parts = [];
+    mi.charts = {};
+    if (tl) parts.push(timeline(n.label, S[tl.f], S.available, tl, h.from, h.to));
+    else if (S.available && (S.available.start === 0 || S.available.points.some(p => p[1] === 0))) parts.push(timeline('Liaison', S.available, null, AVAIL, h.from, h.to));
+    chartsFor(n, mi.kind).forEach(c => { if (S[c[0]]) parts.push(chart(c, S[c[0]], n.available ? v[c[0]] : undefined, h.from, h.to)); });
+    const body = parts.filter(Boolean).join('');
+    $('mi-hist').innerHTML = body ? body + axis(h.from, h.to) : '<div class="mi-note">Aucune donnée enregistrée sur cette période.</div>';
+  }
+  function renderLog() {
+    const h = mi.hist, n = nodes[mi.id]; if (!h || !n) return;
+    const S = h.series || {}, tl = TL[mi.kind], items = [];
+    if (tl && S[tl.f]) S[tl.f].points.forEach(([t, x]) => items.push({ t, text: tl.lab(x), col: tl.col(x) }));
+    if (S.available) S.available.points.forEach(([t, x]) => items.push({ t, text: AVAIL.lab(x), col: AVAIL.col(x) }));
+    if (mi.kind === 'switch') {
+      const eps = switchEps(n, view(n));
+      (h.presses || []).forEach(([t, e]) => { if (e) items.push({ t, text: `${keyName(eps, e.ep)} · ${pressText(e)}`, col: HA.amber }); });
+    }
+    items.sort((a, b) => b.t - a.t);
+    if (!items.length) { $('mi-log').innerHTML = '<div class="mi-note">Aucune activité sur cette période.</div>'; return; }
+    const shown = mi.showAll ? items : items.slice(0, 50);
+    let day = '', html = '';
+    shown.forEach(it => {
+      const d = new Date(it.t);
+      if (d.toDateString() !== day) { day = d.toDateString(); html += `<div class="lg-day">${esc(dayLabel(d))}</div>`; }
+      html += `<div class="lg"><span class="dot" style="background:${it.col}"></span><span class="tx">${esc(it.text)}</span><span class="tm">${d.toLocaleTimeString('fr-FR')}</span></div>`;
+    });
+    if (items.length > shown.length) html += `<button class="mt-btn mi-more" data-mi-more>Afficher plus (${items.length - shown.length})</button>`;
+    $('mi-log').innerHTML = html;
+  }
+  function renderRange() {
+    $('mi-range').innerHTML = RANGES.filter(([h]) => h <= mi.days * 24)
+      .map(([h, l]) => `<button data-mi-range="${h}" class="${mi.hours === h ? 'sel' : ''}">${l}</button>`).join('');
+  }
+  async function loadHistory() {
+    const id = mi.id, hours = mi.hours, seq = ++mi.seq;
+    if (id === null) return;
+    mi.histAt = Date.now();
+    const stale = () => seq !== mi.seq || mi.id !== id;
+    try {
+      const r = await fetch(`/api/v1/matter/nodes/${id}/history?hours=${hours}`);
+      let j = {}; try { j = await r.json(); } catch (_) {}
+      if (stale()) return;
+      if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+      mi.hist = j; if (j.days) mi.days = j.days;
+      renderRange(); renderHistory(); renderLog(); renderMore();
+    } catch (e) {
+      if (stale()) return;
+      mi.hist = null;
+      $('mi-hist').innerHTML = `<div class="mi-note">Historique indisponible : ${esc(e.message)}</div>`;
+      $('mi-log').innerHTML = '';
+    }
+  }
+  function openMore(id, kind) {
+    if (!nodes[id]) return;
+    Object.assign(mi, { id, kind, view: null, hours: 24, hist: null, showAll: false, drag: null, msg: null, lastHtml: '' });
+    $('mi-hist').innerHTML = '<div class="mi-note">Chargement…</div>'; $('mi-log').innerHTML = '';
+    renderMore(); renderRange();
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector('.mi-body').scrollTop = 0;
+    loadHistory();
+  }
+
+  let downOnBackdrop = false;
+  dlg.addEventListener('close', () => { mi.id = null; mi.drag = null; clearTimeout(mi.histTimer); clearTimeout(mi.kbdTimer); });
+  dlg.addEventListener('pointerdown', e => {
+    downOnBackdrop = e.target === dlg;
+    const n = nodes[mi.id], el = e.target.closest('[data-mi-sl], [data-mi-wheel]');
+    if (!el || !n || !canCmd(n)) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    mi.drag = { el, type: el.dataset.miSl || 'color', pid: e.pointerId, val: null };
+    dragMove(e);
+  });
+  dlg.addEventListener('pointermove', e => { if (mi.drag && e.pointerId === mi.drag.pid) dragMove(e); });
+  dlg.addEventListener('pointerup', e => {
+    if (!mi.drag || e.pointerId !== mi.drag.pid) return;
+    const d = mi.drag; mi.drag = null;
+    if (d.val !== null) commitLight(d.type, d.val);
+  });
+  dlg.addEventListener('pointercancel', e => { if (mi.drag && e.pointerId === mi.drag.pid) { mi.drag = null; mi.lastHtml = ''; renderMore(); } });
+  dlg.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('[data-mi-sl]'), n = nodes[mi.id];
+    if (!el || !n || !canCmd(n)) return;
+    const dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key]; if (!dir) return;
+    e.preventDefault();
+    const type = el.dataset.miSl, cur = Number(el.getAttribute('aria-valuenow'));
+    let f;
+    if (type === 'brightness') f = Math.max(1, Math.min(100, cur + dir)) / 100;
+    else { const [lo, hi] = ctRange(view(n)); f = (Math.min(hi, Math.max(lo, cur + dir * 100)) - lo) / (hi - lo || 1); }
+    const val = setSlider(el, type, f);
+    mi.drag = { el, type, pid: null, val };
+    clearTimeout(mi.kbdTimer);
+    mi.kbdTimer = setTimeout(() => { mi.drag = null; commitLight(type, val); }, 500);
+  });
+  dlg.addEventListener('click', e => {
+    if ((e.target === dlg && downOnBackdrop) || e.target.closest('[data-mi="close"]')) { dlg.close(); return; }
+    const n = nodes[mi.id]; if (!n) return;
+    const t = e.target.closest('[data-mi-act], [data-mi-view], [data-mi-k], [data-mi-h], [data-mi-range], [data-mi-more]'); if (!t) return;
+    if (t.dataset.miAct === 'toggle') toggle(mi.id, mi.kind);
+    else if (t.dataset.miView) { mi.view = t.dataset.miView; renderMore(); }
+    else if (t.dataset.miK) { if (canCmd(n)) commitLight('ct', Number(t.dataset.miK)); }
+    else if (t.dataset.miH) { if (canCmd(n)) commitLight('color', [Number(t.dataset.miH), Number(t.dataset.miS) / 100]); }
+    else if (t.dataset.miRange) { mi.hours = Number(t.dataset.miRange); renderRange(); loadHistory(); }
+    else if (t.hasAttribute('data-mi-more')) { mi.showAll = true; renderLog(); }
+  });
+  // Survol d'un graphique : valeur et heure sous le pointeur.
+  $('mi-hist').addEventListener('pointermove', e => {
+    const plot = e.target.closest('.ch-plot'), h = mi.hist; if (!plot || !h) return;
+    const c = plot.closest('[data-mi-chart]'), info = mi.charts[c.dataset.miChart]; if (!info) return;
+    const r = plot.getBoundingClientRect(), t = h.from + (e.clientX - r.left) / r.width * (h.to - h.from);
+    let p = null;
+    for (const q of info.pts) { if (q[0] <= t) p = q; else break; }
+    c.querySelector('[data-cur]').textContent = p ? `${fr(p[1], info.dec)} ${info.unit} · ${fmtTime(t)}` : '—';
+  });
+  $('mi-hist').addEventListener('pointerout', e => {
+    const plot = e.target.closest('.ch-plot'); if (!plot || plot.contains(e.relatedTarget)) return;
+    const c = plot.closest('[data-mi-chart]'), info = mi.charts[c.dataset.miChart];
+    if (info) c.querySelector('[data-cur]').textContent = info.cur;
+  });
 
   $('cm-go').addEventListener('click', async () => {
     const code = $('cm-code').value.trim(), label = $('cm-label').value.trim();
@@ -766,6 +1305,10 @@
       }
       document.querySelectorAll('.mt-card[data-node]').forEach(c => { if (!seen.has(c.dataset.node)) { c.remove(); delete nodes[c.dataset.node]; } });
       sortGrids(); renderCounts(); renderGateway(); renderEvents(); renderNetwork(); renderOtbr();
+      if (dlg.open && mi.id !== null) {
+        if (!nodes[mi.id]) dlg.close();
+        else { renderMore(); if (Date.now() - mi.histAt > 30000) loadHistory(); }
+      }
     } catch (e) {
       $('mt-ts').textContent = 'erreur : ' + e.message;
     }
