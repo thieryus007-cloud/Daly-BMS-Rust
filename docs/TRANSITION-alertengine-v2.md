@@ -522,6 +522,15 @@ Le script affiche parfois « metrics-store : init non détectée » alors que la
 Étape Grafana (`scripts/fix-grafana.sh`) : « Dashboards visibles dans le dossier Daly-BMS : 23 »
 attendu. Le compte filtre par `folderUIDs` (Grafana 13 ignore `folderIds`, qui donnait 0).
 
+Piège : si le mot de passe admin de Grafana n'est plus `admin`, `fix-grafana.sh` échoue
+(« Impossible de créer le dossier Daly-BMS », 401) et `deploy-pi5.sh` s'arrête avec rc=1 après
+avoir redéployé les binaires. Les tableaux de bord restent en place (Grafana 13 les range dans
+la table `resource`, pas dans `dashboard`), mais `test-api.sh`, le comptage des séries et les
+43 métriques clés ne sont pas faits : les lancer à la main. `fix-grafana.sh` tente de remettre
+le mot de passe à `admin` avec `grafana-cli` sans `--homepath`, ce qui échoue (« Could not find
+config defaults ») : ne pas corriger ce seul point, sinon chaque déploiement remettrait le mot
+de passe admin de Grafana à `admin`.
+
 ### 5.2 bis Versions des règles : déploiement et retour arrière
 
 En plus de § 5.2, pour un binaire qui gère les versions des règles :

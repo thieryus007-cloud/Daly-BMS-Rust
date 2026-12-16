@@ -19,7 +19,7 @@ ESPHome sous PowerShell uniquement.
 | Dongle USB du Pi5 | TP-Link UB500 en `hci1` : reçoit les trois portes alimentées, à condition des réglages du § 3.1 |
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
 | Relais ESPHome | `xiao-ble-proxy-1`, `-2` et `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API. `xiao-ble-proxy-3` **débranché**, pas flashé (voir § 4) |
-| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service depuis le 16/12 (08:16)**, `main` @ `c86f5fa`, déployée avec l'accord de l'utilisateur ; retour arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-ble` (§ 4.1) |
+| Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service** depuis le 16/12 (08:16), avec le diagnostic des relais depuis 11:07 ; `main` @ `c04871e`, déployée avec l'accord de l'utilisateur ; retour arrière : § 4.1 |
 | NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
 | Heure du réseau local | chrony sur le Pi5, serveur pour 192.168.1.0/24 (§ 6) |
@@ -144,8 +144,8 @@ composant d'ESPHome : `wifi` après 15 min sans Wi-Fi, `restart.button` pour la 
 `task watchdog`, `brownout`, `power-on event`… ; « software via esp_restart » si le firmware
 précédent n'avait pas ce composant), `heap_free`, `heap_min_free` (minimum depuis le
 démarrage), `heap_block` (plus grand bloc libre), en octets, et `loop_time` (plus longue
-boucle principale de la dernière minute, ms). La page du Pi5 ne les affiche pas encore ; HA
-les reçoit (5 entités).
+boucle principale de la dernière minute, ms). La page du Pi5 les affiche (§ 4.1) ;
+HA les reçoit aussi (5 entités).
 
 ESPHome 2026.8.0 ; avec `debug` : RAM 40,4 %, flash 72,0 % (1 321 851 octets). Compilation et
 téléversement : `python -m esphome compile proxy-N.yaml`, puis
@@ -179,7 +179,10 @@ Page `/dashboard/ble` de daly-bms-server (menu « Relais BLE », entre « Clims 
   appareils non déclarés, dernière trame par récepteur (bilan `santuario/ble/gateway/stats`) ;
 - une carte par relais : statut, IP, signal Wi-Fi, durée de fonctionnement, firmware,
   publicités reçues, trames relayées, bouton « Redémarrer » (confirmation demandée, actif
-  seulement si le relais est en ligne) ;
+  seulement si le relais est en ligne) ; bloc « Diagnostic » : dernier redémarrage (en rouge
+  pour un plantage, en orange pour le redémarrage après 15 min sans Wi-Fi), mémoire libre,
+  minimum depuis le démarrage, plus grand bloc libre, boucle la plus longue ; « non publiées
+  par ce relais » pour un firmware sans composant `debug` ;
 - tableau des portes : statut, dernière trame, récepteur, RSSI, batterie, tension,
   température, tangage et roulis, mouvement, et toutes les valeurs reçues.
 
@@ -192,16 +195,18 @@ l'abonnement ne reçoit pas d'heure de réception : la page n'affiche que les da
 (`last_seen` de la passerelle pour les portes).
 
 Déploiement : procédure de `TRANSITION-alertengine-v2.md` § 5.2 (sauvegarde du binaire,
-`--check-config`, `deploy-pi5.sh`), après accord de l'utilisateur. Déployée le 16/12 à 08:16
-(`main` @ `c86f5fa`) : seul `daly-bms` redéployé, `energy-manager` redémarré avec lui
+`--check-config`, `deploy-pi5.sh`), après accord de l'utilisateur. En service depuis le 16/12 à 08:16 ; version actuelle déployée à
+11:07 (`main` @ `c04871e`, diagnostic des relais) : seul `daly-bms` redéployé, `energy-manager` redémarré avec lui
 (`PartOf=daly-bms.service`, même binaire), `test-api.sh` 22/22. Contrôles faits après
 démarrage : `GET /api/v1/ble` (passerelle, 3 relais, portes), page et lien du menu présents
 sur les autres pages, refus sans confirmation (400) et pour un relais absent (409), sans
-publication. Le bouton « Redémarrer » n'a pas été essayé sur un relais en service.
+publication ; diagnostic de proxy-4 présent dans `GET /api/v1/ble`, vide pour les relais 1 et 2.
+Le bouton « Redémarrer » n'a pas été essayé sur un relais en service.
 
-Retour arrière : `sudo install -m 755 /usr/local/bin/daly-bms-server.bak-20261216-avant-ble
-/usr/local/bin/daly-bms-server && sudo systemctl restart daly-bms`. L'ancien binaire ignore
-les topics BLE ; rien d'autre à défaire.
+Retour arrière : `sudo install -m 755 /usr/local/bin/daly-bms-server.bak-20261216-avant-diag
+/usr/local/bin/daly-bms-server && sudo systemctl restart daly-bms` (page sans le diagnostic) ;
+`…bak-20261216-avant-ble` : binaire sans la page. Un binaire antérieur ignore les topics qu'il
+ne connaît pas ; rien d'autre à défaire.
 
 Compilation sur le Pi5 hors `deploy-pi5.sh` : un `bash -c` lancé par `nohup setsid` ne charge
 pas `~/.cargo/env` (« rustup: not found ») ; le préfixer par `. $HOME/.cargo/env;`.
@@ -269,7 +274,8 @@ redemarrage » : `Reboot request from wifi` confirme le redémarrage après 15 m
 `exception/panic`, `task watchdog` ou `brownout` désignent un plantage ; `heap_min_free`
 montre si la mémoire s'est épuisée. Valeurs après le téléversement : `heap_free` ≈ 153 800,
 `heap_min_free` 145 404, `heap_block` 106 496 octets, `loop_time` 26 ms (112 ms pendant le
-démarrage). Reste à faire : afficher ces mesures sur la page (daly-bms-server).
+démarrage). Ces mesures sont sur la page du Pi5 (§ 4.1) ; le 16/12 à 10:44, `heap_min_free`
+était descendu à 114 416 octets.
 
 `feat/ble-pi5` (avec `docs/neomind-passerelle-ble`) est fusionnée dans `main` : PR #678 jusqu'à
 `04b4528`, puis fusion `3301b01` le 15/12.
