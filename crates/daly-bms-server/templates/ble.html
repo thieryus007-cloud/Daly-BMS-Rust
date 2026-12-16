@@ -17,6 +17,9 @@
   .bl-rows { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:.82rem; }
   .bl-rows .l { color:var(--muted); }
   .bl-rows .v { color:var(--text); font-family:'JetBrains Mono',monospace; font-size:.78rem; word-break:break-word; }
+  .bl-rows .sub { grid-column:1 / -1; color:var(--text2); font-weight:600; font-size:.74rem; text-transform:uppercase; letter-spacing:.04em; margin-top:.45rem; padding-top:.45rem; border-top:1px solid var(--border); }
+  .bl-rows .v.crash { color:var(--red); font-weight:600; }
+  .bl-rows .v.warn  { color:var(--orange); font-weight:600; }
   .bl-sec { font-weight:700; font-size:.9rem; color:var(--text); margin:0 0 .6rem; }
   .bl-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
   .bl-btn.danger { background:var(--red); border-color:var(--red); color:#fff; }
@@ -54,6 +57,7 @@
   Aucun relais vu sur MQTT (<code>ble/relay/+/…</code>) depuis le démarrage du serveur.
 </div>
 <div class="bl-grid" id="bl-relays"></div>
+<div class="bl-note" style="margin:-.8rem 0 1.4rem;">Diagnostic : composant <code>debug</code> d'ESPHome, mesures envoyées toutes les 60 s (boucle la plus longue : sur ces 60 s). Dernier redémarrage : <code>Reboot request from wifi</code> = redémarrage automatique après 15 min sans Wi-Fi ; <code>exception/panic</code>, <code>task watchdog</code>, <code>brownout</code> = plantage ; <code>software via esp_restart</code> = redémarrage demandé par un firmware sans ce composant (téléversement).</div>
 
 <div class="bl-card bl-wide">
   <div class="bl-head"><span class="bl-name">Appareils BTHome</span><span class="bl-badge bl-unk" id="bl-dev-badge">—</span></div>
@@ -93,7 +97,12 @@
     return d ? `${d} j ${h} h` : h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
   };
   const badge = status => status === 'online' ? ['bl-on', 'en ligne'] : status === 'offline' ? ['bl-off', 'hors ligne'] : ['bl-unk', 'inconnu'];
-  const rows = pairs => pairs.map(([l, v]) => `<span class="l">${esc(l)}</span><span class="v">${v}</span>`).join('');
+  const rows = pairs => pairs.map(([l, v, cls]) => `<span class="l">${esc(l)}</span><span class="v${cls ? ' ' + cls : ''}">${v}</span>`).join('');
+  const octets = v => (v === undefined || v === null || !isFinite(v)) ? '—' : `${Math.round(v).toLocaleString('fr-FR')} o`;
+  // Raison du redémarrage (composant debug d'ESPHome) : plantage en rouge, perte du Wi-Fi en orange.
+  const reasonClass = s => /panic|watchdog|brownout|glitch|lock up|efuse/i.test(s || '') ? 'crash'
+    : /from wifi|unknown/i.test(s || '') ? 'warn' : '';
+  const hasDiag = r => [r.reset_reason, r.heap_free, r.heap_min_free, r.heap_block, r.loop_time_ms].some(v => v !== null && v !== undefined);
 
   function renderGateway(gw) {
     const [cls, txt] = badge(gw.status);
@@ -130,7 +139,13 @@
         ['Publicités BLE reçues', esc(num(r.adverts))],
         ['Trames BTHome relayées', esc(num(r.bthome_count))],
         ['Dernière mesure', esc(live)],
-      ])}</div>
+      ])}<span class="sub">Diagnostic</span>${hasDiag(r) ? rows([
+        ['Dernier redémarrage', esc(r.reset_reason ?? '—'), reasonClass(r.reset_reason)],
+        ['Mémoire libre', esc(octets(r.heap_free))],
+        ['Minimum depuis le démarrage', esc(octets(r.heap_min_free))],
+        ['Plus grand bloc libre', esc(octets(r.heap_block))],
+        ['Boucle la plus longue', esc(num(r.loop_time_ms, 'ms'))],
+      ]) : rows([['Mesures', 'non publiées par ce relais']])}</div>
       <div class="bl-actions">
         <button class="bl-btn danger" data-restart="${esc(r.name)}" ${r.status === 'online' ? '' : 'disabled'}>Redémarrer</button>
         <span class="bl-msg" data-msg></span>
