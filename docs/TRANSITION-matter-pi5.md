@@ -5,21 +5,24 @@ Home Assistant (HA). Le BLE est fait ([TRANSITION-ble-pi5.md](TRANSITION-ble-pi5
 maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5
 (décision du 15/12/2026, [TRANSITION-alertengine-v2.md](TRANSITION-alertengine-v2.md) § 4.3).
 
-État relevé le 16/12/2026. Étapes 1 et 2 faites (§ 3). Étape 3 : code dans `main`
-(fusion e16cf1e, branche supprimée). La passerelle
-`contrib/matter-gateway` est **en service systemd** sur le Pi5 depuis le 16/12 13:54Z
-(`matter-gateway.service`, utilisateur `matter-gateway`), 19 appareils dans la fabric du
-Pi5, commandes activées pour les lampes et les prises (§ 3, étape 6). La page
-`/dashboard/matter` est en production : cartes de style Home Assistant, une carte par type
-d'appareil, fenêtre de détail comme le « more-info » de HA (couleur, blancs, historique,
-activité). `daly-bms-server` compilé depuis adcf113, déployé le 16/12 19:03Z ; retour
-arrière : `/usr/local/bin/daly-bms-server.bak-20261216-avant-historique` (cartes HA sans
-fenêtre de détail ni historique), `…bak-20261216-avant-cartes-ha` (cartes de type Shorai),
+État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
+`contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
+utilisateur `matter-gateway`) : 20 appareils dans la fabric du Pi5, commandes activées pour
+les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
+vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
+production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
+détail comme le « more-info » de HA (couleur, blancs, historique, activité), mise en service
+avec l'étape en cours. `daly-bms-server` compilé depuis dded25f, déployé le 17/12 08:59Z ;
+retour arrière : `/usr/local/bin/daly-bms-server.bak-20261217-avant-miseenservice` (page sans
+l'étape en cours), `…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni
+historique), `…bak-20261216-avant-cartes-ha` (cartes de type Shorai),
 `…bak-20261216-avant-matter` (binaire sans la page). `energy-manager` redémarre avec
-`daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis adcf113 (couleur hs/xy),
-redémarrée le 16/12 18:53Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261216-avant-couleur`. L'historique Matter commence au
-16/12 19:03Z (`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris.
+`daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis 9e5e42a (Bluetooth, file
+de 1024 rapports), redémarrée le 17/12 09:04Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261217-avant-ble` avec
+`/etc/matter-gateway/config.toml.bak-20261217-avant-ble` (sans `[ble]`), puis
+`…bak-20261216-avant-couleur`. L'historique Matter commence au 16/12 19:03Z
+(`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris.
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -32,7 +35,11 @@ redémarrée le 16/12 18:53Z ; retour arrière :
   code manuel à 11 chiffres), le dataset et la clé du réseau Thread, le fichier d'état du
   contrôleur (clés de sa fabric). Ils restent sur le Pi5 (`/etc` ou `/var/lib`, droits 0600),
   jamais dans le dépôt, la doc, la mémoire ou un journal. Pas d'adresse MAC ni d'identifiant
-  d'appareil réel dans le dépôt.
+  d'appareil réel dans le dépôt. Le jeu de données Thread est lu sur un OTBR
+  (`GET /node/dataset/active`) seulement pendant une mise en service Bluetooth, gardé en
+  mémoire, jamais journalisé, écrit ni publié (décision de l'utilisateur du 17/12). Jamais
+  `ot dataset …` ni écriture sur un OTBR. Le code d'appairage est saisi par l'utilisateur
+  dans la page, jamais dans la conversation.
 - Fusion, envoi sur GitHub et déploiement : chacun avec l'accord explicite de l'utilisateur.
   Jamais `deploy-pi5.sh --apply-config`, jamais un second `daly-bms-server`.
 - Ne pas toucher aux appareils côté HA : pas de retrait des fabrics de HA ou d'Apple, pas de
@@ -182,7 +189,8 @@ XIAO en RCP. Le réseau réel est différent (§ 1.3) et **Homey est abandonné*
 1. Un service `matter-gateway` sur le Pi5 (Rust, crate `matter-controller`), avec sa propre
    fabric. Il est ajouté comme administrateur supplémentaire de chaque appareil : HA ouvre
    une fenêtre de mise en service (« Partager l'appareil »), le Pi5 met l'appareil en service
-   par IP, sans BLE ni remise à zéro. HA continue de fonctionner.
+   par IP, sans BLE ni remise à zéro. HA continue de fonctionner. Un appareil neuf est mis
+   en service directement par le Pi5, en Bluetooth vers Thread (§ 3, étape 8).
 2. Publication MQTT sur le modèle de `ble-gateway`, préfixe `santuario/matter/` :
    `node/<id>/state` (JSON réduit, conservé), `node/<id>/event` (appui de bouton),
    `otbr/<nom>/state`, `gateway/status`, `gateway/stats` (détail :
@@ -298,15 +306,18 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      « Présence-escalier-2 » a suivi (13 s) : pas de présence, 162 lx, pile 100 % et 2,89 V
      identiques à HA ; l'appareil fixe son intervalle maximal à 1800 s (comme avec HA).
      Le bouton BILRESA a suivi (9 s, appuis de l'utilisateur pour le réveiller) : pile
-     93 % et 2,95 V identiques à HA, appui simple du bouton 2 reçu. File de rapports pleine
-     (256, `Lagged`) vue au premier rapport du BILRESA et une fois sur l'ampoule, cause non
-     trouvée sur le moment : la passerelle relit alors tous les attributs et compte les pertes
-     (`lagged`). Relecture du MYGGSPRAY : 258 attributs pour 2 perdus (258 − 256) : la file
-     déborde quand l'appareil envoie tous ses attributs d'un coup ; la relecture (5 s) corrige.
+     93 % et 2,95 V identiques à HA, appui simple du bouton 2 reçu.
      Mémoire : 7 Mo. Services de production : PID inchangés.
+   - File de rapports par abonnement : 1024 (matter-controller corrigé, voir l'étape 8). À
+     256, elle débordait (`Lagged`) dès qu'un appareil envoyait tous ses attributs d'un coup
+     (lampes et détecteurs IKEA : 258 ; Thingy:53 : 436). Le Thingy:53 renvoie tous ses
+     attributs juste après chaque relecture complète, d'où une boucle relecture/débordement
+     toutes les 6 s le 17/12. Depuis, aucune perte, et une relecture complète (après un
+     éventuel débordement) au plus une fois toutes les 5 min par nœud.
    - Dépôt du Pi5 (`~/Daly-BMS-Rust`) avancé sur `main` le 16/12 (avance rapide, ses fichiers
      non suivis laissés tels quels).
-   - Fabric du Pi5 le 16/12 : **19 appareils**, tous ceux disponibles dans HA sauf le MYGGBETT.
+   - Fabric du Pi5 : **20 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
+     dans HA sauf le MYGGBETT) et la prise mise en service par le Pi5 le 17/12 (nœud 21).
 
      | Nœud | Appareil | Nœud | Appareil |
      |------|----------|------|----------|
@@ -319,7 +330,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      | 8 | Prise 401 Frigo 3 (GRILLPLATS) | 18 | Lumière SDB3 |
      | 9 | Présence-chambre2 | 19 | KAJPLATS Cuisine |
      | 10 | Présence-cuisine2 | 20 | Thingy:53 Entrée |
-     | 11 | Présence-salle-de-bain-2 | | |
+     | 11 | Présence-salle-de-bain-2 | 21 | Bouilloire (GRILLPLATS, fabric du Pi5 seule, étape 8) |
 
      Indisponibles dans HA le 16/12, donc pas de fenêtre possible : Prise Cuisine 2, Prise-ch-T,
      Nanoleaf Sense+ (Nano Switch), serrure Sciener, Lumières Living 1, Nanoleaf Essentials A19.
@@ -358,6 +369,32 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    la valeur calculée par HA.
 7. **Retrait de la fabric HA** : tout à la fin, avec le reste du retrait de HA
    (TRANSITION-ble-pi5.md § 5.2).
+8. **Mise en service sans HA (Bluetooth vers Thread)** : en service depuis le 17/12 09:04Z.
+   - Page `/dashboard/matter`, onglet Mise en service : l'utilisateur saisit le code (QR
+     `MT:…` ou 11 chiffres) et un nom ; l'étape en cours s'affiche (`gateway/stats` →
+     `commissioning`).
+   - La passerelle cherche l'appareil en Bluetooth par le discriminateur du code (15 s,
+     dongle UB500 `hci1` : `[ble] enabled = true`, `adapter = "hci1"` dans
+     `/etc/matter-gateway/config.toml`). Trouvé : jeu de données Thread lu sur un OTBR en
+     ligne (en mémoire, et seulement s'il a le même Extended PAN ID que les appareils Thread
+     déjà en place), puis mise en service Bluetooth puis Thread (`commission_ble`). Aucune
+     annonce : mise en service par IP (appareil déjà sur le réseau, fenêtre ouverte par HA) ;
+     en cas d'échec, la page conseille de débrancher puis rebrancher l'appareil près du Pi5
+     (un appareil neuf ne s'annonce qu'un temps après sa mise sous tension).
+   - Appareil mis en service en Bluetooth : commandes autorisées d'office, le Pi5 étant son
+     seul contrôleur (`[control] auto_allow_ble = true`, liste
+     `/var/lib/matter-gateway/auto_allow.json`, retirée avec le nœud).
+   - Crates corrigés dans `contrib/matter-gateway/vendor/`, préparés par
+     `prepare-vendor.sh` (empreintes de l'index crates.io vérifiées, `patches/`) : matter-ble
+     0.3.4 (choix de l'adaptateur par son nom) et matter-controller 0.19.0 (file d'abonnement
+     de 1024 rapports).
+   - Premier appareil, le 17/12 : prise IKEA GRILLPLATS neuve « Bouilloire » (nœud 21).
+     Trouvée en Bluetooth en 1 s, jeu de données lu sur otbr-1 (réseau Santuario,
+     celui des 15 appareils Thread), en service en 25 s, abonnée 11 s plus tard ;
+     marche puis arrêt par l'API de `daly-bms-server`, état relu en 2 s.
+   - Restes : enregistrement ICD des détecteurs endormis ; partage d'un appareil du Pi5 vers
+     un autre contrôleur (`open_commissioning_window`) ; appareil Wi-Fi par Bluetooth (non
+     essayé).
 
 ## 4. Questions pour l'utilisateur
 
@@ -425,8 +462,9 @@ mosquitto_sub -h 127.0.0.1 -t 'santuario/matter/#' -v -W 5
 # Ne jamais relancer la copie de test /mnt/nvme/pi5-home/matter-gw en même temps que le service.
 ```
 
-Mise en service par la passerelle : ouvrir la fenêtre dans HA
-(`matter/open_commissioning_window`), puis passer le code par l'entrée standard, jamais en
-argument ni dans un fichier :
+Mise en service par la passerelle : appareil neuf, brancher près du dongle UB500 puis saisir
+le code dans l'onglet Mise en service de la page (§ 3, étape 8). Appareil déjà dans HA :
+ouvrir la fenêtre dans HA (`matter/open_commissioning_window`), puis même onglet, ou code
+passé par l'entrée standard, jamais en argument ni dans un fichier :
 `ssh … 'curl -s -H "Content-Type: application/json" --data-binary @- 127.0.0.1:8091/api/commission'`
 avec `{"code": "…", "label": "…"}` sur l'entrée standard.
