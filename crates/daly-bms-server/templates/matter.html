@@ -277,17 +277,17 @@
       </div>
       <div class="mt-actions"><button class="mt-btn primary" id="cm-go">Mettre en service</button><span class="mt-msg" id="cm-msg" style="margin:0"></span></div>
       <div class="mt-note">
-        Mise en service <b>par le réseau IP</b> : l'appareil doit déjà être sur le réseau (Thread ou Wi-Fi).<br>
+        Saisir le code de l'appareil (QR « MT:… » ou 11 chiffres, tirets acceptés) : le Pi5 choisit seul la méthode.<br>
+        • <b>Appareil neuf ou réinitialisé</b> (Thread) : le brancher près du dongle Bluetooth du Pi5 juste avant. Le Pi5 le trouve en Bluetooth, lui remet le réseau Thread (lu sur un OTBR), l'ajoute à cette page et active ses commandes. 1 à 2 minutes.<br>
         • Appareil déjà dans Home Assistant : HA → Paramètres → Appareils et services → Matter → l'appareil → <i>Partager l'appareil</i>. HA ouvre une fenêtre de 5 minutes et affiche un code ; le coller ici. HA garde l'appareil (deux fabrics).<br>
         • Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.<br>
-        • Appareil Thread neuf : la mise en service Bluetooth n'est pas encore disponible sur le Pi5.<br>
-        Le code n'est ni enregistré ni journalisé. Durée habituelle : 5 à 60 s.
+        Le code n'est ni enregistré ni journalisé.
       </div>
     </div>
     <div class="mt-card">
       <div class="mt-head"><span class="mt-name">Passerelle matter-gateway</span><span class="mt-badge mt-unk" id="gw-badge">—</span></div>
       <div class="mt-kv" id="gw-rows"><span class="l">État</span><span class="v">Chargement…</span></div>
-      <div class="mt-note">Fabric du Pi5 : identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA), libellé visible dans HA. Les commandes ne sont envoyées qu'aux appareils listés dans la section <code>[control]</code> de la passerelle : jamais deux pilotes pour un même appareil.</div>
+      <div class="mt-note">Fabric du Pi5 : identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA), libellé visible dans HA. Les commandes ne sont envoyées qu'aux appareils listés dans la section <code>[control]</code> de la passerelle, ou mis en service par le Pi5 en Bluetooth (seul contrôleur de l'appareil) : jamais deux pilotes pour un même appareil.</div>
     </div>
   </div>
   <div class="mt-card mt-wide" style="margin-top:1.3rem">
@@ -1128,17 +1128,39 @@
     if (info) c.querySelector('[data-cur]').textContent = info.cur;
   });
 
+  // Mise en service : l'étape en cours vient de la passerelle (gateway/stats → commissioning).
+  const cm = { busy: false, pending: false, started: 0 };
+  function cmShow(r) {
+    const m = $('cm-msg');
+    if (r.ok) {
+      const how = r.method === 'ble' ? 'Bluetooth → Thread' : 'réseau IP';
+      m.textContent = `Mis en service : nœud ${r.node_id} (${how})${r.control ? ', commandes activées' : ''}`;
+      m.className = 'mt-msg ok';
+    } else { m.textContent = `Échec : ${r.message || r.error}`; m.className = 'mt-msg err'; }
+  }
+  function renderCommission() {
+    const c = ((data.gateway || {}).stats || {}).commissioning;
+    if (!cm.busy || !c || (c.since || c.at || 0) < cm.started - 5) return;
+    if (c.running) {
+      const s = Math.max(0, Math.round(Date.now() / 1000 - cm.started));
+      $('cm-msg').textContent = `${cap(c.message || 'mise en service en cours')}… (${s} s)`; $('cm-msg').className = 'mt-msg';
+    } else if (cm.pending) {
+      cm.busy = cm.pending = false; $('cm-go').disabled = false; cmShow(c);
+    }
+  }
   $('cm-go').addEventListener('click', async () => {
     const code = $('cm-code').value.trim(), label = $('cm-label').value.trim();
     const m = $('cm-msg');
     if (!code) { m.textContent = 'Code manquant'; m.className = 'mt-msg err'; return; }
-    $('cm-go').disabled = true; m.textContent = 'Mise en service en cours… (jusqu\'à 3 min)'; m.className = 'mt-msg';
+    $('cm-go').disabled = true; m.textContent = 'Mise en service en cours…'; m.className = 'mt-msg';
+    Object.assign(cm, { busy: true, pending: false, started: Date.now() / 1000 });
     try {
       const j = await post('/api/v1/matter/commission', { code, label: label || null });
       $('cm-code').value = '';
-      m.textContent = `Mis en service : nœud ${j.node_id}`; m.className = 'mt-msg ok';
-    } catch (e) { m.textContent = `Échec : ${e.message}`; m.className = 'mt-msg err'; }
-    finally { $('cm-go').disabled = false; }
+      if (j.pending) { cm.pending = true; m.textContent = 'Toujours en cours : le résultat s\'affichera ici.'; return; }
+      cm.busy = false; cmShow(j);
+    } catch (e) { cm.busy = false; m.textContent = `Échec : ${e.message}`; m.className = 'mt-msg err'; }
+    finally { if (!cm.pending) $('cm-go').disabled = false; }
   });
 
   // ------------------------------------------------------------ onglets fixes
@@ -1160,8 +1182,10 @@
       ['Appareils', `${esc(s.available ?? '—')} en ligne / ${esc(s.nodes ?? '—')}`],
       ['Libellé de fabric', esc(s.fabric_label || '—')],
       ['Commandes', s.control_enabled ? `activées pour ${(s.control_allow || []).length} appareil(s) : ${esc((s.control_allow || []).join(', ') || 'aucun')}` : 'désactivées (lecture seule)'],
+      ['Bluetooth', s.ble ? (s.ble.enabled ? `mise en service activée (${esc(s.ble.adapter || 'premier adaptateur')})` : 'désactivé') : '—'],
     ];
     $('gw-rows').innerHTML = rows.map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
+    renderCommission();
     $('mt-gw-banner').innerHTML = on ? '' : `<div class="mt-err">Passerelle matter-gateway ${g.status ? 'hors ligne' : 'jamais vue sur MQTT'} : les états affichés ne sont plus mis à jour.</div>`;
     $('cm-nodes').innerHTML = data.nodes.slice().sort((a, b) => a.node_id - b.node_id).map(n => `<tr>
       <td class="n">${n.node_id}</td><td>${esc(n.label)}</td><td>${esc(cardKinds(n).map(k => KIND_LABEL[k] || k).join(', '))}</td><td>${esc((n.info && n.info.product) || '—')}</td>

@@ -25,7 +25,8 @@ const node = (id, label, kind, values, extra = {}) => ({
 function reset() {
   posts.length = 0;
   state = {
-    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 9, available: 8, control_enabled: true, control_allow: [1, 3, 9], fabric_label: 'Pi5', otbr: 4, at: now() } },
+    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 9, available: 8, control_enabled: true, control_allow: [1, 3, 9], control_auto: [], fabric_label: 'Pi5', otbr: 4,
+      ble: { enabled: true, adapter: 'hci1' }, commissioning: null, at: now() } },
     nodes: [
       node(1, 'Lampe salon', 'light', { on: true, onoff_ep: 1, level: 127, brightness_pct: 50, level_ep: 1, color_temp_mireds: 370, color_temp_k: 2703, ct_min_mireds: 250, ct_max_mireds: 454,
         color_ep: 1, color_modes: ['xy', 'ct'], color_mode: 'ct' },
@@ -145,10 +146,31 @@ http.createServer(async (req, res) => {
   if (p === '/api/v1/matter/commission') {
     if (typeof b.code !== 'string') return send(res, 400, { ok: false, error: "code d'appairage manquant" });
     if (b.code === 'MT:BAD') return send(res, 400, { ok: false, error: "code d'appairage invalide" });
-    await new Promise(r => setTimeout(r, 1200));
+    // Comme la passerelle : étapes publiées dans gateway/stats → commissioning. « MT:LENT » simule
+    // une mise en service par IP plus longue que l'attente HTTP (réponse « pending »).
+    const st = state.gateway.stats, slow = b.code === 'MT:LENT', ble = !slow;
+    const phase = (step, message) => { st.commissioning = { running: true, step, message, since: now() }; };
     const id = Math.max(...state.nodes.map(n => n.node_id)) + 1;
-    state.nodes.push(node(id, b.label || `Nœud ${id}`, 'light', { on: false, onoff_ep: 1, level: 254, brightness_pct: 100, level_ep: 1 }));
-    return send(res, 200, { ok: true, node_id: id, vendor_id: 0xFFF1, product_id: 0x8001 });
+    const finish = () => {
+      state.nodes.push(node(id, b.label || `Nœud ${id}`, ble ? 'plug' : 'light', ble ? { on: false, onoff_ep: 1 } : { on: false, onoff_ep: 1, level: 254, brightness_pct: 100, level_ep: 1 },
+        { control: ble, vendor_id: 0xFFF1, product_id: 0x8010 }));
+      if (ble) { st.control_allow = [...st.control_allow, id]; st.control_auto = [...st.control_auto, id]; }
+      const r = { ok: true, node_id: id, vendor_id: 0xFFF1, product_id: 0x8010, method: ble ? 'ble' : 'ip', control: ble };
+      st.commissioning = { running: false, ok: true, node_id: id, method: r.method, control: r.control, message: `nœud ${id} mis en service`, at: now() };
+      return r;
+    };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    if (slow) {
+      phase('ip_commission', 'mise en service par le réseau IP');
+      setTimeout(finish, 7000);
+      await sleep(1000);
+      return send(res, 200, { ok: true, pending: true, message: "mise en service toujours en cours : le résultat s'affichera sur la page" });
+    }
+    phase('ble_scan', "recherche de l'appareil en Bluetooth");
+    await sleep(3500);
+    phase('ble_commission', 'mise en service Bluetooth puis Thread (1 à 2 min)');
+    await sleep(3500);
+    return send(res, 200, finish());
   }
   const m = /^\/api\/v1\/matter\/nodes\/(\d+)\/(\w+)$/.exec(p);
   const n = m && state.nodes.find(x => x.node_id === Number(m[1]));
