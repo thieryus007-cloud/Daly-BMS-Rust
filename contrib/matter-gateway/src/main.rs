@@ -18,6 +18,7 @@ mod http;
 mod labels;
 mod model;
 mod mqtt;
+mod nodecache;
 mod otbr;
 mod ping;
 
@@ -123,7 +124,8 @@ async fn main() -> Result<()> {
     let controller = open_controller(&cfg).await?;
     let (publisher, reconnected) = mqtt::spawn(&cfg.mqtt);
     let listen = cfg.http.listen.clone();
-    let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow);
+    let memo = nodecache::NodeCache::load(&cfg.node_cache_file())?;
+    let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow, memo);
 
     let n = gw.start_known_nodes().await?;
     tracing::info!("{n} nœud(s) connu(s), abonnements lancés");

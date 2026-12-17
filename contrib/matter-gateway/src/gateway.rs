@@ -24,6 +24,7 @@ use crate::config::{Config, OtbrConfig};
 use crate::labels::{self, Labels};
 use crate::model::{self, AttrMap};
 use crate::mqtt::Publisher;
+use crate::nodecache::NodeCache;
 use crate::otbr;
 use crate::ping;
 
@@ -48,6 +49,9 @@ const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const RESYNC_MIN_GAP: Duration = Duration::from_secs(300);
 /// Pings simultanés au plus (page Réseau Matter).
 const PINGS_MAX: usize = 4;
+/// Après le premier abonnement d'un nœud dont aucun numéro d'événement n'est connu, durée
+/// pendant laquelle les événements reçus sont tenus pour rejoués (déjà en file à cet instant).
+const PRIMING_GRACE: Duration = Duration::from_secs(3);
 
 /// Délai avant une relecture complète, selon le temps écoulé depuis la précédente.
 fn resync_delay(since_last: Option<Duration>) -> Duration {
@@ -125,7 +129,13 @@ pub struct NodeEntry {
     pub resyncing: bool,
     /// Fin de la dernière relecture complète.
     pub last_resync: Option<Instant>,
+    /// Plus grand numéro d'événement reçu (retenu d'un démarrage à l'autre, `nodes.json`).
     pub max_event_number: Option<u64>,
+    /// Numéro d'événement retenu au démarrage, ou premier abonnement déjà passé.
+    pub event_base_known: bool,
+    /// Premier abonnement d'un nœud sans numéro d'événement retenu : jusqu'à cet instant, les
+    /// événements reçus sont ceux que l'appareil gardait en mémoire, pas des appuis du moment.
+    pub priming_until: Option<Instant>,
     pub last_events: BTreeMap<u16, Json>,
     pub dirty: bool,
 }
@@ -146,10 +156,27 @@ impl NodeEntry {
             resyncing: false,
             last_resync: None,
             max_event_number: None,
+            event_base_known: false,
+            priming_until: None,
             last_events: BTreeMap::new(),
             dirty: true,
         }
     }
+}
+
+/// Types de l'appareil reçus (Descriptor) : son profil se calcule.
+fn profile_ready(attrs: &AttrMap) -> bool {
+    !model::device_types(attrs).is_empty()
+}
+
+/// Profil d'un nœud (types, fabricant et produit, endormi), retenu pour l'afficher tant que
+/// l'appareil ne s'est pas réabonné.
+fn node_profile(attrs: &AttrMap) -> Json {
+    json!({
+        "kinds": model::classify(attrs),
+        "info": model::basic_info(attrs),
+        "sleepy": model::is_sleepy(attrs),
+    })
 }
 
 /// Erreur renvoyée à l'API HTTP (code HTTP choisi par `http.rs`).
@@ -189,6 +216,8 @@ pub struct Gateway {
     otbr: Mutex<BTreeMap<String, Json>>,
     labels: Mutex<Labels>,
     auto_allow: Mutex<AutoAllow>,
+    /// Dernier événement reçu et profil de chaque nœud, d'un démarrage à l'autre.
+    memo: Mutex<NodeCache>,
     tasks: Mutex<HashMap<u64, AbortHandle>>,
     commissioning: Arc<tokio::sync::Mutex<()>>,
     /// Mise en service en cours ou dernière terminée (publiée dans `gateway/stats`).
@@ -206,6 +235,7 @@ impl Gateway {
         publisher: Publisher,
         labels: Labels,
         auto_allow: AutoAllow,
+        memo: NodeCache,
     ) -> Arc<Self> {
         Arc::new(Self {
             cfg,
@@ -215,12 +245,21 @@ impl Gateway {
             otbr: Mutex::new(BTreeMap::new()),
             labels: Mutex::new(labels),
             auto_allow: Mutex::new(auto_allow),
+            memo: Mutex::new(memo),
             tasks: Mutex::new(HashMap::new()),
             commissioning: Arc::new(tokio::sync::Mutex::new(())),
             commission_state: Mutex::new(Json::Null),
             pings: tokio::sync::Semaphore::new(PINGS_MAX),
             started_at: now_s(),
         })
+    }
+
+    /// Entrée d'un nœud, avec le dernier numéro d'événement retenu d'un démarrage à l'autre.
+    fn new_entry(&self, info: &NodeInfo) -> NodeEntry {
+        let mut e = NodeEntry::new(info);
+        e.max_event_number = lock(&self.memo).event_max(info.node_id);
+        e.event_base_known = e.max_event_number.is_some();
+        e
     }
 
     /// Commandes autorisées pour ce nœud : `[control] enabled`, et nœud listé dans `allow` ou
@@ -237,7 +276,8 @@ impl Gateway {
     pub async fn start_known_nodes(self: &Arc<Self>) -> anyhow::Result<usize> {
         let known = self.controller.nodes().await?;
         for (i, info) in known.iter().enumerate() {
-            lock(&self.nodes).insert(info.node_id, NodeEntry::new(info));
+            let entry = self.new_entry(info);
+            lock(&self.nodes).insert(info.node_id, entry);
             let delay = STAGGER * u32::try_from(i).unwrap_or(u32::MAX);
             self.spawn_worker(info.node_id, delay);
         }
@@ -283,6 +323,15 @@ impl Gateway {
                                         e.link = Link::Subscribed;
                                         e.max_interval = Some(max_interval);
                                         e.last_error = None;
+                                        // « Établi » passe avant les rapports déjà en file
+                                        // (matter-controller le sert en priorité) : sans numéro
+                                        // d'événement retenu, les événements qui suivent tout de
+                                        // suite sont rejoués par l'appareil. Les réabonnements
+                                        // suivants partent du dernier numéro reçu.
+                                        if !e.event_base_known {
+                                            e.event_base_known = true;
+                                            e.priming_until = Some(Instant::now() + PRIMING_GRACE);
+                                        }
                                     });
                                 }
                                 Some(SubscriptionEvent::Resubscribing { cause }) => {
@@ -402,31 +451,40 @@ impl Gateway {
         let Some(ep) = item.path.endpoint else { return };
         let name = item.path.event.map_or("unknown", model::switch_event_name);
         let (position, presses) = model::switch_event_fields(&item.value);
-        let payload = {
+        let (payload, fresh) = {
             let mut nodes = lock(&self.nodes);
             let Some(e) = nodes.get_mut(&node_id) else { return };
             let fresh = e.max_event_number.is_none_or(|m| item.event_number > m);
             if fresh {
                 e.max_event_number = Some(item.event_number);
             }
-            // Événements d'amorçage (historique rejoué avant « établi ») : ignorés.
-            if !fresh || e.link != Link::Subscribed {
-                return;
+            // Événements que l'appareil gardait en mémoire, rejoués à l'abonnement : déjà vus
+            // (numéro retenu d'un démarrage à l'autre), reçus avant « établi », ou juste après
+            // le premier abonnement d'un nœud sans numéro connu. Ignorés.
+            let replayed = e.link != Link::Subscribed || e.priming_until.is_some_and(|t| Instant::now() < t);
+            if !fresh || replayed {
+                (None, fresh)
+            } else {
+                let j = json!({
+                    "node_id": node_id,
+                    "endpoint": ep,
+                    "event": name,
+                    "position": position,
+                    "presses": presses,
+                    "at": now_s(),
+                });
+                e.last_events.insert(ep, j.clone());
+                e.last_report = Some(now_s());
+                e.dirty = true;
+                (Some(j), fresh)
             }
-            let j = json!({
-                "node_id": node_id,
-                "endpoint": ep,
-                "event": name,
-                "position": position,
-                "presses": presses,
-                "at": now_s(),
-            });
-            e.last_events.insert(ep, j.clone());
-            e.last_report = Some(now_s());
-            e.dirty = true;
-            j
         };
-        let mut payload = payload;
+        if fresh {
+            if let Err(err) = lock(&self.memo).set_event_max(node_id, item.event_number) {
+                tracing::warn!(node = node_id, "numéro d'événement non retenu : {err:#}");
+            }
+        }
+        let Some(mut payload) = payload else { return };
         payload["label"] = json!(self.label_of(node_id));
         self.publisher
             .publish_json(&format!("node/{node_id}/event"), &payload, false)
@@ -453,18 +511,23 @@ impl Gateway {
     }
 
     fn state_json(&self, node_id: u64, e: &NodeEntry) -> Json {
-        let kinds = model::classify(&e.attrs);
+        // Types de l'appareil pas encore reçus depuis le démarrage : profil retenu.
+        let profile = if profile_ready(&e.attrs) {
+            node_profile(&e.attrs)
+        } else {
+            lock(&self.memo).profile(node_id).cloned().unwrap_or_else(|| node_profile(&e.attrs))
+        };
         json!({
             "node_id": node_id,
             "label": self.label_for(node_id, e),
-            "kind": kinds[0],
-            "kinds": kinds,
+            "kind": profile["kinds"][0],
+            "kinds": profile["kinds"],
             "vendor_id": e.vendor_id,
             "product_id": e.product_id,
-            "info": model::basic_info(&e.attrs),
+            "info": profile["info"],
             "available": e.link == Link::Subscribed,
             "link": e.link,
-            "sleepy": model::is_sleepy(&e.attrs),
+            "sleepy": profile["sleepy"],
             "last_report": e.last_report,
             "max_interval_s": e.max_interval,
             "resubscriptions": e.resubscriptions,
@@ -480,17 +543,23 @@ impl Gateway {
 
     /// Publie l'état du nœud s'il a changé depuis la dernière publication.
     async fn flush(&self, node_id: u64) {
-        let state = {
+        let (state, profile) = {
             let mut nodes = lock(&self.nodes);
             match nodes.get_mut(&node_id) {
                 Some(e) if e.dirty => {
                     e.dirty = false;
                     let e = &*e;
-                    Some(self.state_json(node_id, e))
+                    let profile = profile_ready(&e.attrs).then(|| node_profile(&e.attrs));
+                    (Some(self.state_json(node_id, e)), profile)
                 }
-                _ => None,
+                _ => (None, None),
             }
         };
+        if let Some(p) = profile {
+            if let Err(err) = lock(&self.memo).set_profile(node_id, p) {
+                tracing::warn!(node = node_id, "profil non retenu : {err:#}");
+            }
+        }
         if let Some(s) = state {
             self.publisher
                 .publish_json(&format!("node/{node_id}/state"), &s, true)
@@ -739,7 +808,8 @@ impl Gateway {
                 Err(e) => tracing::warn!(node = node_id, "autorisation d'office non enregistrée : {e:#}"),
             }
         }
-        lock(&self.nodes).insert(node_id, NodeEntry::new(info));
+        let entry = self.new_entry(info);
+        lock(&self.nodes).insert(node_id, entry);
         self.spawn_worker(node_id, Duration::ZERO);
     }
 
@@ -1000,6 +1070,9 @@ impl Gateway {
         }
         if let Err(e) = lock(&self.auto_allow).set(node_id, false) {
             tracing::warn!(node = node_id, "autorisation d'office non retirée : {e:#}");
+        }
+        if let Err(e) = lock(&self.memo).remove(node_id) {
+            tracing::warn!(node = node_id, "mémoire du nœud non retirée : {e:#}");
         }
         self.publisher.clear(&format!("node/{node_id}/state")).await;
         tracing::info!(node = node_id, on_device = attempt.is_ok(), "nœud retiré");

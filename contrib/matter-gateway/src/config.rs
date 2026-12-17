@@ -272,6 +272,12 @@ impl Config {
     pub fn auto_allow_file(&self) -> PathBuf {
         self.controller.labels_file.with_file_name("auto_allow.json")
     }
+
+    /// Mémoire des nœuds entre deux démarrages (dernier événement reçu, profil).
+    #[must_use]
+    pub fn node_cache_file(&self) -> PathBuf {
+        self.controller.labels_file.with_file_name("nodes.json")
+    }
 }
 
 #[cfg(test)]

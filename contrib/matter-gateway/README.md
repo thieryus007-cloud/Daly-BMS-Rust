@@ -30,7 +30,7 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 | `gateway/status` | oui | `online` / `offline` (testament MQTT) |
 | `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning` : `running`, `step`, `message`, puis `ok`, `node_id`, `method`) |
 | `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control` ; vide = appareil retiré |
-| `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` |
+| `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` ; jamais les événements que l'appareil rejoue à l'abonnement |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
 
 Couleur d'une lampe dans `values` : `color_modes` (`hs`, `xy`, `ct` d'après `ColorCapabilities`),
@@ -133,6 +133,14 @@ arrêter d'abord le processus de test (jamais deux contrôleurs sur la même fab
 `controller.bin` et `labels.json` dans `/var/lib/matter-gateway/` (0700, fichiers 0600,
 propriétaire `matter-gateway`) avant le premier démarrage du service. Sans état, le service
 crée une nouvelle fabric et les appareils déjà mis en service ne sont plus joignables.
+
+`nodes.json` (même dossier, écrit par le service) retient pour chaque nœud le dernier numéro
+d'événement reçu et son profil (types, produit, endormi). À l'abonnement, un appareil rejoue
+les événements qu'il garde en mémoire : ceux dont le numéro est déjà connu ne sont pas
+republiés comme des appuis. Sans numéro connu (nœud nouveau, fichier absent), les événements
+reçus dans les 3 s qui suivent le premier abonnement sont écartés. Le profil sert à classer
+les appareils endormis tant qu'ils ne se sont pas réabonnés. Supprimer le fichier ne fait
+rien perdre d'autre.
 
 Sur le Pi5, la comptabilité mémoire des cgroups est désactivée (`cgroup_disable=memory`) :
 `MemoryHigh` et `MemoryMax` de l'unité n'y ont pas d'effet (mémoire mesurée : environ 7 Mo).
