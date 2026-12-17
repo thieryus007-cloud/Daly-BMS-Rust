@@ -19,6 +19,7 @@ mod labels;
 mod model;
 mod mqtt;
 mod otbr;
+mod ping;
 
 use std::path::PathBuf;
 use std::sync::Arc;

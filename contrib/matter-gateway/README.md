@@ -53,6 +53,7 @@ d'appairage passe par elle, jamais par MQTT, et n'est ni enregistré ni journali
 | `POST /api/nodes/<id>/command` `{"action": "color", "hue", "saturation"}` | couleur (teinte 0–360°, saturation 0–100 %) : `MoveToHueAndSaturation` si la lampe a ce mode, sinon `MoveToColor` en CIE xy (conversion de HA, `color_hs_to_xy`) |
 | `POST /api/nodes/<id>/label` `{"label"}` | nom côté Pi5 |
 | `POST /api/nodes/<id>/resubscribe` | relance l'abonnement |
+| `POST /api/nodes/<id>/ping` | ping IPv6 (4 échos, 12 s au plus) de l'adresse que l'appareil annonce (`GeneralDiagnostics.NetworkInterfaces`) et que le Pi5 route (préfixe Thread des OTBR, réseau local) ; `/usr/bin/ping` sans privilège, jamais vers une adresse fournie par l'appelant ; 4 pings simultanés au plus ; réponse : `address`, `sent`, `received`, `rtt_ms {min, avg, max}`, `sleepy`, `addresses` |
 | `POST /api/nodes/<id>/remove` `{"confirm": true, "force"}` | retire la fabric Pi5 de l'appareil (`RemoveFabric` sur notre index ; HA et Apple non touchés), puis oublie le nœud ; `force` : oublier même si l'appareil ne répond pas |
 
 ## Mise en service

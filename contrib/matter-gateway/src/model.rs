@@ -167,6 +167,29 @@ fn get(map: &AttrMap, ep: u16, cluster: u32, attr: u32) -> Option<&Value> {
     map.get(&(ep, cluster, attr))
 }
 
+/// Adresses IPv6 annoncées par l'appareil (`GeneralDiagnostics.NetworkInterfaces`, champ 6
+/// de chaque interface), sans lien local, multicast ni doublon, dans l'ordre de l'appareil.
+#[must_use]
+pub fn ipv6_addresses(map: &AttrMap) -> Vec<std::net::Ipv6Addr> {
+    let mut out = Vec::new();
+    let Some(list) = first_ep_with(map, CL_GENERAL_DIAG, 0).and_then(|ep| get(map, ep, CL_GENERAL_DIAG, 0))
+    else {
+        return out;
+    };
+    for iface in items(list) {
+        for a in field(iface, 6).map(items).unwrap_or_default() {
+            let Value::Bytes(b) = a else { continue };
+            let Ok(raw) = <[u8; 16]>::try_from(b.as_slice()) else { continue };
+            let ip = std::net::Ipv6Addr::from(raw);
+            let link_local = ip.segments()[0] & 0xffc0 == 0xfe80;
+            if !link_local && !ip.is_multicast() && !ip.is_unspecified() && !ip.is_loopback() && !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
 /// Extended PAN ID du réseau Thread de l'appareil (`ThreadNetworkDiagnostics`, attribut 4).
 /// Sert seulement à vérifier qu'un jeu de données est celui du réseau des appareils : jamais
 /// publié ni journalisé.
@@ -727,5 +750,30 @@ mod tests {
         assert_eq!(t["rloc16"], json!(0x1C00));
         assert_eq!(t["rloc16_inferred"], json!(true));
         assert!(thread_info(&AttrMap::new()).is_none());
+    }
+
+    #[test]
+    fn ipv6_addresses_skip_link_local_and_duplicates() {
+        let ip = |s: &str| Value::Bytes(s.parse::<std::net::Ipv6Addr>().expect("ip").octets().to_vec());
+        let mut m = AttrMap::new();
+        m.insert(
+            (0, CL_GENERAL_DIAG, 0),
+            Value::Array(vec![st(vec![
+                (0, Value::Utf8("thread0".into())),
+                (
+                    6,
+                    Value::Array(vec![
+                        ip("fe80::1"),
+                        ip("fd00:db8:1::ff:fe00:1c01"),
+                        ip("fd00:db8:2::5"),
+                        ip("fd00:db8:2::5"),
+                        Value::Bytes(vec![1, 2, 3]),
+                    ]),
+                ),
+            ])]),
+        );
+        let got: Vec<String> = ipv6_addresses(&m).iter().map(ToString::to_string).collect();
+        assert_eq!(got, ["fd00:db8:1::ff:fe00:1c01", "fd00:db8:2::5"]);
+        assert!(ipv6_addresses(&AttrMap::new()).is_empty());
     }
 }

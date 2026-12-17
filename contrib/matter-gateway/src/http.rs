@@ -20,7 +20,7 @@ impl IntoResponse for ApiError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Busy => StatusCode::CONFLICT,
+            Self::Busy | Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Device(_) => StatusCode::BAD_GATEWAY,
             Self::Timeout(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -60,6 +60,7 @@ pub fn router(gw: Arc<Gateway>) -> Router {
         .route("/api/nodes/{id}/command", post(command))
         .route("/api/nodes/{id}/label", post(label))
         .route("/api/nodes/{id}/resubscribe", post(resubscribe))
+        .route("/api/nodes/{id}/ping", post(ping))
         .route("/api/nodes/{id}/remove", post(remove))
         .with_state(gw)
 }
@@ -96,6 +97,10 @@ async fn label(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>, Json(req): J
 
 async fn resubscribe(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>) -> ApiResult {
     gw.resubscribe(id).await.map(Json)
+}
+
+async fn ping(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>) -> ApiResult {
+    gw.ping(id).await.map(Json)
 }
 
 async fn remove(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>, Json(req): Json<RemoveReq>) -> ApiResult {

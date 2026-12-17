@@ -150,6 +150,12 @@
   .mi-x:hover { background:var(--surface2); }
   .mi-x svg { width:24px; height:24px; fill:currentColor; }
   .mi-title { flex:1; min-width:0; font-size:22px; line-height:28px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mi-ren { flex:1; min-width:0; display:flex; gap:6px; align-items:center; }
+  .mi-ren .mt-input { flex:1; min-width:0; font-size:1rem; }
+  .mi-ren[hidden], .mi-x[hidden], .mi-title[hidden] { display:none; }
+  .ping-cell { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  .ping-cell .mt-btn { padding:.2rem .55rem; font-size:.72rem; }
+  .ping-res { font-size:.72rem; }
   .mi-body { padding:4px 24px 24px; overflow-y:auto; }
   .mi-big { text-align:center; font-size:36px; line-height:44px; margin-top:12px; }
   .mi-sub { text-align:center; font-size:14px; font-weight:500; color:var(--muted); min-height:20px; margin:4px 0 20px; }
@@ -301,8 +307,8 @@
   <div class="rt-grid mt-wide" id="nw-routers"></div>
   <div class="mt-card mt-wide">
     <div class="mt-head"><span class="mt-name">Appareils Thread</span></div>
-    <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Appareil</th><th>Rôle</th><th>RLOC16</th><th>Parent / voisins</th><th>Lien</th><th>Abonnement</th><th>Réabonnements</th></tr></thead><tbody id="nw-nodes"></tbody></table></div>
-    <div class="mt-note">Les enfants sont rattachés à leur routeur parent par la table des voisins Thread (attribut NeighborTable de chaque appareil). RLOC16 suivi de * : déduit des enfants du routeur (attribut absent avant Matter 1.4). Qualité du lien : LQI 3 = bon, 2 = moyen, 1 = faible ; RSSI en dBm. Appareil en pointillés : endormi (rapports espacés, normal).</div>
+    <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Appareil</th><th>Rôle</th><th>RLOC16</th><th>Parent / voisins</th><th>Lien</th><th>Abonnement</th><th>Réabonnements</th><th>Ping IPv6</th></tr></thead><tbody id="nw-nodes"></tbody></table></div>
+    <div class="mt-note">Les enfants sont rattachés à leur routeur parent par la table des voisins Thread (attribut NeighborTable de chaque appareil). RLOC16 suivi de * : déduit des enfants du routeur (attribut absent avant Matter 1.4). Qualité du lien : LQI 3 = bon, 2 = moyen, 1 = faible ; RSSI en dBm. Appareil en pointillés : endormi (rapports espacés, normal). Ping IPv6 : 4 échos envoyés par le Pi5 à l'adresse que l'appareil annonce (préfixe Thread des OTBR), réponses reçues et temps moyen aller-retour ; adresse au survol. Un appareil endormi 💤 ne répond qu'à son réveil : des pertes sont normales.</div>
   </div>
 </div>
 
@@ -314,7 +320,7 @@
 
 <dialog class="mi" id="mi" aria-labelledby="mi-title">
   <div class="mi-wrap">
-    <div class="mi-head"><button class="mi-x" data-mi="close" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button><span class="mi-title" id="mi-title"></span></div>
+    <div class="mi-head"><button class="mi-x" data-mi="close" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button><span class="mi-title" id="mi-title"></span><span class="mi-ren" id="mi-ren" hidden><input class="mt-input" id="mi-ren-in" maxlength="64" autocomplete="off" aria-label="Nouveau nom"><button class="mt-btn primary" data-mi="ren-ok">Enregistrer</button><button class="mt-btn" data-mi="ren-no">Annuler</button></span><button class="mi-x" data-mi="rename" title="Renommer" aria-label="Renommer"><svg viewBox="0 0 24 24"><path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg></button></div>
     <div class="mi-body">
       <div id="mi-ctl"></div>
       <div class="mi-h"><span>Historique</span><span class="mi-range" id="mi-range"></span></div>
@@ -1063,6 +1069,7 @@
   function openMore(id, kind) {
     if (!nodes[id]) return;
     Object.assign(mi, { id, kind, view: null, hours: 24, hist: null, showAll: false, drag: null, msg: null, lastHtml: '' });
+    renShow(false);
     $('mi-hist').innerHTML = '<div class="mi-note">Chargement…</div>'; $('mi-log').innerHTML = '';
     renderMore(); renderRange();
     if (!dlg.open) dlg.showModal();
@@ -1102,8 +1109,36 @@
     clearTimeout(mi.kbdTimer);
     mi.kbdTimer = setTimeout(() => { mi.drag = null; commitLight(type, val); }, 500);
   });
+  // Renommer depuis l'en-tête de la fenêtre (nom gardé par la passerelle, repris partout).
+  function renShow(on) {
+    mi.renaming = on;
+    $('mi-ren').hidden = !on; $('mi-title').hidden = on; dlg.querySelector('[data-mi="rename"]').hidden = on;
+  }
+  function renStart() {
+    const n = nodes[mi.id]; if (!n) return;
+    renShow(true);
+    const i = $('mi-ren-in'); i.value = n.label; i.focus(); i.select();
+  }
+  async function renSave() {
+    const id = mi.id, n = nodes[id], l = $('mi-ren-in').value.trim();
+    if (!n || !l) return;
+    if (l === n.label) { renShow(false); return; }
+    try {
+      await post(`/api/v1/matter/nodes/${id}/label`, { label: l });
+      n.label = l; renShow(false); $('mi-title').textContent = l;
+      mi.msg = { text: `Renommé : ${l}`, ok: true }; showMiMsg();
+      renderCard(n); sortGrids(); renderGateway(); renderNetwork();
+    } catch (err) { mi.msg = { text: `Échec : ${err.message}`, ok: false }; showMiMsg(); }
+  }
+  $('mi-ren-in').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); renSave(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renShow(false); }
+  });
+
   dlg.addEventListener('click', e => {
     if ((e.target === dlg && downOnBackdrop) || e.target.closest('[data-mi="close"]')) { dlg.close(); return; }
+    const rb = e.target.closest('[data-mi="rename"], [data-mi="ren-ok"], [data-mi="ren-no"]');
+    if (rb) { ({ rename: renStart, 'ren-ok': renSave, 'ren-no': () => renShow(false) })[rb.dataset.mi](); return; }
     const n = nodes[mi.id]; if (!n) return;
     const t = e.target.closest('[data-mi-act], [data-mi-view], [data-mi-k], [data-mi-h], [data-mi-range], [data-mi-more]'); if (!t) return;
     if (t.dataset.miAct === 'toggle') toggle(mi.id, mi.kind);
@@ -1272,9 +1307,33 @@
         rel = `${t.neighbors.length} voisin(s), ${t.neighbors.filter(x => x.is_child).length} enfant(s)`;
       }
       return `<tr><td>${esc(n.label)}${n.sleepy ? ' 💤' : ''}</td><td>${esc(ROLE[t.role] || t.role || '—')}</td><td class="n">${hex4(t.rloc16)}${t.rloc16_inferred ? '*' : ''}</td>
-        <td>${rel}</td><td class="n">${lk}</td><td>${badge(n)} <span class="n" style="font-size:.7rem;color:var(--muted)">${ago(n.last_report)}</span></td><td class="n">${esc(n.resubscriptions ?? 0)}</td></tr>`;
-    }).join('') || '<tr><td colspan="7" class="mt-empty">Aucun appareil Thread sur la fabric Pi5</td></tr>';
+        <td>${rel}</td><td class="n">${lk}</td><td>${badge(n)} <span class="n" style="font-size:.7rem;color:var(--muted)">${ago(n.last_report)}</span></td><td class="n">${esc(n.resubscriptions ?? 0)}</td>
+        <td>${pingCell(n)}</td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="mt-empty">Aucun appareil Thread sur la fabric Pi5</td></tr>';
   }
+
+  // Ping IPv6 par la passerelle : résultat gardé ici, la table étant redessinée à chaque mise à jour.
+  const pings = {};
+  function pingCell(n) {
+    const p = pings[n.node_id] || {};
+    let res = '';
+    if (p.busy) res = '<span class="ping-res">en cours…</span>';
+    else if (p.error) res = `<span class="ping-res q-bad" title="${esc(p.error)}">échec</span>`;
+    else if (p.r) {
+      const r = p.r, avg = r.rtt_ms ? ` · ${fr(r.rtt_ms.avg, 0)} ms` : '';
+      const cls = r.received === r.sent ? 'q-good' : r.received > 0 ? 'q-mid' : 'q-bad';
+      const tip = `${r.address}${r.routed ? '' : ' (non routée par le Pi5)'}${r.rtt_ms ? ` — min ${fr(r.rtt_ms.min, 1)} / max ${fr(r.rtt_ms.max, 1)} ms` : ''} — ${ago(p.at)}`;
+      res = `<span class="ping-res ${cls}" title="${esc(tip)}">${r.received}/${r.sent}${avg}${r.received ? '' : ' · aucune réponse'}</span>`;
+    }
+    return `<span class="ping-cell"><button class="mt-btn" data-ping="${n.node_id}" ${p.busy ? 'disabled' : ''}>Ping</button>${res}</span>`;
+  }
+  async function runPing(id) {
+    pings[id] = { busy: true }; renderNetwork();
+    try { pings[id] = { r: await post(`/api/v1/matter/nodes/${id}/ping`, {}), at: Date.now() / 1000 }; }
+    catch (e) { pings[id] = { error: e.message, at: Date.now() / 1000 }; }
+    renderNetwork();
+  }
+  $('nw-nodes').addEventListener('click', e => { const b = e.target.closest('[data-ping]'); if (b && !b.disabled) runPing(Number(b.dataset.ping)); });
 
   function renderOtbr() {
     const list = data.otbr.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));

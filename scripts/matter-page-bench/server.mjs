@@ -191,6 +191,13 @@ http.createServer(async (req, res) => {
     }
     case 'label': n.label = String(b.label || '').trim(); return send(res, 200, { ok: true });
     case 'resubscribe': return send(res, 200, { ok: true, subscriptions: 1 });
+    case 'ping': {
+      // Adresses de documentation ; un appareil endormi ne répond pas pendant le ping.
+      await new Promise(r => setTimeout(r, 600));
+      const address = `fd00:db8:2::${n.node_id.toString(16)}`;
+      const base = { ok: true, address, routed: true, sleepy: !!n.sleepy, sent: 4, addresses: [`fd00:db8:1::ff:fe00:${n.node_id}`, address] };
+      return send(res, 200, n.sleepy ? { ...base, received: 0, rtt_ms: null } : { ...base, received: 4, rtt_ms: { min: 41.2, avg: 52.7, max: 68.9 } });
+    }
     case 'remove':
       if (!b.confirm) return send(res, 400, { ok: false, error: 'confirmation requise (confirm: true)' });
       state.nodes = state.nodes.filter(x => x !== n);

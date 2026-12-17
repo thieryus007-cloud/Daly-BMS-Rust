@@ -1,12 +1,13 @@
 //! API appareils Matter — page /dashboard/matter.
 //!
 //! GET  /api/v1/matter                          → passerelle, appareils, OTBR, appuis (cf. crate::matter)
-//! POST /api/v1/matter/commission               → mise en service par IP ({"code", "label"})
+//! POST /api/v1/matter/commission               → mise en service, Bluetooth ou IP ({"code", "label"})
 //! POST /api/v1/matter/nodes/{id}/command       → commande ({"action": "on" | "off" | "toggle" |
 //!                                                "brightness" | "color_temp", "value" ;
 //!                                                "color", "hue", "saturation"})
 //! POST /api/v1/matter/nodes/{id}/label         → renomme ({"label"})
 //! POST /api/v1/matter/nodes/{id}/resubscribe   → relance l'abonnement
+//! POST /api/v1/matter/nodes/{id}/ping          → ping IPv6 de l'appareil par la passerelle
 //! POST /api/v1/matter/nodes/{id}/remove        → retire la fabric Pi5 ({"confirm": true, "force"})
 //! GET  /api/v1/matter/nodes/{id}/history?hours=24 → états, mesures et appuis (cf. crate::matter_history)
 //!
@@ -101,6 +102,8 @@ pub async fn node_action(
     let timeout = match action.as_str() {
         "command" | "label" | "resubscribe" => Duration::from_secs(20),
         "remove" => Duration::from_secs(40),
+        // 4 échos, 12 s au plus côté passerelle (appareil endormi).
+        "ping" => Duration::from_secs(25),
         _ => return error(StatusCode::NOT_FOUND, "action inconnue"),
     };
     relay(&state, &format!("/api/nodes/{id}/{action}"), &body, timeout).await

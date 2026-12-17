@@ -25,6 +25,7 @@ use crate::labels::{self, Labels};
 use crate::model::{self, AttrMap};
 use crate::mqtt::Publisher;
 use crate::otbr;
+use crate::ping;
 
 /// Délai entre deux démarrages d'abonnement au lancement (étalement).
 const STAGGER: Duration = Duration::from_secs(2);
@@ -45,6 +46,8 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
 /// Écart minimal entre deux relectures complètes d'un même nœud.
 const RESYNC_MIN_GAP: Duration = Duration::from_secs(300);
+/// Pings simultanés au plus (page Réseau Matter).
+const PINGS_MAX: usize = 4;
 
 /// Délai avant une relecture complète, selon le temps écoulé depuis la précédente.
 fn resync_delay(since_last: Option<Duration>) -> Duration {
@@ -156,6 +159,7 @@ pub enum ApiError {
     Forbidden(String),
     NotFound,
     Busy,
+    Conflict(String),
     Device(String),
     Timeout(String),
     Internal(String),
@@ -165,9 +169,12 @@ impl ApiError {
     #[must_use]
     pub fn message(&self) -> String {
         match self {
-            Self::BadRequest(m) | Self::Forbidden(m) | Self::Device(m) | Self::Timeout(m) | Self::Internal(m) => {
-                m.clone()
-            }
+            Self::BadRequest(m)
+            | Self::Forbidden(m)
+            | Self::Conflict(m)
+            | Self::Device(m)
+            | Self::Timeout(m)
+            | Self::Internal(m) => m.clone(),
             Self::NotFound => "nœud inconnu".to_owned(),
             Self::Busy => "une mise en service est déjà en cours".to_owned(),
         }
@@ -186,6 +193,8 @@ pub struct Gateway {
     commissioning: Arc<tokio::sync::Mutex<()>>,
     /// Mise en service en cours ou dernière terminée (publiée dans `gateway/stats`).
     commission_state: Mutex<Json>,
+    /// Pings simultanés au plus (`PINGS_MAX`).
+    pings: tokio::sync::Semaphore,
     started_at: u64,
 }
 
@@ -209,6 +218,7 @@ impl Gateway {
             tasks: Mutex::new(HashMap::new()),
             commissioning: Arc::new(tokio::sync::Mutex::new(())),
             commission_state: Mutex::new(Json::Null),
+            pings: tokio::sync::Semaphore::new(PINGS_MAX),
             started_at: now_s(),
         })
     }
@@ -874,6 +884,40 @@ impl Gateway {
             .map_err(|e| ApiError::Internal(format!("{e:#}")))?;
         self.update(node_id, |_| {});
         Ok(json!({ "ok": true }))
+    }
+
+    /// Ping IPv6 du nœud depuis le Pi5, vers l'adresse que l'appareil annonce (diagnostics
+    /// généraux) et que le Pi5 route : préfixe Thread des OTBR, ou réseau local en Wi-Fi.
+    ///
+    /// # Errors
+    /// Nœud inconnu, adresse pas encore annoncée, trop de pings en cours, `ping` impossible.
+    pub async fn ping(&self, node_id: u64) -> Result<Json, ApiError> {
+        let (addrs, sleepy) = {
+            let nodes = lock(&self.nodes);
+            let e = nodes.get(&node_id).ok_or(ApiError::NotFound)?;
+            (model::ipv6_addresses(&e.attrs), model::is_sleepy(&e.attrs))
+        };
+        let table = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
+        let Some((addr, routed)) = ping::pick(&addrs, &ping::routed_prefixes(&table)) else {
+            return Err(ApiError::Device(
+                "adresse IPv6 inconnue : l'appareil ne l'a pas encore annoncée (diagnostics non reçus)".into(),
+            ));
+        };
+        let _permit = self
+            .pings
+            .try_acquire()
+            .map_err(|_| ApiError::Conflict("trop de pings en cours, réessayer dans quelques secondes".into()))?;
+        let s = ping::run(addr).await.map_err(|e| ApiError::Device(format!("{e:#}")))?;
+        Ok(json!({
+            "ok": true,
+            "address": addr.to_string(),
+            "routed": routed,
+            "sleepy": sleepy,
+            "sent": s.sent,
+            "received": s.received,
+            "rtt_ms": s.rtt_ms.map(|(min, avg, max)| json!({ "min": min, "avg": avg, "max": max })),
+            "addresses": addrs.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }))
     }
 
     /// Relance tout de suite les abonnements d'un nœud en attente.
