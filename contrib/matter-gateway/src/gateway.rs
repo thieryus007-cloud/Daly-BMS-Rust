@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use matter_ble::advert::CommissionableAdvert;
 use matter_ble::central::{BleCentral, CentralError};
@@ -43,6 +43,13 @@ const DATASET_TIMEOUT: Duration = Duration::from_secs(5);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 /// Relecture complète après des rapports perdus (appareil endormi : délai long).
 const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
+/// Écart minimal entre deux relectures complètes d'un même nœud.
+const RESYNC_MIN_GAP: Duration = Duration::from_secs(300);
+
+/// Délai avant une relecture complète, selon le temps écoulé depuis la précédente.
+fn resync_delay(since_last: Option<Duration>) -> Duration {
+    since_last.map_or(Duration::ZERO, |s| RESYNC_MIN_GAP.saturating_sub(s))
+}
 
 #[must_use]
 pub fn now_s() -> u64 {
@@ -111,8 +118,10 @@ pub struct NodeEntry {
     pub resubscriptions: u64,
     /// Rapports perdus (file pleine) depuis le démarrage.
     pub lagged: u64,
-    /// Relecture complète en cours après une perte.
+    /// Relecture complète en cours (ou prévue) après une perte.
     pub resyncing: bool,
+    /// Fin de la dernière relecture complète.
+    pub last_resync: Option<Instant>,
     pub max_event_number: Option<u64>,
     pub last_events: BTreeMap<u16, Json>,
     pub dirty: bool,
@@ -132,6 +141,7 @@ impl NodeEntry {
             resubscriptions: 0,
             lagged: 0,
             resyncing: false,
+            last_resync: None,
             max_event_number: None,
             last_events: BTreeMap::new(),
             dirty: true,
@@ -274,10 +284,16 @@ impl Gateway {
                                     });
                                 }
                                 Some(SubscriptionEvent::Lagged { dropped }) => {
-                                    tracing::warn!(node = node_id, dropped, "rapports perdus (retard) : relecture complète");
                                     let n = u64::try_from(dropped).unwrap_or(u64::MAX);
                                     self.update(node_id, |e| e.lagged = e.lagged.saturating_add(n));
-                                    self.clone().spawn_resync(node_id);
+                                    if let Some(delay) = self.clone().spawn_resync(node_id) {
+                                        tracing::warn!(
+                                            node = node_id,
+                                            dropped,
+                                            dans_s = delay.as_secs(),
+                                            "rapports perdus (retard) : relecture complète"
+                                        );
+                                    }
                                 }
                                 Some(_) => {}
                             },
@@ -321,18 +337,23 @@ impl Gateway {
         });
     }
 
-    /// Relit tous les attributs du nœud (une lecture ne passe pas par la file
-    /// de l'abonnement, elle ne peut pas déborder). Une seule à la fois.
-    fn spawn_resync(self: Arc<Self>, node_id: u64) {
-        {
+    /// Relit tous les attributs du nœud (une lecture ne passe pas par la file de l'abonnement,
+    /// elle ne peut pas déborder). Une seule à la fois, et au plus une par `RESYNC_MIN_GAP` :
+    /// sans limite, relecture complète et nouveau débordement peuvent s'enchaîner en boucle
+    /// (observé : toutes les 6 s sur un appareil de 436 attributs, chaque fois une lecture
+    /// complète par Thread). Renvoie le délai avant la relecture, `None` si elle est déjà prévue.
+    fn spawn_resync(self: Arc<Self>, node_id: u64) -> Option<Duration> {
+        let delay = {
             let mut nodes = lock(&self.nodes);
-            let Some(e) = nodes.get_mut(&node_id) else { return };
+            let e = nodes.get_mut(&node_id)?;
             if e.resyncing {
-                return;
+                return None;
             }
             e.resyncing = true;
-        }
+            resync_delay(e.last_resync.map(|t| t.elapsed()))
+        };
         tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
             let node = self.controller.node(node_id);
             let res = tokio::time::timeout(RESYNC_TIMEOUT, node.read(&[ReadPath::all()])).await;
             let items = match res {
@@ -354,11 +375,13 @@ impl Gateway {
                     }
                 }
                 e.resyncing = false;
+                e.last_resync = Some(Instant::now());
             });
             if count > 0 {
                 tracing::info!(node = node_id, attributs = count, "relecture complète faite");
             }
         });
+        Some(delay)
     }
 
     async fn on_event(&self, node_id: u64, ev: EventReport) {
@@ -948,7 +971,16 @@ fn skipped(p: &AttributePath) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_code, redact};
+    use std::time::Duration;
+
+    use super::{parse_code, redact, resync_delay, RESYNC_MIN_GAP};
+
+    #[test]
+    fn full_resyncs_are_spaced() {
+        assert_eq!(resync_delay(None), Duration::ZERO);
+        assert_eq!(resync_delay(Some(Duration::from_secs(6))), RESYNC_MIN_GAP - Duration::from_secs(6));
+        assert_eq!(resync_delay(Some(RESYNC_MIN_GAP * 2)), Duration::ZERO);
+    }
 
     #[test]
     fn pairing_code_never_appears_in_errors() {

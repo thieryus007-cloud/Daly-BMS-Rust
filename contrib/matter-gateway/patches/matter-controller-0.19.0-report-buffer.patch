@@ -1,0 +1,21 @@
+--- a/src/subscription.rs
++++ b/src/subscription.rs
+@@ -97,13 +97,16 @@
+ /// [`SubscriptionEvent::Lagged`] event signals how many were lost; control
+ /// events ([`SubscriptionEvent::Established`] / [`SubscriptionEvent::Resubscribing`])
+ /// are never dropped — they travel on a separate, low-volume channel.
+-pub(crate) const SUBSCRIPTION_CHANNEL_CAP: usize = 256;
++// Santuario (matter-gateway): 1024 instead of 256. A full report from a Thingy:53
++// carries 436 attributes and one from an IKEA lamp 258: at 256 every full report
++// overflowed and the gateway had to read the whole node again.
++pub(crate) const SUBSCRIPTION_CHANNEL_CAP: usize = 1024;
+ 
+ /// A live attribute subscription. Await events with [`Self::next`]; dropping
+ /// the handle cancels the subscription (best-effort).
+ ///
+ /// Steady-state [`SubscriptionEvent::Report`]s are buffered in a **bounded**
+-/// channel (capacity `SUBSCRIPTION_CHANNEL_CAP`, 256) so a device — whose reporting
++/// channel (capacity `SUBSCRIPTION_CHANNEL_CAP`, 1024) so a device — whose reporting
+ /// cadence and per-report size are attacker-controlled — cannot drive unbounded
+ /// controller memory growth. If the consumer does not call [`Self::next`]
+ /// promptly and the buffer fills, excess reports are dropped and a

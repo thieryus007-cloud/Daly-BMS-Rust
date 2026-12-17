@@ -30,9 +30,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 
 [patch.crates-io]
-# matter-ble 0.3.4 + choix de l'adaptateur par son nom : dossier créé par prepare-vendor.sh
-# (crate de crates.io, empreinte vérifiée, + patches/matter-ble-0.3.4-adapter.patch).
+# Dossiers créés par prepare-vendor.sh (crate de crates.io, empreinte vérifiée, + patches/) :
+# matter-ble 0.3.4 + choix de l'adaptateur par son nom ;
+# matter-controller 0.19.0 + file d'abonnement de 1024 rapports au lieu de 256.
 matter-ble = { path = "vendor/matter-ble" }
+matter-controller = { path = "vendor/matter-controller" }
 
 [profile.release]
 lto = "thin"

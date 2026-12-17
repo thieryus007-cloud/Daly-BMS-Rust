@@ -1089,8 +1089,6 @@ dependencies = [
 [[package]]
 name = "matter-controller"
 version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8adabc387c0b202312c9fa12bf8323368046ee136441e4098a9a1a4144cff0e"
 dependencies = [
  "matter-ble",
  "matter-cert",

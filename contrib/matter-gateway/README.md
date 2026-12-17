@@ -11,6 +11,9 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 - Un abonnement par appareil : tous les attributs (joker, comme le serveur Matter de HA) et les
   événements du cluster Switch (boutons, urgents). Réabonnement automatique par la bibliothèque ;
   si l'abonnement échoue, nouvel essai après 10 s, puis attente doublée jusqu'à 5 min.
+  File de 1024 rapports par abonnement (matter-controller corrigé, au lieu de 256 : un rapport
+  complet de Thingy:53 compte 436 attributs). Si elle déborde malgré tout, la passerelle relit
+  tout le nœud, au plus une fois toutes les 5 min.
 - Type de l'appareil tiré de ses types Matter (Descriptor) : lampe, prise, bouton, présence,
   climat (température, humidité, pression), contact, serrure, luminosité, autre.
 - État réduit en unités SI (W, V, A, kWh, °C, %, hPa, lux) et diagnostic Thread (rôle, voisins,
@@ -99,7 +102,8 @@ d'office (aucun autre contrôleur). La page affiche « Lecture seule » sur les 
 
 ```bash
 # Compilation (copie de travail sur le NVMe, jamais pendant un build de production).
-# Bluetooth : paquet libdbus-1-dev ; vendor/matter-ble (crate vérifiée + correctif) d'abord.
+# Paquet libdbus-1-dev (Bluetooth) ; vendor/ d'abord : matter-ble et matter-controller
+# téléchargés sur crates.io (empreinte vérifiée) puis corrigés (patches/).
 sudo apt install libdbus-1-dev
 ./prepare-vendor.sh
 nice -n 19 cargo build --release -j 2
