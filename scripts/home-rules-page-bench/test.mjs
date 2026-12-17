@@ -251,9 +251,21 @@ await cliquerTexte('button', 'Enregistrer');
 await attendre(() => document.body.innerText.includes('Lieux enregistrés'), 'enregistrement des lieux');
 const lieux = (await api('/api/lieux')).json;
 ok(lieux.etages.length === 1 && lieux.etages[0].id === 'rez-de-chaussee', `étage créé, identifiant tiré du nom (${lieux.etages[0]?.id})`);
-ok(lieux.zones.some(z => z.id === 'cuisine' && z.etage === 'rez-de-chaussee') && lieux.zones.some(z => z.id === 'jardin' && z.genre === 'exterieur'), 'pièce Cuisine à l’étage, Jardin en extérieur');
-ok(lieux.affectations['matter:19'] === 'cuisine', `${nom19} rangée dans la cuisine`);
+ok(lieux.zones.some(z => z.id === 'rez-de-chaussee-cuisine' && z.etage === 'rez-de-chaussee') && lieux.zones.some(z => z.id === 'jardin' && z.genre === 'exterieur'), 'pièce Cuisine à l’étage (rez-de-chaussee-cuisine), Jardin en extérieur');
+ok(lieux.affectations['matter:19'] === 'rez-de-chaussee-cuisine', `${nom19} rangée dans la cuisine`);
 ok((await api('/api/objets')).json.find(o => o.id === 'matter:19').etat.etage === 'rez-de-chaussee', 'l’objet porte son étage dans le contexte des graphes');
+// Renommer l'étage puis recalculer : les identifiants suivent les noms, les objets restent rangés.
+await page.evaluate(() => { const i = [...document.querySelectorAll('.hr-etage input')].find(e => e.value === 'Rez-de-chaussée'); i.focus(); i.select(); });
+await page.keyboard.type('RDC');
+await cliquerTexte('button', 'Recalculer les identifiants');
+await attendre(() => [...document.querySelectorAll('.ant-popover li')].some(l => l.textContent.includes('rdc-cuisine')), 'liste des changements');
+ok(await page.evaluate(() => [...document.querySelectorAll('.ant-popover li')].some(l => l.textContent.includes('rez-de-chaussee-cuisine') && l.textContent.includes('rdc-cuisine'))), 'recalcul : changements annoncés avant d’appliquer');
+await cliquerTexte('.ant-popover button', 'Recalculer');
+await cliquerTexte('button', 'Enregistrer');
+// (le message « Lieux enregistrés » du premier enregistrement peut encore être affiché)
+let l2 = null;
+for (let i = 0; i < 40; i++) { l2 = (await api('/api/lieux')).json; if (l2.etages[0]?.id === 'rdc') break; await sleep(200); }
+ok(l2.etages[0]?.id === 'rdc' && l2.zones.some(z => z.id === 'rdc-cuisine' && z.etage === 'rdc') && l2.affectations['matter:19'] === 'rdc-cuisine' && l2.zones.some(z => z.id === 'jardin'), `recalcul enregistré : ${l2.etages[0]?.id}, rdc-cuisine, objet toujours rangé`);
 await page.goto(BASE + '/#/objets', { waitUntil: 'networkidle2' });
 await attendre(() => document.querySelectorAll('.ant-table-row').length > 5, 'objets');
 ok(await page.evaluate(() => [...document.querySelectorAll('.ant-table-row')].some(r => r.textContent.includes('matter:19') && r.textContent.includes('Cuisine'))), 'page Objets : lieu affiché');

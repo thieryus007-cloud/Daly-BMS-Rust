@@ -222,6 +222,24 @@ Vérifié sur le service en place : `POST` de `bouton-chambre` existant → 409,
 version ajoutée ; A3 à A6 créés en observation, 11 cas de test sur 11 ; `/api/sante` :
 6 automatismes (2 actifs, 4 en observation).
 
+### 2.6 Lieux et configuration (17/12, accord de l'utilisateur)
+
+- **Identifiants des lieux** : une pièce rattachée à un étage prend
+  `<étage>-<nom>` (`etage-3-cuisine`), un étage ou un extérieur son nom (`jardin-4`).
+  Bouton « Recalculer les identifiants » dans la page Lieux (changements listés avant
+  d'appliquer, objets rangés aux mêmes endroits, rien d'écrit avant « Enregistrer »). Appliqué
+  aux lieux saisis : 18 identifiants changés (ex. `chambre-1-2` → `etage-3-chambre-1`,
+  `jardin-2` → `jardin-4`), 16 affectations reprises ; sauvegarde
+  `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants`. Aucun graphe n'écrivait
+  d'identifiant de lieu en dur (`bouton-chambre` passe par `{{ objets.lampe.lieu }}` : la
+  simulation du bouton 2 vise `etage-3-chambre-1`, développée en `matter:2`). Banc : 38/38.
+- **`/etc/daly-bms/config.toml`** (jeton Telegram, clés) : était en 777 ; maintenant 640
+  `pi5compute:dalybms` (lu par `daly-bms`, utilisateur `dalybms`, et `energy-manager`,
+  utilisateur `pi5compute` ; illisible pour les autres utilisateurs de service). Ses copies
+  `config.toml.*` et l'ancien `Config.toml` : 600 root. Aucun service redémarré. Une copie
+  faite avec `cp -a` depuis un fichier venu de Windows remettrait 777 : utiliser `cp` (garde
+  les droits de la cible) ou `install -m 640 -o pi5compute -g dalybms`.
+
 ## 3. Suite
 
 1. **Observer A3 à A6** dans le journal (page Journal ou
@@ -234,15 +252,9 @@ version ajoutée ; A3 à A6 créés en observation, 11 cas de test sur 11 ; `/ap
    (adresse posée en JavaScript : même hôte, port 8092) : sur la branche. `daly-bms-server`
    est un service de production : déploiement seulement après la fusion dans `main`, depuis
    `main`, avec l'accord de l'utilisateur.
-3. **Identifiants des lieux** : tirés du nom au premier enregistrement, ils prêtent à
-   confusion quand les noms se répètent d'un étage à l'autre (« Jardin 4 » = `jardin-2`,
-   salle de bain de l'étage 2 = `salle-de-bain-3`, chambre 1 de l'étage 3 =
-   `chambre-1-2`). Aucun graphe ne les écrit en dur. Proposition à l'utilisateur : les
-   dériver de l'étage (`etage-3-cuisine`) et renommer ceux qui existent (affectations
-   reprises), avec son accord.
-4. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
+3. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
    l'éditeur (dupliquer `molette-b1-canal1`).
-5. Étapes 6 et 7 du plan.
+4. Étapes 6 et 7 du plan.
 
 ## 4. Pièges relevés
 

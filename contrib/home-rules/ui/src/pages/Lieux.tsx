@@ -24,29 +24,45 @@ import type { Etage, Lieux, Objet, Zone } from '../types';
 import { resumeEtat } from './Objets';
 
 /** Les nouveaux lieux portent un identifiant provisoire, remplacé à l'enregistrement par un
- *  identifiant tiré du nom. Les identifiants existants ne changent jamais : les automatismes
- *  s'en servent (« zone » d'une commande). */
+ *  identifiant tiré du nom : étage et extérieur → `jardin-4`, pièce d'un étage → `etage-3-cuisine`
+ *  (les noms de pièces se répètent d'un étage à l'autre). Les identifiants existants ne changent
+ *  pas d'eux-mêmes ; « Recalculer les identifiants » les refait tous à partir des noms. */
 const PROVISOIRE = 'tmp-';
 let compteur = 0;
 const provisoire = () => `${PROVISOIRE}${++compteur}`;
 
-function definitif(l: Lieux): Lieux {
-  const pris = new Set<string>([...l.etages, ...l.zones].map((x) => x.id).filter((i) => !i.startsWith(PROVISOIRE)));
+/** Recalcule les identifiants voulus (`tous`) ou seulement les provisoires ; étages d'abord, pour
+ *  que les pièces reprennent l'identifiant final de leur étage. Renvoie aussi les changements. */
+export function identifiants(l: Lieux, tous: boolean): { lieux: Lieux; changes: [string, string, string][] } {
+  const garde = (i: string) => !tous && !i.startsWith(PROVISOIRE);
+  const pris = new Set<string>([...l.etages, ...l.zones].map((x) => x.id).filter(garde));
   const remplace: Record<string, string> = {};
-  for (const x of [...l.etages, ...l.zones]) {
-    if (x.id.startsWith(PROVISOIRE)) {
-      const id = idLibre(slug(x.nom), pris);
-      pris.add(id);
-      remplace[x.id] = id;
-    }
-  }
+  const attribuer = (id: string, base: string) => {
+    if (garde(id)) return;
+    const nouveau = idLibre(base, pris);
+    pris.add(nouveau);
+    remplace[id] = nouveau;
+  };
+  for (const e of l.etages) attribuer(e.id, slug(e.nom));
   const r = (i?: string) => (i ? (remplace[i] ?? i) : i);
+  for (const z of l.zones) {
+    const etage = z.genre === 'piece' ? r(z.etage) : undefined;
+    attribuer(z.id, etage ? `${etage}-${slug(z.nom)}`.slice(0, 64) : slug(z.nom));
+  }
+  const changes = [...l.etages, ...l.zones]
+    .filter((x) => remplace[x.id] && remplace[x.id] !== x.id)
+    .map((x) => [x.id, remplace[x.id], x.nom] as [string, string, string]);
   return {
-    etages: l.etages.map((e) => ({ ...e, id: r(e.id)! })),
-    zones: l.zones.map((z) => ({ ...z, id: r(z.id)!, etage: r(z.etage) })),
-    affectations: Object.fromEntries(Object.entries(l.affectations).map(([o, z]) => [o, r(z)!])),
+    lieux: {
+      etages: l.etages.map((e) => ({ ...e, id: r(e.id)! })),
+      zones: l.zones.map((z) => ({ ...z, id: r(z.id)!, etage: r(z.etage) })),
+      affectations: Object.fromEntries(Object.entries(l.affectations).map(([o, z]) => [o, r(z)!])),
+    },
+    changes,
   };
 }
+
+const definitif = (l: Lieux): Lieux => identifiants(l, false).lieux;
 
 const SUGGESTIONS = ['Cuisine', 'Salle de bain', 'Chambre', 'Séjour', 'Couloir'];
 
@@ -147,6 +163,7 @@ export const PageLieux: React.FC = () => {
     setEnCours(false);
   };
 
+  const recalcul = identifiants(b, true).changes;
   const sansEtage = b.zones.filter((z) => !z.etage && z.genre === 'piece');
   const exterieurs = b.zones.filter((z) => z.genre === 'exterieur');
   const nomsVides = [...b.etages, ...b.zones].some((x) => !x.nom.trim());
@@ -184,13 +201,41 @@ export const PageLieux: React.FC = () => {
         <Button icon={<UndoOutlined />} disabled={!modifie} onClick={() => setB(json(lieux))}>
           Annuler les modifications
         </Button>
+        <Popconfirm
+          title="Recalculer les identifiants à partir des noms ?"
+          description={
+            recalcul.length ? (
+              <div className="hr-petit" style={{ maxWidth: 420 }}>
+                {recalcul.length} identifiant(s) changeront (objets rangés aux mêmes endroits), puis « Enregistrer ».
+                Un automatisme qui vise un lieu par son identifiant écrit en dur devra être corrigé.
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                  {recalcul.slice(0, 12).map(([a, n, nom]) => (
+                    <li key={a}>
+                      {nom} : <code>{a}</code> → <code>{n}</code>
+                    </li>
+                  ))}
+                  {recalcul.length > 12 && <li>…</li>}
+                </ul>
+              </div>
+            ) : (
+              'Les identifiants suivent déjà les noms.'
+            )
+          }
+          okText="Recalculer"
+          cancelText="Annuler"
+          okButtonProps={{ disabled: !recalcul.length }}
+          onConfirm={() => setB(identifiants(b, true).lieux)}
+        >
+          <Button disabled={nomsVides}>Recalculer les identifiants</Button>
+        </Popconfirm>
         {modifie && <Tag color="orange">modifications non enregistrées</Tag>}
       </Space>
       <Typography.Paragraph type="secondary">
         Étages, pièces et espaces extérieurs, sur le modèle de Home Assistant. Chaque objet se range dans une pièce
         ou un extérieur ; une commande d’automatisme peut viser une pièce ou un étage entier (par exemple « éteindre
-        toutes les lampes de la pièce »). L’identifiant d’un lieu est tiré de son nom au premier enregistrement, puis
-        ne change plus.
+        toutes les lampes de la pièce »). L’identifiant d’un lieu est tiré de son nom (et de son étage pour une pièce :
+        <code>etage-3-cuisine</code>) au premier enregistrement, puis ne change plus ; « Recalculer les identifiants » les
+        refait à partir des noms actuels.
       </Typography.Paragraph>
       {nomsVides && <Alert type="warning" showIcon message="Chaque étage et chaque lieu doit avoir un nom." className="hr-barre" />}
       <Row gutter={16}>
