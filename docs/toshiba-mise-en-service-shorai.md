@@ -177,6 +177,7 @@ jugés plus fiables que les deux capteurs actuels :
 | Shorai-32 seule, 8 °C (hors gel) | ≈ 16 W | lit − 1,7 °C/h |
 | 32 en standard + 31 en ECO | ≈ 835 W | 32 ne chauffe plus (16 → 13 °C lus) |
 | 31 et 32 en ECO 50 %, nuit (extérieur 4-6 °C) | ≈ 290-385 W, moyenne ≈ 340 W (≈ 3,7 kWh en 11 h) | lit 13,3 → 12,1 °C (≈ − 0,1 °C/h) |
+| 31 et 32 en ECO 50 %, consigne 18 à 21 °C (extérieur 6-15 °C) | deux paliers : ≈ 255 W ou ≈ 490 W (≈ 6 ou ≈ 12 kWh/24 h) ; pics ≈ 950 W de quelques minutes environ toutes les 10 h | palier bas, nuit : lit − 0,18 °C/h ; palier haut, matin : + 0,5 °C/h |
 | 32 en régulation ECO ↔ standard sur « le plus chaud des 2 », 16/17 °C | ≈ 950 W en moyenne | aucun gain au lit |
 
 Ce qu'il faut en retenir pour régler les créneaux :
@@ -193,6 +194,14 @@ Ce qu'il faut en retenir pour régler les créneaux :
 - Les relances en standard (≈ 1,5 kW) chauffent l'air autour de l'unité mais presque pas
   le lit ; les volets en vertical n'y changent rien. Aucun réglage testé n'a donné à la
   fois plus de 18 °C au lit et moins de 400 W avec une seule unité.
+- En ECO, la **consigne affichée ne suffit pas à prévoir la consommation** : à 20 °C,
+  31 et 32 ont tenu ≈ 490 W ou ≈ 255 W selon la consigne envoyée auparavant (baisse à
+  18 °C → palier bas, conservé après retour à 20 °C ; passage à 21 °C → palier haut).
+
+Bilans détaillés (réglages, extérieur, puissance, températures, période par période et
+heure par heure) : [toshiba-bilan-2026-12-15-17.md](toshiba-bilan-2026-12-15-17.md). Pour
+en produire un autre, sur le Pi5 : `python3 scripts/toshiba_bilan.py --hours 48`
+(options `--end "AAAA-MM-JJ HH:MM"`, `--step-hours`).
 
 ### 8.2 Règles
 
@@ -209,8 +218,8 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
 
 | Unité | Créneau |
 |---|---|
-| Shorai-32 | 00:00 Marche chauffage ECO 50 %, consigne 22 °C, 🌡 ECO sous 15 °C / ≥ 17 °C sur « le plus chaud des 2 » |
-| Shorai-31 | 00:00 Marche chauffage ECO 50 %, consigne 20 °C |
+| Shorai-32 | 00:00 Marche chauffage ECO 50 %, consigne 21 °C, 🌡 ECO sous 15 °C / ≥ 16 °C sur « le plus chaud des 2 » (sans effet : relance = ECO) |
+| Shorai-31 | 00:00 Marche chauffage ECO 50 %, consigne 21 °C, 🌡 ECO sous 15 °C / ≥ 16 °C sur « le plus chaud des 2 » (sans effet : relance = ECO) |
 | Shorai-33 | 00:00 arrêt |
 
 - Une action court jusqu'au créneau suivant (cycle de 24 h). **Arrêt** : l'unité est
@@ -245,8 +254,13 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   valeur tant qu'il charge. Ce capteur est provisoire : de nouveaux capteurs de pièce
   vont le remplacer. Shorai-31 et Shorai-33 n'ont pas de capteur de pièce. Pour brancher
   un capteur (nouveau ou remplaçant) : une automatisation HA qui publie sa température,
-  retenue, sur le topic de l'unité, à chaque changement et toutes les 5 min (modèle :
-  l'automatisation de Shorai-32, dont on change l'entité source).
+  retenue, sur le topic de l'unité (modèle : l'automatisation de Shorai-32, dont on change
+  l'entité source). L'automatisation actuelle republie aussi la dernière valeur toutes les
+  5 min : un capteur figé reste alors vu comme frais (le Thingy est resté à 16,52 °C
+  pendant 21,7 h, cf. [bilan](toshiba-bilan-2026-12-15-17.md) § 4.4). À régler à
+  l'installation des nouveaux capteurs : ne publier que des mesures réellement reçues du
+  capteur (par ex. ne pas republier si son `last_reported` HA a plus de 20 min), pour
+  qu'un capteur qui ne rapporte plus passe « indisponible ».
 - **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
   - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
     seulement si la moyenne est sous 750 W ;
