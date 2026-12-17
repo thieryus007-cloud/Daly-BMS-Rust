@@ -1,0 +1,446 @@
+import { CopyOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Segmented,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+import { aller } from '../App';
+import { api, ErreurApi } from '../api';
+import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
+import { useCatalogue } from '../contexte';
+import { MODELES } from '../modeles';
+import { date, depuis, ID_VALIDE, idLibre, resumeDeclencheur, slug } from '../outils';
+import type { Contenu, EtatAut, FicheAut, ListeAut, ResultatTest } from '../types';
+
+export function listeEchecs(tests?: ResultatTest[]) {
+  const e = (tests ?? []).filter((t) => !t.ok);
+  if (!e.length) return null;
+  return (
+    <ul className="hr-liste-echecs">
+      {e.map((t) => (
+        <li key={t.nom}>
+          <b>{t.nom}</b> : {t.erreur}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Bascule d'état, avec confirmation avant « actif » (les commandes partent pour de vrai). */
+export function useChangerEtat(apres: () => void) {
+  const { message, modal } = App.useApp();
+  return useCallback(
+    (a: { id: string; nom: string }, etat: EtatAut) => {
+      const faire = async () => {
+        try {
+          await api.changerEtat(a.id, etat);
+          message.success(`« ${a.nom} » : ${etat}`);
+        } catch (e) {
+          const err = e as ErreurApi;
+          modal.error({
+            title: `État non changé : ${err.message}`,
+            content: listeEchecs(err.details?.tests),
+            width: 640,
+          });
+        }
+        apres();
+      };
+      if (etat === 'actif') {
+        modal.confirm({
+          title: `Passer « ${a.nom} » en actif ?`,
+          content:
+            'Ses commandes seront réellement envoyées aux appareils (lampes, prises). Les garde-fous restent appliqués, et tous ses tests doivent réussir.',
+          okText: 'Passer en actif',
+          cancelText: 'Annuler',
+          onOk: faire,
+        });
+      } else {
+        faire();
+      }
+    },
+    [message, modal, apres],
+  );
+}
+
+const Creation: React.FC<{
+  ouvert: boolean;
+  fermer: () => void;
+  existants: string[];
+  source?: Contenu | null;
+}> = ({ ouvert, fermer, existants, source }) => {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [idTouche, setIdTouche] = useState(false);
+  const [enCours, setEnCours] = useState(false);
+  const modeleId = Form.useWatch('modele', form) ?? 'vide';
+  const modele = MODELES.find((m) => m.id === modeleId) ?? MODELES[0];
+
+  // La liste est relue toutes les 10 s : `existants` change alors d'identité. Le formulaire
+  // n'est remis à zéro qu'à l'ouverture, jamais pendant la saisie.
+  const existantsRef = useRef(existants);
+  existantsRef.current = existants;
+  useEffect(() => {
+    if (!ouvert) return;
+    setIdTouche(false);
+    form.resetFields();
+    if (source) {
+      const nom = `${source.santuario.nom} (copie)`;
+      form.setFieldsValue({ nom, id: idLibre(slug(source.santuario.id), existantsRef.current) });
+    }
+  }, [ouvert, source, form]);
+
+  const creer = async () => {
+    const v = await form.validateFields();
+    setEnCours(true);
+    try {
+      let contenu: Contenu;
+      if (source) {
+        contenu = JSON.parse(JSON.stringify(source));
+        contenu.santuario = { ...contenu.santuario, id: v.id, nom: v.nom, etat: 'observation' };
+      } else {
+        const objets: Record<string, string> = {};
+        for (const r of modele.roles) objets[r.role] = v[`role_${r.role}`];
+        contenu = modele.creer({ id: v.id, nom: v.nom, objets, canal: v.canal });
+      }
+      const r = await api.creer(contenu);
+      const echecs = r.tests.filter((t) => !t.ok).length;
+      message.success(`« ${v.nom} » créé en observation${echecs ? `, ${echecs} test(s) en échec` : ''}`);
+      fermer();
+      aller(`#/automatisme/${encodeURIComponent(v.id)}`);
+    } catch (e) {
+      message.error(`Création impossible : ${(e as Error).message}`);
+    } finally {
+      setEnCours(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={ouvert}
+      onCancel={fermer}
+      onOk={creer}
+      confirmLoading={enCours}
+      okText="Créer"
+      cancelText="Annuler"
+      title={source ? `Dupliquer « ${source.santuario.nom} »` : 'Nouvel automatisme'}
+      width={620}
+      destroyOnClose
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ modele: 'vide', canal: 1 }}
+        onValuesChange={(c) => {
+          if ('nom' in c && !idTouche) form.setFieldsValue({ id: idLibre(slug(c.nom ?? ''), existants) });
+          if ('id' in c) setIdTouche(true);
+        }}
+      >
+        <Form.Item name="nom" label="Nom" rules={[{ required: true, message: 'Nom obligatoire' }]}>
+          <Input placeholder="Molette B2, canal 1 → cuisine" autoFocus />
+        </Form.Item>
+        <Form.Item
+          name="id"
+          label="Identifiant (nom du fichier, ne change plus ensuite)"
+          rules={[
+            { required: true, message: 'Identifiant obligatoire' },
+            { pattern: ID_VALIDE, message: 'a-z, 0-9, - et _ ; 64 caractères au plus' },
+            {
+              validator: async (_, v) => {
+                if (existants.includes(v)) throw new Error('Cet identifiant existe déjà');
+              },
+            },
+          ]}
+        >
+          <Input />
+        </Form.Item>
+        {!source && (
+          <>
+            <Form.Item name="modele" label="Modèle">
+              <Radio.Group>
+                <Space direction="vertical">
+                  {MODELES.map((m) => (
+                    <Radio key={m.id} value={m.id}>
+                      <b>{m.nom}</b>{' '}
+                      <Typography.Text type="secondary" className="hr-petit">
+                        {m.description}
+                      </Typography.Text>
+                    </Radio>
+                  ))}
+                </Space>
+              </Radio.Group>
+            </Form.Item>
+            {modele.roles.map((r) => (
+              <Form.Item
+                key={`${modele.id}-${r.role}`}
+                name={`role_${r.role}`}
+                label={`${r.libelle} (rôle « ${r.role} »)`}
+                rules={[{ required: true, message: 'Choisir un objet' }]}
+              >
+                <SelecteurObjet genres={r.genre.split('|')} molette={r.molette} />
+              </Form.Item>
+            ))}
+            {modele.canal && (
+              <Form.Item name="canal" label="Canal de la molette">
+                <Select options={[1, 2, 3].map((c) => ({ value: c, label: `Canal ${c}` }))} style={{ width: 140 }} />
+              </Form.Item>
+            )}
+          </>
+        )}
+        <Typography.Text type="secondary">
+          L’automatisme est créé <b>en observation</b> : il tourne et journalise, sans rien envoyer.
+        </Typography.Text>
+      </Form>
+    </Modal>
+  );
+};
+
+export const Automatismes: React.FC = () => {
+  const { message } = App.useApp();
+  const { parId } = useCatalogue();
+  const [liste, setListe] = useState<ListeAut>({ automatismes: [], erreurs: [] });
+  const [charge, setCharge] = useState(true);
+  const [creation, setCreation] = useState(false);
+  const [source, setSource] = useState<Contenu | null>(null);
+
+  const lire = useCallback(async () => {
+    try {
+      setListe(await api.automatismes());
+    } catch (e) {
+      message.error(`Liste : ${(e as Error).message}`);
+    } finally {
+      setCharge(false);
+    }
+  }, [message]);
+
+  useEffect(() => {
+    lire();
+    const t = setInterval(lire, 10_000);
+    return () => clearInterval(t);
+  }, [lire]);
+
+  const changerEtat = useChangerEtat(lire);
+
+  const relire = async () => {
+    try {
+      const r = await api.relire();
+      message.success(`${r.automatismes} automatisme(s) relu(s)${r.erreurs.length ? `, ${r.erreurs.length} fichier(s) en erreur` : ''}`);
+    } catch (e) {
+      message.error(`Relecture : ${(e as Error).message}`);
+    }
+    lire();
+  };
+
+  const supprimer = async (a: FicheAut) => {
+    try {
+      await api.supprimer(a.id);
+      message.success(`« ${a.nom} » mis à la corbeille`);
+    } catch (e) {
+      message.error(`Suppression : ${(e as Error).message}`);
+    }
+    lire();
+  };
+
+  const dupliquer = async (a: FicheAut) => {
+    try {
+      setSource(await api.lire(a.id));
+      setCreation(true);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  };
+
+  const nomRole = (a: FicheAut, role: string) => {
+    const id = a.objets[role] ?? (role.includes(':') ? role : undefined);
+    return id ? libelleObjet(parId[id], id) : role;
+  };
+
+  return (
+    <div className="hr-cadre">
+      <Space className="hr-titre-ligne" wrap>
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          Automatismes
+        </Typography.Title>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => {
+            setSource(null);
+            setCreation(true);
+          }}
+        >
+          Nouvel automatisme
+        </Button>
+        <Tooltip title="Relire les fichiers de /var/lib/home-rules/automatismes (après une modification à la main)">
+          <Button icon={<SyncOutlined />} onClick={relire}>
+            Relire les fichiers
+          </Button>
+        </Tooltip>
+        <Button icon={<ReloadOutlined />} onClick={lire} />
+      </Space>
+      <Typography.Paragraph type="secondary">
+        Un automatisme = un fichier JSON : un graphe de décision GoRules et ses réglages (rôles, déclencheurs, tests).
+        <b> Inactif</b> : ne tourne pas. <b>Observation</b> : tourne et journalise ce qu’il ferait, sans rien
+        envoyer. <b>Actif</b> : envoie ses commandes (tous ses tests doivent réussir).
+      </Typography.Paragraph>
+      {liste.erreurs.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          className="hr-barre"
+          message="Fichiers non chargés"
+          description={
+            <ul className="hr-liste-echecs">
+              {liste.erreurs.map((e) => (
+                <li key={e.fichier}>
+                  <code>{e.fichier}</code> : {e.erreur}
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      <Table<FicheAut>
+        size="middle"
+        rowKey="id"
+        loading={charge}
+        dataSource={liste.automatismes}
+        pagination={false}
+        columns={[
+          {
+            title: 'Automatisme',
+            render: (_, a) => (
+              <Space direction="vertical" size={0}>
+                <a onClick={() => aller(`#/automatisme/${encodeURIComponent(a.id)}`)} className="hr-lien-fort">
+                  {a.nom}
+                </a>
+                <Typography.Text type="secondary" className="hr-petit">
+                  {a.id}
+                </Typography.Text>
+                {a.description && (
+                  <Typography.Text type="secondary" className="hr-petit" ellipsis={{ tooltip: a.description }} style={{ maxWidth: 380 }}>
+                    {a.description}
+                  </Typography.Text>
+                )}
+              </Space>
+            ),
+          },
+          {
+            title: 'État',
+            width: 290,
+            render: (_, a) => (
+              <Space direction="vertical" size={2}>
+                <Segmented<EtatAut>
+                  size="small"
+                  value={a.etat}
+                  onChange={(v) => changerEtat(a, v)}
+                  options={[
+                    { value: 'inactif', label: 'inactif' },
+                    { value: 'observation', label: 'observation' },
+                    { value: 'actif', label: 'actif' },
+                  ]}
+                />
+                {a.suspendu && (
+                  <Tooltip title="Suspendu par le garde-fou de débit ; une bascule d’état le relance.">
+                    <Tag color="red">suspendu : {a.suspendu}</Tag>
+                  </Tooltip>
+                )}
+              </Space>
+            ),
+          },
+          {
+            title: 'Déclencheurs',
+            render: (_, a) =>
+              a.declencheurs.length ? (
+                <ul className="hr-liste">
+                  {a.declencheurs.map((d, i) => (
+                    <li key={i}>{resumeDeclencheur(d)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <Typography.Text type="secondary">aucun</Typography.Text>
+              ),
+          },
+          {
+            title: 'Objets',
+            render: (_, a) => (
+              <Space size={[0, 4]} wrap>
+                {Object.keys(a.objets).map((r) => (
+                  <Tooltip key={r} title={`rôle « ${r} » → ${a.objets[r]}`}>
+                    <Tag>
+                      {r} : {nomRole(a, r)}
+                    </Tag>
+                  </Tooltip>
+                ))}
+              </Space>
+            ),
+          },
+          {
+            title: 'Activité',
+            width: 190,
+            render: (_, a) => (
+              <Space direction="vertical" size={0}>
+                <Tooltip title={date(a.dernier_ms)}>
+                  <span>dernier : {depuis(a.dernier_ms)}</span>
+                </Tooltip>
+                <Typography.Text type="secondary" className="hr-petit">
+                  {a.evaluations} évaluation(s) depuis le démarrage · {a.tests} test(s)
+                  {a.minuteries.length ? ` · ${a.minuteries.length} minuterie(s)` : ''}
+                </Typography.Text>
+                {a.derniere_erreur && (
+                  <Typography.Text type="danger" className="hr-petit" ellipsis={{ tooltip: a.derniere_erreur }}>
+                    {a.derniere_erreur}
+                  </Typography.Text>
+                )}
+              </Space>
+            ),
+          },
+          {
+            title: '',
+            width: 120,
+            render: (_, a) => (
+              <Space size={0}>
+                <Tooltip title="Journal">
+                  <Button type="text" onClick={() => aller(`#/journal?automatisme=${encodeURIComponent(a.id)}`)}>
+                    📋
+                  </Button>
+                </Tooltip>
+                <Tooltip title="Dupliquer">
+                  <Button type="text" icon={<CopyOutlined />} onClick={() => dupliquer(a)} />
+                </Tooltip>
+                <Popconfirm
+                  title={`Mettre « ${a.nom} » à la corbeille ?`}
+                  description="Le fichier est déplacé dans automatismes/corbeille/ ; ses versions restent dans la base."
+                  onConfirm={() => supprimer(a)}
+                  okText="Corbeille"
+                  cancelText="Annuler"
+                >
+                  <Button type="text" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]}
+      />
+      <Creation
+        ouvert={creation}
+        fermer={() => setCreation(false)}
+        existants={liste.automatismes.map((a) => a.id)}
+        source={source}
+      />
+    </div>
+  );
+};

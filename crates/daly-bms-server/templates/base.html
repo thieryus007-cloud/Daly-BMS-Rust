@@ -877,6 +877,10 @@
     <a href="/dashboard/ats" class="nav-link {% block nav_ats %}{% endblock %}">
       <span class="nav-icon">🔀</span> ATS CHINT
     </a>
+    <!-- Éditeur du service home-rules (port 8092, même hôte) : adresse posée par le script plus bas. -->
+    <a href=":8092/" id="nav-home-rules" class="nav-link">
+      <span class="nav-icon">🧩</span> Règles de la maison
+    </a>
 
     <span class="nav-sep">Système</span>
     <a href="/dashboard/monitor" class="nav-link {% block nav_monitor %}{% endblock %}">
@@ -971,6 +975,12 @@
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 
 <script>
+// ── Lien vers l'éditeur home-rules (autre port du même hôte) ───────────
+(function () {
+  const a = document.getElementById('nav-home-rules');
+  if (a) a.href = location.protocol + '//' + location.hostname + ':8092/';
+})();
+
 // ── Horloge ────────────────────────────────────────────────────────────
 (function clock() {
   function tick() {

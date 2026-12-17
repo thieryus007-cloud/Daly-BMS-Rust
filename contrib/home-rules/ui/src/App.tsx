@@ -1,0 +1,187 @@
+import { JdmConfigProvider } from '@gorules/jdm-editor';
+import { App as AntApp, Badge, Layout, Menu, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import React, { useCallback, useEffect, useState } from 'react';
+
+import { api } from './api';
+import { FournisseurCatalogue } from './contexte';
+import { Automatismes } from './pages/Automatismes';
+import { Editeur } from './pages/Editeur';
+import { Journal } from './pages/Journal';
+import { PageLieux } from './pages/Lieux';
+import { PageObjets } from './pages/Objets';
+import type { Sante } from './types';
+
+export type Route =
+  | { page: 'automatismes' }
+  | { page: 'editeur'; id: string }
+  | { page: 'lieux' }
+  | { page: 'objets' }
+  | { page: 'journal'; automatisme?: string };
+
+function lireRoute(): Route {
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const [chemin, q] = h.split('?');
+  const p = chemin.split('/').filter(Boolean);
+  const params = new URLSearchParams(q ?? '');
+  switch (p[0]) {
+    case 'automatisme':
+      return p[1] ? { page: 'editeur', id: p[1] } : { page: 'automatismes' };
+    case 'lieux':
+      return { page: 'lieux' };
+    case 'objets':
+      return { page: 'objets' };
+    case 'journal':
+      return { page: 'journal', automatisme: params.get('automatisme') ?? undefined };
+    default:
+      return { page: 'automatismes' };
+  }
+}
+
+/** Modifications non enregistrées dans l'éditeur : demander avant de quitter la page. */
+export const garde = { modifie: false };
+const QUITTER = 'Des modifications ne sont pas enregistrées. Quitter quand même ?';
+
+export function aller(hash: string) {
+  if (location.hash === hash) return;
+  if (garde.modifie && !window.confirm(QUITTER)) return;
+  garde.modifie = false;
+  location.hash = hash;
+}
+
+const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> = ({ sombre, setSombre }) => {
+  const [route, setRoute] = useState<Route>(lireRoute);
+  const [sante, setSante] = useState<Sante | null>(null);
+  const [hors, setHors] = useState(false);
+
+  useEffect(() => {
+    let precedent = location.hash;
+    const f = () => {
+      if (garde.modifie && !window.confirm(QUITTER)) {
+        history.pushState(null, '', precedent);
+        return;
+      }
+      garde.modifie = false;
+      precedent = location.hash;
+      setRoute(lireRoute());
+    };
+    window.addEventListener('hashchange', f);
+    const avant = (e: BeforeUnloadEvent) => {
+      if (garde.modifie) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', avant);
+    return () => {
+      window.removeEventListener('hashchange', f);
+      window.removeEventListener('beforeunload', avant);
+    };
+  }, []);
+
+  const lireSante = useCallback(() => {
+    api
+      .sante()
+      .then((s) => {
+        setSante(s);
+        setHors(false);
+      })
+      .catch(() => setHors(true));
+  }, []);
+
+  useEffect(() => {
+    lireSante();
+    const t = setInterval(lireSante, 10_000);
+    return () => clearInterval(t);
+  }, [lireSante]);
+
+  const cle = route.page === 'editeur' ? 'automatismes' : route.page;
+  const tableau = `${location.protocol}//${location.hostname}:8080/dashboard`;
+
+  return (
+    <Layout className="hr-page">
+      <Layout.Header className="hr-entete">
+        <a className="hr-marque" onClick={() => aller('#/automatismes')}>
+          <span className="hr-marque__icone">🏠</span>
+          <span>Règles de la maison</span>
+        </a>
+        <Menu
+          mode="horizontal"
+          selectedKeys={[cle]}
+          className="hr-menu"
+          onClick={(e) => aller(`#/${e.key}`)}
+          items={[
+            { key: 'automatismes', label: 'Automatismes' },
+            { key: 'lieux', label: 'Lieux' },
+            { key: 'objets', label: 'Objets' },
+            { key: 'journal', label: 'Journal' },
+          ]}
+        />
+        <Space size="small" className="hr-entete__droite">
+          {hors ? (
+            <Tag color="red">service injoignable</Tag>
+          ) : sante ? (
+            <Tooltip
+              title={
+                <div>
+                  <div>
+                    home-rules {sante.version}, {sante.moteur}
+                  </div>
+                  <div>
+                    Automatismes : {sante.automatismes.actif} actif(s), {sante.automatismes.observation} en observation,{' '}
+                    {sante.automatismes.inactif} inactif(s)
+                  </div>
+                  <div>
+                    Évaluations {sante.compteurs.evaluations} · envoyées {sante.compteurs.envoyees} · observées{' '}
+                    {sante.compteurs.observees} · refusées {sante.compteurs.refusees} · ignorées {sante.compteurs.ignorees} ·
+                    erreurs {sante.compteurs.erreurs}
+                  </div>
+                  <div>
+                    Minuteries en attente : {sante.minuteries} · Telegram : {sante.telegram ? 'configuré' : 'non configuré'}
+                  </div>
+                </div>
+              }
+            >
+              <Space size={4}>
+                <Badge status={sante.mqtt ? 'success' : 'error'} text={sante.mqtt ? 'MQTT' : 'MQTT coupé'} />
+                <Tag color={sante.arme ? 'green' : 'orange'}>{sante.arme ? 'armé' : 'démarrage'}</Tag>
+                <Typography.Text type="secondary" className="hr-petit">
+                  {sante.objets} objets · {sante.compteurs.evaluations} éval.
+                </Typography.Text>
+              </Space>
+            </Tooltip>
+          ) : null}
+          <Tooltip title="Thème sombre">
+            <Switch size="small" checked={sombre} onChange={setSombre} checkedChildren="☾" unCheckedChildren="☀" />
+          </Tooltip>
+          <a href={tableau} className="hr-petit">
+            Tableau de bord ↗
+          </a>
+        </Space>
+      </Layout.Header>
+      <Layout.Content className={route.page === 'editeur' ? 'hr-contenu hr-contenu--plein' : 'hr-contenu'}>
+        {route.page === 'automatismes' && <Automatismes />}
+        {route.page === 'editeur' && <Editeur key={route.id} id={route.id} />}
+        {route.page === 'lieux' && <PageLieux />}
+        {route.page === 'objets' && <PageObjets />}
+        {route.page === 'journal' && <Journal automatisme={route.automatisme} />}
+      </Layout.Content>
+    </Layout>
+  );
+};
+
+export const Racine: React.FC = () => {
+  const [sombre, setSombreEtat] = useState(() => localStorage.getItem('home-rules.theme') === 'sombre');
+  const setSombre = (v: boolean) => {
+    setSombreEtat(v);
+    localStorage.setItem('home-rules.theme', v ? 'sombre' : 'clair');
+  };
+  useEffect(() => {
+    document.documentElement.dataset.theme = sombre ? 'sombre' : 'clair';
+  }, [sombre]);
+  return (
+    <JdmConfigProvider theme={{ mode: sombre ? 'dark' : 'light', token: { borderRadius: 6 } }}>
+      <AntApp>
+        <FournisseurCatalogue>
+          <Coquille sombre={sombre} setSombre={setSombre} />
+        </FournisseurCatalogue>
+      </AntApp>
+    </JdmConfigProvider>
+  );
+};

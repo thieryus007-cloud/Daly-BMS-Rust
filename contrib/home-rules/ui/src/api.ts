@@ -1,0 +1,82 @@
+// Client de l'API du service (même origine : la page est servie par le service).
+
+import type {
+  Contenu,
+  EtatAut,
+  Execution,
+  ListeAut,
+  Lieux,
+  Objet,
+  ResultatEcriture,
+  ResultatSimulation,
+  ResultatTest,
+  Sante,
+  Version,
+} from './types';
+
+export class ErreurApi extends Error {
+  statut: number;
+  details: any;
+  constructor(statut: number, message: string, details?: any) {
+    super(message);
+    this.statut = statut;
+    this.details = details;
+  }
+}
+
+async function appel<T>(methode: string, chemin: string, corps?: unknown): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(chemin, {
+      method: methode,
+      headers: corps !== undefined ? { 'content-type': 'application/json' } : undefined,
+      body: corps !== undefined ? JSON.stringify(corps) : undefined,
+      cache: 'no-store',
+    });
+  } catch (e) {
+    throw new ErreurApi(0, `service injoignable (${(e as Error).message})`);
+  }
+  const texte = await r.text();
+  let v: any = null;
+  try {
+    v = texte ? JSON.parse(texte) : null;
+  } catch {
+    v = texte;
+  }
+  if (!r.ok) {
+    const message = (v && typeof v === 'object' && v.erreur) || `HTTP ${r.status}${typeof v === 'string' && v ? ` : ${v}` : ''}`;
+    throw new ErreurApi(r.status, message, v && typeof v === 'object' ? v.details : undefined);
+  }
+  return v as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  sante: () => appel<Sante>('GET', '/api/sante'),
+  objets: () => appel<Objet[]>('GET', '/api/objets'),
+  lieux: () => appel<Lieux>('GET', '/api/lieux'),
+  ecrireLieux: (l: Lieux) => appel<Lieux>('PUT', '/api/lieux', l),
+  automatismes: () => appel<ListeAut>('GET', '/api/automatismes'),
+  lire: (id: string) => appel<Contenu>('GET', `/api/automatismes/${enc(id)}`),
+  creer: (c: Contenu) => appel<ResultatEcriture>('POST', '/api/automatismes', c),
+  ecrire: (id: string, c: Contenu) => appel<ResultatEcriture>('PUT', `/api/automatismes/${enc(id)}`, c),
+  supprimer: (id: string) => appel<{ id: string; supprime: boolean }>('DELETE', `/api/automatismes/${enc(id)}`),
+  changerEtat: (id: string, etat: EtatAut) =>
+    appel<ResultatEcriture>('POST', `/api/automatismes/${enc(id)}/etat`, { etat }),
+  versions: (id: string) => appel<Version[]>('GET', `/api/automatismes/${enc(id)}/versions`),
+  version: (id: string, v: number) => appel<Contenu>('GET', `/api/automatismes/${enc(id)}/versions/${v}`),
+  restaurer: (id: string, v: number) =>
+    appel<ResultatEcriture>('POST', `/api/automatismes/${enc(id)}/restaurer`, { version: v }),
+  tester: (c: Contenu) => appel<{ tests: ResultatTest[]; echecs: number }>('POST', '/api/tester', c),
+  simuler: (contenu: Contenu, declencheur?: unknown, entree?: unknown) =>
+    appel<ResultatSimulation>('POST', '/api/simuler', { contenu, declencheur, entree }),
+  relire: () => appel<{ automatismes: number; erreurs: { fichier: string; erreur: string }[] }>('POST', '/api/relire'),
+  journal: (p: { automatisme?: string; limite?: number; details?: boolean }) => {
+    const q = new URLSearchParams();
+    if (p.automatisme) q.set('automatisme', p.automatisme);
+    if (p.limite) q.set('limite', String(p.limite));
+    if (p.details) q.set('details', 'true');
+    return appel<Execution[]>('GET', `/api/journal?${q}`);
+  },
+};

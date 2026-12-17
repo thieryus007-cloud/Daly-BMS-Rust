@@ -1,0 +1,167 @@
+// Types de l'API du service home-rules (voir src/api.rs et src/runtime.rs du service).
+
+export type EtatAut = 'inactif' | 'observation' | 'actif';
+export type ModeExecution = 'file' | 'unique' | 'redemarrer';
+
+export type Declencheur =
+  | { type: 'evenement'; objet: string; canal?: number; bouton?: number; geste?: string; evenements?: string[] }
+  | {
+      type: 'etat';
+      objet: string;
+      cle?: string;
+      egal?: unknown;
+      au_dessus?: number;
+      en_dessous?: number;
+      pendant_s?: number;
+    }
+  | { type: 'heure'; a: string; jours?: number[] }
+  | { type: 'soleil'; evenement: 'lever' | 'coucher'; decalage_min?: number }
+  | { type: 'intervalle'; secondes: number };
+
+export type CasTest = { nom: string; entree: Record<string, unknown>; attendu: Record<string, unknown> };
+
+export type Meta = {
+  id: string;
+  nom: string;
+  description?: string;
+  etat?: EtatAut;
+  execution?: ModeExecution;
+  objets?: Record<string, string>;
+  declencheurs?: Declencheur[];
+  tests?: CasTest[];
+};
+
+export type Noeud = {
+  id: string;
+  type?: string;
+  name: string;
+  description?: string;
+  position: { x: number; y: number };
+  content?: any;
+};
+
+export type Arete = {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  type?: string;
+};
+
+/** Le fichier d'un automatisme : graphe JDM + clé `santuario`. */
+export type Contenu = {
+  santuario: Meta;
+  nodes: Noeud[];
+  edges: Arete[];
+  [cle: string]: unknown;
+};
+
+export type FicheAut = {
+  id: string;
+  nom: string;
+  description: string | null;
+  etat: EtatAut;
+  execution: ModeExecution;
+  objets: Record<string, string>;
+  declencheurs: Declencheur[];
+  tests: number;
+  suspendu: string | null;
+  dernier_ms: number | null;
+  derniere_erreur: string | null;
+  evaluations: number;
+  minuteries: { id: string; echeance_ms: number }[];
+};
+
+export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; erreur: string }[] };
+
+export type Objet = {
+  id: string;
+  nom: string;
+  genre: string;
+  genres: string[];
+  source: string;
+  commandable: boolean;
+  protege: boolean;
+  molette: boolean;
+  etat: Record<string, any>;
+};
+
+export type Etage = { id: string; nom: string; niveau: number; icone?: string };
+export type Zone = { id: string; nom: string; genre: 'piece' | 'exterieur'; etage?: string; icone?: string };
+export type Lieux = { etages: Etage[]; zones: Zone[]; affectations: Record<string, string> };
+
+export type Sante = {
+  version: string;
+  moteur: string;
+  demarrage_ms: number;
+  mqtt: boolean;
+  arme: boolean;
+  objets: number;
+  automatismes: {
+    total: number;
+    actif: number;
+    observation: number;
+    inactif: number;
+    suspendus: number;
+    fichiers_en_erreur: number;
+  };
+  telegram: boolean;
+  compteurs: Record<string, number>;
+  minuteries: number;
+};
+
+export type ResultatTest = { nom: string; ok: boolean; erreur?: string };
+export type ResultatEcriture = { id: string; version: number | null; tests: ResultatTest[] };
+
+export type ActionJugee = {
+  objet?: string;
+  zone?: string;
+  role?: string;
+  action: string;
+  valeur?: unknown;
+  decision: 'envoyee' | 'observation' | 'simulee' | 'ignoree' | 'refusee' | 'erreur' | string;
+  raison?: unknown;
+  notification?: string;
+};
+
+export type TraceNoeud = {
+  id: string;
+  name: string;
+  input: unknown;
+  output: unknown;
+  performance: string | null;
+  traceData: unknown;
+  order?: number;
+};
+
+export type ResultatSimulation = {
+  entree: Record<string, unknown>;
+  sortie: Record<string, unknown>;
+  effets: Record<string, unknown>[];
+  actions: ActionJugee[];
+  minuteries: { id: string; dans_s: number }[];
+  annuler_minuteries: string[];
+  variables: Record<string, unknown>;
+  maison: Record<string, unknown>;
+  notifications: string[];
+  note: string | null;
+  trace: Record<string, TraceNoeud> | null;
+  duree_us: number;
+};
+
+export type Execution = {
+  id: number;
+  ts: number;
+  automatisme: string;
+  mode: string;
+  declencheur: Record<string, any>;
+  entree: Record<string, any> | null;
+  sortie: Record<string, any> | null;
+  actions: ActionJugee[] | null;
+  note: string | null;
+  duree_us: number | null;
+  erreur: string | null;
+};
+
+export type Version = { id: number; ts: number; origine: string; taille: number };

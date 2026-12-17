@@ -5,9 +5,12 @@ Document de reprise pour une nouvelle conversation. Plan complet :
 travail). Code : `contrib/home-rules/`, branche `feat/home-rules` (une seule branche, fusion
 dans `main` avec l'accord de l'utilisateur).
 
-État au 17/12/2026, fin de journée : **étapes 1 et 2 du plan faites**. Le service
-`home-rules` est **installé en service systemd sur le Pi5** (accord de l'utilisateur du
-17/12), tous ses automatismes en observation : aucune commande n'a été envoyée à un appareil.
+État au 17/12/2026, 17:15Z : **étapes 1, 2 et 4 du plan faites** ; l'étape 2 attend encore
+les appuis réels. Le service `home-rules` est **installé en service systemd sur le Pi5**
+(accord de l'utilisateur du 17/12), tous ses automatismes en observation : aucune commande
+n'a été envoyée à un appareil. **L'éditeur est servi par le service** sur
+`http://192.168.1.141:8092/`. Le lien du menu de `daly-bms-server` est sur la branche, pas
+encore déployé.
 
 ## 1. Décisions de l'utilisateur (17/12/2026)
 
@@ -97,10 +100,15 @@ réussissent.
   `/usr/local/bin/home-rules` (compilé depuis 48cfc0e), configuration
   `/etc/home-rules/config.toml` (= `config.example.toml`, sans secret, sans `[lieu]` ni
   `[telegram]`), données `/var/lib/home-rules/` (`automatismes/`, `home-rules.db`,
-  `lieux.json` quand les lieux seront saisis). Pas de page encore : `/` répond par une page
-  d'attente, l'API est joignable depuis le réseau local (`http://192.168.1.141:8092/api/sante`).
-- L'essai lancé à la main (15:52Z, `/mnt/nvme/pi5-home/home-rules/essai/`) est arrêté ; son
-  dossier reste comme copie de test.
+  `lieux.json` quand les lieux seront saisis). L'éditeur est servi sur `/` depuis
+  `/usr/local/share/home-rules/ui` (§ 2.4) ; l'API est joignable depuis le réseau local
+  (`http://192.168.1.141:8092/api/sante`).
+- `/mnt/nvme/pi5-home/home-rules/essai/` : **instance d'essai du banc de l'éditeur**, arrêtée
+  (port 8093, `client_id` `home-rules-essai`, `proprietaire = []`, passerelle injoignable :
+  aucune commande possible ; configuration et lancement dans
+  `scripts/home-rules-page-bench/README.md`). Son binaire est une copie de celui du service.
+  L'ancienne configuration de l'essai, qui reprenait le `client_id` `home-rules` du service,
+  est gardée en `config.toml.ancien-17-12` : ne pas la relancer.
 - 31 objets connus, déclencheurs armés 5 s après la connexion, statut `online` sur
   `santuario/home-rules/status`, compteurs sur `santuario/home-rules/stats` (conservés),
   14 Mo de mémoire.
@@ -120,31 +128,62 @@ réussissent.
 - Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autre ne dépend
   du service).
 
+### 2.4 Étape 4 — éditeur (`contrib/home-rules/ui`)
+
+Vite 8, React 18.3, TypeScript 5.9, `@gorules/jdm-editor` 1.52.0 (antd 5.21, reactflow 11),
+Monaco 0.52 chargé localement (aucun CDN). Construit sur le PC (`npm ci && npm run build`,
+`dist/` ≈ 16 Mo dont 6,9 Mo de script principal), installé sur le Pi5 par copie de `dist/`
+dans `/usr/local/share/home-rules/ui` (le service lit les fichiers à chaque requête : pas de
+redémarrage).
+
+| Page (`#/…`) | Contenu |
+|---|---|
+| `automatismes` | Liste : état (bascule inactif/observation/actif, confirmation avant `actif`), déclencheurs résumés, rôles, dernier déclenchement, erreurs ; création depuis un modèle (vide, bouton → lampe, molette → lampe) ou par duplication ; corbeille |
+| `automatisme/<id>` | Éditeur : onglets Graphe, Rôles et déclencheurs, Tests, Versions, Journal, JSON ; Tester, Annuler, Enregistrer (« modifié » par comparaison canonique du JSON) |
+| `lieux` | Étages (nom, niveau), pièces par étage ou sans étage, extérieurs ; objets par étage et par pièce, objets sans lieu à ranger. Identifiant tiré du nom au premier enregistrement, puis fixe |
+| `objets` | Catalogue, état résumé, filtre, lieu modifiable sur place |
+| `journal` | Exécutions (filtre par automatisme, détails : entrée, trace, actions et décisions) |
+
+Graphe : palette « Maison » de 5 nœuds personnalisés (`createJdmNode` + rendu propre :
+résumé avec le nom de l'objet, alerte « lecture seule » / « protégé », formulaire repliable
+avec sélecteur de rôles et d'objets) ; nœuds Function et sous-graphes retirés de la palette ;
+panneau Objets (rôles, « + lire », « + commander », catalogue « + rôle ») ; simulateur
+branché sur `POST /api/simuler` (moteur Rust ; requête JSON5 éditable avec le déclencheur
+et l'état réel), trace affichée par l'éditeur GoRules, bandeau des actions et décisions,
+« ajouter comme test ». Renommer un rôle le renomme partout (nœuds, gabarits
+`objets.<rôle>`, déclencheurs, tests).
+
+Banc : `scripts/home-rules-page-bench` (Chrome sans écran, contre l'instance d'essai) —
+**36 vérifications sur 36** le 17/12. Critère du plan vérifié : un automatisme créé
+entièrement dans la page et le même écrit à la main donnent le même fichier (aux
+identifiants et positions de nœuds près) et les mêmes décisions ; enregistrer sans rien
+modifier ne crée pas de version. Contrôle en lecture seule sur le service en place (8092) :
+5 pages ouvertes, aucune erreur JavaScript, aucune requête d'écriture. PID de production
+inchangés.
+
 ## 3. Suite
 
 1. **Fin de l'étape 2** : appuis réels sur la molette B1 canal 1 et le BILRESA chambre (par
-   l'utilisateur) ; attendu dans `GET /api/journal?details=true` : une exécution par geste
-   terminé, `decision: observation`, 0 commande envoyée. Relever aussi quels événements la
-   molette émet pendant une rotation (`multi_press_ongoing` ?) dans le journal de la
-   passerelle ou `mosquitto_sub -t 'santuario/matter/node/27/event'`.
-2. **Telegram et soleil** : secret Telegram dans un fichier root 0600 lu par
+   l'utilisateur). À 17:09Z, `last_events` de `matter-gateway` (`GET :8091/api/nodes`) est
+   vide pour les nœuds 5, 27, 28, 29 (aucun appui reçu depuis son démarrage, 14:04:55Z) et
+   le journal du service est vide. Attendu après un appui : une exécution par geste terminé
+   dans `GET /api/journal?details=true` (ou page Journal), `decision: observation`,
+   0 commande envoyée. Relever aussi quels événements la molette émet pendant une rotation
+   (`multi_press_ongoing` ?) : `mosquitto_sub -t 'santuario/matter/node/27/event'`.
+2. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
+   (adresse posée en JavaScript : même hôte, port 8092) : sur la branche. `daly-bms-server`
+   est un service de production : déploiement seulement après la fusion dans `main`, depuis
+   `main`, avec l'accord de l'utilisateur.
+3. **Telegram et soleil** : secret Telegram dans un fichier root 0600 lu par
    `LoadCredential` (jeton et conversation copiés depuis la configuration du bot existant,
    jamais dans le dépôt ni dans le chat), section `[telegram]` ; `[lieu]` (latitude,
    longitude) pour les déclencheurs « soleil », jamais dans le dépôt.
-3. **Étape 4 — éditeur** (`contrib/home-rules/ui`, Vite + React 18 + `@gorules/jdm-editor`
-   1.52.0) servi par le service depuis `[http] ui` :
-   - liste des automatismes (état, dernier déclenchement, erreurs, bascule
-     inactif/observation/actif) ;
-   - éditeur de graphe avec palette des nœuds personnalisés (`createJdmNode`, sélecteur
-     d'objets et de rôles tiré de `/api/objets`), panneau des rôles et des déclencheurs,
-     schéma JSON de l'entrée pour la complétion ;
-   - simulateur branché sur `POST /api/simuler` (moteur Rust, pas le WASM de l'éditeur) ;
-   - tests, versions, journal ;
-   - **lieux** : étages, pièces, extérieurs, affectation des objets, vue des objets par étage
-     et par pièce (`/api/lieux`).
-   Puis le lien dans le menu de `daly-bms-server`.
-4. Étape 3 (boutons actifs) quand l'utilisateur aura fait ses liaisons dans l'éditeur.
-5. Étapes 5 à 7 du plan.
+4. Saisie des lieux et des liaisons boutons → lampes **par l'utilisateur** dans l'éditeur ;
+   puis étape 3 (boutons actifs).
+5. Côté service, à la prochaine compilation : `POST /api/automatismes` remplace un fichier
+   existant de même identifiant (l'éditeur vérifie l'unicité avant de créer) ; le refuser
+   par un 409.
+6. Étapes 5 à 7 du plan.
 
 ## 4. Pièges relevés
 
@@ -157,3 +196,20 @@ réussissent.
 - Copie de travail du Pi5 alimentée par `tar` depuis `C:\Daly-home-rules\contrib\home-rules`
   (arbre de travail git séparé, branche `feat/home-rules`, pour ne pas changer la branche des
   autres sessions dans `C:\Daly-BMS-Rust`).
+- Éditeur servi en `http://` (origine non sécurisée) : `crypto.randomUUID` absent (utilisé
+  par `jdm-editor`) → remplacé dans `src/amorce.ts` ; l'en-tête COOP est ignoré par Chrome
+  (avertissement en console, attendu) ; le WASM de l'éditeur n'a pas besoin de
+  `SharedArrayBuffer`.
+- `jdm-editor` appelle `renderPanel({})` comme une fonction : elle doit rendre un élément
+  (`() => <Panneau />`), sinon erreur React n° 310 à l'ouverture d'un panneau.
+- Le `DiffEditor` de `@monaco-editor/react` libère ses modèles avant que Monaco ne les
+  détache : modèles gardés au démontage puis libérés juste après (`Versions.tsx`).
+- `DecisionGraph` appelle `onChange` au montage et à chaque mesure de nœud : la détection
+  de modification compare le JSON canonique (clés triées), pas les appels.
+- Les nœuds GoRules ont une largeur fixe de 220 px ; le nœud Function est masqué dans la
+  palette par CSS (`nth-child(5)`, à revérifier à chaque mise à jour de `jdm-editor`) et
+  retiré du graphe s'il y est déposé.
+- Le serveur écrit les fichiers avec les clés triées (serde_json sans `preserve_order`) :
+  comparer des automatismes par JSON canonique.
+- Lancer un processus en arrière-plan par SSH : `setsid nohup … < /dev/null &`, sinon la
+  session SSH reste ouverte.

@@ -1,0 +1,379 @@
+/* Éditeur home-rules : mise en page. Couleurs proches du tableau de bord du Pi5
+   (templates/base.html de daly-bms-server). */
+
+:root {
+  --hr-fond: #f0f4f8;
+  --hr-surface: #ffffff;
+  --hr-bord: #d6dce5;
+  --hr-texte-doux: #4b5563;
+  --hr-code: #f6f8fa;
+}
+
+html[data-theme='sombre'] {
+  --hr-fond: #0d1117;
+  --hr-surface: #161b22;
+  --hr-bord: #30363d;
+  --hr-texte-doux: #8b949e;
+  --hr-code: #0d1117;
+}
+
+html,
+body,
+#racine {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--hr-fond);
+}
+
+.hr-page {
+  min-height: 100vh;
+  background: var(--hr-fond) !important;
+}
+
+.hr-entete.ant-layout-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  line-height: 52px;
+  padding: 0 16px;
+  background: var(--hr-surface);
+  border-bottom: 1px solid var(--hr-bord);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.hr-marque {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  color: inherit !important;
+  cursor: pointer;
+}
+
+.hr-marque__icone {
+  font-size: 20px;
+}
+
+.hr-menu.ant-menu {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none !important;
+  background: transparent !important;
+  line-height: 50px;
+}
+
+.hr-entete__droite {
+  line-height: normal;
+}
+
+.hr-contenu {
+  padding: 16px 20px;
+}
+
+.hr-contenu--plein {
+  padding: 0;
+  height: calc(100vh - 52px);
+  overflow: hidden;
+}
+
+.hr-cadre {
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.hr-titre-ligne {
+  margin-bottom: 8px;
+}
+
+.hr-barre {
+  margin-bottom: 12px;
+}
+
+.hr-petit {
+  font-size: 12px;
+}
+
+.hr-lien-fort {
+  font-weight: 600;
+}
+
+.hr-liste,
+.hr-liste-echecs {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.hr-json {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--hr-code);
+  border: 1px solid var(--hr-bord);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 480px;
+  white-space: pre;
+}
+
+.hr-details .ant-descriptions-item-label {
+  width: 170px;
+}
+
+.hr-option-objet {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.hr-carte {
+  margin-bottom: 16px;
+}
+
+.hr-attente {
+  display: block;
+  margin: 80px auto;
+}
+
+/* ── Éditeur d'un automatisme ─────────────────────────────────────────────────── */
+
+.hr-editeur {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--hr-surface);
+}
+
+.hr-editeur__entete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hr-bord);
+  flex-wrap: wrap;
+}
+
+.hr-editeur__titre {
+  min-width: 0;
+}
+
+.hr-editeur__nom {
+  font-size: 15px;
+}
+
+.hr-espace {
+  flex: 1;
+}
+
+.hr-onglets {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hr-onglets > .ant-tabs-nav {
+  margin: 0 !important;
+  padding: 0 12px;
+}
+
+.hr-onglets > .ant-tabs-content-holder {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.hr-onglets > .ant-tabs-content-holder > .ant-tabs-content,
+.hr-onglets > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane {
+  height: 100%;
+}
+
+.hr-onglet {
+  padding: 12px 16px;
+  max-width: 1400px;
+}
+
+.hr-onglet--plein {
+  max-width: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.hr-graphe {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.hr-graphe__zone {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+html[data-theme='sombre'] .grl-dg__graph {
+  background: #0d1117;
+}
+
+.hr-bandeau {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hr-bord);
+  background: rgba(8, 145, 178, 0.08);
+}
+
+.hr-bandeau > .ant-space {
+  flex: 1;
+}
+
+/* Le service refuse les nœuds Function (JavaScript avec accès réseau) : retirés de la
+   palette. Ordre de la palette GoRules 1.52.0 : entrée, sortie, table, expression,
+   function, aiguillage. Le graphe les retire aussi s'ils y arrivent (Graphe.tsx). */
+.grl-dg__aside__menu__components > .draggable-component:nth-child(5) {
+  display: none;
+}
+
+/* Nœuds « Maison » */
+/* Les nœuds GoRules ont une largeur fixe (220 px) : le contenu s'y adapte. */
+.hr-noeud {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hr-noeud__resume {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.hr-noeud__alerte {
+  padding: 2px 10px 6px;
+  font-size: 11px;
+  color: #dc2626;
+}
+
+.hr-noeud__form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--hr-bord);
+  cursor: default;
+}
+
+.hr-noeud__etiquette {
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.hr-panneau-objets {
+  padding: 8px 12px;
+  overflow: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.hr-panneau-objets__ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--hr-bord);
+  font-size: 12px;
+}
+
+.hr-panneau-objets__catalogue {
+  margin-top: 6px;
+}
+
+/* Rôles et déclencheurs */
+.hr-role {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.hr-declencheur {
+  margin-bottom: 10px;
+}
+
+.hr-form-decl {
+  row-gap: 4px;
+}
+
+/* Tests et JSON */
+.hr-editeur-json {
+  border: 1px solid var(--hr-bord);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.hr-editeur-json--plein {
+  flex: 1;
+  min-height: 300px;
+}
+
+.hr-pastille {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--hr-bord);
+}
+
+/* Lieux */
+.hr-etage {
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--hr-bord);
+}
+
+.hr-etage__pieces {
+  padding: 6px 0 0 24px;
+}
+
+.hr-lieu-ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.hr-vue-etage {
+  margin-bottom: 14px;
+}
+
+.hr-vue-etage h5 {
+  margin: 4px 0 6px !important;
+}
+
+.hr-lieu-zone {
+  padding: 4px 0 6px 14px;
+  border-left: 3px solid var(--hr-bord);
+  margin: 0 0 6px 4px;
+}
+
+.hr-puce {
+  margin: 3px 4px 0 0;
+}
+
+.hr-sans-lieu__nom {
+  min-width: 200px;
+}

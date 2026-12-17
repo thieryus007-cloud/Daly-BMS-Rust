@@ -19,5 +19,16 @@ nice -n 19 cargo build --release -j 2
 ./target/release/home-rules --config /etc/home-rules/config.toml
 ```
 
+Éditeur (`ui/`, servi par le service depuis `[http] ui` sur :8092) — construit sur le PC :
+
+```bash
+cd ui && npm ci && npm run build          # tsc --noEmit puis vite build → dist/
+cd dist && tar cf - . | ssh pi5compute@192.168.1.141 \
+  'sudo rm -rf /usr/local/share/home-rules/ui && sudo mkdir -p /usr/local/share/home-rules/ui && sudo tar xf - --no-same-owner -C /usr/local/share/home-rules/ui'
+```
+
+Banc de l'éditeur dans Chrome : `scripts/home-rules-page-bench/` (instance d'essai sur :8093,
+jamais le service en place).
+
 Tout nouvel automatisme commence en `observation` : le graphe tourne, les actions sont
 journalisées, rien n'est envoyé. Passer en `actif` exige que ses cas de test réussissent.

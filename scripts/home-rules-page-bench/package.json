@@ -1,0 +1,12 @@
+{
+  "name": "home-rules-page-bench",
+  "private": true,
+  "description": "Banc de l'éditeur home-rules (Chrome sans écran) contre une instance d'essai du service, sans aucune commande possible",
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs shots"
+  },
+  "devDependencies": {
+    "puppeteer-core": "24.34.0"
+  }
+}
