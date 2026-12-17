@@ -1,0 +1,245 @@
+//! SQLite (`home-rules.db`) : journal des exécutions, versions des automatismes, variables et
+//! minuteries. Écritures peu nombreuses (quelques-unes par minute) : connexion unique sous
+//! verrou, mode WAL.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+pub struct Journal {
+    conn: Mutex<Connection>,
+}
+
+/// Versions gardées par automatisme.
+const VERSIONS_GARDEES: i64 = 200;
+
+pub fn maintenant_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+impl Journal {
+    pub fn ouvrir(chemin: &Path) -> anyhow::Result<Self> {
+        let conn = Connection::open(chemin)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             CREATE TABLE IF NOT EXISTS executions (
+                 id INTEGER PRIMARY KEY,
+                 ts INTEGER NOT NULL,
+                 automatisme TEXT NOT NULL,
+                 mode TEXT NOT NULL,
+                 declencheur TEXT NOT NULL,
+                 entree TEXT,
+                 sortie TEXT,
+                 actions TEXT NOT NULL,
+                 note TEXT,
+                 duree_us INTEGER,
+                 erreur TEXT);
+             CREATE INDEX IF NOT EXISTS executions_aut ON executions(automatisme, ts);
+             CREATE TABLE IF NOT EXISTS versions (
+                 id INTEGER PRIMARY KEY,
+                 automatisme TEXT NOT NULL,
+                 ts INTEGER NOT NULL,
+                 origine TEXT NOT NULL,
+                 contenu TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS versions_aut ON versions(automatisme, id);
+             CREATE TABLE IF NOT EXISTS variables (cle TEXT PRIMARY KEY, valeurs TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS minuteries (
+                 automatisme TEXT NOT NULL, id TEXT NOT NULL, echeance_ms INTEGER NOT NULL,
+                 PRIMARY KEY (automatisme, id));",
+        )?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn execution(
+        &self,
+        automatisme: &str,
+        mode: &str,
+        declencheur: &Value,
+        entree: Option<&Value>,
+        sortie: Option<&Value>,
+        actions: &Value,
+        note: Option<&str>,
+        duree_us: Option<u64>,
+        erreur: Option<&str>,
+    ) {
+        let r = self.c().execute(
+            "INSERT INTO executions (ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                maintenant_ms(),
+                automatisme,
+                mode,
+                declencheur.to_string(),
+                entree.map(Value::to_string),
+                sortie.map(Value::to_string),
+                actions.to_string(),
+                note,
+                duree_us.and_then(|d| i64::try_from(d).ok()),
+                erreur,
+            ],
+        );
+        if let Err(e) = r {
+            tracing::warn!("journal : écriture impossible : {e}");
+        }
+    }
+
+    /// Dernières exécutions (les plus récentes d'abord) ; `details` : avec entrée et sortie.
+    pub fn executions(&self, automatisme: Option<&str>, limite: u32, details: bool) -> Vec<Value> {
+        let c = self.c();
+        let sql = "SELECT id, ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur
+                   FROM executions WHERE (?1 IS NULL OR automatisme = ?1) ORDER BY id DESC LIMIT ?2";
+        let Ok(mut st) = c.prepare(sql) else { return Vec::new() };
+        let json_ou_null = |s: Option<String>| s.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+        let lignes = st.query_map(params![automatisme, limite], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "ts": r.get::<_, i64>(1)?,
+                "automatisme": r.get::<_, String>(2)?,
+                "mode": r.get::<_, String>(3)?,
+                "declencheur": json_ou_null(r.get(4)?),
+                "entree": if details { json_ou_null(r.get(5)?) } else { Value::Null },
+                "sortie": if details { json_ou_null(r.get(6)?) } else { Value::Null },
+                "actions": json_ou_null(r.get(7)?),
+                "note": r.get::<_, Option<String>>(8)?,
+                "duree_us": r.get::<_, Option<i64>>(9)?,
+                "erreur": r.get::<_, Option<String>>(10)?,
+            }))
+        });
+        lignes.map(|l| l.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    /// Enregistre une version ; rien si elle est identique à la dernière.
+    pub fn version(&self, automatisme: &str, contenu: &Value, origine: &str) -> anyhow::Result<Option<i64>> {
+        let c = self.c();
+        let texte = contenu.to_string();
+        let derniere: Option<String> = c
+            .query_row(
+                "SELECT contenu FROM versions WHERE automatisme = ?1 ORDER BY id DESC LIMIT 1",
+                params![automatisme],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if derniere.as_deref() == Some(texte.as_str()) {
+            return Ok(None);
+        }
+        c.execute(
+            "INSERT INTO versions (automatisme, ts, origine, contenu) VALUES (?1, ?2, ?3, ?4)",
+            params![automatisme, maintenant_ms(), origine, texte],
+        )?;
+        let id = c.last_insert_rowid();
+        c.execute(
+            "DELETE FROM versions WHERE automatisme = ?1 AND id NOT IN
+               (SELECT id FROM versions WHERE automatisme = ?1 ORDER BY id DESC LIMIT ?2)",
+            params![automatisme, VERSIONS_GARDEES],
+        )?;
+        Ok(Some(id))
+    }
+
+    pub fn versions(&self, automatisme: &str) -> Vec<Value> {
+        let c = self.c();
+        let Ok(mut st) = c.prepare(
+            "SELECT id, ts, origine, length(contenu) FROM versions WHERE automatisme = ?1 ORDER BY id DESC",
+        ) else {
+            return Vec::new();
+        };
+        st.query_map(params![automatisme], |r| {
+            Ok(json!({"id": r.get::<_, i64>(0)?, "ts": r.get::<_, i64>(1)?, "origine": r.get::<_, String>(2)?, "taille": r.get::<_, i64>(3)?}))
+        })
+        .map(|l| l.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn version_contenu(&self, automatisme: &str, id: i64) -> Option<Value> {
+        self.c()
+            .query_row(
+                "SELECT contenu FROM versions WHERE automatisme = ?1 AND id = ?2",
+                params![automatisme, id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub fn variables(&self) -> Vec<(String, Value)> {
+        let c = self.c();
+        let Ok(mut st) = c.prepare("SELECT cle, valeurs FROM variables") else { return Vec::new() };
+        st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map(|l| {
+                l.filter_map(Result::ok)
+                    .filter_map(|(k, v)| serde_json::from_str(&v).ok().map(|v| (k, v)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn ecrire_variables(&self, cle: &str, valeurs: &Value) {
+        if let Err(e) = self.c().execute(
+            "INSERT INTO variables (cle, valeurs) VALUES (?1, ?2)
+             ON CONFLICT(cle) DO UPDATE SET valeurs = excluded.valeurs",
+            params![cle, valeurs.to_string()],
+        ) {
+            tracing::warn!("variables « {cle} » non enregistrées : {e}");
+        }
+    }
+
+    pub fn minuteries(&self) -> Vec<(String, String, i64)> {
+        let c = self.c();
+        let Ok(mut st) = c.prepare("SELECT automatisme, id, echeance_ms FROM minuteries") else { return Vec::new() };
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map(|l| l.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn ecrire_minuteries(&self, toutes: &[(String, String, i64)]) {
+        let mut c = self.c();
+        let r = (|| -> rusqlite::Result<()> {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM minuteries", [])?;
+            for (a, id, e) in toutes {
+                tx.execute("INSERT INTO minuteries (automatisme, id, echeance_ms) VALUES (?1, ?2, ?3)", params![a, id, e])?;
+            }
+            tx.commit()
+        })();
+        if let Err(e) = r {
+            tracing::warn!("minuteries non enregistrées : {e}");
+        }
+    }
+
+    pub fn purger(&self, jours: u32) {
+        let limite = maintenant_ms() - i64::from(jours) * 86_400_000;
+        if let Err(e) = self.c().execute("DELETE FROM executions WHERE ts < ?1", params![limite]) {
+            tracing::warn!("purge du journal : {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_et_variables() {
+        let j = Journal::ouvrir(Path::new(":memory:")).unwrap();
+        assert_eq!(j.version("a", &json!({"x": 1}), "fichier").unwrap(), Some(1));
+        assert_eq!(j.version("a", &json!({"x": 1}), "editeur").unwrap(), None);
+        assert!(j.version("a", &json!({"x": 2}), "editeur").unwrap().is_some());
+        assert_eq!(j.versions("a").len(), 2);
+        assert_eq!(j.version_contenu("a", 1), Some(json!({"x": 1})));
+        j.ecrire_variables("a", &json!({"n": 3}));
+        assert_eq!(j.variables(), vec![("a".to_string(), json!({"n": 3}))]);
+        j.ecrire_minuteries(&[("a".into(), "t".into(), 5)]);
+        assert_eq!(j.minuteries(), vec![("a".to_string(), "t".to_string(), 5)]);
+        j.execution("a", "observation", &json!({}), None, None, &json!([]), Some("n"), Some(3), None);
+        assert_eq!(j.executions(Some("a"), 10, false).len(), 1);
+    }
+}

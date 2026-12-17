@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/home-rules.conf — utilisateur système du service home-rules
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u home-rules - "home-rules (moteur de règles de la maison)" /var/lib/home-rules /usr/sbin/nologin

@@ -1,0 +1,32 @@
+[package]
+name = "home-rules"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Moteur de règles de la maison sur le Pi5 : graphes de décision GoRules (ZEN) déclenchés par MQTT"
+publish = false
+
+# Hors du workspace du dépôt : zen-engine apporte ~120 crates et QuickJS (C), qui ne doivent
+# pas alourdir daly-bms-server ni energy-manager (essai de juin 2026, commit e6385d3).
+[workspace]
+
+[dependencies]
+zen-engine = "=2.1.8"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "signal", "fs", "net"] }
+rumqttc = { version = "0.25", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

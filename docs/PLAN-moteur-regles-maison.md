@@ -1,7 +1,7 @@
 # Plan — Moteur de règles de la maison sur le Pi5 (GoRules ZEN et graphes de décision)
 
-Plan établi le 17/12/2026. Rien n'est encore écrit ni installé. Ce document sert aussi de
-document de reprise pour les conversations suivantes.
+Plan établi le 17/12/2026. Avancement, réponses de l'utilisateur (§ 7) et reprise :
+[TRANSITION-home-rules.md](TRANSITION-home-rules.md).
 
 Contexte : [TRANSITION-matter-pi5.md](TRANSITION-matter-pi5.md) (passerelle Matter, 28
 appareils, pilotage des lampes et des prises par le Pi5),

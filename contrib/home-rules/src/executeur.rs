@@ -1,0 +1,112 @@
+//! Exécution des commandes validées : API locale de `matter-gateway` pour Matter, bot Telegram
+//! pour les notifications.
+
+use std::time::Duration;
+
+use anyhow::Context;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::config::Config;
+
+#[derive(Clone)]
+pub struct Executeur {
+    http: reqwest::Client,
+    passerelle: String,
+    telegram: Option<SecretTelegram>,
+}
+
+/// Fichier secret (root seulement) : `jeton = "…"`, `conversation = "…"`.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretTelegram {
+    jeton: String,
+    conversation: String,
+}
+
+impl Executeur {
+    pub fn nouveau(config: &Config) -> anyhow::Result<Self> {
+        let telegram = match &config.telegram {
+            Some(t) => {
+                let texte = std::fs::read_to_string(&t.fichier_secret)
+                    .with_context(|| format!("lecture de {}", t.fichier_secret.display()))?;
+                Some(toml::from_str(&texte).context("secret Telegram")?)
+            }
+            None => None,
+        };
+        Ok(Self {
+            http: reqwest::Client::builder().timeout(Duration::from_secs(8)).build()?,
+            passerelle: config.matter.passerelle.trim_end_matches('/').to_string(),
+            telegram,
+        })
+    }
+
+    pub fn telegram_configure(&self) -> bool {
+        self.telegram.is_some()
+    }
+
+    /// Corps de la commande pour `POST /api/nodes/<id>/command` de la passerelle.
+    pub fn corps_matter(action: &str, valeur: &Value) -> Result<Value, String> {
+        Ok(match action {
+            "on" | "off" | "toggle" => json!({ "action": action }),
+            "brightness" | "color_temp" => json!({ "action": action, "value": valeur }),
+            "color" => json!({
+                "action": "color",
+                "hue": valeur.get("teinte").or_else(|| valeur.get("hue")).cloned().unwrap_or(Value::Null),
+                "saturation": valeur.get("saturation").cloned().unwrap_or(Value::Null),
+            }),
+            _ => return Err(format!("action « {action} » inconnue")),
+        })
+    }
+
+    pub async fn commander(&self, objet: &str, action: &str, valeur: &Value) -> Result<(), String> {
+        let node = objet.strip_prefix("matter:").ok_or_else(|| format!("{objet} : pas un appareil Matter"))?;
+        let corps = Self::corps_matter(action, valeur)?;
+        let url = format!("{}/api/nodes/{node}/command", self.passerelle);
+        let r = self.http.post(url).json(&corps).send().await.map_err(|e| format!("passerelle : {e}"))?;
+        let statut = r.status();
+        if statut.is_success() {
+            Ok(())
+        } else {
+            let texte = r.text().await.unwrap_or_default();
+            Err(format!("passerelle : {statut} {}", texte.chars().take(300).collect::<String>()))
+        }
+    }
+
+    pub async fn notifier(&self, message: &str) -> Result<(), String> {
+        let t = self.telegram.as_ref().ok_or("Telegram non configuré")?;
+        let url = format!("https://api.telegram.org/bot{}/sendMessage", t.jeton);
+        let r = self
+            .http
+            .post(url)
+            .json(&json!({ "chat_id": t.conversation, "text": message }))
+            .send()
+            .await
+            // Le jeton est dans l'URL : ne jamais afficher l'erreur brute de reqwest.
+            .map_err(|e| format!("Telegram injoignable ({})", if e.is_timeout() { "délai" } else { "réseau" }))?;
+        if r.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("Telegram : {}", r.status()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corps() {
+        assert_eq!(Executeur::corps_matter("on", &Value::Null).unwrap(), json!({"action": "on"}));
+        assert_eq!(
+            Executeur::corps_matter("brightness", &json!(47)).unwrap(),
+            json!({"action": "brightness", "value": 47})
+        );
+        assert_eq!(
+            Executeur::corps_matter("color", &json!({"teinte": 120, "saturation": 80})).unwrap(),
+            json!({"action": "color", "hue": 120, "saturation": 80})
+        );
+        assert!(Executeur::corps_matter("ouvrir", &Value::Null).is_err());
+    }
+}

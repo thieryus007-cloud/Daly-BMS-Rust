@@ -1,0 +1,23 @@
+# home-rules
+
+Moteur de règles de la maison sur le Pi5 : chaque automatisme est un graphe de décision
+GoRules (format JDM, crate `zen-engine` 2.1.8), déclenché par les états et les appuis publiés
+sur MQTT par `matter-gateway` et `ble-gateway`. Un automatisme = un fichier JSON (le graphe et
+la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou dans l'éditeur.
+
+- Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
+- État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)
+- Exemples avec leurs cas de test : `exemples/`
+
+```bash
+# Pi5, copie de travail sur le NVMe (jamais pendant un build de production)
+. ~/.cargo/env
+nice -n 19 cargo test --release -j 2
+nice -n 19 cargo build --release -j 2
+./target/release/home-rules verifier exemples/*.json     # structure, graphe, cas de test
+./target/release/home-rules mesurer exemples/molette-b1-canal1.json 2000
+./target/release/home-rules --config /etc/home-rules/config.toml
+```
+
+Tout nouvel automatisme commence en `observation` : le graphe tourne, les actions sont
+journalisées, rien n'est envoyé. Passer en `actif` exige que ses cas de test réussissent.

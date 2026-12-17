@@ -1,0 +1,1065 @@
+//! Le service : un acteur qui traite tout dans l'ordre (messages MQTT, secondes, requêtes de
+//! l'API). Pour chaque déclenchement : contexte → graphe → effets → garde-fous → exécution →
+//! journal.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::{Datelike, Local, TimeZone, Timelike};
+use serde_json::{json, Map, Value};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, EVENEMENTS_PAR_DEFAUT};
+use crate::config::Config;
+use crate::executeur::Executeur;
+use crate::journal::{maintenant_ms, Journal};
+use crate::lieux::Lieux;
+use crate::moteur::{Evaluation, Moteur};
+use crate::objets::{self, Appui, Catalogue};
+
+/// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
+const FENETRE_CASCADE_MS: i64 = 5_000;
+/// Délai après la connexion MQTT pendant lequel les messages conservés établissent l'état
+/// sans rien déclencher.
+const ARMEMENT_MS: i64 = 5_000;
+const CLE_MAISON: &str = "__maison__";
+
+pub enum Message {
+    Mqtt { sujet: String, charge: Vec<u8> },
+    Connecte,
+    Deconnecte,
+    Seconde,
+    Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
+}
+
+pub enum Requete {
+    Sante,
+    Objets,
+    Lieux,
+    EcrireLieux(Value),
+    Liste,
+    Lire(String),
+    Ecrire { contenu: Value, origine: &'static str },
+    ChangerEtat { id: String, etat: Etat },
+    Supprimer(String),
+    Simuler { contenu: Value, declencheur: Option<Value>, entree: Option<Value> },
+    Tester(Value),
+    Relire,
+    Journal { automatisme: Option<String>, limite: u32, details: bool },
+    Versions(String),
+    Version { id: String, version: i64 },
+    Restaurer { id: String, version: i64 },
+}
+
+#[derive(Debug)]
+pub struct ErreurApi {
+    pub statut: u16,
+    pub message: String,
+    pub details: Value,
+}
+
+impl ErreurApi {
+    fn new(statut: u16, message: impl Into<String>) -> Self {
+        Self { statut, message: message.into(), details: Value::Null }
+    }
+}
+
+struct Aut {
+    a: Automatisme,
+    contenu: Arc<Value>,
+    suspendu: Option<String>,
+    dernier_ms: Option<i64>,
+    derniere_erreur: Option<String>,
+    evaluations: u64,
+}
+
+impl Aut {
+    fn new(a: Automatisme) -> Self {
+        let contenu = Arc::new(a.contenu.clone());
+        Self { a, contenu, suspendu: None, dernier_ms: None, derniere_erreur: None, evaluations: 0 }
+    }
+}
+
+#[derive(Default)]
+struct Compteurs {
+    evaluations: u64,
+    envoyees: u64,
+    observees: u64,
+    refusees: u64,
+    ignorees: u64,
+    erreurs: u64,
+}
+
+/// Effets d'une évaluation, sortie du graphe et nœuds personnalisés réunis.
+#[derive(Default, Debug)]
+pub struct Sorties {
+    pub actions: Vec<Value>,
+    pub minuteries: Vec<(String, u64)>,
+    pub annuler: Vec<String>,
+    pub variables: Map<String, Value>,
+    pub maison: Map<String, Value>,
+    pub notifications: Vec<String>,
+    pub note: Option<String>,
+}
+
+pub fn extraire(ev: &Evaluation) -> Sorties {
+    let s = &ev.sortie;
+    let mut r = Sorties::default();
+    if let Some(a) = s.get("actions").and_then(Value::as_array) {
+        r.actions.extend(a.iter().filter(|x| x.is_object()).cloned());
+    }
+    for m in s.get("minuteries").and_then(Value::as_array).into_iter().flatten() {
+        if let (Some(id), Some(d)) = (m.get("id").and_then(Value::as_str), m.get("dans_s").and_then(Value::as_f64)) {
+            r.minuteries.push((id.to_string(), d.max(0.0) as u64));
+        }
+    }
+    for m in s.get("annuler_minuteries").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(id) = m.as_str() {
+            r.annuler.push(id.to_string());
+        }
+    }
+    if let Some(v) = s.get("variables").and_then(Value::as_object) {
+        r.variables.extend(v.clone());
+    }
+    if let Some(v) = s.get("maison").and_then(Value::as_object) {
+        r.maison.extend(v.clone());
+    }
+    for n in s.get("notifications").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(m) = n.as_str().or_else(|| n.get("message").and_then(Value::as_str)) {
+            r.notifications.push(m.to_string());
+        }
+    }
+    r.note = s.get("note").and_then(Value::as_str).map(str::to_string);
+    for e in &ev.effets {
+        match e.get("type").and_then(Value::as_str) {
+            Some("action") => {
+                // Un gabarit `{{ niveau }}` peut rendre « 47 » en texte : ramené à un nombre.
+                let mut a = e.clone();
+                if let Some(n) = a.get("valeur").and_then(Value::as_str).and_then(|s| s.trim().parse::<f64>().ok()) {
+                    a["valeur"] = json!(n);
+                }
+                r.actions.push(a);
+            }
+            Some("minuterie") => {
+                let Some(id) = e.get("id").and_then(Value::as_str) else { continue };
+                if e.get("annuler").and_then(Value::as_bool).unwrap_or(false) {
+                    r.annuler.push(id.to_string());
+                } else if let Some(d) = e.get("dans_s").and_then(Value::as_f64) {
+                    r.minuteries.push((id.to_string(), d.max(0.0) as u64));
+                }
+            }
+            Some("variable") => {
+                let Some(nom) = e.get("nom").and_then(Value::as_str) else { continue };
+                let v = e.get("valeur").cloned().unwrap_or(Value::Null);
+                if e.get("portee").and_then(Value::as_str) == Some("maison") {
+                    r.maison.insert(nom.into(), v);
+                } else {
+                    r.variables.insert(nom.into(), v);
+                }
+            }
+            Some("notification") => {
+                if let Some(m) = e.get("message").and_then(|m| m.as_str().map(str::to_string).or_else(|| (!m.is_null()).then(|| m.to_string()))) {
+                    r.notifications.push(m);
+                }
+            }
+            _ => {}
+        }
+    }
+    r
+}
+
+/// Contexte « maintenant » donné aux graphes.
+fn maintenant_json() -> Value {
+    let n = Local::now();
+    json!({
+        "iso": n.to_rfc3339(),
+        "date": n.format("%Y-%m-%d").to_string(),
+        "heure": n.hour(),
+        "minute": n.minute(),
+        "jour": n.weekday().number_from_monday(),
+        "ts": n.timestamp(),
+    })
+}
+
+/// Contexte d'un cas de test : contexte vide, puis les clés données par le test.
+pub fn entree_test(a: &Automatisme, t: &automatisme::CasTest) -> Value {
+    let mut entree = json!({
+        "declencheur": {}, "maintenant": maintenant_json(), "soleil": Value::Null, "objets": {},
+        "variables": {}, "maison": {}, "automatisme": {"id": a.meta.id, "nom": a.meta.nom, "etat": a.meta.etat.nom()},
+    });
+    fusion(&mut entree, &t.entree);
+    entree
+}
+
+/// Exécute les cas de test d'un automatisme : `[{nom, ok, erreur?}]`.
+pub async fn tests(moteur: &Moteur, a: &Automatisme) -> Vec<Value> {
+    let contenu = Arc::new(a.contenu.clone());
+    let mut resultats = Vec::new();
+    for t in &a.meta.tests {
+        let r = moteur.evaluer(&format!("{}#test", a.meta.id), a.empreinte, contenu.clone(), entree_test(a, t), false).await;
+        let verdict = match r {
+            Ok(ev) => automatisme::comparer(&t.attendu, &extraire(&ev).actions, &ev.sortie),
+            Err(e) => Err(e),
+        };
+        resultats.push(match verdict {
+            Ok(()) => json!({"nom": t.nom, "ok": true}),
+            Err(e) => json!({"nom": t.nom, "ok": false, "erreur": e}),
+        });
+    }
+    resultats
+}
+
+/// Fusionne les clés de premier niveau de `dessus` dans `base`.
+fn fusion(base: &mut Value, dessus: &Value) {
+    if let (Some(b), Some(d)) = (base.as_object_mut(), dessus.as_object()) {
+        for (k, v) in d {
+            b.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+pub struct Runtime {
+    config: Arc<Config>,
+    moteur: Moteur,
+    journal: Arc<Journal>,
+    executeur: Executeur,
+    mqtt: Option<rumqttc::AsyncClient>,
+    catalogue: Catalogue,
+    lieux: Lieux,
+    auts: BTreeMap<String, Aut>,
+    erreurs_fichiers: Vec<(String, String)>,
+    connecte_ms: Option<i64>,
+    arme: bool,
+    variables: HashMap<String, Value>,
+    minuteries: BTreeMap<(String, String), i64>,
+    /// Conditions tenues (`pendant_s`) : (automatisme, déclencheur, objet) → (échéance, déclencheur).
+    attentes: HashMap<(String, usize, String), (i64, Value)>,
+    heures_faites: HashMap<(String, usize), String>,
+    intervalles: HashMap<(String, usize), i64>,
+    soleil: Option<(chrono::NaiveDate, Option<(i64, i64)>)>,
+    evaluations: HashMap<String, VecDeque<i64>>,
+    commandes_objet: HashMap<String, VecDeque<i64>>,
+    commandes: VecDeque<i64>,
+    /// Objet → (instant, automatisme, profondeur) de la dernière commande envoyée.
+    dernieres_commandes: HashMap<String, (i64, String, u32)>,
+    compteurs: Compteurs,
+    demarrage_ms: i64,
+    derniere_purge_ms: i64,
+    derniere_stat_ms: i64,
+}
+
+impl Runtime {
+    pub fn new(
+        config: Arc<Config>,
+        moteur: Moteur,
+        journal: Arc<Journal>,
+        executeur: Executeur,
+        mqtt: Option<rumqttc::AsyncClient>,
+    ) -> anyhow::Result<Self> {
+        let lieux = Lieux::lire(&config.donnees.dossier.join("lieux.json"))?;
+        let mut r = Self {
+            config,
+            moteur,
+            journal,
+            executeur,
+            mqtt,
+            catalogue: Catalogue::new(),
+            lieux,
+            auts: BTreeMap::new(),
+            erreurs_fichiers: Vec::new(),
+            connecte_ms: None,
+            arme: false,
+            variables: HashMap::new(),
+            minuteries: BTreeMap::new(),
+            attentes: HashMap::new(),
+            heures_faites: HashMap::new(),
+            intervalles: HashMap::new(),
+            soleil: None,
+            evaluations: HashMap::new(),
+            commandes_objet: HashMap::new(),
+            commandes: VecDeque::new(),
+            dernieres_commandes: HashMap::new(),
+            compteurs: Compteurs::default(),
+            demarrage_ms: maintenant_ms(),
+            derniere_purge_ms: 0,
+            derniere_stat_ms: 0,
+        };
+        r.variables = r.journal.variables().into_iter().collect();
+        for (a, id, e) in r.journal.minuteries() {
+            r.minuteries.insert((a, id), e);
+        }
+        r.relire();
+        Ok(r)
+    }
+
+    fn relire(&mut self) {
+        let (liste, erreurs) = automatisme::charger_dossier(&self.config.dossier_automatismes());
+        for (f, e) in &erreurs {
+            tracing::warn!("automatisme {f}.json non chargé : {e}");
+        }
+        let mut anciens = std::mem::take(&mut self.auts);
+        for a in liste {
+            if let Err(e) = self.journal.version(&a.meta.id, &a.contenu, "fichier") {
+                tracing::warn!("version de {} non enregistrée : {e}", a.meta.id);
+            }
+            let mut n = Aut::new(a);
+            if let Some(v) = anciens.remove(&n.a.meta.id) {
+                n.dernier_ms = v.dernier_ms;
+                n.evaluations = v.evaluations;
+            }
+            self.auts.insert(n.a.meta.id.clone(), n);
+        }
+        self.erreurs_fichiers = erreurs;
+        self.intervalles.clear();
+        tracing::info!("{} automatisme(s) chargé(s), {} en erreur", self.auts.len(), self.erreurs_fichiers.len());
+    }
+
+    pub async fn executer(mut self, mut rx: mpsc::Receiver<Message>) {
+        while let Some(m) = rx.recv().await {
+            match m {
+                Message::Mqtt { sujet, charge } => self.mqtt_recu(&sujet, &charge).await,
+                Message::Connecte => {
+                    self.connecte_ms = Some(maintenant_ms());
+                    tracing::info!("MQTT connecté");
+                }
+                Message::Deconnecte => self.connecte_ms = None,
+                Message::Seconde => self.seconde().await,
+                Message::Api { requete, reponse } => {
+                    let r = self.api(requete).await;
+                    let _ = reponse.send(r);
+                }
+            }
+        }
+    }
+
+    // ── MQTT ───────────────────────────────────────────────────────────────────────────
+
+    async fn mqtt_recu(&mut self, sujet: &str, charge: &[u8]) {
+        let parties: Vec<&str> = sujet.split('/').collect();
+        let maintenant_s = maintenant_ms() / 1000;
+        match parties.as_slice() {
+            ["santuario", "matter", "node", id, "state"] => {
+                let ancien = self.catalogue.get(&format!("matter:{id}")).map(|o| o.vue(&self.lieux, maintenant_s));
+                match objets::depuis_matter(id, charge) {
+                    Some(o) => {
+                        let nouveau = o.vue(&self.lieux, maintenant_s);
+                        let oid = o.id.clone();
+                        self.catalogue.insert(oid.clone(), o);
+                        if self.arme {
+                            self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
+                        }
+                    }
+                    None => {
+                        self.catalogue.remove(&format!("matter:{id}"));
+                    }
+                }
+            }
+            ["santuario", "matter", "node", id, "event"] => {
+                let oid = format!("matter:{id}");
+                if let Some(appui) = objets::appui_matter(self.catalogue.get(&oid), id, charge) {
+                    self.appui(appui).await;
+                }
+            }
+            ["santuario", "ble", id, "state"] => {
+                let oid = format!("ble:{id}");
+                let ancien = self.catalogue.get(&oid).map(|o| o.vue(&self.lieux, maintenant_s));
+                if let Some(o) = objets::depuis_ble(id, charge, maintenant_s) {
+                    let nouveau = o.vue(&self.lieux, maintenant_s);
+                    self.catalogue.insert(oid.clone(), o);
+                    if self.arme {
+                        self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn appui(&mut self, appui: Appui) {
+        let mut cibles = Vec::new();
+        for (id, aut) in &self.auts {
+            for d in &aut.a.meta.declencheurs {
+                let Declencheur::Evenement { objet, canal, bouton, geste, evenements } = d else { continue };
+                if aut.a.meta.resoudre(objet).as_deref() != Some(appui.objet.as_str()) {
+                    continue;
+                }
+                let ev_ok = match evenements {
+                    Some(l) => l.iter().any(|e| e == &appui.evenement),
+                    None => EVENEMENTS_PAR_DEFAUT.contains(&appui.evenement.as_str()),
+                };
+                if ev_ok
+                    && canal.is_none_or(|c| appui.canal == Some(c))
+                    && bouton.is_none_or(|b| appui.bouton == b)
+                    && geste.as_ref().is_none_or(|g| g == &appui.geste)
+                {
+                    let mut decl = appui.json();
+                    fusion(&mut decl, &json!({"type": "evenement", "objet": objet, "objet_id": appui.objet}));
+                    cibles.push((id.clone(), decl));
+                    break;
+                }
+            }
+        }
+        for (id, decl) in cibles {
+            self.declencher(&id, decl, None).await;
+        }
+    }
+
+    async fn etat_change(&mut self, oid: &str, ancien: Option<&Value>, nouveau: &Value) {
+        let maintenant = maintenant_ms();
+        let cause = self
+            .dernieres_commandes
+            .get(oid)
+            .filter(|(t, _, _)| maintenant - t <= FENETRE_CASCADE_MS)
+            .map(|(_, a, p)| (a.clone(), *p));
+        let mut cibles = Vec::new();
+        for (id, aut) in &self.auts {
+            for (i, d) in aut.a.meta.declencheurs.iter().enumerate() {
+                let Declencheur::Etat { objet, cle, egal, au_dessus, en_dessous, pendant_s } = d else { continue };
+                if aut.a.meta.resoudre(objet).as_deref() != Some(oid) {
+                    continue;
+                }
+                let lire = |v: Option<&Value>| -> Value {
+                    match (v, cle) {
+                        (Some(v), Some(c)) => objets::valeur(v, c).cloned().unwrap_or(Value::Null),
+                        (Some(v), None) => {
+                            let mut v = v.clone();
+                            if let Some(o) = v.as_object_mut() {
+                                o.remove("age_s");
+                            }
+                            v
+                        }
+                        (None, _) => Value::Null,
+                    }
+                };
+                let (avant, apres) = (lire(ancien), lire(Some(nouveau)));
+                let avec_condition = egal.is_some() || au_dessus.is_some() || en_dessous.is_some();
+                let tient = |v: &Value| {
+                    egal.as_ref().is_none_or(|e| automatisme::egaux(e, v))
+                        && au_dessus.is_none_or(|x| v.as_f64().is_some_and(|y| y > x))
+                        && en_dessous.is_none_or(|x| v.as_f64().is_some_and(|y| y < x))
+                };
+                let cle_attente = (id.clone(), i, oid.to_string());
+                let decl = json!({
+                    "type": "etat", "objet": objet, "objet_id": oid, "cle": cle,
+                    "valeur": apres, "avant": avant,
+                });
+                let franchi = if avec_condition {
+                    if !tient(&apres) {
+                        self.attentes.remove(&cle_attente);
+                        false
+                    } else {
+                        !tient(&avant)
+                    }
+                } else {
+                    !automatisme::egaux(&avant, &apres)
+                };
+                if !franchi {
+                    continue;
+                }
+                match pendant_s {
+                    Some(s) if *s > 0 => {
+                        let echeance = maintenant + i64::try_from(*s).unwrap_or(i64::MAX / 2) * 1000;
+                        self.attentes.insert(cle_attente, (echeance, decl));
+                    }
+                    _ => cibles.push((id.clone(), decl)),
+                }
+            }
+        }
+        for (id, decl) in cibles {
+            self.declencher(&id, decl, cause.clone()).await;
+        }
+    }
+
+    // ── Temps ──────────────────────────────────────────────────────────────────────────
+
+    async fn seconde(&mut self) {
+        let maintenant = maintenant_ms();
+        if !self.arme && self.connecte_ms.is_some_and(|t| maintenant - t >= ARMEMENT_MS) {
+            self.arme = true;
+            tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
+        }
+        if maintenant - self.derniere_purge_ms > 3_600_000 {
+            self.derniere_purge_ms = maintenant;
+            self.journal.purger(self.config.donnees.jours_journal);
+        }
+        if maintenant - self.derniere_stat_ms >= 60_000 {
+            self.derniere_stat_ms = maintenant;
+            self.publier_stats();
+        }
+        // Minuteries demandées par les automatismes (rattrapées au redémarrage).
+        let dues: Vec<(String, String)> =
+            self.minuteries.iter().filter(|(_, e)| **e <= maintenant).map(|(k, _)| k.clone()).collect();
+        if !dues.is_empty() {
+            for k in &dues {
+                self.minuteries.remove(k);
+            }
+            self.persister_minuteries();
+            for (a, id) in dues {
+                self.declencher(&a, json!({"type": "minuterie", "id": id}), None).await;
+            }
+        }
+        if !self.arme {
+            return;
+        }
+        let attentes: Vec<(String, usize, String)> =
+            self.attentes.iter().filter(|(_, (e, _))| *e <= maintenant).map(|(k, _)| k.clone()).collect();
+        for k in attentes {
+            if let Some((_, decl)) = self.attentes.remove(&k) {
+                self.declencher(&k.0, decl, None).await;
+            }
+        }
+        let n = Local::now();
+        let cle_minute = n.format("%Y-%m-%d %H:%M").to_string();
+        let soleil = self.soleil_du_jour(n.date_naive());
+        let mut cibles = Vec::new();
+        for (id, aut) in &self.auts {
+            for (i, d) in aut.a.meta.declencheurs.iter().enumerate() {
+                let k = (id.clone(), i);
+                match d {
+                    Declencheur::Heure { a, jours } => {
+                        let Some((h, m)) = automatisme::heure_minute(a) else { continue };
+                        if n.hour() == h
+                            && n.minute() == m
+                            && (jours.is_empty() || jours.contains(&n.weekday().number_from_monday()))
+                            && self.heures_faites.get(&k) != Some(&cle_minute)
+                        {
+                            self.heures_faites.insert(k, cle_minute.clone());
+                            cibles.push((id.clone(), json!({"type": "heure", "a": a})));
+                        }
+                    }
+                    Declencheur::Soleil { evenement, decalage_min } => {
+                        let Some((lever, coucher)) = soleil else { continue };
+                        let base = if evenement == "lever" { lever } else { coucher };
+                        let cible = base + decalage_min * 60;
+                        let Some(t) = Local.timestamp_opt(cible, 0).single() else { continue };
+                        if t.format("%Y-%m-%d %H:%M").to_string() == cle_minute && self.heures_faites.get(&k) != Some(&cle_minute) {
+                            self.heures_faites.insert(k, cle_minute.clone());
+                            cibles.push((id.clone(), json!({"type": "soleil", "evenement": evenement, "decalage_min": decalage_min})));
+                        }
+                    }
+                    Declencheur::Intervalle { secondes } => {
+                        let pas = i64::try_from(*secondes).unwrap_or(i64::MAX / 2) * 1000;
+                        let prochain = *self.intervalles.entry(k.clone()).or_insert(maintenant + pas);
+                        if maintenant >= prochain {
+                            self.intervalles.insert(k, maintenant + pas);
+                            cibles.push((id.clone(), json!({"type": "intervalle", "secondes": secondes})));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (id, decl) in cibles {
+            self.declencher(&id, decl, None).await;
+        }
+    }
+
+    fn soleil_du_jour(&mut self, date: chrono::NaiveDate) -> Option<(i64, i64)> {
+        let lieu = self.config.lieu?;
+        if self.soleil.is_none_or(|(d, _)| d != date) {
+            self.soleil = Some((date, crate::soleil::lever_coucher(date, lieu.latitude, lieu.longitude)));
+        }
+        self.soleil.and_then(|(_, s)| s)
+    }
+
+    fn soleil_json(&mut self) -> Value {
+        let n = Local::now();
+        let Some((lever, coucher)) = self.soleil_du_jour(n.date_naive()) else { return Value::Null };
+        let hm = |t: i64| Local.timestamp_opt(t, 0).single().map_or(Value::Null, |d| json!(d.format("%H:%M").to_string()));
+        json!({"jour": (lever..coucher).contains(&n.timestamp()), "lever": hm(lever), "coucher": hm(coucher)})
+    }
+
+    fn persister_minuteries(&self) {
+        let toutes: Vec<(String, String, i64)> =
+            self.minuteries.iter().map(|((a, id), e)| (a.clone(), id.clone(), *e)).collect();
+        self.journal.ecrire_minuteries(&toutes);
+    }
+
+    // ── Déclenchement ──────────────────────────────────────────────────────────────────
+
+    fn contexte(&mut self, aut: &Automatisme, declencheur: Value) -> Value {
+        let maintenant_s = maintenant_ms() / 1000;
+        let mut objets = Map::new();
+        for (role, id) in &aut.meta.objets {
+            let vue = self
+                .catalogue
+                .get(id)
+                .map_or_else(|| json!({"id": id, "disponible": false, "inconnu": true}), |o| o.vue(&self.lieux, maintenant_s));
+            objets.insert(role.clone(), vue);
+        }
+        json!({
+            "declencheur": declencheur,
+            "maintenant": maintenant_json(),
+            "soleil": self.soleil_json(),
+            "objets": objets,
+            "variables": self.variables.get(&aut.meta.id).cloned().unwrap_or_else(|| json!({})),
+            "maison": self.variables.get(CLE_MAISON).cloned().unwrap_or_else(|| json!({})),
+            "automatisme": {"id": aut.meta.id, "nom": aut.meta.nom, "etat": aut.meta.etat.nom()},
+        })
+    }
+
+    async fn declencher(&mut self, id: &str, declencheur: Value, cause: Option<(String, u32)>) {
+        let maintenant = maintenant_ms();
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if etat == Etat::Inactif || aut.suspendu.is_some() {
+            return;
+        }
+        let profondeur = match &cause {
+            Some((source, p)) => {
+                if source == id || *p >= self.config.controle.profondeur_cascade {
+                    tracing::debug!("{id} : déclenchement ignoré (cascade depuis {source}, profondeur {p})");
+                    return;
+                }
+                *p
+            }
+            None => 0,
+        };
+        let par_minuterie = declencheur.get("type").and_then(Value::as_str) == Some("minuterie");
+        if !par_minuterie {
+            let en_attente = self.minuteries.keys().any(|(a, _)| a == id);
+            match aut.a.meta.execution {
+                Execution::Unique if en_attente => return,
+                Execution::Redemarrer if en_attente => {
+                    self.minuteries.retain(|(a, _), _| a != id);
+                    self.persister_minuteries();
+                }
+                _ => {}
+            }
+        }
+        // Débit d'évaluations : au-delà, l'automatisme est suspendu.
+        let file = self.evaluations.entry(id.to_string()).or_default();
+        file.retain(|t| maintenant - t < 60_000);
+        if file.len() >= self.config.controle.evaluations_par_minute {
+            let raison = format!("plus de {} évaluations par minute", self.config.controle.evaluations_par_minute);
+            tracing::warn!("{id} suspendu : {raison}");
+            self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), None, None, Some(&format!("suspendu : {raison}")));
+            if let Some(a) = self.auts.get_mut(id) {
+                a.suspendu = Some(raison);
+            }
+            return;
+        }
+        file.push_back(maintenant);
+        let declencheur = if let Some((source, _)) = &cause {
+            let mut d = declencheur;
+            fusion(&mut d, &json!({"cause": source}));
+            d
+        } else {
+            declencheur
+        };
+        let a = self.auts.get(id).map(|a| (a.a.clone(), a.contenu.clone()));
+        let Some((a, contenu)) = a else { return };
+        let entree = self.contexte(&a, declencheur.clone());
+        self.compteurs.evaluations += 1;
+        let r = self.moteur.evaluer(id, a.empreinte, contenu, entree.clone(), false).await;
+        if let Some(x) = self.auts.get_mut(id) {
+            x.dernier_ms = Some(maintenant);
+            x.evaluations += 1;
+        }
+        let ev = match r {
+            Ok(ev) => ev,
+            Err(e) => {
+                self.compteurs.erreurs += 1;
+                tracing::warn!("{id} : {e}");
+                self.journal.execution(id, etat.nom(), &declencheur, Some(&entree), None, &json!([]), None, None, Some(&e));
+                if let Some(x) = self.auts.get_mut(id) {
+                    x.derniere_erreur = Some(e);
+                }
+                return;
+            }
+        };
+        let s = extraire(&ev);
+        let envoyer = etat == Etat::Actif;
+        // Variables et minuteries : appliquées en observation aussi (elles ne commandent rien).
+        if !s.variables.is_empty() {
+            let v = self.variables.entry(id.to_string()).or_insert_with(|| json!({}));
+            fusion(v, &Value::Object(s.variables.clone()));
+            self.journal.ecrire_variables(id, v);
+        }
+        if !s.maison.is_empty() {
+            let v = self.variables.entry(CLE_MAISON.to_string()).or_insert_with(|| json!({}));
+            fusion(v, &Value::Object(s.maison.clone()));
+            self.journal.ecrire_variables(CLE_MAISON, v);
+        }
+        if !s.annuler.is_empty() || !s.minuteries.is_empty() {
+            for t in &s.annuler {
+                self.minuteries.remove(&(id.to_string(), t.clone()));
+            }
+            for (t, d) in &s.minuteries {
+                let echeance = maintenant + i64::try_from(*d).unwrap_or(i64::MAX / 4) * 1000;
+                self.minuteries.insert((id.to_string(), t.clone()), echeance);
+            }
+            self.persister_minuteries();
+        }
+        let mut rapport = self.garder(&a, &s.actions, if envoyer { Mode::Actif } else { Mode::Observation }, profondeur + 1);
+        if envoyer {
+            self.envoyer(&mut rapport).await;
+        }
+        for m in &s.notifications {
+            let decision = if !envoyer {
+                json!({"notification": m, "decision": "observation"})
+            } else {
+                match self.executeur.notifier(m).await {
+                    Ok(()) => json!({"notification": m, "decision": "envoyee"}),
+                    Err(e) => json!({"notification": m, "decision": "erreur", "raison": e}),
+                }
+            };
+            rapport.push(decision);
+        }
+        self.journal.execution(
+            id,
+            etat.nom(),
+            &declencheur,
+            Some(&entree),
+            Some(&ev.sortie),
+            &Value::Array(rapport),
+            s.note.as_deref(),
+            Some(ev.duree_us),
+            None,
+        );
+        if let Some(x) = self.auts.get_mut(id) {
+            x.derniere_erreur = None;
+        }
+    }
+
+    /// Résout les cibles et applique les garde-fous. Rien n'est envoyé ici.
+    fn garder(&mut self, a: &Automatisme, actions: &[Value], mode: Mode, profondeur: u32) -> Vec<Value> {
+        let maintenant = maintenant_ms();
+        let mut rapport = Vec::new();
+        for act in actions {
+            let action = act.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+            let valeur = act.get("valeur").cloned().unwrap_or(Value::Null);
+            let forcer = act.get("forcer").and_then(Value::as_bool).unwrap_or(false);
+            let cibles: Vec<(String, String)> = if let Some(o) = act.get("objet").and_then(Value::as_str) {
+                match a.meta.resoudre(o) {
+                    Some(id) => vec![(o.to_string(), id)],
+                    None => {
+                        rapport.push(json!({"objet": o, "action": action, "decision": "refusee", "raison": "rôle non défini dans « objets »"}));
+                        continue;
+                    }
+                }
+            } else if let Some(z) = act.get("zone").and_then(Value::as_str) {
+                if !self.lieux.existe(z) {
+                    rapport.push(json!({"zone": z, "action": action, "decision": "refusee", "raison": "zone ou étage inconnu"}));
+                    continue;
+                }
+                let genre = act.get("genre").and_then(Value::as_str);
+                self.catalogue
+                    .values()
+                    .filter(|o| self.lieux.contient(z, &o.id) && genre.is_none_or(|g| o.a_genre(g)))
+                    .filter(|o| self.config.controle.proprietaire.contains(&o.id))
+                    .map(|o| (o.id.clone(), o.id.clone()))
+                    .collect()
+            } else {
+                rapport.push(json!({"action": action, "decision": "refusee", "raison": "ni « objet » ni « zone »"}));
+                continue;
+            };
+            for (role, id) in cibles {
+                let (decision, raison, valeur) = self.garde(&id, &action, &valeur, forcer, mode, maintenant);
+                if decision == "envoyee" {
+                    self.dernieres_commandes.insert(id.clone(), (maintenant, a.meta.id.clone(), profondeur));
+                }
+                rapport.push(json!({
+                    "objet": id, "role": role, "action": action, "valeur": valeur,
+                    "decision": decision, "raison": raison,
+                }));
+            }
+        }
+        rapport
+    }
+
+    fn garde(&mut self, id: &str, action: &str, valeur: &Value, forcer: bool, mode: Mode, maintenant: i64) -> (&'static str, Value, Value) {
+        let c = &self.config.controle;
+        let refus = |r: &str| ("refusee", json!(r), valeur.clone());
+        let Some(o) = self.catalogue.get(id) else { return refus("objet inconnu") };
+        if o.source != "matter" {
+            return refus("famille non pilotable : lecture seule");
+        }
+        if !c.proprietaire.contains(&id.to_string()) {
+            return refus("objet non autorisé (liste « proprietaire »)");
+        }
+        if c.proteges.contains(&id.to_string()) && matches!(action, "off" | "toggle") {
+            return refus("objet protégé : jamais éteint par un automatisme");
+        }
+        let lampe = o.a_genre("lampe");
+        let valeur = match action {
+            "on" | "off" | "toggle" if lampe || o.a_genre("prise") => Value::Null,
+            "brightness" if lampe => match valeur.as_f64() {
+                Some(v) => json!(v.round().clamp(1.0, 100.0)),
+                None => return refus("valeur de luminosité absente (%)"),
+            },
+            "color_temp" if lampe => match valeur.as_f64() {
+                Some(v) if v > 0.0 => json!(v.round()),
+                _ => return refus("température de couleur absente (K)"),
+            },
+            "color" if lampe => {
+                if valeur.get("saturation").is_none() || (valeur.get("teinte").is_none() && valeur.get("hue").is_none()) {
+                    return refus("couleur : { teinte, saturation } attendu");
+                }
+                valeur.clone()
+            }
+            _ => return refus(&format!("action « {action} » impossible sur « {} » ({})", o.nom, o.genre)),
+        };
+        if !o.disponible {
+            return ("ignoree", json!("objet indisponible : commande non envoyée"), valeur);
+        }
+        if !forcer {
+            let allume = o.valeurs.get("on").and_then(Value::as_bool);
+            let deja = match action {
+                "on" => allume == Some(true),
+                "off" => allume == Some(false),
+                "brightness" => {
+                    allume == Some(true)
+                        && o.valeurs.get("brightness_pct").and_then(Value::as_f64).zip(valeur.as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.5)
+                }
+                _ => false,
+            };
+            if deja {
+                return ("ignoree", json!("déjà dans l'état demandé"), valeur);
+            }
+        }
+        if mode == Mode::Simulation {
+            return ("simulee", Value::Null, valeur);
+        }
+        if mode == Mode::Observation {
+            return ("observation", json!("automatisme en observation : rien n'est envoyé"), valeur);
+        }
+        let par_objet = self.commandes_objet.entry(id.to_string()).or_default();
+        par_objet.retain(|t| maintenant - t < 60_000);
+        self.commandes.retain(|t| maintenant - t < 60_000);
+        if par_objet.len() >= c.commandes_par_objet_par_minute || self.commandes.len() >= c.commandes_par_minute {
+            return refus("débit de commandes dépassé");
+        }
+        par_objet.push_back(maintenant);
+        self.commandes.push_back(maintenant);
+        ("envoyee", Value::Null, valeur)
+    }
+
+    /// Envoie les commandes retenues (en parallèle) et complète le rapport.
+    async fn envoyer(&mut self, rapport: &mut [Value]) {
+        let mut taches = tokio::task::JoinSet::new();
+        for (i, r) in rapport.iter().enumerate() {
+            if r.get("decision").and_then(Value::as_str) != Some("envoyee") {
+                continue;
+            }
+            let ex = self.executeur.clone();
+            let objet = r["objet"].as_str().unwrap_or("").to_string();
+            let action = r["action"].as_str().unwrap_or("").to_string();
+            let valeur = r["valeur"].clone();
+            taches.spawn(async move { (i, ex.commander(&objet, &action, &valeur).await) });
+        }
+        let fin = tokio::time::Instant::now() + Duration::from_secs(10);
+        while let Ok(Some(res)) = tokio::time::timeout_at(fin, taches.join_next()).await {
+            if let Ok((i, r)) = res {
+                match r {
+                    Ok(()) => self.compteurs.envoyees += 1,
+                    Err(e) => {
+                        self.compteurs.erreurs += 1;
+                        rapport[i]["decision"] = json!("erreur");
+                        rapport[i]["raison"] = json!(e);
+                    }
+                }
+            }
+        }
+        for r in rapport.iter() {
+            match r.get("decision").and_then(Value::as_str) {
+                Some("observation") => self.compteurs.observees += 1,
+                Some("refusee") => self.compteurs.refusees += 1,
+                Some("ignoree") => self.compteurs.ignorees += 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn publier_stats(&self) {
+        let Some(c) = &self.mqtt else { return };
+        let charge = self.sante().to_string();
+        let sujet = format!("{}/stats", self.config.mqtt.prefixe);
+        if let Err(e) = c.try_publish(sujet, rumqttc::QoS::AtMostOnce, true, charge) {
+            tracing::debug!("stats non publiées : {e}");
+        }
+    }
+
+    fn sante(&self) -> Value {
+        let par_etat = |e: Etat| self.auts.values().filter(|a| a.a.meta.etat == e).count();
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "moteur": "zen-engine 2.1.8",
+            "demarrage_ms": self.demarrage_ms,
+            "mqtt": self.connecte_ms.is_some(),
+            "arme": self.arme,
+            "objets": self.catalogue.len(),
+            "automatismes": {"total": self.auts.len(), "actif": par_etat(Etat::Actif), "observation": par_etat(Etat::Observation), "inactif": par_etat(Etat::Inactif),
+                             "suspendus": self.auts.values().filter(|a| a.suspendu.is_some()).count(),
+                             "fichiers_en_erreur": self.erreurs_fichiers.len()},
+            "telegram": self.executeur.telegram_configure(),
+            "compteurs": {"evaluations": self.compteurs.evaluations, "envoyees": self.compteurs.envoyees, "observees": self.compteurs.observees,
+                          "refusees": self.compteurs.refusees, "ignorees": self.compteurs.ignorees, "erreurs": self.compteurs.erreurs},
+            "minuteries": self.minuteries.len(),
+        })
+    }
+
+    // ── Tests et simulation ────────────────────────────────────────────────────────────
+
+    async fn tester(&self, a: &Automatisme) -> Vec<Value> {
+        tests(&self.moteur, a).await
+    }
+
+    async fn verifier(&self, contenu: Value) -> Result<(Automatisme, Vec<Value>), ErreurApi> {
+        let a = automatisme::analyser(contenu).map_err(|e| ErreurApi::new(422, e))?;
+        self.moteur.valider(Arc::new(a.contenu.clone())).await.map_err(|e| ErreurApi::new(422, e))?;
+        let tests = self.tester(&a).await;
+        Ok((a, tests))
+    }
+
+    fn echecs(tests: &[Value]) -> usize {
+        tests.iter().filter(|t| t["ok"] != json!(true)).count()
+    }
+
+    async fn enregistrer(&mut self, contenu: Value, origine: &'static str) -> Result<Value, ErreurApi> {
+        let (a, tests) = self.verifier(contenu).await?;
+        if a.meta.etat == Etat::Actif && Self::echecs(&tests) > 0 {
+            return Err(ErreurApi {
+                statut: 422,
+                message: format!("{} test(s) en échec : l'automatisme ne peut pas être actif", Self::echecs(&tests)),
+                details: json!({"tests": tests}),
+            });
+        }
+        let dossier = self.config.dossier_automatismes();
+        let chemin = automatisme::chemin(&dossier, &a.meta.id);
+        let octets = serde_json::to_vec_pretty(&a.contenu).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+        automatisme::ecrire_atomique(&chemin, &octets).map_err(|e| ErreurApi::new(500, format!("écriture : {e}")))?;
+        let version = self.journal.version(&a.meta.id, &a.contenu, origine).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+        let id = a.meta.id.clone();
+        let mut n = Aut::new(a);
+        if let Some(v) = self.auts.remove(&id) {
+            n.dernier_ms = v.dernier_ms;
+            n.evaluations = v.evaluations;
+        }
+        self.auts.insert(id.clone(), n);
+        self.intervalles.retain(|(a, _), _| a != &id);
+        self.attentes.retain(|(a, _, _), _| a != &id);
+        self.erreurs_fichiers.retain(|(f, _)| f != &id);
+        tracing::info!("automatisme {id} enregistré ({origine})");
+        Ok(json!({"id": id, "version": version, "tests": tests}))
+    }
+
+    fn fiche_aut(&self, x: &Aut) -> Value {
+        let m = &x.a.meta;
+        json!({
+            "id": m.id, "nom": m.nom, "description": m.description, "etat": m.etat.nom(),
+            "execution": m.execution, "objets": m.objets, "declencheurs": m.declencheurs,
+            "tests": m.tests.len(), "suspendu": x.suspendu, "dernier_ms": x.dernier_ms,
+            "derniere_erreur": x.derniere_erreur, "evaluations": x.evaluations,
+            "minuteries": self.minuteries.iter().filter(|((a, _), _)| a == &m.id).map(|((_, t), e)| json!({"id": t, "echeance_ms": e})).collect::<Vec<_>>(),
+        })
+    }
+
+    async fn api(&mut self, requete: Requete) -> Result<Value, ErreurApi> {
+        let introuvable = |id: &str| ErreurApi::new(404, format!("automatisme « {id} » introuvable"));
+        match requete {
+            Requete::Sante => Ok(self.sante()),
+            Requete::Objets => {
+                let maintenant_s = maintenant_ms() / 1000;
+                let c = &self.config.controle;
+                Ok(Value::Array(
+                    self.catalogue
+                        .values()
+                        .map(|o| o.fiche(&self.lieux, maintenant_s, c.proprietaire.contains(&o.id), c.proteges.contains(&o.id)))
+                        .collect(),
+                ))
+            }
+            Requete::Lieux => serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string())),
+            Requete::EcrireLieux(v) => {
+                let l: Lieux = serde_json::from_value(v).map_err(|e| ErreurApi::new(422, format!("lieux : {e}")))?;
+                l.valider().map_err(|e| ErreurApi::new(422, e))?;
+                l.ecrire(&self.config.donnees.dossier.join("lieux.json")).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+                self.lieux = l;
+                serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string()))
+            }
+            Requete::Liste => Ok(json!({
+                "automatismes": self.auts.values().map(|x| self.fiche_aut(x)).collect::<Vec<_>>(),
+                "erreurs": self.erreurs_fichiers.iter().map(|(f, e)| json!({"fichier": format!("{f}.json"), "erreur": e})).collect::<Vec<_>>(),
+            })),
+            Requete::Lire(id) => self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id)),
+            Requete::Ecrire { contenu, origine } => self.enregistrer(contenu, origine).await,
+            Requete::ChangerEtat { id, etat } => {
+                let mut contenu = self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id))?;
+                contenu["santuario"]["etat"] = json!(etat.nom());
+                let r = self.enregistrer(contenu, "etat").await?;
+                if let Some(x) = self.auts.get_mut(&id) {
+                    x.suspendu = None;
+                }
+                Ok(r)
+            }
+            Requete::Supprimer(id) => {
+                if !self.auts.contains_key(&id) {
+                    return Err(introuvable(&id));
+                }
+                let dossier = self.config.dossier_automatismes();
+                let corbeille = dossier.join("corbeille");
+                std::fs::create_dir_all(&corbeille).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+                std::fs::rename(automatisme::chemin(&dossier, &id), corbeille.join(format!("{id}-{}.json", maintenant_ms())))
+                    .map_err(|e| ErreurApi::new(500, e.to_string()))?;
+                self.auts.remove(&id);
+                self.minuteries.retain(|(a, _), _| a != &id);
+                self.persister_minuteries();
+                Ok(json!({"id": id, "supprime": true}))
+            }
+            Requete::Simuler { contenu, declencheur, entree } => {
+                let mut contenu = contenu;
+                if contenu.get("santuario").is_none() {
+                    contenu["santuario"] = json!({"id": "simulation", "nom": "Simulation"});
+                }
+                let a = automatisme::analyser(contenu).map_err(|e| ErreurApi::new(422, e))?;
+                let mut ctx = self.contexte(&a, declencheur.unwrap_or_else(|| json!({"type": "simulation"})));
+                if let Some(e) = &entree {
+                    fusion(&mut ctx, e);
+                }
+                let ev = self
+                    .moteur
+                    .evaluer(&format!("{}#sim", a.meta.id), a.empreinte, Arc::new(a.contenu.clone()), ctx.clone(), true)
+                    .await
+                    .map_err(|e| ErreurApi::new(422, e))?;
+                let s = extraire(&ev);
+                let actions = self.garder(&a, &s.actions, Mode::Simulation, 1);
+                Ok(json!({
+                    "entree": ctx, "sortie": ev.sortie, "effets": ev.effets, "actions": actions,
+                    "minuteries": s.minuteries.iter().map(|(i, d)| json!({"id": i, "dans_s": d})).collect::<Vec<_>>(),
+                    "annuler_minuteries": s.annuler, "variables": s.variables, "maison": s.maison,
+                    "notifications": s.notifications, "note": s.note, "trace": ev.trace, "duree_us": ev.duree_us,
+                }))
+            }
+            Requete::Tester(contenu) => {
+                let (_, tests) = self.verifier(contenu).await?;
+                Ok(json!({"tests": tests, "echecs": Self::echecs(&tests)}))
+            }
+            Requete::Relire => {
+                self.relire();
+                Ok(json!({
+                    "automatismes": self.auts.len(),
+                    "erreurs": self.erreurs_fichiers.iter().map(|(f, e)| json!({"fichier": format!("{f}.json"), "erreur": e})).collect::<Vec<_>>(),
+                }))
+            }
+            Requete::Journal { automatisme, limite, details } => {
+                Ok(Value::Array(self.journal.executions(automatisme.as_deref(), limite.clamp(1, 1000), details)))
+            }
+            Requete::Versions(id) => Ok(Value::Array(self.journal.versions(&id))),
+            Requete::Version { id, version } => {
+                self.journal.version_contenu(&id, version).ok_or_else(|| ErreurApi::new(404, "version introuvable"))
+            }
+            Requete::Restaurer { id, version } => {
+                let contenu = self.journal.version_contenu(&id, version).ok_or_else(|| ErreurApi::new(404, "version introuvable"))?;
+                self.enregistrer(contenu, "restauration").await
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Actif,
+    Observation,
+    Simulation,
+}

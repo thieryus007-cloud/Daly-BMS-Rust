@@ -1,0 +1,58 @@
+{
+  "santuario": {
+    "id": "bouton-chambre",
+    "nom": "Bouton double de la chambre",
+    "description": "Bouton 1 : marche/arrêt de la lampe. Bouton 2 : éteindre toutes les lampes de la pièce de la lampe (lieux).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": { "bouton": "matter:5", "lampe": "matter:2" },
+    "declencheurs": [ { "type": "evenement", "objet": "bouton", "geste": "appui" } ],
+    "tests": [
+      {
+        "nom": "bouton 1 : marche/arrêt",
+        "entree": {
+          "declencheur": { "bouton": 1, "geste": "appui" },
+          "objets": { "lampe": { "disponible": true, "on": true, "lieu": "chambre-1" } }
+        },
+        "attendu": { "actions": [ { "objet": "lampe", "action": "toggle" } ] }
+      },
+      {
+        "nom": "bouton 2 : tout éteindre dans la pièce",
+        "entree": {
+          "declencheur": { "bouton": 2, "geste": "appui" },
+          "objets": { "lampe": { "disponible": true, "on": true, "lieu": "chambre-1" } }
+        },
+        "attendu": { "actions": [ { "zone": "chambre-1", "genre": "lampe", "action": "off" } ] }
+      }
+    ]
+  },
+  "nodes": [
+    { "id": "entree", "type": "inputNode", "name": "Entrée", "position": { "x": 0, "y": 120 }, "content": {} },
+    {
+      "id": "quel-bouton", "type": "switchNode", "name": "Quel bouton ?", "position": { "x": 260, "y": 120 },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          { "id": "b1", "condition": "declencheur.bouton == 1", "isDefault": false },
+          { "id": "b2", "condition": "declencheur.bouton == 2", "isDefault": false }
+        ]
+      }
+    },
+    {
+      "id": "basculer", "type": "customNode", "name": "Basculer la lampe", "position": { "x": 520, "y": 40 },
+      "content": { "kind": "appareil.commande", "config": { "objet": "lampe", "action": "toggle" } }
+    },
+    {
+      "id": "tout-eteindre", "type": "customNode", "name": "Tout éteindre dans la pièce", "position": { "x": 520, "y": 200 },
+      "content": { "kind": "appareil.commande", "config": { "zone": "{{ objets.lampe.lieu }}", "genre": "lampe", "action": "off" } }
+    },
+    { "id": "sortie", "type": "outputNode", "name": "Sortie", "position": { "x": 780, "y": 120 }, "content": {} }
+  ],
+  "edges": [
+    { "id": "e1", "sourceId": "entree", "targetId": "quel-bouton", "type": "edge" },
+    { "id": "e2", "sourceId": "quel-bouton", "sourceHandle": "b1", "targetId": "basculer", "type": "edge" },
+    { "id": "e3", "sourceId": "quel-bouton", "sourceHandle": "b2", "targetId": "tout-eteindre", "type": "edge" },
+    { "id": "e4", "sourceId": "basculer", "targetId": "sortie", "type": "edge" },
+    { "id": "e5", "sourceId": "tout-eteindre", "targetId": "sortie", "type": "edge" }
+  ]
+}

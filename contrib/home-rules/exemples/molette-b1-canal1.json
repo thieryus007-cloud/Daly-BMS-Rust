@@ -1,0 +1,110 @@
+{
+  "santuario": {
+    "id": "molette-b1-canal1",
+    "nom": "Molette B1, canal 1 → lampe",
+    "description": "Rotation horaire : +5 % par cran ; antihoraire : −5 % par cran (entre 1 et 100 %) ; appui central : marche/arrêt.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": { "molette": "matter:27", "lampe": "matter:2" },
+    "declencheurs": [ { "type": "evenement", "objet": "molette", "canal": 1 } ],
+    "tests": [
+      {
+        "nom": "3 crans dans le sens horaire depuis 32 %",
+        "entree": {
+          "declencheur": { "geste": "rotation_horaire", "crans": 3 },
+          "objets": { "lampe": { "disponible": true, "on": true, "brightness_pct": 32 } }
+        },
+        "attendu": { "actions": [ { "objet": "lampe", "action": "brightness", "valeur": 47 } ] }
+      },
+      {
+        "nom": "2 crans dans l'autre sens depuis 5 % : plancher à 1 %",
+        "entree": {
+          "declencheur": { "geste": "rotation_antihoraire", "crans": 2 },
+          "objets": { "lampe": { "disponible": true, "on": true, "brightness_pct": 5 } }
+        },
+        "attendu": { "actions": [ { "objet": "lampe", "action": "brightness", "valeur": 1 } ] }
+      },
+      {
+        "nom": "4 crans dans le sens horaire depuis 90 % : plafond à 100 %",
+        "entree": {
+          "declencheur": { "geste": "rotation_horaire", "crans": 4 },
+          "objets": { "lampe": { "disponible": true, "on": true, "brightness_pct": 90 } }
+        },
+        "attendu": { "actions": [ { "objet": "lampe", "action": "brightness", "valeur": 100 } ] }
+      },
+      {
+        "nom": "appui central : marche/arrêt",
+        "entree": {
+          "declencheur": { "geste": "appui" },
+          "objets": { "lampe": { "disponible": true, "on": false, "brightness_pct": 32 } }
+        },
+        "attendu": { "actions": [ { "objet": "lampe", "action": "toggle" } ] }
+      },
+      {
+        "nom": "appui long : rien",
+        "entree": {
+          "declencheur": { "geste": "appui_long" },
+          "objets": { "lampe": { "disponible": true, "on": true, "brightness_pct": 32 } }
+        },
+        "attendu": { "actions": [] }
+      }
+    ]
+  },
+  "nodes": [
+    { "id": "entree", "type": "inputNode", "name": "Entrée", "position": { "x": 0, "y": 160 }, "content": {} },
+    {
+      "id": "geste", "type": "decisionTableNode", "name": "Geste", "position": { "x": 260, "y": 160 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [ { "id": "g", "name": "Geste", "field": "declencheur.geste" } ],
+        "outputs": [
+          { "id": "c", "name": "Commande", "field": "commande" },
+          { "id": "p", "name": "Pas (%)", "field": "pas" }
+        ],
+        "rules": [
+          { "_id": "r1", "g": "\"rotation_horaire\"", "c": "\"brightness\"", "p": "5" },
+          { "_id": "r2", "g": "\"rotation_antihoraire\"", "c": "\"brightness\"", "p": "-5" },
+          { "_id": "r3", "g": "\"appui\"", "c": "\"toggle\"", "p": "0" }
+        ],
+        "passThrough": true, "inputField": null, "outputPath": null, "executionMode": "single"
+      }
+    },
+    {
+      "id": "niveau", "type": "expressionNode", "name": "Niveau", "position": { "x": 520, "y": 160 },
+      "content": {
+        "expressions": [
+          { "id": "n", "key": "niveau", "value": "max([1, min([100, (objets.lampe.brightness_pct ?? 0) + (pas ?? 0) * (declencheur.crans ?? 1)])])" }
+        ],
+        "passThrough": true, "inputField": null, "outputPath": null, "executionMode": "single"
+      }
+    },
+    {
+      "id": "aiguillage", "type": "switchNode", "name": "Aiguillage", "position": { "x": 780, "y": 160 },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          { "id": "s-lum", "condition": "commande == \"brightness\"", "isDefault": false },
+          { "id": "s-bas", "condition": "commande == \"toggle\"", "isDefault": false }
+        ]
+      }
+    },
+    {
+      "id": "regler", "type": "customNode", "name": "Régler la luminosité", "position": { "x": 1040, "y": 80 },
+      "content": { "kind": "appareil.commande", "config": { "objet": "lampe", "action": "brightness", "valeur": "{{ niveau }}" } }
+    },
+    {
+      "id": "basculer", "type": "customNode", "name": "Basculer", "position": { "x": 1040, "y": 240 },
+      "content": { "kind": "appareil.commande", "config": { "objet": "lampe", "action": "toggle" } }
+    },
+    { "id": "sortie", "type": "outputNode", "name": "Sortie", "position": { "x": 1300, "y": 160 }, "content": {} }
+  ],
+  "edges": [
+    { "id": "e1", "sourceId": "entree", "targetId": "geste", "type": "edge" },
+    { "id": "e2", "sourceId": "geste", "targetId": "niveau", "type": "edge" },
+    { "id": "e3", "sourceId": "niveau", "targetId": "aiguillage", "type": "edge" },
+    { "id": "e4", "sourceId": "aiguillage", "sourceHandle": "s-lum", "targetId": "regler", "type": "edge" },
+    { "id": "e5", "sourceId": "aiguillage", "sourceHandle": "s-bas", "targetId": "basculer", "type": "edge" },
+    { "id": "e6", "sourceId": "regler", "targetId": "sortie", "type": "edge" },
+    { "id": "e7", "sourceId": "basculer", "targetId": "sortie", "type": "edge" }
+  ]
+}

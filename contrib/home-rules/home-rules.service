@@ -1,0 +1,29 @@
+[Unit]
+Description=home-rules : moteur de règles de la maison (GoRules ZEN)
+After=network-online.target mosquitto-broker.service matter-gateway.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=home-rules
+Group=home-rules
+ExecStart=/usr/local/bin/home-rules --config /etc/home-rules/config.toml
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+StateDirectory=home-rules
+StateDirectoryMode=0750
+# Secret Telegram (facultatif) : décommenter avec [telegram] dans la configuration.
+#LoadCredential=telegram:/etc/home-rules/telegram.secret
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

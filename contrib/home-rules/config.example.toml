@@ -1,0 +1,43 @@
+# /etc/home-rules/config.toml — moteur de règles de la maison (home-rules)
+
+[mqtt]
+hote = "127.0.0.1"
+port = 1883
+client_id = "home-rules"
+prefixe = "santuario/home-rules"      # <prefixe>/status (online/offline), <prefixe>/stats
+
+[http]
+ecoute = "0.0.0.0:8092"               # API et éditeur, réseau local, sans authentification
+ui = "/usr/local/share/home-rules/ui"  # fichiers construits de l'éditeur (contrib/home-rules/ui)
+
+[donnees]
+dossier = "/var/lib/home-rules"        # automatismes/*.json, lieux.json, home-rules.db
+jours_journal = 30
+
+[matter]
+passerelle = "http://127.0.0.1:8091"   # API locale de matter-gateway
+
+[controle]
+# Objets que le service peut commander. Pour Matter, la liste [control] allow de la
+# passerelle s'applique en plus. Jamais un objet piloté par un autre système (HA,
+# energy-manager, NeoMind).
+proprietaire = [
+  "matter:2", "matter:6", "matter:7", "matter:18", "matter:19", "matter:26",   # lampes
+  "matter:3", "matter:8", "matter:21", "matter:22", "matter:23", "matter:24", "matter:25",  # prises
+]
+# Jamais éteints par un automatisme (off, toggle refusés) : Frigo 3, P3 congélateur.
+proteges = ["matter:8", "matter:25"]
+evaluations_par_minute = 60            # par automatisme ; au-delà il est suspendu
+commandes_par_objet_par_minute = 20
+commandes_par_minute = 120
+profondeur_cascade = 3
+
+# Position pour le lever et le coucher du soleil (déclencheurs « soleil »). Absente : inactifs.
+# [lieu]
+# latitude = 0.0
+# longitude = 0.0
+
+# Notifications par le bot Telegram existant. Fichier root 0600, lu par systemd
+# (LoadCredential) : jeton = "…" et conversation = "…". Jamais dans ce fichier-ci.
+# [telegram]
+# fichier_secret = "/run/credentials/home-rules.service/telegram"
