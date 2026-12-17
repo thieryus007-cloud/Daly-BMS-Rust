@@ -1,0 +1,245 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Chauffe ou fin ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "chauffe",
+            "condition": "declencheur.valeur > 1000",
+            "isDefault": false
+          },
+          {
+            "id": "fin",
+            "condition": "declencheur.valeur < 5 and variables.chauffe == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Chauffe en cours",
+      "position": {
+        "x": 540,
+        "y": 20
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "chauffe",
+          "valeur": true
+        }
+      }
+    },
+    {
+      "id": "eteindre",
+      "type": "customNode",
+      "name": "Couper la prise",
+      "position": {
+        "x": 540,
+        "y": 150
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "bouilloire",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "oublier",
+      "type": "customNode",
+      "name": "Chauffe terminée",
+      "position": {
+        "x": 540,
+        "y": 280
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "chauffe",
+          "valeur": false
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "noter",
+      "sourceHandle": "chauffe"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "eteindre",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "oublier",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "eteindre",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "oublier",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "bouilloire-arret",
+    "nom": "Bouilloire : couper la prise après la chauffe",
+    "description": "A3. La bouilloire a chauffé (plus de 1000 W), puis consomme moins de 5 W pendant 2 min : la prise est coupée. Il faut ensuite rallumer la prise avant la chauffe suivante.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "bouilloire": "matter:21"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "bouilloire",
+        "cle": "power_w",
+        "au_dessus": 1000
+      },
+      {
+        "type": "etat",
+        "objet": "bouilloire",
+        "cle": "power_w",
+        "en_dessous": 5,
+        "pendant_s": 120
+      }
+    ],
+    "tests": [
+      {
+        "nom": "chauffe détectée : retenue, rien n'est commandé",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 1368
+          },
+          "objets": {
+            "bouilloire": {
+              "disponible": true,
+              "on": true,
+              "power_w": 1368
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "variables": {
+            "chauffe": true
+          }
+        }
+      },
+      {
+        "nom": "moins de 5 W depuis 2 min après une chauffe : prise coupée",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0
+          },
+          "variables": {
+            "chauffe": true
+          },
+          "objets": {
+            "bouilloire": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "bouilloire",
+              "action": "off"
+            }
+          ],
+          "variables": {
+            "chauffe": false
+          }
+        }
+      },
+      {
+        "nom": "moins de 5 W sans chauffe : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0
+          },
+          "objets": {
+            "bouilloire": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "variables": {}
+        }
+      }
+    ]
+  }
+}

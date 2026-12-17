@@ -5,11 +5,13 @@ Document de reprise pour une nouvelle conversation. Plan complet :
 travail). Code : `contrib/home-rules/`, branche `feat/home-rules` (une seule branche, fusion
 dans `main` avec l'accord de l'utilisateur).
 
-État au 17/12/2026, 17:15Z : **étapes 1, 2 et 4 du plan faites** ; l'étape 2 attend encore
-les appuis réels. Le service `home-rules` est **installé en service systemd sur le Pi5**
-(accord de l'utilisateur du 17/12), tous ses automatismes en observation : aucune commande
-n'a été envoyée à un appareil. **L'éditeur est servi par le service** sur
-`http://192.168.1.141:8092/`. Le lien du menu de `daly-bms-server` est sur la branche, pas
+État au 17/12/2026, 19:30Z : **étapes 1 à 4 du plan faites.** Le service `home-rules` est
+installé en service systemd sur le Pi5 ; **l'éditeur est servi par le service** sur
+`http://192.168.1.141:8092/`. L'utilisateur a saisi les lieux et passé les deux automatismes
+des boutons en **actif** : appuis et molette fonctionnent (étape 3 validée par
+l'utilisateur et par le journal). **Étape 5 préparée, pas installée** : A3 à A6 écrits et
+vérifiés, nouveau binaire compilé ; l'installation (binaire, Telegram, position) attend
+l'accord de l'utilisateur (§ 3). Le lien du menu de `daly-bms-server` est sur la branche, pas
 encore déployé.
 
 ## 1. Décisions de l'utilisateur (17/12/2026)
@@ -23,6 +25,10 @@ encore déployé.
 | Objets protégés | Frigo 3 (`matter:8`) et P3 congélateur (`matter:25`), pour le moment |
 | Lieux | Système comme Home Assistant : **étages**, **pièces**, **espaces extérieurs**, pour voir les objets par étage et par pièce. La maison : 4 étages, une cantina, 3 espaces extérieurs ; chaque étage a au moins une cuisine, une salle de bain, une ou deux chambres. Noms à saisir par l'utilisateur dans l'éditeur |
 | Nom | `home-rules` |
+
+Le 17/12 au soir, l'utilisateur a saisi les étages (Cantina niveau 0, Étages 1 à 4), les
+pièces et extérieurs (19), rangé une partie des objets, passé `molette-b1-canal1` et
+`bouton-chambre` en actif, et constaté que boutons et molette fonctionnent très bien.
 
 Autres consignes du 17/12 :
 - Préparer un document de transition quand le contexte atteint 85 %, mis à jour en local et
@@ -112,8 +118,16 @@ réussissent.
 - 31 objets connus, déclencheurs armés 5 s après la connexion, statut `online` sur
   `santuario/home-rules/status`, compteurs sur `santuario/home-rules/stats` (conservés),
   14 Mo de mémoire.
-- Automatismes chargés, **tous deux en observation** : `molette-b1-canal1` (B1 `matter:27`
-  canal 1 → Lumière Thiery `matter:2`) et `bouton-chambre` (BILRESA chambre `matter:5`).
+- Automatismes chargés, **tous deux actifs** (passés en actif par l'utilisateur vers
+  18:06Z) : `molette-b1-canal1` (B1 `matter:27` canal 1 → Lumière Thiery `matter:2`) et
+  `bouton-chambre` (BILRESA chambre `matter:5` : bouton 1 marche/arrêt, bouton 2 tout
+  éteindre dans la pièce de la lampe).
+- Journal à 18:09Z : 29 évaluations (23 en observation, 6 en actif), 4 commandes envoyées,
+  1 ignorée (« déjà dans l'état demandé »), 0 refusée, 0 erreur ; une exécution et une
+  commande par geste, uniquement sur `matter:2` ; évaluation 0,2 à 0,6 ms. La molette
+  n'émet qu'un `multi_press_complete` par geste terminé (`appuis` = crans), rien pendant la
+  rotation : la lampe change une fois la rotation finie. Un double appui sur le bouton de la
+  molette (`double_appui`) ne fait rien dans ce graphe.
 - Contrôles : `systemctl status home-rules`, `sudo journalctl -u home-rules -n 50 -o cat`,
   `curl -s 127.0.0.1:8092/api/sante`, `curl -s '127.0.0.1:8092/api/journal?details=true'`.
 - Mise à jour du binaire : compiler dans la copie du NVMe, `sudo install -m 755
@@ -161,29 +175,69 @@ modifier ne crée pas de version. Contrôle en lecture seule sur le service en p
 5 pages ouvertes, aucune erreur JavaScript, aucune requête d'écriture. PID de production
 inchangés.
 
+### 2.5 Étape 5 — A3 à A6 (écrits, vérifiés, pas installés)
+
+Fichiers dans `contrib/home-rules/exemples/`, tous en `observation`, 18 cas de test sur 18
+avec le nouveau binaire (`home-rules verifier exemples/*.json`) ; contre-essai : un message
+ou une variable attendus faux font bien échouer le test. Seuils calibrés sur l'historique
+de `daly-bms-server` (`/api/v1/matter/nodes/<id>/history`, disponible depuis le 16/12
+19:11 seulement, soit 23 h) :
+
+| Fichier | Objets | Déclencheurs | Effet | Mesuré sur 23 h |
+|---|---|---|---|---|
+| `bouilloire-arret` (A3) | bouilloire `matter:21` | `power_w` > 1000 (variable `chauffe`) ; `power_w` < 5 pendant 120 s | prise coupée si `chauffe` ; il faut ensuite rallumer la prise avant la chauffe suivante | 5 chauffes à ≈ 1368 W de 1,5 à 11 min, retour direct à 0 W |
+| `lave-linge-fin` (A4) | lave-linge `matter:3` | `power_w` > 50 (variable `en_cycle`) ; `power_w` < 3 pendant 180 s | message Telegram « cycle terminé » | aucun cycle ; veille 0 à 1,6 W ; indisponible jusqu'à 13 min. Les 3 min sont à confirmer au premier cycle observé |
+| `presence-sdb2` (A5) | présence `matter:11`, éclairage SDB2 `matter:7` (même pièce) | `occupied` = true ; `occupied` = false pendant 600 s | allumer si `illuminance_lx` < 30 ; éteindre | ce capteur relève toujours 0 lx (la condition est toujours vraie) ; présences de 0,4 à 1,7 min |
+| `surveillance-froid` (A6) | Frigo 3 `matter:8`, P3 congélateur `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s (chacun) | message Telegram, jamais de commande | Frigo 3 jamais sous 1,4 W (compresseur arrêté < 5 W jusqu'à 88 min) ; P3 à 0 W au plus 29,8 min ; indisponibles au plus 2,6 min |
+
+Simulation de A6 sur l'état réel (service en place, rien d'envoyé) : « ⚠️ Prise 401 Frigo 3
+injoignable depuis 30 min. » (le gabarit `objets[declencheur.objet].nom` est rendu par le
+moteur).
+
+Code compilé mais **pas encore installé** (binaire `c731730a…`, 12 tests unitaires) :
+- `POST /api/automatismes` refuse un identifiant existant (409) au lieu de le remplacer ;
+- les cas de test comparent `variables`, `maison`, `notifications`, `minuteries` et
+  `annuler_minuteries` à ce qui est réellement retenu (sortie du graphe **et** effets des
+  nœuds personnalisés) ; avant, seule la sortie brute était comparée, et un test ne pouvait
+  pas vérifier une notification ou une variable posée par un nœud ;
+- éditeur : « Ajouter la dernière simulation » reprend aussi les variables d'entrée et les
+  notifications et variables produites (construit, pas encore copié sur le Pi5).
+
 ## 3. Suite
 
-1. **Fin de l'étape 2** : appuis réels sur la molette B1 canal 1 et le BILRESA chambre (par
-   l'utilisateur). À 17:09Z, `last_events` de `matter-gateway` (`GET :8091/api/nodes`) est
-   vide pour les nœuds 5, 27, 28, 29 (aucun appui reçu depuis son démarrage, 14:04:55Z) et
-   le journal du service est vide. Attendu après un appui : une exécution par geste terminé
-   dans `GET /api/journal?details=true` (ou page Journal), `decision: observation`,
-   0 commande envoyée. Relever aussi quels événements la molette émet pendant une rotation
-   (`multi_press_ongoing` ?) : `mosquitto_sub -t 'santuario/matter/node/27/event'`.
-2. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
+1. **Installer l'étape 5 (accord de l'utilisateur requis)**, en une fois, sur le Pi5, depuis
+   `/mnt/nvme/pi5-home/home-rules` (binaire déjà compilé) :
+   - sauvegardes `/etc/home-rules/config.toml.bak-20261217-avant-telegram` et
+     `/usr/local/bin/home-rules.bak-20261217-avant-409` ;
+   - secret `/etc/home-rules/telegram.secret` (root, 0600 : `jeton`, `conversation`),
+     recopié par un script depuis `alerts.telegram_token` / `alerts.telegram_chat_id` de
+     `/etc/daly-bms/config.toml`, sans afficher les valeurs ;
+   - `[lieu]` (repris de `energy_manager.open_meteo`) et `[telegram] fichier_secret =
+     "/run/credentials/home-rules.service/telegram"` ajoutés à `/etc/home-rules/config.toml` ;
+   - `/etc/systemd/system/home-rules.service.d/telegram.conf` :
+     `LoadCredential=telegram:/etc/home-rules/telegram.secret` ;
+   - `sudo install -m 755 target/release/home-rules /usr/local/bin/home-rules`,
+     `daemon-reload`, redémarrage de `home-rules` seul (boutons sans effet ≈ 5 s) ;
+   - copie de `ui/dist` dans `/usr/local/share/home-rules/ui`.
+   Attendu : `/api/sante` → `telegram: true`, 2 automatismes actifs, PID de production
+   inchangés ; un `POST` d'un identifiant existant → 409. Retour arrière : remettre les deux
+   `.bak`, retirer le fichier complémentaire, `daemon-reload`, redémarrer.
+2. Puis créer A3 à A6 **en observation** (`POST /api/automatismes`), suivre leurs
+   décisions dans le journal (premier cycle de lave-linge, chauffes, présences), et les
+   passer en actif un par un avec l'utilisateur.
+3. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
    (adresse posée en JavaScript : même hôte, port 8092) : sur la branche. `daly-bms-server`
    est un service de production : déploiement seulement après la fusion dans `main`, depuis
    `main`, avec l'accord de l'utilisateur.
-3. **Telegram et soleil** : secret Telegram dans un fichier root 0600 lu par
-   `LoadCredential` (jeton et conversation copiés depuis la configuration du bot existant,
-   jamais dans le dépôt ni dans le chat), section `[telegram]` ; `[lieu]` (latitude,
-   longitude) pour les déclencheurs « soleil », jamais dans le dépôt.
-4. Saisie des lieux et des liaisons boutons → lampes **par l'utilisateur** dans l'éditeur ;
-   puis étape 3 (boutons actifs).
-5. Côté service, à la prochaine compilation : `POST /api/automatismes` remplace un fichier
-   existant de même identifiant (l'éditeur vérifie l'unicité avant de créer) ; le refuser
-   par un 409.
-6. Étapes 5 à 7 du plan.
+4. **Identifiants des lieux** : tirés du nom au premier enregistrement, ils prêtent à
+   confusion quand les noms se répètent d'un étage à l'autre (« Jardin 4 » = `jardin-2`,
+   salle de bain de l'étage 2 = `salle-de-bain-3`, chambre 1 de l'étage 3 =
+   `chambre-1-2`). Aucun graphe ne les écrit en dur. Proposition à l'utilisateur : les
+   dériver de l'étage (`etage-3-cuisine`) et renommer ceux qui existent (affectations
+   reprises), avec son accord.
+5. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
+   l'éditeur (dupliquer `molette-b1-canal1`).
+6. Étapes 6 et 7 du plan.
 
 ## 4. Pièges relevés
 
@@ -213,3 +267,9 @@ inchangés.
   comparer des automatismes par JSON canonique.
 - Lancer un processus en arrière-plan par SSH : `setsid nohup … < /dev/null &`, sinon la
   session SSH reste ouverte.
+- Les attentes « tenu pendant `pendant_s` » sont en mémoire : un redémarrage du service les
+  efface, et un état déjà vrai au démarrage ne déclenche pas (les messages conservés
+  établissent l'état sans déclencher). Exemple : une prise déjà injoignable au redémarrage
+  ne produit pas le message d'A6 tant qu'elle n'est pas revenue puis repartie.
+- Les cas de test ne voyaient que la sortie brute du graphe : les effets des nœuds
+  Variable et Notification n'y figurent pas (corrigé dans le binaire `c731730a…`).

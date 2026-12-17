@@ -1,0 +1,243 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Début ou fin ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "debut",
+            "condition": "declencheur.valeur > 50",
+            "isDefault": false
+          },
+          {
+            "id": "fin",
+            "condition": "declencheur.valeur < 3 and variables.en_cycle == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Cycle en cours",
+      "position": {
+        "x": 540,
+        "y": 20
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_cycle",
+          "valeur": true
+        }
+      }
+    },
+    {
+      "id": "prevenir",
+      "type": "customNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 540,
+        "y": 150
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "🧺 Lave-linge : cycle terminé."
+        }
+      }
+    },
+    {
+      "id": "oublier",
+      "type": "customNode",
+      "name": "Cycle terminé",
+      "position": {
+        "x": 540,
+        "y": 280
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_cycle",
+          "valeur": false
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "noter",
+      "sourceHandle": "debut"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "prevenir",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "oublier",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "prevenir",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "oublier",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "lave-linge-fin",
+    "nom": "Lave-linge : message de fin de cycle",
+    "description": "A4. Après un passage au-dessus de 50 W, moins de 3 W pendant 3 min : message Telegram « cycle terminé ». Surveillance seule, aucune commande.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "lave_linge": "matter:3"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "lave_linge",
+        "cle": "power_w",
+        "au_dessus": 50
+      },
+      {
+        "type": "etat",
+        "objet": "lave_linge",
+        "cle": "power_w",
+        "en_dessous": 3,
+        "pendant_s": 180
+      }
+    ],
+    "tests": [
+      {
+        "nom": "début de cycle : retenu",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 180
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 180
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [],
+          "variables": {
+            "en_cycle": true
+          }
+        }
+      },
+      {
+        "nom": "moins de 3 W depuis 3 min après un cycle : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0.3
+          },
+          "variables": {
+            "en_cycle": true
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.3
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🧺 Lave-linge : cycle terminé."
+          ],
+          "variables": {
+            "en_cycle": false
+          }
+        }
+      },
+      {
+        "nom": "veille sans cycle : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0.3
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.3
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

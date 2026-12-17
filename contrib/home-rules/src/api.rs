@@ -75,11 +75,8 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
         )
         .route(
             "/api/automatismes",
-            get(|State(e): State<Partage>| async move { demander(&e, Requete::Liste).await }).post(
-                |State(e): State<Partage>, Json(v): Json<Value>| async move {
-                    demander(&e, Requete::Ecrire { contenu: v, origine: "editeur" }).await
-                },
-            ),
+            get(|State(e): State<Partage>| async move { demander(&e, Requete::Liste).await })
+                .post(|State(e): State<Partage>, Json(v): Json<Value>| async move { demander(&e, Requete::Creer(v)).await }),
         )
         .route(
             "/api/automatismes/{id}",

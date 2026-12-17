@@ -41,6 +41,8 @@ pub enum Requete {
     Liste,
     Lire(String),
     Ecrire { contenu: Value, origine: &'static str },
+    /// Comme `Ecrire`, mais refusé (409) si l'identifiant existe déjà.
+    Creer(Value),
     ChangerEtat { id: String, etat: Etat },
     Supprimer(String),
     Simuler { contenu: Value, declencheur: Option<Value>, entree: Option<Value> },
@@ -199,7 +201,21 @@ pub async fn tests(moteur: &Moteur, a: &Automatisme) -> Vec<Value> {
     for t in &a.meta.tests {
         let r = moteur.evaluer(&format!("{}#test", a.meta.id), a.empreinte, contenu.clone(), entree_test(a, t), false).await;
         let verdict = match r {
-            Ok(ev) => automatisme::comparer(&t.attendu, &extraire(&ev).actions, &ev.sortie),
+            Ok(ev) => {
+                // Les nœuds personnalisés (variable, minuterie, notification) ne laissent leurs
+                // effets que dans la trace : le test compare ce qui est réellement retenu.
+                let s = extraire(&ev);
+                let mut retenu = if ev.sortie.is_object() { ev.sortie.clone() } else { json!({}) };
+                fusion(&mut retenu, &json!({
+                    "variables": s.variables, "maison": s.maison, "notifications": s.notifications,
+                    "minuteries": s.minuteries.iter().map(|(i, d)| json!({"id": i, "dans_s": d})).collect::<Vec<_>>(),
+                    "annuler_minuteries": s.annuler,
+                }));
+                if let Some(n) = &s.note {
+                    retenu["note"] = json!(n);
+                }
+                automatisme::comparer(&t.attendu, &s.actions, &retenu)
+            }
             Err(e) => Err(e),
         };
         resultats.push(match verdict {
@@ -984,6 +1000,13 @@ impl Runtime {
             })),
             Requete::Lire(id) => self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id)),
             Requete::Ecrire { contenu, origine } => self.enregistrer(contenu, origine).await,
+            Requete::Creer(contenu) => {
+                let id = contenu.pointer("/santuario/id").and_then(Value::as_str).unwrap_or_default().to_string();
+                if self.auts.contains_key(&id) || automatisme::chemin(&self.config.dossier_automatismes(), &id).exists() {
+                    return Err(ErreurApi::new(409, format!("l'automatisme « {id} » existe déjà")));
+                }
+                self.enregistrer(contenu, "editeur").await
+            }
             Requete::ChangerEtat { id, etat } => {
                 let mut contenu = self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id))?;
                 contenu["santuario"]["etat"] = json!(etat.nom());

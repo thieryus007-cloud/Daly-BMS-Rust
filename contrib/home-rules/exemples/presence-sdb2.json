@@ -1,0 +1,224 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Arrivée ou départ ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "arrivee",
+            "condition": "declencheur.valeur == true and (objets.presence.illuminance_lx ?? 0) < 30",
+            "isDefault": false
+          },
+          {
+            "id": "depart",
+            "condition": "declencheur.valeur == false",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "allumer",
+      "type": "customNode",
+      "name": "Allumer",
+      "position": {
+        "x": 540,
+        "y": 60
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe",
+          "action": "on"
+        }
+      }
+    },
+    {
+      "id": "eteindre",
+      "type": "customNode",
+      "name": "Éteindre",
+      "position": {
+        "x": 540,
+        "y": 220
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "allumer",
+      "sourceHandle": "arrivee"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "eteindre",
+      "sourceHandle": "depart"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "allumer",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "eteindre",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "presence-sdb2",
+    "nom": "Salle de bain SDB2 : présence → lumière",
+    "description": "A5. Présence détectée et moins de 30 lx : allumer l'éclairage SDB2. Aucune présence pendant 10 min : l'éteindre. Le capteur de cette pièce relève toujours 0 lx : la condition de luminosité y est toujours vraie.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "presence": "matter:11",
+      "lampe": "matter:7"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "presence",
+        "cle": "occupied",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "presence",
+        "cle": "occupied",
+        "egal": false,
+        "pendant_s": 600
+      }
+    ],
+    "tests": [
+      {
+        "nom": "arrivée dans le noir : allumer",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "objets": {
+            "presence": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 0
+            },
+            "lampe": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe",
+              "action": "on"
+            }
+          ]
+        }
+      },
+      {
+        "nom": "arrivée en plein jour : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "objets": {
+            "presence": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 200
+            },
+            "lampe": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "personne depuis 10 min : éteindre",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "occupied",
+            "valeur": false
+          },
+          "objets": {
+            "presence": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 0
+            },
+            "lampe": {
+              "disponible": true,
+              "on": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe",
+              "action": "off"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

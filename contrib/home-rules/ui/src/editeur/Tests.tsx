@@ -92,10 +92,19 @@ export function testDepuisSimulation(s: DerniereSimulation, doc: Contenu): CasTe
     ...s.r.effets.filter((e) => e.type === 'action'),
   ].map(reduite);
   const g = String(decl.geste ?? decl.type ?? 'simulation');
+  const nonVide = (o: unknown): o is Record<string, unknown> =>
+    !!o && typeof o === 'object' && Object.keys(o as object).length > 0;
+  const entree: Record<string, unknown> = { declencheur: decl, objets };
+  if (nonVide(s.r.entree.variables)) entree.variables = s.r.entree.variables;
+  if (nonVide(s.r.entree.maison)) entree.maison = s.r.entree.maison;
+  // Effets des nœuds Notification et Variable : comparés aussi par le service.
+  const attendu: Record<string, unknown> = { actions: produites };
+  if (s.r.notifications.length) attendu.notifications = s.r.notifications;
+  if (nonVide(s.r.variables)) attendu.variables = s.r.variables;
   return {
     nom: `${g}${decl.crans ? ` ${decl.crans} cran(s)` : ''} (simulation du ${new Date().toLocaleString('fr-FR')})`,
-    entree: { declencheur: decl, objets },
-    attendu: { actions: produites },
+    entree,
+    attendu,
   };
 }
 

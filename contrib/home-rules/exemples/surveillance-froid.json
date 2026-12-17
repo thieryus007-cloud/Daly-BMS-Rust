@@ -1,0 +1,202 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Injoignable ou à l'arrêt ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "injoignable",
+            "condition": "declencheur.cle == 'disponible'",
+            "isDefault": false
+          },
+          {
+            "id": "arret",
+            "condition": "declencheur.cle == 'power_w'",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "injoignable",
+      "type": "customNode",
+      "name": "Prévenir : injoignable",
+      "position": {
+        "x": 540,
+        "y": 60
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "⚠️ {{ objets[declencheur.objet].nom }} injoignable depuis 30 min."
+        }
+      }
+    },
+    {
+      "id": "arret",
+      "type": "customNode",
+      "name": "Prévenir : à l'arrêt",
+      "position": {
+        "x": 540,
+        "y": 220
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "⚠️ {{ objets[declencheur.objet].nom }} : moins de 1 W depuis 2 h (appareil arrêté ?)."
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "injoignable",
+      "sourceHandle": "injoignable"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "arret",
+      "sourceHandle": "arret"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "injoignable",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "arret",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "surveillance-froid",
+    "nom": "Frigo 3 et P3 congélateur : surveillance",
+    "description": "A6. Message Telegram si une des deux prises est injoignable plus de 30 min, ou sous 1 W plus de 2 h. Surveillance seule, jamais de commande (objets protégés).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "frigo": "matter:8",
+      "congelateur": "matter:25"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "frigo",
+        "cle": "disponible",
+        "egal": false,
+        "pendant_s": 1800
+      },
+      {
+        "type": "etat",
+        "objet": "congelateur",
+        "cle": "disponible",
+        "egal": false,
+        "pendant_s": 1800
+      },
+      {
+        "type": "etat",
+        "objet": "frigo",
+        "cle": "power_w",
+        "en_dessous": 1,
+        "pendant_s": 7200
+      },
+      {
+        "type": "etat",
+        "objet": "congelateur",
+        "cle": "power_w",
+        "en_dessous": 1,
+        "pendant_s": 7200
+      }
+    ],
+    "tests": [
+      {
+        "nom": "Frigo 3 injoignable depuis 30 min : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "frigo",
+            "cle": "disponible",
+            "valeur": false
+          },
+          "objets": {
+            "frigo": {
+              "nom": "Prise 401 Frigo 3",
+              "disponible": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "⚠️ Prise 401 Frigo 3 injoignable depuis 30 min."
+          ]
+        }
+      },
+      {
+        "nom": "congélateur sous 1 W depuis 2 h : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "congelateur",
+            "cle": "power_w",
+            "valeur": 0
+          },
+          "objets": {
+            "congelateur": {
+              "nom": "P3 congelateur",
+              "disponible": true,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "⚠️ P3 congelateur : moins de 1 W depuis 2 h (appareil arrêté ?)."
+          ]
+        }
+      }
+    ]
+  }
+}
