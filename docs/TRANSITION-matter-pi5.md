@@ -7,22 +7,27 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 
 État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
-utilisateur `matter-gateway`) : 20 appareils dans la fabric du Pi5, commandes activées pour
+utilisateur `matter-gateway`) : 24 appareils dans la fabric du Pi5, commandes activées pour
 les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
 vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
-détail comme le « more-info » de HA (couleur, blancs, historique, activité), mise en service
-avec l'étape en cours. `daly-bms-server` compilé depuis dded25f, déployé le 17/12 08:59Z ;
-retour arrière : `/usr/local/bin/daly-bms-server.bak-20261217-avant-miseenservice` (page sans
-l'étape en cours), `…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni
-historique), `…bak-20261216-avant-cartes-ha` (cartes de type Shorai),
-`…bak-20261216-avant-matter` (binaire sans la page). `energy-manager` redémarre avec
-`daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis 9e5e42a (Bluetooth, file
-de 1024 rapports), redémarrée le 17/12 09:04Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261217-avant-ble` avec
-`/etc/matter-gateway/config.toml.bak-20261217-avant-ble` (sans `[ble]`), puis
-`…bak-20261216-avant-couleur`. L'historique Matter commence au 16/12 19:03Z
-(`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris.
+détail comme le « more-info » de HA (couleur, blancs, historique, activité, renommage),
+mise en service avec l'étape en cours, ping IPv6 de chaque appareil dans l'onglet Réseau
+Matter. `daly-bms-server` compilé depuis 206b60a, déployé le 17/12 10:20Z ; retour arrière :
+`/usr/local/bin/daly-bms-server.bak-20261217-avant-ping` (sans ping ni renommage),
+`…bak-20261217-avant-miseenservice` (page sans l'étape en cours),
+`…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni historique),
+`…bak-20261216-avant-cartes-ha` (cartes de type Shorai), `…bak-20261216-avant-matter`
+(binaire sans la page). `energy-manager` redémarre avec `daly-bms`
+(`PartOf=daly-bms.service`). Passerelle compilée depuis 206b60a (`nodes.json` : pas d'appuis
+rejoués au redémarrage, profils retenus), redémarrée le 17/12 10:25Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261217-avant-nodecache` (sans `nodes.json` : un bouton
+republie ses anciens appuis à chaque redémarrage), puis `…bak-20261217-avant-ping`,
+`…bak-20261217-avant-ble` avec `/etc/matter-gateway/config.toml.bak-20261217-avant-ble`
+(sans `[ble]`). L'historique Matter commence au 16/12 19:03Z
+(`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris. Copie d'avant la
+suppression des 72 appuis rejoués du BILRESA :
+`/mnt/nvme/daly-bms/matter-history.db.bak-20261217-avant-purge-appuis`.
 
 ## 0. Règles de travail (à relire avant toute action)
 
@@ -316,26 +321,43 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      éventuel débordement) au plus une fois toutes les 5 min par nœud.
    - Dépôt du Pi5 (`~/Daly-BMS-Rust`) avancé sur `main` le 16/12 (avance rapide, ses fichiers
      non suivis laissés tels quels).
-   - Fabric du Pi5 : **20 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
-     dans HA sauf le MYGGBETT) et la prise mise en service par le Pi5 le 17/12 (nœud 21).
+   - Fabric du Pi5 : **24 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
+     dans HA sauf le MYGGBETT) et 5 prises GRILLPLATS neuves mises en service par le Pi5 le
+     17/12 (nœuds 21 à 25, fabric du Pi5 seule, étape 8).
 
      | Nœud | Appareil | Nœud | Appareil |
      |------|----------|------|----------|
-     | 2 | Lumière Thiery (KAJPLATS) | 12 | Présence-cantina |
-     | 3 | Prise 573 Lave Linge (GRILLPLATS) | 13 | Présence-Living-1 |
-     | 4 | Présence-escalier-2 (MYGGSPRAY) | 14 | Présence-escalier-1 |
-     | 5 | BILRESA chambre | 15 | Présence-cuisine-3 |
-     | 6 | Lumière Viviana | 16 | Présence-sdb-3 |
-     | 7 | Éclairage SDB2 822 | 17 | Présence-couloir-3 |
-     | 8 | Prise 401 Frigo 3 (GRILLPLATS) | 18 | Lumière SDB3 |
-     | 9 | Présence-chambre2 | 19 | KAJPLATS Cuisine |
-     | 10 | Présence-cuisine2 | 20 | Thingy:53 Entrée |
-     | 11 | Présence-salle-de-bain-2 | 21 | Bouilloire (GRILLPLATS, fabric du Pi5 seule, étape 8) |
+     | 2 | Lumière Thiery (KAJPLATS) | 14 | Présence-escalier-1 |
+     | 3 | Prise 573 Lave Linge (GRILLPLATS) | 15 | Présence-cuisine-3 |
+     | 4 | Présence-escalier-2 (MYGGSPRAY) | 16 | Présence-sdb-3 |
+     | 5 | BILRESA chambre | 17 | Présence-couloir-3 |
+     | 6 | Lumière Viviana | 18 | Lumière SDB3 |
+     | 7 | Éclairage SDB2 822 | 19 | KAJPLATS Cuisine |
+     | 8 | Prise 401 Frigo 3 (GRILLPLATS) | 20 | Thingy:53 Entrée |
+     | 9 | Présence-chambre2 | 21 | Bouilloire |
+     | 10 | Présence-cuisine2 | 22 | P1 |
+     | 11 | Présence-salle-de-bain-2 | 23 | P2 |
+     | 12 | Présence-cantina | 24 | P4 |
+     | 13 | Présence-Living-1 | 25 | P3 |
+
+     Les noms se changent dans la fenêtre de détail (crayon à côté du nom,
+     `/var/lib/matter-gateway/labels.json`).
 
      Indisponibles dans HA le 16/12, donc pas de fenêtre possible : Prise Cuisine 2, Prise-ch-T,
      Nanoleaf Sense+ (Nano Switch), serrure Sciener, Lumières Living 1, Nanoleaf Essentials A19.
      Les détecteurs endormis mettent jusqu'à quelques minutes à se réabonner après un
-     redémarrage de la passerelle (nouvelles tentatives automatiques).
+     redémarrage de la passerelle (nouvelles tentatives automatiques). En attendant, la page
+     les classe d'après leur profil retenu (`/var/lib/matter-gateway/nodes.json`) ; un
+     appareil absent depuis avant le 17/12 10:10Z reste dans « Autres » jusqu'à son retour.
+   - À l'abonnement, un appareil rejoue les événements qu'il garde en mémoire. Le dernier
+     numéro d'événement de chaque nœud est retenu dans `nodes.json` : ces événements ne sont
+     plus publiés comme des appuis (vérifié sur deux redémarrages le 17/12 avec le BILRESA).
+   - Ping IPv6 (onglet Réseau Matter, colonne « Ping IPv6 », `POST
+     /api/v1/matter/nodes/{id}/ping`) : 4 pings vers l'adresse de l'appareil dans le préfixe
+     Thread routé par les OTBR (`/usr/bin/ping`, sans privilège). Essai du 17/12 : prise
+     4/4 à 130 ms, détecteur endormi 4/4 à 1 s ; un appareil endormi qui ne relève ses
+     messages qu'à intervalles répond à quelques secondes. Sans adresse annoncée (diagnostics
+     pas encore reçus), la page le dit.
    - Reste : mettre en service un capteur de contact (MYGGBETT, plus tard selon
      l'utilisateur), pour valider l'onglet Contacts avec un vrai capteur.
 4. **Thingy:53 et Shorai-32** : le Thingy:53 est alimenté en continu et tourne en Minimal
@@ -388,10 +410,13 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      `prepare-vendor.sh` (empreintes de l'index crates.io vérifiées, `patches/`) : matter-ble
      0.3.4 (choix de l'adaptateur par son nom) et matter-controller 0.19.0 (file d'abonnement
      de 1024 rapports).
-   - Premier appareil, le 17/12 : prise IKEA GRILLPLATS neuve « Bouilloire » (nœud 21).
-     Trouvée en Bluetooth en 1 s, jeu de données lu sur otbr-1 (réseau Santuario,
-     celui des 15 appareils Thread), en service en 25 s, abonnée 11 s plus tard ;
-     marche puis arrêt par l'API de `daly-bms-server`, état relu en 2 s.
+   - Le 17/12 : 5 prises IKEA GRILLPLATS neuves (nœuds 21 à 25), chacune en service en
+     23 à 27 s. Première, « Bouilloire » : trouvée en Bluetooth en 1 s, jeu de données lu sur
+     otbr-1 (réseau Santuario, celui des appareils Thread déjà en place), abonnée 11 s plus
+     tard ; marche puis arrêt par l'API de `daly-bms-server`, état relu en 2 s.
+   - Code refusé (« discriminateur … introuvable ») : vérifier que le code vient de la boîte
+     de cet appareil, puis débrancher et rebrancher l'appareil (ou tous ceux en attente)
+     pour qu'il s'annonce à nouveau.
    - Restes : enregistrement ICD des détecteurs endormis ; partage d'un appareil du Pi5 vers
      un autre contrôleur (`open_commissioning_window`) ; appareil Wi-Fi par Bluetooth (non
      essayé).
