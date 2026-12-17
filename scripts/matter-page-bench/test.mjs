@@ -44,13 +44,13 @@ await page.goto(BASE + '/dashboard/matter', { waitUntil: 'domcontentloaded' });
 await waitFor(() => document.querySelectorAll('.mt-card[data-node]').length >= 12, 'cartes');
 
 console.log('— Onglets et compteurs');
-ok((await page.$$('.mt-card[data-node]')).length === 12, '12 cartes : 8 appareils à un type + 4 pour le multicapteur');
+ok((await page.$$('.mt-card[data-node]')).length === 13, '13 cartes : 9 appareils à un type + 4 pour le multicapteur');
 ok(await page.$eval('.mt-tab[data-tab="light"]', e => e.classList.contains('active')), 'onglet Lampes actif par défaut');
 ok((await txt('[data-cnt="light"]')) === '(3)', 'compteur Lampes (3)');
 ok((await txt('[data-cnt="plug"]')).includes('1 ✕'), 'compteur Prises signale 1 hors ligne');
 ok(await page.$eval('.mt-tab[data-tab="lock"]', e => e.hidden), 'onglet Serrures masqué sans serrure');
 ok((await txt('[data-cnt="otbr"]')) === '(3/4)', 'compteur OTBR (3/4)');
-ok((await txt('#mt-count')).includes('8/9'), 'en-tête : 8/9 appareils en ligne');
+ok((await txt('#mt-count')).includes('9/10'), 'en-tête : 9/10 appareils en ligne');
 ok((await page.$$eval('.mt-card[data-node="9"]', cs => cs.map(c => c.dataset.kind).sort().join(','))) === 'climate,light,occupancy,switch',
   'multicapteur : une carte Lampe, Bouton, Présence et Température');
 await page.screenshot({ path: `${SHOTS}/01-lampes.png`, fullPage: true });
@@ -106,6 +106,15 @@ await waitFor(() => document.querySelector('.mt-card[data-node="4"] .sw-key.flas
 ok((await page.$$(`${card(4)} .sw-key.flash`)).length === 1, 'touche 2 en surbrillance après appui');
 ok((await txt(`${card(4)} .sw-key.flash`)).includes('×2'), 'appui double affiché');
 ok((await txt('#mt-events')).includes('Télécommande'), 'appui listé dans « Derniers appuis »');
+ok((await page.$$(`${card(10)} .sw-key`)).length === 3, 'molette : 3 canaux, pas 9 touches');
+ok((await txt(`${card(10)} .ha-heading`)).includes('molette · 3 canaux'), 'molette : sous-titre');
+await api('/__press?node=10&ep=4&event=initial_press');
+await api('/__press?node=10&ep=4&event=multi_press_complete&presses=3');
+await waitFor(() => document.querySelector('.mt-card[data-node="10"] .sw-key.flash'), 'canal de la molette en surbrillance');
+const wk = await txt(`${card(10)} .sw-key.flash`);
+ok(wk.includes('Canal 2') && wk.includes('Molette ↻ 3 crans'), 'molette : canal 2, « Molette ↻ 3 crans »');
+const evs = await txt('#mt-events');
+ok(evs.includes('Canal 2') && evs.includes('Molette ↻ 3 crans') && !evs.includes('Molette ↻…'), 'derniers appuis : molette par canal, fin de geste seulement');
 await page.screenshot({ path: `${SHOTS}/03-boutons.png`, fullPage: true });
 
 console.log('— Présence, température, contacts');
@@ -235,6 +244,12 @@ await waitFor(() => document.querySelector('#mi-log .lg'), 'activité bouton');
 ok((await txt('#mi-log')).includes('Touche 2 · Appui court'), 'bouton : appuis dans l’activité (Touche 2)');
 ok((await txt('#mi-big')).includes('Appui multiple'), 'bouton : dernier appui en grand');
 await page.keyboard.press('Escape');
+await click(`${card(10)} .ha-heading span`);
+await waitFor(() => document.querySelector('#mi-log .lg'), 'activité molette');
+const wlog = await txt('#mi-log');
+ok(wlog.includes('Canal 1 · Molette ↺ 3 crans') && wlog.includes('Canal 3 · Appui long') && !wlog.includes('2 crans…'), 'molette : activité par canal, fin de geste seulement');
+ok((await txt('#mi-big')).includes('Molette ↻ 3 crans'), 'molette : dernier geste en grand');
+await page.keyboard.press('Escape');
 
 await tab('contact');
 await click(`${card(7)} .tile-info`);
@@ -267,11 +282,11 @@ await page.screenshot({ path: `${SHOTS}/16-mise-en-service-etape.png` });
 await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Mise en service Bluetooth puis Thread'), 'étape : Bluetooth puis Thread');
 ok(/\(\d+ s\)/.test(await txt('#cm-msg')), 'durée écoulée affichée');
 await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Mis en service'), 'mise en service');
-ok((await txt('#cm-msg')).includes('nœud 10 (Bluetooth → Thread), commandes activées'), 'résultat : nœud 10, Bluetooth, commandes activées');
+ok((await txt('#cm-msg')).includes('nœud 11 (Bluetooth → Thread), commandes activées'), 'résultat : nœud 11, Bluetooth, commandes activées');
 ok(!(await page.$eval('#cm-go', e => e.disabled)), 'bouton réactivé');
 ok((await page.$eval('#cm-code', e => e.value)) === '', 'code effacé du champ');
 ok(await page.evaluate(() => localStorage.length === 0 || !Object.values(localStorage).some(v => v.includes('FAUX'))), 'code jamais stocké dans le navigateur');
-await waitFor(() => document.querySelector('.mt-card[data-node="10"]'), 'nouvelle carte');
+await waitFor(() => document.querySelector('.mt-card[data-node="11"]'), 'nouvelle carte');
 ok((await txt('#cm-nodes')).includes('Prise bureau'), 'nouvel appareil dans la liste');
 ok((await txt('#cm-nodes')).includes('Lampe, Bouton, Présence, Climat'), 'liste : types du multicapteur');
 await waitFor(() => document.querySelector('#gw-rows').textContent.includes('activées pour 4'), 'commandes : nouvel appareil compté');
@@ -281,7 +296,7 @@ await page.type('#cm-code', 'MT:LENT');
 await click('#cm-go');
 await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Toujours en cours'), 'réponse « toujours en cours »');
 ok(await page.$eval('#cm-go', e => e.disabled), 'bouton toujours désactivé');
-await waitFor(() => document.querySelector('#cm-msg').textContent.includes('nœud 11 (réseau IP)'), 'résultat publié ensuite', 15000);
+await waitFor(() => document.querySelector('#cm-msg').textContent.includes('nœud 12 (réseau IP)'), 'résultat publié ensuite', 15000);
 ok(!(await txt('#cm-msg')).includes('commandes activées'), 'par IP : commandes non activées d\'office');
 ok(!(await page.$eval('#cm-go', e => e.disabled)), 'bouton réactivé après le résultat');
 

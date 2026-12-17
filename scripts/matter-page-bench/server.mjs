@@ -48,6 +48,9 @@ function reset() {
       node(9, 'Multicapteur entrée', 'light', { on: false, onoff_ep: 4, level: 254, brightness_pct: 100, level_ep: 4, switches: [{ ep: 5, positions: 3, position: 0 }],
         occupied: false, illuminance_lx: 980, temperature_c: 17.84, humidity_pct: 61.1, pressure_hpa: 1001, battery_pct: 95 },
         { kinds: ['light', 'switch', 'occupancy', 'climate', 'illuminance'], control: true, thread: thread('end_device', 0x2002, '00000000000000b9', [neighbor('00000000000000a2', 0x2000, false)]) }),
+      // Molette IKEA BILRESA (produit 0x8000) : 9 touches, 3 canaux.
+      node(10, 'Molette salon', 'switch', { switches: Array.from({ length: 9 }, (_, i) => ({ ep: i + 1, positions: 2, position: 0 })), battery_pct: 74 },
+        { vendor_id: 0x117C, product_id: 0x8000, sleepy: true, thread: thread('sleepy_end_device', 0x1c03, '00000000000000ba', [neighbor('00000000000000a1', 0x1c00, false)]) }),
     ],
     otbr: [
       { name: 'otbr-1', host: '192.0.2.12', location: 'RDC', checked_at: now() - 5, last_ok: now() - 7200, online: false, error: 'pas de réponse en 5 s' },
@@ -95,6 +98,7 @@ function history(n, hours) {
     series[f] = { start: at(from - 9e5), points: pts };
   }
   if (n.node_id === 4) presses.push([ago(50), { ep: 2, event: 'short_release', presses: 1 }], [ago(20), { ep: 1, event: 'multi_press_complete', presses: 2 }]);
+  if (n.node_id === 10) presses.push([ago(40), { ep: 2, event: 'multi_press_ongoing', presses: 2 }], [ago(39), { ep: 2, event: 'multi_press_complete', presses: 3 }], [ago(10), { ep: 9, event: 'long_press', presses: null }]);
   return { ok: true, days: 10, node_id: n.node_id, from, to, series, presses: presses.filter(q => q[0] >= from) };
 }
 

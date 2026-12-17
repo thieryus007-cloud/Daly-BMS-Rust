@@ -7,7 +7,7 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 
 État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
-utilisateur `matter-gateway`) : 25 appareils dans la fabric du Pi5, commandes activées pour
+utilisateur `matter-gateway`) : 28 appareils dans la fabric du Pi5, commandes activées pour
 les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
 vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
@@ -326,9 +326,10 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      éventuel débordement) au plus une fois toutes les 5 min par nœud.
    - Dépôt du Pi5 (`~/Daly-BMS-Rust`) avancé sur `main` le 16/12 (avance rapide, ses fichiers
      non suivis laissés tels quels).
-   - Fabric du Pi5 : **25 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
-     dans HA sauf le MYGGBETT), 5 prises GRILLPLATS neuves et une lampe Nanoleaf NL67 mises
-     en service par le Pi5 le 17/12 (nœuds 21 à 26, fabric du Pi5 seule, étape 8).
+   - Fabric du Pi5 : **28 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
+     dans HA sauf le MYGGBETT), 5 prises GRILLPLATS neuves, une lampe Nanoleaf NL67 et 3
+     molettes BILRESA mises en service par le Pi5 le 17/12 (nœuds 21 à 29, fabric du Pi5
+     seule, étape 8).
 
      | Nœud | Appareil | Nœud | Appareil |
      |------|----------|------|----------|
@@ -344,7 +345,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      | 11 | Présence-salle-de-bain-2 | 23 | P2 |
      | 12 | Présence-cantina | 24 | P4 |
      | 13 | Présence-Living-1 | 25 | P3 congelateur |
-     | | | 26 | L1 (Nanoleaf NL67) |
+     | 26 | L1 (Nanoleaf NL67) | 28 | B2 (BILRESA molette) |
+     | 27 | B1 (BILRESA molette) | 29 | B3 rouge (BILRESA molette) |
 
      Les noms se changent dans la fenêtre de détail (crayon à côté du nom,
      `/var/lib/matter-gateway/labels.json`).
@@ -423,6 +425,19 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    - Le 17/12 : lampe Nanoleaf NL67 « L1 » (nœud 26, logiciel 4.1.3), en service en 19 s,
      abonnée 4 s plus tard ; classée lampe, modes de couleur hs, xy et température de couleur
      (153 à 470 mireds).
+   - Le 17/12 : 3 télécommandes IKEA BILRESA à molette (produit 0x8000, logiciel 1.8.7,
+     nœuds 27 à 29), chacune en service en 21 à 31 s, abonnées avec un intervalle maximal
+     de 900 s. 9 touches Matter (Switch) : 3 canaux choisis sur l'appareil (bouton sous les
+     voyants, sans événement), et par canal molette dans un sens, dans l'autre et appui
+     central (touches 1-2-3, 4-5-6, 7-8-9, comme le pilote SmartThings `ikea_scroll`). Une
+     rotation arrive en appuis multiples, un appui par cran (`multi_press_complete`, `presses`
+     = crans). La page les montre par canal (« Canal 2 · Molette ↻ 3 crans ») et ne liste
+     que les fins de geste.
+   - Point ouvert : l'étape CASE peut échouer (« CASE session establishment failed », une
+     fois sur 10 essais arrivés à cette étape le 17/12, réseau calme), 75 s après le début :
+     compatible avec la recherche de l'adresse Thread de l'appareil, limitée à 60 s par
+     matter-commissioning. Relancer la mise en service depuis la page suffit. La cause
+     exacte n'est pas journalisée (trace de débogage de matter-commissioning, non compilée).
    - Code refusé (« discriminateur … introuvable ») : vérifier que le code vient de la boîte
      de cet appareil, puis débrancher et rebrancher l'appareil (ou tous ceux en attente)
      pour qu'il s'annonce à nouveau.
