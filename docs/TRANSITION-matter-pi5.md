@@ -7,7 +7,7 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 
 État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
-utilisateur `matter-gateway`) : 24 appareils dans la fabric du Pi5, commandes activées pour
+utilisateur `matter-gateway`) : 25 appareils dans la fabric du Pi5, commandes activées pour
 les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
 vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
@@ -58,6 +58,11 @@ suppression des 72 appuis rejoués du BILRESA :
   routeur de bordure, sans radio).
 - Actionneurs (lampes, prises, serrure) : le Pi5 commence en lecture seule. Jamais deux
   pilotes pour un même appareil ; NeoMind ne pilote rien.
+- Avant de redémarrer `matter-gateway` : vérifier qu'aucune mise en service n'est en cours
+  (`santuario/matter/gateway/stats` → `commissioning.running`, ou journal « mise en
+  service : … » sans « mis en service » ni « échouée » ensuite), et ne pas en lancer une dans
+  les minutes qui suivent un redémarrage : la passerelle réabonne alors tous les appareils
+  et l'étape CASE de la mise en service peut échouer.
 - Méthode de compilation et de test sur le Pi5 : TRANSITION-alertengine-v2.md § 5.1 (bundle
   git, copie séparée sur le NVMe, `nice -n 19`, `-j 2`). Modèle à suivre pour un service
   passerelle : `contrib/ble-gateway` (utilisateur système dédié, MQTT retenu, page du Pi5).
@@ -321,9 +326,9 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      éventuel débordement) au plus une fois toutes les 5 min par nœud.
    - Dépôt du Pi5 (`~/Daly-BMS-Rust`) avancé sur `main` le 16/12 (avance rapide, ses fichiers
      non suivis laissés tels quels).
-   - Fabric du Pi5 : **24 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
-     dans HA sauf le MYGGBETT) et 5 prises GRILLPLATS neuves mises en service par le Pi5 le
-     17/12 (nœuds 21 à 25, fabric du Pi5 seule, étape 8).
+   - Fabric du Pi5 : **25 appareils**, les 19 repris de HA le 16/12 (tous ceux disponibles
+     dans HA sauf le MYGGBETT), 5 prises GRILLPLATS neuves et une lampe Nanoleaf NL67 mises
+     en service par le Pi5 le 17/12 (nœuds 21 à 26, fabric du Pi5 seule, étape 8).
 
      | Nœud | Appareil | Nœud | Appareil |
      |------|----------|------|----------|
@@ -338,7 +343,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      | 10 | Présence-cuisine2 | 22 | P1 |
      | 11 | Présence-salle-de-bain-2 | 23 | P2 |
      | 12 | Présence-cantina | 24 | P4 |
-     | 13 | Présence-Living-1 | 25 | P3 |
+     | 13 | Présence-Living-1 | 25 | P3 congelateur |
+     | | | 26 | L1 (Nanoleaf NL67) |
 
      Les noms se changent dans la fenêtre de détail (crayon à côté du nom,
      `/var/lib/matter-gateway/labels.json`).
@@ -414,6 +420,9 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      23 à 27 s. Première, « Bouilloire » : trouvée en Bluetooth en 1 s, jeu de données lu sur
      otbr-1 (réseau Santuario, celui des appareils Thread déjà en place), abonnée 11 s plus
      tard ; marche puis arrêt par l'API de `daly-bms-server`, état relu en 2 s.
+   - Le 17/12 : lampe Nanoleaf NL67 « L1 » (nœud 26, logiciel 4.1.3), en service en 19 s,
+     abonnée 4 s plus tard ; classée lampe, modes de couleur hs, xy et température de couleur
+     (153 à 470 mireds).
    - Code refusé (« discriminateur … introuvable ») : vérifier que le code vient de la boîte
      de cet appareil, puis débrancher et rebrancher l'appareil (ou tous ceux en attente)
      pour qu'il s'annonce à nouveau.
