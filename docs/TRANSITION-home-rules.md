@@ -5,13 +5,14 @@ Document de reprise pour une nouvelle conversation. Plan complet :
 travail). Code : `contrib/home-rules/`, branche `feat/home-rules` (une seule branche, fusion
 dans `main` avec l'accord de l'utilisateur).
 
-État au 17/12/2026, 19:30Z : **étapes 1 à 4 du plan faites.** Le service `home-rules` est
+État au 17/12/2026, 18:35Z : **étapes 1 à 4 du plan faites, étape 5 installée en
+observation.** Le service `home-rules` est
 installé en service systemd sur le Pi5 ; **l'éditeur est servi par le service** sur
 `http://192.168.1.141:8092/`. L'utilisateur a saisi les lieux et passé les deux automatismes
 des boutons en **actif** : appuis et molette fonctionnent (étape 3 validée par
-l'utilisateur et par le journal). **Étape 5 préparée, pas installée** : A3 à A6 écrits et
-vérifiés, nouveau binaire compilé ; l'installation (binaire, Telegram, position) attend
-l'accord de l'utilisateur (§ 3). Le lien du menu de `daly-bms-server` est sur la branche, pas
+l'utilisateur et par le journal). **Étape 5** : nouveau binaire, Telegram et position
+installés avec l'accord de l'utilisateur (18:27Z) ; A3 à A6 enregistrés **en observation**
+(rien n'est envoyé). Le lien du menu de `daly-bms-server` est sur la branche, pas
 encore déployé.
 
 ## 1. Décisions de l'utilisateur (17/12/2026)
@@ -103,9 +104,9 @@ réussissent.
 
 - **Service systemd** `home-rules.service`, activé et démarré le 17/12 à 16:07:49Z :
   utilisateur système `home-rules` (UID 979, `/usr/lib/sysusers.d/home-rules.conf`), binaire
-  `/usr/local/bin/home-rules` (compilé depuis 48cfc0e), configuration
-  `/etc/home-rules/config.toml` (= `config.example.toml`, sans secret, sans `[lieu]` ni
-  `[telegram]`), données `/var/lib/home-rules/` (`automatismes/`, `home-rules.db`,
+  `/usr/local/bin/home-rules` (compilé depuis 6b72fbd), configuration
+  `/etc/home-rules/config.toml` (= `config.example.toml` + `[lieu]` et `[telegram]`, sans
+  secret ; § 2.5), données `/var/lib/home-rules/` (`automatismes/`, `home-rules.db`,
   `lieux.json` quand les lieux seront saisis). L'éditeur est servi sur `/` depuis
   `/usr/local/share/home-rules/ui` (§ 2.4) ; l'API est joignable depuis le réseau local
   (`http://192.168.1.141:8092/api/sante`).
@@ -175,7 +176,7 @@ modifier ne crée pas de version. Contrôle en lecture seule sur le service en p
 5 pages ouvertes, aucune erreur JavaScript, aucune requête d'écriture. PID de production
 inchangés.
 
-### 2.5 Étape 5 — A3 à A6 (écrits, vérifiés, pas installés)
+### 2.5 Étape 5 — A3 à A6 (en observation depuis le 17/12, 18:30Z)
 
 Fichiers dans `contrib/home-rules/exemples/`, tous en `observation`, 18 cas de test sur 18
 avec le nouveau binaire (`home-rules verifier exemples/*.json`) ; contre-essai : un message
@@ -194,50 +195,54 @@ Simulation de A6 sur l'état réel (service en place, rien d'envoyé) : « ⚠�
 injoignable depuis 30 min. » (le gabarit `objets[declencheur.objet].nom` est rendu par le
 moteur).
 
-Code compilé mais **pas encore installé** (binaire `c731730a…`, 12 tests unitaires) :
+Installé le 17/12 à 18:27Z avec l'accord de l'utilisateur (binaire `c731730a…`, 12 tests
+unitaires ; `home-rules` seul redémarré, PID 367876 → 378959, PID de production
+inchangés) :
 - `POST /api/automatismes` refuse un identifiant existant (409) au lieu de le remplacer ;
 - les cas de test comparent `variables`, `maison`, `notifications`, `minuteries` et
   `annuler_minuteries` à ce qui est réellement retenu (sortie du graphe **et** effets des
   nœuds personnalisés) ; avant, seule la sortie brute était comparée, et un test ne pouvait
   pas vérifier une notification ou une variable posée par un nœud ;
 - éditeur : « Ajouter la dernière simulation » reprend aussi les variables d'entrée et les
-  notifications et variables produites (construit, pas encore copié sur le Pi5).
+  notifications et variables produites ;
+- Telegram : secret `/etc/home-rules/telegram.secret` (root 0600, recopié par script depuis
+  `alerts.telegram_token` / `alerts.telegram_chat_id` de `/etc/daly-bms/config.toml`, sans
+  affichage), passé au service par
+  `/etc/systemd/system/home-rules.service.d/telegram.conf` (`LoadCredential`) ;
+  `/api/sante` → `telegram: true` ; jeton et conversation validés par `getChat` (lecture
+  seule, aucun message envoyé). Aucun message n'est encore parti : le premier viendra d'A4
+  ou A6 une fois actifs ;
+- `[lieu]` repris de `energy_manager.open_meteo` : contexte `soleil` = lever 07:58,
+  coucher 16:52 le 17/12 ;
+- sauvegardes : `/etc/home-rules/config.toml.bak-20261217-avant-telegram`,
+  `/usr/local/bin/home-rules.bak-20261217-avant-409`. Retour arrière : les remettre,
+  retirer le fichier complémentaire, `daemon-reload`, redémarrer `home-rules`.
+
+Vérifié sur le service en place : `POST` de `bouton-chambre` existant → 409, aucune
+version ajoutée ; A3 à A6 créés en observation, 11 cas de test sur 11 ; `/api/sante` :
+6 automatismes (2 actifs, 4 en observation).
 
 ## 3. Suite
 
-1. **Installer l'étape 5 (accord de l'utilisateur requis)**, en une fois, sur le Pi5, depuis
-   `/mnt/nvme/pi5-home/home-rules` (binaire déjà compilé) :
-   - sauvegardes `/etc/home-rules/config.toml.bak-20261217-avant-telegram` et
-     `/usr/local/bin/home-rules.bak-20261217-avant-409` ;
-   - secret `/etc/home-rules/telegram.secret` (root, 0600 : `jeton`, `conversation`),
-     recopié par un script depuis `alerts.telegram_token` / `alerts.telegram_chat_id` de
-     `/etc/daly-bms/config.toml`, sans afficher les valeurs ;
-   - `[lieu]` (repris de `energy_manager.open_meteo`) et `[telegram] fichier_secret =
-     "/run/credentials/home-rules.service/telegram"` ajoutés à `/etc/home-rules/config.toml` ;
-   - `/etc/systemd/system/home-rules.service.d/telegram.conf` :
-     `LoadCredential=telegram:/etc/home-rules/telegram.secret` ;
-   - `sudo install -m 755 target/release/home-rules /usr/local/bin/home-rules`,
-     `daemon-reload`, redémarrage de `home-rules` seul (boutons sans effet ≈ 5 s) ;
-   - copie de `ui/dist` dans `/usr/local/share/home-rules/ui`.
-   Attendu : `/api/sante` → `telegram: true`, 2 automatismes actifs, PID de production
-   inchangés ; un `POST` d'un identifiant existant → 409. Retour arrière : remettre les deux
-   `.bak`, retirer le fichier complémentaire, `daemon-reload`, redémarrer.
-2. Puis créer A3 à A6 **en observation** (`POST /api/automatismes`), suivre leurs
-   décisions dans le journal (premier cycle de lave-linge, chauffes, présences), et les
-   passer en actif un par un avec l'utilisateur.
-3. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
+1. **Observer A3 à A6** dans le journal (page Journal ou
+   `GET /api/journal?automatisme=…&details=true`) : premier cycle de lave-linge (le message
+   serait-il parti au bon moment, sans fin de cycle prématurée ?), chauffes de la
+   bouilloire, entrées et sorties de la salle de bain SDB2 ; puis les passer en actif un
+   par un avec l'utilisateur. A6 (surveillance seule) peut passer en actif dès que
+   l'utilisateur le souhaite : c'est lui qui enverra le premier message Telegram.
+2. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
    (adresse posée en JavaScript : même hôte, port 8092) : sur la branche. `daly-bms-server`
    est un service de production : déploiement seulement après la fusion dans `main`, depuis
    `main`, avec l'accord de l'utilisateur.
-4. **Identifiants des lieux** : tirés du nom au premier enregistrement, ils prêtent à
+3. **Identifiants des lieux** : tirés du nom au premier enregistrement, ils prêtent à
    confusion quand les noms se répètent d'un étage à l'autre (« Jardin 4 » = `jardin-2`,
    salle de bain de l'étage 2 = `salle-de-bain-3`, chambre 1 de l'étage 3 =
    `chambre-1-2`). Aucun graphe ne les écrit en dur. Proposition à l'utilisateur : les
    dériver de l'étage (`etage-3-cuisine`) et renommer ceux qui existent (affectations
    reprises), avec son accord.
-5. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
+4. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
    l'éditeur (dupliquer `molette-b1-canal1`).
-6. Étapes 6 et 7 du plan.
+5. Étapes 6 et 7 du plan.
 
 ## 4. Pièges relevés
 
