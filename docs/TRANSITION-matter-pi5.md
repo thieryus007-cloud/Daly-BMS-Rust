@@ -5,6 +5,9 @@ Home Assistant (HA). Le BLE est fait ([TRANSITION-ble-pi5.md](TRANSITION-ble-pi5
 maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) sur le Pi5
 (décision du 15/12/2026, [TRANSITION-alertengine-v2.md](TRANSITION-alertengine-v2.md) § 4.3).
 
+Logique de contrôle (boutons, lampes, prises, puis tous les appareils) : plan dans
+[PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md).
+
 État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
 utilisateur `matter-gateway`) : 28 appareils dans la fabric du Pi5, commandes activées pour
