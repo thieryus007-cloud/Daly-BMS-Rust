@@ -11,7 +11,7 @@ use matter_codec::Tag;
 use matter_commissioning::driver::DriverError;
 use matter_commissioning::{parse_manual_code, parse_qr, CommissioningError, SetupPayload};
 use matter_controller::{
-    AttributePath, AttributeReport, CommandPath, EventPath, EventReport, ImStatus,
+    AttributePath, AttributeReport, CommandPath, EventFilter, EventPath, EventReport, ImStatus,
     InvokeResult, MatterController, NetworkCredentials, NodeInfo, ReadPath, SubscriptionEvent,
     ThreadDataset, Value,
 };
@@ -54,8 +54,9 @@ const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const RESYNC_MIN_GAP: Duration = Duration::from_secs(300);
 /// Pings simultanés au plus (page Réseau Matter).
 const PINGS_MAX: usize = 4;
-/// Après le premier abonnement d'un nœud dont aucun numéro d'événement n'est connu, durée
-/// pendant laquelle les événements reçus sont tenus pour rejoués (déjà en file à cet instant).
+/// Après chaque abonnement établi (premier ou réabonnement), durée pendant laquelle les
+/// événements reçus sont tenus pour rejoués : déjà en file à cet instant, ils datent d'avant
+/// l'abonnement (appuis faits pendant que le Pi5 ne suivait pas l'appareil).
 const PRIMING_GRACE: Duration = Duration::from_secs(3);
 
 /// Délai avant une relecture complète, selon le temps écoulé depuis la précédente.
@@ -136,10 +137,8 @@ pub struct NodeEntry {
     pub last_resync: Option<Instant>,
     /// Plus grand numéro d'événement reçu (retenu d'un démarrage à l'autre, `nodes.json`).
     pub max_event_number: Option<u64>,
-    /// Numéro d'événement retenu au démarrage, ou premier abonnement déjà passé.
-    pub event_base_known: bool,
-    /// Premier abonnement d'un nœud sans numéro d'événement retenu : jusqu'à cet instant, les
-    /// événements reçus sont ceux que l'appareil gardait en mémoire, pas des appuis du moment.
+    /// Abonnement tout juste établi : jusqu'à cet instant, les événements reçus sont ceux que
+    /// l'appareil gardait en mémoire, pas des appuis du moment.
     pub priming_until: Option<Instant>,
     pub last_events: BTreeMap<u16, Json>,
     pub dirty: bool,
@@ -161,12 +160,22 @@ impl NodeEntry {
             resyncing: false,
             last_resync: None,
             max_event_number: None,
-            event_base_known: false,
             priming_until: None,
             last_events: BTreeMap::new(),
             dirty: true,
         }
     }
+}
+
+/// Filtre d'événements d'un abonnement : à partir du suivant du dernier numéro reçu.
+fn event_filters(max_seen: Option<u64>) -> Vec<EventFilter> {
+    max_seen.map(|m| vec![EventFilter::from_event_min(m.saturating_add(1))]).unwrap_or_default()
+}
+
+/// Événement rejoué, pas un appui du moment : reçu hors abonnement établi, ou dans la fenêtre
+/// qui suit l'établissement (rapport initial, fait de ce que l'appareil gardait en mémoire).
+fn replayed(link: Link, priming_until: Option<Instant>, now: Instant) -> bool {
+    link != Link::Subscribed || priming_until.is_some_and(|t| now < t)
 }
 
 /// Résultat d'un essai de mise en service (délai dépassé, échec ou nœud mis en service).
@@ -276,7 +285,6 @@ impl Gateway {
     fn new_entry(&self, info: &NodeInfo) -> NodeEntry {
         let mut e = NodeEntry::new(info);
         e.max_event_number = lock(&self.memo).event_max(info.node_id);
-        e.event_base_known = e.max_event_number.is_some();
         e
     }
 
@@ -325,7 +333,10 @@ impl Gateway {
         let mut backoff = BACKOFF_MIN;
         loop {
             self.update(node_id, |e| e.link = Link::Connecting);
-            match node.subscribe(&[ReadPath::all()], &[switch_events], 1, max).await {
+            // Événements à partir du suivant du dernier reçu (retenu d'un démarrage à l'autre) :
+            // l'appareil ne renvoie pas ceux qu'il garde en mémoire.
+            let filters = event_filters(lock(&self.nodes).get(&node_id).and_then(|e| e.max_event_number));
+            match node.subscribe_filtered(&[ReadPath::all()], &[switch_events], &filters, 1, max).await {
                 Ok(mut sub) => {
                     backoff = BACKOFF_MIN;
                     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -342,14 +353,12 @@ impl Gateway {
                                         e.max_interval = Some(max_interval);
                                         e.last_error = None;
                                         // « Établi » passe avant les rapports déjà en file
-                                        // (matter-controller le sert en priorité) : sans numéro
-                                        // d'événement retenu, les événements qui suivent tout de
-                                        // suite sont rejoués par l'appareil. Les réabonnements
-                                        // suivants partent du dernier numéro reçu.
-                                        if !e.event_base_known {
-                                            e.event_base_known = true;
-                                            e.priming_until = Some(Instant::now() + PRIMING_GRACE);
-                                        }
+                                        // (matter-controller le sert en priorité) : les
+                                        // événements qui suivent tout de suite datent d'avant
+                                        // l'abonnement (mémoire de l'appareil, appuis faits
+                                        // pendant une coupure). Leur numéro est retenu, mais ils
+                                        // ne sont pas publiés comme appuis du moment.
+                                        e.priming_until = Some(Instant::now() + PRIMING_GRACE);
                                     });
                                 }
                                 Some(SubscriptionEvent::Resubscribing { cause }) => {
@@ -478,9 +487,8 @@ impl Gateway {
             }
             // Événements que l'appareil gardait en mémoire, rejoués à l'abonnement : déjà vus
             // (numéro retenu d'un démarrage à l'autre), reçus avant « établi », ou juste après
-            // le premier abonnement d'un nœud sans numéro connu. Ignorés.
-            let replayed = e.link != Link::Subscribed || e.priming_until.is_some_and(|t| Instant::now() < t);
-            if !fresh || replayed {
+            // (appuis faits pendant que le Pi5 ne suivait pas l'appareil). Ignorés.
+            if !fresh || replayed(e.link, e.priming_until, Instant::now()) {
                 (None, fresh)
             } else {
                 let j = json!({
@@ -1121,11 +1129,31 @@ fn skipped(p: &AttributePath) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{
-        is_case_failure, parse_code, redact, resync_delay, CommissioningError, DriverError, RESYNC_MIN_GAP,
+        event_filters, is_case_failure, parse_code, redact, replayed, resync_delay, CommissioningError,
+        DriverError, Link, PRIMING_GRACE, RESYNC_MIN_GAP,
     };
+
+    #[test]
+    fn subscriptions_start_after_the_last_event() {
+        assert!(event_filters(None).is_empty());
+        let f = event_filters(Some(196_757));
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].event_min, 196_758);
+    }
+
+    #[test]
+    fn events_of_the_initial_report_are_replays() {
+        let now = Instant::now();
+        let window = Some(now + PRIMING_GRACE);
+        assert!(replayed(Link::Connecting, None, now), "avant « établi »");
+        assert!(replayed(Link::Resubscribing, None, now), "pendant un réabonnement");
+        assert!(replayed(Link::Subscribed, window, now), "rapport initial");
+        assert!(!replayed(Link::Subscribed, window, now + PRIMING_GRACE), "fenêtre close");
+        assert!(!replayed(Link::Subscribed, None, now), "appui du moment");
+    }
 
     #[test]
     fn only_case_failures_are_retried() {

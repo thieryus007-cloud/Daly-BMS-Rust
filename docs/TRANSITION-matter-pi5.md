@@ -20,10 +20,12 @@ en 9 touches), `…bak-20261217-avant-ping` (sans ping ni renommage),
 `…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni historique),
 `…bak-20261216-avant-cartes-ha` (cartes de type Shorai), `…bak-20261216-avant-matter`
 (binaire sans la page). `energy-manager` redémarre avec `daly-bms`
-(`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de la relance automatique
-de l'étape CASE (`nodes.json` : pas d'appuis rejoués au redémarrage, profils retenus),
-redémarrée le 17/12 11:16Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261217-avant-relance-case` (sans relance CASE), puis
+(`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de l'abonnement filtré
+(événements à partir du dernier reçu, échéance réarmée à chaque morceau d'amorçage, appuis
+livrés à l'abonnement jamais publiés), redémarrée le 17/12 14:04Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261217-avant-echeance-amorcage` (filtre d'événements
+seul), `…bak-20261217-avant-filtre-evenements` (sans filtre : la molette B1 reste
+indisponible), `…bak-20261217-avant-relance-case` (sans relance CASE), puis
 `…bak-20261217-avant-nodecache` (sans `nodes.json` : un bouton
 republie ses anciens appuis à chaque redémarrage), puis `…bak-20261217-avant-ping`,
 `…bak-20261217-avant-ble` avec `/etc/matter-gateway/config.toml.bak-20261217-avant-ble`
@@ -360,9 +362,17 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      redémarrage de la passerelle (nouvelles tentatives automatiques). En attendant, la page
      les classe d'après leur profil retenu (`/var/lib/matter-gateway/nodes.json`) ; un
      appareil absent depuis avant le 17/12 10:10Z reste dans « Autres » jusqu'à son retour.
-   - À l'abonnement, un appareil rejoue les événements qu'il garde en mémoire. Le dernier
-     numéro d'événement de chaque nœud est retenu dans `nodes.json` : ces événements ne sont
-     plus publiés comme des appuis (vérifié sur deux redémarrages le 17/12 avec le BILRESA).
+   - L'abonnement ne demande que les événements postérieurs au dernier numéro retenu dans
+     `nodes.json` (`Node::subscribe_filtered`, matter-controller corrigé). Ceux que l'appareil
+     livre dans son rapport d'amorçage (appuis faits pendant une coupure, mémoire d'un nœud
+     sans numéro retenu) ne sont pas publiés comme des appuis. Sans filtre, la molette B1
+     (nœud 27), qui garde beaucoup d'événements, ne finissait pas son amorçage en 30 s
+     (indisponible 2 h 30 le 17/12) ; avec, elle s'abonne au premier essai. Aucun appui
+     republié aux redémarrages du 17/12.
+   - L'échéance de réponse de matter-controller (30 s) est réarmée à chaque morceau du
+     rapport d'amorçage, comme dans chip : un appareil endormi ne reçoit chaque accusé qu'à
+     son réveil suivant. Après le redémarrage de 14:04Z, les 3 molettes BILRESA se sont
+     abonnées au premier essai.
    - Ping IPv6 (onglet Réseau Matter, colonne « Ping IPv6 », `POST
      /api/v1/matter/nodes/{id}/ping`) : 4 pings vers l'adresse de l'appareil dans le préfixe
      Thread routé par les OTBR (`/usr/bin/ping`, sans privilège). Essai du 17/12 : prise
@@ -420,7 +430,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    - Crates corrigés dans `contrib/matter-gateway/vendor/`, préparés par
      `prepare-vendor.sh` (empreintes de l'index crates.io vérifiées, `patches/`) : matter-ble
      0.3.4 (choix de l'adaptateur par son nom) et matter-controller 0.19.0 (file d'abonnement
-     de 1024 rapports).
+     de 1024 rapports, abonnement avec filtre d'événements, échéance de réponse réarmée à
+     chaque morceau d'amorçage), `patches/matter-controller-0.19.0-santuario.patch`.
    - Le 17/12 : 5 prises IKEA GRILLPLATS neuves (nœuds 21 à 25), chacune en service en
      23 à 27 s. Première, « Bouilloire » : trouvée en Bluetooth en 1 s, jeu de données lu sur
      otbr-1 (réseau Santuario, celui des appareils Thread déjà en place), abonnée 11 s plus
@@ -444,6 +455,19 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      d'elle-même, une fois (étape « nouvel essai automatique » sur la page), et journalise
      la cause (« CASE establishment failed », trace de débogage du seul module
      `matter_commissioning::driver::commission`).
+   - Session CASE vers un appareil endormi (hors mise en service) : matter-commissioning
+     renvoie Sigma1 d'après le SII annoncé, dans un plafond de 60 s ; avec le SII de 9,5 s des
+     BILRESA, 3 envois en 37,6 s (« retransmit budget exhausted »). La passerelle réessaie
+     seule (10 s, puis attente doublée) ; la molette B3 a demandé 6 essais (7 min) après le
+     redémarrage du 17/12 13:45Z, aucun après celui de 14:04Z.
+   - Point ouvert : les détecteurs de présence endormis 4 et 13 (SII 17 s, SAI 2,5 s, SAT 1 s,
+     sans numéro d'événement retenu) mettent plusieurs minutes à se réabonner après un
+     redémarrage de la passerelle (13 : 10 à 13 min le 17/12 ; 4 : 5 min après 14:04Z).
+     Relevé UDP 5540 du 17/12 14:13Z (horaires et tailles seulement) : le 13 envoie 4 morceaux
+     d'amorçage de 1,2 ko en 10 s, relève chaque accusé à son réveil suivant, acquitte le
+     dernier puis n'envoie plus rien pendant 4 min (ni morceau suivant ni réponse
+     d'abonnement) ; l'échéance tombe 30 s après le dernier morceau. Les autres essais
+     s'arrêtent après 0 ou 1 morceau. Cause non établie.
    - Code refusé (« discriminateur … introuvable ») : vérifier que le code vient de la boîte
      de cet appareil, puis débrancher et rebrancher l'appareil (ou tous ceux en attente)
      pour qu'il s'annonce à nouveau.

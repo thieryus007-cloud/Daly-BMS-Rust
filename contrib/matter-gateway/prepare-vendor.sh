@@ -4,9 +4,13 @@
 # - matter-ble 0.3.4 + matter-ble-0.3.4-adapter.patch : choix de l'adaptateur Bluetooth par son
 #   nom, p. ex. hci1 (sans lui, matter-ble prend le premier adaptateur listé par BlueZ, dans un
 #   ordre non garanti quand il y en a plusieurs) ;
-# - matter-controller 0.19.0 + matter-controller-0.19.0-report-buffer.patch : file d'abonnement
+# - matter-controller 0.19.0 + matter-controller-0.19.0-santuario.patch : file d'abonnement
 #   de 1024 rapports au lieu de 256 (un rapport complet de Thingy:53 en compte 436 : à 256 il
-#   débordait, et la passerelle relisait tout le nœud).
+#   débordait, et la passerelle relisait tout le nœud) ; Node::subscribe_filtered, abonnement
+#   avec filtre d'événements (après un redémarrage de la passerelle, l'appareil ne renvoie pas
+#   les événements déjà reçus) ; échéance de réponse réarmée à chaque morceau du rapport
+#   d'amorçage, comme chip (un appareil endormi reçoit chaque accusé à son réveil suivant :
+#   un amorçage en plusieurs morceaux dépassait les 30 s d'une seule échéance).
 # Cargo.toml redirige ces crates vers vendor/ ([patch.crates-io]). Sans effet pour un dossier
 # déjà prêt pour cette version et ce correctif.
 set -eu
@@ -41,4 +45,4 @@ prepare matter-ble 0.3.4 \
     patches/matter-ble-0.3.4-adapter.patch
 prepare matter-controller 0.19.0 \
     e8adabc387c0b202312c9fa12bf8323368046ee136441e4098a9a1a4144cff0e \
-    patches/matter-controller-0.19.0-report-buffer.patch
+    patches/matter-controller-0.19.0-santuario.patch

@@ -1,0 +1,81 @@
+diff -ruN a/src/actor.rs b/src/actor.rs
+--- a/src/actor.rs
++++ b/src/actor.rs
+@@ -7134,6 +7134,16 @@
+             if let Ok(counter) = self.send_status_ack(key.0, key.1, true, peer).await {
+                 self.note_reliable_send(key, counter);
+             }
++            // Santuario (matter-gateway): the response deadline bounds one
++            // round trip, not the whole priming dump, as in chip (ReadClient
++            // re-arms its response timeout with every StatusResponse it sends).
++            // A sleepy device only receives each StatusResponse when it next
++            // polls its parent, so a priming dump of several chunks could
++            // outlast a single deadline although every chunk came in time.
++            let deadline = Instant::now() + self.response_deadline;
++            if let Some(p) = self.pending.get_mut(&key) {
++                p.response_deadline = deadline;
++            }
+         }
+         if let Some(Pending {
+             reply: PendingReply::Subscribe {
+diff -ruN a/src/node.rs b/src/node.rs
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -1722,13 +1722,34 @@
+         min_interval: u16,
+         max_interval: u16,
+     ) -> Result<crate::subscription::Subscription, Error> {
++        self.subscribe_filtered(attrs, events, &[], min_interval, max_interval)
++            .await
++    }
++
++    /// Santuario (matter-gateway): [`subscribe`](Self::subscribe) with event
++    /// filters, e.g. `EventFilter::from_event_min(n)`, so that after a restart
++    /// of the controller process the device does not replay the events already
++    /// received. Auto-resubscribes keep the filters and raise their minimum as
++    /// usual.
++    ///
++    /// # Errors
++    ///
++    /// As [`subscribe`](Self::subscribe).
++    pub async fn subscribe_filtered(
++        &self,
++        attrs: &[ReadPath],
++        events: &[EventPath],
++        event_filters: &[EventFilter],
++        min_interval: u16,
++        max_interval: u16,
++    ) -> Result<crate::subscription::Subscription, Error> {
+         let (reply, rx) = oneshot::channel();
+         self.tx
+             .send(Command::Subscribe {
+                 node_id: self.node_id,
+                 paths: attrs.to_vec(),
+                 event_paths: events.to_vec(),
+-                event_filters: Vec::new(),
++                event_filters: event_filters.to_vec(),
+                 min_interval,
+                 max_interval,
+                 reply,
+diff -ruN a/src/subscription.rs b/src/subscription.rs
+--- a/src/subscription.rs
++++ b/src/subscription.rs
+@@ -97,13 +97,16 @@
+ /// [`SubscriptionEvent::Lagged`] event signals how many were lost; control
+ /// events ([`SubscriptionEvent::Established`] / [`SubscriptionEvent::Resubscribing`])
+ /// are never dropped — they travel on a separate, low-volume channel.
+-pub(crate) const SUBSCRIPTION_CHANNEL_CAP: usize = 256;
++// Santuario (matter-gateway): 1024 instead of 256. A full report from a Thingy:53
++// carries 436 attributes and one from an IKEA lamp 258: at 256 every full report
++// overflowed and the gateway had to read the whole node again.
++pub(crate) const SUBSCRIPTION_CHANNEL_CAP: usize = 1024;
+ 
+ /// A live attribute subscription. Await events with [`Self::next`]; dropping
+ /// the handle cancels the subscription (best-effort).
+ ///
+ /// Steady-state [`SubscriptionEvent::Report`]s are buffered in a **bounded**
+-/// channel (capacity `SUBSCRIPTION_CHANNEL_CAP`, 256) so a device — whose reporting
++/// channel (capacity `SUBSCRIPTION_CHANNEL_CAP`, 1024) so a device — whose reporting
+ /// cadence and per-report size are attacker-controlled — cannot drive unbounded
+ /// controller memory growth. If the consumer does not call [`Self::next`]
+ /// promptly and the buffer fills, excess reports are dropped and a

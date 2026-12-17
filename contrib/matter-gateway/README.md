@@ -11,6 +11,9 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 - Un abonnement par appareil : tous les attributs (joker, comme le serveur Matter de HA) et les
   événements du cluster Switch (boutons, urgents). Réabonnement automatique par la bibliothèque ;
   si l'abonnement échoue, nouvel essai après 10 s, puis attente doublée jusqu'à 5 min.
+  L'échéance de réponse (30 s) vaut pour chaque morceau du rapport d'amorçage, comme dans chip
+  (matter-controller corrigé) : un appareil endormi ne reçoit chaque accusé qu'à son réveil
+  suivant, et un amorçage en plusieurs morceaux dépassait une échéance unique.
   File de 1024 rapports par abonnement (matter-controller corrigé, au lieu de 256 : un rapport
   complet de Thingy:53 compte 436 attributs). Si elle déborde malgré tout, la passerelle relit
   tout le nœud, au plus une fois toutes les 5 min.
@@ -30,7 +33,7 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 | `gateway/status` | oui | `online` / `offline` (testament MQTT) |
 | `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning` : `running`, `step`, `message`, puis `ok`, `node_id`, `method`) |
 | `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control` ; vide = appareil retiré |
-| `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` ; jamais les événements que l'appareil rejoue à l'abonnement |
+| `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` ; jamais les événements livrés à l'abonnement (mémoire de l'appareil, appuis faits pendant une coupure) |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
 
 Couleur d'une lampe dans `values` : `color_modes` (`hs`, `xy`, `ct` d'après `ColorCapabilities`),
@@ -140,10 +143,12 @@ propriétaire `matter-gateway`) avant le premier démarrage du service. Sans ét
 crée une nouvelle fabric et les appareils déjà mis en service ne sont plus joignables.
 
 `nodes.json` (même dossier, écrit par le service) retient pour chaque nœud le dernier numéro
-d'événement reçu et son profil (types, produit, endormi). À l'abonnement, un appareil rejoue
-les événements qu'il garde en mémoire : ceux dont le numéro est déjà connu ne sont pas
-republiés comme des appuis. Sans numéro connu (nœud nouveau, fichier absent), les événements
-reçus dans les 3 s qui suivent le premier abonnement sont écartés. Le profil sert à classer
+d'événement reçu et son profil (types, produit, endormi). L'abonnement ne demande que les
+événements suivants (`Node::subscribe_filtered`, matter-controller corrigé) : l'appareil ne
+renvoie pas ceux déjà reçus. Ceux qu'il livre dans son rapport d'amorçage (les 3 s qui
+suivent chaque abonnement établi) datent d'avant l'abonnement — mémoire de l'appareil, appuis
+faits pendant une coupure — : leur numéro est retenu, mais ils ne sont pas publiés comme des
+appuis. Le profil sert à classer
 les appareils endormis tant qu'ils ne se sont pas réabonnés. Supprimer le fichier ne fait
 rien perdre d'autre.
 
