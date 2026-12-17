@@ -12,7 +12,12 @@ description = "Passerelle Matter du Pi5 (matter-rust) : appareils Matter -> MQTT
 [workspace]
 
 [dependencies]
-matter-controller = { version = "=0.19.0", default-features = false }
+# Fonction « ble » : mise en service Bluetooth -> Thread (btleplug, libdbus-1-dev pour compiler).
+matter-controller = { version = "=0.19.0", default-features = false, features = ["ble"] }
+# Recherche préalable de l'appareil en Bluetooth, choix de l'adaptateur, lecture du code
+# d'appairage : mêmes versions que celles de matter-controller.
+matter-ble = { version = "=0.3.4", features = ["central"] }
+matter-commissioning = { version = "=0.11.0", default-features = false }
 matter-codec = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal"] }
 rumqttc = { version = "0.25", default-features = false }
@@ -23,6 +28,11 @@ toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
+
+[patch.crates-io]
+# matter-ble 0.3.4 + choix de l'adaptateur par son nom : dossier créé par prepare-vendor.sh
+# (crate de crates.io, empreinte vérifiée, + patches/matter-ble-0.3.4-adapter.patch).
+matter-ble = { path = "vendor/matter-ble" }
 
 [profile.release]
 lto = "thin"

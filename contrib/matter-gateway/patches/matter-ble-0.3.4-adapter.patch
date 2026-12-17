@@ -1,0 +1,71 @@
+--- a/src/central.rs
++++ b/src/central.rs
+@@ -354,6 +354,25 @@
+ /// `shared_core_once_cell_retries_after_error_and_caches_success`).
+ static SHARED_CORE: OnceCell<SharedCore> = OnceCell::const_new();
+ 
++/// Bluetooth adapter to use, by name (`BlueZ`: `hci0`, `hci1`, ...). Unset: the
++/// first adapter the platform lists, whose order is unspecified on a Linux
++/// host with several adapters (`BlueZ` object-manager map order).
++static ADAPTER_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++
++/// Choose the Bluetooth adapter by name, before the first
++/// [`BleCentral::new`] of the process: an adapter matches when its
++/// `adapter_info()` is the name or starts with the name and a space (`BlueZ`:
++/// `hci1 (usb:...)`). Returns `false` when a name was already set (the first
++/// one stays).
++pub fn set_adapter_name(name: &str) -> bool {
++    ADAPTER_NAME.set(name.to_owned()).is_ok()
++}
++
++/// Does `info` (an `adapter_info()` string) name the adapter `name`?
++fn adapter_info_matches(info: &str, name: &str) -> bool {
++    info == name || info.strip_prefix(name).is_some_and(|rest| rest.starts_with(' '))
++}
++
+ /// Initialize the process-wide [`SharedCore`]: one btleplug manager, its
+ /// first adapter. Runs at most once per process on success. The `PoweredOn`
+ /// check deliberately does NOT happen here — it lives in
+@@ -371,10 +390,23 @@
+         .adapters()
+         .await
+         .map_err(|e| CentralError::AdapterUnavailable(e.to_string()))?;
+-    let adapter = adapters
+-        .into_iter()
+-        .next()
+-        .ok_or_else(|| CentralError::AdapterUnavailable("no adapters".to_string()))?;
++    let adapter = match ADAPTER_NAME.get() {
++        None => adapters
++            .into_iter()
++            .next()
++            .ok_or_else(|| CentralError::AdapterUnavailable("no adapters".to_string()))?,
++        Some(name) => {
++            let mut chosen = None;
++            for adapter in adapters {
++                let info = adapter.adapter_info().await.unwrap_or_default();
++                if adapter_info_matches(&info, name) {
++                    chosen = Some(adapter);
++                    break;
++                }
++            }
++            chosen.ok_or_else(|| CentralError::AdapterUnavailable(format!("no adapter named {name}")))?
++        }
++    };
+     Ok(SharedCore {
+         adapter,
+         scan: Arc::new(TokioMutex::new(ScanRefCount::default())),
+@@ -1259,6 +1291,14 @@
+     use super::*;
+     use crate::advert::CommissionableAdvert;
+ 
++    #[test]
++    fn adapter_names_match_bluez_adapter_info() {
++        assert!(adapter_info_matches("hci1 (usb:v0BDAp8771d0200)", "hci1"));
++        assert!(adapter_info_matches("hci1", "hci1"));
++        assert!(!adapter_info_matches("hci10 (usb:v0BDAp8771d0200)", "hci1"));
++        assert!(!adapter_info_matches("hci0 (usb:v1D6Bp0246d0552)", "hci1"));
++    }
++
+     fn advert(discriminator: u16) -> CommissionableAdvert {
+         CommissionableAdvert {
+             discriminator,

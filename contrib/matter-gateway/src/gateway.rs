@@ -1,21 +1,26 @@
 //! Cœur de la passerelle : un abonnement Matter par nœud (joker, comme HA),
 //! carte des attributs, états publiés sur MQTT, mise en service, commandes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use matter_ble::advert::CommissionableAdvert;
+use matter_ble::central::{BleCentral, CentralError};
 use matter_codec::Tag;
+use matter_commissioning::{parse_manual_code, parse_qr, SetupPayload};
 use matter_controller::{
     AttributePath, AttributeReport, CommandPath, EventPath, EventReport, ImStatus,
-    InvokeResult, MatterController, NodeInfo, ReadPath, SubscriptionEvent, Value,
+    InvokeResult, MatterController, NetworkCredentials, NodeInfo, ReadPath, SubscriptionEvent,
+    ThreadDataset, Value,
 };
 use serde::Serialize;
 use serde_json::{json, Value as Json};
 use tokio::task::AbortHandle;
 
+use crate::autoallow::AutoAllow;
 use crate::commands::{self, Action};
-use crate::config::Config;
+use crate::config::{Config, OtbrConfig};
 use crate::labels::{self, Labels};
 use crate::model::{self, AttrMap};
 use crate::mqtt::Publisher;
@@ -26,6 +31,15 @@ const STAGGER: Duration = Duration::from_secs(2);
 const BACKOFF_MIN: Duration = Duration::from_secs(10);
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
 const COMMISSION_TIMEOUT: Duration = Duration::from_secs(180);
+/// Garde-fou d'une mise en service Bluetooth (recherche 60 s au plus, PASE, attestation, réseau
+/// Thread, session CASE) ; un nœud qui aboutit après est rattrapé.
+const BLE_COMMISSION_TIMEOUT: Duration = Duration::from_secs(300);
+/// Attente de la réponse HTTP (daly-bms-server abandonne à 200 s). Au-delà, la mise en service
+/// continue et son résultat est publié dans `gateway/stats` (`commissioning`).
+const HTTP_WAIT: Duration = Duration::from_secs(190);
+/// Rattrapage d'un nœud dont la mise en service aboutit après le délai.
+const LATE_ADOPT_AFTER: Duration = Duration::from_secs(180);
+const DATASET_TIMEOUT: Duration = Duration::from_secs(5);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 /// Relecture complète après des rapports perdus (appareil endormi : délai long).
 const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
@@ -49,6 +63,31 @@ fn redact(msg: &str, code: &str) -> String {
     } else {
         msg.replace(code, "<code>")
     }
+}
+
+/// Code d'appairage normalisé (QR `MT:…` tel quel, code manuel sans espaces ni tirets) et son
+/// contenu décodé.
+fn parse_code(code: &str) -> Option<(String, SetupPayload)> {
+    let code = code.trim();
+    if code.starts_with("MT:") {
+        parse_qr(code).ok().map(|p| (code.to_owned(), p))
+    } else {
+        let digits: String = code.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
+        parse_manual_code(&digits).ok().map(|p| (digits, p))
+    }
+}
+
+/// Cherche l'appareil du code parmi les annonces Bluetooth de mise en service (discriminateur
+/// complet pour un QR, 4 bits de poids fort pour un code manuel).
+async fn ble_find(payload: &SetupPayload, timeout: Duration) -> Result<CommissionableAdvert, CentralError> {
+    let central = BleCentral::new().await?;
+    let d = payload.discriminator;
+    let dev = if d.is_short() {
+        central.find_device(u16::from(d.short()), true, timeout).await?
+    } else {
+        central.find_device(d.as_u16(), false, timeout).await?
+    };
+    Ok(dev.advert)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -112,6 +151,19 @@ pub enum ApiError {
     Internal(String),
 }
 
+impl ApiError {
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::BadRequest(m) | Self::Forbidden(m) | Self::Device(m) | Self::Timeout(m) | Self::Internal(m) => {
+                m.clone()
+            }
+            Self::NotFound => "nœud inconnu".to_owned(),
+            Self::Busy => "une mise en service est déjà en cours".to_owned(),
+        }
+    }
+}
+
 pub struct Gateway {
     pub cfg: Config,
     pub controller: MatterController,
@@ -119,14 +171,23 @@ pub struct Gateway {
     nodes: Mutex<BTreeMap<u64, NodeEntry>>,
     otbr: Mutex<BTreeMap<String, Json>>,
     labels: Mutex<Labels>,
+    auto_allow: Mutex<AutoAllow>,
     tasks: Mutex<HashMap<u64, AbortHandle>>,
-    commissioning: tokio::sync::Mutex<()>,
+    commissioning: Arc<tokio::sync::Mutex<()>>,
+    /// Mise en service en cours ou dernière terminée (publiée dans `gateway/stats`).
+    commission_state: Mutex<Json>,
     started_at: u64,
 }
 
 impl Gateway {
     #[must_use]
-    pub fn new(cfg: Config, controller: MatterController, publisher: Publisher, labels: Labels) -> Arc<Self> {
+    pub fn new(
+        cfg: Config,
+        controller: MatterController,
+        publisher: Publisher,
+        labels: Labels,
+        auto_allow: AutoAllow,
+    ) -> Arc<Self> {
         Arc::new(Self {
             cfg,
             controller,
@@ -134,10 +195,19 @@ impl Gateway {
             nodes: Mutex::new(BTreeMap::new()),
             otbr: Mutex::new(BTreeMap::new()),
             labels: Mutex::new(labels),
+            auto_allow: Mutex::new(auto_allow),
             tasks: Mutex::new(HashMap::new()),
-            commissioning: tokio::sync::Mutex::new(()),
+            commissioning: Arc::new(tokio::sync::Mutex::new(())),
+            commission_state: Mutex::new(Json::Null),
             started_at: now_s(),
         })
+    }
+
+    /// Commandes autorisées pour ce nœud : `[control] enabled`, et nœud listé dans `allow` ou
+    /// mis en service par le Pi5 en Bluetooth (`auto_allow.json`).
+    fn control_allows(&self, node_id: u64) -> bool {
+        self.cfg.control.allows(node_id)
+            || (self.cfg.control.enabled && lock(&self.auto_allow).contains(node_id))
     }
 
     /// Démarre un abonnement pour chaque nœud déjà mis en service.
@@ -370,7 +440,7 @@ impl Gateway {
             "values": model::derive_values(&e.attrs),
             "last_events": e.last_events,
             "thread": model::thread_info(&e.attrs),
-            "control": self.cfg.control.allows(node_id),
+            "control": self.control_allows(node_id),
             "updated_at": now_s(),
         })
     }
@@ -414,6 +484,9 @@ impl Gateway {
             let up = nodes.values().filter(|e| e.link == Link::Subscribed).count();
             (nodes.len(), up)
         };
+        let auto: Vec<u64> = lock(&self.auto_allow).ids().collect();
+        let mut allow: BTreeSet<u64> = self.cfg.control.allow.iter().copied().collect();
+        allow.extend(auto.iter().copied());
         json!({
             "version": env!("CARGO_PKG_VERSION"),
             "started_at": self.started_at,
@@ -421,9 +494,12 @@ impl Gateway {
             "nodes": count,
             "available": available,
             "control_enabled": self.cfg.control.enabled,
-            "control_allow": self.cfg.control.allow,
+            "control_allow": allow,
+            "control_auto": auto,
             "fabric_label": self.cfg.controller.fabric_label,
             "otbr": self.cfg.otbr.len(),
+            "ble": { "enabled": self.cfg.ble.enabled, "adapter": self.cfg.ble.adapter },
+            "commissioning": lock(&self.commission_state).clone(),
             "at": now_s(),
         })
     }
@@ -485,8 +561,11 @@ impl Gateway {
         }
     }
 
-    /// Mise en service par IP (fenêtre ouverte par un autre administrateur,
-    /// ou appareil Wi-Fi/Ethernet en mode appairage). Une seule à la fois.
+    /// Mise en service, une seule à la fois. Bluetooth puis Thread si l'appareil du code
+    /// s'annonce en Bluetooth (neuf ou réinitialisé) ; sinon par le réseau IP (fenêtre ouverte
+    /// par un autre administrateur, appareil Wi-Fi/Ethernet en mode appairage). Tourne dans sa
+    /// propre tâche : une requête HTTP abandonnée ne l'interrompt pas, et l'avancement est publié
+    /// dans `gateway/stats` (`commissioning`).
     ///
     /// # Errors
     /// Code invalide, mise en service déjà en cours, échec de l'appareil.
@@ -495,30 +574,114 @@ impl Gateway {
             Some(l) => Some(labels::clean(l).map_err(ApiError::BadRequest)?),
             None => None,
         };
-        let code = code.trim();
-        if code.is_empty() || code.len() > 64 {
+        let raw = code.trim();
+        if raw.is_empty() || raw.len() > 64 {
             return Err(ApiError::BadRequest("code d'appairage manquant ou trop long".into()));
         }
-        let _guard = self.commissioning.try_lock().map_err(|_| ApiError::Busy)?;
-        tracing::info!("mise en service par IP demandée");
-        let res = tokio::time::timeout(
-            COMMISSION_TIMEOUT,
-            self.controller.commission(code, label.clone()),
-        )
-        .await;
+        let (code, payload) =
+            parse_code(raw).ok_or_else(|| ApiError::BadRequest("code d'appairage invalide".into()))?;
+        let guard = self.commissioning.clone().try_lock_owned().map_err(|_| ApiError::Busy)?;
+        let gw = self.clone();
+        let task = tokio::spawn(async move {
+            let res = gw.run_commission(&code, &payload, label).await;
+            gw.finish_commission(&res).await;
+            drop(guard);
+            res
+        });
+        match tokio::time::timeout(HTTP_WAIT, task).await {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) => Err(ApiError::Internal("mise en service interrompue".into())),
+            Err(_) => Ok(json!({
+                "ok": true,
+                "pending": true,
+                "message": "mise en service toujours en cours : le résultat s'affichera sur la page",
+            })),
+        }
+    }
+
+    async fn run_commission(
+        self: &Arc<Self>,
+        code: &str,
+        payload: &SetupPayload,
+        label: Option<String>,
+    ) -> Result<Json, ApiError> {
+        let ble = self.cfg.ble.enabled && {
+            self.set_phase("ble_scan", "recherche de l'appareil en Bluetooth").await;
+            match ble_find(payload, Duration::from_secs(self.cfg.ble.scan_s)).await {
+                Ok(adv) => {
+                    tracing::info!(
+                        fabricant = %format!("0x{:04X}", adv.vendor_id),
+                        produit = %format!("0x{:04X}", adv.product_id),
+                        "appareil trouvé en Bluetooth"
+                    );
+                    true
+                }
+                Err(CentralError::ScanTimeout) => {
+                    tracing::info!("aucune annonce Bluetooth pour ce code : mise en service par IP");
+                    false
+                }
+                Err(e) => {
+                    tracing::warn!("Bluetooth indisponible ({e}) : mise en service par IP");
+                    false
+                }
+            }
+        };
+        let (res, limit) = if ble {
+            self.set_phase("dataset", "lecture du jeu de données Thread sur un OTBR").await;
+            let dataset = self.thread_dataset().await?;
+            self.set_phase("ble_commission", "mise en service Bluetooth puis Thread (1 à 2 min)")
+                .await;
+            let fut = self
+                .controller
+                .commission_ble(code, NetworkCredentials::Thread(dataset), label.clone());
+            (tokio::time::timeout(BLE_COMMISSION_TIMEOUT, fut).await, BLE_COMMISSION_TIMEOUT)
+        } else {
+            self.set_phase("ip_commission", "mise en service par le réseau IP").await;
+            let fut = self.controller.commission(code, label.clone());
+            (tokio::time::timeout(COMMISSION_TIMEOUT, fut).await, COMMISSION_TIMEOUT)
+        };
         let info = match res {
             Err(_) => {
+                self.clone().adopt_later(ble);
                 return Err(ApiError::Timeout(format!(
                     "mise en service non terminée en {} s",
-                    COMMISSION_TIMEOUT.as_secs()
-                )))
+                    limit.as_secs()
+                )));
             }
             Ok(Err(matter_controller::Error::SetupCode(_))) => {
                 return Err(ApiError::BadRequest("code d'appairage invalide".into()))
             }
-            Ok(Err(e)) => return Err(ApiError::Device(redact(&format!("{e:#}"), code))),
+            Ok(Err(e)) => {
+                let err = redact(&format!("{e:#}"), code);
+                return Err(ApiError::Device(if ble {
+                    format!("échec de la mise en service Bluetooth : {err}")
+                } else if self.cfg.ble.enabled {
+                    format!(
+                        "échec de la mise en service par IP : {err}. Aucune annonce Bluetooth pour ce \
+                         code : un appareil neuf ou réinitialisé ne s'annonce qu'un temps après sa \
+                         mise sous tension, le débrancher puis le rebrancher près du Pi5"
+                    )
+                } else {
+                    format!("échec de la mise en service par IP : {err}")
+                }));
+            }
             Ok(Ok(info)) => info,
         };
+        let auto = ble && self.cfg.control.auto_allow_ble;
+        self.adopt(&info, auto, label.as_deref()).await;
+        Ok(json!({
+            "ok": true,
+            "node_id": info.node_id,
+            "vendor_id": info.vendor_id,
+            "product_id": info.product_id,
+            "method": if ble { "ble" } else { "ip" },
+            "control": self.control_allows(info.node_id),
+        }))
+    }
+
+    /// Nœud tout juste mis en service : libellé de notre fabric sur l'appareil, nom, commandes
+    /// autorisées d'office (`auto`), abonnement.
+    async fn adopt(self: &Arc<Self>, info: &NodeInfo, auto: bool, label: Option<&str>) {
         let node_id = info.node_id;
         tracing::info!(node = node_id, "appareil mis en service");
         let node = self.controller.node(node_id);
@@ -532,19 +695,116 @@ impl Gateway {
             Ok(Err(e)) => tracing::warn!(node = node_id, "libellé de fabric : {e}"),
             Err(_) => tracing::warn!(node = node_id, "libellé de fabric : pas de réponse"),
         }
-        if let Some(l) = &label {
-            if let Err(e) = lock(&self.labels).set(node_id, Some(l.clone())) {
+        if let Some(l) = label {
+            if let Err(e) = lock(&self.labels).set(node_id, Some(l.to_owned())) {
                 tracing::warn!(node = node_id, "nom non enregistré : {e:#}");
             }
         }
-        lock(&self.nodes).insert(node_id, NodeEntry::new(&info));
+        if auto {
+            match lock(&self.auto_allow).set(node_id, true) {
+                Ok(()) => tracing::info!(node = node_id, "commandes autorisées d'office (mis en service par le Pi5)"),
+                Err(e) => tracing::warn!(node = node_id, "autorisation d'office non enregistrée : {e:#}"),
+            }
+        }
+        lock(&self.nodes).insert(node_id, NodeEntry::new(info));
         self.spawn_worker(node_id, Duration::ZERO);
-        Ok(json!({
-            "ok": true,
-            "node_id": node_id,
-            "vendor_id": info.vendor_id,
-            "product_id": info.product_id,
-        }))
+    }
+
+    /// Après un dépassement de délai, la bibliothèque peut encore aboutir : rattrape plus tard
+    /// tout nœud connu du contrôleur mais pas de la passerelle.
+    fn adopt_later(self: Arc<Self>, auto: bool) {
+        tokio::spawn(async move {
+            tokio::time::sleep(LATE_ADOPT_AFTER).await;
+            let Ok(known) = self.controller.nodes().await else { return };
+            for info in known {
+                let already = lock(&self.nodes).contains_key(&info.node_id);
+                if !already {
+                    tracing::warn!(node = info.node_id, "nœud mis en service après le délai : rattrapé");
+                    self.adopt(&info, auto && self.cfg.control.auto_allow_ble, None).await;
+                }
+            }
+        });
+    }
+
+    /// Jeu de données Thread actif, lu sur un OTBR (ceux en ligne d'abord) et gardé en mémoire.
+    /// S'il existe déjà des appareils Thread, il doit être celui de leur réseau (même Extended
+    /// PAN ID, comparé sans jamais être journalisé).
+    async fn thread_dataset(&self) -> Result<ThreadDataset, ApiError> {
+        let ids: Vec<u64> = lock(&self.nodes)
+            .values()
+            .filter_map(|e| model::thread_ext_pan_id(&e.attrs))
+            .collect();
+        let mut order: Vec<&OtbrConfig> = self.cfg.otbr.iter().collect();
+        {
+            let seen = lock(&self.otbr);
+            order.sort_by_key(|o| seen.get(&o.name).and_then(|j| j["online"].as_bool()) != Some(true));
+        }
+        let mut last = "aucun OTBR configuré".to_owned();
+        for o in order {
+            let res = otbr::fetch_active_dataset(&o.host, o.port, DATASET_TIMEOUT)
+                .await
+                .and_then(|b| {
+                    let summary = otbr::dataset_summary(&b)?;
+                    let ds = ThreadDataset::new(b).map_err(|e| anyhow::anyhow!("jeu de données : {e}"))?;
+                    Ok((summary, ds))
+                });
+            match res {
+                Ok((summary, ds)) => {
+                    let xp = u64::from_be_bytes(ds.ext_pan_id());
+                    let same = ids.iter().filter(|&&i| i == xp).count();
+                    if !ids.is_empty() && same == 0 {
+                        tracing::warn!(otbr = %o.name, "jeu de données d'un autre réseau Thread que celui des appareils : ignoré");
+                        last = format!("{} : réseau Thread différent de celui des appareils", o.name);
+                        continue;
+                    }
+                    tracing::info!(
+                        otbr = %o.name,
+                        reseau = %summary.network_name,
+                        canal = summary.channel,
+                        appareils_du_meme_reseau = same,
+                        appareils_thread = ids.len(),
+                        "jeu de données Thread lu (gardé en mémoire)"
+                    );
+                    return Ok(ds);
+                }
+                Err(e) => {
+                    tracing::warn!(otbr = %o.name, "jeu de données Thread illisible : {e:#}");
+                    last = format!("{} : {e:#}", o.name);
+                }
+            }
+        }
+        Err(ApiError::Device(format!("jeu de données Thread introuvable ({last})")))
+    }
+
+    async fn set_phase(&self, step: &str, message: &str) {
+        tracing::info!("mise en service : {message}");
+        *lock(&self.commission_state) = json!({
+            "running": true,
+            "step": step,
+            "message": message,
+            "since": now_s(),
+        });
+        self.publish_stats().await;
+    }
+
+    async fn finish_commission(&self, res: &Result<Json, ApiError>) {
+        let j = match res {
+            Ok(v) => json!({
+                "running": false,
+                "ok": true,
+                "node_id": v["node_id"],
+                "method": v["method"],
+                "control": v["control"],
+                "message": format!("nœud {} mis en service", v["node_id"]),
+                "at": now_s(),
+            }),
+            Err(e) => {
+                tracing::warn!("mise en service échouée : {}", e.message());
+                json!({ "running": false, "ok": false, "message": e.message(), "at": now_s() })
+            }
+        };
+        *lock(&self.commission_state) = j;
+        self.publish_stats().await;
     }
 
     /// Commande d'un actionneur, seulement si `[control]` l'autorise.
@@ -557,7 +817,7 @@ impl Gateway {
                 "commandes désactivées (HA pilote encore les appareils : [control] enabled = false)".into(),
             ));
         }
-        if !self.cfg.control.allows(node_id) {
+        if !self.control_allows(node_id) {
             return Err(ApiError::Forbidden(format!("nœud {node_id} absent de [control] allow")));
         }
         let planned = {
@@ -671,6 +931,9 @@ impl Gateway {
         if let Err(e) = lock(&self.labels).set(node_id, None) {
             tracing::warn!(node = node_id, "nom non retiré : {e:#}");
         }
+        if let Err(e) = lock(&self.auto_allow).set(node_id, false) {
+            tracing::warn!(node = node_id, "autorisation d'office non retirée : {e:#}");
+        }
         self.publisher.clear(&format!("node/{node_id}/state")).await;
         tracing::info!(node = node_id, on_device = attempt.is_ok(), "nœud retiré");
         Ok(json!({ "ok": true, "removed_on_device": attempt.is_ok() }))
@@ -685,11 +948,23 @@ fn skipped(p: &AttributePath) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::redact;
+    use super::{parse_code, redact};
 
     #[test]
     fn pairing_code_never_appears_in_errors() {
         assert_eq!(redact("échec avec 12345678901", "12345678901"), "échec avec <code>");
         assert_eq!(redact("échec", ""), "échec");
+    }
+
+    #[test]
+    fn manual_codes_are_normalised() {
+        // Code de test public de la spécification (passcode 20202021, discriminateur 3840).
+        let (code, p) = parse_code(" 3497-011-2332 ").expect("code manuel");
+        assert_eq!(code, "34970112332");
+        assert!(p.discriminator.is_short());
+        assert_eq!(p.discriminator.short(), 15);
+        assert!(parse_code("3497 011 2333").is_none(), "chiffre de contrôle faux");
+        assert!(parse_code("MT:pas-un-qr").is_none());
+        assert!(parse_code("abc").is_none());
     }
 }

@@ -1,6 +1,9 @@
 //! État des routeurs de bordure OTBR (ESP32-S3 + H2) par leur API REST
-//! (`GET /node`, compatible ot-br-posix). LECTURE SEULE, et jamais
-//! `/node/dataset/*` : le jeu de données Thread contient la clé du réseau.
+//! (`GET /node`, compatible ot-br-posix). LECTURE SEULE.
+//!
+//! Le jeu de données Thread actif (`GET /node/dataset/active`) contient la clé du réseau : il
+//! n'est lu que pendant une mise en service Bluetooth, pour être remis à l'appareil, et reste en
+//! mémoire. Jamais journalisé, publié ni écrit ; les erreurs n'en citent jamais le contenu.
 
 use std::time::Duration;
 
@@ -115,6 +118,127 @@ pub async fn fetch_node(host: &str, port: u16, timeout: Duration) -> Result<Json
     .map_err(|_| anyhow!("pas de réponse en {} s", timeout.as_secs()))?
 }
 
+/// Corps de la réponse s'il est complet : code 200 et longueur annoncée atteinte.
+fn complete_body(raw: &[u8]) -> Option<&[u8]> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..end]).ok()?;
+    let announced = head.lines().any(|l| {
+        l.split_once(':')
+            .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+    });
+    if announced {
+        http_body(raw).ok()
+    } else {
+        None
+    }
+}
+
+fn hex_val(c: u8) -> u8 {
+    match c {
+        b'0'..=b'9' => c - b'0',
+        b'a'..=b'f' => c - b'a' + 10,
+        _ => c - b'A' + 10,
+    }
+}
+
+/// Jeu de données hexadécimal -> octets (l'erreur ne cite jamais le contenu).
+///
+/// # Errors
+/// Texte vide, de longueur impaire ou supérieure à 254 octets, ou non hexadécimal.
+pub fn dataset_from_hex(body: &[u8]) -> Result<Vec<u8>> {
+    let s = body.trim_ascii();
+    let s = s
+        .strip_prefix(b"\"")
+        .and_then(|x| x.strip_suffix(b"\""))
+        .unwrap_or(s);
+    if s.is_empty() || !s.len().is_multiple_of(2) || s.len() > 2 * 254 || !s.iter().all(u8::is_ascii_hexdigit) {
+        bail!("jeu de données reçu invalide (hexadécimal attendu)");
+    }
+    Ok(s.chunks_exact(2).map(|c| (hex_val(c[0]) << 4) | hex_val(c[1])).collect())
+}
+
+/// Jeu de données Thread actif d'un OTBR (TLV) : `GET /node/dataset/active` avec
+/// `Accept: text/plain`. SECRET : voir l'en-tête du module.
+///
+/// # Errors
+/// Connexion, délai dépassé, réponse HTTP différente de 200, contenu invalide.
+pub async fn fetch_active_dataset(host: &str, port: u16, timeout: Duration) -> Result<Vec<u8>> {
+    tokio::time::timeout(timeout, async {
+        let mut s = TcpStream::connect((host, port)).await.context("connexion")?;
+        let req = format!(
+            "GET /node/dataset/active HTTP/1.0\r\nHost: {host}\r\nAccept: text/plain\r\nConnection: close\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).await.context("envoi")?;
+        let mut raw = Vec::with_capacity(512);
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = s.read(&mut buf).await.context("lecture")?;
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&buf[..n]);
+            if raw.len() > MAX_RESPONSE {
+                bail!("réponse trop longue");
+            }
+            if let Some(body) = complete_body(&raw) {
+                return dataset_from_hex(body);
+            }
+        }
+        dataset_from_hex(http_body(&raw)?)
+    })
+    .await
+    .map_err(|_| anyhow!("pas de réponse en {} s", timeout.as_secs()))?
+}
+
+/// Champs non secrets d'un jeu de données, une fois vérifiée la présence des TLV sans lesquels
+/// l'appareil ne pourrait pas rejoindre le réseau.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DatasetSummary {
+    pub network_name: String,
+    pub channel: u16,
+}
+
+/// # Errors
+/// TLV tronqué, clé de taille inattendue, TLV indispensable absent.
+pub fn dataset_summary(tlvs: &[u8]) -> Result<DatasetSummary> {
+    let mut seen = [false; 256];
+    let mut network_name = String::new();
+    let mut channel = None;
+    let mut i = 0;
+    while i < tlvs.len() {
+        let t = tlvs[i];
+        let len = usize::from(*tlvs.get(i + 1).ok_or_else(|| anyhow!("jeu de données : TLV tronqué"))?);
+        let v = tlvs
+            .get(i + 2..i + 2 + len)
+            .ok_or_else(|| anyhow!("jeu de données : TLV tronqué"))?;
+        seen[usize::from(t)] = true;
+        match t {
+            0 if len == 3 => channel = Some(u16::from_be_bytes([v[1], v[2]])),
+            3 => network_name = String::from_utf8_lossy(v).into_owned(),
+            5 if len != 16 => bail!("jeu de données : clé du réseau de taille inattendue"),
+            _ => {}
+        }
+        i += 2 + len;
+    }
+    for (t, what) in [
+        (0, "canal"),
+        (1, "PAN ID"),
+        (2, "Extended PAN ID"),
+        (3, "nom du réseau"),
+        (5, "clé du réseau"),
+        (7, "préfixe mesh-local"),
+        (14, "horodatage actif"),
+    ] {
+        if !seen[t] {
+            bail!("jeu de données : {what} absent");
+        }
+    }
+    Ok(DatasetSummary {
+        network_name,
+        channel: channel.ok_or_else(|| anyhow!("jeu de données : canal illisible"))?,
+    })
+}
+
 /// État publié d'un OTBR (`<prefix>/otbr/<name>/state`).
 #[must_use]
 pub fn status_json(cfg: &OtbrConfig, now: u64, result: &Result<Json>, last_ok: Option<u64>) -> Json {
@@ -178,6 +302,53 @@ mod tests {
         assert!(http_body(b"HTTP/1.1 404 Not Found\r\n\r\n").is_err());
         assert!(http_body(b"HTTP/1.1 200 OK\r\n").is_err());
         assert!(parse_node(b"{\"NetworkName\":\"x\"}").is_err());
+    }
+
+    /// Jeu de données factice (clé 00…0F) : canal 15, réseau « Essai ».
+    const DATASET: &str = "0e080000000000010000000300000f35060004001fffe00208001122334455667707\
+                           08fd00000000000000051000010203040506070809\
+                           0a0b0c0d0e0f030545737361690102abcd0410000102030405060708090a0b0c0d0e0f\
+                           0c0402a0f7f8";
+
+    #[test]
+    fn dataset_hex_is_decoded_and_checked() {
+        let bytes = dataset_from_hex(format!(" {DATASET}\r\n").as_bytes()).expect("hex");
+        assert_eq!(dataset_from_hex(format!("\"{DATASET}\"").as_bytes()).expect("guillemets"), bytes);
+        let s = dataset_summary(&bytes).expect("résumé");
+        assert_eq!(s, DatasetSummary { network_name: "Essai".into(), channel: 15 });
+        // Clé absente : refusé.
+        let no_key: Vec<u8> = {
+            let mut v = Vec::new();
+            let mut i = 0;
+            while i < bytes.len() {
+                let len = usize::from(bytes[i + 1]);
+                if bytes[i] != 5 {
+                    v.extend_from_slice(&bytes[i..i + 2 + len]);
+                }
+                i += 2 + len;
+            }
+            v
+        };
+        assert!(dataset_summary(&no_key).unwrap_err().to_string().contains("clé du réseau absent"));
+        assert!(dataset_summary(&bytes[..bytes.len() - 1]).is_err(), "TLV tronqué");
+    }
+
+    #[test]
+    fn dataset_errors_never_quote_the_content() {
+        for bad in ["0e0800zz", "0e0", "", "\u{e9}\u{e9}"] {
+            let e = dataset_from_hex(bad.as_bytes()).unwrap_err().to_string();
+            assert!(!e.contains("0e08") && !e.contains("zz"), "{e}");
+        }
+        assert!(dataset_from_hex("00".repeat(255).as_bytes()).is_err(), "plus de 254 octets");
+    }
+
+    #[test]
+    fn dataset_body_waits_for_announced_length() {
+        let full = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{DATASET}", DATASET.len());
+        assert!(complete_body(&full.as_bytes()[..full.len() - 4]).is_none());
+        assert_eq!(complete_body(full.as_bytes()), Some(DATASET.as_bytes()));
+        assert!(complete_body(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").is_none());
+        assert!(complete_body(format!("HTTP/1.1 200 OK\r\n\r\n{DATASET}").as_bytes()).is_none());
     }
 
     #[test]

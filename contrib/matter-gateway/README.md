@@ -16,14 +16,16 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 - État réduit en unités SI (W, V, A, kWh, °C, %, hPa, lux) et diagnostic Thread (rôle, voisins,
   qualité des liens). Le RLOC16 d'un routeur antérieur à Matter 1.4 est déduit de ses enfants.
 - OTBR interrogés en lecture seule (`GET /node` toutes les 30 s). Le jeu de données Thread
-  (`/node/dataset/*`, qui contient la clé du réseau) n'est jamais lu.
+  actif (`GET /node/dataset/active`, qui contient la clé du réseau) n'est lu que pendant une
+  mise en service Bluetooth, pour être remis à l'appareil : gardé en mémoire, jamais journalisé,
+  publié ni écrit (seuls le nom du réseau et le canal apparaissent dans le journal).
 
 ## Sujets MQTT (préfixe `santuario/matter`)
 
 | Sujet | Retenu | Contenu |
 |-------|--------|---------|
 | `gateway/status` | oui | `online` / `offline` (testament MQTT) |
-| `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées |
+| `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning` : `running`, `step`, `message`, puis `ok`, `node_id`, `method`) |
 | `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control` ; vide = appareil retiré |
 | `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
@@ -43,7 +45,7 @@ d'appairage passe par elle, jamais par MQTT, et n'est ni enregistré ni journali
 | Requête | Effet |
 |---------|-------|
 | `GET /api/health`, `GET /api/nodes`, `GET /api/otbr` | état courant |
-| `POST /api/commission` `{"code", "label"}` | mise en service par IP (180 s au plus, une à la fois) |
+| `POST /api/commission` `{"code", "label"}` | mise en service, une à la fois : Bluetooth puis Thread si l'appareil s'annonce en Bluetooth, sinon par IP (voir plus bas). Réponse sous 190 s ; au-delà `{"pending": true}` et le résultat arrive dans `gateway/stats` |
 | `POST /api/nodes/<id>/command` `{"action": "on" \| "off" \| "toggle" \| "brightness" \| "color_temp", "value"}` | commande, seulement si `[control]` l'autorise ; `brightness` en %, `color_temp` en K |
 | `POST /api/nodes/<id>/command` `{"action": "color", "hue", "saturation"}` | couleur (teinte 0–360°, saturation 0–100 %) : `MoveToHueAndSaturation` si la lampe a ce mode, sinon `MoveToColor` en CIE xy (conversion de HA, `color_hs_to_xy`) |
 | `POST /api/nodes/<id>/label` `{"label"}` | nom côté Pi5 |
@@ -52,14 +54,35 @@ d'appairage passe par elle, jamais par MQTT, et n'est ni enregistré ni journali
 
 ## Mise en service
 
-Par le réseau IP : l'appareil doit déjà être sur Thread ou en Wi-Fi.
+Un seul geste : saisir le code (QR `MT:…` ou code manuel de 11 chiffres, tirets et espaces
+acceptés) dans l'onglet « Mise en service » de la page. La passerelle choisit la méthode.
 
-- Appareil géré par HA : HA ouvre une fenêtre de 5 min (« Partager l'appareil », ou la commande
-  WebSocket `matter/open_commissioning_window`) et donne un code ; le coller dans l'onglet
-  « Mise en service » de la page. HA garde l'appareil.
-- Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.
-- Appareil Thread neuf : il faut la mise en service Bluetooth (fonction `ble` de matter-rust),
-  pas encore activée ici.
+1. Si `[ble] enabled`, elle cherche l'appareil du code parmi les annonces Bluetooth de mise en
+   service (`scan_s`, 15 s ; discriminateur complet pour un QR, ses 4 bits de poids fort pour un
+   code manuel).
+2. Trouvé (appareil Thread neuf ou réinitialisé, à portée du dongle) : elle lit le jeu de données
+   Thread actif sur un OTBR (ceux en ligne d'abord), vérifie qu'il contient canal, PAN ID,
+   Extended PAN ID, nom, clé, préfixe mesh-local et horodatage, et, s'il y a déjà des appareils
+   Thread, que son Extended PAN ID est celui de leur réseau (attribut
+   `ThreadNetworkDiagnostics.ExtendedPanId`) ; puis mise en service Bluetooth (PASE, attestation,
+   certificat, réseau Thread, session CASE en IP), 1 à 2 min. L'appareil n'a que la fabric Pi5 :
+   ses commandes sont autorisées d'office (`[control] auto_allow_ble`, fichier `auto_allow.json`).
+3. Pas d'annonce Bluetooth : mise en service par le réseau IP, l'appareil doit déjà être sur
+   Thread ou en Wi-Fi.
+   - Appareil géré par HA : HA ouvre une fenêtre de 5 min (« Partager l'appareil », ou la
+     commande WebSocket `matter/open_commissioning_window`) et donne un code. HA garde l'appareil.
+   - Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.
+
+Un appareil neuf n'émet son annonce Bluetooth qu'un temps après sa mise sous tension (souvent
+15 min) : le débrancher puis le rebrancher près du Pi5 la relance. L'avancement (étape, puis
+résultat) est publié dans `gateway/stats` et affiché par la page ; une requête HTTP abandonnée
+n'interrompt pas la mise en service, et un appareil qui aboutit après le délai est rattrapé.
+
+Adaptateur Bluetooth : `[ble] adapter` (nom BlueZ, `hci1` = dongle USB du Pi5). matter-ble 0.3.4
+prend sinon le premier adaptateur listé par BlueZ, dans un ordre non garanti : d'où le correctif
+`patches/matter-ble-0.3.4-adapter.patch` (fonction `set_adapter_name`). La recherche est un
+balayage actif de quelques secondes sur cet adaptateur ; `ble-gateway`, en écoute passive sur
+les deux adaptateurs, continue de recevoir.
 
 La fabric du Pi5 porte l'identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA :
 utiliser celui d'un autre fabricant serait une usurpation) et le libellé `Pi5`, visibles dans
@@ -69,12 +92,16 @@ les autres applications.
 
 Désactivées par défaut (`[control] enabled = false`). Règle : jamais deux pilotes pour un même
 appareil. Avant d'ajouter un nœud à `allow`, retirer son pilotage côté HA (automatisations,
-scènes, tableaux de bord). La page affiche « Lecture seule » sur les autres cartes.
+scènes, tableaux de bord). Un appareil mis en service par le Pi5 en Bluetooth est autorisé
+d'office (aucun autre contrôleur). La page affiche « Lecture seule » sur les autres cartes.
 
 ## Installation sur le Pi5 (avec l'accord de l'utilisateur)
 
 ```bash
-# Compilation (copie de travail sur le NVMe, jamais pendant un build de production)
+# Compilation (copie de travail sur le NVMe, jamais pendant un build de production).
+# Bluetooth : paquet libdbus-1-dev ; vendor/matter-ble (crate vérifiée + correctif) d'abord.
+sudo apt install libdbus-1-dev
+./prepare-vendor.sh
 nice -n 19 cargo build --release -j 2
 sudo install -m 0755 target/release/matter-gateway /usr/local/bin/matter-gateway
 # Utilisateur, configuration, racines d'attestation de production (connectedhomeip)
@@ -114,7 +141,8 @@ service tous les appareils ; le divulguer donne le contrôle des appareils.
 ## Tests
 
 ```bash
-cargo test --release -j 2      # logique pure : types, unités, commandes, OTBR, configuration
+cargo test --release -j 2      # logique pure : types, unités, commandes, OTBR, jeu de données,
+                               # code d'appairage, configuration, autorisations d'office
 ```
 
 Page : `scripts/matter-page-bench` (Chrome sans écran, API simulée).

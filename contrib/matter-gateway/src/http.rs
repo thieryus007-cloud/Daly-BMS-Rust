@@ -16,16 +16,16 @@ use crate::gateway::{ApiError, Gateway};
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, msg) = match self {
-            Self::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
-            Self::Forbidden(m) => (StatusCode::FORBIDDEN, m),
-            Self::NotFound => (StatusCode::NOT_FOUND, "nœud inconnu".to_owned()),
-            Self::Busy => (StatusCode::CONFLICT, "une mise en service est déjà en cours".to_owned()),
-            Self::Device(m) => (StatusCode::BAD_GATEWAY, m),
-            Self::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
-            Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+        let status = match self {
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Busy => StatusCode::CONFLICT,
+            Self::Device(_) => StatusCode::BAD_GATEWAY,
+            Self::Timeout(_) => StatusCode::GATEWAY_TIMEOUT,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (status, Json(json!({ "ok": false, "error": msg }))).into_response()
+        (status, Json(json!({ "ok": false, "error": self.message() }))).into_response()
     }
 }
 

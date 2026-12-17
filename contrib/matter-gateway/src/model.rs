@@ -167,6 +167,15 @@ fn get(map: &AttrMap, ep: u16, cluster: u32, attr: u32) -> Option<&Value> {
     map.get(&(ep, cluster, attr))
 }
 
+/// Extended PAN ID du réseau Thread de l'appareil (`ThreadNetworkDiagnostics`, attribut 4).
+/// Sert seulement à vérifier qu'un jeu de données est celui du réseau des appareils : jamais
+/// publié ni journalisé.
+#[must_use]
+pub fn thread_ext_pan_id(map: &AttrMap) -> Option<u64> {
+    let ep = first_ep_with(map, CL_THREAD_DIAG, 4)?;
+    get(map, ep, CL_THREAD_DIAG, 4).and_then(uint)
+}
+
 /// Types d'appareil déclarés par endpoint (Descriptor `DeviceTypeList`).
 #[must_use]
 pub fn device_types(map: &AttrMap) -> BTreeMap<u16, Vec<u32>> {

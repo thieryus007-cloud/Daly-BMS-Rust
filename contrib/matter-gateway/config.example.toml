@@ -35,6 +35,22 @@ max_interval_s = 60
 # qu'après avoir retiré son pilotage (automatisations, tableaux de bord) côté HA.
 enabled = false
 allow = []
+# Appareil mis en service par le Pi5 en Bluetooth (neuf ou réinitialisé : le Pi5 est son seul
+# contrôleur) : commandes autorisées d'office, sans passer par « allow » (liste tenue dans
+# auto_allow.json, à côté de labels_file). Effet seulement si enabled = true.
+auto_allow_ble = true
+
+[ble]
+# Mise en service Bluetooth -> Thread des appareils neufs ou réinitialisés : la passerelle cherche
+# d'abord l'appareil du code en Bluetooth ; trouvé, elle lit le jeu de données Thread actif sur un
+# OTBR (GET /node/dataset/active, gardé en mémoire, jamais journalisé ni écrit) et le lui remet ;
+# sinon, mise en service par le réseau IP comme avant. Paquet libdbus-1-dev pour compiler.
+enabled = false
+# Adaptateur BlueZ imposé (« hciconfig » ou « bluetoothctl list ») ; vide : le premier listé,
+# ordre non garanti quand le Pi5 en a plusieurs.
+adapter = "hci1"
+# Recherche préalable de l'appareil en Bluetooth (s).
+scan_s = 15
 
 [[otbr]]
 name = "otbr-1"

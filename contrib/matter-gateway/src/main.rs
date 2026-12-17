@@ -10,6 +10,7 @@
 //!
 //! API locale (`http.listen`, 127.0.0.1) : mise en service, commandes, noms.
 
+mod autoallow;
 mod commands;
 mod config;
 mod gateway;
@@ -84,6 +85,21 @@ async fn open_controller(cfg: &Config) -> Result<MatterController> {
     Ok(controller)
 }
 
+/// Impose l'adaptateur Bluetooth (avant tout usage) et vérifie au démarrage qu'il répond : une
+/// seule session D-Bus BlueZ par processus, gardée ensuite par matter-ble.
+fn prepare_ble(adapter: &str) {
+    if !adapter.is_empty() {
+        matter_ble::central::set_adapter_name(adapter);
+    }
+    let name = if adapter.is_empty() { "premier listé" } else { adapter }.to_owned();
+    tokio::spawn(async move {
+        match matter_ble::central::BleCentral::new().await {
+            Ok(_) => tracing::info!(adaptateur = %name, "Bluetooth prêt pour la mise en service"),
+            Err(e) => tracing::warn!(adaptateur = %name, "Bluetooth indisponible : {e}"),
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -99,10 +115,14 @@ async fn main() -> Result<()> {
     let cfg = Config::load(&path)?;
     tracing::info!("configuration {} : {} OTBR", path.display(), cfg.otbr.len());
     let labels = labels::Labels::load(&cfg.controller.labels_file)?;
+    let auto_allow = autoallow::AutoAllow::load(&cfg.auto_allow_file())?;
+    if cfg.ble.enabled {
+        prepare_ble(&cfg.ble.adapter);
+    }
     let controller = open_controller(&cfg).await?;
     let (publisher, reconnected) = mqtt::spawn(&cfg.mqtt);
     let listen = cfg.http.listen.clone();
-    let gw = Gateway::new(cfg, controller, publisher, labels);
+    let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow);
 
     let n = gw.start_known_nodes().await?;
     tracing::info!("{n} nœud(s) connu(s), abonnements lancés");

@@ -21,7 +21,35 @@ pub struct Config {
     #[serde(default)]
     pub control: ControlConfig,
     #[serde(default)]
+    pub ble: BleConfig,
+    #[serde(default)]
     pub otbr: Vec<OtbrConfig>,
+}
+
+/// Mise en service Bluetooth -> Thread des appareils neufs ou réinitialisés.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BleConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Adaptateur BlueZ imposé (`hci1`…). Vide : le premier listé par BlueZ, ordre non garanti
+    /// quand le Pi5 en a plusieurs.
+    #[serde(default)]
+    pub adapter: String,
+    /// Recherche préalable de l'appareil en Bluetooth, en secondes ; sans réponse, la mise en
+    /// service passe par le réseau IP.
+    #[serde(default = "d_ble_scan")]
+    pub scan_s: u64,
+}
+
+impl Default for BleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            adapter: String::new(),
+            scan_s: d_ble_scan(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,7 +116,7 @@ pub struct ControllerConfig {
     pub max_interval_s: u16,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlConfig {
     /// Commandes autorisées. Faux tant que HA pilote encore les appareils
@@ -98,6 +126,21 @@ pub struct ControlConfig {
     /// Nœuds (identifiants Pi5) que la passerelle a le droit de commander.
     #[serde(default)]
     pub allow: Vec<u64>,
+    /// Appareil mis en service par le Pi5 en Bluetooth : il sort de réinitialisation, le Pi5 est
+    /// son seul contrôleur, ses commandes sont donc autorisées d'office (liste tenue dans
+    /// `auto_allow.json`, à côté de `labels_file`).
+    #[serde(default = "d_true")]
+    pub auto_allow_ble: bool,
+}
+
+impl Default for ControlConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allow: Vec::new(),
+            auto_allow_ble: true,
+        }
+    }
 }
 
 impl ControlConfig {
@@ -152,6 +195,12 @@ fn d_max_interval() -> u16 {
 }
 fn d_http_port() -> u16 {
     80
+}
+fn d_ble_scan() -> u64 {
+    15
+}
+fn d_true() -> bool {
+    true
 }
 
 fn topic_safe(s: &str) -> bool {
@@ -208,7 +257,20 @@ impl Config {
         if !self.control.enabled && !self.control.allow.is_empty() {
             tracing::info!("control.allow ignoré : control.enabled = false");
         }
+        if !(3..=60).contains(&self.ble.scan_s) {
+            bail!("ble.scan_s : 3 à 60 secondes");
+        }
+        let a = &self.ble.adapter;
+        if a.len() > 16 || !a.chars().all(|c| c.is_ascii_alphanumeric()) {
+            bail!("ble.adapter invalide : {a:?} (nom BlueZ, p. ex. hci1)");
+        }
         Ok(())
+    }
+
+    /// Fichier des nœuds autorisés d'office (mis en service par le Pi5 en Bluetooth).
+    #[must_use]
+    pub fn auto_allow_file(&self) -> PathBuf {
+        self.controller.labels_file.with_file_name("auto_allow.json")
     }
 }
 
@@ -260,6 +322,22 @@ cd_dir = "/etc/matter-gateway/cd"
         assert_eq!(c.otbr.len(), 4);
         assert!(!c.control.enabled, "l'exemple ne doit pas activer les commandes");
         assert_eq!(c.controller.admin_vendor_id, 0xFFF1);
+    }
+
+    #[test]
+    fn ble_defaults_and_checks() {
+        let c = Config::parse(BASE).expect("config");
+        assert!(!c.ble.enabled);
+        assert_eq!(c.ble.scan_s, 15);
+        assert!(c.control.auto_allow_ble);
+        assert_eq!(c.auto_allow_file(), PathBuf::from("/var/lib/matter-gateway/auto_allow.json"));
+        let ok = Config::parse(&format!("{BASE}\n[ble]\nenabled = true\nadapter = \"hci1\"\n")).expect("ble");
+        assert!(ok.ble.enabled);
+        assert_eq!(ok.ble.adapter, "hci1");
+        assert!(Config::parse(&format!("{BASE}\n[ble]\nadapter = \"hci1; rm\"\n")).is_err());
+        assert!(Config::parse(&format!("{BASE}\n[ble]\nscan_s = 1\n")).is_err());
+        let off = Config::parse(&format!("{BASE}\n[control]\nauto_allow_ble = false\n")).expect("ctl");
+        assert!(!off.control.auto_allow_ble);
     }
 
     #[test]
