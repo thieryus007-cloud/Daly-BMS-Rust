@@ -2,8 +2,9 @@
 
 Document de reprise pour une nouvelle conversation. Plan complet :
 [PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md) (à lire d'abord, § 0 = règles de
-travail). Code : `contrib/home-rules/`, branche `feat/home-rules` (une seule branche, fusion
-dans `main` avec l'accord de l'utilisateur).
+travail). Code : `contrib/home-rules/`. Branche `feat/home-rules` **fusionnée dans `main`** le 17/12
+(avance rapide, accord de l'utilisateur) ; la suite peut se faire sur `main` ou sur une
+nouvelle branche.
 
 État au 17/12/2026, 18:35Z : **étapes 1 à 4 du plan faites, étape 5 installée en
 observation.** Le service `home-rules` est
@@ -12,8 +13,8 @@ installé en service systemd sur le Pi5 ; **l'éditeur est servi par le service*
 des boutons en **actif** : appuis et molette fonctionnent (étape 3 validée par
 l'utilisateur et par le journal). **Étape 5** : nouveau binaire, Telegram et position
 installés avec l'accord de l'utilisateur (18:27Z) ; A3 à A6 enregistrés **en observation**
-(rien n'est envoyé). Le lien du menu de `daly-bms-server` est sur la branche, pas
-encore déployé.
+(rien n'est envoyé). Le lien « 🧩 Règles de la maison » du menu de `daly-bms-server` est
+déployé (§ 2.7).
 
 ## 1. Décisions de l'utilisateur (17/12/2026)
 
@@ -240,6 +241,25 @@ version ajoutée ; A3 à A6 créés en observation, 11 cas de test sur 11 ; `/ap
   faite avec `cp -a` depuis un fichier venu de Windows remettrait 777 : utiliser `cp` (garde
   les droits de la cible) ou `install -m 640 -o pi5compute -g dalybms`.
 
+### 2.7 Fusion et déploiement du lien du menu (17/12, accord de l'utilisateur)
+
+- `main` avancé de `0746b43` à `47e2d7a` (6 commits home-rules, sans commit de fusion) ;
+  `C:\Daly-BMS-Rust` avancé de même (sa branche et ses fichiers non suivis intacts).
+- Entre `be9cb2b` (code en production) et `main`, rien d'autre ne touchait `crates/`,
+  `Cargo.*`, `Makefile` ni les unités : le déploiement n'a ajouté que `base.html`.
+  `contrib/home-rules` n'est pas membre de l'espace de travail Cargo.
+- `bash scripts/deploy-pi5.sh` (sans `--apply-config`) sur le Pi5 à 18:42Z, journal
+  `/home/pi5compute/deploy-20261217-menu-home-rules.log` : `daly-bms` redéployé (binaire),
+  arrêt gracieux puis relance en 1 s, `metrics-store` ouvert aussitôt (l'avertissement
+  « init non détectée » du script est une fausse alerte : la ligne est au journal), 3 BMS en
+  ligne, bilan Telegram de 21:00 envoyé. `energy-manager` : binaire inchangé, mais relancé
+  avec `daly-bms` (son unité est `PartOf=daly-bms.service`) — normal à chaque déploiement de
+  `daly-bms`. Le script s'arrête ensuite à l'étape Grafana (401 sur l'API Grafana, connu),
+  après le déploiement des binaires ; `grafana-server` relancé. Aucun avertissement ni erreur
+  dans `daly-bms` et `energy-manager` depuis. Autres PID de production inchangés.
+- Vérifié dans Chrome sur `http://192.168.1.141:8080/dashboard` : entrée « 🧩 Règles de la
+  maison » (menu Principal), lien `http://192.168.1.141:8092/`, ouvre l'éditeur.
+
 ## 3. Suite
 
 1. **Observer A3 à A6** dans le journal (page Journal ou
@@ -248,13 +268,9 @@ version ajoutée ; A3 à A6 créés en observation, 11 cas de test sur 11 ; `/ap
    bouilloire, entrées et sorties de la salle de bain SDB2 ; puis les passer en actif un
    par un avec l'utilisateur. A6 (surveillance seule) peut passer en actif dès que
    l'utilisateur le souhaite : c'est lui qui enverra le premier message Telegram.
-2. **Lien du menu** « 🧩 Règles de la maison » dans `crates/daly-bms-server/templates/base.html`
-   (adresse posée en JavaScript : même hôte, port 8092) : sur la branche. `daly-bms-server`
-   est un service de production : déploiement seulement après la fusion dans `main`, depuis
-   `main`, avec l'accord de l'utilisateur.
-3. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
+2. Liaisons des autres boutons (B1 canaux 2-3, B2, B3) : choix de l'utilisateur, dans
    l'éditeur (dupliquer `molette-b1-canal1`).
-4. Étapes 6 et 7 du plan.
+3. Étapes 6 et 7 du plan.
 
 ## 4. Pièges relevés
 
