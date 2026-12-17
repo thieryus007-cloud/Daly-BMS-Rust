@@ -71,6 +71,11 @@ acceptés) dans l'onglet « Mise en service » de la page. La passerelle choisit
    `ThreadNetworkDiagnostics.ExtendedPanId`) ; puis mise en service Bluetooth (PASE, attestation,
    certificat, réseau Thread, session CASE en IP), 1 à 2 min. L'appareil n'a que la fabric Pi5 :
    ses commandes sont autorisées d'office (`[control] auto_allow_ble`, fichier `auto_allow.json`).
+   Échec de la seule session CASE (réseau déjà remis à l'appareil) : nouvel essai automatique,
+   une fois, dès que l'appareil s'annonce à nouveau en Bluetooth (60 s au plus). Sa cause est
+   journalisée par la trace de débogage du module `matter_commissioning::driver::commission`,
+   toujours active ; les autres modules de ce crate restent hors du journal (ils tracent le
+   contenu des messages, dont le jeu de données Thread).
 3. Pas d'annonce Bluetooth : mise en service par le réseau IP, l'appareil doit déjà être sur
    Thread ou en Wi-Fi.
    - Appareil géré par HA : HA ouvre une fenêtre de 5 min (« Partager l'appareil », ou la

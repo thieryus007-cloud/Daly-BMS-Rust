@@ -104,11 +104,14 @@ fn prepare_ble(adapter: &str) {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Débogage du seul module de mise en service de matter-commissioning, même avec RUST_LOG
+    // (l'unité systemd le fixe) : il dit pourquoi l'étape CASE a échoué. Jamais tout le crate :
+    // ses autres modules tracent le contenu des messages, dont le jeu de données Thread.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))
+        .add_directive("matter_commissioning::driver::commission=debug".parse()?);
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
+        .with_env_filter(filter)
         .with_target(false)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();

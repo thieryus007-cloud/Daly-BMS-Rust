@@ -17,7 +17,8 @@ matter-controller = { version = "=0.19.0", default-features = false, features = 
 # Recherche préalable de l'appareil en Bluetooth, choix de l'adaptateur, lecture du code
 # d'appairage : mêmes versions que celles de matter-controller.
 matter-ble = { version = "=0.3.4", features = ["central"] }
-matter-commissioning = { version = "=0.11.0", default-features = false }
+# « tracing » : cause d'un échec de l'étape CASE (trace de débogage de son seul module, main.rs).
+matter-commissioning = { version = "=0.11.0", default-features = false, features = ["driver", "tracing"] }
 matter-codec = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal", "process"] }
 rumqttc = { version = "0.25", default-features = false }

@@ -13,15 +13,18 @@ vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
 détail comme le « more-info » de HA (couleur, blancs, historique, activité, renommage),
 mise en service avec l'étape en cours, ping IPv6 de chaque appareil dans l'onglet Réseau
-Matter. `daly-bms-server` compilé depuis 206b60a, déployé le 17/12 10:20Z ; retour arrière :
-`/usr/local/bin/daly-bms-server.bak-20261217-avant-ping` (sans ping ni renommage),
+Matter, molettes BILRESA par canal. `daly-bms-server` compilé depuis 110727c, déployé le 17/12
+11:06Z ; retour arrière : `/usr/local/bin/daly-bms-server.bak-20261217-avant-molette` (molette
+en 9 touches), `…bak-20261217-avant-ping` (sans ping ni renommage),
 `…bak-20261217-avant-miseenservice` (page sans l'étape en cours),
 `…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni historique),
 `…bak-20261216-avant-cartes-ha` (cartes de type Shorai), `…bak-20261216-avant-matter`
 (binaire sans la page). `energy-manager` redémarre avec `daly-bms`
-(`PartOf=daly-bms.service`). Passerelle compilée depuis 206b60a (`nodes.json` : pas d'appuis
-rejoués au redémarrage, profils retenus), redémarrée le 17/12 10:25Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261217-avant-nodecache` (sans `nodes.json` : un bouton
+(`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de la relance automatique
+de l'étape CASE (`nodes.json` : pas d'appuis rejoués au redémarrage, profils retenus),
+redémarrée le 17/12 11:16Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261217-avant-relance-case` (sans relance CASE), puis
+`…bak-20261217-avant-nodecache` (sans `nodes.json` : un bouton
 republie ses anciens appuis à chaque redémarrage), puis `…bak-20261217-avant-ping`,
 `…bak-20261217-avant-ble` avec `/etc/matter-gateway/config.toml.bak-20261217-avant-ble`
 (sans `[ble]`). L'historique Matter commence au 16/12 19:03Z
@@ -428,16 +431,19 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    - Le 17/12 : 3 télécommandes IKEA BILRESA à molette (produit 0x8000, logiciel 1.8.7,
      nœuds 27 à 29), chacune en service en 21 à 31 s, abonnées avec un intervalle maximal
      de 900 s. 9 touches Matter (Switch) : 3 canaux choisis sur l'appareil (bouton sous les
-     voyants, sans événement), et par canal molette dans un sens, dans l'autre et appui
-     central (touches 1-2-3, 4-5-6, 7-8-9, comme le pilote SmartThings `ikea_scroll`). Une
+     voyants, sans événement), et par canal molette dans le sens des aiguilles d'une montre
+     (↻, touches 1, 4, 7 : vérifié par l'utilisateur), dans l'autre (↺, 2, 5, 8) et appui
+     central (3, 6, 9), comme le pilote SmartThings `ikea_scroll`. Une
      rotation arrive en appuis multiples, un appui par cran (`multi_press_complete`, `presses`
      = crans). La page les montre par canal (« Canal 2 · Molette ↻ 3 crans ») et ne liste
      que les fins de geste.
-   - Point ouvert : l'étape CASE peut échouer (« CASE session establishment failed », une
-     fois sur 10 essais arrivés à cette étape le 17/12, réseau calme), 75 s après le début :
-     compatible avec la recherche de l'adresse Thread de l'appareil, limitée à 60 s par
-     matter-commissioning. Relancer la mise en service depuis la page suffit. La cause
-     exacte n'est pas journalisée (trace de débogage de matter-commissioning, non compilée).
+   - L'étape CASE peut échouer (« CASE session establishment failed », une fois sur 10
+     essais arrivés à cette étape le 17/12, réseau calme), 75 s après le début : compatible
+     avec la recherche de l'adresse Thread de l'appareil, limitée à 60 s par
+     matter-commissioning ; une relance immédiate réussit. La passerelle relance donc
+     d'elle-même, une fois (étape « nouvel essai automatique » sur la page), et journalise
+     la cause (« CASE establishment failed », trace de débogage du seul module
+     `matter_commissioning::driver::commission`).
    - Code refusé (« discriminateur … introuvable ») : vérifier que le code vient de la boîte
      de cet appareil, puis débrancher et rebrancher l'appareil (ou tous ceux en attente)
      pour qu'il s'annonce à nouveau.

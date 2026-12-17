@@ -8,7 +8,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use matter_ble::advert::CommissionableAdvert;
 use matter_ble::central::{BleCentral, CentralError};
 use matter_codec::Tag;
-use matter_commissioning::{parse_manual_code, parse_qr, SetupPayload};
+use matter_commissioning::driver::DriverError;
+use matter_commissioning::{parse_manual_code, parse_qr, CommissioningError, SetupPayload};
 use matter_controller::{
     AttributePath, AttributeReport, CommandPath, EventPath, EventReport, ImStatus,
     InvokeResult, MatterController, NetworkCredentials, NodeInfo, ReadPath, SubscriptionEvent,
@@ -36,6 +37,10 @@ const COMMISSION_TIMEOUT: Duration = Duration::from_secs(180);
 /// Garde-fou d'une mise en service Bluetooth (recherche 60 s au plus, PASE, attestation, réseau
 /// Thread, session CASE) ; un nœud qui aboutit après est rattrapé.
 const BLE_COMMISSION_TIMEOUT: Duration = Duration::from_secs(300);
+/// Nouvel essai après un échec de l'étape CASE : attente, puis nouvelle annonce Bluetooth de
+/// l'appareil (il se remet en attente de mise en service une fois l'essai abandonné).
+const CASE_RETRY_DELAY: Duration = Duration::from_secs(5);
+const CASE_RETRY_SCAN: Duration = Duration::from_secs(60);
 /// Attente de la réponse HTTP (daly-bms-server abandonne à 200 s). Au-delà, la mise en service
 /// continue et son résultat est publié dans `gateway/stats` (`commissioning`).
 const HTTP_WAIT: Duration = Duration::from_secs(190);
@@ -162,6 +167,19 @@ impl NodeEntry {
             dirty: true,
         }
     }
+}
+
+/// Résultat d'un essai de mise en service (délai dépassé, échec ou nœud mis en service).
+type Attempt = Result<Result<NodeInfo, matter_controller::Error>, tokio::time::error::Elapsed>;
+
+/// Échec de l'étape CASE, la dernière de la mise en service (réseau déjà remis à l'appareil).
+fn is_case_failure(res: &Attempt) -> bool {
+    matches!(
+        res,
+        Ok(Err(matter_controller::Error::Driver(DriverError::Commissioning(
+            CommissioningError::CaseEstablishmentFailed
+        ))))
+    )
 }
 
 /// Types de l'appareil reçus (Descriptor) : son profil se calcule.
@@ -729,14 +747,20 @@ impl Gateway {
             }
         };
         let (res, limit) = if ble {
-            self.set_phase("dataset", "lecture du jeu de données Thread sur un OTBR").await;
-            let dataset = self.thread_dataset().await?;
-            self.set_phase("ble_commission", "mise en service Bluetooth puis Thread (1 à 2 min)")
-                .await;
-            let fut = self
-                .controller
-                .commission_ble(code, NetworkCredentials::Thread(dataset), label.clone());
-            (tokio::time::timeout(BLE_COMMISSION_TIMEOUT, fut).await, BLE_COMMISSION_TIMEOUT)
+            let mut res = self.ble_attempt(code, label.clone()).await?;
+            if is_case_failure(&res) {
+                // Réseau Thread remis à l'appareil, mais session CASE impossible (en général, son
+                // adresse Thread pas trouvée dans les 60 s de matter-commissioning) : l'appareil
+                // se remet en attente de mise en service, une relance réussit.
+                tracing::warn!("étape CASE échouée : nouvel essai automatique");
+                self.set_phase("ble_retry", "étape CASE échouée : nouvel essai automatique").await;
+                tokio::time::sleep(CASE_RETRY_DELAY).await;
+                match ble_find(payload, CASE_RETRY_SCAN).await {
+                    Ok(_) => res = self.ble_attempt(code, label.clone()).await?,
+                    Err(e) => tracing::warn!("pas de nouvel essai, plus d'annonce Bluetooth : {e}"),
+                }
+            }
+            (res, BLE_COMMISSION_TIMEOUT)
         } else {
             self.set_phase("ip_commission", "mise en service par le réseau IP").await;
             let fut = self.controller.commission(code, label.clone());
@@ -827,6 +851,15 @@ impl Gateway {
                 }
             }
         });
+    }
+
+    /// Un essai de mise en service Bluetooth puis Thread, jeu de données lu sur un OTBR.
+    async fn ble_attempt(&self, code: &str, label: Option<String>) -> Result<Attempt, ApiError> {
+        self.set_phase("dataset", "lecture du jeu de données Thread sur un OTBR").await;
+        let dataset = self.thread_dataset().await?;
+        self.set_phase("ble_commission", "mise en service Bluetooth puis Thread (1 à 2 min)").await;
+        let fut = self.controller.commission_ble(code, NetworkCredentials::Thread(dataset), label);
+        Ok(tokio::time::timeout(BLE_COMMISSION_TIMEOUT, fut).await)
     }
 
     /// Jeu de données Thread actif, lu sur un OTBR (ceux en ligne d'abord) et gardé en mémoire.
@@ -1090,7 +1123,18 @@ fn skipped(p: &AttributePath) -> bool {
 mod tests {
     use std::time::Duration;
 
-    use super::{parse_code, redact, resync_delay, RESYNC_MIN_GAP};
+    use super::{
+        is_case_failure, parse_code, redact, resync_delay, CommissioningError, DriverError, RESYNC_MIN_GAP,
+    };
+
+    #[test]
+    fn only_case_failures_are_retried() {
+        let case = matter_controller::Error::Driver(DriverError::Commissioning(
+            CommissioningError::CaseEstablishmentFailed,
+        ));
+        assert!(is_case_failure(&Ok(Err(case))));
+        assert!(!is_case_failure(&Ok(Err(matter_controller::Error::ControllerStopped))));
+    }
 
     #[test]
     fn full_resyncs_are_spaced() {
