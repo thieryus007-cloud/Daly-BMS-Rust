@@ -207,3 +207,7 @@ pour zen-engine) :
 4. décision de l'utilisateur : GoRules seul, logic-mesh seul, ou les deux (tables GoRules
    pour décider, blocs logic-mesh pour la régulation à état) — la combinaison couvrirait le
    mieux les besoins, au prix de deux éditeurs.
+
+Suite : l'utilisateur a proposé un plan « Logic-Mesh comme socle, bloc `DecisionTable`
+encapsulant zen-engine » ; sa version révisée (hébergée dans home-rules, pas dans
+`energy-manager`) est [PLAN-decision-et-regulation.md](PLAN-decision-et-regulation.md).

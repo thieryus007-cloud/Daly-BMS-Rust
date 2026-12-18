@@ -6,7 +6,9 @@ suite. Plan complet et règles de travail :
 Énergie, chauffe-eau et climatiseurs Shorai en observation :
 [PROPOSITION-home-rules-energie-shorai.md](PROPOSITION-home-rules-energie-shorai.md) ;
 composants à ajouter et bilan d'une bascule sur GoRules seul :
-[ETUDE-bascule-gorules-chauffe-eau-shorai.md](ETUDE-bascule-gorules-chauffe-eau-shorai.md).
+[ETUDE-bascule-gorules-chauffe-eau-shorai.md](ETUDE-bascule-gorules-chauffe-eau-shorai.md) ;
+plan révisé « décision (ZEN) + régulation (Logic-Mesh) dans home-rules », phases 0 à 7,
+aucune démarrée : [PLAN-decision-et-regulation.md](PLAN-decision-et-regulation.md).
 Code : `contrib/home-rules/` (service Rust, éditeur `ui/`, exemples), banc de l'éditeur
 `scripts/home-rules-page-bench/`.
 
@@ -25,7 +27,8 @@ de chauffe et rallumage 60 s après, A5 : extinctions et messages au journal) et
 premier cycle de lavage ; 2) relevé des automatismes en parallèle d'energy-manager
 (chauffe-eau-observation, shorai-31/32/33-observation : part « identique », écarts
 expliqués), puis décision « GoRules, logic-mesh ou autre » avec l'utilisateur
-(docs/ETUDE-bascule-gorules-chauffe-eau-shorai.md, § 5 et § 6) ;
+(docs/ETUDE-bascule-gorules-chauffe-eau-shorai.md, § 5 et § 6 ; plan révisé
+docs/PLAN-decision-et-regulation.md, phase 0 sur accord de l'utilisateur) ;
 3) suite du § 6 du document de transition.
 Document de transition à 85 % du contexte (local et GitHub).
 ```
@@ -261,7 +264,11 @@ messages seulement en actif.
    ajouter, avantages, inconvénients et recommandation (décision dans GoRules, exécution
    gardée en Rust dans `energy-manager` devenu pilote) : ETUDE-bascule-gorules-chauffe-eau-shorai.md ;
    alternative proposée par l'utilisateur, logic-mesh (moteur de blocs à état), et essai
-   proposé : même document, § 6.
+   proposé : même document, § 6. Plan de l'utilisateur révisé (ZEN dans un bloc
+   `DecisionTable` de Logic-Mesh, le tout dans home-rules et non dans `energy-manager`,
+   `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
+   PLAN-decision-et-regulation.md ; prochaine étape : sa phase 0 (liste des fonctionnalités,
+   test de capture et de restauration de l'état des blocs).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
