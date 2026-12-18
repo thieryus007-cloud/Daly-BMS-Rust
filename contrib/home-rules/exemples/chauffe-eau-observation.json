@@ -1,0 +1,781 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "mesures",
+      "type": "expressionNode",
+      "name": "Mesures",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "mesures1",
+            "key": "soc",
+            "value": "objets.batterie.soc_pct"
+          },
+          {
+            "id": "mesures2",
+            "key": "moy_w",
+            "value": "objets.batterie.power_w_moy_300s"
+          },
+          {
+            "id": "mesures3",
+            "key": "irr",
+            "value": "objets.irradiance.irradiance_wm2"
+          },
+          {
+            "id": "mesures4",
+            "key": "temp",
+            "value": "objets.chauffe_eau.temp_c"
+          },
+          {
+            "id": "mesures5",
+            "key": "mode_actuel",
+            "value": "objets.chauffe_eau.mode ?? 0"
+          },
+          {
+            "id": "mesures6",
+            "key": "bridees",
+            "value": "objets.mppt.bridees ?? 0"
+          },
+          {
+            "id": "mesures7",
+            "key": "reseau",
+            "value": "objets.multiplus.ignore_ac_in == 0"
+          },
+          {
+            "id": "mesures8",
+            "key": "donnees_ok",
+            "value": "objets.batterie.soc_pct != null and objets.batterie.power_w_moy_300s != null and objets.multiplus.ignore_ac_in != null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "conditions",
+      "type": "expressionNode",
+      "name": "Conditions (seuils d'energy-manager)",
+      "position": {
+        "x": 520,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "conditions1",
+            "key": "soc_bas",
+            "value": "(soc ?? 0) < 90"
+          },
+          {
+            "id": "conditions2",
+            "key": "irr_faible",
+            "value": "(irr ?? 0) < 200"
+          },
+          {
+            "id": "conditions3",
+            "key": "cuve_chaude",
+            "value": "(temp ?? 0) >= 60"
+          },
+          {
+            "id": "conditions4",
+            "key": "bridee",
+            "value": "(soc ?? 0) >= 98 and bridees > 0"
+          },
+          {
+            "id": "conditions5",
+            "key": "decharge",
+            "value": "(moy_w ?? 0) < -50 and ((soc ?? 0) < 98 or bridees == 0)"
+          },
+          {
+            "id": "conditions6",
+            "key": "pleine",
+            "value": "(soc ?? 0) > 95 or (mode_actuel == 2 and (soc ?? 0) >= 92)"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "table",
+      "type": "decisionTableNode",
+      "name": "Mode voulu",
+      "position": {
+        "x": 780,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "d",
+            "name": "Données",
+            "field": "donnees_ok"
+          },
+          {
+            "id": "r",
+            "name": "Réseau",
+            "field": "reseau"
+          },
+          {
+            "id": "s",
+            "name": "SOC bas",
+            "field": "soc_bas"
+          },
+          {
+            "id": "i",
+            "name": "Irradiance faible",
+            "field": "irr_faible"
+          },
+          {
+            "id": "c",
+            "name": "Cuve chaude",
+            "field": "cuve_chaude"
+          },
+          {
+            "id": "x",
+            "name": "Décharge",
+            "field": "decharge"
+          },
+          {
+            "id": "p",
+            "name": "Batterie pleine",
+            "field": "pleine"
+          },
+          {
+            "id": "m",
+            "name": "Mode relu",
+            "field": "mode_actuel"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "v",
+            "name": "Mode voulu (0 VACATION, 1 HEAT_PUMP, 2 TURBO)",
+            "field": "voulu"
+          },
+          {
+            "id": "w",
+            "name": "Raison",
+            "field": "raison"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r1",
+            "d": "false",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "mode_actuel",
+            "w": "\"données manquantes : mode conservé\""
+          },
+          {
+            "_id": "r2",
+            "d": "",
+            "r": "true",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "0",
+            "w": "\"réseau connecté\""
+          },
+          {
+            "_id": "r3",
+            "d": "",
+            "r": "",
+            "s": "true",
+            "i": "",
+            "c": "",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "0",
+            "w": "\"SOC bas\""
+          },
+          {
+            "_id": "r4",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "true",
+            "c": "",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "0",
+            "w": "\"irradiance faible\""
+          },
+          {
+            "_id": "r5",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "true",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "0",
+            "w": "\"cuve à température cible\""
+          },
+          {
+            "_id": "r6",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "true",
+            "p": "",
+            "m": "2",
+            "v": "1",
+            "w": "\"batterie en décharge\""
+          },
+          {
+            "_id": "r7",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "true",
+            "p": "",
+            "m": "",
+            "v": "0",
+            "w": "\"batterie en décharge\""
+          },
+          {
+            "_id": "r8",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "",
+            "p": "true",
+            "m": "",
+            "v": "2",
+            "w": "\"batterie pleine\""
+          },
+          {
+            "_id": "r9",
+            "d": "",
+            "r": "",
+            "s": "",
+            "i": "",
+            "c": "",
+            "x": "",
+            "p": "",
+            "m": "",
+            "v": "1",
+            "w": "\"conditions OK\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "comparaison",
+      "type": "expressionNode",
+      "name": "Comparaison avec energy-manager",
+      "position": {
+        "x": 1040,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "comparaison1",
+            "key": "ecart",
+            "value": "voulu != mode_actuel"
+          },
+          {
+            "id": "comparaison2",
+            "key": "note",
+            "value": "(voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel]"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1300,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "mesures"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "mesures",
+      "targetId": "conditions"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "conditions",
+      "targetId": "table"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "table",
+      "targetId": "comparaison"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "comparaison",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "chauffe-eau-observation",
+    "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
+    "description": "Toutes les 5 min (et à chaque changement de mode relu), calcule le mode que la règle d'energy-manager devrait choisir (VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, et le compare au mode relu. Ne commande rien : le chauffe-eau reste piloté par energy-manager (sortie réservée). Sert à juger si GoRules convient pour cette règle.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "batterie": "victron:smartshunt",
+      "multiplus": "victron:multiplus",
+      "irradiance": "capteur:irradiance",
+      "chauffe_eau": "lg:chauffe-eau",
+      "mppt": "victron:mppt"
+    },
+    "declencheurs": [
+      {
+        "type": "intervalle",
+        "secondes": 300
+      },
+      {
+        "type": "etat",
+        "objet": "chauffe_eau",
+        "cle": "mode"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "SOC 96 %, soleil, pas de décharge : TURBO (batterie pleine)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 2,
+          "raison": "batterie pleine"
+        }
+      },
+      {
+        "nom": "SOC 93 % en TURBO : reste TURBO (hystérésis 92 %)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 2,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 2,
+          "raison": "batterie pleine"
+        }
+      },
+      {
+        "nom": "SOC 93 % en HEAT_PUMP : HEAT_PUMP",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "raison": "conditions OK"
+        }
+      },
+      {
+        "nom": "SOC 85 % : VACATION (SOC bas)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 85,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 0,
+          "raison": "SOC bas"
+        }
+      },
+      {
+        "nom": "irradiance 150 W/m² : VACATION",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 150
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 0,
+          "raison": "irradiance faible"
+        }
+      },
+      {
+        "nom": "cuve à 60 °C : VACATION",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 60,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 0,
+          "raison": "cuve à température cible"
+        }
+      },
+      {
+        "nom": "décharge −120 W en TURBO : un cran, HEAT_PUMP",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w": 120,
+              "power_w_moy_300s": -120
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 2,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "raison": "batterie en décharge"
+        }
+      },
+      {
+        "nom": "décharge −120 W, SOC 99 %, MPPT bridé : non imputée, TURBO",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 99,
+              "power_w": 120,
+              "power_w_moy_300s": -120
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 2,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 2,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 2,
+          "raison": "batterie pleine"
+        }
+      },
+      {
+        "nom": "moyenne batterie pas encore couverte : mode conservé",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w": 120,
+              "power_w_moy_300s": null
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "raison": "données manquantes : mode conservé"
+        }
+      }
+    ]
+  }
+}

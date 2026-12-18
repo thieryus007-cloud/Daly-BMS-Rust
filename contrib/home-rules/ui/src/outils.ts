@@ -113,6 +113,11 @@ export const GENRES: Record<string, { nom: string; icone: string }> = {
   climat: { nom: 'Climat', icone: '🌡️' },
   luminosite: { nom: 'Luminosité', icone: '🔆' },
   capteur: { nom: 'Capteur', icone: '📡' },
+  batterie: { nom: 'Batterie', icone: '🔋' },
+  solaire: { nom: 'Solaire', icone: '☀️' },
+  irradiance: { nom: 'Irradiance', icone: '🌤️' },
+  'chauffe-eau': { nom: 'Chauffe-eau', icone: '🚿' },
+  energie: { nom: 'Énergie', icone: '⚡' },
   autre: { nom: 'Autre', icone: '•' },
 };
 

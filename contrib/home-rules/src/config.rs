@@ -1,5 +1,6 @@
 //! Configuration (`/etc/home-rules/config.toml`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -21,6 +22,68 @@ pub struct Config {
     pub lieu: Option<Lieu>,
     #[serde(default)]
     pub telegram: Option<Telegram>,
+    /// Objets en lecture seule tirés de sujets MQTT quelconques (énergie, chauffe-eau, Toshiba…).
+    #[serde(default)]
+    pub objets_mqtt: Vec<ObjetMqtt>,
+    /// Objet agrégé des chargeurs solaires Victron (« MPPT global »).
+    #[serde(default)]
+    pub mppt: Option<Mppt>,
+}
+
+/// Objet décrit sujet par sujet : `valeurs` associe une clé de l'objet à un sujet MQTT
+/// (`+` admis ; `sujet#/pointeur/json` pour n'en prendre qu'une partie ; la clé `"*"` fusionne
+/// un objet JSON entier). Une charge Venus `{"value": x}` donne `x`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjetMqtt {
+    /// Identifiant stable, `famille:nom` (`victron:smartshunt`) ; jamais `matter:` ni `ble:`.
+    pub id: String,
+    pub nom: String,
+    #[serde(default = "genre_capteur")]
+    pub genre: String,
+    #[serde(default)]
+    pub valeurs: BTreeMap<String, String>,
+    /// Sujet de disponibilité (`online`, `Online`, `1`, `true` → disponible). Absent :
+    /// disponible dès la première valeur.
+    #[serde(default)]
+    pub disponibilite: Option<String>,
+    /// Moyennes glissantes (pondérées par le temps) : clé → fenêtres en secondes ; ajoute
+    /// `<clé>_moy_<N>s`, nulle tant que la fenêtre n'est pas couverte à 90 %.
+    #[serde(default)]
+    pub moyennes: BTreeMap<String, Vec<u64>>,
+}
+
+fn genre_capteur() -> String {
+    "capteur".into()
+}
+
+/// Chargeurs solaires Victron (`N/<portail>/solarcharger/<instance>/…`) réunis en un objet.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mppt {
+    #[serde(default = "id_mppt")]
+    pub id: String,
+    #[serde(default = "nom_mppt")]
+    pub nom: String,
+    /// Instances suivies ; vide : toutes celles qui publient.
+    #[serde(default)]
+    pub instances: Vec<u32>,
+    /// Au-delà, les valeurs d'un chargeur ne comptent plus (`nb_frais`, `bridees`…).
+    #[serde(default = "d90i")]
+    pub frais_s: i64,
+    /// Fenêtres (s) des moyennes de `pv_w`.
+    #[serde(default)]
+    pub moyennes: Vec<u64>,
+}
+
+fn id_mppt() -> String {
+    "victron:mppt".into()
+}
+fn nom_mppt() -> String {
+    "MPPT (global)".into()
+}
+fn d90i() -> i64 {
+    90
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -149,7 +212,48 @@ impl Config {
         let texte = std::fs::read_to_string(chemin)
             .with_context(|| format!("lecture de {}", chemin.display()))?;
         let c: Self = toml::from_str(&texte).with_context(|| format!("{}", chemin.display()))?;
+        c.verifier().with_context(|| format!("{}", chemin.display()))?;
         Ok(c)
+    }
+
+    /// Objets MQTT : identifiants uniques, hors des familles des passerelles, sujets non vides.
+    pub(crate) fn verifier(&self) -> anyhow::Result<()> {
+        let mut vus = BTreeSet::new();
+        let ids = self.objets_mqtt.iter().map(|o| o.id.as_str()).chain(self.mppt.as_ref().map(|m| m.id.as_str()));
+        for id in ids {
+            anyhow::ensure!(
+                !id.is_empty() && !id.starts_with("matter:") && !id.starts_with("ble:"),
+                "objet MQTT « {id} » : identifiant vide ou réservé aux passerelles (matter:, ble:)"
+            );
+            anyhow::ensure!(vus.insert(id), "objet MQTT « {id} » décrit deux fois");
+        }
+        for o in &self.objets_mqtt {
+            anyhow::ensure!(!o.valeurs.is_empty(), "objet MQTT « {} » : aucune valeur", o.id);
+            for (cle, sujet) in &o.valeurs {
+                anyhow::ensure!(!sujet.split('#').next().unwrap_or("").is_empty(), "objet « {} », clé « {cle} » : sujet vide", o.id);
+            }
+            for (cle, f) in &o.moyennes {
+                anyhow::ensure!(o.valeurs.contains_key(cle), "objet « {} » : moyenne de « {cle} », clé inconnue", o.id);
+                anyhow::ensure!(f.iter().all(|s| *s > 0), "objet « {} » : fenêtre de moyenne nulle", o.id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sujets MQTT des objets décrits dans la configuration (sans les pointeurs JSON).
+    pub fn sujets_objets(&self) -> Vec<String> {
+        let mut s = BTreeSet::new();
+        for o in &self.objets_mqtt {
+            for sujet in o.valeurs.values().chain(o.disponibilite.iter()) {
+                s.insert(sujet.split('#').next().unwrap_or("").to_string());
+            }
+        }
+        if self.mppt.is_some() {
+            for f in crate::sources::CHAMPS_MPPT {
+                s.insert(format!("N/+/solarcharger/+/{f}"));
+            }
+        }
+        s.into_iter().filter(|x| !x.is_empty()).collect()
     }
 
     pub fn dossier_automatismes(&self) -> PathBuf {

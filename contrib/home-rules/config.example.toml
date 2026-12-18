@@ -41,3 +41,118 @@ profondeur_cascade = 3
 # (LoadCredential) : jeton = "…" et conversation = "…". Jamais dans ce fichier-ci.
 # [telegram]
 # fichier_secret = "/run/credentials/home-rules.service/telegram"
+
+# ── Objets en lecture seule tirés de MQTT (énergie, chauffe-eau, climatiseurs) ─────────────
+# Aucun n'est commandable : seule la famille Matter l'est (garde-fou de runtime.rs). Dans
+# `valeurs`, une clé de l'objet → un sujet MQTT (`+` admis) ; `sujet#/pointeur` ne prend
+# qu'une partie d'un JSON ; la clé "*" fusionne un objet JSON entier ; une charge Venus
+# {"value": x} donne x. `moyennes` : clé → fenêtres en secondes ; ajoute `<clé>_moy_<N>s`
+# (pondérée par le temps, nulle tant que la fenêtre n'est pas couverte à 90 %).
+# Un déclencheur « etat » sans condition sur une valeur qui change chaque seconde serait
+# suspendu par le débit (60 évaluations/min) : préférer une condition ou un « intervalle ».
+
+[[objets_mqtt]]
+id = "victron:smartshunt"
+nom = "SmartShunt (batterie)"
+genre = "batterie"
+[objets_mqtt.valeurs]
+soc_pct = "N/+/battery/274/Soc"
+power_w = "N/+/battery/274/Dc/0/Power"
+current_a = "N/+/battery/274/Dc/0/Current"
+voltage_v = "N/+/battery/274/Dc/0/Voltage"
+time_to_go_s = "N/+/battery/274/TimeToGo"
+[objets_mqtt.moyennes]
+power_w = [60, 300]
+
+[[objets_mqtt]]
+id = "victron:multiplus"
+nom = "MultiPlus (VE.Bus)"
+genre = "energie"
+[objets_mqtt.valeurs]
+ignore_ac_in = "N/+/vebus/276/Ac/State/IgnoreAcIn1"   # 0 : réseau connecté
+
+[[objets_mqtt]]
+id = "capteur:irradiance"
+nom = "Irradiance (PRALRAN)"
+genre = "irradiance"
+[objets_mqtt.valeurs]
+irradiance_wm2 = "santuario/irradiance/raw"
+[objets_mqtt.moyennes]
+irradiance_wm2 = [300]
+
+# Mode relu par energy-manager : 0 VACATION, 1 HEAT_PUMP, 2 TURBO ; puissance par le Tongou « LG ».
+[[objets_mqtt]]
+id = "lg:chauffe-eau"
+nom = "Chauffe-eau LG"
+genre = "chauffe-eau"
+[objets_mqtt.valeurs]
+mode = "santuario/em/water_heater/mode"
+temp_c = "santuario/em/water_heater/temp"
+cible_c = "santuario/em/water_heater/target"
+power_w = "santuario/tasmota/tongou_B459B8/power"
+relais = "santuario/tasmota/tongou_B459B8/state"
+energie_jour_kwh = "santuario/tasmota/tongou_B459B8/energy_today"
+[objets_mqtt.moyennes]
+power_w = [300]
+
+# Climatiseurs : état de l'unité, réglage et statut de la règle d'hiver d'energy-manager.
+[[objets_mqtt]]
+id = "toshiba:Shorai-31"
+nom = "Shorai-31"
+genre = "climat"
+disponibilite = "santuario/toshiba/Shorai-31/availability"
+[objets_mqtt.valeurs]
+"*" = "santuario/toshiba/Shorai-31/state"
+regle = "santuario/toshiba_rules/status#/units/Shorai-31"
+reglage = "santuario/toshiba_rules/config#/units/Shorai-31"
+temp_piece_c = "santuario/toshiba_rules/room/Shorai-31"
+
+[[objets_mqtt]]
+id = "toshiba:Shorai-32"
+nom = "Shorai-32"
+genre = "climat"
+disponibilite = "santuario/toshiba/Shorai-32/availability"
+[objets_mqtt.valeurs]
+"*" = "santuario/toshiba/Shorai-32/state"
+regle = "santuario/toshiba_rules/status#/units/Shorai-32"
+reglage = "santuario/toshiba_rules/config#/units/Shorai-32"
+temp_piece_c = "santuario/toshiba_rules/room/Shorai-32"
+
+[[objets_mqtt]]
+id = "toshiba:Shorai-33"
+nom = "Shorai-33"
+genre = "climat"
+disponibilite = "santuario/toshiba/Shorai-33/availability"
+[objets_mqtt.valeurs]
+"*" = "santuario/toshiba/Shorai-33/state"
+regle = "santuario/toshiba_rules/status#/units/Shorai-33"
+reglage = "santuario/toshiba_rules/config#/units/Shorai-33"
+temp_piece_c = "santuario/toshiba_rules/room/Shorai-33"
+
+[[objets_mqtt]]
+id = "toshiba:budget"
+nom = "Climatisation : unité extérieure et budget"
+genre = "energie"
+[objets_mqtt.valeurs]
+power_w = "santuario/tasmota/tongou_3BC764/power"
+moy15_regle_w = "santuario/toshiba_rules/status#/avg15_w"
+saison = "santuario/toshiba_rules/status#/season"
+budget_w = "santuario/toshiba_rules/config#/budget_w"
+demarrage_sous_w = "santuario/toshiba_rules/config#/start_below_w"
+stabilisation_min = "santuario/toshiba_rules/config#/settle_min"
+arret_min_min = "santuario/toshiba_rules/config#/shed_min_off_min"
+hiver_debut = "santuario/toshiba_rules/config#/winter_start"
+hiver_fin = "santuario/toshiba_rules/config#/winter_end"
+[objets_mqtt.moyennes]
+power_w = [900]
+
+# « MPPT global » : les chargeurs solaires réunis (N/<portail>/solarcharger/<instance>/…).
+# pv_w (somme), rendement_jour_kwh, nb, nb_frais, bridees (MppOperationMode 1 et état 4, 5,
+# 6 ou 252, comme la « production bridée » d'energy-manager), suivi_mpp (mode 2), pleins
+# (état 4 à 6), chargeurs (détail), pv_w_moy_<N>s.
+[mppt]
+id = "victron:mppt"
+nom = "MPPT (global)"
+instances = [273, 288, 289, 290, 291, 292]
+frais_s = 90
+moyennes = [300]

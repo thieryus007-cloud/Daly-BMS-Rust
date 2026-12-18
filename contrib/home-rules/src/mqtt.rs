@@ -1,5 +1,6 @@
-//! Abonnement MQTT : états et événements des passerelles Matter et BLE. Le service publie son
-//! statut (`<prefixe>/status`, testament `offline`) et ses compteurs (`<prefixe>/stats`).
+//! Abonnement MQTT : états et événements des passerelles Matter et BLE, et sujets des objets
+//! décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`). Le service publie son statut
+//! (`<prefixe>/status`, testament `offline`) et ses compteurs (`<prefixe>/stats`).
 
 use std::time::Duration;
 
@@ -24,12 +25,13 @@ pub fn demarrer(config: &Config, tx: mpsc::Sender<Message>) -> AsyncClient {
     opts.set_last_will(LastWill::new(statut.clone(), "offline", QoS::AtLeastOnce, true));
     let (client, mut boucle) = AsyncClient::new(opts, 256);
     let c = client.clone();
+    let sujets: Vec<String> = SUJETS.iter().map(|s| s.to_string()).chain(config.sujets_objets()).collect();
     tokio::spawn(async move {
         loop {
             match boucle.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                    for s in SUJETS {
-                        if let Err(e) = c.try_subscribe(*s, QoS::AtLeastOnce) {
+                    for s in &sujets {
+                        if let Err(e) = c.try_subscribe(s.as_str(), QoS::AtLeastOnce) {
                             tracing::warn!("abonnement {s} : {e}");
                         }
                     }

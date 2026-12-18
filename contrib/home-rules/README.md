@@ -2,8 +2,11 @@
 
 Moteur de règles de la maison sur le Pi5 : chaque automatisme est un graphe de décision
 GoRules (format JDM, crate `zen-engine` 2.1.8), déclenché par les états et les appuis publiés
-sur MQTT par `matter-gateway` et `ble-gateway`. Un automatisme = un fichier JSON (le graphe et
-la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou dans l'éditeur.
+sur MQTT par `matter-gateway` et `ble-gateway`, et par les objets en lecture seule décrits dans
+la configuration (`[[objets_mqtt]]` : énergie Victron, chauffe-eau, irradiance, climatiseurs ;
+`[mppt]` : chargeurs solaires réunis, voir `config.example.toml`). Un automatisme = un fichier
+JSON (le graphe et la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou
+dans l'éditeur.
 
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)

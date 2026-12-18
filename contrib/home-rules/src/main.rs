@@ -16,6 +16,7 @@ mod mqtt;
 mod objets;
 mod runtime;
 mod soleil;
+mod sources;
 
 use std::path::PathBuf;
 use std::sync::Arc;

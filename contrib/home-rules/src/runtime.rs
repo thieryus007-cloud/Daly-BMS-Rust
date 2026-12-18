@@ -17,6 +17,7 @@ use crate::journal::{maintenant_ms, Journal};
 use crate::lieux::Lieux;
 use crate::moteur::{Evaluation, Moteur};
 use crate::objets::{self, Appui, Catalogue};
+use crate::sources::Sources;
 
 /// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
 const FENETRE_CASCADE_MS: i64 = 5_000;
@@ -242,6 +243,8 @@ pub struct Runtime {
     executeur: Executeur,
     mqtt: Option<rumqttc::AsyncClient>,
     catalogue: Catalogue,
+    /// Objets MQTT de la configuration (énergie, chauffe-eau, Toshiba…), en lecture seule.
+    sources: Sources,
     lieux: Lieux,
     auts: BTreeMap<String, Aut>,
     erreurs_fichiers: Vec<(String, String)>,
@@ -274,6 +277,7 @@ impl Runtime {
         mqtt: Option<rumqttc::AsyncClient>,
     ) -> anyhow::Result<Self> {
         let lieux = Lieux::lire(&config.donnees.dossier.join("lieux.json"))?;
+        let sources = Sources::new(&config);
         let mut r = Self {
             config,
             moteur,
@@ -281,6 +285,7 @@ impl Runtime {
             executeur,
             mqtt,
             catalogue: Catalogue::new(),
+            sources,
             lieux,
             auts: BTreeMap::new(),
             erreurs_fichiers: Vec::new(),
@@ -388,7 +393,17 @@ impl Runtime {
                     }
                 }
             }
-            _ => {}
+            _ => {
+                for o in self.sources.recu(sujet, charge, maintenant_ms()) {
+                    let oid = o.id.clone();
+                    let ancien = self.catalogue.get(&oid).map(|x| x.vue(&self.lieux, maintenant_s));
+                    let nouveau = o.vue(&self.lieux, maintenant_s);
+                    self.catalogue.insert(oid.clone(), o);
+                    if self.arme {
+                        self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
+                    }
+                }
+            }
         }
     }
 
@@ -712,6 +727,16 @@ impl Runtime {
         if envoyer {
             self.envoyer(&mut rapport).await;
         }
+        // Décisions comptées dans tous les états (avant : seulement en actif, `observees`
+        // restait donc à 0).
+        for r in &rapport {
+            match r.get("decision").and_then(Value::as_str) {
+                Some("observation") => self.compteurs.observees += 1,
+                Some("refusee") => self.compteurs.refusees += 1,
+                Some("ignoree") => self.compteurs.ignorees += 1,
+                _ => {}
+            }
+        }
         for m in &s.notifications {
             let decision = if !envoyer {
                 json!({"notification": m, "decision": "observation"})
@@ -876,14 +901,6 @@ impl Runtime {
                         rapport[i]["raison"] = json!(e);
                     }
                 }
-            }
-        }
-        for r in rapport.iter() {
-            match r.get("decision").and_then(Value::as_str) {
-                Some("observation") => self.compteurs.observees += 1,
-                Some("refusee") => self.compteurs.refusees += 1,
-                Some("ignoree") => self.compteurs.ignorees += 1,
-                _ => {}
             }
         }
     }

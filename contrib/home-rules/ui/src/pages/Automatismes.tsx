@@ -16,15 +16,31 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { aller } from '../App';
 import { api, ErreurApi } from '../api';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { MODELES } from '../modeles';
-import { date, depuis, ID_VALIDE, idLibre, resumeDeclencheur, slug } from '../outils';
-import type { Contenu, EtatAut, FicheAut, ListeAut, ResultatTest } from '../types';
+import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, resumeDeclencheur, slug } from '../outils';
+import type { Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatTest } from '../types';
+
+/** Filtres de la liste, gardés pendant la session (retour depuis l'éditeur). */
+type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string };
+const CLE_FILTRES = 'home-rules.filtres-automatismes';
+const SANS_FILTRE: Filtres = { recherche: '', etats: [], genres: [] };
+
+function lireFiltres(): Filtres {
+  try {
+    return { ...SANS_FILTRE, ...JSON.parse(sessionStorage.getItem(CLE_FILTRES) ?? '{}') };
+  } catch {
+    return SANS_FILTRE;
+  }
+}
+
+/** Minuscules sans accents : « présence » se trouve en tapant « presence ». */
+const plat = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function listeEchecs(tests?: ResultatTest[]) {
   const e = (tests ?? []).filter((t) => !t.ok);
@@ -210,11 +226,54 @@ const Creation: React.FC<{
 
 export const Automatismes: React.FC = () => {
   const { message } = App.useApp();
-  const { parId } = useCatalogue();
+  const { parId, lieux } = useCatalogue();
   const [liste, setListe] = useState<ListeAut>({ automatismes: [], erreurs: [] });
   const [charge, setCharge] = useState(true);
   const [creation, setCreation] = useState(false);
   const [source, setSource] = useState<Contenu | null>(null);
+  const [filtres, setFiltres] = useState<Filtres>(lireFiltres);
+  const filtrer = (f: Partial<Filtres>) => setFiltres((x) => ({ ...x, ...f }));
+
+  useEffect(() => {
+    sessionStorage.setItem(CLE_FILTRES, JSON.stringify(filtres));
+  }, [filtres]);
+
+  const objetsDe = useCallback(
+    (a: FicheAut): Objet[] => Object.values(a.objets).flatMap((id) => (parId[id] ? [parId[id]] : [])),
+    [parId],
+  );
+
+  // Texte cherché : nom, identifiant, description, rôles, objets (nom et identifiant), déclencheurs.
+  const lignes = useMemo(() => {
+    // Plusieurs mots : tous doivent se trouver, dans n'importe quel ordre.
+    const mots = plat(filtres.recherche).split(/\s+/).filter(Boolean);
+    return liste.automatismes.filter((a) => {
+      if (filtres.etats.length && !filtres.etats.includes(a.etat)) return false;
+      const os = objetsDe(a);
+      if (filtres.genres.length && !os.some((o) => filtres.genres.includes(o.genre))) return false;
+      if (filtres.lieu) {
+        const l = filtres.lieu;
+        const dans = l === '__aucun' ? !os.some((o) => o.etat.lieu) : os.some((o) => o.etat.lieu === l || o.etat.etage === l);
+        if (!dans) return false;
+      }
+      if (!mots.length) return true;
+      const texte = [
+        a.nom,
+        a.id,
+        a.description ?? '',
+        ...Object.entries(a.objets).map(([r, id]) => `${r} ${id} ${parId[id]?.nom ?? ''}`),
+        ...a.declencheurs.map(resumeDeclencheur),
+      ].join(' ');
+      const t = plat(texte);
+      return mots.every((m) => t.includes(m));
+    });
+  }, [liste.automatismes, filtres, objetsDe, parId]);
+
+  const genresPresents = useMemo(
+    () => Array.from(new Set(liste.automatismes.flatMap((a) => objetsDe(a).map((o) => o.genre)))).sort(),
+    [liste.automatismes, objetsDe],
+  );
+  const filtre = filtres.recherche.trim() !== '' || filtres.etats.length > 0 || filtres.genres.length > 0 || !!filtres.lieu;
 
   const lire = useCallback(async () => {
     try {
@@ -289,7 +348,6 @@ export const Automatismes: React.FC = () => {
             Relire les fichiers
           </Button>
         </Tooltip>
-        <Button icon={<ReloadOutlined />} onClick={lire} />
       </Space>
       <Typography.Paragraph type="secondary">
         Un automatisme = un fichier JSON : un graphe de décision GoRules et ses réglages (rôles, déclencheurs, tests).
@@ -313,11 +371,62 @@ export const Automatismes: React.FC = () => {
           }
         />
       )}
+      <Space wrap className="hr-barre hr-recherche-automatismes">
+        <Input.Search
+          placeholder="Nom, identifiant, objet…"
+          allowClear
+          value={filtres.recherche}
+          onChange={(e) => filtrer({ recherche: e.target.value })}
+          style={{ width: 240 }}
+        />
+        <Select<EtatAut[]>
+          mode="multiple"
+          allowClear
+          placeholder="Tous les états"
+          style={{ minWidth: 200 }}
+          value={filtres.etats}
+          onChange={(etats) => filtrer({ etats })}
+          options={(['actif', 'observation', 'inactif'] as EtatAut[]).map((e) => ({ value: e, label: e }))}
+        />
+        <Select<string[]>
+          mode="multiple"
+          allowClear
+          placeholder="Tous les genres d'objets"
+          style={{ minWidth: 220 }}
+          value={filtres.genres}
+          onChange={(genres) => filtrer({ genres })}
+          options={genresPresents.map((g) => ({ value: g, label: `${genre(g).icone} ${GENRES[g]?.nom ?? g}` }))}
+        />
+        <Select<string>
+          allowClear
+          placeholder="Tous les lieux"
+          style={{ minWidth: 200 }}
+          value={filtres.lieu}
+          onChange={(lieu) => filtrer({ lieu })}
+          options={[
+            { value: '__aucun', label: 'Sans lieu' },
+            ...[...lieux.etages].sort((a, b) => b.niveau - a.niveau).map((e) => ({ value: e.id, label: `▤ ${e.nom}` })),
+            ...lieux.zones.map((z) => ({ value: z.id, label: z.nom })),
+          ]}
+        />
+        <Button icon={<ReloadOutlined />} onClick={lire}>
+          Relire
+        </Button>
+        <Typography.Text type="secondary">
+          {lignes.length} automatisme(s){filtre ? ` sur ${liste.automatismes.length}` : ''}
+        </Typography.Text>
+        {filtre && (
+          <Button type="link" size="small" onClick={() => setFiltres(SANS_FILTRE)}>
+            Tout afficher
+          </Button>
+        )}
+      </Space>
       <Table<FicheAut>
         size="middle"
         rowKey="id"
         loading={charge}
-        dataSource={liste.automatismes}
+        dataSource={lignes}
+        locale={{ emptyText: filtre ? 'Aucun automatisme ne correspond aux filtres' : 'Aucun automatisme' }}
         pagination={false}
         columns={[
           {

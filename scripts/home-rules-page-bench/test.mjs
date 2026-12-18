@@ -100,6 +100,28 @@ ok((await texte()).includes('réellement envoyées'), 'passage en actif : confir
 await cliquerTexte('.ant-modal-confirm button', 'Annuler');
 await sleep(500);
 ok((await api('/api/automatismes/molette-b1-canal1')).json.santuario.etat === 'observation', 'confirmation refusée : reste en observation');
+// Recherche et filtres de la liste (sur le modèle de la page Objets).
+const lignesListe = () => page.$$eval('.ant-table-row', (l) => l.length);
+const total = await lignesListe();
+ok(!!(await page.$('.hr-recherche-automatismes input')), 'barre de recherche présente');
+await saisir('.hr-recherche-automatismes input', 'MOLETTE canal');
+await attendre((n) => document.querySelectorAll('.ant-table-row').length < n, 'filtrage', 5000, total);
+ok((await lignesListe()) === 1 && (await texte()).includes(`1 automatisme(s) sur ${total}`), 'recherche « MOLETTE canal » : une ligne, compteur « 1 sur N »');
+await saisir('.hr-recherche-automatismes input', 'aucun-automatisme-ainsi');
+await sleep(300);
+ok((await texte()).includes('Aucun automatisme ne correspond'), 'recherche sans résultat : message dédié');
+await cliquerTexte('.hr-recherche-automatismes button', 'Tout afficher');
+ok((await lignesListe()) === total, '« Tout afficher » rend toute la liste');
+await page.click('.hr-recherche-automatismes .ant-select');
+await choisirOption('actif');
+await page.keyboard.press('Escape');
+await sleep(300);
+const enActif = (await api('/api/automatismes')).json.automatismes.filter((a) => a.etat === 'actif').length;
+ok((await lignesListe()) === enActif && enActif < total, `filtre « actif » : ${enActif} ligne(s) sur ${total}`);
+await page.reload({ waitUntil: 'networkidle2' });
+await sleep(1500);
+ok((await lignesListe()) === enActif && (await texte()).includes(`${enActif} automatisme(s) sur ${total}`), 'filtre gardé après rechargement de la page');
+await cliquerTexte('.hr-recherche-automatismes button', 'Tout afficher');
 await page.screenshot({ path: `${SHOTS}/01-liste.png` });
 
 // ── 2. Éditeur : chargement sans modification ───────────────────────────────────────
