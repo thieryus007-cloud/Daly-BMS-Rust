@@ -4,7 +4,9 @@ Document de reprise pour une nouvelle conversation : il décrit l'état au 18/12
 suite. Plan complet et règles de travail :
 [PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md) (§ 0 = règles, à relire).
 Énergie, chauffe-eau et climatiseurs Shorai en observation :
-[PROPOSITION-home-rules-energie-shorai.md](PROPOSITION-home-rules-energie-shorai.md).
+[PROPOSITION-home-rules-energie-shorai.md](PROPOSITION-home-rules-energie-shorai.md) ;
+composants à ajouter et bilan d'une bascule sur GoRules seul :
+[ETUDE-bascule-gorules-chauffe-eau-shorai.md](ETUDE-bascule-gorules-chauffe-eau-shorai.md).
 Code : `contrib/home-rules/` (service Rust, éditeur `ui/`, exemples), banc de l'éditeur
 `scripts/home-rules-page-bench/`.
 
@@ -21,7 +23,8 @@ par d'autres sessions) : docs/TRANSITION-home-rules.md, puis docs/PLAN-moteur-re
 À faire : 1) relevé des automatismes passés en actif le 18/12 (A6, A3, A5 : extinctions et
 messages au journal) et d'A4 au premier cycle de lavage ; 2) relevé des automatismes en
 parallèle d'energy-manager (chauffe-eau-observation, shorai-31/32/33-observation : part
-« identique », écarts expliqués), puis décision « GoRules ou autre » avec l'utilisateur ;
+« identique », écarts expliqués), puis décision « GoRules ou autre » avec l'utilisateur
+(docs/ETUDE-bascule-gorules-chauffe-eau-shorai.md) ;
 3) suite du § 6 du document de transition.
 Document de transition à 85 % du contexte (local et GitHub).
 ```
@@ -50,6 +53,9 @@ commits.
 - Compilation : copie du NVMe, `nice -n 19`, `-j 2`, jamais en même temps qu'un
   `make build-arm` de production.
 - Chaque étape : annoncer avant d'agir le résultat attendu et ce que chaque issue prouverait.
+- Graphes : chacun complet sur une seule page de l'éditeur, nœuds en colonnes (disposition
+  de l'utilisateur, celle de `shorai-31-observation` : colonnes à x ≈ 30, 410, 760, 1 095,
+  pas de ≈ 120 en y), jamais déroulés sur une seule ligne.
 - En mode automatique, une commande qui manipule un secret ou redémarre un service peut être
   bloquée par le classificateur : préparer une commande unique et complète, que
   l'utilisateur approuve telle quelle.
@@ -250,7 +256,9 @@ messages seulement en actif.
 3. **Shorai en parallèle** (une règle par unité, option A retenue par l'utilisateur :
    créneaux lus dans la configuration de la page Toshiba) : après quelques jours, part
    d'« identique » ; écarts attendus et non attendus dans PROPOSITION § 3.4. Puis décision
-   de l'utilisateur « GoRules ou autre » sur les relevés (PROPOSITION § 4).
+   de l'utilisateur « GoRules ou autre » sur les relevés (PROPOSITION § 4) ; composants à
+   ajouter, avantages, inconvénients et recommandation (décision dans GoRules, exécution
+   gardée en Rust dans `energy-manager` devenu pilote) : ETUDE-bascule-gorules-chauffe-eau-shorai.md.
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

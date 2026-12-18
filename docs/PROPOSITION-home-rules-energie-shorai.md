@@ -141,4 +141,6 @@ Options : (1) laisser ces règles en Rust dans `energy-manager` (en service, tes
 garder les graphes comme vue lisible ; (2) migrer la **décision** dans GoRules et garder en
 Rust l'exécution à état (délais, enchaînements, renvois LG) ; (3) migrer entièrement, ce
 qui demande une famille d'actions non Matter (Toshiba, LG) et un test de parité sur toutes
-les combinaisons avant toute bascule (PLAN § 5, étape 8).
+les combinaisons avant toute bascule (PLAN § 5, étape 8). Composants à ajouter pour chaque
+option, avantages, inconvénients et recommandation :
+[ETUDE-bascule-gorules-chauffe-eau-shorai.md](ETUDE-bascule-gorules-chauffe-eau-shorai.md).

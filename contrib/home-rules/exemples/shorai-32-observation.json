@@ -5,8 +5,8 @@
       "type": "inputNode",
       "name": "Entrée",
       "position": {
-        "x": 0,
-        "y": 200
+        "x": 30,
+        "y": 35
       },
       "content": {}
     },
@@ -15,8 +15,8 @@
       "type": "expressionNode",
       "name": "Heure et saison",
       "position": {
-        "x": 240,
-        "y": 200
+        "x": 45,
+        "y": 150
       },
       "content": {
         "expressions": [
@@ -62,8 +62,8 @@
       "type": "expressionNode",
       "name": "Début du créneau courant",
       "position": {
-        "x": 480,
-        "y": 200
+        "x": 45,
+        "y": 280
       },
       "content": {
         "expressions": [
@@ -89,8 +89,8 @@
       "type": "expressionNode",
       "name": "Créneau (configuration de la page Toshiba)",
       "position": {
-        "x": 720,
-        "y": 200
+        "x": 25,
+        "y": 410
       },
       "content": {
         "expressions": [
@@ -111,8 +111,8 @@
       "type": "expressionNode",
       "name": "Température de régulation",
       "position": {
-        "x": 960,
-        "y": 200
+        "x": 20,
+        "y": 520
       },
       "content": {
         "expressions": [
@@ -153,8 +153,8 @@
       "type": "expressionNode",
       "name": "Seuils",
       "position": {
-        "x": 1200,
-        "y": 200
+        "x": 5,
+        "y": 630
       },
       "content": {
         "expressions": [
@@ -180,8 +180,8 @@
       "type": "expressionNode",
       "name": "Comparaison aux seuils",
       "position": {
-        "x": 1440,
-        "y": 200
+        "x": 410,
+        "y": 45
       },
       "content": {
         "expressions": [
@@ -222,8 +222,8 @@
       "type": "decisionTableNode",
       "name": "Régulation",
       "position": {
-        "x": 1680,
-        "y": 80
+        "x": 410,
+        "y": 165
       },
       "content": {
         "hitPolicy": "first",
@@ -319,8 +319,8 @@
       "type": "decisionTableNode",
       "name": "Ce que fait la règle",
       "position": {
-        "x": 1680,
-        "y": 320
+        "x": 400,
+        "y": 275
       },
       "content": {
         "hitPolicy": "first",
@@ -452,8 +452,8 @@
       "type": "expressionNode",
       "name": "Délestage (information)",
       "position": {
-        "x": 1920,
-        "y": 200
+        "x": 390,
+        "y": 395
       },
       "content": {
         "expressions": [
@@ -489,8 +489,8 @@
       "type": "expressionNode",
       "name": "Unité à délester ?",
       "position": {
-        "x": 2160,
-        "y": 200
+        "x": 395,
+        "y": 515
       },
       "content": {
         "expressions": [
@@ -521,8 +521,8 @@
       "type": "expressionNode",
       "name": "Comparaison avec energy-manager",
       "position": {
-        "x": 2400,
-        "y": 200
+        "x": 755,
+        "y": 40
       },
       "content": {
         "expressions": [
@@ -548,8 +548,8 @@
       "type": "customNode",
       "name": "Retenir la relance",
       "position": {
-        "x": 2640,
-        "y": 200
+        "x": 765,
+        "y": 180
       },
       "content": {
         "kind": "variable",
@@ -564,8 +564,8 @@
       "type": "outputNode",
       "name": "Sortie",
       "position": {
-        "x": 2880,
-        "y": 200
+        "x": 1095,
+        "y": 185
       },
       "content": {}
     }
