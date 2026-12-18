@@ -1,8 +1,10 @@
 # Transition — home-rules, moteur de règles de la maison (GoRules ZEN)
 
-Document de reprise pour une nouvelle conversation : il décrit l'état en place au
-17/12/2026 au soir et la suite. Plan complet et règles de travail :
+Document de reprise pour une nouvelle conversation : il décrit l'état au 18/12/2026 et la
+suite. Plan complet et règles de travail :
 [PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md) (§ 0 = règles, à relire).
+Énergie, chauffe-eau et climatiseurs Shorai en observation :
+[PROPOSITION-home-rules-energie-shorai.md](PROPOSITION-home-rules-energie-shorai.md).
 Code : `contrib/home-rules/` (service Rust, éditeur `ui/`, exemples), banc de l'éditeur
 `scripts/home-rules-page-bench/`.
 
@@ -16,9 +18,9 @@ Daly-BMS-Rust. Lire d'abord EN ENTIER, dans l'arbre de travail C:\Daly-home-rule
 feat/home-rules, identique à main ; ne pas changer la branche de C:\Daly-BMS-Rust, utilisé
 par d'autres sessions) : docs/TRANSITION-home-rules.md, puis docs/PLAN-moteur-regles-maison.md
 (§ 0 règles). Répondre en français.
-À faire : 1) bilan des automatismes en observation (bouilloire-arret, lave-linge-fin,
-presence-sdb2, surveillance-froid) d'après /api/journal?details=true, et proposition de
-passage en actif un par un ; 2) suite du § 6 du document de transition.
+À faire : 1) passage en actif, un par un, des automatismes que l'utilisateur a validés
+(§ 3.2) ; 2) relevé de chauffe-eau-observation (part « identique », écarts expliqués) ;
+3) suite du § 6 du document de transition.
 Document de transition à 85 % du contexte (local et GitHub).
 ```
 
@@ -70,19 +72,20 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `c731730a…`, code de `contrib/home-rules/src` sur `main`) |
-| Configuration | `/etc/home-rules/config.toml` = `config.example.toml` + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `c731730a…`, code de `main`). Prêt à installer : `498247415b87d953…` (branche `feat/home-rules` : objets MQTT, recherche ; commande au § 7) |
+| Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sans ses sections `[[objets_mqtt]]` et `[mppt]`, à ajouter avec le nouveau binaire : fichier `/mnt/nvme/pi5-home/home-rules/objets-mqtt.toml`) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête) |
 | Adresses | `http://192.168.1.141:8092/` (éditeur), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` ; à l'installation suivante : `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui`) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
 `matter:8`, `matter:25` ; débits 60 évaluations/min par automatisme, 20 commandes/min par objet,
-120/min au total ; cascade 3. 31 objets connus (Matter et BLE), `/api/sante` →
-`telegram: true`, `mqtt: true`, `arme: true`.
+120/min au total ; cascade 3. 31 objets connus (Matter et BLE ; 40 avec le nouveau binaire :
+8 objets MQTT et le MPPT global, § 3.6), `/api/sante` → `telegram: true`, `mqtt: true`,
+`arme: true`.
 
 Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autre n'en dépend).
 
@@ -96,14 +99,21 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | observation | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 600 s | allume si `illuminance_lx` < 30, éteint après 10 min sans présence |
 | `surveillance-froid` (A6) | observation | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
+| `chauffe-eau-observation` | à créer en observation après l'installation (`POST /api/automatismes`) | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | toutes les 300 s ; changement de `mode` du chauffe-eau | décision de la règle d'`energy-manager` refaite en table GoRules, comparée au mode relu ; aucune action (PROPOSITION § 2) |
 
-Les quatre derniers sont aussi dans `contrib/home-rules/exemples/` avec leurs cas de test
-(18 sur 18 avec `home-rules verifier`). Boutons et molette en actif : validés par
+A3 à A6 et `chauffe-eau-observation` sont aussi dans `contrib/home-rules/exemples/` avec leurs
+cas de test (27 sur 27 avec `home-rules verifier exemples/*.json`). Boutons et molette en actif : validés par
 l'utilisateur ; une exécution et une commande par geste, évaluation 0,2 à 0,6 ms.
 
-Premières décisions en observation (17/12 au soir) : bouilloire, chauffe à 1332 W puis `off`
-2 min après la fin (non envoyé) ; SDB2, `on` ignoré à l'arrivée (lampe déjà allumée) puis
-`off` 10 min après le départ (non envoyé). Lave-linge et surveillance du froid : rien encore.
+Bilan de l'observation au 18/12 09:40 (journal et historique de `daly-bms-server`) et
+proposition faite à l'utilisateur ; aucun passage en actif sans son accord :
+
+| Automatisme | Constat | Proposition |
+|---|---|---|
+| `surveillance-froid` (A6) | Aucun déclenchement ; aucun faux positif possible : Frigo 3 jamais sous 4,6 W, P3 jamais sous 1,9 W, coupures de 15 s au plus | Actif en premier : sans commande, premier vrai message Telegram du service |
+| `bouilloire-arret` (A3) | 2 chauffes (20:20, 4 min ; 00:31, 2,5 min) : `off` décidé 2 min après chaque fin, prise allumée, `chauffe` remise à faux | Actif en deuxième, si l'utilisateur accepte de rallumer la prise (bouton de la prise ou page Matter) avant chaque chauffe |
+| `presence-sdb2` (A5) | Lampe SDB2 allumée sans interruption au moins du 17/12 17:38 au 18/12 09:40 : `off` décidé à 20:39, 06:42 et 09:36 ; à 09:19-09:26, 5 arrivées rapprochées sans extinction (attente remise à zéro). Le 17/12 entre 17:56 et 18:28, trous de détection de 586 s et 716 s entre deux présences | `pendant_s` de 600 à 900 s, puis actif ; à confirmer : la lampe doit-elle rester allumée la nuit ? |
+| `lave-linge-fin` (A4) | Aucun cycle depuis l'installation (au plus 0,8 W) | Observation jusqu'au premier cycle |
 
 ### 3.3 Lieux
 
@@ -130,13 +140,35 @@ Vite 8, React 18.3, TypeScript 5.9, `@gorules/jdm-editor` 1.52.0, Monaco chargé
 
 | Page (`#/…`) | Contenu |
 |---|---|
-| `automatismes` | État (inactif/observation/actif, confirmation avant actif), déclencheurs, rôles, activité ; création depuis un modèle ou par duplication ; corbeille |
+| `automatismes` | Recherche (plusieurs mots, sans accents : nom, identifiant, description, rôles, objets, déclencheurs), filtres état, genre des objets et lieu, « Relire », compteur « N sur M », filtres gardés pendant la session ; état (inactif/observation/actif, confirmation avant actif), déclencheurs, rôles, activité ; création depuis un modèle ou par duplication ; corbeille |
 | `automatisme/<id>` | Onglets Graphe (palette « Maison » de 5 nœuds, panneau Objets, simulateur sur `/api/simuler`), Rôles et déclencheurs, Tests, Versions (comparaison), Journal, JSON |
 | `lieux` | Étages, pièces, extérieurs, objets par étage et par pièce, objets sans lieu, « Recalculer les identifiants » |
-| `objets` | Catalogue, état, lieu modifiable sur place |
+| `objets` | Catalogue, état (résumé lisible des objets d'énergie et des climatiseurs, nombres arrondis), lieu modifiable sur place |
 | `journal` | Exécutions, filtre, détails (entrée, trace, actions et décisions) |
 
-### 3.5 Autour du service
+### 3.5 Objets en lecture seule tirés de MQTT
+
+Décrits dans la configuration, sans code propre à chaque appareil (`src/sources.rs`) :
+`[[objets_mqtt]]` associe une clé à un sujet (`+` admis, `sujet#/pointeur` pour une partie
+d'un JSON, clé `"*"` pour fusionner un objet JSON, `{"value": x}` de Venus ramené à `x`),
+`disponibilite` (sujet `online`/`Online`), `moyennes` (fenêtres en s, `<clé>_moy_<N>s`,
+pondérées par le temps, nulles tant que la fenêtre n'est pas couverte à 90 %). `[mppt]` réunit
+les chargeurs Victron en un objet. Aucun n'est commandable (famille non Matter).
+
+| Objet | Valeurs principales |
+|---|---|
+| `victron:smartshunt` (batterie 274) | `soc_pct`, `power_w`, `current_a`, `voltage_v`, `time_to_go_s`, `power_w_moy_60s`, `power_w_moy_300s` |
+| `victron:multiplus` (VE.Bus 276) | `ignore_ac_in` (0 = réseau connecté) |
+| `capteur:irradiance` (PRALRAN) | `irradiance_wm2`, `irradiance_wm2_moy_300s` |
+| `lg:chauffe-eau` | `mode` (0 VACATION, 1 HEAT_PUMP, 2 TURBO, relu par `energy-manager`), `temp_c`, `cible_c`, `power_w` (Tongou « LG »), `relais`, `energie_jour_kwh` |
+| `victron:mppt` (MPPT global : 273, 288 à 292) | `pv_w`, `rendement_jour_kwh`, `nb`, `nb_frais` (< 90 s), `bridees`, `suivi_mpp`, `pleins`, `chargeurs[]`, `pv_w_moy_300s` |
+| `toshiba:Shorai-31`, `-32`, `-33` | état de l'unité, `regle` (statut de la règle d'hiver), `reglage` (créneaux, priorité, mode), `temp_piece_c` |
+| `toshiba:budget` | `power_w` (unité extérieure), `power_w_moy_900s`, `moy15_regle_w`, `budget_w`, `saison`… |
+
+Validé sur l'instance d'essai (18/12) : 40 objets aux valeurs réelles ; simulation de
+`chauffe-eau-observation` correcte, note comprise.
+
+### 3.6 Autour du service
 
 - `daly-bms-server` (`crates/daly-bms-server/templates/base.html`) : entrée « 🧩 Règles de
   la maison » du menu Principal, adresse posée en JavaScript (même hôte, port 8092) ;
@@ -166,11 +198,12 @@ Vite 8, React 18.3, TypeScript 5.9, `@gorules/jdm-editor` 1.52.0, Monaco chargé
 | `journal.rs` | SQLite : exécutions, versions, variables, minuteries |
 | `api.rs` | API :8092 et fichiers de l'éditeur |
 | `soleil.rs` | lever et coucher du soleil |
+| `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-12 tests unitaires. `ui/src/` : `pages/` (Automatismes, Editeur, Lieux, Objets, Journal),
+18 tests unitaires. `ui/src/` : `pages/` (Automatismes, Editeur, Lieux, Objets, Journal),
 `editeur/` (Graphe, noeuds, Parametres, Tests, Versions, JsonBrut), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. Banc : `scripts/home-rules-page-bench/test.mjs`
-(38 vérifications, contre l'instance d'essai ; refuse le port 8092).
+(44 vérifications, contre l'instance d'essai ; refuse le port 8092).
 
 ## 5. Contrat des graphes et API
 
@@ -180,8 +213,8 @@ Entrée d'un graphe :
   `cause` si une commande d'un autre automatisme l'a provoqué ;
 - `maintenant` (`iso`, `date`, `heure`, `minute`, `jour` 1-7, `ts`), `soleil` (`jour`,
   `lever`, `coucher`) ;
-- `objets` : rôle → valeurs de la passerelle + `id`, `nom`, `genre`, `disponible`, `age_s`,
-  `lieu`, `etage` ;
+- `objets` : rôle → valeurs de la passerelle (objets MQTT : leurs clés, § 3.5) + `id`, `nom`,
+  `genre`, `disponible`, `age_s`, `lieu`, `etage` ;
 - `variables` (de l'automatisme), `maison` (partagées), `automatisme`.
 
 Sortie : `actions` (`objet` ou `zone` + `genre`, `action`, `valeur`, `forcer`),
@@ -207,27 +240,34 @@ messages seulement en actif.
 
 ## 6. Suite
 
-1. **Bilan de l'observation, puis passage en actif un par un**, avec l'utilisateur :
-   - lave-linge (A4) : au premier cycle, vérifier que le message serait parti à la vraie fin,
-     pas pendant une pause du programme (sinon allonger les 180 s) ;
-   - bouilloire (A3) : rappeler à l'utilisateur qu'en actif la prise restera coupée après
-     chaque chauffe ;
-   - SDB2 (A5) : vérifier qu'aucune extinction n'arrive avec quelqu'un dans la pièce
-     (détecteur de mouvement ; sinon allonger les 600 s) ;
-   - surveillance du froid (A6) : sans commande, activable dès que l'utilisateur le souhaite
-     (premier vrai message Telegram du service).
-2. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
+1. **Installer** le binaire `498247415b87d953…`, les sections `[[objets_mqtt]]`/`[mppt]` et
+   l'éditeur à recherche (commande au § 7, bloquée en mode automatique : l'utilisateur
+   l'approuve telle quelle), puis créer `chauffe-eau-observation` en observation
+   (`POST /api/automatismes` du fichier d'exemple). Attendu : 40 objets, PID de production
+   inchangés.
+2. **Passage en actif un par un**, avec l'accord de l'utilisateur pour chacun (§ 3.2) : A6,
+   puis A3, puis A5 (après `pendant_s` 900 s), A4 au premier cycle observé (vérifier que le
+   message serait parti à la vraie fin, pas pendant une pause du programme ; sinon allonger
+   les 180 s).
+3. **Chauffe-eau en parallèle** : après 3 à 7 jours, part d'« identique » et écarts expliqués
+   par les simplifications (PROPOSITION § 2) ; un écart inexpliqué = graphe à corriger ou
+   comportement d'`energy-manager` à éclaircir.
+4. **Shorai** : proposition d'une règle par unité en observation (PROPOSITION § 3), à valider
+   (source des créneaux : A, configuration de la page Toshiba, recommandé ; ou B, table du
+   graphe). Puis décision de l'utilisateur « GoRules ou autre » sur les relevés (PROPOSITION
+   § 4).
+5. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
-3. Étape 6 du plan — **consommations** : lire SOC, production PV, consommation et état du
-   chauffe-eau publié par `energy-manager` ; piloter des prises non essentielles (P1 `matter:22`,
-   P2 `matter:23`, P4 `matter:24`) : délestage la nuit sous un SOC donné, marche sur surplus.
-   Le chauffe-eau d'`energy-manager` reste prioritaire sur le surplus. Demande d'abord : quelles
-   données MQTT d'`energy-manager` entrer dans le catalogue, et les seuils voulus.
-4. Étape 7 du plan — extension, une famille à la fois : portes BLE (déclencheurs), capteurs
-   Toshiba (lecture), Tasmota non critiques, nouveaux appareils Matter. Pour chaque nouvel
+6. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
+   reste à fixer avec l'utilisateur les prises non essentielles (P1 `matter:22`, P2
+   `matter:23`, P4 `matter:24`) et les seuils (délestage la nuit sous un SOC, marche sur
+   surplus) ; le chauffe-eau d'`energy-manager` reste prioritaire sur le surplus.
+7. Étape 7 du plan — extension, une famille à la fois : portes BLE (déclencheurs), Tasmota non
+   critiques, nouveaux appareils Matter (capteurs Toshiba : faits, § 3.5). Pour chaque nouvel
    actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`,
    NeoMind), puis l'ajouter à `proprietaire`.
-5. Règles d'`energy-manager` : non migrées, seulement sur demande de l'utilisateur.
+8. Règles d'`energy-manager` : non migrées ; seulement sur décision de l'utilisateur, après
+   les relevés de parité.
 
 ## 7. Opérations courantes
 
@@ -237,6 +277,13 @@ messages seulement en actif.
   vers `/mnt/nvme/pi5-home/home-rules`, puis `. ~/.cargo/env && nice -n 19 cargo test --release -j 2
   && nice -n 19 cargo build --release -j 2` (≈ 4 min) ;
   `./target/release/home-rules verifier exemples/*.json`.
+- Installation du 18/12 en attente (binaire, configuration, éditeur ; une seule commande,
+  sur le Pi5, depuis `/mnt/nvme/pi5-home/home-rules`) : sauvegardes
+  `*.bak-20261218-avant-objets-mqtt` de `/usr/local/bin/home-rules`, `/etc/home-rules/config.toml`
+  et `/usr/local/share/home-rules/ui` ; `cat objets-mqtt.toml >> /etc/home-rules/config.toml` ;
+  `install -m 755 target/release/home-rules /usr/local/bin/home-rules` ; contenu de `ui-dist/`
+  copié dans `/usr/local/share/home-rules/ui` (root) ; `systemctl restart home-rules` ; relevé
+  des PID avant et après. Retour arrière : remettre les trois sauvegardes et redémarrer.
 - Installer un binaire (accord de l'utilisateur) : sauvegarde
   `/usr/local/bin/home-rules.bak-AAAAMMJJ-avant-…`, `sudo install -m 755
   target/release/home-rules /usr/local/bin/home-rules`, `sudo systemctl restart home-rules`
@@ -253,6 +300,17 @@ messages seulement en actif.
   fausse alerte si `metrics-store ouvert` figure au journal de `daly-bms`.
 
 ## 8. Pièges
+
+- `pgrep -f MOTIF` lancé par `ssh … 'commande'` trouve aussi le shell distant, dont la ligne
+  de commande contient le motif : `kill $(pgrep -f …)` peut tuer sa propre session, et une
+  boucle `while pgrep -f …` ne finit jamais (PID 380411, reste du déploiement du 17/12).
+  Utiliser `ps -eo pid,args | grep "[m]otif"` ou `systemctl show -p MainPID`.
+- Moyennes des objets MQTT (`*_moy_300s`) nulles pendant les 5 premières minutes après un
+  redémarrage : `chauffe-eau-observation` conserve alors le mode (« données manquantes »),
+  comme `energy-manager` qui saute son évaluation.
+- Un déclencheur `etat` sans condition sur une valeur qui change chaque seconde (puissance,
+  PV) dépasse 60 évaluations par minute : l'automatisme est suspendu. Mettre une condition ou
+  un `intervalle`.
 
 - Les attentes « tenu pendant `pendant_s` » sont en mémoire : un redémarrage les efface, et
   un état déjà vrai au démarrage ne déclenche pas (une prise déjà injoignable ne produit le

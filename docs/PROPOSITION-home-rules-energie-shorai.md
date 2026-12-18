@@ -1,0 +1,125 @@
+# Proposition — énergie, chauffe-eau et climatiseurs Shorai dans home-rules (observation)
+
+État au 18/12/2026. Contexte : [TRANSITION-home-rules.md](TRANSITION-home-rules.md),
+[PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md) (§ 0 règles, § 5 étapes 6 à 8).
+
+But : faire tourner **en parallèle d'`energy-manager`, sans aucune commande**, les règles du
+chauffe-eau LG et des climatiseurs Shorai écrites en graphes GoRules, avec les mêmes entrées,
+pour décider ensuite, sur des mesures, s'il est opportun de les piloter par GoRules ou
+autrement. `energy-manager` reste le seul pilote de ces appareils : leurs sorties sont
+réservées (PLAN § 3.6) et home-rules ne sait commander que des objets Matter.
+
+## 1. Objets ajoutés au catalogue (lecture seule)
+
+Décrits dans `/etc/home-rules/config.toml` (`[[objets_mqtt]]`, `[mppt]`, modèle dans
+`contrib/home-rules/config.example.toml`), sans code propre à chaque appareil.
+
+| Objet | Genre | Valeurs principales | Source MQTT |
+|---|---|---|---|
+| `victron:smartshunt` | batterie | `soc_pct`, `power_w`, `current_a`, `voltage_v`, `time_to_go_s`, `power_w_moy_60s`, `power_w_moy_300s` | Venus, batterie 274 |
+| `victron:multiplus` | énergie | `ignore_ac_in` (0 = réseau connecté) | Venus, VE.Bus 276 |
+| `capteur:irradiance` | irradiance | `irradiance_wm2`, `irradiance_wm2_moy_300s` | `santuario/irradiance/raw` (PRALRAN) |
+| `lg:chauffe-eau` | chauffe-eau | `mode` (0 VACATION, 1 HEAT_PUMP, 2 TURBO), `temp_c`, `cible_c`, `power_w`, `relais`, `energie_jour_kwh` | `santuario/em/water_heater/*` (relu par `energy-manager`), Tongou « LG » |
+| `victron:mppt` (« MPPT global ») | solaire | `pv_w`, `rendement_jour_kwh`, `nb`, `nb_frais`, `bridees`, `suivi_mpp`, `pleins`, `chargeurs[]`, `pv_w_moy_300s` | Venus, chargeurs 273 et 288 à 292 |
+| `toshiba:Shorai-31`, `-32`, `-33` | climat | état de l'unité (`power`, `mode`, `preset`, `target_temp`, `current_temp`…), `regle` (statut de la règle d'hiver), `reglage` (créneaux, priorité, mode), `temp_piece_c` | `santuario/toshiba/<unité>/*`, `santuario/toshiba_rules/*` |
+| `toshiba:budget` | énergie | `power_w` (unité extérieure), `power_w_moy_900s`, `moy15_regle_w`, `budget_w`, `demarrage_sous_w`, `saison`, `hiver_debut`, `hiver_fin`… | Tongou « Climatisation », `santuario/toshiba_rules/*` |
+
+`bridees` reprend la « production bridée » d'`energy-manager` : chargeurs frais (moins de
+90 s) en `MppOperationMode` 1 et dans l'état 4, 5, 6 ou 252. Les moyennes sont pondérées
+par le temps et restent nulles tant que leur fenêtre n'est pas couverte à 90 %.
+
+## 2. Chauffe-eau : `chauffe-eau-observation` (prêt, en observation)
+
+Fichier `contrib/home-rules/exemples/chauffe-eau-observation.json`, 9 cas de test.
+
+- Déclencheurs : toutes les 5 min (comme le cycle d'`energy-manager`) et à chaque changement
+  du mode relu.
+- Graphe : Mesures → Conditions (seuils d'`energy-manager` : SOC 90 %, irradiance 200 W/m²,
+  cuve 60 °C, décharge −50 W, TURBO au-dessus de 95 % et maintenu jusqu'à 92 %, production
+  bridée à 98 %) → **table de décision** « première ligne » (même ordre que
+  `rules::evaluate`) → Comparaison avec le mode relu.
+- Sortie : `voulu`, `raison`, `ecart` et une note « identique : TURBO voulu (batterie
+  pleine), relu TURBO » ou « écart : … ». Aucune action, aucune variable.
+
+Simplifications, qui expliquent d'avance une partie des écarts :
+
+| `energy-manager` | Version GoRules |
+|---|---|
+| Cuve ≥ 60 °C **tenue 10 min** | Cuve ≥ 60 °C au moment de l'évaluation |
+| Délai de 15 min entre deux changements, décision appliquée au cycle suivant | Décision instantanée : un écart pendant ce délai est attendu |
+| Tolérance de démarrage (5 min, 40 Wh) et coupure rapide toutes les 30 s | Absentes |
+| Verrou de 30 min sur le mode quitté après une décharge | Absent |
+| Moyenne batterie du cycle (échantillons) | `power_w_moy_300s` (pondérée par le temps) |
+
+Mesure proposée : sur 3 à 7 jours, part des évaluations « identique », et chaque « écart »
+expliqué par une ligne de ce tableau ou non. Un écart non expliqué est soit une erreur du
+graphe, soit un comportement d'`energy-manager` à éclaircir.
+
+## 3. Shorai : une règle par unité, en observation (à valider)
+
+Trois automatismes `shorai-31-observation`, `shorai-32-observation`,
+`shorai-33-observation`, dupliqués d'un même graphe (seul le rôle `clim` change).
+
+- Rôles : `clim` (l'unité), `budget` (`toshiba:budget`), `autres` : les deux autres unités
+  (priorité et marche, pour le délestage).
+- Déclencheurs : toutes les 5 min, et au changement de `power` de l'unité ou de
+  `regle.action`.
+- Graphe :
+  1. **Saison** (expression) : date du jour entre `hiver_debut` et `hiver_fin` ;
+  2. **Créneau courant** (expression) : dernier créneau de `reglage.slots` dont l'heure est
+     passée, sinon le dernier de la liste (cycle de 24 h) ;
+  3. **Action** (table de décision) : hors saison → libre ; mode « manuel » ou règle
+     suspendue → rien ; créneau `off` → arrêt ; `on` → marche avec les réglages du créneau ;
+     `free` → libre ;
+  4. **Régulation** (table) : température retenue (`reg_sensor` : pièce, unité ou la plus
+     chaude) sous `temp_low` → `preset_below`, au-dessus de `temp_high` → préréglage du
+     créneau ;
+  5. **Budget** (expression) : moyenne 15 min au-dessus de `budget_w` et unité en marche la
+     moins prioritaire → délestage ;
+  6. **Comparaison** avec `regle.action` et `regle.text` publiés par `energy-manager` → note
+     « identique » ou « écart ».
+- Sortie : `voulu` (`action`, `preset`, `consigne`), `raison`, `ecart`, note. Aucune
+  commande : les commandes Toshiba sont une sortie réservée et home-rules ne pilote que
+  Matter.
+
+Deux façons de tenir les créneaux, à choisir :
+
+| | A. Lire la configuration de la page Toshiba (recommandé pour l'observation) | B. Créneaux dans une table de décision du graphe |
+|---|---|---|
+| Source | `santuario/toshiba_rules/config`, la même qu'`energy-manager` | Le graphe, modifié dans l'éditeur GoRules |
+| Comparaison | Exacte : mêmes réglages des deux côtés | Faussée dès qu'un réglage diffère |
+| Intérêt | Mesure de parité honnête | Montre l'édition visuelle, cœur de l'intérêt de GoRules |
+| Plus tard | — | Seulement si GoRules devient le pilote : la page Toshiba cesserait alors de régler cette unité (une seule source) |
+
+Ce qu'un graphe par unité ne porte pas, et qui resterait dans `energy-manager` ou
+demanderait des variables partagées (`maison`) et des minuteries :
+
+- l'enchaînement réglages puis mise en marche (60 s), et 60 s entre deux commandes ;
+- les démarrages **échelonnés entre unités** (une à la fois, 15 min de stabilisation, sous
+  750 W) : décision transversale, dépendante de l'ordre d'évaluation des trois graphes ;
+- la durée minimale de 20 min entre deux bascules de régulation, 30 min d'arrêt après un
+  délestage ;
+- les gardes de fraîcheur (unité 5 min, capteur de pièce 20 min, puissance 5 min).
+
+La comparaison portera donc sur **l'action voulue par unité** (arrêt, marche, libre,
+délestage, préréglage), pas sur l'instant exact des commandes.
+
+Volume : 3 × 288 évaluations par jour au pas de 5 min, plus les changements ; avec le
+chauffe-eau, environ 1 200 lignes par jour dans le journal (gardé 30 jours).
+
+## 4. Pour décider ensuite « GoRules ou autre »
+
+Relevés à faire après quelques jours d'observation :
+
+| Critère | Mesure |
+|---|---|
+| Fidélité | Part d'« identique », écarts expliqués ou non (chauffe-eau, chaque Shorai) |
+| Lisibilité | Une table de décision lisible et modifiable dans l'éditeur, ou des expressions difficiles à suivre |
+| Ce qui manque au moteur | Nombre d'états à porter par variables et minuteries (verrous, délais, enchaînements) |
+| Coût | Durée d'évaluation (µs), volume du journal |
+
+Options : (1) laisser ces règles en Rust dans `energy-manager` (en service, testées) et
+garder les graphes comme vue lisible ; (2) migrer la **décision** dans GoRules et garder en
+Rust l'exécution à état (délais, enchaînements, renvois LG) ; (3) migrer entièrement, ce
+qui demande une famille d'actions non Matter (Toshiba, LG) et un test de parité sur toutes
+les combinaisons avant toute bascule (PLAN § 5, étape 8).
