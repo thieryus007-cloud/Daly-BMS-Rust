@@ -55,44 +55,52 @@ Mesure proposée : sur 3 à 7 jours, part des évaluations « identique », et c
 expliqué par une ligne de ce tableau ou non. Un écart non expliqué est soit une erreur du
 graphe, soit un comportement d'`energy-manager` à éclaircir.
 
-## 3. Shorai : une règle par unité, en observation (à valider)
+## 3. Shorai : une règle par unité, en observation
 
-Trois automatismes `shorai-31-observation`, `shorai-32-observation`,
-`shorai-33-observation`, dupliqués d'un même graphe (seul le rôle `clim` change).
+En service depuis le 18/12 11:09 : `shorai-31-observation`, `shorai-32-observation`,
+`shorai-33-observation` (fichiers dans `contrib/home-rules/exemples/`), dupliqués d'un même
+graphe : seuls les rôles changent.
 
-- Rôles : `clim` (l'unité), `budget` (`toshiba:budget`), `autres` : les deux autres unités
-  (priorité et marche, pour le délestage).
+### 3.1 Graphe
+
+- Rôles : `clim` (l'unité), `autre1` et `autre2` (les deux autres unités : priorité et
+  marche, pour le délestage), `budget` (`toshiba:budget`).
 - Déclencheurs : toutes les 5 min, et au changement de `power` de l'unité ou de
   `regle.action`.
-- Graphe :
-  1. **Saison** (expression) : date du jour entre `hiver_debut` et `hiver_fin` ;
-  2. **Créneau courant** (expression) : dernier créneau de `reglage.slots` dont l'heure est
-     passée, sinon le dernier de la liste (cycle de 24 h) ;
-  3. **Action** (table de décision) : hors saison → libre ; mode « manuel » ou règle
-     suspendue → rien ; créneau `off` → arrêt ; `on` → marche avec les réglages du créneau ;
-     `free` → libre ;
-  4. **Régulation** (table) : température retenue (`reg_sensor` : pièce, unité ou la plus
-     chaude) sous `temp_low` → `preset_below`, au-dessus de `temp_high` → préréglage du
-     créneau ;
-  5. **Budget** (expression) : moyenne 15 min au-dessus de `budget_w` et unité en marche la
-     moins prioritaire → délestage ;
-  6. **Comparaison** avec `regle.action` et `regle.text` publiés par `energy-manager` → note
-     « identique » ou « écart ».
-- Sortie : `voulu` (`action`, `preset`, `consigne`), `raison`, `ecart`, note. Aucune
-  commande : les commandes Toshiba sont une sortie réservée et home-rules ne pilote que
-  Matter.
+- Nœuds :
+  1. **Heure et saison**, **Début du créneau courant**, **Créneau** (expressions) : date du
+     jour entre `hiver_debut` et `hiver_fin` ; créneau de `reglage.slots` commencé le plus
+     tard avant l'heure courante, sinon le dernier de la liste (celui de la veille) ;
+  2. **Température de régulation**, **Seuils**, **Comparaison aux seuils** (expressions) :
+     capteur selon `reg_sensor` (`room` : pièce, sinon unité ; `unit` ; `max` : le plus chaud
+     des deux), régulation seulement si le créneau a `preset_below`, `temp_low` et
+     `temp_high` ;
+  3. **Régulation** (table) : sous `temp_low` → relance ; à `temp_high` ou au-dessus →
+     préréglage du créneau ; entre les deux → état précédent, gardé dans la variable
+     `relance` de l'automatisme ;
+  4. **Ce que fait la règle** (table) : hors saison, mode manuel, suspendue, `off` (arrêtée
+     ou arrêt à envoyer), `free`, `on`/`eco50` (en marche ou démarrage en attente) ;
+  5. **Délestage** (expressions) : moyenne 15 min (`power_w_moy_900s` de home-rules, sinon
+     celle publiée par `energy-manager`) au-dessus de `budget_w`, au moins deux unités en
+     marche, et celle-ci la moins prioritaire d'entre elles → `delester` ;
+  6. **Comparaison** : `ecart` = action du créneau différente de `regle.action`, ou relance
+     différente de celle d'`energy-manager` (« (relance) » dans `regle.text`) ; note
+     « identique : … » ou « écart : … », avec « à délester » à titre indicatif.
+- Sortie : `action`, `consigne`, `relance`, `preset_voulu`, `delester`, `ecart`, `note`.
+  Aucune commande : home-rules ne pilote que Matter.
 
-Deux façons de tenir les créneaux, à choisir :
+### 3.2 Source des créneaux : option A, retenue par l'utilisateur
 
-| | A. Lire la configuration de la page Toshiba (recommandé pour l'observation) | B. Créneaux dans une table de décision du graphe |
-|---|---|---|
-| Source | `santuario/toshiba_rules/config`, la même qu'`energy-manager` | Le graphe, modifié dans l'éditeur GoRules |
-| Comparaison | Exacte : mêmes réglages des deux côtés | Faussée dès qu'un réglage diffère |
-| Intérêt | Mesure de parité honnête | Montre l'édition visuelle, cœur de l'intérêt de GoRules |
-| Plus tard | — | Seulement si GoRules devient le pilote : la page Toshiba cesserait alors de régler cette unité (une seule source) |
+Le graphe lit les créneaux dans `santuario/toshiba_rules/config`, la même configuration
+qu'`energy-manager` (page Toshiba) : la comparaison porte sur la logique, pas sur des
+réglages recopiés. L'option B (créneaux dans une table du graphe, modifiés dans l'éditeur)
+n'aurait de sens que si GoRules devenait le pilote : la page Toshiba cesserait alors de
+régler l'unité (une seule source).
 
-Ce qu'un graphe par unité ne porte pas, et qui resterait dans `energy-manager` ou
-demanderait des variables partagées (`maison`) et des minuteries :
+### 3.3 Ce qui reste dans `energy-manager`
+
+Ce qu'un graphe par unité ne porte pas, et qui demanderait des variables partagées
+(`maison`) et des minuteries :
 
 - l'enchaînement réglages puis mise en marche (60 s), et 60 s entre deux commandes ;
 - les démarrages **échelonnés entre unités** (une à la fois, 15 min de stabilisation, sous
@@ -101,8 +109,19 @@ demanderait des variables partagées (`maison`) et des minuteries :
   délestage ;
 - les gardes de fraîcheur (unité 5 min, capteur de pièce 20 min, puissance 5 min).
 
-La comparaison portera donc sur **l'action voulue par unité** (arrêt, marche, libre,
-délestage, préréglage), pas sur l'instant exact des commandes.
+La comparaison porte donc sur **l'action du créneau et la relance**, pas sur l'instant
+exact des commandes ; le délestage n'est qu'indiqué dans la note.
+
+### 3.4 Écarts attendus (expliqués)
+
+| Situation | Écart |
+|---|---|
+| Seuil franchi moins de 20 min après la bascule précédente, unité en marche | `energy-manager` attend (durée minimale), le graphe bascule tout de suite : écart de relance jusqu'à 20 min |
+| Capteur de pièce muet depuis plus de 20 min | `energy-manager` garde la relance en cours, le graphe calcule sur la dernière valeur reçue |
+| Changement de créneau entre deux évaluations | écart d'une évaluation, levé par le déclencheur sur `regle.action` dès qu'`energy-manager` publie |
+| Redémarrage de home-rules | `relance` perdue si elle n'a pas encore été enregistrée ; moyenne 15 min nulle pendant 15 min (celle d'`energy-manager` prend le relais) |
+
+Tout autre écart est une erreur du graphe ou un comportement d'`energy-manager` à éclaircir.
 
 Volume : 3 × 288 évaluations par jour au pas de 5 min, plus les changements ; avec le
 chauffe-eau, environ 1 200 lignes par jour dans le journal (gardé 30 jours).

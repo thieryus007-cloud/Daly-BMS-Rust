@@ -114,7 +114,7 @@
   "santuario": {
     "id": "presence-sdb2",
     "nom": "Salle de bain SDB2 : présence → lumière",
-    "description": "A5. Présence détectée et moins de 30 lx : allumer l'éclairage SDB2. Aucune présence pendant 10 min : l'éteindre. Le capteur de cette pièce relève toujours 0 lx : la condition de luminosité y est toujours vraie.",
+    "description": "A5. Présence détectée et moins de 30 lx : allumer l'éclairage SDB2. Aucune présence pendant 15 min : l'éteindre. Le capteur de cette pièce relève toujours 0 lx : la condition de luminosité y est toujours vraie.",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -133,7 +133,7 @@
         "objet": "presence",
         "cle": "occupied",
         "egal": false,
-        "pendant_s": 600
+        "pendant_s": 900
       }
     ],
     "tests": [
@@ -191,7 +191,7 @@
         }
       },
       {
-        "nom": "personne depuis 10 min : éteindre",
+        "nom": "personne depuis 15 min : éteindre",
         "entree": {
           "declencheur": {
             "type": "etat",
