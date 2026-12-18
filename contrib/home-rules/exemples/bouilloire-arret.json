@@ -5,49 +5,33 @@
       "type": "inputNode",
       "name": "Entrée",
       "position": {
-        "x": 0,
-        "y": 140
+        "x": 30,
+        "y": 35
       },
       "content": {}
     },
     {
       "id": "passage",
       "type": "switchNode",
-      "name": "Chauffe ou fin ?",
+      "name": "Coupure ou rallumage ?",
       "position": {
-        "x": 260,
-        "y": 140
+        "x": 30,
+        "y": 150
       },
       "content": {
         "hitPolicy": "first",
         "statements": [
           {
-            "id": "chauffe",
-            "condition": "declencheur.valeur > 1000",
+            "id": "couper",
+            "condition": "declencheur.type == \"etat\" and declencheur.valeur > 1300",
             "isDefault": false
           },
           {
-            "id": "fin",
-            "condition": "declencheur.valeur < 5 and variables.chauffe == true",
+            "id": "rallumer",
+            "condition": "declencheur.type == \"minuterie\" and declencheur.id == \"rallumer\"",
             "isDefault": false
           }
         ]
-      }
-    },
-    {
-      "id": "noter",
-      "type": "customNode",
-      "name": "Chauffe en cours",
-      "position": {
-        "x": 540,
-        "y": 20
-      },
-      "content": {
-        "kind": "variable",
-        "config": {
-          "nom": "chauffe",
-          "valeur": true
-        }
       }
     },
     {
@@ -55,8 +39,8 @@
       "type": "customNode",
       "name": "Couper la prise",
       "position": {
-        "x": 540,
-        "y": 150
+        "x": 410,
+        "y": 45
       },
       "content": {
         "kind": "appareil.commande",
@@ -67,18 +51,34 @@
       }
     },
     {
-      "id": "oublier",
+      "id": "attendre",
       "type": "customNode",
-      "name": "Chauffe terminée",
+      "name": "Rallumer dans 60 s",
       "position": {
-        "x": 540,
-        "y": 280
+        "x": 410,
+        "y": 165
       },
       "content": {
-        "kind": "variable",
+        "kind": "minuterie",
         "config": {
-          "nom": "chauffe",
-          "valeur": false
+          "id": "rallumer",
+          "dans_s": 60
+        }
+      }
+    },
+    {
+      "id": "allumer",
+      "type": "customNode",
+      "name": "Rallumer la prise",
+      "position": {
+        "x": 410,
+        "y": 285
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "bouilloire",
+          "action": "on"
         }
       }
     },
@@ -87,8 +87,8 @@
       "type": "outputNode",
       "name": "Sortie",
       "position": {
-        "x": 800,
-        "y": 140
+        "x": 760,
+        "y": 165
       },
       "content": {}
     }
@@ -104,47 +104,47 @@
       "id": "e2",
       "type": "edge",
       "sourceId": "passage",
-      "targetId": "noter",
-      "sourceHandle": "chauffe"
+      "targetId": "eteindre",
+      "sourceHandle": "couper"
     },
     {
       "id": "e3",
       "type": "edge",
       "sourceId": "passage",
-      "targetId": "eteindre",
-      "sourceHandle": "fin"
+      "targetId": "attendre",
+      "sourceHandle": "couper"
     },
     {
       "id": "e4",
       "type": "edge",
       "sourceId": "passage",
-      "targetId": "oublier",
-      "sourceHandle": "fin"
+      "targetId": "allumer",
+      "sourceHandle": "rallumer"
     },
     {
       "id": "e5",
-      "type": "edge",
-      "sourceId": "noter",
-      "targetId": "sortie"
-    },
-    {
-      "id": "e6",
       "type": "edge",
       "sourceId": "eteindre",
       "targetId": "sortie"
     },
     {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "attendre",
+      "targetId": "sortie"
+    },
+    {
       "id": "e7",
       "type": "edge",
-      "sourceId": "oublier",
+      "sourceId": "allumer",
       "targetId": "sortie"
     }
   ],
   "santuario": {
     "id": "bouilloire-arret",
-    "nom": "Bouilloire : couper la prise après la chauffe",
-    "description": "A3. La bouilloire a chauffé (plus de 1000 W), puis consomme moins de 5 W pendant 2 min : la prise est coupée. Il faut ensuite rallumer la prise avant la chauffe suivante.",
-    "etat": "observation",
+    "nom": "Bouilloire : coupure après 4 min de chauffe, rallumage 60 s après",
+    "description": "A3. Plus de 1300 W pendant 4 min : la prise est coupée, puis rallumée 60 s plus tard pour permettre une nouvelle chauffe. La prise relève sa puissance environ toutes les 60 s : les 4 min partent du premier relevé au-dessus de 1300 W.",
+    "etat": "actif",
     "execution": "file",
     "objets": {
       "bouilloire": "matter:21"
@@ -154,24 +154,19 @@
         "type": "etat",
         "objet": "bouilloire",
         "cle": "power_w",
-        "au_dessus": 1000
-      },
-      {
-        "type": "etat",
-        "objet": "bouilloire",
-        "cle": "power_w",
-        "en_dessous": 5,
-        "pendant_s": 120
+        "au_dessus": 1300,
+        "pendant_s": 240
       }
     ],
     "tests": [
       {
-        "nom": "chauffe détectée : retenue, rien n'est commandé",
+        "nom": "plus de 1300 W depuis 4 min : coupure, rallumage dans 60 s",
         "entree": {
           "declencheur": {
             "type": "etat",
             "cle": "power_w",
-            "valeur": 1368
+            "valeur": 1368,
+            "avant": 41
           },
           "objets": {
             "bouilloire": {
@@ -182,27 +177,31 @@
           }
         },
         "attendu": {
-          "actions": [],
-          "variables": {
-            "chauffe": true
-          }
+          "actions": [
+            {
+              "objet": "bouilloire",
+              "action": "off"
+            }
+          ],
+          "minuteries": [
+            {
+              "id": "rallumer",
+              "dans_s": 60
+            }
+          ]
         }
       },
       {
-        "nom": "moins de 5 W depuis 2 min après une chauffe : prise coupée",
+        "nom": "60 s plus tard : rallumage",
         "entree": {
           "declencheur": {
-            "type": "etat",
-            "cle": "power_w",
-            "valeur": 0
-          },
-          "variables": {
-            "chauffe": true
+            "type": "minuterie",
+            "id": "rallumer"
           },
           "objets": {
             "bouilloire": {
               "disponible": true,
-              "on": true,
+              "on": false,
               "power_w": 0
             }
           }
@@ -211,21 +210,17 @@
           "actions": [
             {
               "objet": "bouilloire",
-              "action": "off"
+              "action": "on"
             }
-          ],
-          "variables": {
-            "chauffe": false
-          }
+          ]
         }
       },
       {
-        "nom": "moins de 5 W sans chauffe : rien",
+        "nom": "autre minuterie : rien",
         "entree": {
           "declencheur": {
-            "type": "etat",
-            "cle": "power_w",
-            "valeur": 0
+            "type": "minuterie",
+            "id": "autre"
           },
           "objets": {
             "bouilloire": {
@@ -236,8 +231,7 @@
           }
         },
         "attendu": {
-          "actions": [],
-          "variables": {}
+          "actions": []
         }
       }
     ]

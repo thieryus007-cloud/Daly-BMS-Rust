@@ -20,11 +20,12 @@ Daly-BMS-Rust. Lire d'abord EN ENTIER, dans l'arbre de travail C:\Daly-home-rule
 feat/home-rules, identique à main ; ne pas changer la branche de C:\Daly-BMS-Rust, utilisé
 par d'autres sessions) : docs/TRANSITION-home-rules.md, puis docs/PLAN-moteur-regles-maison.md
 (§ 0 règles). Répondre en français.
-À faire : 1) relevé des automatismes passés en actif le 18/12 (A6, A3, A5 : extinctions et
-messages au journal) et d'A4 au premier cycle de lavage ; 2) relevé des automatismes en
-parallèle d'energy-manager (chauffe-eau-observation, shorai-31/32/33-observation : part
-« identique », écarts expliqués), puis décision « GoRules ou autre » avec l'utilisateur
-(docs/ETUDE-bascule-gorules-chauffe-eau-shorai.md) ;
+À faire : 1) relevé des automatismes passés en actif le 18/12 (A6, A3 : coupure après 4 min
+de chauffe et rallumage 60 s après, A5 : extinctions et messages au journal) et d'A4 au
+premier cycle de lavage ; 2) relevé des automatismes en parallèle d'energy-manager
+(chauffe-eau-observation, shorai-31/32/33-observation : part « identique », écarts
+expliqués), puis décision « GoRules, logic-mesh ou autre » avec l'utilisateur
+(docs/ETUDE-bascule-gorules-chauffe-eau-shorai.md, § 5 et § 6) ;
 3) suite du § 6 du document de transition.
 Document de transition à 85 % du contexte (local et GitHub).
 ```
@@ -103,7 +104,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 |---|---|---|---|---|
 | `molette-b1-canal1` | **actif** | molette B1 `matter:27` canal 1 → Lumière Thiery `matter:2` | appui de bouton, canal 1 | ↻ +5 %/cran, ↺ −5 %/cran (1-100 %), appui = marche/arrêt |
 | `bouton-chambre` | **actif** | BILRESA `matter:5` → `matter:2` | appui | bouton 1 marche/arrêt ; bouton 2 éteint les lampes de la pièce de la lampe (`zone = {{ objets.lampe.lieu }}`) |
-| `bouilloire-arret` (A3) | **actif** | bouilloire `matter:21` | `power_w` > 1000 ; `power_w` < 5 pendant 120 s | coupe la prise 2 min après une chauffe (variable `chauffe`) ; l'utilisateur rallume la prise (son bouton ou la page Matter) avant la chauffe suivante |
+| `bouilloire-arret` (A3) | **actif** | bouilloire `matter:21` | `power_w` > 1300 pendant 240 s ; minuterie `rallumer` | coupe la prise après 4 min de chauffe, la rallume 60 s plus tard (minuterie enregistrée en base) pour une nouvelle chauffe (demande de l'utilisateur du 18/12). Les 4 min partent du premier relevé au-dessus de 1300 W (relevés ≈ toutes les 60 s, le premier d'une chauffe parfois sous 1300 W) : coupure 4 à 6 min après l'allumage. Une bouilloire dont l'interrupteur reste enclenché repart au rallumage et sera recoupée 4 min plus tard |
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
@@ -247,7 +248,7 @@ messages seulement en actif.
 ## 6. Suite
 
 1. **Relevé des automatismes actifs** (A3, A5, A6) : chaque `off` envoyé au bon moment, aucun
-   refus inattendu. A4 au premier cycle observé (vérifier que le message serait parti à la
+   refus inattendu ; pour A3, chaque coupure suivie d'un `on` 60 s après. A4 au premier cycle observé (vérifier que le message serait parti à la
    vraie fin, pas pendant une pause du programme ; sinon allonger les 180 s), puis actif avec
    l'accord de l'utilisateur.
 2. **Chauffe-eau en parallèle** : après 3 à 7 jours, part d'« identique » et écarts expliqués
@@ -258,7 +259,9 @@ messages seulement en actif.
    d'« identique » ; écarts attendus et non attendus dans PROPOSITION § 3.4. Puis décision
    de l'utilisateur « GoRules ou autre » sur les relevés (PROPOSITION § 4) ; composants à
    ajouter, avantages, inconvénients et recommandation (décision dans GoRules, exécution
-   gardée en Rust dans `energy-manager` devenu pilote) : ETUDE-bascule-gorules-chauffe-eau-shorai.md.
+   gardée en Rust dans `energy-manager` devenu pilote) : ETUDE-bascule-gorules-chauffe-eau-shorai.md ;
+   alternative proposée par l'utilisateur, logic-mesh (moteur de blocs à état), et essai
+   proposé : même document, § 6.
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
@@ -350,7 +353,9 @@ messages seulement en actif.
 | Binaire | 28,9 Mo |
 
 Calibrage des seuils (historique `daly-bms-server` `/api/v1/matter/nodes/<id>/history`,
-23 h au 17/12) : bouilloire ≈ 1368 W pendant 1,5 à 11 min puis 0 W ; lave-linge en veille 0
+23 h au 17/12) : bouilloire ≈ 1368 W pendant 1,5 à 11 min puis 0 W (7 chauffes du 17/12 au
+18/12 : 1,3 / 2,4 / 3,6 / 4,0 / 4,2 / 5,9 / 10,8 min ; relevés toutes les 60 s environ ;
+premier relevé d'une chauffe deux fois sous 1300 W : 1212 et 1261 W) ; lave-linge en veille 0
 à 1,6 W, aucun cycle observé, indisponible jusqu'à 13 min ; Frigo 3 jamais sous 1,4 W,
 compresseur arrêté (< 5 W) jusqu'à 88 min ; P3 à 0 W au plus 29,8 min ; présences SDB2 de
 0,4 à 1,7 min.

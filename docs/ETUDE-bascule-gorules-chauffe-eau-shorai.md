@@ -145,3 +145,65 @@ Ordre proposé, chaque étape sur décision de l'utilisateur :
    du graphe (option B) si la page cesse de régler les unités.
 4. La bascule complète (option 3) ne se justifierait qu'avec un autre appareil que seul
    home-rules saurait coordonner, et après le repli et la version candidate.
+
+## 6. Alternative proposée par l'utilisateur : logic-mesh
+
+Relevé le 18/12/2026 sur le dépôt `rracariu/logic-mesh` (version 2.1.1 du 28/11/2026) :
+
+- **Nature** : moteur de flux de données en Rust (Tokio, aussi en WebAssembly) ; des blocs
+  reliés par des fils, chaque bloc garde son état et ne s'exécute que si une entrée change.
+  Licence BSD-3, versionnage sémantique, actif (2.0.0 et 2.1.x en novembre 2026), un
+  mainteneur principal (336 commits sur 341), 22 étoiles, ≈ 14 000 téléchargements.
+- **Blocs** (≈ 100, vocabulaire de la régulation de bâtiment, ASHRAE G36) : ils couvrent
+  presque tout ce que le § 2.1 propose d'ajouter à GoRules.
+
+| Besoin (§ 2) | Bloc logic-mesh |
+|---|---|
+| « Tenu pendant », Chrono, délai entre changements | `OnDelay` (vrai après `delay` ms continus), `OffDelay`, `OneShot`, `RateLimit`, `Runtime`, `CycleCount` |
+| Hystérésis (relance Shorai) | `Deadband` (bascule à `high`, retombe à `low`, état gardé entre les deux) |
+| Planning | `Schedule` (fenêtre `HH:MM`, jours ; décalage `tzOffset` **fixe**, sans heure d'été), `Calendar`, `Sun` |
+| Énergie depuis un repère (40 Wh) | `Integrator` (remise à zéro sur front de `reset`) |
+| Démarrages échelonnés | `Sequencer` (paliers, délais de montée et de descente), `LeadLag` (rotation) |
+| Dérogation manuelle | `PriorityArray` (niveaux façon BACnet : manuel au-dessus de l'automatique) |
+| Moyennes, régulation | `MovingAverage`, `Ema`, `Pid`, `Reset`, `Clamp` |
+
+- **Entrées et sorties** : trait `Connector` (`subscribe`/`publish`/`request`) et blocs
+  `ExternalIn`/`ExternalOut`/`Request` ; aucun connecteur MQTT, Matter ou Telegram fourni.
+- **Programmes** : JSON versionné (blocs, valeurs des broches, positions). L'état d'exécution
+  (minuterie en cours, intégrale, bascule) n'en fait pas partie : perdu au redémarrage, comme
+  les attentes `pendant_s` de home-rules.
+- **Éditeur** (SvelteKit) : le moteur tourne dans le navigateur ; pas de mode « éditer le
+  programme qui tourne sur le serveur ». Chargement, enregistrement et valeurs en direct
+  depuis le Pi5 seraient à construire.
+- **Absents** : tables de décision, cas de test, journal des décisions, versions, mode
+  observation, garde-fous par objet. C'est un moteur, pas une plateforme : ces fonctions
+  sont aujourd'hui celles de home-rules.
+- **Mémoire** : non mesurée ici. home-rules avec zen-engine tient déjà en ≈ 14 Mo : l'écart
+  possible ne départage pas sur le Pi5.
+
+Avis :
+
+- Pour la partie **à état** (délais, verrous, hystérésis, échelonnement, intégrale, priorité
+  manuel/automatique), logic-mesh est mieux adapté que GoRules : c'est son domaine, alors que
+  GoRules est un moteur de décision sans état. La bouilloire y tiendrait en 6 blocs
+  (puissance → `GreaterThan` 1300 → `OnDelay` 240 s → `OneShot` 60 s → `Not` → prise).
+- Pour les **décisions à plusieurs règles** (table du chauffe-eau : 9 lignes, la première qui
+  s'applique), GoRules reste plus lisible : en blocs, chaque ligne devient un assemblage de
+  comparateurs et de portes.
+- logic-mesh ne remplacerait que le **moteur** : catalogue, exécution Matter, garde-fous,
+  journal, tests, versions, observation et API resteraient ceux de home-rules.
+- Risques : un seul mainteneur et peu d'utilisateurs ; éditeur à intégrer côté serveur ;
+  `Schedule` sans heure d'été.
+
+Essai proposé avant toute décision, sur l'instance d'essai du Pi5 (comme l'étape 1 du plan
+pour zen-engine) :
+
+1. logic-mesh dans home-rules comme second type d'automatisme (« programme »), avec un
+   connecteur vers le catalogue (`ExternalIn` = valeur d'un objet, `ExternalOut` = action
+   passant par les mêmes garde-fous et le même journal) ;
+2. bouilloire et régulation d'une Shorai (`Deadband` + `Schedule`) réécrites en blocs, en
+   observation à côté des graphes GoRules ;
+3. mesures : mémoire, processeur, binaire, comportement au redémarrage, lisibilité comparée ;
+4. décision de l'utilisateur : GoRules seul, logic-mesh seul, ou les deux (tables GoRules
+   pour décider, blocs logic-mesh pour la régulation à état) — la combinaison couvrirait le
+   mieux les besoins, au prix de deux éditeurs.
