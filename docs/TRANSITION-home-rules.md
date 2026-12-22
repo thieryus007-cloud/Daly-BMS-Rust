@@ -84,13 +84,13 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `498247415b87d953…`, branche `feat/home-rules` @ 46a0f01 : objets MQTT, recherche), installé le 18/12 11:04 |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `1bbf15fdf4522e09…`, d2b5695 : programmes Logic-Mesh, phases 1 à 3), compilé sur le Pi5 (`~/emmc-rust`), installé le 22/12 12:09 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
-| Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries) |
+| Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête) |
 | Adresses | `http://192.168.1.141:8092/` (éditeur), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`) |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
@@ -186,13 +186,13 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 - `/etc/daly-bms/config.toml` : 640 `pi5compute:dalybms` (lu par `daly-bms`, utilisateur
   `dalybms`, et `energy-manager`, utilisateur `pi5compute`) ; ses copies `config.toml.*` et
   l'ancien `Config.toml` : 600 root.
-- Instance d'essai des programmes (provisoire, tant que le NVMe manque) : `~/emmc-rust/essai/`
-  sur l'eMMC, port 8093, `client_id` `home-rules-essai`, préfixe `santuario/home-rules-essai`,
-  passerelle injoignable (`127.0.0.1:9`), objets en lecture seule de la production, sans
-  Telegram ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat` (arrêt par SIGTERM : l'état
-  des blocs est enregistré) ; journal `~/emmc-rust/essai/service.log`. Tourne en observation :
-  `bouilloire-programme` (A3 en blocs) et `chauffe-eau-programme` (table
-  `chauffe-eau-observation` inactive, sa version 4, dans un bloc `DecisionTable`). Chaîne
+- Instance d'essai des programmes : `~/emmc-rust/essai/` sur l'eMMC, port 8093, `client_id`
+  `home-rules-essai`, préfixe `santuario/home-rules-essai`, passerelle injoignable
+  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; **arrêtée**
+  (les programmes tournent en production) ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
+  (arrêt par SIGTERM : l'état des blocs est enregistré) ; journal
+  `~/emmc-rust/essai/service.log` ; tests `~/emmc-rust/tester.sh`, installation
+  `~/emmc-rust/installer-prod.sh` (sauvegardes, PID avant et après). Chaîne
   Rust 1.94.1 dans `~/emmc-rust/{rustup,cargo}`, compilation `~/emmc-rust/compiler.sh`
   (sources `~/emmc-rust/src` par `git archive`, cible `~/emmc-rust/target`, `nice 15 -j 3`,
   ≈ 12 min à froid, ≈ 4 min après modification) ; à retirer (`rm -rf ~/emmc-rust`) une fois la
@@ -220,7 +220,8 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-30 tests unitaires, dont `donnee_absente_sans_action` (comparaison inconnue, délai non
+31 tests unitaires, dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
+raccourcis), `donnee_absente_sans_action` (comparaison inconnue, délai non
 parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
 `table_comme_le_graphe_seul` (les 42 cas de test de `chauffe-eau-observation` et des trois
 Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul) ;
@@ -270,8 +271,11 @@ s), `DeadbandP` (`in`, `high`, `low` → `out`), `FlipFlopP` (`set`, `reset` →
 programme suit le même chemin qu'une action de graphe (garde-fous, observation, journal ;
 déclencheur `{type: programme, bloc, front}`) ; un passage d'« inconnu » à « vrai » n'est pas
 un front. Un changement d'état ne recharge pas le programme ; un changement du programme ou
-des rôles le recharge. Un bloc (UUID) n'appartient qu'à un programme. Exemple :
-`exemples/bouilloire-programme.json` (A3 en blocs).
+des rôles le recharge. Un bloc (UUID) n'appartient qu'à un programme. Exemples :
+`exemples/bouilloire-programme.json` (A3 en blocs, avec sa condition « plus de 1300 W » ;
+écart connu dans sa description) et `exemples/chauffe-eau-programme.json` (table du
+chauffe-eau dans un bloc `DecisionTable` ; `version` = identifiant de version de
+`chauffe-eau-observation` sur l'instance).
 
 **État des blocs à mémoire** (`OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`,
 `FlipFlopP`, et le dernier état de `declencher` d'`Action`) : enregistré dans `home-rules.db`
@@ -350,10 +354,13 @@ messages seulement en actif.
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
    PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
-   (état des blocs à mémoire, § 5) validées sur le PC et installées sur l'instance d'essai
-   :8093 du Pi5 (§ 3.6 ; reprise après redémarrage vérifiée) ; le service de production
-   (:8092) n'a pas encore ce binaire (accord de l'utilisateur). Ensuite la phase 4
-   (observation réelle) et l'éditeur graphique (F14).
+   (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
+   **Phase 4 (observation réelle) commencée le 22/12 12:16 UTC** : `bouilloire-programme`
+   (à côté de A3 `bouilloire-arret`, actif) et `chauffe-eau-programme` (à côté de
+   `chauffe-eau-observation`), tous deux en observation ; premières décisions du chauffe-eau
+   identiques au graphe seul. Reste pour la phase 4 : la régulation d'une Shorai en programme
+   (à côté de `shorai-3x-observation`), les métriques vers Grafana (quand le nouvel
+   ordinateur sera là) et le passage à l'heure d'été ; ensuite l'éditeur graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

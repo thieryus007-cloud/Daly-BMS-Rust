@@ -1,0 +1,67 @@
+{
+  "programme": {
+    "blocks": {
+      "aa000000-0000-4000-8000-000000000001": {
+        "inputs": {
+          "entrees": {
+            "value": "objets.batterie.soc_pct"
+          },
+          "objets": {
+            "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
+          },
+          "sorties": {
+            "value": "voulu, raison, ecart, soc, moy_w, note"
+          },
+          "table": {
+            "value": "chauffe-eau-observation"
+          },
+          "version": {
+            "value": 21
+          },
+          "journal": {
+            "value": "voulu, raison, ecart"
+          }
+        },
+        "label": "Chauffe-eau (table v7)",
+        "lib": "santuario",
+        "name": "DecisionTable"
+      },
+      "aa000000-0000-4000-8000-000000000002": {
+        "inputs": {
+          "cle": {
+            "value": "soc_pct"
+          },
+          "objet": {
+            "value": "batterie"
+          }
+        },
+        "label": "SOC",
+        "lib": "santuario",
+        "name": "Entree"
+      }
+    },
+    "links": {
+      "aa000000-0000-4000-9000-000000000001": {
+        "id": "aa000000-0000-4000-9000-000000000001",
+        "sourceBlockPinName": "valeur",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000002",
+        "targetBlockPinName": "in0",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001"
+      }
+    },
+    "version": 1
+  },
+  "santuario": {
+    "id": "chauffe-eau-programme",
+    "nom": "Chauffe-eau LG : table de décision dans un programme (observation)",
+    "description": "Bloc DecisionTable branché sur la table chauffe-eau-observation (même décision qu'energy-manager), en observation : sa décision est journalisée (voulu, raison, écart) à côté de celle du graphe seul, sans rien envoyer. « version » = identifiant de version de chauffe-eau-observation sur l'instance (21 en production le 22/12) ; à mettre à jour si la table change.",
+    "etat": "observation",
+    "objets": {
+      "batterie": "victron:smartshunt",
+      "chauffe_eau": "lg:chauffe-eau",
+      "irradiance": "capteur:irradiance",
+      "mppt": "victron:mppt",
+      "multiplus": "victron:multiplus"
+    }
+  }
+}
