@@ -8,6 +8,7 @@ commandable.
 
 | Fichier | Rôle |
 |---------|------|
+| `programmes.mjs` | Éditeur graphique des programmes (`/programmes`, F14), 35 vérifications : copie `banc-programme` (nouveaux UUID, en observation) d'un programme de l'instance (`SOURCE`, `bouilloire-programme` par défaut), ouverture (blocs, liens, disposition en colonnes sans chevauchement tenant dans la page, valeurs en service), enregistrement sans modification (programme identique aux positions près, puis aucune version), bloc déplacé, lien retiré, bloc ajouté depuis la palette (fichier relu), versions (lecture seule, restauration identique), liste des programmes, programme inconnu, aucune ressource hors de l'instance, aucune erreur JavaScript. Supprime `banc-programme` avant et après |
 | `test.mjs` | Parcours (44 vérifications) : liste des automatismes (état, déclencheur, confirmation avant « actif », recherche à plusieurs mots, filtre d'état gardé après rechargement, « Tout afficher »), éditeur (nœuds Maison dans la palette, pas de nœud Function, résumé avec le nom de l'objet, pas de modification signalée à l'ouverture), simulation (bandeau des décisions, trace par nœud), tests (lancés, ajout d'un test tiré de la simulation), renommage d'un rôle partout puis annulation, création depuis un modèle, nœud ajouté depuis le panneau des objets, enregistrement par l'éditeur comparé à la même version écrite à la main (fichier et décisions), enregistrement sans changement (aucune version), versions et comparaison (Monaco chargé localement), lieux (étage, pièce, extérieur, objet rangé, étage visible dans le contexte des graphes), pages Objets et Journal, thème sombre, aucune erreur JavaScript. Remet l'instance à zéro avant et après (automatismes `banc-*` supprimés, lieux vidés) |
 
 ## Instance d'essai (Pi5)
@@ -54,12 +55,13 @@ Les automatismes d'exemple (`molette-b1-canal1`, `bouton-chambre`) sont copiés 
 Prérequis : Node.js 20 ou plus, Chrome.
 
 ```bash
-cd contrib/home-rules/ui && npm ci && npm run build
+cd contrib/home-rules/ui && npm ci && npm --prefix ../editeur-programmes ci && npm run build
 cd dist && tar cf - . | ssh pi5compute@192.168.1.141 \
-  'rm -rf /mnt/nvme/pi5-home/home-rules/essai/ui/* && tar xf - -C /mnt/nvme/pi5-home/home-rules/essai/ui'
+  'rm -rf ~/emmc-rust/essai/ui && mkdir -p ~/emmc-rust/essai/ui && tar xf - -C ~/emmc-rust/essai/ui'
 cd ../../../../scripts/home-rules-page-bench
 npm install                      # puppeteer-core seul (pas de navigateur téléchargé)
 mkdir -p shots && node test.mjs shots
+node programmes.mjs shots        # éditeur des programmes ; SOURCE=chauffe-eau-programme …
 ```
 
 `BASE` : adresse de l'instance d'essai (`http://192.168.1.141:8093` par défaut).

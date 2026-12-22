@@ -6,6 +6,18 @@ import type { BlockDesc, BlockNotification, EngineCommand, LinkData } from './lo
 import { api, idDuProgramme } from './Api';
 
 const blocks: BlockDesc[] = [];
+
+/**
+ * UUID v4. `crypto.randomUUID` n'existe que dans un contexte sécurisé (https, localhost) :
+ * la page est servie en http sur le réseau local.
+ */
+export function nouvelId(): string {
+  const o = crypto.getRandomValues(new Uint8Array(16));
+  o[6] = (o[6] & 0x0f) | 0x40;
+  o[8] = (o[8] & 0x3f) | 0x80;
+  const h = [...o].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 let charges = false;
 
 /** À attendre avant d'afficher la page : palette des blocs admis par le service. */
@@ -18,12 +30,12 @@ export async function initialiser(): Promise<void> {
 
 const command: EngineCommand = {
   async addBlock(_name: string, uuid?: string) {
-    return uuid ?? crypto.randomUUID();
+    return uuid ?? nouvelId();
   },
   async removeBlock() {},
   async createLink(source: string, target: string, sourcePin: string, targetPin: string): Promise<LinkData> {
     return {
-      id: crypto.randomUUID(),
+      id: nouvelId(),
       sourceBlockUuid: source,
       targetBlockUuid: target,
       sourceBlockPinName: sourcePin,

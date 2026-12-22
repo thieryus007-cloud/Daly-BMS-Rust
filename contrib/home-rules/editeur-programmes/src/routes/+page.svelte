@@ -22,9 +22,9 @@
   import FitView from '../components/FitView.svelte';
 
   import { blockInstance } from '#lib/Block.js';
-  import { initialiser, useEngine } from '#lib/Engine.js';
+  import { initialiser, nouvelId, useEngine } from '#lib/Engine.js';
   import { model, blockInstances } from '#lib/model.svelte.js';
-  import { enregistrer, instanceDuNoeud, prepare, recalculerConnexions } from '#lib/Program.js';
+  import { enregistrer, instanceDuNoeud, prepare, recalculerConnexions, recaler } from '#lib/Program.js';
   import { api, idDuProgramme, type Automatisme, type VersionResume } from '#lib/Api.js';
   import {
     clipboardHasContent,
@@ -132,7 +132,7 @@
 
   /** Dessine un programme (remplace le dessin). */
   function dessiner(programme: unknown) {
-    const { nodes: newNodes, edges: newEdges } = prepare(programme);
+    const { nodes: newNodes, edges: newEdges, places } = prepare(programme);
     model.clearAll();
     const nodes = newNodes.map((node) => {
       const blockValue = $state(instanceDuNoeud(node, blocks));
@@ -144,6 +144,21 @@
     model.nodes = nodes;
     model.edges = newEdges;
     recalculerConnexions(blockInstances.values(), model.edges);
+    if (Object.keys(places).length) void recalerApresMesure(places);
+    else fitTrigger += 1;
+  }
+
+  /** Recale les blocs disposés à l'ouverture une fois mesurés à l'écran (2 s au plus). */
+  async function recalerApresMesure(places: Record<string, { x: number; y: number }>) {
+    const fin = Date.now() + 2000;
+    while (Date.now() < fin) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const r = recaler(model.nodes, places);
+      if (r) {
+        model.nodes = r;
+        break;
+      }
+    }
     fitTrigger += 1;
   }
 
@@ -286,7 +301,7 @@
       if (!newSource || !newTarget) continue;
       const linkData = await command.createLink(newSource, newTarget, ce.sourceHandle, ce.targetHandle);
       newEdges.push({
-        id: linkData?.id ?? crypto.randomUUID(),
+        id: linkData?.id ?? nouvelId(),
         source: newSource,
         target: newTarget,
         sourceHandle: ce.sourceHandle,

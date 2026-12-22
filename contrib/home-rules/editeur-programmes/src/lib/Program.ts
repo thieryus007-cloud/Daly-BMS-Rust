@@ -68,11 +68,46 @@ function disposer(program: EditorProgram): Record<string, { x: number; y: number
   return places;
 }
 
+/**
+ * Recale les blocs disposés à l'ouverture (`places`) sur leur taille réelle à l'écran : une
+ * colonne est aussi large que son plus large bloc, et ses blocs s'empilent à leur hauteur
+ * mesurée. Rend null tant qu'un de ces blocs n'est pas mesuré.
+ */
+export function recaler(
+  nodes: Node[],
+  places: Record<string, { x: number; y: number }>,
+): Node[] | null {
+  const auto = nodes.filter((n) => n.id in places);
+  if (!auto.length) return nodes;
+  if (auto.some((n) => !n.measured?.width || !n.measured?.height)) return null;
+  const colonnes = [...new Set(auto.map((n) => places[n.id].x))].sort((a, b) => a - b);
+  const largeur = colonnes.map((x) =>
+    Math.max(...auto.filter((n) => places[n.id].x === x).map((n) => n.measured!.width!)),
+  );
+  const gauche = colonnes.map((_, i) =>
+    largeur.slice(0, i).reduce((s, l) => s + Math.round(l) + 2 * MARGE, 0),
+  );
+  const pos = new Map<string, { x: number; y: number }>();
+  colonnes.forEach((x, i) => {
+    let y = 0;
+    const dans = auto
+      .filter((n) => places[n.id].x === x)
+      .sort((a, b) => places[a.id].y - places[b.id].y);
+    for (const n of dans) {
+      pos.set(n.id, { x: gauche[i], y });
+      y += Math.round(n.measured!.height!) + MARGE;
+    }
+  });
+  return nodes.map((n) => (pos.has(n.id) ? { ...n, position: pos.get(n.id)! } : n));
+}
+
 /** Nœuds et arêtes du dessin pour un programme lu sur le service. */
 export function prepare(saved: unknown): {
   program: EditorProgram;
   nodes: Node[];
   edges: Edge[];
+  /** Blocs disposés par l'éditeur (le programme n'avait pas leur position). */
+  places: Record<string, { x: number; y: number }>;
 } {
   const program = upgradeFormat(structuredClone(saved));
   program.links ??= {};
@@ -106,7 +141,7 @@ export function prepare(saved: unknown): {
     });
   }
 
-  return { program, nodes, edges };
+  return { program, nodes, edges, places };
 }
 
 /**

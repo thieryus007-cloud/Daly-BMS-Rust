@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from '@xyflow/svelte';
 import type { BlockDesc } from './logic-mesh';
 import type { Block } from './Block';
-import { enregistrer, instanceDuNoeud, prepare, recalculerConnexions } from './Program';
+import { enregistrer, instanceDuNoeud, prepare, recalculerConnexions, recaler } from './Program';
 import type { EditorProgram } from './ProgramFormat';
 
 const EXEMPLES = ['bouilloire-programme', 'chauffe-eau-programme', 'shorai-32-programme'];
@@ -116,5 +116,26 @@ describe('modifications', () => {
     });
     expect(Object.keys(s.links).length).toBe(Object.keys(p.links).length);
     expect(Object.values(s.blocks).every((b) => !b.outputs)).toBe(true);
+  });
+});
+
+describe('disposition', () => {
+  it('recale les colonnes sur la taille mesurée, sans chevauchement', () => {
+    const p = lire('shorai-32-programme');
+    const { nodes, places } = prepare(p);
+    expect(Object.keys(places).length).toBe(nodes.length);
+    expect(recaler(nodes, places)).toBeNull(); // pas encore mesurés
+    // Tailles « à l'écran » bien plus grandes que l'estimation (tables de décision).
+    const mesures = nodes.map((n, i) => ({ ...n, measured: { width: 250 + 40 * i, height: 500 + 30 * i } }));
+    const r = recaler(mesures, places)!;
+    const boites = r.map((n) => ({ x: n.position.x, y: n.position.y, w: n.measured!.width!, h: n.measured!.height! }));
+    const chevauchements = boites.flatMap((a, i) =>
+      boites.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+    );
+    expect(chevauchements).toEqual([]);
+    // Ordre des colonnes gardé (T1 → DeadbandP → T2).
+    const x = r.map((n) => n.position.x);
+    expect(x[0]).toBeLessThan(x[1]);
+    expect(x[1]).toBeLessThan(x[2]);
   });
 });
