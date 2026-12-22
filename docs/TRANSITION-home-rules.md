@@ -84,13 +84,13 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `1bbf15fdf4522e09…`, d2b5695 : programmes Logic-Mesh, phases 1 à 3), compilé sur le Pi5 (`~/emmc-rust`), installé le 22/12 12:09 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `8f770b8b97f13356…`, e035a15 : programmes Logic-Mesh, phases 1 à 3, éditeur graphique des programmes F14), compilé sur le Pi5 (`~/emmc-rust`), installé le 22/12 16:04 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire) |
-| Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête) |
-| Adresses | `http://192.168.1.141:8092/` (éditeur), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite) |
+| Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
+| Adresses | `http://192.168.1.141:8092/` (éditeur), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur graphique des programmes, aussi par « Ouvrir l'éditeur graphique » de l'onglet Programme), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh` et `*.bak-20261222-avant-editeur-programmes` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
@@ -188,10 +188,8 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
   l'ancien `Config.toml` : 600 root.
 - Instance d'essai des programmes : `~/emmc-rust/essai/` sur l'eMMC, port 8093, `client_id`
   `home-rules-essai`, préfixe `santuario/home-rules-essai`, passerelle injoignable
-  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; **lancée pour
-  la revue de l'éditeur graphique des programmes (F14)**, avec les programmes du dépôt en
-  observation (`bouilloire-programme`, `chauffe-eau-programme`, `shorai-32-programme` et sa
-  table) : `http://192.168.1.141:8093/programmes` ; à arrêter après la revue ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
+  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; arrêtée (à
+  relancer pour les bancs) ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
   (arrêt par SIGTERM : l'état des blocs est enregistré) ; journal
   `~/emmc-rust/essai/service.log` ; tests `~/emmc-rust/tester.sh`, installation
   `~/emmc-rust/installer-prod.sh` (sauvegardes, PID avant et après). Chaîne
@@ -372,7 +370,10 @@ messages seulement en actif.
    à côté de `shorai-32-observation`), en observation ; premières décisions identiques aux
    graphes seuls. Reste pour la phase 4 : quelques jours de relevés (écarts expliqués ;
    lisibilité jugée par l'utilisateur), les métriques vers Grafana (quand le nouvel
-   ordinateur sera là) et le passage à l'heure d'été ; ensuite l'éditeur graphique (F14).
+   ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
+   `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
+   main par l'utilisateur, ajustements ensuite d'après l'usage (déjà noté : pas d'icône de
+   page, `/favicon.ico` en 404).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
