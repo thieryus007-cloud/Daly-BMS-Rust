@@ -6,7 +6,9 @@ sur MQTT par `matter-gateway` et `ble-gateway`, et par les objets en lecture seu
 la configuration (`[[objets_mqtt]]` : énergie Victron, chauffe-eau, irradiance, climatiseurs ;
 `[mppt]` : chargeurs solaires réunis, voir `config.example.toml`). Un automatisme = un fichier
 JSON (le graphe et la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou
-dans l'éditeur.
+dans l'éditeur. Un automatisme peut aussi être un programme Logic-Mesh (crate `logic-mesh`
+2.1.1 : blocs reliés qui tournent en continu, clé `programme`), avec les mêmes garde-fous,
+états et journal : contrat dans TRANSITION § 5, exemple `exemples/bouilloire-programme.json`.
 
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)

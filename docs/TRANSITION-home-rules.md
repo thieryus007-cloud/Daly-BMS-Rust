@@ -203,6 +203,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP` ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
 | `journal.rs` | SQLite : exécutions, versions, variables, minuteries |
@@ -210,8 +211,9 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-18 tests unitaires. `ui/src/` : `pages/` (Automatismes, Editeur, Lieux, Objets, Journal),
-`editeur/` (Graphe, noeuds, Parametres, Tests, Versions, JsonBrut), `composants/`,
+22 tests unitaires (dont un programme bout à bout sur `moteur-lm`). `ui/src/` : `pages/`
+(Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
+Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. Banc : `scripts/home-rules-page-bench/test.mjs`
 (44 vérifications, contre l'instance d'essai ; refuse le port 8092).
 
@@ -239,9 +241,27 @@ Déclencheurs (`santuario.declencheurs`) : `evenement` (`objet`, `canal`, `bouto
 `jours`), `soleil` (`lever`/`coucher`, `decalage_min`), `intervalle` (`secondes`).
 `execution` : `file`, `unique` ou `redemarrer`.
 
+**Programmes Logic-Mesh** (au lieu de `nodes`/`edges`, une clé `programme` au format de
+Logic-Mesh 2.1.1 : `version`, `blocks` (UUID → `name`, `lib`, `label`, `inputs`), `links`).
+Un programme tourne en continu : pas de `declencheurs` ni (pour l'instant) de `tests`. Blocs
+admis : `core` sans mémoire (`GreaterThan`, `GreaterThanEq`, `LessThan`, `LessThanEq`,
+`Equal`, `NotEqual`, `And`, `Or`, `Not`, `Add`, `Sub`, `Mul`, `Min`, `Max`, `Clamp`, `Abs`,
+`Latch`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
+`texte`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
+`objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `OnDelayP`, `OffDelayP`
+(`delay` ms), `OneShotP` (`width` ms). Une action de programme suit le même chemin qu'une
+action de graphe (garde-fous, observation, journal ; déclencheur `{type: programme, bloc,
+front}`) ; ignorée tant que les déclencheurs ne sont pas armés et pendant les 10 s qui
+suivent le chargement ; un passage d'« inconnu » à « vrai » n'est pas un front. Un
+changement d'état ne recharge pas le programme ; un changement du programme ou des rôles le
+recharge et écarte l'état de ses délais. Un bloc (UUID) n'appartient qu'à un programme.
+Exemple : `exemples/bouilloire-programme.json` (A3 en blocs).
+
 API :8092 : `GET /api/sante`, `/api/objets`, `/api/lieux` (+ `PUT`), `/api/automatismes`
 (+ `POST`, **409** si l'identifiant existe), `/api/automatismes/{id}` (+ `PUT`, `DELETE` →
-corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/versions[/{v}]`,
+corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/direct`
+(programme tel qu'il tourne, valeurs des broches ; 409 s'il n'est pas chargé),
+`GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`
 `{contenu, declencheur?, entree?}` (rien n'est envoyé), `POST /api/relire`,
 `GET /api/journal?automatisme=&limite=&details=`. Passer en `actif` exige que tous les tests
@@ -267,8 +287,11 @@ messages seulement en actif.
    proposé : même document, § 6. Plan de l'utilisateur révisé (ZEN dans un bloc
    `DecisionTable` de Logic-Mesh, le tout dans home-rules et non dans `energy-manager`,
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
-   PLAN-decision-et-regulation.md ; prochaine étape : sa phase 0 (liste des fonctionnalités,
-   test de capture et de restauration de l'état des blocs).
+   PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
+   phase 1 (socle, § 5 « Programmes Logic-Mesh ») validée sur le PC contre le broker du
+   Pi5 ; reste son installation sur l'instance d'essai :8093 (après le nouveau NVMe : la
+   chaîne Rust du Pi5 était sur l'ancien), puis la phase 2 (`DecisionTable`) et l'éditeur
+   graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

@@ -3,7 +3,7 @@ name = "home-rules"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Moteur de règles de la maison sur le Pi5 : graphes de décision GoRules (ZEN) déclenchés par MQTT"
+description = "Moteur de règles de la maison sur le Pi5 : graphes de décision GoRules (ZEN) déclenchés par MQTT et programmes Logic-Mesh"
 publish = false
 
 # Hors du workspace du dépôt : zen-engine apporte ~120 crates et QuickJS (C), qui ne doivent
@@ -12,6 +12,8 @@ publish = false
 
 [dependencies]
 zen-engine = "=2.1.8"
+# Programmes de régulation (blocs reliés) ; sans la fonction `js` (navigateur).
+logic-mesh = { version = "=2.1.1", default-features = false }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "signal", "fs", "net"] }
 rumqttc = { version = "0.25", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }

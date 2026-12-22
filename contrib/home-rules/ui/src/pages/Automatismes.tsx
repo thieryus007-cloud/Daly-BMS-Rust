@@ -23,7 +23,7 @@ import { api, ErreurApi } from '../api';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { MODELES } from '../modeles';
-import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, resumeDeclencheur, slug } from '../outils';
+import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
 import type { Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatTest } from '../types';
 
 /** Filtres de la liste, gardés pendant la session (retour depuis l'éditeur). */
@@ -127,6 +127,7 @@ const Creation: React.FC<{
       if (source) {
         contenu = JSON.parse(JSON.stringify(source));
         contenu.santuario = { ...contenu.santuario, id: v.id, nom: v.nom, etat: 'observation' };
+        if (contenu.programme) contenu.programme = renouvelerUuids(contenu.programme);
       } else {
         const objets: Record<string, string> = {};
         for (const r of modele.roles) objets[r.role] = v[`role_${r.role}`];
@@ -433,9 +434,18 @@ export const Automatismes: React.FC = () => {
             title: 'Automatisme',
             render: (_, a) => (
               <Space direction="vertical" size={0}>
-                <a onClick={() => aller(`#/automatisme/${encodeURIComponent(a.id)}`)} className="hr-lien-fort">
-                  {a.nom}
-                </a>
+                <span>
+                  <a onClick={() => aller(`#/automatisme/${encodeURIComponent(a.id)}`)} className="hr-lien-fort">
+                    {a.nom}
+                  </a>
+                  {a.genre === 'programme' && (
+                    <Tooltip title={a.charge ? 'Programme Logic-Mesh, chargé sur le moteur' : 'Programme Logic-Mesh, non chargé'}>
+                      <Tag color={a.charge ? 'geekblue' : 'default'} style={{ marginLeft: 8 }}>
+                        programme
+                      </Tag>
+                    </Tooltip>
+                  )}
+                </span>
                 <Typography.Text type="secondary" className="hr-petit">
                   {a.id}
                 </Typography.Text>

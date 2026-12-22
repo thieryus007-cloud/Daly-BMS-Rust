@@ -79,10 +79,11 @@ révision explicite de cette liste.
 | F11 | Persistance : SQLite (`home-rules.db`), écriture à chaque changement d'état, instantané périodique des intégrales, restauration avant le démarrage, état d'une autre version du programme écarté |
 | F12 | Observabilité : journal (entrées, sorties, décisions, refus), abonnement `Watch`, métriques vers `daly-bms-server` |
 | F13 | Cas de test d'un programme avec horloge simulée : les blocs persistants prennent l'heure d'une horloge fournie par home-rules (un délai de 240 s se teste sans attendre 240 s) |
+| F14 | Éditeur graphique des programmes : l'éditeur SvelteKit de Logic-Mesh adapté à l'API de home-rules (chargement, enregistrement, versions, valeurs en direct du Pi5) ; ajouté le 22/12 à la demande de l'utilisateur, après le socle (phase 1) |
 
-Hors liste : éditeur graphique SvelteKit (programmes en JSON avec cas de test d'ici là),
-`PID`, `Sequencer`, connecteurs `ExternalIn`/`ExternalOut` d'origine (remplacés par F2, F3),
-blocs de psychrométrie.
+Hors liste : `PID`, `Sequencer`, connecteurs `ExternalIn`/`ExternalOut` d'origine (remplacés
+par F2, F3), blocs de psychrométrie. Jusqu'à l'éditeur (F14), les programmes s'écrivent en
+JSON dans l'onglet JSON, avec cas de test.
 
 ## 5. Cartographie des automatismes
 
@@ -96,6 +97,6 @@ blocs de psychrométrie.
 
 | Sujet | Décision (22/12/2026) |
 |---|---|
-| Liste des fonctionnalités | F1 à F13 validées et gelées |
+| Liste des fonctionnalités | F1 à F13 validées et gelées ; F14 (éditeur graphique) ajoutée le 22/12 à la demande de l'utilisateur |
 | Interface d'état | Blocs persistants écrits chez nous (prouvé ici, aucune modification de la crate) |
 | Compilation | Sur le PC tant que le Pi5 n'a pas sa chaîne Rust ; un NVMe de 512 Go remplace l'ancien (livraison attendue sous 2 à 3 jours), puis compilation et essais sur le Pi5 comme avant |

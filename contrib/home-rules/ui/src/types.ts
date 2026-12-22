@@ -49,11 +49,43 @@ export type Arete = {
   type?: string;
 };
 
-/** Le fichier d'un automatisme : graphe JDM + clé `santuario`. */
+/** Broche d'un bloc Logic-Mesh : valeur fixe ou reçue par un lien. */
+export type Broche = { value?: unknown; isConnected?: boolean };
+
+export type BlocLm = {
+  name: string;
+  lib: string;
+  ver?: string;
+  label?: string;
+  inputs?: Record<string, Broche>;
+  outputs?: Record<string, Broche>;
+  [cle: string]: unknown;
+};
+
+export type LienLm = {
+  id?: string;
+  sourceBlockUuid: string;
+  targetBlockUuid: string;
+  sourceBlockPinName: string;
+  targetBlockPinName: string;
+};
+
+/** Programme Logic-Mesh (format du moteur, version 1). */
+export type ProgrammeLm = {
+  version: number;
+  name?: string;
+  description?: string;
+  blocks: Record<string, BlocLm>;
+  links: Record<string, LienLm>;
+};
+
+/** Le fichier d'un automatisme : graphe JDM (`nodes`, `edges`) ou programme Logic-Mesh
+ *  (`programme`, sans `nodes` ni `edges`), + clé `santuario`. */
 export type Contenu = {
   santuario: Meta;
   nodes: Noeud[];
   edges: Arete[];
+  programme?: ProgrammeLm;
   [cle: string]: unknown;
 };
 
@@ -71,6 +103,9 @@ export type FicheAut = {
   derniere_erreur: string | null;
   evaluations: number;
   minuteries: { id: string; echeance_ms: number }[];
+  genre?: 'graphe' | 'programme';
+  /** Programme : chargé sur le moteur Logic-Mesh. */
+  charge?: boolean;
 };
 
 export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; erreur: string }[] };
@@ -112,7 +147,7 @@ export type Sante = {
 };
 
 export type ResultatTest = { nom: string; ok: boolean; erreur?: string };
-export type ResultatEcriture = { id: string; version: number | null; tests: ResultatTest[] };
+export type ResultatEcriture = { id: string; version: number | null; tests: ResultatTest[]; erreur_chargement?: string | null };
 
 export type ActionJugee = {
   objet?: string;

@@ -8,6 +8,7 @@ import { JournalTable } from '../composants/JournalTable';
 import { Graphe, type DerniereSimulation } from '../editeur/Graphe';
 import { JsonBrut } from '../editeur/JsonBrut';
 import { Parametres } from '../editeur/Parametres';
+import { Programme } from '../editeur/Programme';
 import { Tests } from '../editeur/Tests';
 import { Versions } from '../editeur/Versions';
 import { date, depuis, egaux, json } from '../outils';
@@ -31,11 +32,18 @@ function renommer(doc: Contenu, ancien: string, nouveau: string): Contenu {
         : v && typeof v === 'object'
           ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, texte(x)]))
           : v;
-  d.nodes = d.nodes.map((n) => {
-    const c = texte(n.content) as any;
-    if (n.type === 'customNode' && c?.config?.objet === ancien) c.config.objet = nouveau;
-    return { ...n, content: c };
-  });
+  if (d.programme) {
+    for (const b of Object.values(d.programme.blocks ?? {})) {
+      const o = b.inputs?.objet;
+      if (b.lib === 'santuario' && o?.value === ancien) o.value = nouveau;
+    }
+  } else {
+    d.nodes = d.nodes.map((n) => {
+      const c = texte(n.content) as any;
+      if (n.type === 'customNode' && c?.config?.objet === ancien) c.config.objet = nouveau;
+      return { ...n, content: c };
+    });
+  }
   m.tests = (m.tests ?? []).map((t) => {
     const e = json(t);
     const o = (e.entree as any)?.objets;
@@ -53,6 +61,9 @@ function renommer(doc: Contenu, ancien: string, nouveau: string): Contenu {
 function usages(doc: Contenu, role: string): number {
   const re = new RegExp(`\\bobjets\\.${echapper(role)}\\b`, 'g');
   const decl = (doc.santuario.declencheurs ?? []).filter((x) => 'objet' in x && x.objet === role).length;
+  if (doc.programme) {
+    return decl + Object.values(doc.programme.blocks ?? {}).filter((b) => b.lib === 'santuario' && b.inputs?.objet?.value === role).length;
+  }
   const noeuds = doc.nodes.filter((n) => n.type === 'customNode' && n.content?.config?.objet === role).length;
   const expr = (JSON.stringify(doc.nodes).match(re) ?? []).length;
   return decl + noeuds + expr;
@@ -148,7 +159,8 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
       setOriginal(c);
       setDoc(c);
       const ech = r.tests.filter((t) => !t.ok).length;
-      if (r.version === null) message.info('Aucun changement : le fichier est identique');
+      if (r.erreur_chargement) modal.error({ title: 'Enregistré, mais le programme ne tourne pas', content: r.erreur_chargement, width: 640 });
+      else if (r.version === null) message.info('Aucun changement : le fichier est identique');
       else if (ech) message.warning(`Enregistré (version ${r.version}), ${ech} test(s) en échec`);
       else message.success(`Enregistré (version ${r.version}), ${r.tests.length} test(s) réussi(s)`);
       lireFiche();
@@ -162,26 +174,44 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
   };
 
   const echecs = (resultats ?? []).filter((r) => !r.ok).length;
+  const estProgramme = !!doc?.programme;
   const items = useMemo(() => {
     if (!doc || !original) return [];
+    const parametres = {
+      key: 'parametres',
+      label: estProgramme ? 'Rôles' : 'Rôles et déclencheurs',
+      children: (
+        <Parametres
+          meta={doc.santuario}
+          maj={majMeta}
+          renommerRole={(a, n) => setDoc((d) => (d ? renommer(d, a, n) : d))}
+          usages={(r) => usages(doc, r)}
+        />
+      ),
+    };
+    const fin = [
+      {
+        key: 'versions',
+        label: 'Versions',
+        children: <Versions id={id} actuel={original} brouillon={doc} modifie={modifie} apresRestauration={charger} />,
+      },
+      { key: 'journal', label: 'Journal', children: <JournalTable automatisme={id} /> },
+      { key: 'json', label: 'JSON', children: <JsonBrut id={id} doc={doc} appliquer={setDoc} /> },
+    ];
+    if (estProgramme) {
+      return [
+        { key: 'programme', label: 'Programme', children: <Programme id={id} doc={doc} charge={!!fiche?.charge} modifie={modifie} /> },
+        parametres,
+        ...fin,
+      ];
+    }
     return [
       {
         key: 'graphe',
         label: 'Graphe',
         children: <Graphe doc={doc} setGraphe={setGraphe} majMeta={majMeta} onSimulation={setDerniereSim} />,
       },
-      {
-        key: 'parametres',
-        label: 'Rôles et déclencheurs',
-        children: (
-          <Parametres
-            meta={doc.santuario}
-            maj={majMeta}
-            renommerRole={(a, n) => setDoc((d) => (d ? renommer(d, a, n) : d))}
-            usages={(r) => usages(doc, r)}
-          />
-        ),
-      },
+      parametres,
       {
         key: 'tests',
         label: (
@@ -193,16 +223,10 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
           <Tests doc={doc} maj={majTests} resultats={resultats} lancer={tester} enCours={enCours === 'tester'} derniereSim={derniereSim} />
         ),
       },
-      {
-        key: 'versions',
-        label: 'Versions',
-        children: <Versions id={id} actuel={original} brouillon={doc} modifie={modifie} apresRestauration={charger} />,
-      },
-      { key: 'journal', label: 'Journal', children: <JournalTable automatisme={id} /> },
-      { key: 'json', label: 'JSON', children: <JsonBrut id={id} doc={doc} appliquer={setDoc} /> },
+      ...fin,
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, original, resultats, derniereSim, enCours, modifie, echecs, id]);
+  }, [doc, original, resultats, derniereSim, enCours, modifie, echecs, id, estProgramme, fiche?.charge]);
 
   if (introuvable) {
     return (
@@ -248,9 +272,11 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
         )}
         <div className="hr-espace" />
         {modifie && <Tag color="orange">modifié</Tag>}
-        <Button icon={<ExperimentOutlined />} loading={enCours === 'tester'} onClick={tester}>
-          Tester
-        </Button>
+        {!estProgramme && (
+          <Button icon={<ExperimentOutlined />} loading={enCours === 'tester'} onClick={tester}>
+            Tester
+          </Button>
+        )}
         <Popconfirm
           title="Annuler toutes les modifications ?"
           onConfirm={() => setDoc(original)}
@@ -274,7 +300,12 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
           message="Automatisme actif : ses commandes sont réellement envoyées. Une modification enregistrée prend effet aussitôt."
         />
       )}
-      <Tabs className="hr-onglets" activeKey={onglet} onChange={setOnglet} items={items} />
+      <Tabs
+        className="hr-onglets"
+        activeKey={estProgramme && onglet === 'graphe' ? 'programme' : onglet}
+        onChange={setOnglet}
+        items={items}
+      />
     </div>
   );
 };

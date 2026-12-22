@@ -99,6 +99,10 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
             }),
         )
         .route(
+            "/api/automatismes/{id}/direct",
+            get(|State(e): State<Partage>, Chemin(id): Chemin<String>| async move { demander(&e, Requete::Direct(id)).await }),
+        )
+        .route(
             "/api/automatismes/{id}/versions",
             get(|State(e): State<Partage>, Chemin(id): Chemin<String>| async move { demander(&e, Requete::Versions(id)).await }),
         )

@@ -40,7 +40,11 @@ export const JsonBrut: React.FC<Props> = ({ id, doc, appliquer }) => {
       const c = JSON.parse(t);
       if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('le fichier doit être un objet JSON');
       if (!c.santuario || typeof c.santuario !== 'object') throw new Error('clé « santuario » absente');
-      if (!Array.isArray(c.nodes) || !Array.isArray(c.edges)) throw new Error('graphe sans « nodes » ou « edges »');
+      if (c.programme !== undefined) {
+        if (c.nodes !== undefined || c.edges !== undefined) throw new Error('graphe (« nodes », « edges ») ou programme, pas les deux');
+        if (!c.programme || typeof c.programme.blocks !== 'object' || typeof c.programme.links !== 'object')
+          throw new Error('programme sans « blocks » ou « links »');
+      } else if (!Array.isArray(c.nodes) || !Array.isArray(c.edges)) throw new Error('graphe sans « nodes » ou « edges »');
       if (c.santuario.id !== id) throw new Error(`santuario.id vaut « ${c.santuario.id} » : il doit rester « ${id} »`);
       setErreur(null);
       return c as Contenu;

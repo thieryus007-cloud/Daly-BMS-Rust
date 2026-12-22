@@ -14,6 +14,7 @@ mod lieux;
 mod moteur;
 mod mqtt;
 mod objets;
+mod programme;
 mod runtime;
 mod soleil;
 mod sources;
@@ -27,7 +28,9 @@ use tokio::sync::mpsc;
 use tracing_subscriber::EnvFilter;
 
 use crate::config::Config;
+use crate::automatisme::Genre;
 use crate::moteur::Moteur;
+use crate::programme::MoteurLm;
 use crate::runtime::{Message, Runtime};
 
 #[tokio::main]
@@ -60,12 +63,17 @@ async fn verifier(fichiers: &[String]) -> anyhow::Result<()> {
     for f in fichiers {
         let r = async {
             let a = lire(f)?;
+            if a.genre == Genre::Programme {
+                println!("{f} : programme valide, {} bloc(s)", a.blocs.len());
+                return Ok(None);
+            }
             moteur.valider(Arc::new(a.contenu.clone())).await.map_err(anyhow::Error::msg)?;
-            Ok::<_, anyhow::Error>(runtime::tests(&moteur, &a).await)
+            Ok::<_, anyhow::Error>(Some(runtime::tests(&moteur, &a).await))
         }
         .await;
         match r {
-            Ok(tests) => {
+            Ok(None) => {}
+            Ok(Some(tests)) => {
                 let ko: Vec<&Value> = tests.iter().filter(|t| t["ok"] != json!(true)).collect();
                 println!("{f} : graphe valide, {} test(s), {} échec(s)", tests.len(), ko.len());
                 for t in ko {
@@ -138,11 +146,13 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
     let config = Arc::new(Config::lire(&chemin)?);
     std::fs::create_dir_all(config.dossier_automatismes())?;
     let moteur = Moteur::demarrer()?;
+    let lm = MoteurLm::demarrer()?;
     let journal = Arc::new(journal::Journal::ouvrir(&config.donnees.dossier.join("home-rules.db"))?);
     let executeur = executeur::Executeur::nouveau(&config)?;
     let (tx, rx) = mpsc::channel(1024);
+    programme::brancher(tx.clone());
     let client = mqtt::demarrer(&config, tx.clone());
-    let runtime = Runtime::new(config.clone(), moteur, journal, executeur, Some(client.clone()))?;
+    let runtime = Runtime::new(config.clone(), moteur, lm, journal, executeur, Some(client.clone()))?;
     tokio::spawn(runtime.executer(rx));
     let t = tx.clone();
     tokio::spawn(async move {

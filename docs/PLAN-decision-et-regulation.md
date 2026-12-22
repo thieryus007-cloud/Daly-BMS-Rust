@@ -127,8 +127,8 @@ Convention : **une règle → une table ZEN ; une régulation → un programme L
   navigateur ; à adapter : chargement et enregistrement par l'API de home-rules, versions,
   valeurs en direct du Pi5. Dans le navigateur, le bloc `DecisionTable` peut appeler
   `POST /api/simuler` de home-rules au lieu d'embarquer ZEN (à vérifier).
-- Tant que l'éditeur n'est pas adapté : programmes en JSON dans l'onglet JSON, avec cas de
-  test.
+- Éditeur graphique à mettre en place (F14, après la phase 1). D'ici là : programmes en
+  JSON dans l'onglet JSON, avec cas de test.
 
 ### 3.6 Observabilité
 
@@ -147,8 +147,8 @@ changements d'heure.
 
 | Phase | Contenu | Validé quand |
 |---|---|---|
-| 0. Cadrage | 10 à 15 fonctionnalités, gelées ; cartographie des automatismes (bouilloire, chauffe-eau LG, 3 Shorai) ; **test décisif** : capturer et restaurer l'état d'un `OnDelay` et d'un `Integrator` ; mémoire mesurée — **résultats : [PHASE0-decision-regulation.md](PHASE0-decision-regulation.md)** (persistance faisable sans modifier la crate ; liste F1–F13 à valider) | l'utilisateur valide la liste ; persistance faisable (avec ou sans modification de la crate) |
-| 1. Socle | Logic-Mesh dans home-rules, type d'automatisme « programme », sur l'instance d'essai (port 8093) ; connecteurs entrée/sortie (§ 3.2) avec garde-fous et observation | un programme en observation journalise ses actions sans rien envoyer |
+| 0. Cadrage | 10 à 15 fonctionnalités, gelées ; cartographie des automatismes (bouilloire, chauffe-eau LG, 3 Shorai) ; **test décisif** : capturer et restaurer l'état d'un `OnDelay` et d'un `Integrator` ; mémoire mesurée — **résultats : [PHASE0-decision-regulation.md](PHASE0-decision-regulation.md)** (persistance faisable sans modifier la crate ; liste F1–F13 validée le 22/12, F14 éditeur graphique ajoutée) | l'utilisateur valide la liste ; persistance faisable (avec ou sans modification de la crate) |
+| 1. Socle | Logic-Mesh dans home-rules, type d'automatisme « programme », sur l'instance d'essai (port 8093) ; connecteurs entrée/sortie (§ 3.2) avec garde-fous et observation — **validé sur le PC le 22/12** (contrat : TRANSITION-home-rules.md § 5) ; installation sur :8093 après le NVMe | un programme en observation journalise ses actions sans rien envoyer |
 | 2. `DecisionTable` | bloc branché sur `moteur-zen`, référence à un graphe JDM versionné, trace au journal | mêmes résultats que le graphe JDM seul sur ses cas de test |
 | 3. État | interface d'état des blocs, échéances UTC, SQLite, restauration | redémarrage pendant un délai et pendant un verrou : reprise à l'échéance prévue |
 | 4. Observation réelle | bouilloire et régulation d'une Shorai en programmes, en observation à côté des graphes GoRules ; métriques vers Grafana ; heure d'été | décisions identiques ou écarts expliqués ; lisibilité jugée par l'utilisateur |

@@ -1,18 +1,6 @@
 // Client de l'API du service (même origine : la page est servie par le service).
 
-import type {
-  Contenu,
-  EtatAut,
-  Execution,
-  ListeAut,
-  Lieux,
-  Objet,
-  ResultatEcriture,
-  ResultatSimulation,
-  ResultatTest,
-  Sante,
-  Version,
-} from './types';
+import type { Contenu, EtatAut, Execution, Lieux, ListeAut, Objet, ProgrammeLm, ResultatEcriture, ResultatSimulation, ResultatTest, Sante, Version } from './types';
 
 export class ErreurApi extends Error {
   statut: number;
@@ -64,6 +52,8 @@ export const api = {
   supprimer: (id: string) => appel<{ id: string; supprime: boolean }>('DELETE', `/api/automatismes/${enc(id)}`),
   changerEtat: (id: string, etat: EtatAut) =>
     appel<ResultatEcriture>('POST', `/api/automatismes/${enc(id)}/etat`, { etat }),
+  /** Programme Logic-Mesh tel qu'il tourne (409 s'il n'est pas chargé). */
+  direct: (id: string) => appel<ProgrammeLm>('GET', `/api/automatismes/${enc(id)}/direct`),
   versions: (id: string) => appel<Version[]>('GET', `/api/automatismes/${enc(id)}/versions`),
   version: (id: string, v: number) => appel<Contenu>('GET', `/api/automatismes/${enc(id)}/versions/${v}`),
   restaurer: (id: string, v: number) =>

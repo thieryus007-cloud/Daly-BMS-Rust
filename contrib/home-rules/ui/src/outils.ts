@@ -1,6 +1,6 @@
 // Petits outils partagés.
 
-import type { Declencheur, Objet } from './types';
+import type { Declencheur, Objet, ProgrammeLm } from './types';
 
 /** JSON aux clés triées (le service écrit ses fichiers ainsi) : sert à comparer deux contenus. */
 export function canon(v: unknown): string {
@@ -208,3 +208,27 @@ export const COULEUR_DECISION: Record<string, string> = {
   refusee: 'red',
   erreur: 'red',
 };
+
+/** UUID v4 ; `crypto.randomUUID` n'existe qu'en contexte sécurisé (pas en http://ip:8092). */
+export function uuid(): string {
+  const o = crypto.getRandomValues(new Uint8Array(16));
+  o[6] = (o[6] & 0x0f) | 0x40;
+  o[8] = (o[8] & 0x3f) | 0x80;
+  const h = Array.from(o, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Copie d'un programme Logic-Mesh avec de nouveaux identifiants de blocs et de liens : un bloc
+ *  n'appartient qu'à un programme (son état est rangé sous son identifiant). */
+export function renouvelerUuids(p: ProgrammeLm): ProgrammeLm {
+  const n: Record<string, string> = {};
+  for (const u of Object.keys(p.blocks ?? {})) n[u] = uuid();
+  const blocks = Object.fromEntries(Object.entries(p.blocks ?? {}).map(([u, b]) => [n[u], json(b)]));
+  const links = Object.fromEntries(
+    Object.values(p.links ?? {}).map((l) => {
+      const id = uuid();
+      return [id, { ...l, id, sourceBlockUuid: n[l.sourceBlockUuid] ?? l.sourceBlockUuid, targetBlockUuid: n[l.targetBlockUuid] ?? l.targetBlockUuid }];
+    }),
+  );
+  return { ...json(p), blocks, links };
+}

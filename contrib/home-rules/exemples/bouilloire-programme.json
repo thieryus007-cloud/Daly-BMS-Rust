@@ -1,0 +1,129 @@
+{
+  "santuario": {
+    "id": "bouilloire-programme",
+    "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W, rallumage 60 s après",
+    "description": "Traduction en blocs de A3 (bouilloire-arret), en observation à côté du graphe. Puissance → plus de 1000 W → délai 5 min → coupure ; impulsion de 60 s → rallumage à sa fin (front descendant). Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr (comme A3).",
+    "etat": "observation",
+    "objets": {
+      "bouilloire": "matter:21"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "name": "Bouilloire (programme)",
+    "blocks": {
+      "b56d9a70-247d-473f-ae9d-7ea9c45165ed": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Puissance bouilloire",
+        "inputs": {
+          "objet": {
+            "value": "bouilloire"
+          },
+          "cle": {
+            "value": "power_w"
+          },
+          "age_max_s": {
+            "value": 0
+          }
+        }
+      },
+      "fc87e1d3-b8e2-42a5-8287-f99ced01c530": {
+        "name": "GreaterThan",
+        "lib": "core",
+        "label": "Plus de 1000 W",
+        "inputs": {
+          "in2": {
+            "value": 1000
+          }
+        }
+      },
+      "e2a12779-e55f-4080-9c94-72b3eed99c12": {
+        "name": "OnDelayP",
+        "lib": "santuario",
+        "label": "Depuis 5 min",
+        "inputs": {
+          "delay": {
+            "value": 300000
+          }
+        }
+      },
+      "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3": {
+        "name": "Action",
+        "lib": "santuario",
+        "label": "Coupure",
+        "inputs": {
+          "objet": {
+            "value": "bouilloire"
+          },
+          "action": {
+            "value": "off"
+          }
+        }
+      },
+      "75c61f64-489e-48b0-aaa3-c5be3f299974": {
+        "name": "OneShotP",
+        "lib": "santuario",
+        "label": "Attente 60 s",
+        "inputs": {
+          "width": {
+            "value": 60000
+          }
+        }
+      },
+      "6dd6d102-2e42-4c37-96ec-173c6be96fb2": {
+        "name": "Action",
+        "lib": "santuario",
+        "label": "Rallumage",
+        "inputs": {
+          "objet": {
+            "value": "bouilloire"
+          },
+          "action": {
+            "value": "on"
+          },
+          "front": {
+            "value": "descendant"
+          }
+        }
+      }
+    },
+    "links": {
+      "92783de3-8832-4d33-a6fd-c434f1701446": {
+        "id": "92783de3-8832-4d33-a6fd-c434f1701446",
+        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "targetBlockPinName": "in1"
+      },
+      "7bef3b2f-f994-4dd2-aca0-7ff5a4727612": {
+        "id": "7bef3b2f-f994-4dd2-aca0-7ff5a4727612",
+        "sourceBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3",
+        "targetBlockPinName": "declencher"
+      },
+      "32a95d44-98ec-48e3-a724-2ea6d6656560": {
+        "id": "32a95d44-98ec-48e3-a724-2ea6d6656560",
+        "sourceBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "targetBlockPinName": "in"
+      },
+      "e1613ea1-71bc-4c86-9cd8-9185b012fce4": {
+        "id": "e1613ea1-71bc-4c86-9cd8-9185b012fce4",
+        "sourceBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "6dd6d102-2e42-4c37-96ec-173c6be96fb2",
+        "targetBlockPinName": "declencher"
+      },
+      "b2d154d4-0a6e-4ae7-b583-8f6c9532538d": {
+        "id": "b2d154d4-0a6e-4ae7-b583-8f6c9532538d",
+        "sourceBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "targetBlockPinName": "in"
+      }
+    }
+  }
+}

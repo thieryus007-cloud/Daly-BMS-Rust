@@ -10,13 +10,14 @@ use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, EVENEMENTS_PAR_DEFAUT};
+use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, Genre, EVENEMENTS_PAR_DEFAUT};
 use crate::config::Config;
 use crate::executeur::Executeur;
 use crate::journal::{maintenant_ms, Journal};
 use crate::lieux::Lieux;
 use crate::moteur::{Evaluation, Moteur};
-use crate::objets::{self, Appui, Catalogue};
+use crate::objets::{self, Appui, Catalogue, Objet};
+use crate::programme::{self, MoteurLm};
 use crate::sources::Sources;
 
 /// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
@@ -32,6 +33,8 @@ pub enum Message {
     Deconnecte,
     Seconde,
     Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
+    /// Actions d'un bloc `Action` d'un programme Logic-Mesh (thread `moteur-lm`).
+    Programme { id: String, actions: Vec<Value>, declencheur: Value },
 }
 
 pub enum Requete {
@@ -53,6 +56,8 @@ pub enum Requete {
     Versions(String),
     Version { id: String, version: i64 },
     Restaurer { id: String, version: i64 },
+    /// Programme Logic-Mesh tel qu'il tourne (valeurs des broches).
+    Direct(String),
 }
 
 #[derive(Debug)]
@@ -239,6 +244,9 @@ fn fusion(base: &mut Value, dessus: &Value) {
 pub struct Runtime {
     config: Arc<Config>,
     moteur: Moteur,
+    lm: MoteurLm,
+    /// Programmes chargés sur `moteur-lm` : identifiant → empreinte.
+    programmes: HashMap<String, u64>,
     journal: Arc<Journal>,
     executeur: Executeur,
     mqtt: Option<rumqttc::AsyncClient>,
@@ -272,6 +280,7 @@ impl Runtime {
     pub fn new(
         config: Arc<Config>,
         moteur: Moteur,
+        lm: MoteurLm,
         journal: Arc<Journal>,
         executeur: Executeur,
         mqtt: Option<rumqttc::AsyncClient>,
@@ -281,6 +290,8 @@ impl Runtime {
         let mut r = Self {
             config,
             moteur,
+            lm,
+            programmes: HashMap::new(),
             journal,
             executeur,
             mqtt,
@@ -337,6 +348,7 @@ impl Runtime {
     }
 
     pub async fn executer(mut self, mut rx: mpsc::Receiver<Message>) {
+        self.synchroniser_programmes().await;
         while let Some(m) = rx.recv().await {
             match m {
                 Message::Mqtt { sujet, charge } => self.mqtt_recu(&sujet, &charge).await,
@@ -350,6 +362,7 @@ impl Runtime {
                     let r = self.api(requete).await;
                     let _ = reponse.send(r);
                 }
+                Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
             }
         }
     }
@@ -366,13 +379,14 @@ impl Runtime {
                     Some(o) => {
                         let nouveau = o.vue(&self.lieux, maintenant_s);
                         let oid = o.id.clone();
-                        self.catalogue.insert(oid.clone(), o);
+                        self.inserer(o);
                         if self.arme {
                             self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
                         }
                     }
                     None => {
                         self.catalogue.remove(&format!("matter:{id}"));
+                        programme::oublier(&format!("matter:{id}"));
                     }
                 }
             }
@@ -387,7 +401,7 @@ impl Runtime {
                 let ancien = self.catalogue.get(&oid).map(|o| o.vue(&self.lieux, maintenant_s));
                 if let Some(o) = objets::depuis_ble(id, charge, maintenant_s) {
                     let nouveau = o.vue(&self.lieux, maintenant_s);
-                    self.catalogue.insert(oid.clone(), o);
+                    self.inserer(o);
                     if self.arme {
                         self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
                     }
@@ -398,7 +412,7 @@ impl Runtime {
                     let oid = o.id.clone();
                     let ancien = self.catalogue.get(&oid).map(|x| x.vue(&self.lieux, maintenant_s));
                     let nouveau = o.vue(&self.lieux, maintenant_s);
-                    self.catalogue.insert(oid.clone(), o);
+                    self.inserer(o);
                     if self.arme {
                         self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
                     }
@@ -500,6 +514,111 @@ impl Runtime {
         for (id, decl) in cibles {
             self.declencher(&id, decl, cause.clone()).await;
         }
+    }
+
+    /// Objet ajouté ou mis à jour dans le catalogue, et dans la copie lue par les programmes.
+    fn inserer(&mut self, o: Objet) {
+        programme::noter(&o);
+        self.catalogue.insert(o.id.clone(), o);
+    }
+
+    // ── Programmes Logic-Mesh ──────────────────────────────────────────────────────────
+
+    /// Aligne les programmes chargés sur `moteur-lm` sur les automatismes : un programme
+    /// tourne s'il n'est ni inactif ni suspendu ; il est rechargé si son empreinte change
+    /// (programme ou rôles), pas sur un simple changement d'état.
+    async fn synchroniser_programmes(&mut self) {
+        let voulus: BTreeMap<String, (u64, Value, Vec<logic_mesh::Uuid>)> = self
+            .auts
+            .iter()
+            .filter(|(_, x)| x.a.genre == Genre::Programme && x.a.meta.etat != Etat::Inactif && x.suspendu.is_none())
+            .map(|(id, x)| {
+                let p = programme::preparer(&x.a.contenu["programme"], &x.a.meta.objets);
+                (id.clone(), (x.a.empreinte, p, x.a.blocs.clone()))
+            })
+            .collect();
+        let a_arreter: Vec<String> = self
+            .programmes
+            .iter()
+            .filter(|(id, e)| voulus.get(*id).is_none_or(|(v, _, _)| v != *e))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in a_arreter {
+            self.lm.arreter(&id).await;
+            self.programmes.remove(&id);
+            tracing::info!("programme {id} arrêté");
+        }
+        for (id, (empreinte, p, blocs)) in voulus {
+            if self.programmes.contains_key(&id) {
+                continue;
+            }
+            match self.lm.charger(&id, p, blocs).await {
+                Ok(()) => {
+                    self.programmes.insert(id.clone(), empreinte);
+                    tracing::info!("programme {id} chargé");
+                    if let Some(x) = self.auts.get_mut(&id) {
+                        x.derniere_erreur = None;
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("programme {id} non chargé : {e}");
+                    self.compteurs.erreurs += 1;
+                    let etat = self.auts.get(&id).map_or("?", |x| x.a.meta.etat.nom());
+                    self.journal.execution(&id, etat, &json!({"type": "chargement"}), None, None, &json!([]), None, None, Some(&e));
+                    if let Some(x) = self.auts.get_mut(&id) {
+                        x.derniere_erreur = Some(format!("chargement : {e}"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Actions d'un bloc `Action` : mêmes garde-fous, même état (observation : rien n'est
+    /// envoyé) et même journal que les actions des graphes.
+    async fn action_programme(&mut self, id: &str, actions: Vec<Value>, declencheur: Value) {
+        let maintenant = maintenant_ms();
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if aut.a.genre != Genre::Programme || etat == Etat::Inactif || aut.suspendu.is_some() {
+            return;
+        }
+        if !self.arme {
+            tracing::debug!("{id} : action de programme ignorée (déclencheurs pas encore armés)");
+            return;
+        }
+        let file = self.evaluations.entry(id.to_string()).or_default();
+        file.retain(|t| maintenant - t < 60_000);
+        if file.len() >= self.config.controle.evaluations_par_minute {
+            let raison = format!("plus de {} actions par minute", self.config.controle.evaluations_par_minute);
+            tracing::warn!("{id} suspendu : {raison}");
+            self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), None, None, Some(&format!("suspendu : {raison}")));
+            if let Some(a) = self.auts.get_mut(id) {
+                a.suspendu = Some(raison);
+            }
+            self.synchroniser_programmes().await;
+            return;
+        }
+        file.push_back(maintenant);
+        let a = aut.a.clone();
+        self.compteurs.evaluations += 1;
+        if let Some(x) = self.auts.get_mut(id) {
+            x.dernier_ms = Some(maintenant);
+            x.evaluations += 1;
+        }
+        let envoyer = etat == Etat::Actif;
+        let mut rapport = self.garder(&a, &actions, if envoyer { Mode::Actif } else { Mode::Observation }, 1);
+        if envoyer {
+            self.envoyer(&mut rapport).await;
+        }
+        for r in &rapport {
+            match r.get("decision").and_then(Value::as_str) {
+                Some("observation") => self.compteurs.observees += 1,
+                Some("refusee") => self.compteurs.refusees += 1,
+                Some("ignoree") => self.compteurs.ignorees += 1,
+                _ => {}
+            }
+        }
+        self.journal.execution(id, etat.nom(), &declencheur, None, None, &Value::Array(rapport), None, None, None);
     }
 
     // ── Temps ──────────────────────────────────────────────────────────────────────────
@@ -918,7 +1037,8 @@ impl Runtime {
         let par_etat = |e: Etat| self.auts.values().filter(|a| a.a.meta.etat == e).count();
         json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "moteur": "zen-engine 2.1.8",
+            "moteur": "zen-engine 2.1.8, logic-mesh 2.1.1",
+            "programmes": self.programmes.len(),
             "demarrage_ms": self.demarrage_ms,
             "mqtt": self.connecte_ms.is_some(),
             "arme": self.arme,
@@ -941,6 +1061,15 @@ impl Runtime {
 
     async fn verifier(&self, contenu: Value) -> Result<(Automatisme, Vec<Value>), ErreurApi> {
         let a = automatisme::analyser(contenu).map_err(|e| ErreurApi::new(422, e))?;
+        if a.genre == Genre::Programme {
+            // Un bloc appartient à un seul programme (son état est rangé sous son UUID).
+            for (autre, x) in &self.auts {
+                if autre != &a.meta.id && x.a.blocs.iter().any(|b| a.blocs.contains(b)) {
+                    return Err(ErreurApi::new(422, format!("des blocs de ce programme appartiennent déjà au programme « {autre} » (UUID à renouveler)")));
+                }
+            }
+            return Ok((a, Vec::new()));
+        }
         self.moteur.valider(Arc::new(a.contenu.clone())).await.map_err(|e| ErreurApi::new(422, e))?;
         let tests = self.tester(&a).await;
         Ok((a, tests))
@@ -975,13 +1104,16 @@ impl Runtime {
         self.attentes.retain(|(a, _, _), _| a != &id);
         self.erreurs_fichiers.retain(|(f, _)| f != &id);
         tracing::info!("automatisme {id} enregistré ({origine})");
-        Ok(json!({"id": id, "version": version, "tests": tests}))
+        self.synchroniser_programmes().await;
+        let chargement = self.auts.get(&id).and_then(|x| x.derniere_erreur.clone().filter(|e| e.starts_with("chargement")));
+        Ok(json!({"id": id, "version": version, "tests": tests, "erreur_chargement": chargement}))
     }
 
     fn fiche_aut(&self, x: &Aut) -> Value {
         let m = &x.a.meta;
         json!({
             "id": m.id, "nom": m.nom, "description": m.description, "etat": m.etat.nom(),
+            "genre": x.a.genre.nom(), "charge": self.programmes.contains_key(&m.id),
             "execution": m.execution, "objets": m.objets, "declencheurs": m.declencheurs,
             "tests": m.tests.len(), "suspendu": x.suspendu, "dernier_ms": x.dernier_ms,
             "derniere_erreur": x.derniere_erreur, "evaluations": x.evaluations,
@@ -1045,6 +1177,7 @@ impl Runtime {
                 self.auts.remove(&id);
                 self.minuteries.retain(|(a, _), _| a != &id);
                 self.persister_minuteries();
+                self.synchroniser_programmes().await;
                 Ok(json!({"id": id, "supprime": true}))
             }
             Requete::Simuler { contenu, declencheur, entree } => {
@@ -1053,6 +1186,9 @@ impl Runtime {
                     contenu["santuario"] = json!({"id": "simulation", "nom": "Simulation"});
                 }
                 let a = automatisme::analyser(contenu).map_err(|e| ErreurApi::new(422, e))?;
+                if a.genre == Genre::Programme {
+                    return Err(ErreurApi::new(422, "simulation d'un programme : pas encore prise en charge (horloge simulée, F13)"));
+                }
                 let mut ctx = self.contexte(&a, declencheur.unwrap_or_else(|| json!({"type": "simulation"})));
                 if let Some(e) = &entree {
                     fusion(&mut ctx, e);
@@ -1077,6 +1213,7 @@ impl Runtime {
             }
             Requete::Relire => {
                 self.relire();
+                self.synchroniser_programmes().await;
                 Ok(json!({
                     "automatismes": self.auts.len(),
                     "erreurs": self.erreurs_fichiers.iter().map(|(f, e)| json!({"fichier": format!("{f}.json"), "erreur": e})).collect::<Vec<_>>(),
@@ -1092,6 +1229,12 @@ impl Runtime {
             Requete::Restaurer { id, version } => {
                 let contenu = self.journal.version_contenu(&id, version).ok_or_else(|| ErreurApi::new(404, "version introuvable"))?;
                 self.enregistrer(contenu, "restauration").await
+            }
+            Requete::Direct(id) => {
+                if !self.auts.contains_key(&id) {
+                    return Err(introuvable(&id));
+                }
+                self.lm.lire(&id).await.map_err(|e| ErreurApi::new(409, e))
             }
         }
     }

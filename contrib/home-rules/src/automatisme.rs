@@ -1,6 +1,7 @@
 //! Un automatisme = un fichier JSON : le graphe JDM de GoRules (`nodes`, `edges`, lisible tel
-//! quel par l'éditeur) et, au premier niveau, la clé `santuario` que le moteur ignore (rôles,
-//! déclencheurs, état, tests).
+//! quel par l'éditeur) ou un programme Logic-Mesh (`programme`, voir `programme.rs`) et, au
+//! premier niveau, la clé `santuario` que les moteurs ignorent (rôles, déclencheurs, état,
+//! tests).
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -141,12 +142,33 @@ impl Meta {
     }
 }
 
+/// Graphe JDM évalué à chaque déclencheur, ou programme Logic-Mesh qui tourne en continu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Genre {
+    Graphe,
+    Programme,
+}
+
+impl Genre {
+    pub fn nom(self) -> &'static str {
+        match self {
+            Genre::Graphe => "graphe",
+            Genre::Programme => "programme",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Automatisme {
     pub meta: Meta,
-    /// Le fichier entier (graphe et `santuario`).
+    /// Le fichier entier (graphe ou programme, et `santuario`).
     pub contenu: Value,
+    /// Graphe : empreinte du fichier. Programme : empreinte du programme et des rôles (un
+    /// changement d'état ne recharge pas le programme).
     pub empreinte: u64,
+    pub genre: Genre,
+    /// Blocs du programme (vide pour un graphe).
+    pub blocs: Vec<logic_mesh::Uuid>,
 }
 
 pub fn id_valide(id: &str) -> bool {
@@ -168,6 +190,25 @@ pub fn analyser(contenu: Value) -> Result<Automatisme, String> {
         .map_err(|e| format!("santuario : {e}"))?;
     if !id_valide(&meta.id) {
         return Err(format!("identifiant « {} » invalide (a-z, 0-9, - et _ ; 64 caractères au plus)", meta.id));
+    }
+    for (role, id) in &meta.objets {
+        if !id.contains(':') {
+            return Err(format!("rôle « {role} » : objet « {id} » invalide (forme matter:2)"));
+        }
+    }
+    if let Some(p) = o.get("programme") {
+        if o.contains_key("nodes") || o.contains_key("edges") {
+            return Err("un fichier contient un graphe (« nodes », « edges ») ou un programme, pas les deux".into());
+        }
+        if !meta.declencheurs.is_empty() {
+            return Err("un programme tourne en continu : pas de « declencheurs »".into());
+        }
+        if !meta.tests.is_empty() {
+            return Err("cas de test d'un programme : pas encore pris en charge (horloge simulée, F13)".into());
+        }
+        let blocs = crate::programme::analyser(p, &meta)?;
+        let empreinte = empreinte(&serde_json::json!({"programme": p, "objets": meta.objets}));
+        return Ok(Automatisme { empreinte, meta, contenu, genre: Genre::Programme, blocs });
     }
     let noeuds = o.get("nodes").and_then(Value::as_array).ok_or("graphe sans « nodes »")?;
     if !o.get("edges").is_some_and(Value::is_array) {
@@ -193,12 +234,7 @@ pub fn analyser(contenu: Value) -> Result<Automatisme, String> {
     for d in &meta.declencheurs {
         verifier_declencheur(&meta, d)?;
     }
-    for (role, id) in &meta.objets {
-        if !id.contains(':') {
-            return Err(format!("rôle « {role} » : objet « {id} » invalide (forme matter:2)"));
-        }
-    }
-    Ok(Automatisme { empreinte: empreinte(&contenu), meta, contenu })
+    Ok(Automatisme { empreinte: empreinte(&contenu), meta, contenu, genre: Genre::Graphe, blocs: Vec::new() })
 }
 
 fn verifier_declencheur(meta: &Meta, d: &Declencheur) -> Result<(), String> {
@@ -372,6 +408,30 @@ mod tests {
         let mut f = fichier();
         f["santuario"]["declencheurs"] = json!([{"type": "heure", "a": "25:00"}]);
         assert!(analyser(f).is_err());
+    }
+
+    #[test]
+    fn programme() {
+        let bloc = "00000000-0000-4000-8000-0000000000aa";
+        let p = json!({"version": 1, "blocks": {bloc: {"name": "Not", "lib": "core"}}, "links": {}});
+        let f = json!({"santuario": {"id": "prog", "nom": "Programme", "objets": {"lampe": "matter:2"}}, "programme": p});
+        let a = analyser(f.clone()).unwrap();
+        assert_eq!(a.genre, Genre::Programme);
+        assert_eq!(a.blocs.len(), 1);
+        // Un changement d'état ne change pas l'empreinte (pas de rechargement).
+        let mut g = f.clone();
+        g["santuario"]["etat"] = json!("actif");
+        assert_eq!(analyser(g).unwrap().empreinte, a.empreinte);
+        // Un changement de rôle, si.
+        let mut g = f.clone();
+        g["santuario"]["objets"]["lampe"] = json!("matter:3");
+        assert_ne!(analyser(g).unwrap().empreinte, a.empreinte);
+        let mut g = f.clone();
+        g["santuario"]["declencheurs"] = json!([{"type": "intervalle", "secondes": 5}]);
+        assert!(analyser(g).unwrap_err().contains("continu"));
+        let mut g = f;
+        g["nodes"] = json!([]);
+        assert!(analyser(g).unwrap_err().contains("pas les deux"));
     }
 
     #[test]
