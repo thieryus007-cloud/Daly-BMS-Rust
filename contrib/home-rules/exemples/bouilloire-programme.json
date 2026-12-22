@@ -1,8 +1,8 @@
 {
   "santuario": {
     "id": "bouilloire-programme",
-    "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W, rallumage 60 s après",
-    "description": "Traduction en blocs de A3 (bouilloire-arret), en observation à côté du graphe. Puissance → plus de 1000 W → délai 5 min → coupure ; impulsion de 60 s → rallumage à sa fin (front descendant). Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr (comme A3).",
+    "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W si plus de 1300 W, rallumage 60 s après",
+    "description": "Traduction en blocs de A3 (bouilloire-arret), en observation à côté du graphe. Puissance → plus de 1000 W → délai 5 min, et plus de 1300 W à ce moment (condition du graphe) → coupure ; impulsion de 60 s → rallumage à sa fin (front descendant). Écart connu : A3 ne teste les 1300 W qu'une fois, à la fin des 5 min ; le programme coupe aussi si la puissance passe 1300 W plus tard sans être redescendue sous 1000 W. Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr (comme A3).",
     "etat": "observation",
     "objets": {
       "bouilloire": "matter:21"
@@ -86,6 +86,22 @@
             "value": "descendant"
           }
         }
+      },
+      "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13": {
+        "name": "GreaterThan",
+        "lib": "core",
+        "label": "Plus de 1300 W",
+        "inputs": {
+          "in2": {
+            "value": 1300
+          }
+        }
+      },
+      "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024": {
+        "name": "And",
+        "lib": "core",
+        "label": "5 min au-dessus de 1000 W et plus de 1300 W",
+        "inputs": {}
       }
     },
     "links": {
@@ -98,14 +114,14 @@
       },
       "7bef3b2f-f994-4dd2-aca0-7ff5a4727612": {
         "id": "7bef3b2f-f994-4dd2-aca0-7ff5a4727612",
-        "sourceBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "sourceBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
         "sourceBlockPinName": "out",
         "targetBlockUuid": "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3",
         "targetBlockPinName": "declencher"
       },
       "32a95d44-98ec-48e3-a724-2ea6d6656560": {
         "id": "32a95d44-98ec-48e3-a724-2ea6d6656560",
-        "sourceBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "sourceBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
         "sourceBlockPinName": "out",
         "targetBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
         "targetBlockPinName": "in"
@@ -123,6 +139,27 @@
         "sourceBlockPinName": "out",
         "targetBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
         "targetBlockPinName": "in"
+      },
+      "b0011100-0000-4000-8000-000000000001": {
+        "id": "b0011100-0000-4000-8000-000000000001",
+        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13",
+        "targetBlockPinName": "in1"
+      },
+      "b0011100-0000-4000-8000-000000000002": {
+        "id": "b0011100-0000-4000-8000-000000000002",
+        "sourceBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
+        "targetBlockPinName": "in1"
+      },
+      "b0011100-0000-4000-8000-000000000003": {
+        "id": "b0011100-0000-4000-8000-000000000003",
+        "sourceBlockUuid": "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
+        "targetBlockPinName": "in2"
       }
     }
   }

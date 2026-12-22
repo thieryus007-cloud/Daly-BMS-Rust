@@ -1717,6 +1717,57 @@ mod tests {
         assert!(blocs.iter().all(|b| !p.contains_key(b)));
     }
 
+    /// L'exemple livré (A3 en blocs) : sous 1 300 W pas de coupure, au-dessus coupure puis
+    /// impulsion de rallumage. Délais raccourcis ; lu par les sorties des blocs.
+    #[tokio::test]
+    async fn exemple_bouilloire_comme_a3() {
+        fixer_demarrage_ms(0);
+        armer();
+        let mut f: Json = serde_json::from_str(include_str!("../exemples/bouilloire-programme.json")).unwrap();
+        f["santuario"]["objets"] = json!({"bouilloire": "matter:91"});
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let mut p = f["programme"].take();
+        let (mut delai, mut et, mut impulsion) = (String::new(), String::new(), String::new());
+        for (k, b) in p["blocks"].as_object_mut().unwrap() {
+            match b["name"].as_str() {
+                Some("OnDelayP") => {
+                    b["inputs"]["delay"]["value"] = json!(1000);
+                    delai = k.clone();
+                }
+                Some("OneShotP") => {
+                    b["inputs"]["width"]["value"] = json!(3000);
+                    impulsion = k.clone();
+                }
+                Some("And") => et = k.clone(),
+                _ => {}
+            }
+        }
+        assert!(!delai.is_empty() && !et.is_empty() && !impulsion.is_empty(), "blocs de l'exemple");
+        objet("matter:91", json!({"on": true, "power_w": 1200.0}));
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("exemple-a3", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        let sortie = |d: &Json, k: &str| d["blocks"][k]["outputs"]["out"]["value"].clone();
+
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let d = lm.lire("exemple-a3").await.unwrap();
+        assert_eq!(sortie(&d, &delai), json!(true), "plus de 1 000 W depuis le délai");
+        assert_eq!(sortie(&d, &et), json!(false), "1 200 W : pas de coupure");
+
+        objet("matter:91", json!({"on": true, "power_w": 5.0}));
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        objet("matter:91", json!({"on": true, "power_w": 1500.0}));
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        let d = lm.lire("exemple-a3").await.unwrap();
+        assert_eq!(sortie(&d, &et), json!(true), "1 500 W après le délai : coupure");
+        assert_eq!(sortie(&d, &impulsion), json!(true), "impulsion de rallumage en cours");
+
+        tokio::time::sleep(Duration::from_millis(4000)).await;
+        let d = lm.lire("exemple-a3").await.unwrap();
+        assert_eq!(sortie(&d, &impulsion), json!(false), "fin de l'impulsion : rallumage");
+        lm.arreter("exemple-a3").await;
+    }
+
     #[test]
     fn analyse_table() {
         let m: Meta = serde_json::from_value(json!({"id": "p", "nom": "P", "objets": {"clim": "toshiba:Shorai-32"}})).unwrap();
