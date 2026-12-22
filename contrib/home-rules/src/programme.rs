@@ -1091,6 +1091,34 @@ fn enregistrer_blocs() -> Result<(), String> {
     .clone()
 }
 
+/// Palette de l'éditeur graphique : les blocs admis dans un programme (liste F7), sous la
+/// forme de `listBlocks` de Logic-Mesh. Les comparaisons y sont celles de `core`, comme les
+/// programmes les écrivent (la préparation les remplace par les nôtres, à trois états).
+pub fn descripteurs_blocs() -> Result<Json, String> {
+    enregistrer_blocs()?;
+    let broches = |b: &[logic_mesh::base::block::BlockPin]| -> Vec<Json> {
+        b.iter().map(|p| json!({"name": p.name, "kind": p.kind.to_string()})).collect()
+    };
+    let mut blocs: Vec<Json> = registry::list_registered_blocks()
+        .into_iter()
+        .filter(|d| match d.library.as_str() {
+            "core" => BLOCS_CORE.contains(&d.name.as_str()),
+            "santuario" => BLOCS_SANTUARIO.contains(&d.name.as_str()),
+            _ => false,
+        })
+        .map(|d| {
+            json!({
+                "name": d.name, "dis": d.dis, "lib": d.library, "ver": d.ver, "category": d.category,
+                "doc": d.doc, "implementation": d.implementation.to_string(),
+                "inputs": broches(&d.inputs), "outputs": broches(&d.outputs),
+                "runCondition": d.run_condition.map(|c| c.to_string()),
+            })
+        })
+        .collect();
+    blocs.sort_by_key(|b| (b["lib"].to_string(), b["category"].to_string(), b["name"].to_string()));
+    Ok(Json::Array(blocs))
+}
+
 // ── Analyse et préparation ─────────────────────────────────────────────────────────────
 
 fn nom_bloc(b: &Json, uuid: &str) -> String {
@@ -1766,6 +1794,30 @@ mod tests {
         let d = lm.lire("exemple-a3").await.unwrap();
         assert_eq!(sortie(&d, &impulsion), json!(false), "fin de l'impulsion : rallumage");
         lm.arreter("exemple-a3").await;
+    }
+
+    #[test]
+    fn palette_de_l_editeur() {
+        let p = descripteurs_blocs().unwrap();
+        let blocs = p.as_array().unwrap();
+        let noms: Vec<(String, String)> =
+            blocs.iter().map(|b| (b["lib"].as_str().unwrap().into(), b["name"].as_str().unwrap().into())).collect();
+        let attendus: Vec<(String, String)> = BLOCS_CORE
+            .iter()
+            .map(|n| ("core".to_string(), n.to_string()))
+            .chain(BLOCS_SANTUARIO.iter().map(|n| ("santuario".to_string(), n.to_string())))
+            .collect();
+        for a in &attendus {
+            assert!(noms.contains(a), "bloc admis absent de la palette : {a:?}");
+        }
+        assert_eq!(noms.len(), attendus.len(), "aucun autre bloc : {noms:?}");
+        let gt: Vec<_> = noms.iter().filter(|(_, n)| n == "GreaterThan").collect();
+        assert_eq!(gt, vec![&("core".to_string(), "GreaterThan".to_string())], "comparaison une seule fois, sous core");
+        let table = blocs.iter().find(|b| b["name"] == "DecisionTable").unwrap();
+        let entrees: Vec<&str> = table["inputs"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+        assert!(entrees.contains(&"table") && entrees.contains(&"in15"), "{entrees:?}");
+        let entree = blocs.iter().find(|b| b["name"] == "Entree").unwrap();
+        assert_eq!(entree["outputs"][0]["kind"].as_str().map(str::is_empty), Some(false));
     }
 
     #[test]

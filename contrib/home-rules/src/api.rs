@@ -69,6 +69,15 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
         .route(
+            "/api/programmes/blocs",
+            get(|| async {
+                match crate::programme::descripteurs_blocs() {
+                    Ok(v) => Json(v).into_response(),
+                    Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"erreur": e}))).into_response(),
+                }
+            }),
+        )
+        .route(
             "/api/lieux",
             get(|State(e): State<Partage>| async move { demander(&e, Requete::Lieux).await })
                 .put(|State(e): State<Partage>, Json(v): Json<Value>| async move { demander(&e, Requete::EcrireLieux(v)).await }),
