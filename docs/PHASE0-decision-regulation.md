@@ -59,7 +59,10 @@ Mesurée sur le PC (Windows x86-64, moteur mono-thread, groupes de 4 blocs reli�
 Environ 5,5 Ko par bloc. Les automatismes visés demandent 60 à 100 blocs. **Mesure sur le
 Pi5 à refaire** quand il pourra compiler (sa chaîne Rust est sur le NVMe, hors service).
 
-## 4. Fonctionnalités proposées (à geler)
+## 4. Fonctionnalités (liste gelée)
+
+Liste validée par l'utilisateur le 22/12/2026. Toute fonctionnalité nouvelle passe par une
+révision explicite de cette liste.
 
 | # | Fonctionnalité |
 |---|---|
@@ -89,14 +92,10 @@ blocs de psychrométrie.
 | Chauffe-eau LG (observation, piloté par `energy-manager`) | Graphe JDM (table) : SOC, puissance batterie moy. 300 s, irradiance, MPPT bridés, `ignore_ac_in`, température et mode | Table existante en `DecisionTable` + `DeadbandP` sur le SOC (92/95 %) + `OnDelayP` (stabilité irradiance, bridage) + `IntegratorP` (énergie batterie au démarrage, 40 Wh) → décision vers `energy-manager` | F2, F4, F5, F6, F10, F11 |
 | Shorai 31, 32, 33 (observation, pilotées par `energy-manager`) | Graphes JDM (table) : température pièce et unité, puissance, réglage, règle, budget (900 s, 15 min, hiver), autres unités, variable `relance` | Table par unité en `DecisionTable` + `DeadbandP` (température pièce) + plages horaires + répartition du budget + anti-court-cycle (`OnDelayP`/`OffDelayP`) → décision vers `energy-manager` | F2, F4, F5, F6, F8, F9, F10, F11 |
 
-## 6. À trancher par l'utilisateur
+## 6. Décisions
 
-1. **Valider et geler la liste F1 à F13.**
-2. **Interface d'état** : blocs persistants écrits chez nous (prouvé ici, aucune
-   modification de la crate) plutôt qu'une modification de la crate ou une contribution
-   amont. Recommandé : blocs chez nous.
-3. **Compilation pour le Pi5 en phase 1** : sa chaîne Rust est sur le NVMe hors service.
-   Options : attendre le nouveau NVMe ; compiler pour aarch64 depuis le PC (Docker + `cross`,
-   compilateur C croisé requis par QuickJS de `zen-engine`) ; réinstaller la chaîne sur
-   l'eMMC (≈ 1,5 Go d'outils + plusieurs Go de `target/`, à côté de l'historique
-   temporaire). Le développement et les tests de la phase 1 peuvent avancer sur le PC.
+| Sujet | Décision (22/12/2026) |
+|---|---|
+| Liste des fonctionnalités | F1 à F13 validées et gelées |
+| Interface d'état | Blocs persistants écrits chez nous (prouvé ici, aucune modification de la crate) |
+| Compilation | Sur le PC tant que le Pi5 n'a pas sa chaîne Rust ; un NVMe de 512 Go remplace l'ancien (livraison attendue sous 2 à 3 jours), puis compilation et essais sur le Pi5 comme avant |
