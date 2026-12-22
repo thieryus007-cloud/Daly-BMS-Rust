@@ -35,6 +35,16 @@ pub enum Message {
     Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
     /// Actions d'un bloc `Action` d'un programme Logic-Mesh (thread `moteur-lm`).
     Programme { id: String, actions: Vec<Value>, declencheur: Value },
+    /// Évaluation d'une table par un bloc `DecisionTable`, à journaliser (sorties changées).
+    Table {
+        id: String,
+        declencheur: Value,
+        entree: Value,
+        sortie: Option<Value>,
+        trace: Option<Value>,
+        duree_us: Option<u64>,
+        erreur: Option<String>,
+    },
 }
 
 pub enum Requete {
@@ -177,8 +187,8 @@ pub fn extraire(ev: &Evaluation) -> Sorties {
     r
 }
 
-/// Contexte « maintenant » donné aux graphes.
-fn maintenant_json() -> Value {
+/// Contexte « maintenant » donné aux graphes (et aux tables des programmes).
+pub(crate) fn maintenant_json() -> Value {
     let n = Local::now();
     json!({
         "iso": n.to_rfc3339(),
@@ -240,6 +250,11 @@ fn fusion(base: &mut Value, dessus: &Value) {
         }
     }
 }
+
+/// Tables des blocs `DecisionTable` d'un programme : (bloc, table).
+type TablesProgramme = Vec<(logic_mesh::Uuid, Arc<programme::TableRef>)>;
+/// Programme à faire tourner : empreinte, programme préparé, blocs, tables.
+type ProgrammeVoulu = (u64, Value, Vec<logic_mesh::Uuid>, Result<TablesProgramme, String>);
 
 pub struct Runtime {
     config: Arc<Config>,
@@ -348,6 +363,8 @@ impl Runtime {
     }
 
     pub async fn executer(mut self, mut rx: mpsc::Receiver<Message>) {
+        let soleil = self.soleil_json();
+        programme::fixer_soleil(soleil);
         self.synchroniser_programmes().await;
         while let Some(m) = rx.recv().await {
             match m {
@@ -363,6 +380,9 @@ impl Runtime {
                     let _ = reponse.send(r);
                 }
                 Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
+                Message::Table { id, declencheur, entree, sortie, trace, duree_us, erreur } => {
+                    self.table_evaluee(&id, &declencheur, &entree, sortie.as_ref(), trace.as_ref(), duree_us, erreur.as_deref());
+                }
             }
         }
     }
@@ -518,7 +538,7 @@ impl Runtime {
 
     /// Objet ajouté ou mis à jour dans le catalogue, et dans la copie lue par les programmes.
     fn inserer(&mut self, o: Objet) {
-        programme::noter(&o);
+        programme::noter(&o, o.vue(&self.lieux, maintenant_ms() / 1000));
         self.catalogue.insert(o.id.clone(), o);
     }
 
@@ -528,19 +548,19 @@ impl Runtime {
     /// tourne s'il n'est ni inactif ni suspendu ; il est rechargé si son empreinte change
     /// (programme ou rôles), pas sur un simple changement d'état.
     async fn synchroniser_programmes(&mut self) {
-        let voulus: BTreeMap<String, (u64, Value, Vec<logic_mesh::Uuid>)> = self
+        let voulus: BTreeMap<String, ProgrammeVoulu> = self
             .auts
             .iter()
             .filter(|(_, x)| x.a.genre == Genre::Programme && x.a.meta.etat != Etat::Inactif && x.suspendu.is_none())
             .map(|(id, x)| {
                 let p = programme::preparer(&x.a.contenu["programme"], &x.a.meta.objets);
-                (id.clone(), (x.a.empreinte, p, x.a.blocs.clone()))
+                (id.clone(), (x.a.empreinte, p, x.a.blocs.clone(), self.tables_du_programme(&x.a)))
             })
             .collect();
         let a_arreter: Vec<String> = self
             .programmes
             .iter()
-            .filter(|(id, e)| voulus.get(*id).is_none_or(|(v, _, _)| v != *e))
+            .filter(|(id, e)| voulus.get(*id).is_none_or(|(v, _, _, _)| v != *e))
             .map(|(id, _)| id.clone())
             .collect();
         for id in a_arreter {
@@ -548,11 +568,15 @@ impl Runtime {
             self.programmes.remove(&id);
             tracing::info!("programme {id} arrêté");
         }
-        for (id, (empreinte, p, blocs)) in voulus {
+        for (id, (empreinte, p, blocs, tables)) in voulus {
             if self.programmes.contains_key(&id) {
                 continue;
             }
-            match self.lm.charger(&id, p, blocs).await {
+            let r = match tables {
+                Ok(t) => self.lm.charger(&id, p, blocs, t).await,
+                Err(e) => Err(e),
+            };
+            match r {
                 Ok(()) => {
                     self.programmes.insert(id.clone(), empreinte);
                     tracing::info!("programme {id} chargé");
@@ -571,6 +595,62 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Tables des blocs `DecisionTable` d'un programme, lues dans les versions du journal.
+    fn tables_du_programme(&self, a: &Automatisme) -> Result<TablesProgramme, String> {
+        let mut r = Vec::new();
+        for (bloc, table, version) in programme::references_tables(&a.contenu["programme"]) {
+            let contenu = self
+                .journal
+                .version_contenu(&table, version)
+                .ok_or_else(|| format!("table « {table} » : version {version} introuvable (voir les versions de cet automatisme)"))?;
+            let t = automatisme::analyser(contenu).map_err(|e| format!("table « {table} » v{version} : {e}"))?;
+            if t.genre != Genre::Graphe {
+                return Err(format!("table « {table} » v{version} : c'est un programme, pas un graphe"));
+            }
+            r.push((
+                bloc,
+                Arc::new(programme::TableRef {
+                    id: table,
+                    version,
+                    nom: t.meta.nom.clone(),
+                    etat: t.meta.etat.nom().into(),
+                    empreinte: t.empreinte,
+                    contenu: Arc::new(t.contenu),
+                }),
+            ));
+        }
+        Ok(r)
+    }
+
+    /// Évaluation d'une table par un bloc `DecisionTable` : journal (entrée, sortie, nœuds,
+    /// durée). Rien avant l'armement (catalogue incomplet).
+    #[allow(clippy::too_many_arguments)]
+    fn table_evaluee(
+        &mut self,
+        id: &str,
+        declencheur: &Value,
+        entree: &Value,
+        sortie: Option<&Value>,
+        trace: Option<&Value>,
+        duree_us: Option<u64>,
+        erreur: Option<&str>,
+    ) {
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if etat == Etat::Inactif || !self.arme {
+            return;
+        }
+        if erreur.is_some() {
+            self.compteurs.erreurs += 1;
+        }
+        let note = format!(
+            "table {} v{}",
+            declencheur["table"].as_str().unwrap_or("?"),
+            declencheur["version"].as_i64().unwrap_or(0)
+        );
+        self.journal.execution_avec_trace(id, etat.nom(), declencheur, Some(entree), sortie, &json!([]), Some(&note), duree_us, erreur, trace);
     }
 
     /// Actions d'un bloc `Action` : mêmes garde-fous, même état (observation : rien n'est
@@ -627,6 +707,7 @@ impl Runtime {
         let maintenant = maintenant_ms();
         if !self.arme && self.connecte_ms.is_some_and(|t| maintenant - t >= ARMEMENT_MS) {
             self.arme = true;
+            programme::armer();
             tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
         }
         if maintenant - self.derniere_purge_ms > 3_600_000 {
@@ -636,6 +717,8 @@ impl Runtime {
         if maintenant - self.derniere_stat_ms >= 60_000 {
             self.derniere_stat_ms = maintenant;
             self.publier_stats();
+            let soleil = self.soleil_json();
+            programme::fixer_soleil(soleil);
         }
         // Minuteries demandées par les automatismes (rattrapées au redémarrage).
         let dues: Vec<(String, String)> =
@@ -1068,6 +1151,7 @@ impl Runtime {
                     return Err(ErreurApi::new(422, format!("des blocs de ce programme appartiennent déjà au programme « {autre} » (UUID à renouveler)")));
                 }
             }
+            self.tables_du_programme(&a).map_err(|e| ErreurApi::new(422, e))?;
             return Ok((a, Vec::new()));
         }
         self.moteur.valider(Arc::new(a.contenu.clone())).await.map_err(|e| ErreurApi::new(422, e))?;

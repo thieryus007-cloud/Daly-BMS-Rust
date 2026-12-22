@@ -151,6 +151,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
     let executeur = executeur::Executeur::nouveau(&config)?;
     let (tx, rx) = mpsc::channel(1024);
     programme::brancher(tx.clone());
+    programme::brancher_zen(moteur.clone());
     let client = mqtt::demarrer(&config, tx.clone());
     let runtime = Runtime::new(config.clone(), moteur, lm, journal, executeur, Some(client.clone()))?;
     tokio::spawn(runtime.executer(rx));

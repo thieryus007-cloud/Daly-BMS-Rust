@@ -50,6 +50,14 @@ impl Journal {
                  automatisme TEXT NOT NULL, id TEXT NOT NULL, echeance_ms INTEGER NOT NULL,
                  PRIMARY KEY (automatisme, id));",
         )?;
+        // Colonne ajoutée avec les programmes Logic-Mesh : nœuds d'une table évaluée par un
+        // bloc `DecisionTable`.
+        let a_trace: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('executions') WHERE name = 'trace'")?
+            .exists([])?;
+        if !a_trace {
+            conn.execute_batch("ALTER TABLE executions ADD COLUMN trace TEXT;")?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -70,9 +78,27 @@ impl Journal {
         duree_us: Option<u64>,
         erreur: Option<&str>,
     ) {
+        self.execution_avec_trace(automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur, None);
+    }
+
+    /// `execution`, avec la trace (nœuds) d'une table évaluée par un bloc `DecisionTable`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execution_avec_trace(
+        &self,
+        automatisme: &str,
+        mode: &str,
+        declencheur: &Value,
+        entree: Option<&Value>,
+        sortie: Option<&Value>,
+        actions: &Value,
+        note: Option<&str>,
+        duree_us: Option<u64>,
+        erreur: Option<&str>,
+        trace: Option<&Value>,
+    ) {
         let r = self.c().execute(
-            "INSERT INTO executions (ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO executions (ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur, trace)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 maintenant_ms(),
                 automatisme,
@@ -84,6 +110,7 @@ impl Journal {
                 note,
                 duree_us.and_then(|d| i64::try_from(d).ok()),
                 erreur,
+                trace.map(Value::to_string),
             ],
         );
         if let Err(e) = r {
@@ -94,7 +121,7 @@ impl Journal {
     /// Dernières exécutions (les plus récentes d'abord) ; `details` : avec entrée et sortie.
     pub fn executions(&self, automatisme: Option<&str>, limite: u32, details: bool) -> Vec<Value> {
         let c = self.c();
-        let sql = "SELECT id, ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur
+        let sql = "SELECT id, ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur, trace
                    FROM executions WHERE (?1 IS NULL OR automatisme = ?1) ORDER BY id DESC LIMIT ?2";
         let Ok(mut st) = c.prepare(sql) else { return Vec::new() };
         let json_ou_null = |s: Option<String>| s.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
@@ -111,6 +138,7 @@ impl Journal {
                 "note": r.get::<_, Option<String>>(8)?,
                 "duree_us": r.get::<_, Option<i64>>(9)?,
                 "erreur": r.get::<_, Option<String>>(10)?,
+                "trace": if details { json_ou_null(r.get(11)?) } else { Value::Null },
             }))
         });
         lignes.map(|l| l.filter_map(Result::ok).collect()).unwrap_or_default()

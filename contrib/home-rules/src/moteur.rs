@@ -20,6 +20,7 @@ use zen_engine::nodes::custom::{CustomNodeAdapter, CustomNodeRequest};
 use zen_engine::nodes::{NodeError, NodeResponse, NodeResult};
 use zen_engine::{DecisionEngine, EvaluationOptions, Variable};
 
+#[derive(Debug)]
 pub struct Evaluation {
     /// Sortie du graphe (JSON).
     pub sortie: Value,
@@ -113,11 +114,24 @@ impl Moteur {
         entree: Value,
         trace: bool,
     ) -> Result<Evaluation, String> {
+        self.demander(cle, empreinte, contenu, entree, trace)?.await.map_err(|_| "moteur arrêté".to_string())?
+    }
+
+    /// Comme `evaluer`, sans attendre : la réponse arrive sur le récepteur rendu (bloc
+    /// `DecisionTable` des programmes, qui le relève à son passage suivant).
+    pub fn demander(
+        &self,
+        cle: &str,
+        empreinte: u64,
+        contenu: Arc<Value>,
+        entree: Value,
+        trace: bool,
+    ) -> Result<oneshot::Receiver<Result<Evaluation, String>>, String> {
         let (reponse, rx) = oneshot::channel();
         self.tx
             .send(Tache::Evaluer { cle: cle.into(), empreinte, contenu, entree, trace, reponse })
             .map_err(|_| "moteur arrêté".to_string())?;
-        rx.await.map_err(|_| "moteur arrêté".to_string())?
+        Ok(rx)
     }
 
     pub async fn valider(&self, contenu: Arc<Value>) -> Result<(), String> {

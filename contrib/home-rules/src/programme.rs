@@ -12,15 +12,19 @@
 //! - `OnDelayP`, `OffDelayP`, `OneShotP` : délais dont l'état (échéances UTC) est gardé hors
 //!   du bloc et repris à son premier passage. Logique reprise des blocs d'origine `OnDelay`,
 //!   `OffDelay` et `OneShot` de Logic-Mesh (Copyright (c) 2022-2026, Radu Racariu, licence
-//!   BSD-3-Clause).
+//!   BSD-3-Clause) ;
+//! - `DecisionTable` : un graphe JDM de home-rules (identifiant + version du journal) évalué
+//!   sur le thread `moteur-zen` ; contexte construit comme pour un automatisme (objets du
+//!   catalogue par rôle, heure), complété par les entrées du bloc ; sorties choisies par
+//!   chemin. Trace (nœuds) au journal quand les sorties changent.
 //!
 //! Règle des blocs à mémoire : une entrée inconnue (juste après le chargement) ne remet pas
 //! l'état à zéro ; seule une valeur explicite le fait. Règle de `Action` : un passage
 //! d'« inconnu » à « vrai » n'est pas un front (rien n'est rejoué au chargement).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use logic_mesh::base::engine::EngineClient;
@@ -30,9 +34,11 @@ use logic_mesh::prelude::*;
 use logic_mesh::single_threaded::SingleThreadedEngine;
 use logic_mesh::{Uuid, Value};
 use serde_json::{json, Value as Json};
+use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::Meta;
+use crate::moteur::{Evaluation, Moteur};
 use crate::objets::Objet;
 use crate::runtime::Message;
 
@@ -42,11 +48,24 @@ pub const BLOCS_CORE: &[&str] = &[
     "Mul", "Min", "Max", "Clamp", "Abs", "Latch",
 ];
 /// Blocs du service.
-pub const BLOCS_SANTUARIO: &[&str] = &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP"];
+pub const BLOCS_SANTUARIO: &[&str] = &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP", "DecisionTable"];
+
+/// Broches `in0…in15` et `out0…out7` d'un bloc `DecisionTable` (le nombre d'entrées est
+/// aussi écrit dans l'attribut `#[input(count = 16)]` du bloc).
+pub const TABLE_ENTREES: usize = 16;
+pub const TABLE_SORTIES: usize = 8;
+/// Réévaluation d'une table même sans changement d'entrée (heure, âge des mesures).
+const PERIODE_TABLE_MS: u64 = 10_000;
+/// Au plus une entrée de journal par minute et par bloc `DecisionTable` : une sortie qui
+/// change en continu (moyenne, puissance) ne remplit pas le journal.
+const JOURNAL_TABLE_MS: u64 = 60_000;
 
 /// Période de démarrage d'un bloc `Action` : les fronts y sont ignorés (valeurs enregistrées
 /// dans le fichier, premières valeurs du catalogue).
 static DEMARRAGE_MS: AtomicU64 = AtomicU64::new(10_000);
+/// Déclencheurs armés par le runtime : avant, une évaluation de table n'est pas journalisée
+/// (et n'est pas retenue comme telle, pour que l'état de départ soit écrit après l'armement).
+static ARME: AtomicBool = AtomicBool::new(false);
 /// Scrutation des délais (ms) : résolution des échéances.
 const SCRUTATION: Duration = Duration::from_millis(500);
 /// Scrutation du catalogue par les blocs `Entree`.
@@ -55,15 +74,29 @@ const SCRUTATION_ENTREE: Duration = Duration::from_secs(1);
 // ── État partagé avec le service ───────────────────────────────────────────────────────
 
 struct Releve {
-    /// Valeurs de l'objet, `disponible` compris.
-    valeurs: Json,
+    /// Vue de l'objet donnée aux graphes : valeurs, `disponible`, `nom`, `genre`, `lieu`…
+    vue: Json,
     maj_s: i64,
+}
+
+/// Une table (graphe JDM d'une version enregistrée) référencée par un bloc `DecisionTable`.
+#[derive(Debug)]
+pub struct TableRef {
+    pub id: String,
+    pub version: i64,
+    pub nom: String,
+    pub etat: String,
+    pub contenu: Arc<Json>,
+    pub empreinte: u64,
 }
 
 static CATALOGUE: OnceLock<RwLock<HashMap<String, Releve>>> = OnceLock::new();
 static PROPRIETAIRES: OnceLock<Mutex<HashMap<Uuid, String>>> = OnceLock::new();
 static ETATS: OnceLock<Mutex<HashMap<Uuid, EtatBloc>>> = OnceLock::new();
 static SORTIE: Mutex<Option<mpsc::Sender<Message>>> = Mutex::new(None);
+static ZEN: Mutex<Option<Moteur>> = Mutex::new(None);
+static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
+static SOLEIL: RwLock<Json> = RwLock::new(Json::Null);
 
 fn verrou<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -81,17 +114,55 @@ fn etats() -> &'static Mutex<HashMap<Uuid, EtatBloc>> {
     ETATS.get_or_init(Default::default)
 }
 
+fn tables() -> &'static Mutex<HashMap<Uuid, Arc<TableRef>>> {
+    TABLES.get_or_init(Default::default)
+}
+
+/// Le thread `moteur-zen` qui évalue les tables des blocs `DecisionTable`.
+pub fn brancher_zen(m: Moteur) {
+    *verrou(&ZEN) = Some(m);
+}
+
+/// Contexte `soleil` donné aux tables (recalculé par le service).
+pub fn fixer_soleil(v: Json) {
+    *SOLEIL.write().unwrap_or_else(|e| e.into_inner()) = v;
+}
+
+/// Vue d'un objet du catalogue, `age_s` recalculé.
+fn vue_catalogue(id: &str, maintenant_s: i64) -> Option<Json> {
+    let c = catalogue().read().unwrap_or_else(|e| e.into_inner());
+    c.get(id).map(|r| {
+        let mut v = r.vue.clone();
+        if let Some(o) = v.as_object_mut() {
+            o.insert("age_s".into(), json!((maintenant_s - r.maj_s).max(0)));
+        }
+        v
+    })
+}
+
 /// Le service reçoit ici les actions des blocs `Action`.
 pub fn brancher(tx: mpsc::Sender<Message>) {
     *verrou(&SORTIE) = Some(tx);
 }
 
-/// Copie d'un objet du catalogue du service, lue par les blocs `Entree`.
-pub fn noter(o: &Objet) {
-    let mut v = o.valeurs.clone();
-    v.insert("disponible".into(), json!(o.disponible));
-    let r = Releve { valeurs: Json::Object(v), maj_s: o.maj_s };
+/// Remet un message au service, sans attendre (file pleine : message perdu, signalé).
+fn remettre(m: Message) -> Result<(), String> {
+    match verrou(&SORTIE).as_ref() {
+        Some(tx) => tx.try_send(m).map_err(|e| e.to_string()),
+        None => Err("service non branché".into()),
+    }
+}
+
+/// Copie d'un objet du catalogue du service (sa vue), lue par les blocs `Entree` et
+/// `DecisionTable`.
+pub fn noter(o: &Objet, vue: Json) {
+    let r = Releve { vue, maj_s: o.maj_s };
     catalogue().write().unwrap_or_else(|e| e.into_inner()).insert(o.id.clone(), r);
+}
+
+/// Appelé par le runtime quand ses déclencheurs sont armés.
+pub fn armer() {
+    ARME.store(true, Ordering::Relaxed);
 }
 
 pub fn oublier(id: &str) {
@@ -198,8 +269,8 @@ impl Block for Entree {
         let lu = {
             let c = catalogue().read().unwrap_or_else(|e| e.into_inner());
             c.get(&objet).map(|r| {
-                let v = crate::objets::valeur(&r.valeurs, &cle).cloned().unwrap_or(Json::Null);
-                let dispo = r.valeurs.get("disponible").and_then(Json::as_bool).unwrap_or(true);
+                let v = crate::objets::valeur(&r.vue, &cle).cloned().unwrap_or(Json::Null);
+                let dispo = r.vue.get("disponible").and_then(Json::as_bool).unwrap_or(true);
                 (v, dispo, (maintenant_s - r.maj_s).max(0))
             })
         };
@@ -284,13 +355,12 @@ impl Block for Action {
             "front": if descendant { "descendant" } else { "montant" },
         });
         let m = Message::Programme { id: programme.clone(), actions: vec![action], declencheur };
-        match verrou(&SORTIE).as_ref().map(|tx| tx.try_send(m)) {
-            Some(Ok(())) => {
+        match remettre(m) {
+            Ok(()) => {
                 self.n += 1;
                 self.envois.set((self.n as f64).into());
             }
-            Some(Err(e)) => tracing::warn!("programme {programme} : action non remise au service ({e})"),
-            None => tracing::warn!("programme {programme} : service non branché, action perdue"),
+            Err(e) => tracing::warn!("programme {programme} : action non remise au service ({e})"),
         }
     }
 }
@@ -446,6 +516,287 @@ impl Block for OneShotP {
     }
 }
 
+/// Liste `a, b, c` d'une broche texte.
+fn liste(v: Option<&Value>) -> Vec<String> {
+    chaine(v).map(|s| liste_texte(&s)).unwrap_or_default()
+}
+
+fn liste_texte(s: &str) -> Vec<String> {
+    s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect()
+}
+
+/// Valeur JSON → valeur Logic-Mesh ; tableaux et objets en texte JSON.
+fn vers_lm(v: &Json) -> Value {
+    match v {
+        Json::Null => Value::Null,
+        Json::Bool(b) => (*b).into(),
+        Json::Number(n) => n.as_f64().map_or(Value::Null, Value::from),
+        Json::String(s) => Value::from(s.as_str()),
+        autre => Value::from(autre.to_string()),
+    }
+}
+
+/// Valeur au chemin pointé (`a.b.0.c` : clés d'objet ou rangs de tableau).
+fn lire_chemin<'a>(v: &'a Json, chemin: &str) -> Option<&'a Json> {
+    chemin.split('.').try_fold(v, |v, k| match v {
+        Json::Array(a) => k.parse::<usize>().ok().and_then(|i| a.get(i)),
+        _ => v.get(k),
+    })
+}
+
+/// Pose une valeur au chemin pointé, en créant les objets intermédiaires.
+fn poser(v: &mut Json, chemin: &str, valeur: Json) {
+    let mut cur = v;
+    let parties: Vec<&str> = chemin.split('.').collect();
+    for (i, k) in parties.iter().enumerate() {
+        if !cur.is_object() {
+            *cur = json!({});
+        }
+        let o = cur.as_object_mut().expect("objet");
+        if i + 1 == parties.len() {
+            o.insert((*k).to_string(), valeur);
+            return;
+        }
+        cur = o.entry((*k).to_string()).or_insert_with(|| json!({}));
+    }
+}
+
+/// Contexte sans ce qui change à chaque seconde (heure exacte, âge des mesures) : clé de
+/// réévaluation d'une table.
+fn cle_stable(ctx: &Json) -> String {
+    let mut c = ctx.clone();
+    if let Some(m) = c.get_mut("maintenant").and_then(Json::as_object_mut) {
+        m.remove("ts");
+        m.remove("iso");
+    }
+    if let Some(objets) = c.get_mut("objets").and_then(Json::as_object_mut) {
+        for o in objets.values_mut().filter_map(Json::as_object_mut) {
+            o.remove("age_s");
+        }
+    }
+    c.to_string()
+}
+
+/// Trace ZEN réduite aux nœuds : nom, ordre, durée, données de trace (règle retenue d'une
+/// table…), sans leurs entrées et sorties complètes.
+fn compacter(trace: Json) -> Json {
+    let mut noeuds: Vec<Json> = trace
+        .as_object()
+        .map(|g| {
+            g.values()
+                .map(|n| {
+                    json!({
+                        "nom": n.get("name"), "ordre": n.get("order"),
+                        "duree": n.get("performance"), "donnees": n.get("traceData"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    noeuds.sort_by_key(|n| n["ordre"].as_u64().unwrap_or(u64::MAX));
+    Json::Array(noeuds)
+}
+
+fn table_du_bloc(id: &Uuid) -> Option<Arc<TableRef>> {
+    verrou(tables()).get(id).cloned()
+}
+
+/// Un graphe JDM de home-rules évalué comme table. `table`, `version` : l'automatisme et sa
+/// version (journal) ; `objets` : rôles donnés à la table comme `objets.<rôle>` (vue du
+/// catalogue, comme pour un automatisme) ; `entrees` : chemins du contexte où poser
+/// `in0`, `in1`… (une entrée inconnue suspend l'évaluation : `ok` faux) ; `contexte` : JSON
+/// fusionné au premier niveau (constantes) ; `sorties` : chemins lus dans la sortie de la
+/// table → `out0`… `out7` (tableaux et objets en texte JSON) ; `journal` : chemins de la
+/// sortie dont le changement écrit une entrée au journal (vide : ceux de `sorties`), au
+/// plus une par minute. `ok` : dernière évaluation réussie. Les effets des nœuds personnalisés de la table (actions, variables, minuteries)
+/// sont ignorés : un programme agit par ses blocs `Action`.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+#[input(kind = "Null", count = 16)]
+pub struct DecisionTable {
+    #[input(kind = "Str")]
+    pub table: InputImpl,
+    #[input(kind = "Number")]
+    pub version: InputImpl,
+    #[input(kind = "Str")]
+    pub objets: InputImpl,
+    #[input(kind = "Str")]
+    pub entrees: InputImpl,
+    #[input(kind = "Str")]
+    pub contexte: InputImpl,
+    #[input(kind = "Str")]
+    pub sorties: InputImpl,
+    #[input(kind = "Str")]
+    pub journal: InputImpl,
+    #[output(kind = "Null")]
+    pub out0: OutputImpl,
+    #[output(kind = "Null")]
+    pub out1: OutputImpl,
+    #[output(kind = "Null")]
+    pub out2: OutputImpl,
+    #[output(kind = "Null")]
+    pub out3: OutputImpl,
+    #[output(kind = "Null")]
+    pub out4: OutputImpl,
+    #[output(kind = "Null")]
+    pub out5: OutputImpl,
+    #[output(kind = "Null")]
+    pub out6: OutputImpl,
+    #[output(kind = "Null")]
+    pub out7: OutputImpl,
+    #[output(kind = "Bool")]
+    pub ok: OutputImpl,
+    /// Évaluation demandée à `moteur-zen` et son contexte.
+    en_cours: Option<(oneshot::Receiver<Result<Evaluation, String>>, Json)>,
+    cle: String,
+    derniere_ms: u64,
+    /// Dernier résultat journalisé (valeurs des chemins de `journal`, ou erreur) et son heure.
+    journalise: Option<Json>,
+    journal_ms: u64,
+}
+
+/// Une évaluation de table s'écrit au journal quand son résumé a changé et que la dernière
+/// entrée a au moins `JOURNAL_TABLE_MS` ; sinon le changement attend une évaluation suivante
+/// (toutes les 10 s au plus tard).
+fn a_journaliser(precedent: Option<&Json>, resume: &Json, dernier_ms: u64, maintenant_ms: u64) -> bool {
+    match precedent {
+        None => true,
+        Some(p) => p != resume && maintenant_ms.saturating_sub(dernier_ms) >= JOURNAL_TABLE_MS,
+    }
+}
+
+impl DecisionTable {
+    fn sortie_mut(&mut self, i: usize) -> Option<&mut OutputImpl> {
+        Some(match i {
+            0 => &mut self.out0,
+            1 => &mut self.out1,
+            2 => &mut self.out2,
+            3 => &mut self.out3,
+            4 => &mut self.out4,
+            5 => &mut self.out5,
+            6 => &mut self.out6,
+            7 => &mut self.out7,
+            _ => return None,
+        })
+    }
+
+    /// Contexte de la table ; `None` tant qu'une entrée déclarée est inconnue.
+    fn construire(&self, t: &TableRef) -> Option<Json> {
+        let maintenant_s = (maintenant_ms() / 1000) as i64;
+        let mut objets = serde_json::Map::new();
+        for paire in liste(self.objets.value()) {
+            let (role, id) = paire.split_once('=').map_or((paire.as_str(), paire.as_str()), |(r, i)| (r.trim(), i.trim()));
+            let vue = vue_catalogue(id, maintenant_s).unwrap_or_else(|| json!({"id": id, "disponible": false, "inconnu": true}));
+            objets.insert(role.to_string(), vue);
+        }
+        let mut ctx = json!({
+            "declencheur": {"type": "programme"},
+            "maintenant": crate::runtime::maintenant_json(),
+            "soleil": SOLEIL.read().unwrap_or_else(|e| e.into_inner()).clone(),
+            "objets": objets,
+            "variables": {},
+            "maison": {},
+            "automatisme": {"id": t.id, "nom": t.nom, "etat": t.etat},
+        });
+        if let Some(c) = chaine(self.contexte.value()).filter(|c| !c.trim().is_empty()) {
+            let Ok(Json::Object(c)) = serde_json::from_str::<Json>(&c) else { return None };
+            if let Some(o) = ctx.as_object_mut() {
+                o.extend(c);
+            }
+        }
+        for (i, chemin) in liste(self.entrees.value()).iter().enumerate().take(TABLE_ENTREES) {
+            match self._inputs.get(i).and_then(|e| e.value()) {
+                None | Some(Value::Null) => return None,
+                Some(v) => poser(&mut ctx, chemin, vers_json(v)),
+            }
+        }
+        Some(ctx)
+    }
+
+    /// Résultat d'une évaluation : sorties posées ; journal si le résumé a changé (au plus
+    /// une entrée par minute).
+    fn appliquer(&mut self, r: Result<Evaluation, String>, entree: Json) {
+        let chemins = liste(self.sorties.value());
+        let suivis = Some(liste(self.journal.value())).filter(|j| !j.is_empty()).unwrap_or_else(|| chemins.clone());
+        let (resume, sortie, trace, duree_us, erreur) = match r {
+            Ok(ev) => {
+                for (i, c) in chemins.iter().enumerate().take(TABLE_SORTIES) {
+                    let v = lire_chemin(&ev.sortie, c).cloned().unwrap_or(Json::Null);
+                    if let Some(o) = self.sortie_mut(i) {
+                        o.set(vers_lm(&v));
+                    }
+                }
+                self.ok.set(true.into());
+                let valeurs: Vec<Json> = suivis.iter().map(|c| lire_chemin(&ev.sortie, c).cloned().unwrap_or(Json::Null)).collect();
+                (json!({"sorties": valeurs}), Some(ev.sortie), ev.trace.map(compacter), Some(ev.duree_us), None)
+            }
+            Err(e) => {
+                self.ok.set(false.into());
+                (json!({"erreur": e}), None, None, None, Some(e))
+            }
+        };
+        let maintenant = maintenant_ms();
+        if !ARME.load(Ordering::Relaxed) || !a_journaliser(self.journalise.as_ref(), &resume, self.journal_ms, maintenant) {
+            return;
+        }
+        self.journalise = Some(resume);
+        self.journal_ms = maintenant;
+        let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
+        let t = table_du_bloc(self.id());
+        let declencheur = json!({
+            "type": "table", "bloc": self.id().to_string(),
+            "table": t.as_ref().map(|t| t.id.clone()), "version": t.as_ref().map(|t| t.version),
+        });
+        let m = Message::Table { id: programme.clone(), declencheur, entree, sortie, trace, duree_us, erreur };
+        if let Err(e) = remettre(m) {
+            tracing::debug!("programme {programme} : évaluation de table non journalisée ({e})");
+        }
+    }
+}
+
+impl Block for DecisionTable {
+    async fn execute(&mut self) {
+        let attente = if self.en_cours.is_some() { Duration::from_millis(20) } else { SCRUTATION_ENTREE };
+        self.wait_on_inputs(attente).await;
+        if let Some((rx, _)) = self.en_cours.as_mut() {
+            let r = match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Closed) => Err("moteur ZEN arrêté".to_string()),
+                Ok(r) => r,
+            };
+            if let Some((_, entree)) = self.en_cours.take() {
+                self.appliquer(r, entree);
+            }
+        }
+        let Some(t) = table_du_bloc(self.id()) else {
+            self.ok.set(false.into());
+            return;
+        };
+        let Some(ctx) = self.construire(&t) else {
+            self.ok.set(false.into());
+            return;
+        };
+        let cle = cle_stable(&ctx);
+        let maintenant = maintenant_ms();
+        if cle == self.cle && maintenant.saturating_sub(self.derniere_ms) < PERIODE_TABLE_MS {
+            return;
+        }
+        let zen = verrou(&ZEN).clone();
+        let Some(zen) = zen else {
+            self.ok.set(false.into());
+            return;
+        };
+        self.cle = cle;
+        self.derniere_ms = maintenant;
+        match zen.demander(&format!("{}@v{}", t.id, t.version), t.empreinte, t.contenu.clone(), ctx.clone(), true) {
+            Ok(rx) => self.en_cours = Some((rx, ctx)),
+            Err(e) => self.appliquer(Err(e), ctx),
+        }
+    }
+}
+
 fn enregistrer_blocs() -> Result<(), String> {
     static FAIT: OnceLock<Result<(), String>> = OnceLock::new();
     FAIT.get_or_init(|| {
@@ -455,6 +806,7 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("OnDelayP", registry::register::<OnDelayP>())?;
         e("OffDelayP", registry::register::<OffDelayP>())?;
         e("OneShotP", registry::register::<OneShotP>())?;
+        e("DecisionTable", registry::register::<DecisionTable>())?;
         Ok(())
     })
     .clone()
@@ -510,6 +862,9 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
                 return Err(format!("bloc « {} » : « {requise} » absent", nom_bloc(b, k)));
             }
         }
+        if lib == "santuario" && nom == "DecisionTable" {
+            analyser_table(b, k, meta, &cibles)?;
+        }
     }
     for l in prog.links.values() {
         for (u, sens) in [(&l.source_block_uuid, "source"), (&l.target_block_uuid, "cible")] {
@@ -521,8 +876,73 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
     Ok(uuids)
 }
 
+fn analyser_table(b: &Json, k: &str, meta: &Meta, cibles: &[(String, String)]) -> Result<(), String> {
+    let n = nom_bloc(b, k);
+    let relie = |broche: &str| cibles.iter().any(|(t, c)| t == k && c == broche);
+    for broche in ["table", "version", "objets", "entrees", "contexte", "sorties", "journal"] {
+        if relie(broche) {
+            return Err(format!("bloc « {n} » : « {broche} » doit être fixe, pas relié"));
+        }
+    }
+    let table = entree_fixe(b, "table").and_then(Json::as_str).unwrap_or("");
+    if !crate::automatisme::id_valide(table) {
+        return Err(format!("bloc « {n} » : « table » (identifiant d'un automatisme graphe) absent ou invalide"));
+    }
+    if !entree_fixe(b, "version").and_then(Json::as_f64).is_some_and(|v| v >= 1.0 && v.fract() == 0.0) {
+        return Err(format!("bloc « {n} » : « version » (numéro de version de la table, voir ses versions) absente"));
+    }
+    let texte = |broche: &str| entree_fixe(b, broche).and_then(Json::as_str).unwrap_or("");
+    for role in liste_texte(texte("objets")) {
+        if meta.resoudre(&role).is_none() {
+            return Err(format!("bloc « {n} » : rôle « {role} » de « objets » non défini dans « objets » de l'automatisme"));
+        }
+    }
+    let chemin_valide = |c: &str| c.split('.').all(|p| !p.trim().is_empty());
+    let entrees = liste_texte(texte("entrees"));
+    if entrees.len() > TABLE_ENTREES || !entrees.iter().all(|c| chemin_valide(c)) {
+        return Err(format!("bloc « {n} » : « entrees » : {TABLE_ENTREES} chemins au plus (a.b.c), séparés par des virgules"));
+    }
+    for (t, c) in cibles.iter().filter(|(t, _)| t == k) {
+        if let Some(i) = c.strip_prefix("in").and_then(|i| i.parse::<usize>().ok()) {
+            if i >= entrees.len() {
+                return Err(format!("bloc « {n} » : in{i} est relié mais « entrees » ne lui donne pas de chemin ({t})"));
+            }
+        }
+    }
+    let sorties = liste_texte(texte("sorties"));
+    if sorties.is_empty() || sorties.len() > TABLE_SORTIES || !sorties.iter().all(|c| chemin_valide(c)) {
+        return Err(format!("bloc « {n} » : « sorties » : 1 à {TABLE_SORTIES} chemins (a.b.c), séparés par des virgules"));
+    }
+    if !liste_texte(texte("journal")).iter().all(|c| chemin_valide(c)) {
+        return Err(format!("bloc « {n} » : « journal » : chemins (a.b.c) de la sortie de la table, séparés par des virgules"));
+    }
+    let c = texte("contexte");
+    if !c.trim().is_empty() && !matches!(serde_json::from_str::<Json>(c), Ok(Json::Object(_))) {
+        return Err(format!("bloc « {n} » : « contexte » doit être un objet JSON"));
+    }
+    Ok(())
+}
+
+/// Tables référencées par les blocs `DecisionTable` : (bloc, table, version).
+pub fn references_tables(p: &Json) -> Vec<(Uuid, String, i64)> {
+    p.get("blocks")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, b)| b.get("lib").and_then(Json::as_str) == Some("santuario") && b.get("name").and_then(Json::as_str) == Some("DecisionTable"))
+        .filter_map(|(k, b)| {
+            Some((
+                Uuid::parse_str(k).ok()?,
+                entree_fixe(b, "table")?.as_str()?.to_string(),
+                entree_fixe(b, "version")?.as_f64()? as i64,
+            ))
+        })
+        .collect()
+}
+
 /// Programme prêt à charger : rôles des blocs `Entree` résolus en identifiants d'objets ;
-/// entrées reliées vidées (leur valeur vient du lien, pas du fichier enregistré).
+/// entrées reliées vidées (leur valeur vient du lien, pas du fichier enregistré) ; rôles
+/// des blocs `DecisionTable` associés à leurs objets.
 pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
     let mut p = p.clone();
     let cibles: Vec<(String, String)> = p
@@ -538,17 +958,27 @@ pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
         .unwrap_or_default();
     if let Some(blocs) = p.get_mut("blocks").and_then(Json::as_object_mut) {
         for (k, b) in blocs.iter_mut() {
-            let entree = b.get("name").and_then(Json::as_str) == Some("Entree");
+            let nom = b.get("name").and_then(Json::as_str).unwrap_or("").to_string();
             let Some(entrees) = b.get_mut("inputs").and_then(Json::as_object_mut) else { continue };
             for (broche, v) in entrees.iter_mut() {
                 if cibles.iter().any(|(t, c)| t == k && c == broche) {
                     v["value"] = Json::Null;
                 }
             }
-            if entree {
+            if nom == "Entree" {
                 if let Some(v) = entrees.get_mut("objet").and_then(|o| o.get_mut("value")) {
                     if let Some(id) = v.as_str().and_then(|r| objets.get(r)) {
                         *v = json!(id);
+                    }
+                }
+            }
+            if nom == "DecisionTable" {
+                // « clim, budget » → « clim=toshiba:Shorai-32,budget=toshiba:budget ».
+                if let Some(v) = entrees.get_mut("objets").and_then(|o| o.get_mut("value")) {
+                    if let Some(roles) = v.as_str().map(liste_texte) {
+                        let paires: Vec<String> =
+                            roles.iter().map(|r| format!("{r}={}", objets.get(r).map_or(r.as_str(), String::as_str))).collect();
+                        *v = json!(paires.join(","));
                     }
                 }
             }
@@ -560,7 +990,13 @@ pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
 // ── Thread des programmes ──────────────────────────────────────────────────────────────
 
 enum Tache {
-    Charger { id: String, programme: Json, blocs: Vec<Uuid>, reponse: oneshot::Sender<Result<(), String>> },
+    Charger {
+        id: String,
+        programme: Json,
+        blocs: Vec<Uuid>,
+        tables: Vec<(Uuid, Arc<TableRef>)>,
+        reponse: oneshot::Sender<Result<(), String>>,
+    },
     Arreter { id: String, reponse: oneshot::Sender<()> },
     Lire { id: String, reponse: oneshot::Sender<Result<Json, String>> },
 }
@@ -593,11 +1029,11 @@ impl MoteurLm {
                 let mut charges: HashMap<String, Charge> = HashMap::new();
                 while let Some(t) = rx.recv().await {
                     match t {
-                        Tache::Charger { id, programme, blocs, reponse } => {
+                        Tache::Charger { id, programme, blocs, tables, reponse } => {
                             if let Some(c) = charges.remove(&id) {
                                 arreter(c).await;
                             }
-                            let r = charger(&id, programme, blocs).await.map(|c| {
+                            let r = charger(&id, programme, blocs, tables).await.map(|c| {
                                 charges.insert(id, c);
                             });
                             let _ = reponse.send(r);
@@ -628,11 +1064,12 @@ impl MoteurLm {
         Ok(Self { tx })
     }
 
-    /// Charge (ou recharge) un programme préparé (voir `preparer`).
-    pub async fn charger(&self, id: &str, programme: Json, blocs: Vec<Uuid>) -> Result<(), String> {
+    /// Charge (ou recharge) un programme préparé (voir `preparer`), avec les tables de ses
+    /// blocs `DecisionTable`.
+    pub async fn charger(&self, id: &str, programme: Json, blocs: Vec<Uuid>, tables: Vec<(Uuid, Arc<TableRef>)>) -> Result<(), String> {
         let (reponse, rx) = oneshot::channel();
         self.tx
-            .send(Tache::Charger { id: id.to_string(), programme, blocs, reponse })
+            .send(Tache::Charger { id: id.to_string(), programme, blocs, tables, reponse })
             .map_err(|_| "thread moteur-lm arrêté".to_string())?;
         rx.await.map_err(|_| "thread moteur-lm arrêté".to_string())?
     }
@@ -652,7 +1089,7 @@ impl MoteurLm {
     }
 }
 
-async fn charger(id: &str, programme: Json, blocs: Vec<Uuid>) -> Result<Charge, String> {
+async fn charger(id: &str, programme: Json, blocs: Vec<Uuid>, tables_du_programme: Vec<(Uuid, Arc<TableRef>)>) -> Result<Charge, String> {
     let prog: Program = serde_json::from_value(programme).map_err(|e| format!("programme : {e}"))?;
     {
         let mut p = verrou(proprietaires());
@@ -663,6 +1100,7 @@ async fn charger(id: &str, programme: Json, blocs: Vec<Uuid>) -> Result<Charge, 
             p.insert(*b, id.to_string());
         }
     }
+    verrou(tables()).extend(tables_du_programme);
     let mut eng = SingleThreadedEngine::new();
     let client = eng.client();
     let fin = tokio::task::spawn_local(async move {
@@ -684,9 +1122,11 @@ async fn arreter(mut c: Charge) {
     }
     let mut p = verrou(proprietaires());
     let mut e = verrou(etats());
+    let mut t = verrou(tables());
     for b in &c.blocs {
         p.remove(b);
         e.remove(b);
+        t.remove(b);
     }
 }
 
@@ -758,59 +1198,192 @@ mod tests {
         assert_eq!(p["blocks"][G]["inputs"]["in2"]["value"], json!(1300));
     }
 
-    /// Bout à bout sur le thread `moteur-lm` : catalogue → programme → action remise au service.
-    #[tokio::test]
-    async fn bouilloire_bout_a_bout() {
-        fixer_demarrage_ms(0);
-        let (tx, mut rx) = mpsc::channel(16);
-        brancher(tx);
-        let mut o = Objet {
-            id: "matter:23".into(),
-            nom: "Prise bouilloire".into(),
+    /// Objet de test, noté dans la copie du catalogue.
+    fn objet(id: &str, valeurs: Json) -> Objet {
+        let o = Objet {
+            id: id.into(),
+            nom: id.into(),
             genre: "prise".into(),
             genres: vec!["prise".into()],
             source: "matter",
             disponible: true,
-            valeurs: json!({"on": true, "power_w": 2000.0}).as_object().cloned().unwrap(),
+            valeurs: valeurs.as_object().cloned().unwrap_or_default(),
             maj_s: maintenant_ms() as i64 / 1000,
             vendor_id: None,
             product_id: None,
         };
-        noter(&o);
+        let mut vue = o.valeurs.clone();
+        vue.insert("disponible".into(), json!(true));
+        noter(&o, Json::Object(vue));
+        o
+    }
+
+    /// Prochaine action de programme (les messages des tables, d'un autre test lancé en
+    /// parallèle sur le même service, sont ignorés).
+    async fn action(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, Vec<Json>, Json)> {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            match tokio::time::timeout_at(fin, rx.recv()).await {
+                Ok(Some(Message::Programme { id, actions, declencheur })) => return Some((id, actions, declencheur)),
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    }
+
+    /// Bout à bout sur le thread `moteur-lm` : catalogue → programme → action remise au service.
+    #[tokio::test]
+    async fn bouilloire_bout_a_bout() {
+        fixer_demarrage_ms(0);
+        let (tx, mut rx) = mpsc::channel(4096);
+        brancher(tx);
+        objet("matter:23", json!({"on": true, "power_w": 2000.0}));
         let m = meta();
         let p = bouilloire(300);
         let blocs = analyser(&p, &m).unwrap();
         let lm = MoteurLm::demarrer().unwrap();
-        lm.charger("bouilloire-lm", preparer(&p, &m.objets), blocs.clone()).await.unwrap();
+        lm.charger("bouilloire-lm", preparer(&p, &m.objets), blocs.clone(), Vec::new()).await.unwrap();
 
-        let recu = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("action dans les 5 s").unwrap();
-        let Message::Programme { id, actions, declencheur } = recu else { panic!("message inattendu") };
+        let (id, actions, declencheur) = action(&mut rx, Duration::from_secs(5)).await.expect("action dans les 5 s");
         assert_eq!(id, "bouilloire-lm");
         assert_eq!(actions, vec![json!({"objet": "prise", "action": "off", "valeur": null, "forcer": false})]);
         assert_eq!(declencheur["bloc"], json!(A));
 
         // Une seule action par front, puis plus rien tant que l'entrée ne repasse pas à faux.
-        assert!(tokio::time::timeout(Duration::from_millis(1500), rx.recv()).await.is_err());
+        assert!(action(&mut rx, Duration::from_millis(1500)).await.is_none());
 
         let direct = lm.lire("bouilloire-lm").await.unwrap();
         assert_eq!(direct["blocks"][E]["outputs"]["valeur"]["value"], json!(2000));
         assert_eq!(direct["blocks"][A]["outputs"]["envois"]["value"], json!(1));
 
         // Puissance retombée puis remontée : nouveau front après le délai.
-        o.valeurs.insert("power_w".into(), json!(5.0));
-        noter(&o);
+        objet("matter:23", json!({"on": true, "power_w": 5.0}));
         tokio::time::sleep(Duration::from_millis(1600)).await;
-        o.valeurs.insert("power_w".into(), json!(1500.0));
-        noter(&o);
-        let recu = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("deuxième action").unwrap();
-        assert!(matches!(recu, Message::Programme { .. }));
+        objet("matter:23", json!({"on": true, "power_w": 1500.0}));
+        assert!(action(&mut rx, Duration::from_secs(5)).await.is_some(), "deuxième action");
 
         // Autre programme avec les mêmes blocs : refusé.
-        let e = lm.charger("copie", preparer(&p, &m.objets), blocs).await.unwrap_err();
+        let e = lm.charger("copie", preparer(&p, &m.objets), blocs.clone(), Vec::new()).await.unwrap_err();
         assert!(e.contains("déjà utilisé"), "{e}");
 
         lm.arreter("bouilloire-lm").await;
         assert!(lm.lire("bouilloire-lm").await.is_err());
-        assert!(verrou(proprietaires()).is_empty());
+        let p = verrou(proprietaires());
+        assert!(blocs.iter().all(|b| !p.contains_key(b)));
+    }
+
+    #[test]
+    fn analyse_table() {
+        let m: Meta = serde_json::from_value(json!({"id": "p", "nom": "P", "objets": {"clim": "toshiba:Shorai-32"}})).unwrap();
+        let t = "00000000-0000-4000-8000-000000000071".to_string();
+        let bloc = |entrees: Json| json!({"version": 1, "blocks": {&t: {"name": "DecisionTable", "lib": "santuario", "inputs": entrees}}, "links": {}});
+        let ok = json!({"table": {"value": "shorai-32-observation"}, "version": {"value": 12}, "objets": {"value": "clim"},
+                        "sorties": {"value": "action, consigne"}, "contexte": {"value": "{\"variables\": {\"relance\": false}}"}});
+        assert!(analyser(&bloc(ok.clone()), &m).is_ok());
+        assert_eq!(references_tables(&bloc(ok.clone())), vec![(Uuid::parse_str(&t).unwrap(), "shorai-32-observation".to_string(), 12)]);
+        let p = preparer(&bloc(ok.clone()), &m.objets);
+        assert_eq!(p["blocks"][&t]["inputs"]["objets"]["value"], json!("clim=toshiba:Shorai-32"));
+        for (broche, valeur, message) in [
+            ("version", Json::Null, "version"),
+            ("objets", json!("clim, budget"), "budget"),
+            ("sorties", json!(""), "sorties"),
+            ("contexte", json!("[1]"), "objet JSON"),
+            ("journal", json!("voulu, .x"), "journal"),
+        ] {
+            let mut e = ok.clone();
+            e[broche]["value"] = valeur;
+            let r = analyser(&bloc(e), &m).unwrap_err();
+            assert!(r.contains(message), "{broche} : {r}");
+        }
+    }
+
+    #[test]
+    fn journal_des_tables() {
+        let a = json!({"sorties": [0, "SOC bas"]});
+        let b = json!({"sorties": [2, "surplus"]});
+        assert!(a_journaliser(None, &a, 0, 1_000), "première évaluation");
+        assert!(!a_journaliser(Some(&a), &a, 0, 10_000_000), "résumé inchangé");
+        assert!(!a_journaliser(Some(&a), &b, 1_000, 30_000), "changement avant la minute : attend");
+        assert!(a_journaliser(Some(&a), &b, 1_000, 61_000), "changement après la minute");
+    }
+
+    /// Critère de la phase 2 : une table évaluée par un bloc `DecisionTable` donne les mêmes
+    /// sorties que le graphe JDM seul, sur tous les cas de test des tables en service
+    /// (chauffe-eau, Shorai 31, 32, 33). Objets donnés par la copie du catalogue (comme en
+    /// service), le reste de l'entrée du cas de test par `contexte`.
+    #[tokio::test]
+    async fn table_comme_le_graphe_seul() {
+        let zen = Moteur::demarrer().unwrap();
+        brancher_zen(zen.clone());
+        let lm = MoteurLm::demarrer().unwrap();
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
+        let mut cas = 0;
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json"] {
+            let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
+            let table = Arc::new(TableRef {
+                id: a.meta.id.clone(),
+                version: 1,
+                nom: a.meta.nom.clone(),
+                etat: a.meta.etat.nom().into(),
+                contenu: Arc::new(a.contenu.clone()),
+                empreinte: a.empreinte,
+            });
+            for t in &a.meta.tests {
+                let cles: Vec<String> = t.attendu.as_object().unwrap().keys().filter(|k| *k != "actions").cloned().collect();
+                let objets = t.entree.get("objets").and_then(Json::as_object).cloned().unwrap_or_default();
+                for (role, vue) in &objets {
+                    let o = Objet {
+                        id: a.meta.objets[role].clone(),
+                        nom: role.clone(),
+                        genre: "capteur".into(),
+                        genres: Vec::new(),
+                        source: "mqtt",
+                        disponible: true,
+                        valeurs: serde_json::Map::new(),
+                        maj_s: maintenant_ms() as i64 / 1000,
+                        vendor_id: None,
+                        product_id: None,
+                    };
+                    noter(&o, vue.clone());
+                }
+                let mut contexte = t.entree.clone();
+                contexte.as_object_mut().unwrap().remove("objets");
+                let bloc = Uuid::new_v4();
+                let p = json!({"version": 1, "blocks": {bloc.to_string(): {"name": "DecisionTable", "lib": "santuario", "inputs": {
+                    "table": {"value": a.meta.id}, "version": {"value": 1},
+                    "objets": {"value": objets.keys().cloned().collect::<Vec<_>>().join(",")},
+                    "contexte": {"value": contexte.to_string()}, "sorties": {"value": cles.join(",")},
+                }}}, "links": {}});
+                let blocs = analyser(&p, &a.meta).unwrap();
+                let id = format!("essai-{}", a.meta.id);
+                lm.charger(&id, preparer(&p, &a.meta.objets), blocs, vec![(bloc, table.clone())]).await.unwrap();
+
+                let mut sorties = None;
+                for _ in 0..100 {
+                    let d = lm.lire(&id).await.unwrap();
+                    let o = d["blocks"][bloc.to_string()]["outputs"].clone();
+                    if o["ok"]["value"] == json!(true) {
+                        sorties = Some(o);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
+                let sorties = sorties.unwrap_or_else(|| panic!("{f} « {} » : pas d'évaluation", t.nom));
+                lm.arreter(&id).await;
+
+                let direct = zen.evaluer("direct", a.empreinte, table.contenu.clone(), crate::runtime::entree_test(&a, t), false).await.unwrap();
+                for (i, k) in cles.iter().enumerate() {
+                    let mut v = sorties[format!("out{i}")]["value"].clone();
+                    if let (Some(s), true) = (v.as_str(), t.attendu[k].is_object() || t.attendu[k].is_array()) {
+                        v = serde_json::from_str(s).unwrap();
+                    }
+                    let attendu = &t.attendu[k];
+                    assert!(crate::automatisme::egaux(&v, attendu), "{f} « {} » : {k} = {v}, attendu {attendu}", t.nom);
+                    assert!(crate::automatisme::egaux(&v, &direct.sortie[k]), "{f} « {} » : {k} = {v}, graphe seul {}", t.nom, direct.sortie[k]);
+                }
+                cas += 1;
+            }
+        }
+        assert_eq!(cas, 9 + 3 * 11, "cas de test rejoués");
     }
 }

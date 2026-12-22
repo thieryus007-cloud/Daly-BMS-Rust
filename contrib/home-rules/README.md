@@ -8,7 +8,8 @@ la configuration (`[[objets_mqtt]]` : énergie Victron, chauffe-eau, irradiance,
 JSON (le graphe et la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou
 dans l'éditeur. Un automatisme peut aussi être un programme Logic-Mesh (crate `logic-mesh`
 2.1.1 : blocs reliés qui tournent en continu, clé `programme`), avec les mêmes garde-fous,
-états et journal : contrat dans TRANSITION § 5, exemple `exemples/bouilloire-programme.json`.
+états et journal ; son bloc `DecisionTable` évalue une version d'un graphe comme table de
+décision : contrat dans TRANSITION § 5, exemple `exemples/bouilloire-programme.json`.
 
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)

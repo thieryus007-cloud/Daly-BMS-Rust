@@ -203,15 +203,17 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP` ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur) ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
-| `journal.rs` | SQLite : exécutions, versions, variables, minuteries |
+| `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries |
 | `api.rs` | API :8092 et fichiers de l'éditeur |
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-22 tests unitaires (dont un programme bout à bout sur `moteur-lm`). `ui/src/` : `pages/`
+24 tests unitaires (dont un programme bout à bout sur `moteur-lm`, et
+`table_comme_le_graphe_seul` : les 42 cas de test de `chauffe-eau-observation` et des trois
+Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul). `ui/src/` : `pages/`
 (Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
 Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. Banc : `scripts/home-rules-page-bench/test.mjs`
@@ -257,6 +259,37 @@ changement d'état ne recharge pas le programme ; un changement du programme ou 
 recharge et écarte l'état de ses délais. Un bloc (UUID) n'appartient qu'à un programme.
 Exemple : `exemples/bouilloire-programme.json` (A3 en blocs).
 
+**Bloc `DecisionTable`** : évalue une version figée d'un graphe de home-rules (la table,
+éditée dans l'éditeur JDM) et pose ses résultats sur des broches. Broches fixes (non
+reliables) :
+- `table` : identifiant du graphe ; `version` : numéro de version (`GET
+  /api/automatismes/{id}/versions`) ; modifier la table ne change pas ce que le programme
+  évalue tant que `version` n'est pas changé ;
+- `objets` : rôles du programme séparés par des virgules (`batterie, chauffe_eau`), passés à
+  la table sous `objets.<rôle>` avec les valeurs du catalogue (même forme que pour un graphe ;
+  un objet absent : `{id, disponible: false, inconnu: true}`) ;
+- `contexte` : objet JSON fusionné au premier niveau de l'entrée ;
+- `entrees` : jusqu'à 16 chemins pointés, un par broche `in0`…`in15` (`objets.batterie.soc_pct`,
+  `seuil`) ; une broche reliée exige son chemin ;
+- `sorties` : 1 à 8 chemins dans la sortie de la table → `out0`…`out7` (tableaux et objets en
+  texte JSON) ; `ok` est faux tant qu'une broche reliée est vide ou que l'évaluation échoue ;
+- `journal` : chemins de la sortie dont le changement écrit une entrée au journal (vide : ceux
+  de `sorties`) ; y laisser une valeur qui varie sans cesse (moyenne, puissance) donne une
+  entrée par minute.
+
+Entrée de la table : celle d'un graphe (`declencheur` `{type: programme}`, `maintenant`,
+`soleil`, `objets`), avec `variables` et `maison` vides et `automatisme` = la table
+elle-même. Évaluation à chaque changement des entrées (heure et âges exclus) et toutes les
+10 s. Les effets de la table (actions, minuteries, variables, notifications) sont ignorés :
+seuls les blocs `Action` agissent. Journal : une entrée quand les valeurs suivies
+(`journal`) ou l'erreur changent, au plus une par minute et par bloc (un changement plus
+rapproché est écrit à l'évaluation suivante, avec les valeurs de ce moment), déclencheur
+`{type: table, bloc, table, version}`, avec l'entrée, la sortie, la trace (nœuds dans
+l'ordre : `nom`, `ordre`, `duree`, `donnees`) et la durée ; rien tant que les déclencheurs
+ne sont pas armés ni quand le programme est inactif. Une table introuvable, une version
+absente ou qui n'est pas un graphe empêche le chargement du programme (`erreur_chargement` à
+l'enregistrement).
+
 API :8092 : `GET /api/sante`, `/api/objets`, `/api/lieux` (+ `PUT`), `/api/automatismes`
 (+ `POST`, **409** si l'identifiant existe), `/api/automatismes/{id}` (+ `PUT`, `DELETE` →
 corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/direct`
@@ -288,10 +321,10 @@ messages seulement en actif.
    `DecisionTable` de Logic-Mesh, le tout dans home-rules et non dans `energy-manager`,
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
    PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
-   phase 1 (socle, § 5 « Programmes Logic-Mesh ») validée sur le PC contre le broker du
-   Pi5 ; reste son installation sur l'instance d'essai :8093 (après le nouveau NVMe : la
-   chaîne Rust du Pi5 était sur l'ancien), puis la phase 2 (`DecisionTable`) et l'éditeur
-   graphique (F14).
+   phases 1 (socle, § 5 « Programmes Logic-Mesh ») et 2 (bloc `DecisionTable`, § 5)
+   validées sur le PC contre le broker du Pi5 ; reste leur installation sur l'instance
+   d'essai :8093 (après le nouveau NVMe : la chaîne Rust du Pi5 était sur l'ancien), puis la
+   phase 3 (état des blocs dans SQLite) et l'éditeur graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
@@ -370,6 +403,9 @@ messages seulement en actif.
 - `/etc/daly-bms/config.toml` : ne pas le recopier avec `cp -a` depuis un fichier venu de
   Windows (remettrait 777) ; `cp` garde les droits de la cible.
 - `br"…"` (chaînes d'octets Rust) n'accepte pas les accents.
+- 200 versions gardées par automatisme : une version de table référencée par un bloc
+  `DecisionTable` peut être élaguée après 200 enregistrements de la table ; le programme ne se
+  charge plus (erreur au journal). Remonter `version` dans le programme.
 - Par SSH, lancer un processus de fond avec `setsid nohup … < /dev/null &`, sinon la session
   reste ouverte.
 

@@ -38,6 +38,10 @@ export function resumeDeclenchement(d: Record<string, any> | null): string {
       return `soleil : ${d.evenement}${d.decalage_min ? ` ${d.decalage_min} min` : ''}`;
     case 'intervalle':
       return `intervalle ${d.secondes} s`;
+    case 'programme':
+      return `programme : bloc ${String(d.bloc ?? '?').slice(0, 8)}${d.front ? ` (front ${d.front})` : ''}`;
+    case 'table':
+      return `table « ${d.table} » v${d.version}`;
     default:
       return t;
   }
@@ -152,6 +156,11 @@ export const JournalTable: React.FC<Props> = ({ automatisme, choix, hauteur }) =
               <Descriptions.Item label="Entrée du graphe">
                 <BlocJson valeur={e.entree} hauteur={320} />
               </Descriptions.Item>
+              {e.trace ? (
+                <Descriptions.Item label="Trace de la table">
+                  <BlocJson valeur={e.trace} hauteur={320} />
+                </Descriptions.Item>
+              ) : null}
             </Descriptions>
           ),
         }}

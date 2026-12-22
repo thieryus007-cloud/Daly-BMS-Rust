@@ -197,6 +197,8 @@ export type Execution = {
   note: string | null;
   duree_us: number | null;
   erreur: string | null;
+  /** Évaluation d'une table par un bloc `DecisionTable` : nœuds dans l'ordre d'évaluation. */
+  trace?: { nom: string; ordre: number | null; duree: string | null; donnees: unknown }[] | null;
 };
 
 export type Version = { id: number; ts: number; origine: string; taille: number };
