@@ -1,0 +1,15 @@
+[package]
+name = "lm0"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Essai autonome, hors du workspace du dépôt (comme contrib/home-rules).
+[workspace]
+
+[dependencies]
+logic-mesh = { version = "=2.1.1", default-features = false }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+
+[profile.release]
+debug = false

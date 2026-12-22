@@ -219,7 +219,7 @@ SSH Pi5 config (`~/.ssh/config`): clé `~/.ssh/id_nanopi` → `Host nanopi` + `H
 
 **IP fixe Pi5 (NetworkManager)** : l'adresse `192.168.1.141` est figée dans le profil WiFi `StarTh` (`ipv4.method manual`), pas via bail DHCP. MAC WiFi du Pi5 : `88:a2:9e:37:ed:bc` (pour réservation DHCP côté Starlink). Le profil vit dans `/etc/NetworkManager/system-connections/StarTh.nmconnection`.
 
-**Accès de secours si le WiFi tombe** : brancher un **câble Ethernet** entre le Pi5 (port RJ45 intégré) et la box/un switch → `eth0` prend une IP DHCP automatiquement → `ssh pi5compute@<ip_eth0>`. Procédure complète de récupération/fiabilisation WiFi → **docs/diagnostic-depannage.md §10**.
+**Accès de secours si le WiFi tombe** : brancher un **câble Ethernet** entre le Pi5 (port RJ45 intégré) et la box/un switch → `eth0` en **IP fixe `192.168.1.142`** (profil `Wired connection 1`, métrique 200 ; le WiFi `.141` reste la route préférée) → `ssh pi5compute@192.168.1.142`. Procédure complète de récupération/fiabilisation WiFi → **docs/diagnostic-depannage.md §10**. Si ni `.141` ni `.142` ne répondent (mode d'urgence au démarrage) : le « Pi5 » est un **CM5 sur carte IO (eMMC, pas de microSD)** → démarrage USB `rpiboot` + console série du gadget, **§10.8**.
 
 ---
 
