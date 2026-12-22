@@ -9,13 +9,19 @@ Wants=network.target mosquitto-broker.service
 # (After=daly-bms côté energy-manager : il part après READY). Dépendance
 # déclarative, pas d'appel systemctl bloquant (cf. note ExecStartPost plus bas).
 Wants=energy-manager.service
-# La base metrics-store vit sur le NVMe (audit 2026-06 §7) : sans cette
-# dépendance, un montage NVMe en échec/retard au boot faisait créer la base
-# sur la rootfs (SD) sous /mnt/nvme → remplissage de la SD + base « fantôme »
-# masquée au montage suivant. RequiresMountsFor ordonne le service après le
-# mount et le fait échouer proprement (retry systemd) si le montage manque.
-# (Sans entrée fstab pour /mnt/nvme, la directive est sans effet.)
-RequiresMountsFor=/mnt/nvme/daly-bms
+# La base metrics-store et l'historique Matter vivent sur le NVMe (audit
+# 2026-06 §7). WantsMountsFor (systemd ≥ 256) ordonne le service après le
+# montage quand il existe, SANS le faire échouer quand il manque : la
+# surveillance BMS (RS485, MQTT, alertes) doit tourner même NVMe absent ou
+# mort. Incident 2026-12-20 : NVMe sorti du bus PCIe → avec RequiresMountsFor,
+# daly-bms restait arrêté au démarrage. Sans NVMe, il tourne en mode dégradé
+# (metrics-store et historique Matter non ouverts, avertissement au journal).
+# Base « fantôme » sur la rootfs (créée sous /mnt/nvme quand le NVMe n'est pas
+# monté, puis masquée au montage suivant) évitée autrement : le point de
+# montage vide /mnt/nvme de la rootfs appartient à root (0755) et est rendu
+# immuable (chattr +i /mnt/nvme, NVMe démonté), donc dalybms ne peut pas y
+# créer /mnt/nvme/daly-bms. L'entrée fstab /mnt/nvme doit porter `nofail`.
+WantsMountsFor=/mnt/nvme/daly-bms
 # Pas de rate-limit sur les redémarrages (clé Unit, pas Service)
 StartLimitIntervalSec=0
 

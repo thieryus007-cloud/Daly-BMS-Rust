@@ -67,6 +67,7 @@
   - [10.5 Recréer le profil WiFi avec IP fixe](#105-recreer-le-profil-wifi-avec-ip-fixe-fiabilisation)
   - [10.6 Valider par un reboot + verrouiller côté Starlink](#106-valider-par-un-reboot--verrouiller-cote-starlink)
   - [10.7 Remettre en service après réparation](#107-remettre-en-service-apres-reparation)
+  - [10.8 Ni WiFi ni Ethernet — démarrage USB du CM5 (rpiboot) et état sans NVMe](#108-ni-wifi-ni-ethernet--demarrage-usb-du-cm5-rpiboot-et-etat-sans-nvme)
 - [11. Journal systemd (journald) qui grossit — diagnostic et plafond](#11-journal-systemd-journald-qui-grossit--diagnostic-et-plafond)
   - [11.1 Pourquoi le journal grossit](#111-pourquoi-le-journal-grossit)
   - [11.2 Plafond explicite (drop-in journald)](#112-plafond-explicite-drop-in-journald)
@@ -86,6 +87,7 @@ voir [`./integration-materiel.md`](./integration-materiel.md).
 | Symptôme | Cause probable | Solution |
 |----------|----------------|----------|
 | **Pi5 injoignable après reboot** (RS485 clignote = OS up, mais ni SSH ni ping ; VRM figé) | **WiFi non remonté** — profil NetworkManager `StarTh` disparu (reset config) ou auto-connexion absente | Accès de secours par **câble Ethernet** puis recréation du profil WiFi + IP fixe. Procédure complète : **§10**. |
+| **Pi5 injoignable sur `.141` ET `.142`**, même câble Ethernet branché | Démarrage arrêté en **mode d'urgence** (montage requis en échec, ex. NVMe mort sans `nofail`) | Démarrage USB du CM5 (`rpiboot`, cavalier J2) + console série du gadget : **§10.8**. |
 | `make sync` → "Permission denied" | Propriété du répertoire modifiée (sudo précédent) | `sudo chown -R pi5compute:pi5compute ~/Daly-BMS-Rust/ && git reset --hard origin/<branch>` |
 | `deploy-pi5.sh` → `rustup: not found` | PATH root ≠ PATH user sous `sudo` | Corrigé : le script build via `as_user` (sous `$SUDO_USER`). Sinon : builder sans sudo (`make build-arm && make build-energy-arm`) puis `sudo bash scripts/deploy-pi5.sh --no-build`. Dashboards seuls : `sudo bash scripts/fix-grafana.sh`. |
 | Service BMS ne démarre pas | Binaire absent, config manquante, port série indisponible | `journalctl -u daly-bms -n 50` — vérifier le message d'erreur exact |
@@ -1852,21 +1854,18 @@ ni console, **aucune réparation purement à distance n'est possible** — il fa
 physique, mais **pas d'écran**. Le plus simple :
 
 1. Brancher un **câble Ethernet** entre le **port RJ45 intégré du Pi5** et un port LAN de
-   la box Starlink (ou n'importe quel switch du réseau `192.168.1.x`). Raspberry Pi OS fait
-   du **DHCP sur `eth0` par défaut**, même si le filaire n'est jamais utilisé en temps normal.
-2. Attendre ~1 min, puis retrouver l'IP filaire depuis le GX :
-   ```bash
-   for i in $(seq 1 254); do ping -c1 -W1 192.168.1.$i >/dev/null 2>&1 && echo "192.168.1.$i UP"; done
-   ```
+   la box Starlink (ou n'importe quel switch du réseau `192.168.1.x`). Le profil
+   `Wired connection 1` met `eth0` en **IP fixe `192.168.1.142/24`** (passerelle
+   `192.168.1.1`, métrique 200 : le WiFi `.141`, métrique 100, reste la route préférée).
+2. Attendre ~1 min, puis `ping -c2 192.168.1.142`.
 3. Se connecter — **utilisateur `pi5compute`, pas `root`** (le login root SSH est désactivé :
    un `root@...: Permission denied (publickey,password)` est normal) :
    ```bash
-   ssh pi5compute@192.168.1.<ip_eth0>
+   ssh pi5compute@192.168.1.142
    ```
 
-> Alternatives sans écran si aucun port filaire n'est disponible : sortir le média de boot
-> (microSD/NVMe) et corriger la config réseau sur un autre PC, ou utiliser une **console
-> série USB-TTL** sur le GPIO UART.
+> Si **ni `.141` ni `.142` ne répondent**, le système n'a pas atteint le réseau (mode
+> d'urgence au démarrage, par exemple) : voir **§10.8** (démarrage USB du CM5).
 
 ### 10.4 Diagnostiquer le WiFi (une fois connecté en filaire)
 
@@ -1963,6 +1962,56 @@ journalctl -u daly-bms -f                 # lecture BMS/ET112 OK ?
 sudo systemctl restart mosquitto-broker
 journalctl -u mosquitto-broker -f | grep -i bridge   # attendu : "connected"
 ```
+
+### 10.8 Ni WiFi ni Ethernet — démarrage USB du CM5 (rpiboot) et état sans NVMe
+
+Le « Pi5 » est un **Compute Module 5 sur sa carte IO** : stockage **eMMC** (`mmcblk0`,
+pas de microSD), pas d'écran. Si un montage requis échoue au démarrage, systemd bascule
+en **mode d'urgence** : pas de réseau du tout (ni `.141` ni `.142`), et le compte root
+étant verrouillé, rien n'est accessible. Cause type : une entrée `/etc/fstab` de disque de
+données **sans `nofail`** alors que ce disque est absent ou mort.
+
+**Reprendre la main depuis le PC Windows** (aucun droit administrateur requis) :
+
+1. Pi hors tension : poser le cavalier **J2** (« disable eMMC boot ») sur la carte IO, relier
+   le **port USB-C de la carte IO au PC** (il alimente aussi la carte). Windows voit
+   « BCM2712D0 Boot ».
+2. Dans **PowerShell** (jamais Git-Bash pour un outil USB) :
+   ```powershell
+   $rb = 'C:\Program Files (x86)\Raspberry Pi'
+   & "$rb\rpiboot.exe" -d "$rb\mass-storage-gadget64"
+   ```
+   L'eMMC apparaît comme disque USB (`bootfs` FAT32 lisible sous Windows) **et** un port
+   série « USB Serial Device (COMx) » apparaît : c'est une **console Linux du gadget, `root`
+   sans mot de passe** (115200 bauds), avec `mount`, `e2fsck`, `sed`, `vi`, `dumpe2fs`.
+3. Dans cette console :
+   ```sh
+   dmesg | grep -i -e pcie -e nvme       # « 1000110000.pcie: link down » = NVMe muet matériellement
+   mkdir -p /mnt/root && mount -t ext4 /dev/mmcblk0p2 /mnt/root
+   tail /mnt/root/var/log/syslog          # dernière ligne = dernier démarrage arrivé jusqu'à rsyslog
+   vi /mnt/root/etc/fstab                 # ajouter nofail à l'entrée fautive
+   cd / && sync && umount /mnt/root
+   ```
+4. Débrancher l'USB-C du PC, **retirer J2**, rebrancher l'alimentation normale.
+
+**Garde-fous en place pour que le Pi reste joignable même sans NVMe :**
+
+| Élément | Réglage |
+|---------|---------|
+| `/etc/fstab` `/mnt/nvme` | `defaults,noatime,nofail,x-systemd.device-timeout=10s` |
+| `/etc/fstab` `/boot/firmware` | `defaults,nofail` |
+| Point de montage vide `/mnt/nvme` (sur l'eMMC) | `chattr +i` : rien ne peut s'y créer quand le NVMe n'est pas monté (pas de base « fantôme ») — `lsattr -d /mnt/nvme` montre `i` NVMe démonté |
+| `daly-bms.service` | `WantsMountsFor=/mnt/nvme/daly-bms` : démarre avec ou sans NVMe (sans : mode dégradé, avertissement au journal) |
+| Réseau | WiFi `StarTh` `192.168.1.141` + Ethernet `192.168.1.142`, tous deux en IP fixe |
+| `/etc/logrotate.d/rsyslog` | `maxsize 200M`, avec `logrotate.timer` horaire (drop-in `logrotate.timer.d/horaire.conf`) |
+
+**Historique quand le NVMe est absent** : `metrics_store.db_path` dans
+`/etc/daly-bms/config.toml` peut pointer vers `/var/lib/daly-bms/metrics.redb` (eMMC) avec
+`raw_retention_days = 7` ; l'historique Matter suit le même dossier. Le NVMe revenu :
+remettre `db_path = "/mnt/nvme/daly-bms/metrics.redb"` et `raw_retention_days = 60`, puis
+`sudo systemctl restart daly-bms`. Grafana (`[paths]` de `/etc/grafana/grafana.ini`, sur
+`/mnt/nvme/grafana` après `setup-grafana.sh --nvme`) ne démarre pas sans NVMe ; repli :
+chemins sous `/var/lib/grafana` et `/var/log/grafana`, puis `sudo bash scripts/fix-grafana.sh`.
 
 ---
 
