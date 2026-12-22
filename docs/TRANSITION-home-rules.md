@@ -275,7 +275,13 @@ des rôles le recharge. Un bloc (UUID) n'appartient qu'à un programme. Exemples
 `exemples/bouilloire-programme.json` (A3 en blocs, avec sa condition « plus de 1300 W » ;
 écart connu dans sa description) et `exemples/chauffe-eau-programme.json` (table du
 chauffe-eau dans un bloc `DecisionTable` ; `version` = identifiant de version de
-`chauffe-eau-observation` sur l'instance).
+`chauffe-eau-observation` sur l'instance) ; `exemples/shorai-32-programme.json` avec sa table
+`exemples/shorai-32-regulation.json` (inactive seule ; 12 tests) : table → bande d'hystérésis
+du créneau (température changée de signe : `bande_entree` = −t, `bande_haut` = 0,01 − seuil
+bas, `bande_bas` = −seuil haut, hors régulation −1000 / 1000 / −999) → `DeadbandP` (relance
+sous le seuil bas, tenue jusqu'au seuil haut, état enregistré) → même table avec la relance
+(entrée `relance`) : consigne, préréglage, délestage, écart avec energy-manager. Elle
+remplace la variable `relance` de `shorai-32-observation` par l'état du bloc.
 
 **État des blocs à mémoire** (`OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`,
 `FlipFlopP`, et le dernier état de `declencher` d'`Action`) : enregistré dans `home-rules.db`
@@ -356,10 +362,11 @@ messages seulement en actif.
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
    (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
    **Phase 4 (observation réelle) commencée le 22/12 12:16 UTC** : `bouilloire-programme`
-   (à côté de A3 `bouilloire-arret`, actif) et `chauffe-eau-programme` (à côté de
-   `chauffe-eau-observation`), tous deux en observation ; premières décisions du chauffe-eau
-   identiques au graphe seul. Reste pour la phase 4 : la régulation d'une Shorai en programme
-   (à côté de `shorai-3x-observation`), les métriques vers Grafana (quand le nouvel
+   (à côté de A3 `bouilloire-arret`, actif), `chauffe-eau-programme` (à côté de
+   `chauffe-eau-observation`) et `shorai-32-programme` (table `shorai-32-regulation` v36,
+   à côté de `shorai-32-observation`), en observation ; premières décisions identiques aux
+   graphes seuls. Reste pour la phase 4 : quelques jours de relevés (écarts expliqués ;
+   lisibilité jugée par l'utilisateur), les métriques vers Grafana (quand le nouvel
    ordinateur sera là) et le passage à l'heure d'été ; ensuite l'éditeur graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).

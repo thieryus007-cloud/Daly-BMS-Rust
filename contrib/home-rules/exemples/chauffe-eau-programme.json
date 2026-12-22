@@ -22,7 +22,7 @@
             "value": "voulu, raison, ecart"
           }
         },
-        "label": "Chauffe-eau (table v7)",
+        "label": "Chauffe-eau (table chauffe-eau-observation)",
         "lib": "santuario",
         "name": "DecisionTable"
       },

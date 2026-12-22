@@ -1,0 +1,103 @@
+{
+  "santuario": {
+    "id": "shorai-32-programme",
+    "nom": "Shorai-32 (chambre 2) : régulation en programme Logic-Mesh (observation)",
+    "description": "Phase 4 : régulation d'hiver de Shorai-32 en blocs, à côté de shorai-32-observation (graphe seul) et d'energy-manager (qui pilote). 1) table shorai-32-regulation : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : consigne, préréglage voulu, délestage et écart avec energy-manager, journalisés à chaque changement. Ne commande rien. « version » des deux blocs = identifiant de version de shorai-32-regulation sur l'instance (36 en production le 22/12).",
+    "etat": "observation",
+    "objets": {
+      "clim": "toshiba:Shorai-32",
+      "autre1": "toshiba:Shorai-31",
+      "autre2": "toshiba:Shorai-33",
+      "budget": "toshiba:budget"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "name": "shorai-32-programme",
+    "blocks": {
+      "cc320000-0000-4000-8000-000000000001": {
+        "name": "DecisionTable",
+        "lib": "santuario",
+        "label": "Bande du créneau (table)",
+        "inputs": {
+          "table": {
+            "value": "shorai-32-regulation"
+          },
+          "version": {
+            "value": 36
+          },
+          "objets": {
+            "value": "clim, autre1, autre2, budget"
+          },
+          "sorties": {
+            "value": "bande_entree, bande_haut, bande_bas"
+          },
+          "journal": {
+            "value": "regule, action"
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000002": {
+        "name": "DeadbandP",
+        "lib": "santuario",
+        "label": "Relance : sous le seuil bas, jusqu'au seuil haut",
+        "inputs": {}
+      },
+      "cc320000-0000-4000-8000-000000000003": {
+        "name": "DecisionTable",
+        "lib": "santuario",
+        "label": "Décision et comparaison (table)",
+        "inputs": {
+          "table": {
+            "value": "shorai-32-regulation"
+          },
+          "version": {
+            "value": 36
+          },
+          "objets": {
+            "value": "clim, autre1, autre2, budget"
+          },
+          "entrees": {
+            "value": "relance"
+          },
+          "sorties": {
+            "value": "relance, consigne, preset_voulu, ecart, delester, raison_regulation, t_reg, note"
+          },
+          "journal": {
+            "value": "relance, consigne, preset_voulu, ecart, delester"
+          }
+        }
+      }
+    },
+    "links": {
+      "cc320000-0000-4000-9000-000000000001": {
+        "id": "cc320000-0000-4000-9000-000000000001",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out0",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000002",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000002": {
+        "id": "cc320000-0000-4000-9000-000000000002",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out1",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000002",
+        "targetBlockPinName": "high"
+      },
+      "cc320000-0000-4000-9000-000000000003": {
+        "id": "cc320000-0000-4000-9000-000000000003",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out2",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000002",
+        "targetBlockPinName": "low"
+      },
+      "cc320000-0000-4000-9000-000000000004": {
+        "id": "cc320000-0000-4000-9000-000000000004",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in0"
+      }
+    }
+  }
+}
