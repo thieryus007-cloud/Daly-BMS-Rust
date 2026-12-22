@@ -186,10 +186,19 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 - `/etc/daly-bms/config.toml` : 640 `pi5compute:dalybms` (lu par `daly-bms`, utilisateur
   `dalybms`, et `energy-manager`, utilisateur `pi5compute`) ; ses copies `config.toml.*` et
   l'ancien `Config.toml` : 600 root.
-- Instance d'essai du banc : `/mnt/nvme/pi5-home/home-rules/essai/` (port 8093,
-  `client_id` `home-rules-essai`, `proprietaire = []`, passerelle injoignable), **arrêtée** ;
-  lancement dans `scripts/home-rules-page-bench/README.md`. Son ancienne configuration
-  `config.toml.ancien-17-12` reprend le `client_id` du service : ne jamais la relancer.
+- Instance d'essai des programmes (provisoire, tant que le NVMe manque) : `~/emmc-rust/essai/`
+  sur l'eMMC, port 8093, `client_id` `home-rules-essai`, préfixe `santuario/home-rules-essai`,
+  passerelle injoignable (`127.0.0.1:9`), objets en lecture seule de la production, sans
+  Telegram ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat` (arrêt par SIGTERM : l'état
+  des blocs est enregistré) ; journal `~/emmc-rust/essai/service.log`. Tourne en observation :
+  `bouilloire-programme` (A3 en blocs) et `chauffe-eau-programme` (table
+  `chauffe-eau-observation` inactive, sa version 4, dans un bloc `DecisionTable`). Chaîne
+  Rust 1.94.1 dans `~/emmc-rust/{rustup,cargo}`, compilation `~/emmc-rust/compiler.sh`
+  (sources `~/emmc-rust/src` par `git archive`, cible `~/emmc-rust/target`, `nice 15 -j 3`,
+  ≈ 12 min à froid, ≈ 4 min après modification) ; à retirer (`rm -rf ~/emmc-rust`) une fois la
+  chaîne remise sur le NVMe. L'ancienne instance du banc (`/mnt/nvme/pi5-home/home-rules/essai/`)
+  est sur l'ancien NVMe ; sa configuration `config.toml.ancien-17-12` reprend le `client_id`
+  du service : ne jamais la relancer.
 
 ## 4. Code
 
@@ -341,10 +350,10 @@ messages seulement en actif.
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
    PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
-   (état des blocs à mémoire, § 5) validées sur le PC ; installation sur l'instance d'essai
-   :8093 en cours (chaîne Rust 1.94.1 provisoire sur l'eMMC dans `~/emmc-rust`, sans toucher
-   aux liens `~/.cargo` et `~/.rustup` vers le NVMe) ; puis la phase 4 (observation réelle)
-   et l'éditeur graphique (F14).
+   (état des blocs à mémoire, § 5) validées sur le PC et installées sur l'instance d'essai
+   :8093 du Pi5 (§ 3.6 ; reprise après redémarrage vérifiée) ; le service de production
+   (:8092) n'a pas encore ce binaire (accord de l'utilisateur). Ensuite la phase 4
+   (observation réelle) et l'éditeur graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
