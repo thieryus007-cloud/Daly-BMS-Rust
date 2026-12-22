@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm --prefix ../editeur-programmes run build",
     "preview": "vite preview"
   },
   "dependencies": {

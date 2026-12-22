@@ -197,7 +197,8 @@ async fn fichier(State(e): State<Partage>, uri: Uri) -> Response {
     }
     let mut p = e.ui.join(rel);
     if rel.as_os_str().is_empty() || (rel.extension().is_none() && !p.is_file()) {
-        p = e.ui.join("index.html");
+        // L'éditeur graphique des programmes (F14) a sa propre page, sous /programmes.
+        p = e.ui.join(if rel.starts_with("programmes") { "programmes/index.html" } else { "index.html" });
     }
     match tokio::fs::read(&p).await {
         Ok(octets) => {

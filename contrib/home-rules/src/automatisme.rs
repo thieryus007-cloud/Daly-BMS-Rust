@@ -177,6 +177,20 @@ pub fn id_valide(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
+/// Programme sans sa présentation (position des blocs, métadonnées de l'éditeur graphique),
+/// qui ne change rien à son exécution : déplacer un bloc ne recharge pas le programme et
+/// garde l'état de ses blocs à mémoire.
+fn sans_presentation(p: &Value) -> Value {
+    let mut p = p.clone();
+    if let Some(blocs) = p.get_mut("blocks").and_then(Value::as_object_mut) {
+        for b in blocs.values_mut().filter_map(Value::as_object_mut) {
+            b.remove("position");
+            b.remove("editor");
+        }
+    }
+    p
+}
+
 pub fn empreinte(v: &Value) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     v.to_string().hash(&mut h);
@@ -207,7 +221,7 @@ pub fn analyser(contenu: Value) -> Result<Automatisme, String> {
             return Err("cas de test d'un programme : pas encore pris en charge (horloge simulée, F13)".into());
         }
         let blocs = crate::programme::analyser(p, &meta)?;
-        let empreinte = empreinte(&serde_json::json!({"programme": p, "objets": meta.objets}));
+        let empreinte = empreinte(&serde_json::json!({"programme": sans_presentation(p), "objets": meta.objets}));
         return Ok(Automatisme { empreinte, meta, contenu, genre: Genre::Programme, blocs });
     }
     let noeuds = o.get("nodes").and_then(Value::as_array).ok_or("graphe sans « nodes »")?;
@@ -422,6 +436,14 @@ mod tests {
         let mut g = f.clone();
         g["santuario"]["etat"] = json!("actif");
         assert_eq!(analyser(g).unwrap().empreinte, a.empreinte);
+        // Ni la position d'un bloc (éditeur graphique)…
+        let mut g = f.clone();
+        g["programme"]["blocks"][bloc]["position"] = json!({"x": 120, "y": 40});
+        assert_eq!(analyser(g).unwrap().empreinte, a.empreinte);
+        // … mais son libellé, si (il paraît dans le journal).
+        let mut g = f.clone();
+        g["programme"]["blocks"][bloc]["label"] = json!("Inverse");
+        assert_ne!(analyser(g).unwrap().empreinte, a.empreinte);
         // Un changement de rôle, si.
         let mut g = f.clone();
         g["santuario"]["objets"]["lampe"] = json!("matter:3");

@@ -25,10 +25,12 @@ nice -n 19 cargo build --release -j 2
 ./target/release/home-rules --config /etc/home-rules/config.toml
 ```
 
-Éditeur (`ui/`, servi par le service depuis `[http] ui` sur :8092) — construit sur le PC :
+Éditeur (`ui/`, servi par le service depuis `[http] ui` sur :8092), avec l'éditeur graphique
+des programmes (`editeur-programmes/`, servi sous `/programmes`) — construits sur le PC :
 
 ```bash
-cd ui && npm ci && npm run build          # tsc --noEmit puis vite build → dist/
+cd ui && npm ci && npm --prefix ../editeur-programmes ci
+npm run build                             # tsc, vite build → dist/, puis dist/programmes/
 cd dist && tar cf - . | ssh pi5compute@192.168.1.141 \
   'sudo rm -rf /usr/local/share/home-rules/ui && sudo mkdir -p /usr/local/share/home-rules/ui && sudo tar xf - --no-same-owner -C /usr/local/share/home-rules/ui'
 ```
