@@ -58,6 +58,7 @@ const nbBlocs = Object.keys(original.programme.blocks).length;
 const nbLiens = Object.keys(original.programme.links).length;
 
 const browser = await puppeteer.launch({
+  protocolTimeout: 30000,
   executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   headless: true, args: ['--no-first-run', '--no-default-browser-check'],
 });
@@ -67,6 +68,7 @@ const erreurs = [];
 const externes = new Set();
 page.on('console', m => { if (m.type() === 'error' && !/Cross-Origin-Opener-Policy|Failed to load resource/.test(m.text())) erreurs.push(m.text().slice(0, 300)); });
 page.on('pageerror', e => erreurs.push('pageerror: ' + e.message));
+page.on('dialog', async d => { await d.accept(); });
 page.on('request', r => { const u = r.url(); if (!u.startsWith(BASE) && !u.startsWith('data:')) externes.add(u); });
 
 async function attendre(fn, what, timeout = 8000, ...args) {
@@ -129,6 +131,7 @@ ok(egal(sansPositions(lu.programme), sansPositions(original.programme)), 'progra
 ok(Object.values(lu.programme.blocks).every(b => b.position && Number.isInteger(b.position.x)), 'chaque bloc a une position entière');
 ok(egal(lu.santuario, original.santuario), 'section santuario inchangée');
 const premier = lu;
+const vPremiereId = (await api(`/api/automatismes/${ID}/versions`)).json[0].id;
 await viderToasts();
 await cliquerBouton('Enregistrer');
 ok(await attendreToast('Aucune modification'), 'deuxième enregistrement : pas de nouvelle version');
@@ -165,10 +168,17 @@ ok(await nbAretes() === nbLiens - 1, 'un lien retiré');
 await cliquerBouton('Ajouter un bloc');
 await attendre(() => document.querySelector('input[placeholder="Chercher…"]'), 'recherche de bloc');
 await page.focus('input[placeholder="Chercher…"]');
-await page.keyboard.type('Not'); await sleep(300);
-const ajoute = await page.evaluate(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find(e => e.querySelector('span')?.textContent.trim() === 'Not'); if (!i) return false; i.click(); return true; });
+await page.keyboard.type('non'); await sleep(300);
+const ajoute = await page.evaluate(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find(e => e.querySelector('span')?.textContent.trim() === 'Non'); if (!i) return false; i.click(); return true; });
 await sleep(400);
-ok(ajoute && await nbNoeuds() === nbBlocs + 1, 'bloc « Not » ajouté depuis la palette');
+ok(ajoute && await nbNoeuds() === nbBlocs + 1, 'bloc « Non » (Not) ajouté depuis la palette');
+if (!ajoute) { await page.keyboard.press('Escape'); await sleep(300); }
+const chevauche = await page.evaluate(() => {
+  const r = [...document.querySelectorAll('.svelte-flow__node')].map(n => n.getBoundingClientRect());
+  const d = r[r.length - 1];
+  return r.slice(0, -1).some(b => d.x < b.x + b.width && b.x < d.x + d.width && d.y < b.y + b.height && b.y < d.y + d.height);
+});
+ok(!chevauche, 'nouveau bloc posé sur une place libre');
 await viderToasts();
 await cliquerBouton('Enregistrer');
 ok(await attendreToast('enregistrée'), 'version modifiée enregistrée');
@@ -184,13 +194,93 @@ const sante = (await api('/api/automatismes')).json.automatismes.find(a => a.id 
 ok(sante && sante.charge !== false, `programme rechargé par le service (charge=${sante?.charge})`);
 await page.screenshot({ path: `${SHOTS}/programme-modifie.png` });
 
+// ── 3 bis. Noms en français, valeurs fixes, table de décision ───────────────────────
+console.log('— Noms et valeurs fixes');
+const titres = await page.evaluate(() => [...document.querySelectorAll('.node-title')].map(e => e.textContent.trim()));
+ok(titres.length && titres.every(t => !/^(Entree|DecisionTable|GreaterThan|OnDelayP|OneShotP|Action|And|Not)$/.test(t)), `noms des blocs en français (${[...new Set(titres)].join(', ')})`);
+await cliquerBouton('Ajouter un bloc');
+await attendre(() => document.querySelector('input[placeholder="Chercher…"]'), 'recherche de bloc');
+await page.focus('input[placeholder="Chercher…"]');
+await page.keyboard.type('plus grand'); await sleep(300);
+const trouves = await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map(e => e.querySelector('span')?.textContent.trim()));
+ok(trouves.includes('Plus grand que') && trouves.includes('Plus grand ou égal'), `palette : recherche en français (${trouves.join(', ')})`);
+await page.keyboard.press('Escape'); await sleep(300);
+// Une valeur fixe numérique (pas la version d'une table : la changer rend le programme
+// invalide, essayé à part), sinon l'âge maximal d'une entrée.
+const fixe = await page.evaluate(() => {
+  const nom = (e) => e.closest('.pin-row').querySelector('.pin-name').textContent.trim();
+  const l = [...document.querySelectorAll('.pin-fixe')].filter(e => nom(e) !== 'version');
+  const b = l.find(e => /^-?[\d\s\u202f\u00a0,]+$/.test(e.textContent.trim())) ?? l.find(e => nom(e) === 'age_max_s');
+  if (!b) return null;
+  const r = { bloc: b.closest('.svelte-flow__node').dataset.id, nom: b.closest('.pin-row').querySelector('.pin-name').textContent.trim(), avant: b.textContent.trim() };
+  b.click();
+  return r;
+});
+ok(!!fixe, `valeur fixe numérique trouvée (${fixe?.nom} = ${fixe?.avant})`);
+if (fixe) {
+  await attendre(() => document.querySelector('.pin-edit'), 'champ de saisie');
+  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+  await page.keyboard.type('1234,5'); await page.keyboard.press('Enter'); await sleep(300);
+  ok((await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'modification signalée');
+  // Saisie refusée : texte dans une broche numérique (une broche sans type l'accepte comme texte).
+  const kindFixe = (await api('/api/programmes/blocs')).json
+    .find(d => d.name === premier.programme.blocks[fixe.bloc]?.name && d.lib === premier.programme.blocks[fixe.bloc]?.lib)
+    ?.inputs.find(i => i.name === fixe.nom)?.kind;
+  if (kindFixe === 'number') {
+  await page.evaluate((f) => [...document.querySelectorAll(`.svelte-flow__node[data-id="${f.bloc}"] .pin-row`)].find(r => r.querySelector('.pin-name')?.textContent.trim() === f.nom).querySelector('.pin-fixe').click(), fixe);
+  await attendre(() => document.querySelector('.pin-edit'), 'champ de saisie');
+  const genre = await page.evaluate((f) => f, fixe);
+  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+  await page.keyboard.type('abc'); await page.keyboard.press('Enter'); await sleep(200);
+  const refus = await page.evaluate(() => !!document.querySelector('.pin-edit.pin-edit-erreur'));
+  await page.keyboard.press('Escape'); await sleep(200);
+  const desc = (await api('/api/programmes/blocs')).json;
+  const blocDesc = desc.find(d => d.name === premier.programme.blocks[fixe.bloc]?.name && d.lib === premier.programme.blocks[fixe.bloc]?.lib);
+  const kind = blocDesc?.inputs.find(i => i.name === fixe.nom)?.kind;
+  ok(refus, `texte refusé dans une broche numérique (${genre.nom} : ${kind})`);
+  } else console.log(`     (broche ${fixe.nom} sans type numérique : refus du texte non essayé)`);
+  await viderToasts();
+  await cliquerBouton('Enregistrer');
+  ok(await attendreToast('enregistrée'), 'valeur fixe enregistrée');
+  const v = (await api(`/api/automatismes/${ID}`)).json.programme.blocks[fixe.bloc].inputs?.[fixe.nom];
+  ok(v && v.value === 1234.5, `fichier : ${fixe.nom} = ${JSON.stringify(v)}`);
+  ok(!(await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'plus de modification signalée après l’enregistrement');
+}
+const table = Object.entries(premier.programme.blocks).find(([, b]) => b.name === 'DecisionTable');
+if (table) {
+  // Version de table inexistante : enregistrement refusé, message du service affiché.
+  await page.evaluate((u) => [...document.querySelectorAll(`.svelte-flow__node[data-id="${u}"] .pin-row`)].find(r => r.querySelector('.pin-name')?.textContent.trim() === 'version').querySelector('.pin-fixe').click(), table[0]);
+  await attendre(() => document.querySelector('.pin-edit'), 'champ de saisie');
+  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+  await page.keyboard.type('999999'); await page.keyboard.press('Enter'); await sleep(300);
+  await viderToasts();
+  await cliquerBouton('Enregistrer');
+  ok(await attendreToast('refusé'), 'version de table inexistante : enregistrement refusé');
+  ok((await api(`/api/automatismes/${ID}`)).json.programme.blocks[table[0]].inputs.version.value !== 999999, 'fichier inchangé');
+  await cliquerBouton('Recharger la version en service (abandonne les modifications)');
+  await attendre(() => !document.body.innerText.includes('Modifications non enregistrées'), 'rechargement');
+  ok(!(await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'modification abandonnée au rechargement');
+
+  const [uuid, b] = table;
+  const nb = (v) => (typeof v === 'string' ? v.split(',').map(x => x.trim()).filter(Boolean).length : 0);
+  const lignes = await page.evaluate((u) => {
+    const n = document.querySelector(`.svelte-flow__node[data-id="${u}"]`);
+    const noms = (sel) => [...n.querySelectorAll(sel + ' .pin-name')].map(e => e.textContent.trim());
+    return { in: noms('.pin-row-input').filter(x => /^in\d+$/.test(x)), out: noms('.pin-row-output').filter(x => /^out\d+$/.test(x)), alias: n.querySelectorAll('.pin-alias').length };
+  }, uuid);
+  const nIn = nb(b.inputs?.entrees?.value), nOut = nb(b.inputs?.sorties?.value);
+  ok(lignes.in.length === nIn && lignes.out.length === nOut, `table : ${lignes.in.length} entrées et ${lignes.out.length} sorties numérotées affichées (entrees ${nIn}, sorties ${nOut})`);
+  ok(lignes.alias === nIn + nOut, `table : broches nommées d'après entrees et sorties (${lignes.alias})`);
+}
+await page.screenshot({ path: `${SHOTS}/programme-valeurs.png` });
+
 // ── 4. Versions ────────────────────────────────────────────────────────────────────
 console.log('— Versions');
 const versions = (await api(`/api/automatismes/${ID}/versions`)).json;
 ok(versions.length >= 3, `${versions.length} versions`);
 await cliquerBouton('Versions enregistrées');
 await attendre(() => [...document.querySelectorAll('[role="menuitem"]')].some(e => /^v\d+/.test(e.textContent.trim())), 'liste des versions');
-const vPremiere = versions.find(v => v.id === Math.min(...versions.slice(0, 2).map(v => v.id)));
+const vPremiere = versions.find(v => v.id === vPremiereId);
 const ouverte = await page.evaluate((v) => { const i = [...document.querySelectorAll('[role="menuitem"]')].find(e => e.textContent.trim().startsWith(`v${v}`)); if (!i) return false; i.click(); return true; }, vPremiere.id);
 await sleep(600);
 ok(ouverte && (await page.evaluate(() => document.body.innerText)).includes('lecture seule'), `version ${vPremiere.id} ouverte en lecture seule`);
@@ -203,6 +293,26 @@ ok(await attendreToast('restaurée'), 'version restaurée');
 lu = (await api(`/api/automatismes/${ID}`)).json;
 ok(egal(lu.programme, premier.programme), 'programme restauré identique à la première version enregistrée');
 ok(await boutonActif('Enregistrer') === true, 'retour à la version en service, modifiable');
+
+// ── 4 bis. Liens entre les deux éditeurs ─────────────────────────────────────────
+console.log('— Liens entre éditeurs');
+const retour = await page.evaluate(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('Automatismes'))?.getAttribute('href'));
+ok(retour === `/#/automatisme/${ID}`, `retour vers l’automatisme (${retour})`);
+await page.goto(`${BASE}/#/automatisme/${ID}`, { waitUntil: 'networkidle2' });
+await attendre(() => [...document.querySelectorAll('.ant-tabs-tab')].some(t => t.textContent.trim() === 'Programme'), 'onglet Programme');
+await page.evaluate(() => [...document.querySelectorAll('.ant-tabs-tab')].find(t => t.textContent.trim() === 'Programme')?.querySelector('.ant-tabs-tab-btn')?.click());
+const OUVRIR = "Ouvrir l'éditeur graphique";
+await attendre((t) => [...document.querySelectorAll('a')].some(a => a.textContent.includes(t)), 'bouton éditeur graphique', 8000, OUVRIR);
+const lienGraphique = await page.evaluate((t) => [...document.querySelectorAll('a')].find(a => a.textContent.includes(t))?.getAttribute('href'), OUVRIR);
+ok(lienGraphique === `/programmes?id=${ID}`, `onglet Programme : lien vers l’éditeur graphique (${lienGraphique})`);
+if (lienGraphique) {
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2' }),
+    page.evaluate((t) => [...document.querySelectorAll('a')].find(a => a.textContent.includes(t)).click(), OUVRIR),
+  ]);
+  await attendre((n) => document.querySelectorAll('.svelte-flow__node').length >= n, 'nœuds', 8000, nbBlocs);
+  ok(new RegExp(`/programmes/?\\?id=${ID}$`).test(page.url()) && await nbNoeuds() >= nbBlocs, `éditeur graphique ouvert depuis l’onglet Programme (${page.url().slice(BASE.length)}, ${await nbNoeuds()} blocs)`);
+}
 
 // ── 5. Liste des programmes, erreurs ──────────────────────────────────────────────
 console.log('— Liste des programmes');

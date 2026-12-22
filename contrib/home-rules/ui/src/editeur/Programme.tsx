@@ -1,8 +1,9 @@
 // Onglet « Programme » d'un programme Logic-Mesh : blocs, liens et valeurs en direct du
-// moteur (GET /api/automatismes/:id/direct). L'édition se fait dans l'onglet JSON en
-// attendant l'éditeur graphique.
+// moteur (GET /api/automatismes/:id/direct). L'édition se fait dans l'éditeur graphique
+// (/programmes, F14) ou dans l'onglet JSON.
 
-import { Alert, Space, Table, Typography } from 'antd';
+import { NodeIndexOutlined } from '@ant-design/icons';
+import { Alert, Button, Space, Table, Tooltip, Typography } from 'antd';
 import React, { useEffect, useState } from 'react';
 
 import { api } from '../api';
@@ -94,8 +95,18 @@ export const Programme: React.FC<{ id: string; doc: Contenu; charge: boolean; mo
       <Alert
         type="info"
         showIcon
-        message="Programme Logic-Mesh : il tourne en continu, sans déclencheurs. Les blocs Action passent par les garde-fous et l'état de l'automatisme (en observation, rien n'est envoyé : décisions au journal). Édition dans l'onglet JSON en attendant l'éditeur graphique."
+        message="Programme Logic-Mesh : il tourne en continu, sans déclencheurs. Les blocs Action passent par les garde-fous et l'état de l'automatisme (en observation, rien n'est envoyé : décisions au journal)."
       />
+      <Tooltip title={modifie ? 'Enregistrez ou annulez d’abord les modifications faites ici' : 'Blocs et liens à dessiner ; une nouvelle version à l’enregistrement'}>
+        <Button
+          type="primary"
+          icon={<NodeIndexOutlined />}
+          disabled={modifie}
+          href={`/programmes?id=${encodeURIComponent(id)}`}
+        >
+          Ouvrir l'éditeur graphique
+        </Button>
+      </Tooltip>
       {!charge && <Alert type="warning" showIcon message="Programme non chargé : automatisme inactif, suspendu ou en erreur de chargement." />}
       {modifie && <Alert type="warning" showIcon message="Modifications non enregistrées : les valeurs en direct sont celles de la version enregistrée." />}
       {erreur && <Alert type="error" showIcon message={`Valeurs en direct indisponibles : ${erreur}`} />}

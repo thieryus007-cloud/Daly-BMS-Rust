@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Handle, Position, type IsValidConnection } from '@xyflow/svelte';
   import BlockCommons from '../BlockCommons.svelte';
   import type { Block } from '#lib/Block.js';
+  import type { BlockPin } from '#lib/logic-mesh.js';
+  import { model } from '#lib/model.svelte.js';
+  import { liste } from '#lib/Catalogue.js';
   import { isHaystackNumber, numericValue } from '#lib/utils.js';
 
   interface Props {
@@ -11,56 +15,141 @@
   let { data }: Props = $props();
 
   const block = $derived(data.value);
+  const estTable = $derived(block.desc.lib === 'santuario' && block.desc.name === 'DecisionTable');
+  const numero = (n: string) => /^[a-zA-Z]+([0-9]+)$/.exec(n)?.[1];
 
-  const inputPins = $derived.by(() => {
-    const ins = block.inputs;
-    const keys = Object.keys(ins);
+  /** Noms des entrées et sorties numérotées d'une table de décision (listes entrees, sorties). */
+  const noms = $derived(
+    estTable
+      ? { in: liste(block.inputs['entrees']?.value), out: liste(block.inputs['sorties']?.value) }
+      : { in: [], out: [] },
+  );
 
-    // If all keys match pattern like "in1", "in2" etc., trim trailing unconnected
-    if (!keys.every((k) => k.match(/^[a-zA-Z]+[0-9]+$/))) {
-      return ins;
+  function alias(nom: string, sens: 'in' | 'out'): string | undefined {
+    const i = numero(nom);
+    return i === undefined ? undefined : noms[sens][Number(i)];
+  }
+
+  type Ligne = [string, BlockPin, string | undefined];
+  const avecAlias = (l: [string, BlockPin][], sens: 'in' | 'out'): Ligne[] =>
+    l.map(([n, p]) => [n, p, alias(n, sens)]);
+
+  const inputPins = $derived(avecAlias(entreesVisibles(), 'in'));
+
+  function entreesVisibles(): [string, BlockPin][] {
+    const entrees = Object.entries(block.inputs);
+    if (estTable) {
+      // Entrées numérotées : celles que nomme `entrees`, et celles qui sont reliées.
+      return entrees.filter(([n, p]) => {
+        const i = numero(n);
+        return i === undefined || n === 'in' || p.isConnected || Number(i) < noms.in.length;
+      });
     }
+    // Entrées toutes numérotées (Somme, Produit) : jusqu'à la dernière utilisée, plus une.
+    if (!entrees.every(([n]) => numero(n) !== undefined)) return entrees;
+    let derniere = -1;
+    entrees.forEach(([, p], i) => {
+      if (p.isConnected || p.value != null) derniere = i;
+    });
+    return entrees.slice(0, Math.min(Math.max(derniere + 2, 2), entrees.length));
+  }
 
-    const entries = Object.entries(ins);
-    let lastConnected = 0;
-    for (let i = 0; i < entries.length; i++) {
-      if (entries[i][1].isConnected) {
-        lastConnected = i > 0 ? i + 1 : i;
-      }
-    }
+  const outputPins = $derived(
+    avecAlias(
+      estTable
+        ? Object.entries(block.outputs).filter(([n, p]) => {
+            const i = numero(n);
+            return i === undefined || p.isConnected || Number(i) < noms.out.length;
+          })
+        : Object.entries(block.outputs),
+      'out',
+    ),
+  );
 
-    const res: Block['inputs'] = {};
-    for (let i = 0; i < Math.min(lastConnected + 2, entries.length); i++) {
-      res[entries[i][0]] = entries[i][1];
-    }
-    return res;
-  });
+  const validConnection: IsValidConnection = (conn) => conn.source !== conn.target;
 
-  const validConnection: IsValidConnection = (conn) =>
-    conn.source !== conn.target;
+  const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 
-  function format(value: unknown): string {
+  function format(value: unknown, long = false): string {
+    const max = long ? 22 : 8;
     if (isHaystackNumber(value)) {
       const n = numericValue(value);
-      return n == null
-        ? '-'
-        : Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n);
+      return n == null ? '-' : nombre.format(n);
     }
-    if (typeof value === 'number') return Intl.NumberFormat().format(value);
-    if (typeof value === 'string') return value.slice(0, 5);
-    if (typeof value === 'boolean') return value ? 'true' : 'false';
-    if (Array.isArray(value)) return '[]';
-    if (typeof value === 'object') return '{}';
-    return '-';
+    if (typeof value === 'number') return nombre.format(value);
+    if (typeof value === 'string') return value.length > max ? value.slice(0, max - 1) + '…' : value;
+    if (typeof value === 'boolean') return value ? 'vrai' : 'faux';
+    if (Array.isArray(value)) return '[…]';
+    if (typeof value === 'object' && value !== null) return '{…}';
+    return '';
+  }
+
+  const complet = (v: unknown) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+
+  // ── Valeurs fixes ──────────────────────────────────────────────────────────────
+  let edition = $state<string | null>(null);
+  let champ: HTMLInputElement | undefined = $state(undefined);
+
+  async function editer(nom: string) {
+    if (model.lectureSeule) return;
+    edition = nom;
+    await tick();
+    champ?.focus();
+    champ?.select();
+  }
+
+  /** Texte saisi → valeur, selon le type de la broche ; vide = pas de valeur fixe. */
+  function lire(texte: string, broche: BlockPin): unknown {
+    const t = texte.trim();
+    if (t === '') return undefined;
+    const vf = /^(vrai|true)$/i.test(t) ? true : /^(faux|false)$/i.test(t) ? false : undefined;
+    const n = /^-?\d+([.,]\d+)?$/.test(t) ? Number(t.replace(',', '.')) : undefined;
+    switch (broche.kind) {
+      case 'number':
+        if (n === undefined) throw new Error(`« ${t} » n’est pas un nombre`);
+        return n;
+      case 'bool':
+        if (vf === undefined) throw new Error(`« ${t} » : vrai ou faux`);
+        return vf;
+      case 'str':
+        return t;
+      default:
+        return vf ?? n ?? t;
+    }
+  }
+
+  let erreur = $state<string | null>(null);
+
+  function valider(e: Event) {
+    const nom = edition;
+    if (!nom) return;
+    const broche = block.inputs[nom];
+    try {
+      broche.value = lire((e.target as HTMLInputElement).value, broche);
+      erreur = null;
+      edition = null;
+    } catch (err) {
+      erreur = err instanceof Error ? err.message : String(err);
+      (e.target as HTMLInputElement).focus();
+    }
+  }
+
+  function touche(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === 'Enter') valider(e);
+    else if (e.key === 'Escape') {
+      erreur = null;
+      edition = null;
+    }
   }
 </script>
 
 <BlockCommons data={block}>
-  <!-- Outputs (right-aligned) -->
-  {#each Object.entries(block.outputs) as [name, output] (name)}
-    <div class="pin-row pin-row-output">
+  {#each outputPins as [name, output, a] (name)}
+    <div class="pin-row pin-row-output" title={a ? `${name} : ${a}` : name}>
+      {#if a}<span class="pin-alias">{a}</span>{/if}
       <span class="pin-name">{name}</span>
-      <span class="pin-value">
+      <span class="pin-value" title={complet(output.value)}>
         {output.value != null ? format(output.value) : ''}
       </span>
       <Handle
@@ -73,13 +162,11 @@
     </div>
   {/each}
 
-  <!-- Separator if both inputs and outputs exist -->
-  {#if Object.keys(block.outputs).length > 0 && Object.keys(inputPins).length > 0}
+  {#if outputPins.length > 0 && inputPins.length > 0}
     <div class="pin-separator"></div>
   {/if}
 
-  <!-- Inputs (left-aligned) -->
-  {#each Object.entries(inputPins) as [name, input] (name)}
+  {#each inputPins as [name, input, a] (name)}
     <div class="pin-row pin-row-input">
       <Handle
         id={input.name}
@@ -88,10 +175,32 @@
         position={Position.Left}
         class="handle-dot handle-input"
       />
-      <span class="pin-name">{name}</span>
-      <span class="pin-value">
-        {input.value != null ? format(input.value) : ''}
-      </span>
+      <span class="pin-name" title={a ? `${name} : ${a}` : name}>{name}</span>
+      {#if a}<span class="pin-alias" title={a}>{format(a.split('.').pop())}</span>{/if}
+      {#if edition === name}
+        <input
+          bind:this={champ}
+          class={['pin-edit nodrag nopan', erreur && 'pin-edit-erreur']}
+          type="text"
+          value={complet(input.value)}
+          title={erreur ?? 'Entrée : valider ; Échap : annuler ; vide : pas de valeur fixe'}
+          onblur={valider}
+          onkeydown={touche}
+        />
+      {:else if !input.isConnected && !model.lectureSeule}
+        <button
+          type="button"
+          class="pin-value pin-fixe nodrag"
+          title={input.value != null ? `${complet(input.value)} (modifier)` : 'Donner une valeur fixe'}
+          onclick={() => editer(name)}
+        >
+          {input.value != null ? format(input.value, true) : '·'}
+        </button>
+      {:else}
+        <span class="pin-value" title={complet(input.value)}>
+          {input.value != null ? format(input.value) : ''}
+        </span>
+      {/if}
     </div>
   {/each}
 </BlockCommons>
@@ -121,6 +230,37 @@
   .pin-value {
     font-size: 10px;
     opacity: 0.6;
+  }
+
+  .pin-alias {
+    font-size: 10px;
+    font-style: italic;
+    color: var(--primary);
+  }
+
+  .pin-fixe {
+    opacity: 0.9;
+    border-bottom: 1px dashed currentColor;
+    cursor: text;
+    background: none;
+    padding: 0 2px;
+  }
+
+  .pin-fixe:hover {
+    background: var(--accent);
+  }
+
+  .pin-edit {
+    font-size: 11px;
+    min-width: 9rem;
+    border: 1px solid var(--primary);
+    border-radius: 3px;
+    padding: 0 3px;
+    background: var(--background);
+  }
+
+  .pin-edit-erreur {
+    border-color: #e0405b;
   }
 
   .pin-separator {

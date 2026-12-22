@@ -12,8 +12,10 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import type { BlockDesc } from '#lib/logic-mesh.js';
   import type { VersionResume } from '#lib/Api.js';
+  import { categorie, docBloc, nomBloc, texteRecherche } from '#lib/Catalogue.js';
 
   interface Props {
+    id: string | null;
     blocks: BlockDesc[];
     lectureSeule: boolean;
     enregistrement: boolean;
@@ -25,6 +27,7 @@
   }
 
   let {
+    id,
     blocks,
     lectureSeule,
     enregistrement,
@@ -40,21 +43,24 @@
   let erreurVersions = $state<string | null>(null);
 
   const blocksFiltered = $derived(
-    blocks.filter((b) =>
-      `${b.dis} ${b.name}`.toLowerCase().includes(blockSearch.toLowerCase()),
+    blocks
+      .filter((b) => {
+        const mots = blockSearch.toLowerCase().split(/\s+/).filter(Boolean);
+        const t = texteRecherche(b);
+        return mots.every((m) => t.includes(m));
+      })
+      .sort((a, b) => nomBloc(a).localeCompare(nomBloc(b), 'fr')),
+  );
+
+  /** Catégories, la maison d'abord. */
+  const categories = $derived(
+    [...new Set(blocksFiltered.map((b) => categorie(b.category)))].sort((a, b) =>
+      a === 'Maison' ? -1 : b === 'Maison' ? 1 : a.localeCompare(b, 'fr'),
     ),
   );
 
-  const categories = $derived([
-    ...new Set(blocksFiltered.map((b) => b.category.toLowerCase())),
-  ]);
-
-  function blocksForCategory(category: string) {
-    return blocksFiltered.filter((b) => b.category.toLowerCase() === category);
-  }
-
-  function capitalize(s: string) {
-    return s.charAt(0).toUpperCase() + s.slice(1);
+  function blocksForCategory(c: string) {
+    return blocksFiltered.filter((b) => categorie(b.category) === c);
   }
 
   const date = new Intl.DateTimeFormat('fr-FR', {
@@ -79,7 +85,12 @@
 <div
   class="flex flex-wrap items-center justify-center gap-2 rounded-lg border bg-background px-3 py-2 shadow-md max-w-[calc(100dvw-1rem)]"
 >
-  <Button variant="outline" class="gap-2" href="/" title="Retour à l'éditeur des automatismes">
+  <Button
+    variant="outline"
+    class="gap-2"
+    href={id ? `/#/automatisme/${encodeURIComponent(id)}` : '/#/automatismes'}
+    title="Retour à l'automatisme dans l'éditeur des automatismes"
+  >
     <ArrowLeft class="h-4 w-4" />
     Automatismes
   </Button>
@@ -114,10 +125,10 @@
       <DropdownMenu.Separator />
       {#if blockSearch.length > 0}
         {#each blocksFiltered as block (block.lib + '/' + block.name)}
-          <DropdownMenu.Item onclick={() => onAddBlock(block)} title={block.doc}>
-            <span>{capitalize(block.dis)}</span>
+          <DropdownMenu.Item onclick={() => onAddBlock(block)} title={docBloc(block)}>
+            <span>{nomBloc(block)}</span>
             <span class="ml-auto text-xs text-muted-foreground">
-              {capitalize(block.category)}
+              {categorie(block.category)}
             </span>
           </DropdownMenu.Item>
         {/each}
@@ -131,12 +142,12 @@
           {/if}
           <DropdownMenu.Sub>
             <DropdownMenu.SubTrigger>
-              {capitalize(category)}
+              {category}
             </DropdownMenu.SubTrigger>
             <DropdownMenu.SubContent>
               {#each blocksForCategory(category) as block (block.lib + '/' + block.name)}
-                <DropdownMenu.Item onclick={() => onAddBlock(block)} title={block.doc}>
-                  {capitalize(block.dis)}
+                <DropdownMenu.Item onclick={() => onAddBlock(block)} title={docBloc(block)}>
+                  {nomBloc(block)}
                 </DropdownMenu.Item>
               {/each}
             </DropdownMenu.SubContent>

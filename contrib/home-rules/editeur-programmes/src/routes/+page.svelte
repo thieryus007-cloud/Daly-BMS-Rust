@@ -47,6 +47,23 @@
   let original = $state.raw<Automatisme | null>(null);
   /** Version ancienne affichée (lecture seule), ou null pour la version en service. */
   let versionVue = $state.raw<VersionResume | null>(null);
+  /** Programme tel que dessiné à l'ouverture ou au dernier enregistrement (JSON). */
+  let reference = $state<string | null>(null);
+  const modifie = $derived.by(() => {
+    if (!original || model.lectureSeule || reference === null) return false;
+    return JSON.stringify(enregistrer(original.programme, model.nodes, model.edges)) !== reference;
+  });
+
+  function fixerReference() {
+    reference = original
+      ? JSON.stringify(enregistrer(original.programme, model.nodes, model.edges))
+      : null;
+  }
+
+  function abandonnerModifications(): boolean {
+    return !modifie || confirm('Abandonner les modifications non enregistrées ?');
+  }
+
   /** Liste des programmes, quand aucun n'est demandé. */
   let programmes = $state<{ id: string; nom: string; etat: string }[] | null>(null);
 
@@ -126,8 +143,15 @@
       }
     };
 
+    const avantDepart = (e: BeforeUnloadEvent) => {
+      if (modifie) e.preventDefault();
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('beforeunload', avantDepart);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('beforeunload', avantDepart);
+    };
   });
 
   /** Dessine un programme (remplace le dessin). */
@@ -144,8 +168,12 @@
     model.nodes = nodes;
     model.edges = newEdges;
     recalculerConnexions(blockInstances.values(), model.edges);
+    reference = null;
     if (Object.keys(places).length) void recalerApresMesure(places);
-    else fitTrigger += 1;
+    else {
+      fixerReference();
+      fitTrigger += 1;
+    }
   }
 
   /** Recale les blocs disposés à l'ouverture une fois mesurés à l'écran (2 s au plus). */
@@ -159,6 +187,7 @@
         break;
       }
     }
+    fixerReference();
     fitTrigger += 1;
   }
 
@@ -173,6 +202,7 @@
   }
 
   async function onReload() {
+    if (!abandonnerModifications()) return;
     try {
       await ouvrirEnService();
       toast.success('Version en service rechargée');
@@ -182,7 +212,7 @@
   }
 
   async function onOpenVersion(v: VersionResume) {
-    if (!id) return;
+    if (!id || !abandonnerModifications()) return;
     try {
       const a = await api.version(id, v.id);
       if (!a.programme) throw new Error(`la version ${v.id} n'est pas un programme`);
@@ -221,6 +251,7 @@
       const programme = enregistrer(original.programme, model.nodes, model.edges);
       const r = await api.ecrire({ santuario: original.santuario, programme });
       original = { santuario: original.santuario, programme };
+      reference = JSON.stringify(programme);
       if (r.version == null) toast.info('Aucune modification : pas de nouvelle version');
       else toast.success(`Version ${r.version} enregistrée`);
       if (r.erreur_chargement) toast.warning(r.erreur_chargement, { duration: 15000 });
@@ -327,7 +358,7 @@
     <div class="max-w-lg rounded-lg border p-6 shadow">
       <h1 class="mb-2 text-lg font-semibold">Programme indisponible</h1>
       <p class="mb-4 text-sm text-muted-foreground">{erreur}</p>
-      <a class="text-sm underline" href="/">Retour à l'éditeur des automatismes</a>
+      <a class="text-sm underline" href="/#/automatismes">Retour à l'éditeur des automatismes</a>
     </div>
   </div>
 {:else if pret && !id}
@@ -348,7 +379,7 @@
       {:else}
         <p class="text-sm text-muted-foreground">Aucun programme.</p>
       {/if}
-      <a class="mt-4 inline-block text-sm underline" href="/">Retour à l'éditeur des automatismes</a>
+      <a class="mt-4 inline-block text-sm underline" href="/#/automatismes">Retour à l'éditeur des automatismes</a>
     </div>
   </div>
 {:else}
@@ -399,6 +430,9 @@
             <div class="text-xs text-muted-foreground">
               {id} · {original?.santuario.etat ?? ''}
             </div>
+            {#if modifie}
+              <div class="mt-1 text-xs font-medium text-amber-600">● Modifications non enregistrées</div>
+            {/if}
           </div>
         </Panel>
         {#if versionVue}
@@ -419,6 +453,7 @@
         {#if pret}
           <Panel position="bottom-center">
             <ToolBar
+              {id}
               {blocks}
               lectureSeule={model.lectureSeule}
               {enregistrement}

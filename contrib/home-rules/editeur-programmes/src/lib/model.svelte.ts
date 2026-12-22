@@ -35,7 +35,7 @@ class FlowModel {
     const blockValue = $state(blockInstance(id, desc));
     const block = { value: blockValue };
 
-    const position = this.currentBlock
+    let position = this.currentBlock
       ? {
           x:
             (this.currentBlock.position.x || 0) +
@@ -44,6 +44,19 @@ class FlowModel {
           y: this.currentBlock.position.y || 0,
         }
       : { x: 250, y: 5 };
+    // Plus bas tant que la place est prise (taille estimée du nouveau bloc).
+    const L = 220, H = 40 + 21 * (desc.inputs.length + desc.outputs.length), MARGE = 20;
+    const occupe = (p: { x: number; y: number }) =>
+      this.nodes.some((n) => {
+        const w = n.measured?.width ?? 200, h = n.measured?.height ?? 100;
+        return (
+          p.x < n.position.x + w + MARGE && n.position.x < p.x + L + MARGE &&
+          p.y < n.position.y + h + MARGE && n.position.y < p.y + H + MARGE
+        );
+      });
+    for (let i = 0; i < 500 && occupe(position); i++) {
+      position = { x: position.x, y: position.y + 40 };
+    }
 
     this.nodes = [...this.nodes, { id, type: 'custom', position, data: block }];
     blockInstances.set(id, block);

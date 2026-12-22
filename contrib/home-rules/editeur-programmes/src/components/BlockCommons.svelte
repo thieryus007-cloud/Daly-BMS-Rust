@@ -5,6 +5,7 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import { model } from '#lib/model.svelte.js';
   import type { Block } from '#lib/Block.js';
+  import { docBloc, nomBloc } from '#lib/Catalogue.js';
 
   interface Props {
     data: Block;
@@ -13,7 +14,7 @@
 
   let { data, children }: Props = $props();
 
-  const doc = $derived(data.desc.doc);
+  const doc = $derived(`${docBloc(data.desc)}\n(${data.desc.lib}/${data.desc.name})`);
 
   const isSelected = $derived(
     (model.currentBlock?.data as { value: Block } | undefined)?.value?.id ===
@@ -59,7 +60,7 @@
   <div class="node-header">
     <span class="node-title-row">
       <span class="node-title" title={doc}>
-        {data.desc.dis || data.desc.name}
+        {nomBloc(data.desc)}
       </span>
       {#if editing}
         <input

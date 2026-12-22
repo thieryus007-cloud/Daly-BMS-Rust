@@ -31,17 +31,24 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
 - Retirés : widgets et connecteurs d'interface (`ExternalIn`/`ExternalOut`, hors liste F7),
   services de démonstration, exemples, blocs graphiques.
 - Textes de l'interface en français ; aucune ressource chargée depuis Internet.
-- Servi par home-rules sous `/programmes/` (copie dans `…/ui/programmes/`), lien depuis
-  l'onglet « Programme » de l'éditeur actuel et retour.
+- Servi par home-rules sous `/programmes` (`ui/dist/programmes/`, construit avec l'éditeur
+  actuel), lien depuis l'onglet « Programme » de l'éditeur actuel et retour.
+- Enregistrement : le fichier ne garde que ce que l'auteur a écrit (ni valeurs de sorties, ni
+  valeurs des entrées reliées). Un programme sans positions (écrit à la main) est disposé en
+  colonnes à l'ouverture, recalées sur la taille des blocs à l'écran ; les positions sont
+  écrites au premier enregistrement.
+- L'empreinte d'un programme ignore `position` et `editor` des blocs : déplacer un bloc ne
+  recharge pas le programme et garde l'état de ses blocs à mémoire. Pour un programme sans
+  positions, l'empreinte est la même qu'avant (états repris au redémarrage).
 
 ## 3. Étapes
 
-| Étape | Contenu | Validé quand |
-|---|---|---|
-| E1 | `GET /api/programmes/blocs` : descripteurs des blocs admis, forme `listBlocks` de Logic-Mesh | test unitaire : tous les blocs de la liste F7, aucun autre, comparaisons une seule fois |
-| E2 | copie de `web/app` dans `contrib/home-rules/editeur-programmes/`, construction statique, base `/programmes/` ; service des fichiers par home-rules | la page s'ouvre sur :8093, hors ligne |
-| E3 | moteur distant (§ 2) | un programme existant s'ouvre, s'enregistre sans changement en JSON identique (positions comprises), une modification donne une nouvelle version rechargée par le service |
-| E4 | palette limitée, broches fixes des blocs `santuario` (rôles, table, version…) éditables, textes en français | revue par l'utilisateur |
-| E5 | liens entre les deux éditeurs | aller-retour sans perte |
-| E6 | banc sur :8093 (captures, aller-retour, valeurs en direct) | banc passé |
-| E7 | installation en production (copie de l'interface, sans redémarrage), accord de l'utilisateur | page ouverte sur :8092 |
+| Étape | Contenu | Validé quand | État |
+|---|---|---|---|
+| E1 | `GET /api/programmes/blocs` : descripteurs des blocs admis, forme `listBlocks` de Logic-Mesh | test unitaire : tous les blocs de la liste F7, aucun autre, comparaisons une seule fois | fait |
+| E2 | copie de `web/app` dans `contrib/home-rules/editeur-programmes/`, construction statique, base `/programmes` ; service des fichiers par home-rules | la page s'ouvre sur :8093, hors ligne | fait |
+| E3 | moteur distant (§ 2) | un programme existant s'ouvre, s'enregistre sans changement en JSON identique (positions ajoutées la première fois), une modification donne une nouvelle version rechargée par le service | fait (tests `npm test`, banc) |
+| E4 | palette limitée, broches fixes éditables (valeur typée selon la broche, refus affiché), broches numérotées d'une table nommées d'après `entrees` et `sorties`, textes en français, modifications non enregistrées signalées | revue par l'utilisateur | revue à faire sur :8093 |
+| E5 | liens entre les deux éditeurs | aller-retour sans perte | fait |
+| E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 47 vérifications (`bouilloire-programme`), 52 (`chauffe-eau-programme`) |
+| E7 | installation en production, accord de l'utilisateur : binaire (route des blocs, page `/programmes`, empreinte) et interface, redémarrage de home-rules | page ouverte sur :8092, états des blocs repris | à faire |
