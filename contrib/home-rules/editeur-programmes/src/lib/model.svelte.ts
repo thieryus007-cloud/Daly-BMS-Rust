@@ -29,10 +29,22 @@ class FlowModel {
 
   /** Version ancienne affichée : rien ne se modifie. */
   lectureSeule = $state(false);
+  /** Bloc à montrer (ajouté hors de la vue) : FitView centre la vue dessus. */
+  aMontrer = $state<string | null>(null);
+  /** Rôles du programme (section `santuario.objets`) : rôle → identifiant d'objet. */
+  roles = $state<Record<string, string>>({});
 
-  async addBlock(desc: BlockDesc): Promise<Block> {
+  /** Ajoute un bloc, avec des valeurs fixes et un libellé si donnés. */
+  async addBlock(
+    desc: BlockDesc,
+    preset?: { inputs?: Record<string, unknown>; label?: string },
+  ): Promise<Block> {
     const id = await command.addBlock(desc.name, undefined, desc.lib);
     const blockValue = $state(blockInstance(id, desc));
+    for (const [k, v] of Object.entries(preset?.inputs ?? {})) {
+      if (blockValue.inputs[k]) blockValue.inputs[k].value = v;
+    }
+    if (preset?.label) blockValue.label = preset.label;
     const block = { value: blockValue };
 
     let position = this.currentBlock
@@ -58,9 +70,13 @@ class FlowModel {
       position = { x: position.x, y: position.y + 40 };
     }
 
-    this.nodes = [...this.nodes, { id, type: 'custom', position, data: block }];
+    this.nodes = [
+      ...this.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
+      { id, type: 'custom', position, data: block, selected: true },
+    ];
     blockInstances.set(id, block);
     this.currentBlock = this.nodes.find((n) => n.id === id);
+    this.aMontrer = id;
 
     return block.value;
   }
@@ -89,3 +105,26 @@ class FlowModel {
 }
 
 export const model = new FlowModel();
+
+/** Rôle lié à un objet : le premier existant, sinon un nouveau (nommé d'après l'objet). */
+export function roleDe(objet: { id: string; nom: string }, nouveau: (nom: string, pris: string[]) => string): string {
+  const existant = Object.entries(model.roles).find(([, id]) => id === objet.id)?.[0];
+  if (existant) return existant;
+  const r = nouveau(objet.nom, Object.keys(model.roles));
+  model.roles = { ...model.roles, [r]: objet.id };
+  return r;
+}
+
+/** Blocs du dessin qui nomment ce rôle (objet d'une Entree/Action, ou liste `objets` d'une table). */
+export function usagesRole(role: string): number {
+  let n = 0;
+  for (const { value: b } of blockInstances.values()) {
+    if (b.desc.lib !== 'santuario') continue;
+    if ((b.desc.name === 'Entree' || b.desc.name === 'Action') && b.inputs['objet']?.value === role) n++;
+    if (b.desc.name === 'DecisionTable') {
+      const l = String(b.inputs['objets']?.value ?? '').split(',').map((x) => x.trim());
+      if (l.includes(role)) n++;
+    }
+  }
+  return n;
+}

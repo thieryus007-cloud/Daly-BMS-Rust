@@ -274,6 +274,61 @@ if (table) {
 }
 await page.screenshot({ path: `${SHOTS}/programme-valeurs.png` });
 
+// ── 3 ter. Objets : lire un composant, commander, choisir dans les listes ───────────
+console.log('— Objets');
+const catalogueObjets = (await api('/api/objets')).json;
+const cibleObjet = catalogueObjets.find(o => o.source === 'matter' && o.commandable && ['prise', 'lampe'].includes(o.genre))
+  ?? catalogueObjets.find(o => o.source === 'matter' && ['prise', 'lampe'].includes(o.genre));
+ok(!!cibleObjet, `objet commandable dans le catalogue (${cibleObjet?.nom})`);
+ok(await page.evaluate(() => !!document.querySelector('aside[aria-label="Objets"]')), 'panneau des objets ouvert');
+await page.focus('aside[aria-label="Objets"] input[placeholder^="Chercher"]');
+await page.keyboard.type(cibleObjet.nom); await sleep(300);
+const deplie = await page.evaluate((nom) => {
+  const b = [...document.querySelectorAll('aside[aria-label="Objets"] .objet > button')].find(e => e.textContent.includes(nom));
+  if (!b) return false; b.click(); return true;
+}, cibleObjet.nom);
+await sleep(300);
+const composantsVus = await page.evaluate(() => [...document.querySelectorAll('aside[aria-label="Objets"] .objet .ligne-composant span:first-child')].map(e => e.textContent.trim()));
+ok(deplie && composantsVus.includes('on') && composantsVus.includes('disponible'), `composants de ${cibleObjet.nom} listés (${composantsVus.length} : ${composantsVus.slice(0, 6).join(', ')}…)`);
+const avantObjets = await nbNoeuds();
+const cleLue = composantsVus.includes('power_w') ? 'power_w' : 'on';
+await page.evaluate((c) => [...document.querySelectorAll('aside[aria-label="Objets"] .objet .ligne-composant')].find(e => e.querySelector('span')?.textContent.trim() === c).click(), cleLue);
+await sleep(400);
+await page.evaluate(() => [...document.querySelectorAll('aside[aria-label="Objets"] .objet .puce-action')].find(e => e.textContent.trim() === 'allumer').click());
+await sleep(400);
+ok(await nbNoeuds() === avantObjets + 2, 'lecture et commande ajoutées (2 blocs)');
+const roleCree = await page.evaluate(() => [...document.querySelectorAll('aside[aria-label="Objets"] .role b')].map(e => e.textContent.trim()));
+// Le bloc ajouté en dernier (commande) : liste des actions sur « action », des composants sur la lecture.
+const nouveaux = await page.evaluate(() => [...document.querySelectorAll('.svelte-flow__node')].slice(-2).map(n => n.dataset.id));
+const ouvrirChoix = async (bloc, broche) => {
+  await page.evaluate((b, p) => [...document.querySelectorAll(`.svelte-flow__node[data-id="${b}"] .pin-row`)].find(r => r.querySelector('.pin-name')?.textContent.trim() === p).querySelector('.pin-fixe').click(), bloc, broche);
+  await sleep(300);
+  return page.evaluate(() => [...document.querySelectorAll('.liste-choix [role="option"] span:first-child')].map(e => e.textContent.trim()));
+};
+const actionsVues = await ouvrirChoix(nouveaux[1], 'action');
+ok(egal(actionsVues.slice(0, 3), ['on', 'off', 'toggle']), `liste des actions (${actionsVues.join(', ')})`);
+await page.evaluate(() => [...document.querySelectorAll('.liste-choix [role="option"]')].find(e => e.querySelector('span').textContent.trim() === 'toggle').click());
+await sleep(200);
+const clesVues = await ouvrirChoix(nouveaux[0], 'cle');
+ok(clesVues.includes('disponible') && clesVues.includes(cleLue), `liste des composants sur la broche « cle » (${clesVues.length})`);
+await page.evaluate(() => [...document.querySelectorAll('.liste-choix [role="option"]')].find(e => e.querySelector('span').textContent.trim() === 'disponible').click());
+await sleep(200);
+const rolesVus = await ouvrirChoix(nouveaux[0], 'objet');
+ok(rolesVus.length > 0 && roleCree.every(r => rolesVus.includes(r)), `liste des rôles sur la broche « objet » (${rolesVus.slice(0, 4).join(', ')}…)`);
+await page.keyboard.press('Escape'); await sleep(200);
+ok((await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'ajouts signalés comme modifications');
+await viderToasts();
+await cliquerBouton('Enregistrer');
+ok(await attendreToast('enregistrée'), 'programme avec lecture et commande enregistré (accepté par le service)');
+lu = (await api(`/api/automatismes/${ID}`)).json;
+const role = Object.entries(lu.santuario.objets).find(([, id]) => id === cibleObjet.id)?.[0];
+ok(!!role, `rôle « ${role} » → ${cibleObjet.id} dans santuario.objets`);
+const e = lu.programme.blocks[nouveaux[0]], c = lu.programme.blocks[nouveaux[1]];
+ok(e?.name === 'Entree' && e.inputs.objet.value === role && e.inputs.cle.value === 'disponible', `lecture : ${JSON.stringify(e?.inputs)}`);
+ok(c?.name === 'Action' && c.inputs.objet.value === role && c.inputs.action.value === 'toggle', `commande : ${JSON.stringify(c?.inputs)}`);
+ok(!(await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'plus de modification signalée');
+await page.screenshot({ path: `${SHOTS}/programme-objets.png` });
+
 // ── 4. Versions ────────────────────────────────────────────────────────────────────
 console.log('— Versions');
 const versions = (await api(`/api/automatismes/${ID}/versions`)).json;

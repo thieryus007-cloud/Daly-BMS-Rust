@@ -37,6 +37,19 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
   valeurs des entrées reliées). Un programme sans positions (écrit à la main) est disposé en
   colonnes à l'ouverture, recalées sur la taille des blocs à l'écran ; les positions sont
   écrites au premier enregistrement.
+- Objets dans l'éditeur : un panneau « Objets » (bouton de la barre d'outils) montre les
+  rôles du programme (rôle → objet, objet changeable, rôle inutilisé retirable) et le
+  catalogue de la maison (`GET /api/objets`, `GET /api/lieux`, relus toutes les 10 s), rangé
+  par lieu, avec recherche. Chaque objet déplie ses composants avec leur valeur ; un clic sur
+  un composant ajoute un bloc « Valeur d'un objet » (`objet`, `cle`), un clic sur une commande
+  (allumer, éteindre, basculer ; luminosité, température de blanc, couleur pour une lampe)
+  ajoute un bloc « Commande d'un objet ». Commandes proposées seulement pour un objet
+  commandable (source Matter, lampe ou prise), avertissement pour un objet protégé ou non
+  propriétaire. Le rôle est repris s'il désigne déjà l'objet, sinon créé d'après son nom ;
+  les rôles sont enregistrés dans `santuario.objets`.
+- Broches `objet`, `cle`, `action` et `front` : un clic ouvre une liste de choix (rôles et
+  objets du catalogue, composants de l'objet du bloc, commandes admises, montant/descendant),
+  avec « Saisir une autre valeur… ». Un bloc ajouté hors de la vue y est ramené.
 - L'empreinte d'un programme ignore `position` et `editor` des blocs : déplacer un bloc ne
   recharge pas le programme et garde l'état de ses blocs à mémoire. Pour un programme sans
   positions, l'empreinte est la même qu'avant (états repris au redémarrage).
@@ -48,7 +61,7 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
 | E1 | `GET /api/programmes/blocs` : descripteurs des blocs admis, forme `listBlocks` de Logic-Mesh | test unitaire : tous les blocs de la liste F7, aucun autre, comparaisons une seule fois | fait |
 | E2 | copie de `web/app` dans `contrib/home-rules/editeur-programmes/`, construction statique, base `/programmes` ; service des fichiers par home-rules | la page s'ouvre sur :8093, hors ligne | fait |
 | E3 | moteur distant (§ 2) | un programme existant s'ouvre, s'enregistre sans changement en JSON identique (positions ajoutées la première fois), une modification donne une nouvelle version rechargée par le service | fait (tests `npm test`, banc) |
-| E4 | palette limitée, broches fixes éditables (valeur typée selon la broche, refus affiché), broches numérotées d'une table nommées d'après `entrees` et `sorties`, textes en français, modifications non enregistrées signalées | revue par l'utilisateur | revue à faire sur :8093 |
+| E4 | palette limitée, broches fixes éditables (valeur typée selon la broche, refus affiché), broches numérotées d'une table nommées d'après `entrees` et `sorties`, textes en français, modifications non enregistrées signalées ; panneau « Objets » et listes de choix des broches (§ 2) | revue par l'utilisateur | revue en cours sur :8093 |
 | E5 | liens entre les deux éditeurs | aller-retour sans perte | fait |
-| E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 47 vérifications (`bouilloire-programme`), 52 (`chauffe-eau-programme`) |
+| E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 60 vérifications (`bouilloire-programme`), 65 (`chauffe-eau-programme`) |
 | E7 | installation en production, accord de l'utilisateur : binaire (route des blocs, page `/programmes`, empreinte) et interface, redémarrage de home-rules | page ouverte sur :8092, états des blocs repris | à faire |

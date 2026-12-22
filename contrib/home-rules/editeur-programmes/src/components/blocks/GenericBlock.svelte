@@ -4,8 +4,17 @@
   import BlockCommons from '../BlockCommons.svelte';
   import type { Block } from '#lib/Block.js';
   import type { BlockPin } from '#lib/logic-mesh.js';
-  import { model } from '#lib/model.svelte.js';
-  import { liste } from '#lib/Catalogue.js';
+  import { model, roleDe } from '#lib/model.svelte.js';
+  import {
+    actionsPour,
+    composants,
+    genreObjet,
+    liste,
+    NOMS_ACTIONS,
+    roleLibre,
+  } from '#lib/Catalogue.js';
+  import { catalogue } from '#lib/objets.svelte.js';
+  import { choix, type Option } from '#lib/choix.svelte.js';
   import { isHaystackNumber, numericValue } from '#lib/utils.js';
 
   interface Props {
@@ -85,6 +94,85 @@
   }
 
   const complet = (v: unknown) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+
+  // ── Choix dans une liste : objet (rôle), clé, action, front ───────────────────────
+  const estObjet = $derived(
+    block.desc.lib === 'santuario' && (block.desc.name === 'Entree' || block.desc.name === 'Action'),
+  );
+
+  /** Objet du catalogue désigné par la broche `objet` (rôle, ou identifiant direct). */
+  function objetDuBloc() {
+    const v = block.inputs['objet']?.value;
+    if (typeof v !== 'string') return undefined;
+    return catalogue.parId(model.roles[v] ?? (v.includes(':') ? v : undefined));
+  }
+
+  const court = (v: unknown) => {
+    const t = v == null ? '—' : typeof v === 'boolean' ? (v ? 'vrai' : 'faux') : String(v);
+    return t.length > 24 ? t.slice(0, 23) + '…' : t;
+  };
+
+  function optionsPour(nom: string): { titre: string; options: Option[] } | null {
+    if (!estObjet) return null;
+    if (nom === 'objet') {
+      const roles = Object.entries(model.roles).map(([r, id]) => {
+        const o = catalogue.parId(id);
+        return { valeur: r, libelle: r, detail: o ? `${genreObjet(o.genre).icone} ${o.nom}` : id };
+      });
+      const pris = new Set(Object.values(model.roles));
+      const autres = catalogue.objets
+        .filter((o) => !pris.has(o.id) && (block.desc.name === 'Entree' || actionsPour(o).length))
+        .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+        .map((o) => ({ valeur: `@${o.id}`, libelle: `${genreObjet(o.genre).icone} ${o.nom}`, detail: 'nouveau rôle' }));
+      return { titre: 'Rôle (objet) du bloc', options: [...roles, ...autres] };
+    }
+    const o = objetDuBloc();
+    if (nom === 'cle' && block.desc.name === 'Entree') {
+      return {
+        titre: o ? `Composants de ${o.nom}` : 'Choisir d’abord l’objet',
+        options: o ? composants(o.etat).map((c) => ({ valeur: c.cle, libelle: c.cle, detail: court(c.valeur) })) : [],
+      };
+    }
+    if (nom === 'action' && block.desc.name === 'Action') {
+      const a = o ? actionsPour(o) : Object.keys(NOMS_ACTIONS);
+      return {
+        titre: o && !a.length ? `${o.nom} : lecture seule` : 'Action',
+        options: a.map((x) => ({ valeur: x, libelle: x, detail: NOMS_ACTIONS[x] })),
+      };
+    }
+    if (nom === 'front' && block.desc.name === 'Action') {
+      return {
+        titre: 'Front de « declencher »',
+        options: [
+          { valeur: 'montant', libelle: 'montant', detail: 'faux → vrai (par défaut)' },
+          { valeur: 'descendant', libelle: 'descendant', detail: 'vrai → faux' },
+        ],
+      };
+    }
+    return null;
+  }
+
+  function ouvrir(nom: string, e: MouseEvent) {
+    if (model.lectureSeule) return;
+    const l = optionsPour(nom);
+    if (!l) return editer(nom);
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    choix.ouvert = {
+      x: r.left,
+      y: r.bottom + 2,
+      titre: l.titre,
+      options: l.options,
+      choisir: (v) => {
+        if (nom === 'objet' && v.startsWith('@')) {
+          const o = catalogue.parId(v.slice(1));
+          if (o) block.inputs[nom].value = roleDe(o, roleLibre);
+        } else {
+          block.inputs[nom].value = v;
+        }
+      },
+      saisir: () => editer(nom),
+    };
+  }
 
   // ── Valeurs fixes ──────────────────────────────────────────────────────────────
   let edition = $state<string | null>(null);
@@ -192,7 +280,7 @@
           type="button"
           class="pin-value pin-fixe nodrag"
           title={input.value != null ? `${complet(input.value)} (modifier)` : 'Donner une valeur fixe'}
-          onclick={() => editer(name)}
+          onclick={(e) => ouvrir(name, e)}
         >
           {input.value != null ? format(input.value, true) : '·'}
         </button>

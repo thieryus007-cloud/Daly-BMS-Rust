@@ -2,6 +2,7 @@
   import {
     ArrowLeft,
     Blocks,
+    House,
     History,
     RotateCcw,
     Save,
@@ -16,6 +17,8 @@
 
   interface Props {
     id: string | null;
+    objets: boolean;
+    onObjets: () => void;
     blocks: BlockDesc[];
     lectureSeule: boolean;
     enregistrement: boolean;
@@ -28,6 +31,8 @@
 
   let {
     id,
+    objets,
+    onObjets,
     blocks,
     lectureSeule,
     enregistrement,
@@ -83,7 +88,7 @@
 </script>
 
 <div
-  class="flex flex-wrap items-center justify-center gap-2 rounded-lg border bg-background px-3 py-2 shadow-md max-w-[calc(100dvw-1rem)]"
+  class="flex w-max flex-wrap items-center justify-center gap-2 rounded-lg border bg-background px-3 py-2 shadow-md max-w-[calc(100dvw-1rem)]"
 >
   <Button
     variant="outline"
@@ -119,7 +124,9 @@
           placeholder="Chercher…"
           class="h-7 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           bind:value={blockSearch}
-          onkeydown={(e) => e.stopPropagation()}
+          onkeydown={(e) => {
+            if (e.key !== 'Escape') e.stopPropagation();
+          }}
         />
       </div>
       <DropdownMenu.Separator />
@@ -156,6 +163,16 @@
       {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
+
+  <Button
+    variant={objets ? 'secondary' : 'outline'}
+    class="gap-2"
+    title="Objets de la maison : rôles du programme, composants à lire, actions"
+    onclick={onObjets}
+  >
+    <House class="h-4 w-4" />
+    Objets
+  </Button>
 
   <Separator orientation="vertical" class="hidden h-6 sm:block" />
 

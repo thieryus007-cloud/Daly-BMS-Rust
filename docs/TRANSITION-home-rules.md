@@ -234,7 +234,7 @@ Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
 programmes (F14, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
 (`docs/PLAN-F14-editeur-graphique.md`). Bancs : `scripts/home-rules-page-bench/test.mjs`
-(44 vérifications) et `programmes.mjs` (47 à 52), contre l'instance d'essai ; refusent le
+(44 vérifications) et `programmes.mjs` (60 à 65), contre l'instance d'essai ; refusent le
 port 8092.
 
 ## 5. Contrat des graphes et API

@@ -20,6 +20,9 @@
   import BlockNode from '../components/BlockNode.svelte';
   import ToolBar from '../components/ToolBar.svelte';
   import FitView from '../components/FitView.svelte';
+  import PanneauObjets from '../components/PanneauObjets.svelte';
+  import ListeChoix from '../components/ListeChoix.svelte';
+  import { catalogue } from '#lib/objets.svelte.js';
 
   import { blockInstance } from '#lib/Block.js';
   import { initialiser, nouvelId, useEngine } from '#lib/Engine.js';
@@ -49,16 +52,20 @@
   let versionVue = $state.raw<VersionResume | null>(null);
   /** Programme tel que dessiné à l'ouverture ou au dernier enregistrement (JSON). */
   let reference = $state<string | null>(null);
+  /** Ce qui sera enregistré : programme et rôles (JSON), pour savoir s'il y a des modifications. */
+  const empreinteDessin = () =>
+    original ? JSON.stringify([enregistrer(original.programme, model.nodes, model.edges), model.roles]) : null;
   const modifie = $derived.by(() => {
     if (!original || model.lectureSeule || reference === null) return false;
-    return JSON.stringify(enregistrer(original.programme, model.nodes, model.edges)) !== reference;
+    return empreinteDessin() !== reference;
   });
 
   function fixerReference() {
-    reference = original
-      ? JSON.stringify(enregistrer(original.programme, model.nodes, model.edges))
-      : null;
+    reference = empreinteDessin();
   }
+
+  /** Panneau des objets ouvert (d'office sur un grand écran). */
+  let panneau = $state(false);
 
   function abandonnerModifications(): boolean {
     return !modifie || confirm('Abandonner les modifications non enregistrées ?');
@@ -92,6 +99,8 @@
       id = idDuProgramme();
       try {
         await initialiser();
+        void catalogue.charger();
+        panneau = window.innerWidth >= 1200;
         if (!id) {
           const l = await fetch('/api/automatismes').then((r) => r.json());
           programmes = (l.automatismes ?? [])
@@ -198,6 +207,7 @@
     original = a;
     versionVue = null;
     model.lectureSeule = false;
+    model.roles = { ...(a.santuario.objets ?? {}) };
     dessiner(a.programme);
   }
 
@@ -218,6 +228,7 @@
       if (!a.programme) throw new Error(`la version ${v.id} n'est pas un programme`);
       versionVue = v;
       model.lectureSeule = true;
+      model.roles = { ...(a.santuario?.objets ?? {}) };
       dessiner(a.programme);
     } catch (e) {
       toast.error(`Version ${v.id} : ${e instanceof Error ? e.message : e}`);
@@ -249,9 +260,10 @@
     enregistrement = true;
     try {
       const programme = enregistrer(original.programme, model.nodes, model.edges);
-      const r = await api.ecrire({ santuario: original.santuario, programme });
-      original = { santuario: original.santuario, programme };
-      reference = JSON.stringify(programme);
+      const santuario = { ...original.santuario, objets: $state.snapshot(model.roles) };
+      const r = await api.ecrire({ santuario, programme });
+      original = { santuario, programme };
+      fixerReference();
       if (r.version == null) toast.info('Aucune modification : pas de nouvelle version');
       else toast.success(`Version ${r.version} enregistrée`);
       if (r.erreur_chargement) toast.warning(r.erreur_chargement, { duration: 15000 });
@@ -454,6 +466,8 @@
           <Panel position="bottom-center">
             <ToolBar
               {id}
+              objets={panneau}
+              onObjets={() => (panneau = !panneau)}
               {blocks}
               lectureSeule={model.lectureSeule}
               {enregistrement}
@@ -469,5 +483,9 @@
         {/if}
       </SvelteFlow>
     </div>
+    {#if panneau && pret && id}
+      <PanneauObjets onClose={() => (panneau = false)} />
+    {/if}
   </div>
+  <ListeChoix />
 {/if}
