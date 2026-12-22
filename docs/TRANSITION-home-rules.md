@@ -211,7 +211,8 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-28 tests unitaires, dont un programme bout à bout sur `moteur-lm` ;
+30 tests unitaires, dont `donnee_absente_sans_action` (comparaison inconnue, délai non
+parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
 `table_comme_le_graphe_seul` (les 42 cas de test de `chauffe-eau-observation` et des trois
 Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul) ;
 `reprise_apres_redemarrage` (délai, verrou, hystérésis et intégrale rechargés avec leur état,
@@ -250,7 +251,9 @@ Logic-Mesh 2.1.1 : `version`, `blocks` (UUID → `name`, `lib`, `label`, `inputs
 Un programme tourne en continu : pas de `declencheurs` ni (pour l'instant) de `tests`. Blocs
 admis : `core` sans mémoire (`GreaterThan`, `GreaterThanEq`, `LessThan`, `LessThanEq`,
 `Equal`, `NotEqual`, `And`, `Or`, `Not`, `Add`, `Sub`, `Mul`, `Min`, `Max`, `Clamp`, `Abs`,
-`Latch`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
+`Latch` ; les six comparaisons sont exécutées par des équivalents `santuario` de mêmes noms et
+broches, substitués au chargement, dont la sortie reste inconnue tant qu'une entrée est
+inconnue — les blocs d'origine rendent alors vrai pour `>`, `>=` et `!=`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
 `texte`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
 `objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `OnDelayP`, `OffDelayP`
 (`delay` ms), `OneShotP` (`width` ms), `IntegratorP` (`in`, `reset` → `out`, unité de `in` ×
@@ -420,6 +423,10 @@ messages seulement en actif.
 - `/etc/daly-bms/config.toml` : ne pas le recopier avec `cp -a` depuis un fichier venu de
   Windows (remettrait 777) ; `cp` garde les droits de la cible.
 - `br"…"` (chaînes d'octets Rust) n'accepte pas les accents.
+- Programmes : `Add` et `Mul` (blocs d'origine) ignorent une entrée inconnue (comptée 0 dans
+  une somme, 1 dans un produit) ; relier aussi la sortie `valide` des `Entree` concernées
+  quand une somme partielle ne doit pas servir. Les comparaisons, `And`, `Or`, `Not`, `Sub`,
+  `Min`, `Max`, `Abs` ne produisent rien tant qu'une entrée est inconnue.
 - 200 versions gardées par automatisme : une version de table référencée par un bloc
   `DecisionTable` peut être élaguée après 200 enregistrements de la table ; le programme ne se
   charge plus (erreur au journal). Remonter `version` dans le programme.

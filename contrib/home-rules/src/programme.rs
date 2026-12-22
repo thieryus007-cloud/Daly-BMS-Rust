@@ -48,6 +48,9 @@ pub const BLOCS_CORE: &[&str] = &[
     "GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual", "And", "Or", "Not", "Add", "Sub",
     "Mul", "Min", "Max", "Clamp", "Abs", "Latch",
 ];
+/// Comparaisons `core` exécutées par leurs équivalents à trois états du module
+/// `comparaisons` (substitution dans `preparer`).
+const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
 /// Blocs du service.
 pub const BLOCS_SANTUARIO: &[&str] =
     &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP", "DecisionTable"];
@@ -725,6 +728,64 @@ impl Block for FlipFlopP {
     }
 }
 
+/// Comparaison à trois états : `None` (sortie inconnue) tant qu'une entrée est inconnue ou
+/// que les deux ne sont pas comparables (nombres et booléens entre eux, textes entre eux).
+fn comparer(a: Option<&Value>, b: Option<&Value>, nom: &str) -> Option<bool> {
+    let ordre = match (a?, b?) {
+        (Value::Str(x), Value::Str(y)) => x.as_str().cmp(y.as_str()),
+        (x, y) => nombre(Some(x))?.partial_cmp(&nombre(Some(y))?)?,
+    };
+    Some(match nom {
+        "GreaterThan" => ordre.is_gt(),
+        "GreaterThanEq" => ordre.is_ge(),
+        "LessThan" => ordre.is_lt(),
+        "LessThanEq" => ordre.is_le(),
+        "Equal" => ordre.is_eq(),
+        _ => ordre.is_ne(),
+    })
+}
+
+/// Comparaisons de la bibliothèque `santuario`, mêmes noms et mêmes broches que celles de
+/// `core` (`in1`, `in2` → `out`), qu'elles remplacent au chargement : la sortie reste
+/// inconnue tant qu'une entrée est inconnue. Les blocs d'origine rendent alors vrai pour
+/// `>`, `>=` et `!=` (`Some(Null) > None` dans leur comparaison), ce qui déclencherait une
+/// action sur une donnée absente.
+mod comparaisons {
+    use super::*;
+
+    macro_rules! comparaison {
+        ($nom:ident) => {
+            #[block]
+            #[derive(BlockProps, Debug)]
+            #[library = "santuario"]
+            #[category = "logic"]
+            pub struct $nom {
+                #[input(name = "in1", kind = "Null")]
+                pub input1: InputImpl,
+                #[input(name = "in2", kind = "Null")]
+                pub input2: InputImpl,
+                #[output(kind = "Bool")]
+                pub out: OutputImpl,
+            }
+
+            impl Block for $nom {
+                async fn execute(&mut self) {
+                    self.read_inputs_until_ready().await;
+                    let r = comparer(self.input1.value(), self.input2.value(), stringify!($nom));
+                    self.out.set(r.map_or(Value::Null, Value::from));
+                }
+            }
+        };
+    }
+
+    comparaison!(GreaterThan);
+    comparaison!(GreaterThanEq);
+    comparaison!(LessThan);
+    comparaison!(LessThanEq);
+    comparaison!(Equal);
+    comparaison!(NotEqual);
+}
+
 /// Liste `a, b, c` d'une broche texte.
 fn liste(v: Option<&Value>) -> Vec<String> {
     chaine(v).map(|s| liste_texte(&s)).unwrap_or_default()
@@ -1018,6 +1079,12 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("IntegratorP", registry::register::<IntegratorP>())?;
         e("DeadbandP", registry::register::<DeadbandP>())?;
         e("FlipFlopP", registry::register::<FlipFlopP>())?;
+        e("GreaterThan", registry::register::<comparaisons::GreaterThan>())?;
+        e("GreaterThanEq", registry::register::<comparaisons::GreaterThanEq>())?;
+        e("LessThan", registry::register::<comparaisons::LessThan>())?;
+        e("LessThanEq", registry::register::<comparaisons::LessThanEq>())?;
+        e("Equal", registry::register::<comparaisons::Equal>())?;
+        e("NotEqual", registry::register::<comparaisons::NotEqual>())?;
         e("DecisionTable", registry::register::<DecisionTable>())?;
         Ok(())
     })
@@ -1171,6 +1238,9 @@ pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
     if let Some(blocs) = p.get_mut("blocks").and_then(Json::as_object_mut) {
         for (k, b) in blocs.iter_mut() {
             let nom = b.get("name").and_then(Json::as_str).unwrap_or("").to_string();
+            if b.get("lib").and_then(Json::as_str) == Some("core") && COMPARAISONS.contains(&nom.as_str()) {
+                b["lib"] = json!("santuario");
+            }
             let Some(entrees) = b.get_mut("inputs").and_then(Json::as_object_mut) else { continue };
             for (broche, v) in entrees.iter_mut() {
                 if cibles.iter().any(|(t, c)| t == k && c == broche) {
@@ -1471,6 +1541,22 @@ mod tests {
     }
 
     #[test]
+    fn comparaisons_a_trois_etats() {
+        let n = |x: f64| Value::from(x);
+        assert_eq!(comparer(Some(&Value::Null), Some(&n(10.0)), "GreaterThan"), None, "entrée vidée au chargement");
+        assert_eq!(comparer(None, Some(&n(10.0)), "GreaterThanEq"), None);
+        assert_eq!(comparer(Some(&n(10.0)), None, "NotEqual"), None);
+        assert_eq!(comparer(Some(&n(12.0)), Some(&n(10.0)), "GreaterThan"), Some(true));
+        assert_eq!(comparer(Some(&n(10.0)), Some(&n(10.0)), "GreaterThanEq"), Some(true));
+        assert_eq!(comparer(Some(&n(10.0)), Some(&n(10.0)), "LessThan"), Some(false));
+        assert_eq!(comparer(Some(&true.into()), Some(&n(1.0)), "Equal"), Some(true));
+        assert_eq!(comparer(Some(&Value::from("a")), Some(&Value::from("b")), "NotEqual"), Some(true));
+        assert_eq!(comparer(Some(&Value::from("a")), Some(&n(1.0)), "Equal"), None, "texte et nombre");
+        let p = preparer(&bouilloire(1), &meta().objets);
+        assert_eq!(p["blocks"][G]["lib"], json!("santuario"), "comparaison remplacée");
+    }
+
+    #[test]
     fn front_d_action() {
         assert_eq!(front_action(Some(false), Some(true), false), (true, Some(true)));
         assert_eq!(front_action(None, Some(true), false), (false, Some(true)), "inconnu → vrai : pas un front");
@@ -1567,6 +1653,26 @@ mod tests {
         assert_eq!(sortie(&w, &dt), json!(false), "témoin : délai reparti de zéro");
         lm.arreter("p3").await;
         lm.arreter("p3-temoin").await;
+    }
+
+    /// Donnée jamais reçue : la comparaison reste inconnue, le délai ne part pas (les blocs
+    /// `core` rendaient vrai et le délai échouait sans aucune donnée).
+    #[tokio::test]
+    async fn donnee_absente_sans_action() {
+        let m: Meta = serde_json::from_value(json!({"id": "absente", "nom": "A", "objets": {"prise": "test:jamais-recu"}})).unwrap();
+        let mut p = bouilloire(200);
+        let u = |k: u32| format!("00000000-0000-4000-8777-{k:012}");
+        let texte = p.to_string().replace("00000000-0000-4000-8000-", "00000000-0000-4000-8777-").replace("00000000-0000-4000-9000-", "00000000-0000-4000-9777-");
+        p = serde_json::from_str(&texte).unwrap();
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("absente", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let v = lm.lire("absente").await.unwrap();
+        assert_eq!(v["blocks"][u(2)]["outputs"]["out"]["value"], Json::Null, "comparaison inconnue");
+        assert_ne!(v["blocks"][u(3)]["outputs"]["out"]["value"], json!(true), "délai pas parti");
+        assert!(!matches!(lire_etat(&Uuid::parse_str(&u(3)).unwrap()), Some(EtatBloc::Enclenchement { depuis_ms }) if depuis_ms > 0));
+        lm.arreter("absente").await;
     }
 
     /// Bout à bout sur le thread `moteur-lm` : catalogue → programme → action remise au service.
