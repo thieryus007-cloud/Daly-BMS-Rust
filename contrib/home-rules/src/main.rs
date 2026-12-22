@@ -174,7 +174,12 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
         config.controle.proprietaire.len(),
         config.controle.proteges.len()
     );
-    axum::serve(ecoute, api::routeur(tx, config.http.ui.clone())).with_graceful_shutdown(arret()).await?;
+    axum::serve(ecoute, api::routeur(tx.clone(), config.http.ui.clone())).with_graceful_shutdown(arret()).await?;
+    // Dernier instantané de l'état des blocs à mémoire des programmes.
+    let (reponse, fait) = tokio::sync::oneshot::channel();
+    if tx.send(Message::Arret { reponse }).await.is_ok() {
+        let _ = tokio::time::timeout(Duration::from_secs(2), fait).await;
+    }
     let _ = client.try_publish(format!("{}/status", config.mqtt.prefixe), rumqttc::QoS::AtLeastOnce, true, "offline");
     tokio::time::sleep(Duration::from_millis(300)).await;
     tracing::info!("arrêt");

@@ -22,7 +22,7 @@
 //! l'état à zéro ; seule une valeur explicite le fait. Règle de `Action` : un passage
 //! d'« inconnu » à « vrai » n'est pas un front (rien n'est rejoué au chargement).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -33,6 +33,7 @@ use logic_mesh::blocks::registry;
 use logic_mesh::prelude::*;
 use logic_mesh::single_threaded::SingleThreadedEngine;
 use logic_mesh::{Uuid, Value};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{mpsc, oneshot};
@@ -48,7 +49,8 @@ pub const BLOCS_CORE: &[&str] = &[
     "Mul", "Min", "Max", "Clamp", "Abs", "Latch",
 ];
 /// Blocs du service.
-pub const BLOCS_SANTUARIO: &[&str] = &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP", "DecisionTable"];
+pub const BLOCS_SANTUARIO: &[&str] =
+    &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP", "DecisionTable"];
 
 /// Broches `in0…in15` et `out0…out7` d'un bloc `DecisionTable` (le nombre d'entrées est
 /// aussi écrit dans l'attribut `#[input(count = 16)]` du bloc).
@@ -66,6 +68,9 @@ static DEMARRAGE_MS: AtomicU64 = AtomicU64::new(10_000);
 /// Déclencheurs armés par le runtime : avant, une évaluation de table n'est pas journalisée
 /// (et n'est pas retenue comme telle, pour que l'état de départ soit écrit après l'armement).
 static ARME: AtomicBool = AtomicBool::new(false);
+/// Période des instantanés d'une intégrale (`IntegratorP`) : son état change à chaque
+/// scrutation, il n'est marqué à enregistrer qu'à cette période (et à sa remise à zéro).
+static INSTANTANE_MS: AtomicU64 = AtomicU64::new(60_000);
 /// Scrutation des délais (ms) : résolution des échéances.
 const SCRUTATION: Duration = Duration::from_millis(500);
 /// Scrutation du catalogue par les blocs `Entree`.
@@ -93,6 +98,8 @@ pub struct TableRef {
 static CATALOGUE: OnceLock<RwLock<HashMap<String, Releve>>> = OnceLock::new();
 static PROPRIETAIRES: OnceLock<Mutex<HashMap<Uuid, String>>> = OnceLock::new();
 static ETATS: OnceLock<Mutex<HashMap<Uuid, EtatBloc>>> = OnceLock::new();
+/// Blocs dont l'état a changé depuis le dernier enregistrement par le service.
+static A_ENREGISTRER: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
 static SORTIE: Mutex<Option<mpsc::Sender<Message>>> = Mutex::new(None);
 static ZEN: Mutex<Option<Moteur>> = Mutex::new(None);
 static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
@@ -112,6 +119,10 @@ fn proprietaires() -> &'static Mutex<HashMap<Uuid, String>> {
 
 fn etats() -> &'static Mutex<HashMap<Uuid, EtatBloc>> {
     ETATS.get_or_init(Default::default)
+}
+
+fn a_enregistrer() -> &'static Mutex<HashSet<Uuid>> {
+    A_ENREGISTRER.get_or_init(Default::default)
 }
 
 fn tables() -> &'static Mutex<HashMap<Uuid, Arc<TableRef>>> {
@@ -174,8 +185,16 @@ fn fixer_demarrage_ms(ms: u64) {
     DEMARRAGE_MS.store(ms, Ordering::Relaxed);
 }
 
-/// État d'un bloc à mémoire. Horodatages : ms Unix UTC (enregistrables tels quels).
-#[derive(Clone, Debug, PartialEq)]
+#[cfg(test)]
+fn fixer_instantane_ms(ms: u64) {
+    INSTANTANE_MS.store(ms, Ordering::Relaxed);
+}
+
+/// État d'un bloc à mémoire, enregistré par le service (SQLite, table `etats_blocs`) et
+/// rendu au bloc au chargement suivant du même programme. Horodatages : ms Unix UTC, donc
+/// des échéances absolues, valables après un redémarrage.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "genre", rename_all = "snake_case")]
 enum EtatBloc {
     /// `OnDelayP` : instant où l'entrée est passée à vrai ; 0 = entrée fausse.
     Enclenchement { depuis_ms: u64 },
@@ -183,14 +202,43 @@ enum EtatBloc {
     Declenchement { sortie: bool, depuis_ms: u64 },
     /// `OneShotP` : début de l'impulsion (0 = aucune) et dernier état connu de l'entrée.
     Impulsion { debut_ms: u64, prev: Option<bool> },
+    /// `Action` : dernier état connu de `declencher` (le front qui le suit est envoyé, même
+    /// après un redémarrage).
+    Front { prev: Option<bool> },
+    /// `IntegratorP` : cumul et dernier état connu de `reset`.
+    Integrale { cumul: f64, prev_reset: Option<bool> },
+    /// `DeadbandP` : sortie de l'hystérésis.
+    Bande { sortie: bool },
+    /// `FlipFlopP` : sortie du verrou.
+    Bascule { sortie: bool },
 }
 
 fn lire_etat(id: &Uuid) -> Option<EtatBloc> {
     verrou(etats()).get(id).cloned()
 }
 
+/// Nouvel état d'un bloc, marqué à enregistrer s'il a changé.
 fn ecrire_etat(id: &Uuid, e: EtatBloc) {
-    verrou(etats()).insert(*id, e);
+    if verrou(etats()).insert(*id, e.clone()).as_ref() != Some(&e) {
+        verrou(a_enregistrer()).insert(*id);
+    }
+}
+
+/// États à enregistrer : (programme, bloc, état). `tout` : tous les états des programmes
+/// chargés (arrêt du service) ; sinon ceux qui ont changé depuis l'appel précédent.
+pub fn etats_a_enregistrer(tout: bool) -> Vec<(String, Uuid, Json)> {
+    let marques: Vec<Uuid> = verrou(a_enregistrer()).drain().collect();
+    let e = verrou(etats());
+    let p = verrou(proprietaires());
+    let blocs: Vec<Uuid> = if tout { e.keys().copied().collect() } else { marques };
+    blocs
+        .into_iter()
+        .filter_map(|b| {
+            let prog = p.get(&b)?.clone();
+            let etat = serde_json::to_value(e.get(&b)?).ok()?;
+            Some((prog, b, etat))
+        })
+        .collect()
 }
 
 // ── Valeurs ────────────────────────────────────────────────────────────────────────────
@@ -298,7 +346,11 @@ impl Block for Entree {
 /// Une action remise au service sur un front de `declencher` (`front` : `montant`, par
 /// défaut, ou `descendant`). `objet` : rôle de l'automatisme ou identifiant ; `action` et
 /// `valeur` comme dans les graphes ; `forcer` : envoyer même si l'objet est déjà dans l'état
-/// demandé. `envois` : nombre d'actions remises depuis le chargement.
+/// demandé. `envois` : nombre d'actions remises depuis le chargement. Le dernier état connu
+/// de `declencher` est enregistré : pendant la période de démarrage (et tant que les
+/// déclencheurs du service ne sont pas armés), rien n'est comparé ; ensuite, l'état courant
+/// est comparé à celui d'avant le redémarrage, et un front survenu entre-temps (délai arrivé
+/// à échéance, impulsion finie) est envoyé une fois.
 #[block]
 #[derive(BlockProps, Debug)]
 #[library = "santuario"]
@@ -323,24 +375,40 @@ pub struct Action {
     n: u64,
 }
 
+/// Front d'`Action` entre l'état précédent et l'état courant de `declencher` (tri-état : un
+/// passage depuis « inconnu » n'est pas un front) ; nouvel état précédent.
+fn front_action(prev: Option<bool>, courant: Option<bool>, descendant: bool) -> (bool, Option<bool>) {
+    let front = match (prev, courant) {
+        (Some(false), Some(true)) => !descendant,
+        (Some(true), Some(false)) => descendant,
+        _ => false,
+    };
+    (front, courant.or(prev))
+}
+
 impl Block for Action {
     async fn execute(&mut self) {
         if self.debut_ms == 0 {
             self.debut_ms = maintenant_ms();
             self.envois.set(0.0.into());
+            if let Some(EtatBloc::Front { prev }) = lire_etat(self.id()) {
+                self.prev = prev;
+            }
         }
-        self.wait_on_inputs(Duration::from_secs(5)).await;
-        let courant = booleen(self.declencher.value());
+        let fin_demarrage = self.debut_ms + DEMARRAGE_MS.load(Ordering::Relaxed);
+        let reste_ms = fin_demarrage.saturating_sub(maintenant_ms());
+        let attente = if reste_ms > 0 { Duration::from_millis(reste_ms.clamp(50, 5_000)) } else { Duration::from_secs(5) };
+        self.wait_on_inputs(attente).await;
+        if maintenant_ms() < fin_demarrage || !ARME.load(Ordering::Relaxed) {
+            return;
+        }
         let descendant = chaine(self.front.value()).as_deref() == Some("descendant");
-        let front = match (self.prev, courant) {
-            (Some(false), Some(true)) => !descendant,
-            (Some(true), Some(false)) => descendant,
-            _ => false,
-        };
-        if courant.is_some() {
-            self.prev = courant;
+        let (front, prev) = front_action(self.prev, booleen(self.declencher.value()), descendant);
+        if prev != self.prev {
+            self.prev = prev;
+            ecrire_etat(self.id(), EtatBloc::Front { prev });
         }
-        if !front || maintenant_ms().saturating_sub(self.debut_ms) < DEMARRAGE_MS.load(Ordering::Relaxed) {
+        if !front {
             return;
         }
         let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
@@ -512,6 +580,147 @@ impl Block for OneShotP {
         self.out.set((self.debut_ms > 0).into());
         if (self.debut_ms, self.prev) != avant {
             ecrire_etat(self.id(), EtatBloc::Impulsion { debut_ms: self.debut_ms, prev: self.prev });
+        }
+    }
+}
+
+/// Intégrale de `in` (unité de `in` × s) ; un front montant de `reset` la remet à zéro.
+/// Persistante : le cumul est rendu au chargement suivant, la durée de l'arrêt n'est pas
+/// intégrée ; instantané toutes les minutes (voir `INSTANTANE_MS`). `in` inconnu : 0.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "misc"]
+pub struct IntegratorP {
+    #[input(name = "in", kind = "Number")]
+    pub input: InputImpl,
+    #[input(kind = "Bool")]
+    pub reset: InputImpl,
+    #[output(kind = "Number")]
+    pub out: OutputImpl,
+    cumul: f64,
+    dernier_ms: u64,
+    instantane_ms: u64,
+    prev_reset: Option<bool>,
+    restaure: bool,
+}
+
+impl Block for IntegratorP {
+    async fn execute(&mut self) {
+        if !self.restaure {
+            self.restaure = true;
+            if let Some(EtatBloc::Integrale { cumul, prev_reset }) = lire_etat(self.id()) {
+                self.cumul = cumul;
+                self.prev_reset = prev_reset;
+            }
+            self.out.set(self.cumul.into());
+        }
+        self.wait_on_inputs(SCRUTATION).await;
+        let maintenant = maintenant_ms();
+        let v = nombre(self.input.value()).unwrap_or(0.0);
+        let reset = booleen(self.reset.value());
+        let remise = self.prev_reset == Some(false) && reset == Some(true);
+        self.prev_reset = reset.or(self.prev_reset);
+        if remise {
+            self.cumul = 0.0;
+        } else if self.dernier_ms > 0 {
+            self.cumul += v * maintenant.saturating_sub(self.dernier_ms) as f64 / 1000.0;
+        }
+        self.dernier_ms = maintenant;
+        self.out.set(self.cumul.into());
+        let e = EtatBloc::Integrale { cumul: self.cumul, prev_reset: self.prev_reset };
+        verrou(etats()).insert(*self.id(), e);
+        if remise || maintenant.saturating_sub(self.instantane_ms) >= INSTANTANE_MS.load(Ordering::Relaxed) {
+            self.instantane_ms = maintenant;
+            verrou(a_enregistrer()).insert(*self.id());
+        }
+    }
+}
+
+/// Hystérésis : `out` passe à vrai quand `in` ≥ `high`, à faux quand `in` ≤ `low`, et garde
+/// sa valeur entre les deux. Persistante : la sortie est rendue dès le chargement ; une entrée
+/// inconnue ne la change pas.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "control"]
+pub struct DeadbandP {
+    #[input(name = "in", kind = "Number")]
+    pub input: InputImpl,
+    #[input(kind = "Number")]
+    pub high: InputImpl,
+    #[input(kind = "Number")]
+    pub low: InputImpl,
+    #[output(kind = "Bool")]
+    pub out: OutputImpl,
+    sortie: Option<bool>,
+    restaure: bool,
+}
+
+impl Block for DeadbandP {
+    async fn execute(&mut self) {
+        if !self.restaure {
+            self.restaure = true;
+            if let Some(EtatBloc::Bande { sortie }) = lire_etat(self.id()) {
+                self.sortie = Some(sortie);
+                self.out.set(sortie.into());
+            }
+        }
+        self.wait_on_inputs(SCRUTATION).await;
+        let (Some(x), Some(haut), Some(bas)) = (nombre(self.input.value()), nombre(self.high.value()), nombre(self.low.value())) else {
+            return;
+        };
+        let sortie = if x >= haut {
+            true
+        } else if x <= bas {
+            false
+        } else {
+            self.sortie.unwrap_or(false)
+        };
+        self.sortie = Some(sortie);
+        self.out.set(sortie.into());
+        ecrire_etat(self.id(), EtatBloc::Bande { sortie });
+    }
+}
+
+/// Verrou marche/arrêt : `set` vrai → vrai, sinon `reset` vrai → faux, sinon la sortie est
+/// gardée. Persistant : la sortie est rendue dès le chargement ; une entrée inconnue ne la
+/// change pas.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "logic"]
+pub struct FlipFlopP {
+    #[input(kind = "Bool")]
+    pub set: InputImpl,
+    #[input(kind = "Bool")]
+    pub reset: InputImpl,
+    #[output(kind = "Bool")]
+    pub out: OutputImpl,
+    sortie: Option<bool>,
+    restaure: bool,
+}
+
+impl Block for FlipFlopP {
+    async fn execute(&mut self) {
+        if !self.restaure {
+            self.restaure = true;
+            if let Some(EtatBloc::Bascule { sortie }) = lire_etat(self.id()) {
+                self.sortie = Some(sortie);
+                self.out.set(sortie.into());
+            }
+        }
+        self.wait_on_inputs(SCRUTATION).await;
+        let suivant = match (booleen(self.set.value()), booleen(self.reset.value())) {
+            (Some(true), _) => Some(true),
+            (_, Some(true)) => Some(false),
+            (Some(false), Some(false)) => Some(self.sortie.unwrap_or(false)),
+            _ => self.sortie,
+        };
+        if let Some(sortie) = suivant {
+            self.sortie = Some(sortie);
+            self.out.set(sortie.into());
+            ecrire_etat(self.id(), EtatBloc::Bascule { sortie });
         }
     }
 }
@@ -806,6 +1015,9 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("OnDelayP", registry::register::<OnDelayP>())?;
         e("OffDelayP", registry::register::<OffDelayP>())?;
         e("OneShotP", registry::register::<OneShotP>())?;
+        e("IntegratorP", registry::register::<IntegratorP>())?;
+        e("DeadbandP", registry::register::<DeadbandP>())?;
+        e("FlipFlopP", registry::register::<FlipFlopP>())?;
         e("DecisionTable", registry::register::<DecisionTable>())?;
         Ok(())
     })
@@ -995,6 +1207,7 @@ enum Tache {
         programme: Json,
         blocs: Vec<Uuid>,
         tables: Vec<(Uuid, Arc<TableRef>)>,
+        etats: Vec<(Uuid, Json)>,
         reponse: oneshot::Sender<Result<(), String>>,
     },
     Arreter { id: String, reponse: oneshot::Sender<()> },
@@ -1029,11 +1242,11 @@ impl MoteurLm {
                 let mut charges: HashMap<String, Charge> = HashMap::new();
                 while let Some(t) = rx.recv().await {
                     match t {
-                        Tache::Charger { id, programme, blocs, tables, reponse } => {
+                        Tache::Charger { id, programme, blocs, tables, etats, reponse } => {
                             if let Some(c) = charges.remove(&id) {
                                 arreter(c).await;
                             }
-                            let r = charger(&id, programme, blocs, tables).await.map(|c| {
+                            let r = charger(&id, programme, blocs, tables, etats).await.map(|c| {
                                 charges.insert(id, c);
                             });
                             let _ = reponse.send(r);
@@ -1065,11 +1278,18 @@ impl MoteurLm {
     }
 
     /// Charge (ou recharge) un programme préparé (voir `preparer`), avec les tables de ses
-    /// blocs `DecisionTable`.
-    pub async fn charger(&self, id: &str, programme: Json, blocs: Vec<Uuid>, tables: Vec<(Uuid, Arc<TableRef>)>) -> Result<(), String> {
+    /// blocs `DecisionTable` et l'état enregistré de ses blocs à mémoire (même empreinte).
+    pub async fn charger(
+        &self,
+        id: &str,
+        programme: Json,
+        blocs: Vec<Uuid>,
+        tables: Vec<(Uuid, Arc<TableRef>)>,
+        etats: Vec<(Uuid, Json)>,
+    ) -> Result<(), String> {
         let (reponse, rx) = oneshot::channel();
         self.tx
-            .send(Tache::Charger { id: id.to_string(), programme, blocs, tables, reponse })
+            .send(Tache::Charger { id: id.to_string(), programme, blocs, tables, etats, reponse })
             .map_err(|_| "thread moteur-lm arrêté".to_string())?;
         rx.await.map_err(|_| "thread moteur-lm arrêté".to_string())?
     }
@@ -1089,7 +1309,13 @@ impl MoteurLm {
     }
 }
 
-async fn charger(id: &str, programme: Json, blocs: Vec<Uuid>, tables_du_programme: Vec<(Uuid, Arc<TableRef>)>) -> Result<Charge, String> {
+async fn charger(
+    id: &str,
+    programme: Json,
+    blocs: Vec<Uuid>,
+    tables_du_programme: Vec<(Uuid, Arc<TableRef>)>,
+    etats_enregistres: Vec<(Uuid, Json)>,
+) -> Result<Charge, String> {
     let prog: Program = serde_json::from_value(programme).map_err(|e| format!("programme : {e}"))?;
     {
         let mut p = verrou(proprietaires());
@@ -1101,6 +1327,17 @@ async fn charger(id: &str, programme: Json, blocs: Vec<Uuid>, tables_du_programm
         }
     }
     verrou(tables()).extend(tables_du_programme);
+    {
+        let mut e = verrou(etats());
+        for (b, v) in etats_enregistres.into_iter().filter(|(b, _)| blocs.contains(b)) {
+            match serde_json::from_value::<EtatBloc>(v) {
+                Ok(x) => {
+                    e.insert(b, x);
+                }
+                Err(err) => tracing::warn!("programme {id} : état du bloc {b} écarté ({err})"),
+            }
+        }
+    }
     let mut eng = SingleThreadedEngine::new();
     let client = eng.client();
     let fin = tokio::task::spawn_local(async move {
@@ -1123,10 +1360,12 @@ async fn arreter(mut c: Charge) {
     let mut p = verrou(proprietaires());
     let mut e = verrou(etats());
     let mut t = verrou(tables());
+    let mut m = verrou(a_enregistrer());
     for b in &c.blocs {
         p.remove(b);
         e.remove(b);
         t.remove(b);
+        m.remove(b);
     }
 }
 
@@ -1231,10 +1470,110 @@ mod tests {
         }
     }
 
+    #[test]
+    fn front_d_action() {
+        assert_eq!(front_action(Some(false), Some(true), false), (true, Some(true)));
+        assert_eq!(front_action(None, Some(true), false), (false, Some(true)), "inconnu → vrai : pas un front");
+        assert_eq!(front_action(Some(true), None, false), (false, Some(true)), "entrée inconnue : état gardé");
+        assert_eq!(front_action(Some(true), Some(false), true), (true, Some(false)), "front descendant");
+        assert_eq!(front_action(Some(true), Some(false), false), (false, Some(false)));
+    }
+
+    /// Programme à mémoire (phase 3) sur le rôle `m` : `w` > 1 000 pendant 4 s (`OnDelayP`),
+    /// verrou mis par `s` (`FlipFlopP`), hystérésis 500/1 500 sur `w` (`DeadbandP`), intégrale
+    /// de `w` (`IntegratorP`). `n` distingue les UUID. Rend aussi les UUID D, F, B, I.
+    fn memoire(n: u32) -> (Json, [String; 4]) {
+        let u = |k: u32| format!("00000000-0000-4000-8{n:03}-{k:012}");
+        let (e1, g, d, e2, f, i, b) = (u(1), u(2), u(3), u(4), u(5), u(6), u(7));
+        let l = |k: u32, s: &str, sp: &str, t: &str, tp: &str| {
+            let id = format!("00000000-0000-4000-9{n:03}-{k:012}");
+            (id.clone(), json!({"id": id, "sourceBlockUuid": s, "targetBlockUuid": t, "sourceBlockPinName": sp, "targetBlockPinName": tp}))
+        };
+        let liens: serde_json::Map<String, Json> = [
+            l(1, &e1, "valeur", &g, "in1"),
+            l(2, &g, "out", &d, "in"),
+            l(3, &e2, "valeur", &f, "set"),
+            l(4, &e1, "valeur", &i, "in"),
+            l(5, &e1, "valeur", &b, "in"),
+        ]
+        .into_iter()
+        .collect();
+        let mut blocs = serde_json::Map::new();
+        blocs.insert(e1.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "m"}, "cle": {"value": "w"}}}));
+        blocs.insert(g.clone(), json!({"name": "GreaterThan", "lib": "core", "inputs": {"in2": {"value": 1000}}}));
+        blocs.insert(d.clone(), json!({"name": "OnDelayP", "lib": "santuario", "inputs": {"delay": {"value": 4000}}}));
+        blocs.insert(e2.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "m"}, "cle": {"value": "s"}}}));
+        blocs.insert(f.clone(), json!({"name": "FlipFlopP", "lib": "santuario", "inputs": {}}));
+        blocs.insert(i.clone(), json!({"name": "IntegratorP", "lib": "santuario", "inputs": {}}));
+        blocs.insert(b.clone(), json!({"name": "DeadbandP", "lib": "santuario", "inputs": {"high": {"value": 1500}, "low": {"value": 500}}}));
+        (json!({"version": 1, "blocks": blocs, "links": liens}), [d, f, b, i])
+    }
+
+    /// Critère de la phase 3 : redémarrage pendant un délai et pendant un verrou → reprise à
+    /// l'échéance prévue, verrou et hystérésis rendus, intégrale reprise sans la durée de
+    /// l'arrêt ; comparé à un témoin chargé sans état.
+    #[tokio::test]
+    async fn reprise_apres_redemarrage() {
+        fixer_instantane_ms(0);
+        objet("test:p3", json!({"w": 2000.0, "s": 1}));
+        let m: Meta = serde_json::from_value(json!({"id": "p3", "nom": "P3", "objets": {"m": "test:p3"}})).unwrap();
+        let (p, [d, f, b, i]) = memoire(1);
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        let sortie = |v: &Json, bloc: &str| v["blocks"][bloc]["outputs"]["out"]["value"].clone();
+        let t0 = tokio::time::Instant::now();
+        lm.charger("p3", preparer(&p, &m.objets), blocs.clone(), Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        objet("test:p3", json!({"w": 2000.0, "s": 0}));
+        tokio::time::sleep_until(t0 + Duration::from_millis(2500)).await;
+        let v = lm.lire("p3").await.unwrap();
+        assert_eq!(sortie(&v, &d), json!(false), "délai de 4 s en cours");
+        assert_eq!(sortie(&v, &f), json!(true), "verrou mis puis « set » retombé");
+        assert_eq!(sortie(&v, &b), json!(true), "2 000 ≥ 1 500");
+        let cumul_avant = sortie(&v, &i).as_f64().unwrap();
+        assert!(cumul_avant > 3000.0, "intégrale avant l'arrêt : {cumul_avant}");
+
+        // « Redémarrage » : état relevé comme à l'arrêt du service, programme arrêté, puis
+        // rechargé avec cet état ; un témoin identique est chargé sans état.
+        let etats: Vec<(Uuid, Json)> =
+            etats_a_enregistrer(true).into_iter().filter(|(prog, _, _)| prog == "p3").map(|(_, b, e)| (b, e)).collect();
+        assert_eq!(etats.len(), 4, "{etats:?}");
+        lm.arreter("p3").await;
+        objet("test:p3", json!({"w": 1200.0, "s": 0}));
+        let reprise = tokio::time::Instant::now();
+        lm.charger("p3", preparer(&p, &m.objets), blocs.clone(), Vec::new(), etats).await.unwrap();
+        let (pt, [dt, ft, bt, it]) = memoire(2);
+        let blocs_t = analyser(&pt, &m).unwrap();
+        lm.charger("p3-temoin", preparer(&pt, &m.objets), blocs_t, Vec::new(), Vec::new()).await.unwrap();
+
+        tokio::time::sleep_until(reprise + Duration::from_millis(800)).await;
+        assert!(reprise + Duration::from_millis(800) < t0 + Duration::from_millis(3800), "essai trop lent pour conclure");
+        let v = lm.lire("p3").await.unwrap();
+        let w = lm.lire("p3-temoin").await.unwrap();
+        assert_eq!(sortie(&v, &d), json!(false), "pas avant l'échéance d'origine (t0 + 4 s)");
+        assert_eq!(sortie(&v, &f), json!(true), "verrou rendu");
+        assert_ne!(sortie(&w, &ft), json!(true), "témoin : verrou perdu");
+        assert_eq!(sortie(&v, &b), json!(true), "hystérésis rendue (1 200 dans la bande)");
+        assert_eq!(sortie(&w, &bt), json!(false), "témoin : hystérésis repartie à faux");
+        let cumul = sortie(&v, &i).as_f64().unwrap();
+        let cumul_t = sortie(&w, &it).as_f64().unwrap();
+        assert!(cumul > cumul_avant && cumul < cumul_avant + 2000.0, "intégrale reprise : {cumul_avant} → {cumul}");
+        assert!(cumul_t < cumul_avant, "témoin : {cumul_t}");
+
+        tokio::time::sleep_until(reprise + Duration::from_millis(2600)).await;
+        let v = lm.lire("p3").await.unwrap();
+        let w = lm.lire("p3-temoin").await.unwrap();
+        assert_eq!(sortie(&v, &d), json!(true), "délai échu à l'échéance d'origine");
+        assert_eq!(sortie(&w, &dt), json!(false), "témoin : délai reparti de zéro");
+        lm.arreter("p3").await;
+        lm.arreter("p3-temoin").await;
+    }
+
     /// Bout à bout sur le thread `moteur-lm` : catalogue → programme → action remise au service.
     #[tokio::test]
     async fn bouilloire_bout_a_bout() {
         fixer_demarrage_ms(0);
+        armer();
         let (tx, mut rx) = mpsc::channel(4096);
         brancher(tx);
         objet("matter:23", json!({"on": true, "power_w": 2000.0}));
@@ -1242,7 +1581,7 @@ mod tests {
         let p = bouilloire(300);
         let blocs = analyser(&p, &m).unwrap();
         let lm = MoteurLm::demarrer().unwrap();
-        lm.charger("bouilloire-lm", preparer(&p, &m.objets), blocs.clone(), Vec::new()).await.unwrap();
+        lm.charger("bouilloire-lm", preparer(&p, &m.objets), blocs.clone(), Vec::new(), Vec::new()).await.unwrap();
 
         let (id, actions, declencheur) = action(&mut rx, Duration::from_secs(5)).await.expect("action dans les 5 s");
         assert_eq!(id, "bouilloire-lm");
@@ -1263,7 +1602,7 @@ mod tests {
         assert!(action(&mut rx, Duration::from_secs(5)).await.is_some(), "deuxième action");
 
         // Autre programme avec les mêmes blocs : refusé.
-        let e = lm.charger("copie", preparer(&p, &m.objets), blocs.clone(), Vec::new()).await.unwrap_err();
+        let e = lm.charger("copie", preparer(&p, &m.objets), blocs.clone(), Vec::new(), Vec::new()).await.unwrap_err();
         assert!(e.contains("déjà utilisé"), "{e}");
 
         lm.arreter("bouilloire-lm").await;
@@ -1356,7 +1695,7 @@ mod tests {
                 }}}, "links": {}});
                 let blocs = analyser(&p, &a.meta).unwrap();
                 let id = format!("essai-{}", a.meta.id);
-                lm.charger(&id, preparer(&p, &a.meta.objets), blocs, vec![(bloc, table.clone())]).await.unwrap();
+                lm.charger(&id, preparer(&p, &a.meta.objets), blocs, vec![(bloc, table.clone())], Vec::new()).await.unwrap();
 
                 let mut sorties = None;
                 for _ in 0..100 {

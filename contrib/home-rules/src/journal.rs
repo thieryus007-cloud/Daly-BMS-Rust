@@ -1,5 +1,6 @@
-//! SQLite (`home-rules.db`) : journal des exécutions, versions des automatismes, variables et
-//! minuteries. Écritures peu nombreuses (quelques-unes par minute) : connexion unique sous
+//! SQLite (`home-rules.db`) : journal des exécutions, versions des automatismes, variables,
+//! minuteries et état des blocs à mémoire des programmes. Écritures peu nombreuses (quelques-unes
+//! par minute ; états des blocs : une transaction par seconde au plus) : connexion unique sous
 //! verrou, mode WAL.
 
 use std::path::Path;
@@ -48,7 +49,11 @@ impl Journal {
              CREATE TABLE IF NOT EXISTS variables (cle TEXT PRIMARY KEY, valeurs TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS minuteries (
                  automatisme TEXT NOT NULL, id TEXT NOT NULL, echeance_ms INTEGER NOT NULL,
-                 PRIMARY KEY (automatisme, id));",
+                 PRIMARY KEY (automatisme, id));
+             CREATE TABLE IF NOT EXISTS etats_blocs (
+                 programme TEXT NOT NULL, bloc TEXT NOT NULL, empreinte TEXT NOT NULL,
+                 etat TEXT NOT NULL, ts INTEGER NOT NULL,
+                 PRIMARY KEY (programme, bloc));",
         )?;
         // Colonne ajoutée avec les programmes Logic-Mesh : nœuds d'une table évaluée par un
         // bloc `DecisionTable`.
@@ -243,6 +248,49 @@ impl Journal {
         }
     }
 
+    /// États des blocs à mémoire : (programme, bloc, empreinte du programme, état), une
+    /// ligne par bloc remplacée à chaque écriture.
+    pub fn ecrire_etats_blocs(&self, lignes: &[(String, String, String, Value)]) {
+        let mut c = self.c();
+        let r = (|| -> rusqlite::Result<()> {
+            let tx = c.transaction()?;
+            let ts = maintenant_ms();
+            for (programme, bloc, empreinte, etat) in lignes {
+                tx.execute(
+                    "INSERT INTO etats_blocs (programme, bloc, empreinte, etat, ts) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (programme, bloc) DO UPDATE SET empreinte = excluded.empreinte, etat = excluded.etat, ts = excluded.ts",
+                    params![programme, bloc, empreinte, etat.to_string(), ts],
+                )?;
+            }
+            tx.commit()
+        })();
+        if let Err(e) = r {
+            tracing::warn!("états des blocs non enregistrés : {e}");
+        }
+    }
+
+    /// États enregistrés des blocs d'un programme, pour cette empreinte seulement.
+    pub fn etats_blocs(&self, programme: &str, empreinte: &str) -> Vec<(String, Value)> {
+        let c = self.c();
+        let Ok(mut st) = c.prepare("SELECT bloc, etat FROM etats_blocs WHERE programme = ?1 AND empreinte = ?2") else {
+            return Vec::new();
+        };
+        st.query_map(params![programme, empreinte], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map(|l| l.filter_map(Result::ok).filter_map(|(b, e)| Some((b, serde_json::from_str(&e).ok()?))).collect())
+            .unwrap_or_default()
+    }
+
+    /// Efface les états des blocs d'un programme (sauf ceux d'une empreinte donnée).
+    pub fn effacer_etats_blocs(&self, programme: &str, sauf_empreinte: Option<&str>) {
+        let r = match sauf_empreinte {
+            Some(e) => self.c().execute("DELETE FROM etats_blocs WHERE programme = ?1 AND empreinte <> ?2", params![programme, e]),
+            None => self.c().execute("DELETE FROM etats_blocs WHERE programme = ?1", params![programme]),
+        };
+        if let Err(e) = r {
+            tracing::warn!("états des blocs de {programme} non effacés : {e}");
+        }
+    }
+
     pub fn purger(&self, jours: u32) {
         let limite = maintenant_ms() - i64::from(jours) * 86_400_000;
         if let Err(e) = self.c().execute("DELETE FROM executions WHERE ts < ?1", params![limite]) {
@@ -269,5 +317,23 @@ mod tests {
         assert_eq!(j.minuteries(), vec![("a".to_string(), "t".to_string(), 5)]);
         j.execution("a", "observation", &json!({}), None, None, &json!([]), Some("n"), Some(3), None);
         assert_eq!(j.executions(Some("a"), 10, false).len(), 1);
+    }
+
+    #[test]
+    fn etats_des_blocs() {
+        let j = Journal::ouvrir(Path::new(":memory:")).unwrap();
+        let l = |b: &str, emp: &str, v: Value| ("p".to_string(), b.to_string(), emp.to_string(), v);
+        j.ecrire_etats_blocs(&[l("b1", "e1", json!({"genre": "bascule", "sortie": true})), l("b2", "e1", json!({"genre": "bande", "sortie": false}))]);
+        j.ecrire_etats_blocs(&[l("b1", "e1", json!({"genre": "bascule", "sortie": false}))]);
+        let mut e = j.etats_blocs("p", "e1");
+        e.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(e, vec![("b1".to_string(), json!({"genre": "bascule", "sortie": false})), ("b2".to_string(), json!({"genre": "bande", "sortie": false}))]);
+        assert!(j.etats_blocs("p", "e2").is_empty(), "autre version du programme");
+        j.ecrire_etats_blocs(&[l("b3", "e2", json!({"genre": "bande", "sortie": true}))]);
+        j.effacer_etats_blocs("p", Some("e2"));
+        assert!(j.etats_blocs("p", "e1").is_empty());
+        assert_eq!(j.etats_blocs("p", "e2").len(), 1);
+        j.effacer_etats_blocs("p", None);
+        assert!(j.etats_blocs("p", "e2").is_empty());
     }
 }

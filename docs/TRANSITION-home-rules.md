@@ -203,17 +203,19 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur) ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur) ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
-| `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries |
+| `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries, état des blocs à mémoire (`etats_blocs`) |
 | `api.rs` | API :8092 et fichiers de l'éditeur |
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
 
-24 tests unitaires (dont un programme bout à bout sur `moteur-lm`, et
-`table_comme_le_graphe_seul` : les 42 cas de test de `chauffe-eau-observation` et des trois
-Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul). `ui/src/` : `pages/`
+28 tests unitaires, dont un programme bout à bout sur `moteur-lm` ;
+`table_comme_le_graphe_seul` (les 42 cas de test de `chauffe-eau-observation` et des trois
+Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul) ;
+`reprise_apres_redemarrage` (délai, verrou, hystérésis et intégrale rechargés avec leur état,
+comparés à un témoin chargé sans état). `ui/src/` : `pages/`
 (Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
 Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. Banc : `scripts/home-rules-page-bench/test.mjs`
@@ -251,13 +253,27 @@ admis : `core` sans mémoire (`GreaterThan`, `GreaterThanEq`, `LessThan`, `LessT
 `Latch`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
 `texte`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
 `objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `OnDelayP`, `OffDelayP`
-(`delay` ms), `OneShotP` (`width` ms). Une action de programme suit le même chemin qu'une
-action de graphe (garde-fous, observation, journal ; déclencheur `{type: programme, bloc,
-front}`) ; ignorée tant que les déclencheurs ne sont pas armés et pendant les 10 s qui
-suivent le chargement ; un passage d'« inconnu » à « vrai » n'est pas un front. Un
-changement d'état ne recharge pas le programme ; un changement du programme ou des rôles le
-recharge et écarte l'état de ses délais. Un bloc (UUID) n'appartient qu'à un programme.
-Exemple : `exemples/bouilloire-programme.json` (A3 en blocs).
+(`delay` ms), `OneShotP` (`width` ms), `IntegratorP` (`in`, `reset` → `out`, unité de `in` ×
+s), `DeadbandP` (`in`, `high`, `low` → `out`), `FlipFlopP` (`set`, `reset` → `out`). Une action de
+programme suit le même chemin qu'une action de graphe (garde-fous, observation, journal ;
+déclencheur `{type: programme, bloc, front}`) ; un passage d'« inconnu » à « vrai » n'est pas
+un front. Un changement d'état ne recharge pas le programme ; un changement du programme ou
+des rôles le recharge. Un bloc (UUID) n'appartient qu'à un programme. Exemple :
+`exemples/bouilloire-programme.json` (A3 en blocs).
+
+**État des blocs à mémoire** (`OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`,
+`FlipFlopP`, et le dernier état de `declencher` d'`Action`) : enregistré dans `home-rules.db`
+(table `etats_blocs`, une ligne par bloc avec l'empreinte du programme) dans la seconde qui
+suit chaque changement, une fois par minute pour une intégrale, et en entier à l'arrêt du
+service ; rendu au chargement suivant du programme s'il a la même empreinte. Les horodatages
+sont des échéances UTC : un délai en cours au redémarrage échoit à l'heure prévue (ou dès la
+reprise si elle est passée) ; verrou, hystérésis et intégrale reprennent leur valeur dès le
+chargement ; la durée de l'arrêt n'est pas intégrée. Une entrée inconnue ne change jamais
+l'état. L'état est effacé quand le programme est supprimé, passe inactif, est suspendu ou
+modifié (seul un redémarrage du service le conserve). `Action` ne compare rien pendant les
+10 s qui suivent le chargement ni tant que les déclencheurs ne sont pas armés ; ensuite,
+l'état courant de `declencher` est comparé à celui d'avant le redémarrage, et un front survenu
+entre-temps (délai échu, impulsion finie) est envoyé une fois.
 
 **Bloc `DecisionTable`** : évalue une version figée d'un graphe de home-rules (la table,
 éditée dans l'éditeur JDM) et pose ses résultats sur des broches. Broches fixes (non
@@ -321,10 +337,11 @@ messages seulement en actif.
    `DecisionTable` de Logic-Mesh, le tout dans home-rules et non dans `energy-manager`,
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
    PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
-   phases 1 (socle, § 5 « Programmes Logic-Mesh ») et 2 (bloc `DecisionTable`, § 5)
-   validées sur le PC contre le broker du Pi5 ; reste leur installation sur l'instance
-   d'essai :8093 (après le nouveau NVMe : la chaîne Rust du Pi5 était sur l'ancien), puis la
-   phase 3 (état des blocs dans SQLite) et l'éditeur graphique (F14).
+   phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
+   (état des blocs à mémoire, § 5) validées sur le PC ; installation sur l'instance d'essai
+   :8093 en cours (chaîne Rust 1.94.1 provisoire sur l'eMMC dans `~/emmc-rust`, sans toucher
+   aux liens `~/.cargo` et `~/.rustup` vers le NVMe) ; puis la phase 4 (observation réelle)
+   et l'éditeur graphique (F14).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

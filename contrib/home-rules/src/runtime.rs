@@ -45,6 +45,8 @@ pub enum Message {
         duree_us: Option<u64>,
         erreur: Option<String>,
     },
+    /// Arrêt du service : dernier instantané de l'état des blocs à mémoire, puis réponse.
+    Arret { reponse: oneshot::Sender<()> },
 }
 
 pub enum Requete {
@@ -185,6 +187,11 @@ pub fn extraire(ev: &Evaluation) -> Sorties {
         }
     }
     r
+}
+
+/// Empreinte d'un programme telle qu'enregistrée avec l'état de ses blocs.
+fn empreinte_texte(e: u64) -> String {
+    format!("{e:016x}")
 }
 
 /// Contexte « maintenant » donné aux graphes (et aux tables des programmes).
@@ -383,6 +390,11 @@ impl Runtime {
                 Message::Table { id, declencheur, entree, sortie, trace, duree_us, erreur } => {
                     self.table_evaluee(&id, &declencheur, &entree, sortie.as_ref(), trace.as_ref(), duree_us, erreur.as_deref());
                 }
+                Message::Arret { reponse } => {
+                    let n = self.enregistrer_etats_blocs(true);
+                    tracing::info!("arrêt : état de {n} bloc(s) enregistré");
+                    let _ = reponse.send(());
+                }
             }
         }
     }
@@ -566,20 +578,32 @@ impl Runtime {
         for id in a_arreter {
             self.lm.arreter(&id).await;
             self.programmes.remove(&id);
+            // Programme supprimé, inactif, suspendu ou modifié : son état n'est pas repris.
+            self.journal.effacer_etats_blocs(&id, None);
             tracing::info!("programme {id} arrêté");
         }
         for (id, (empreinte, p, blocs, tables)) in voulus {
             if self.programmes.contains_key(&id) {
                 continue;
             }
+            // État enregistré des blocs à mémoire, de cette version du programme seulement.
+            let emp = empreinte_texte(empreinte);
+            self.journal.effacer_etats_blocs(&id, Some(&emp));
+            let etats: Vec<(logic_mesh::Uuid, Value)> = self
+                .journal
+                .etats_blocs(&id, &emp)
+                .into_iter()
+                .filter_map(|(b, e)| Some((logic_mesh::Uuid::parse_str(&b).ok()?, e)))
+                .collect();
+            let repris = etats.len();
             let r = match tables {
-                Ok(t) => self.lm.charger(&id, p, blocs, t).await,
+                Ok(t) => self.lm.charger(&id, p, blocs, t, etats).await,
                 Err(e) => Err(e),
             };
             match r {
                 Ok(()) => {
                     self.programmes.insert(id.clone(), empreinte);
-                    tracing::info!("programme {id} chargé");
+                    tracing::info!("programme {id} chargé ({repris} état(s) de bloc repris)");
                     if let Some(x) = self.auts.get_mut(&id) {
                         x.derniere_erreur = None;
                     }
@@ -595,6 +619,22 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Enregistre l'état des blocs à mémoire qui a changé (`tout` : de tous les blocs des
+    /// programmes chargés) ; nombre de blocs écrits.
+    fn enregistrer_etats_blocs(&self, tout: bool) -> usize {
+        let lignes: Vec<(String, String, String, Value)> = programme::etats_a_enregistrer(tout)
+            .into_iter()
+            .filter_map(|(p, b, e)| {
+                let emp = empreinte_texte(*self.programmes.get(&p)?);
+                Some((p, b.to_string(), emp, e))
+            })
+            .collect();
+        if !lignes.is_empty() {
+            self.journal.ecrire_etats_blocs(&lignes);
+        }
+        lignes.len()
     }
 
     /// Tables des blocs `DecisionTable` d'un programme, lues dans les versions du journal.
@@ -710,6 +750,7 @@ impl Runtime {
             programme::armer();
             tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
         }
+        self.enregistrer_etats_blocs(false);
         if maintenant - self.derniere_purge_ms > 3_600_000 {
             self.derniere_purge_ms = maintenant;
             self.journal.purger(self.config.donnees.jours_journal);
