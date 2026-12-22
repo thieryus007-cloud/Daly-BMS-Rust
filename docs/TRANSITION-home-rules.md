@@ -188,8 +188,10 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
   l'ancien `Config.toml` : 600 root.
 - Instance d'essai des programmes : `~/emmc-rust/essai/` sur l'eMMC, port 8093, `client_id`
   `home-rules-essai`, préfixe `santuario/home-rules-essai`, passerelle injoignable
-  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; **arrêtée**
-  (les programmes tournent en production) ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
+  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; **lancée pour
+  la revue de l'éditeur graphique des programmes (F14)**, avec les programmes du dépôt en
+  observation (`bouilloire-programme`, `chauffe-eau-programme`, `shorai-32-programme` et sa
+  table) : `http://192.168.1.141:8093/programmes` ; à arrêter après la revue ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
   (arrêt par SIGTERM : l'état des blocs est enregistré) ; journal
   `~/emmc-rust/essai/service.log` ; tests `~/emmc-rust/tester.sh`, installation
   `~/emmc-rust/installer-prod.sh` (sauvegardes, PID avant et après). Chaîne
@@ -229,8 +231,11 @@ Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et 
 comparés à un témoin chargé sans état). `ui/src/` : `pages/`
 (Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
 Tests, Versions, JsonBrut, Programme), `composants/`,
-`modeles.ts`, `api.ts`, `types.ts`. Banc : `scripts/home-rules-page-bench/test.mjs`
-(44 vérifications, contre l'instance d'essai ; refuse le port 8092).
+`modeles.ts`, `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
+programmes (F14, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
+(`docs/PLAN-F14-editeur-graphique.md`). Bancs : `scripts/home-rules-page-bench/test.mjs`
+(44 vérifications) et `programmes.mjs` (47 à 52), contre l'instance d'essai ; refusent le
+port 8092.
 
 ## 5. Contrat des graphes et API
 
@@ -398,10 +403,11 @@ messages seulement en actif.
   `/usr/local/bin/home-rules.bak-AAAAMMJJ-avant-…`, `sudo install -m 755
   target/release/home-rules /usr/local/bin/home-rules`, `sudo systemctl restart home-rules`
   (boutons sans effet ≈ 5 s ; déclencheurs armés 5 s après la connexion MQTT).
-- Éditeur (PC) : `cd contrib/home-rules/ui && npm ci && npm run build`, puis copie de `dist/`
+- Éditeurs (PC) : `cd contrib/home-rules/ui && npm ci && npm --prefix ../editeur-programmes ci
+  && npm run build` (les deux éditeurs, `dist/` et `dist/programmes/`), puis copie de `dist/`
   (commande dans `contrib/home-rules/README.md`) ; pas de redémarrage.
-- Banc : relancer l'instance d'essai, copier `dist/` dans `essai/ui`, `node test.mjs shots`
-  (`scripts/home-rules-page-bench/README.md`) ; l'arrêter après.
+- Bancs : relancer l'instance d'essai, copier `dist/` dans `essai/ui`, `node test.mjs shots`,
+  `node programmes.mjs shots` (`scripts/home-rules-page-bench/README.md`) ; l'arrêter après.
 - Déployer `daly-bms-server` (accord de l'utilisateur, depuis `main`) : sur le Pi5,
   `cd ~/Daly-BMS-Rust && bash scripts/deploy-pi5.sh --dry-run`, puis sans `--dry-run`, détaché
   (`setsid nohup … < /dev/null &`, journal dans `~/`). `energy-manager` redémarre avec
