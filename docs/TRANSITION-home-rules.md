@@ -451,10 +451,11 @@ messages seulement en actif.
    `toshiba-suzumi-rs` relisait un réglage 100 ms après l'avoir écrit, trop tôt pour l'unité
    (pas de réponse) : la consigne publiée restait celle lue au démarrage de la carte.
    Correctif 1b42166 (relecture 500 ms après l'écriture, réglages relus toutes les 30 s)
-   installé par OTA sur **Shorai-31** le 23/12 17:05 UTC (`1b42166@1798045306`, slot
-   `ota_0`) : consigne publiée 0,63 s après l'écriture. **Shorai-32 et Shorai-33** sont encore
-   sur l'ancien firmware (consigne publiée de Shorai-32 figée à 20 °C). Retour de Shorai-31 :
-   OTA de `/srv/ota/toshiba/Shorai-31.bin.bak-20261223-avant-relecture`. `energy-manager`
+   installé par OTA sur les trois unités le 23/12 : **Shorai-31** à 17:05 UTC
+   (`1b42166@1798045306`, slot `ota_0`), **Shorai-32** à 17:36 UTC et **Shorai-33** à
+   17:38 UTC (`fb1059d@1798047246`, même code ; slots `ota_0` et `ota_1`) ; consigne publiée
+   0,63 s après l'écriture. Retour d'une unité : OTA de
+   `/srv/ota/toshiba/Shorai-3x.bin.bak-20261223-avant-relecture`. `energy-manager`
    (binaire de 201bddb installé le 23/12 16:12 UTC) ne renvoie un réglage non relu qu'une fois
    toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
    « identique ». Retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
