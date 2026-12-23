@@ -447,9 +447,13 @@ messages seulement en actif.
    `energy-manager`/`automatismes` par appareil, décision appliquée seulement si `etat` =
    `actif` et fraîche, garde-fous gardés, retour automatique à ses règles sinon ; bascule un
    appareil à la fois (LG, Shorai-33, 31, 32) avec un essai de retour à chaque fois ; règles
-   d'`energy-manager` gardées en secours. Défaut constaté dans `energy-manager`, non corrigé :
-   `{"target_temp":19}` renvoyé environ toutes les 60 s à Shorai-31 et Shorai-32 depuis le 22/12
-   vers 17:08 et 17:44 UTC (les unités restent à 18 et 20 °C en ECO, texte « Correction : … »).
+   d'`energy-manager` gardées en secours. Shorai-31 et Shorai-32 ne prennent pas la consigne
+   19 °C depuis le 22/12 (écriture acquittée, relues 18 et 20 °C ; cause côté unité ou firmware
+   non établie) : `energy-manager` la tient pour « non prise » et ne la renvoie qu'une fois
+   toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2), statut « En marche … · non
+   pris par l'unité … », parité home-rules « identique ». Binaire `energy-manager` de 201bddb
+   installé le 23/12 16:12 UTC ; retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus`
+   puis `sudo systemctl restart energy-manager`.
 
 ## 7. Opérations courantes
 
