@@ -149,7 +149,24 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
     }
   };
 
-  const enregistrer = async () => {
+  /** Règle prioritaire : l'enregistrement est confirmé (la nouvelle version s'applique aussitôt). */
+  const enregistrer = () => {
+    if (!doc) return;
+    if (doc.santuario.prioritaire || original?.santuario.prioritaire) {
+      modal.confirm({
+        title: `Enregistrer la règle prioritaire « ${doc.santuario.nom} » ?`,
+        content:
+          'La nouvelle version remplace aussitôt celle en service (règle d’énergie). Ses tests sont relancés à l’enregistrement.',
+        okText: 'Enregistrer',
+        cancelText: 'Annuler',
+        onOk: ecrire,
+      });
+    } else {
+      ecrire();
+    }
+  };
+
+  const ecrire = async () => {
     if (!doc) return;
     setEnCours('enregistrer');
     try {
@@ -264,7 +281,7 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
           <Segmented<EtatAut>
             value={etat}
             disabled={modifie}
-            onChange={(v) => changerEtat({ id, nom: doc.santuario.nom }, v)}
+            onChange={(v) => changerEtat({ id, nom: doc.santuario.nom, prioritaire: original?.santuario.prioritaire }, v)}
             options={['inactif', 'observation', 'actif']}
           />
         </Tooltip>

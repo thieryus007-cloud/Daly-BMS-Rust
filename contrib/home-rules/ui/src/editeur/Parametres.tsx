@@ -241,6 +241,15 @@ export const Parametres: React.FC<Props> = ({ meta, maj, renommerRole, usages })
               style={{ maxWidth: 720 }}
             />
           </Form.Item>
+          <Form.Item>
+            <Checkbox
+              checked={!!meta.prioritaire}
+              onChange={(e) => maj({ ...meta, prioritaire: e.target.checked || undefined })}
+            >
+              Règle prioritaire (énergie) : confirmation avant tout changement d’état ou enregistrement, alerte
+              Telegram si elle tombe en erreur, est suspendue ou ne publie plus sa décision
+            </Checkbox>
+          </Form.Item>
           <Form.Item label="Si un déclencheur arrive alors qu’une minuterie de l’automatisme est en attente">
             <Radio.Group value={meta.execution ?? 'file'} onChange={(e) => maj({ ...meta, execution: e.target.value })}>
               <Space direction="vertical">

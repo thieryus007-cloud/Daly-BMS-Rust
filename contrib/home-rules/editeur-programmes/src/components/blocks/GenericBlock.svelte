@@ -101,9 +101,10 @@
 
   const complet = (v: unknown) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v));
 
-  // ── Choix dans une liste : objet (rôle), clé, action, front ───────────────────────
+  // ── Choix dans une liste : objet (rôle), clé, action, front, appareil ──────────────
   const estObjet = $derived(
-    block.desc.lib === 'santuario' && (block.desc.name === 'Entree' || block.desc.name === 'Action'),
+    block.desc.lib === 'santuario' &&
+      (block.desc.name === 'Entree' || block.desc.name === 'Action' || block.desc.name === 'Decision'),
   );
 
   /** Objet du catalogue désigné par la broche `objet` (rôle, ou identifiant direct). */
@@ -120,6 +121,19 @@
 
   function optionsPour(nom: string): { titre: string; options: Option[] } | null {
     if (!estObjet) return null;
+    if (nom === 'appareil' && block.desc.name === 'Decision') {
+      const roles = Object.entries(model.roles).map(([r, id]) => {
+        const o = catalogue.parId(id);
+        return { valeur: r, libelle: r, detail: o ? `${genreObjet(o.genre).icone} ${o.nom}` : id };
+      });
+      const pris = new Set(Object.values(model.roles));
+      const autres = catalogue.objets
+        .filter((o) => !pris.has(o.id))
+        .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+        .map((o) => ({ valeur: `@${o.id}`, libelle: `${genreObjet(o.genre).icone} ${o.nom}`, detail: 'nouveau rôle' }));
+      return { titre: 'Appareil dont la décision est publiée', options: [...roles, ...autres] };
+    }
+    if (block.desc.name === 'Decision') return null;
     if (nom === 'objet') {
       const roles = Object.entries(model.roles).map(([r, id]) => {
         const o = catalogue.parId(id);
@@ -169,7 +183,7 @@
       titre: l.titre,
       options: l.options,
       choisir: (v) => {
-        if (nom === 'objet' && v.startsWith('@')) {
+        if ((nom === 'objet' || nom === 'appareil') && v.startsWith('@')) {
           const o = catalogue.parId(v.slice(1));
           if (o) block.inputs[nom].value = roleDe(o, roleLibre);
         } else {

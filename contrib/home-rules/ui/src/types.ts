@@ -29,6 +29,8 @@ export type Meta = {
   objets?: Record<string, string>;
   declencheurs?: Declencheur[];
   tests?: CasTest[];
+  /** Règle d'énergie importante : confirmation avant tout changement, alertes Telegram. */
+  prioritaire?: boolean;
 };
 
 export type Noeud = {
@@ -106,6 +108,7 @@ export type FicheAut = {
   genre?: 'graphe' | 'programme';
   /** Programme : chargé sur le moteur Logic-Mesh. */
   charge?: boolean;
+  prioritaire?: boolean;
 };
 
 export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; erreur: string }[] };

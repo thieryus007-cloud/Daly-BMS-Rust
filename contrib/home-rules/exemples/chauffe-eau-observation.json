@@ -322,6 +322,11 @@
             "id": "comparaison2",
             "key": "note",
             "value": "(voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel]"
+          },
+          {
+            "id": "mode_voulu",
+            "key": "mode_voulu",
+            "value": "[\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu]"
           }
         ],
         "passThrough": true,
@@ -376,7 +381,7 @@
   "santuario": {
     "id": "chauffe-eau-observation",
     "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
-    "description": "Toutes les 5 min (et à chaque changement de mode relu), calcule le mode que la règle d'energy-manager devrait choisir (VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, et le compare au mode relu. Ne commande rien : le chauffe-eau reste piloté par energy-manager (sortie réservée). Sert à juger si GoRules convient pour cette règle.",
+    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Toutes les 5 min (et à chaque changement de mode relu), calcule le mode que la règle d'energy-manager choisit (VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, le compare au mode relu (écart) et le donne en texte (mode_voulu) pour le bloc Décision du programme. Données manquantes : donnees_ok faux, rien n'est publié.",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -437,7 +442,8 @@
         "attendu": {
           "actions": [],
           "voulu": 2,
-          "raison": "batterie pleine"
+          "raison": "batterie pleine",
+          "mode_voulu": "TURBO"
         }
       },
       {
@@ -776,6 +782,7 @@
           "raison": "données manquantes : mode conservé"
         }
       }
-    ]
+    ],
+    "prioritaire": true
   }
 }

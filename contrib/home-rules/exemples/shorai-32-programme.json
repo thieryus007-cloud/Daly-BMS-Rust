@@ -1,15 +1,16 @@
 {
   "santuario": {
     "id": "shorai-32-programme",
-    "nom": "Shorai-32 (chambre 2) : régulation en programme Logic-Mesh (observation)",
-    "description": "Phase 4 : régulation d'hiver de Shorai-32 en blocs, à côté de shorai-32-observation (graphe seul) et d'energy-manager (qui pilote). 1) table shorai-32-regulation : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : consigne, préréglage voulu, délestage et écart avec energy-manager, journalisés à chaque changement. Ne commande rien. « version » des deux blocs = identifiant de version de shorai-32-regulation sur l'instance (36 en production le 22/12).",
+    "nom": "Shorai-32 (chambre 2) : décision publiée (règle reprise d'energy-manager)",
     "etat": "observation",
+    "prioritaire": true,
     "objets": {
       "clim": "toshiba:Shorai-32",
       "autre1": "toshiba:Shorai-31",
       "autre2": "toshiba:Shorai-33",
       "budget": "toshiba:budget"
-    }
+    },
+    "description": "Règle d'hiver d'energy-manager pour Shorai-32 en programme : 1) table shorai-decision : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : décision (action on, off ou free, et réglages imposés), comparaison avec energy-manager, journalisées à chaque changement ; 4) bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:Shorai-32 à chaque changement et toutes les 60 s. En observation, energy-manager ne l'applique pas. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent chez energy-manager. « version » = identifiant de version de shorai-decision sur l'instance (1 en production)."
   },
   "programme": {
     "version": 1,
@@ -21,10 +22,10 @@
         "label": "Bande du créneau (table)",
         "inputs": {
           "table": {
-            "value": "shorai-32-regulation"
+            "value": "shorai-decision"
           },
           "version": {
-            "value": 36
+            "value": 1
           },
           "objets": {
             "value": "clim, autre1, autre2, budget"
@@ -49,10 +50,10 @@
         "label": "Décision et comparaison (table)",
         "inputs": {
           "table": {
-            "value": "shorai-32-regulation"
+            "value": "shorai-decision"
           },
           "version": {
-            "value": 36
+            "value": 1
           },
           "objets": {
             "value": "clim, autre1, autre2, budget"
@@ -61,10 +62,20 @@
             "value": "relance"
           },
           "sorties": {
-            "value": "relance, consigne, preset_voulu, ecart, delester, raison_regulation, t_reg, note"
+            "value": "decision, raison_decision, valide, ecart, consigne, texte_decision, delester, note"
           },
           "journal": {
-            "value": "relance, consigne, preset_voulu, ecart, delester"
+            "value": "ecart, consigne, texte_decision, delester"
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000004": {
+        "name": "Decision",
+        "lib": "santuario",
+        "label": "Décision publiée pour energy-manager",
+        "inputs": {
+          "appareil": {
+            "value": "clim"
           }
         }
       }
@@ -97,6 +108,27 @@
         "sourceBlockPinName": "out",
         "targetBlockUuid": "cc320000-0000-4000-8000-000000000003",
         "targetBlockPinName": "in0"
+      },
+      "cc320000-0000-4000-9000-000000000005": {
+        "id": "cc320000-0000-4000-9000-000000000005",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out0",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000004",
+        "targetBlockPinName": "valeur"
+      },
+      "cc320000-0000-4000-9000-000000000006": {
+        "id": "cc320000-0000-4000-9000-000000000006",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out1",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000004",
+        "targetBlockPinName": "raison"
+      },
+      "cc320000-0000-4000-9000-000000000007": {
+        "id": "cc320000-0000-4000-9000-000000000007",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out2",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000004",
+        "targetBlockPinName": "valide"
       }
     }
   }

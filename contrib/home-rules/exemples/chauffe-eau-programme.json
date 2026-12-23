@@ -10,13 +10,13 @@
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
           },
           "sorties": {
-            "value": "voulu, raison, ecart, soc, moy_w, note"
+            "value": "voulu, raison, ecart, soc, moy_w, note, mode_voulu, donnees_ok"
           },
           "table": {
             "value": "chauffe-eau-observation"
           },
           "version": {
-            "value": 21
+            "value": 22
           },
           "journal": {
             "value": "voulu, raison, ecart"
@@ -38,6 +38,16 @@
         "label": "SOC",
         "lib": "santuario",
         "name": "Entree"
+      },
+      "aa000000-0000-4000-8000-000000000003": {
+        "name": "Decision",
+        "lib": "santuario",
+        "label": "Décision publiée pour energy-manager",
+        "inputs": {
+          "appareil": {
+            "value": "chauffe_eau"
+          }
+        }
       }
     },
     "links": {
@@ -47,14 +57,35 @@
         "sourceBlockUuid": "aa000000-0000-4000-8000-000000000002",
         "targetBlockPinName": "in0",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000001"
+      },
+      "aa000000-0000-4000-9000-000000000002": {
+        "id": "aa000000-0000-4000-9000-000000000002",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out6",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "valeur"
+      },
+      "aa000000-0000-4000-9000-000000000003": {
+        "id": "aa000000-0000-4000-9000-000000000003",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out1",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "raison"
+      },
+      "aa000000-0000-4000-9000-000000000004": {
+        "id": "aa000000-0000-4000-9000-000000000004",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out7",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "valide"
       }
     },
     "version": 1
   },
   "santuario": {
     "id": "chauffe-eau-programme",
-    "nom": "Chauffe-eau LG : table de décision dans un programme (observation)",
-    "description": "Bloc DecisionTable branché sur la table chauffe-eau-observation (même décision qu'energy-manager), en observation : sa décision est journalisée (voulu, raison, écart) à côté de celle du graphe seul, sans rien envoyer. « version » = identifiant de version de chauffe-eau-observation sur l'instance (21 en production le 22/12) ; à mettre à jour si la table change.",
+    "nom": "Chauffe-eau LG : décision publiée (règle reprise d'energy-manager)",
+    "description": "Règle du chauffe-eau d'energy-manager en programme : le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager), journalise voulu, raison et écart avec le mode relu, et le bloc Décision publie le mode voulu (VACATION, HEAT_PUMP, TURBO) et sa raison, retenus, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. En observation, energy-manager ne l'applique pas ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance (22 en production) ; à mettre à jour si la table change.",
     "etat": "observation",
     "objets": {
       "batterie": "victron:smartshunt",
@@ -62,6 +93,7 @@
       "irradiance": "capteur:irradiance",
       "mppt": "victron:mppt",
       "multiplus": "victron:multiplus"
-    }
+    },
+    "prioritaire": true
   }
 }

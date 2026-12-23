@@ -117,12 +117,14 @@ export function roleDe(objet: { id: string; nom: string }, nouveau: (nom: string
   return r;
 }
 
-/** Blocs du dessin qui nomment ce rôle (objet d'une Entree/Action, ou liste `objets` d'une table). */
+/** Blocs du dessin qui nomment ce rôle (objet d'une Entree/Action, appareil d'une Decision, ou
+ *  liste `objets` d'une table). */
 export function usagesRole(role: string): number {
   let n = 0;
   for (const { value: b } of blockInstances.values()) {
     if (b.desc.lib !== 'santuario') continue;
     if ((b.desc.name === 'Entree' || b.desc.name === 'Action') && b.inputs['objet']?.value === role) n++;
+    if (b.desc.name === 'Decision' && b.inputs['appareil']?.value === role) n++;
     if (b.desc.name === 'DecisionTable') {
       const l = String(b.inputs['objets']?.value ?? '').split(',').map((x) => x.trim());
       if (l.includes(role)) n++;

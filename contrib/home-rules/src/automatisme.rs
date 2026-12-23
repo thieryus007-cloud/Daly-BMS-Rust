@@ -130,6 +130,11 @@ pub struct Meta {
     pub declencheurs: Vec<Declencheur>,
     #[serde(default)]
     pub tests: Vec<CasTest>,
+    /// Règle importante (règles d'énergie reprises d'energy-manager) : en tête de liste,
+    /// confirmation avant tout changement d'état ou enregistrement dans l'éditeur, alerte
+    /// Telegram quand elle tombe en erreur, est suspendue ou ne publie plus sa décision.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prioritaire: bool,
 }
 
 impl Meta {
@@ -406,6 +411,13 @@ mod tests {
         assert_eq!(a.meta.resoudre("lampe").as_deref(), Some("matter:2"));
         assert_eq!(a.meta.resoudre("matter:5").as_deref(), Some("matter:5"));
         assert_eq!(a.meta.resoudre("inconnu"), None);
+        assert!(!a.meta.prioritaire);
+        assert!(serde_json::to_value(&a.meta).unwrap().get("prioritaire").is_none(), "absent quand faux");
+        let mut f = fichier();
+        f["santuario"]["prioritaire"] = json!(true);
+        let a = analyser(f).unwrap();
+        assert!(a.meta.prioritaire);
+        assert_eq!(serde_json::to_value(&a.meta).unwrap()["prioritaire"], json!(true));
     }
 
     #[test]

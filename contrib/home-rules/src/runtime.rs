@@ -2,7 +2,7 @@
 //! l'API). Pour chaque déclenchement : contexte → graphe → effets → garde-fous → exécution →
 //! journal.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +26,10 @@ const FENETRE_CASCADE_MS: i64 = 5_000;
 /// sans rien déclencher.
 const ARMEMENT_MS: i64 = 5_000;
 const CLE_MAISON: &str = "__maison__";
+/// Alerte d'un automatisme prioritaire : au plus une par sujet et par automatisme sur ce délai.
+const DELAI_ALERTE_MS: i64 = 30 * 60_000;
+/// Décision d'un programme prioritaire non publiée depuis ce délai (après chargement) : alerte.
+const SILENCE_DECISION_MS: i64 = 5 * 60_000;
 
 pub enum Message {
     Mqtt { sujet: String, charge: Vec<u8> },
@@ -35,6 +39,9 @@ pub enum Message {
     Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
     /// Actions d'un bloc `Action` d'un programme Logic-Mesh (thread `moteur-lm`).
     Programme { id: String, actions: Vec<Value>, declencheur: Value },
+    /// Décision d'un bloc `Decision` (thread `moteur-lm`), à publier sur MQTT ; `change` :
+    /// valeur ou raison différente de la publication précédente (journalisée).
+    Decision { id: String, appareil: String, valeur: Value, raison: Option<String>, change: bool },
     /// Évaluation d'une table par un bloc `DecisionTable`, à journaliser (sorties changées).
     Table {
         id: String,
@@ -298,6 +305,15 @@ pub struct Runtime {
     demarrage_ms: i64,
     derniere_purge_ms: i64,
     derniere_stat_ms: i64,
+    /// Programmes chargés : identifiant → instant du chargement.
+    charges_ms: HashMap<String, i64>,
+    /// (automatisme, appareil) → instant de la dernière décision publiée.
+    decisions: HashMap<(String, String), i64>,
+    /// Décisions signalées muettes (alerte envoyée, rétablissement à signaler).
+    decisions_muettes: HashSet<(String, String)>,
+    /// (automatisme, sujet) → instant de la dernière alerte.
+    alertes: HashMap<(String, String), i64>,
+    derniere_surveillance_ms: i64,
 }
 
 impl Runtime {
@@ -340,6 +356,11 @@ impl Runtime {
             demarrage_ms: maintenant_ms(),
             derniere_purge_ms: 0,
             derniere_stat_ms: 0,
+            charges_ms: HashMap::new(),
+            decisions: HashMap::new(),
+            decisions_muettes: HashSet::new(),
+            alertes: HashMap::new(),
+            derniere_surveillance_ms: 0,
         };
         r.variables = r.journal.variables().into_iter().collect();
         for (a, id, e) in r.journal.minuteries() {
@@ -389,8 +410,14 @@ impl Runtime {
                     let _ = reponse.send(r);
                 }
                 Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
+                Message::Decision { id, appareil, valeur, raison, change } => {
+                    self.decision_programme(&id, &appareil, valeur, raison, change).await;
+                }
                 Message::Table { id, declencheur, entree, sortie, trace, duree_us, erreur } => {
                     self.table_evaluee(&id, &declencheur, &entree, sortie.as_ref(), trace.as_ref(), duree_us, erreur.as_deref());
+                    if let Some(e) = erreur {
+                        self.alerter(&id, "table", &format!("table en erreur : {e}")).await;
+                    }
                 }
                 Message::Arret { reponse } => {
                     let n = self.enregistrer_etats_blocs(true);
@@ -580,6 +607,7 @@ impl Runtime {
         for id in a_arreter {
             self.lm.arreter(&id).await;
             self.programmes.remove(&id);
+            self.charges_ms.remove(&id);
             // Programme supprimé, inactif, suspendu ou modifié : son état n'est pas repris.
             self.journal.effacer_etats_blocs(&id, None);
             tracing::info!("programme {id} arrêté");
@@ -605,6 +633,7 @@ impl Runtime {
             match r {
                 Ok(()) => {
                     self.programmes.insert(id.clone(), empreinte);
+                    self.charges_ms.insert(id.clone(), maintenant_ms());
                     tracing::info!("programme {id} chargé ({repris} état(s) de bloc repris)");
                     if let Some(x) = self.auts.get_mut(&id) {
                         x.derniere_erreur = None;
@@ -618,6 +647,7 @@ impl Runtime {
                     if let Some(x) = self.auts.get_mut(&id) {
                         x.derniere_erreur = Some(format!("chargement : {e}"));
                     }
+                    self.alerter(&id, "chargement", &format!("programme non chargé : {e}")).await;
                 }
             }
         }
@@ -715,8 +745,9 @@ impl Runtime {
             tracing::warn!("{id} suspendu : {raison}");
             self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), None, None, Some(&format!("suspendu : {raison}")));
             if let Some(a) = self.auts.get_mut(id) {
-                a.suspendu = Some(raison);
+                a.suspendu = Some(raison.clone());
             }
+            self.alerter(id, "suspension", &format!("suspendu : {raison}")).await;
             self.synchroniser_programmes().await;
             return;
         }
@@ -753,6 +784,10 @@ impl Runtime {
             tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
         }
         self.enregistrer_etats_blocs(false);
+        if maintenant - self.derniere_surveillance_ms >= 30_000 {
+            self.derniere_surveillance_ms = maintenant;
+            self.surveiller_decisions().await;
+        }
         if maintenant - self.derniere_purge_ms > 3_600_000 {
             self.derniere_purge_ms = maintenant;
             self.journal.purger(self.config.donnees.jours_journal);
@@ -912,8 +947,9 @@ impl Runtime {
             tracing::warn!("{id} suspendu : {raison}");
             self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), None, None, Some(&format!("suspendu : {raison}")));
             if let Some(a) = self.auts.get_mut(id) {
-                a.suspendu = Some(raison);
+                a.suspendu = Some(raison.clone());
             }
+            self.alerter(id, "suspension", &format!("suspendu : {raison}")).await;
             return;
         }
         file.push_back(maintenant);
@@ -940,8 +976,9 @@ impl Runtime {
                 tracing::warn!("{id} : {e}");
                 self.journal.execution(id, etat.nom(), &declencheur, Some(&entree), None, &json!([]), None, None, Some(&e));
                 if let Some(x) = self.auts.get_mut(id) {
-                    x.derniere_erreur = Some(e);
+                    x.derniere_erreur = Some(e.clone());
                 }
+                self.alerter(id, "evaluation", &format!("évaluation en erreur : {e}")).await;
                 return;
             }
         };
@@ -1150,6 +1187,95 @@ impl Runtime {
         }
     }
 
+    /// Décision d'un bloc `Decision` : publiée, retenue, sur `<prefixe>/decision/<appareil>`
+    /// (energy-manager n'applique que celle d'un automatisme actif, encore fraîche).
+    async fn decision_programme(&mut self, id: &str, appareil: &str, valeur: Value, raison: Option<String>, change: bool) {
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if aut.a.genre != Genre::Programme || etat == Etat::Inactif || aut.suspendu.is_some() {
+            return;
+        }
+        let maintenant = maintenant_ms();
+        let charge = json!({
+            "appareil": appareil, "valeur": valeur, "raison": raison, "automatisme": id,
+            "etat": etat.nom(), "ts": maintenant, "periode_s": programme::PERIODE_DECISION_MS / 1000,
+        });
+        if let Some(c) = &self.mqtt {
+            let sujet = format!("{}/decision/{appareil}", self.config.mqtt.prefixe);
+            if let Err(e) = c.try_publish(sujet, rumqttc::QoS::AtLeastOnce, true, charge.to_string()) {
+                tracing::warn!("{id} : décision {appareil} non publiée ({e})");
+                return;
+            }
+        }
+        let cle = (id.to_string(), appareil.to_string());
+        self.decisions.insert(cle.clone(), maintenant);
+        if self.decisions_muettes.remove(&cle) {
+            self.alerter(id, &format!("decision-retablie:{appareil}"), &format!("décision {appareil} de nouveau publiée")).await;
+        }
+        if change {
+            let texte = match &valeur {
+                Value::String(s) => s.clone(),
+                autre => autre.to_string(),
+            };
+            let note = format!("décision {appareil} : {texte}{}", raison.map(|r| format!(" ({r})")).unwrap_or_default());
+            let declencheur = json!({"type": "decision", "appareil": appareil});
+            self.journal.execution(id, etat.nom(), &declencheur, None, Some(&charge), &json!([]), Some(&note), None, None);
+        }
+    }
+
+    /// Programmes prioritaires chargés dont une décision n'est plus publiée : alerte (une
+    /// fois, puis rétablissement signalé à la publication suivante).
+    async fn surveiller_decisions(&mut self) {
+        if !self.arme {
+            return;
+        }
+        let maintenant = maintenant_ms();
+        let mut muettes = Vec::new();
+        for (id, charge_ms) in &self.charges_ms {
+            let Some(x) = self.auts.get(id) else { continue };
+            if !x.a.meta.prioritaire || x.suspendu.is_some() {
+                continue;
+            }
+            for appareil in programme::appareils_decisions(&x.a.contenu["programme"], &x.a.meta) {
+                let cle = (id.clone(), appareil);
+                // Après un chargement, une moyenne sur 300 s peut manquer près de 5 min : délai doublé.
+                let depuis = self.decisions.get(&cle).copied().unwrap_or(*charge_ms).max(*charge_ms);
+                let delai = if self.decisions.get(&cle).is_some_and(|&t| t >= *charge_ms) { SILENCE_DECISION_MS } else { 2 * SILENCE_DECISION_MS };
+                if maintenant - depuis >= delai && !self.decisions_muettes.contains(&cle) {
+                    muettes.push((cle, (maintenant - depuis) / 60_000));
+                }
+            }
+        }
+        for ((id, appareil), minutes) in muettes {
+            self.decisions_muettes.insert((id.clone(), appareil.clone()));
+            let texte = format!("décision {appareil} non publiée depuis {minutes} min (entrée inconnue ou données manquantes) : energy-manager garde ses propres règles");
+            self.alerter(&id, &format!("decision:{appareil}"), &texte).await;
+        }
+    }
+
+    /// Alerte d'un automatisme prioritaire (ni inactif) : journal du service et Telegram, au
+    /// plus une par sujet sur `DELAI_ALERTE_MS`.
+    async fn alerter(&mut self, id: &str, sujet: &str, texte: &str) {
+        let Some(x) = self.auts.get(id) else { return };
+        let m = &x.a.meta;
+        if !m.prioritaire || m.etat == Etat::Inactif {
+            return;
+        }
+        let maintenant = maintenant_ms();
+        let cle = (id.to_string(), sujet.to_string());
+        if self.alertes.get(&cle).is_some_and(|t| maintenant - t < DELAI_ALERTE_MS) {
+            return;
+        }
+        self.alertes.insert(cle, maintenant);
+        let message = format!("⚠️ Automatisme prioritaire « {} » : {texte}", m.nom);
+        tracing::warn!("{id} : {message}");
+        if self.executeur.telegram_configure() {
+            if let Err(e) = self.executeur.notifier(&message).await {
+                tracing::warn!("{id} : alerte Telegram non envoyée ({e})");
+            }
+        }
+    }
+
     fn publier_stats(&self) {
         let Some(c) = &self.mqtt else { return };
         let charge = self.sante().to_string();
@@ -1240,7 +1366,7 @@ impl Runtime {
         let m = &x.a.meta;
         json!({
             "id": m.id, "nom": m.nom, "description": m.description, "etat": m.etat.nom(),
-            "genre": x.a.genre.nom(), "charge": self.programmes.contains_key(&m.id),
+            "genre": x.a.genre.nom(), "charge": self.programmes.contains_key(&m.id), "prioritaire": m.prioritaire,
             "execution": m.execution, "objets": m.objets, "declencheurs": m.declencheurs,
             "tests": m.tests.len(), "suspendu": x.suspendu, "dernier_ms": x.dernier_ms,
             "derniere_erreur": x.derniere_erreur, "evaluations": x.evaluations,

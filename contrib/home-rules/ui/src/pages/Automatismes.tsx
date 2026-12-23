@@ -66,11 +66,22 @@ export function listeEchecs(tests?: ResultatTest[]) {
   );
 }
 
-/** Bascule d'état, avec confirmation avant « actif » (les commandes partent pour de vrai). */
+/** Ce qu'implique le passage d'une règle prioritaire dans chaque état. */
+const EFFET_PRIORITAIRE: Record<EtatAut, string> = {
+  actif:
+    'Ses décisions et commandes deviennent celles qui s’appliquent : energy-manager les suit pour les appareils dont son interrupteur est sur « automatismes ».',
+  observation:
+    'Elle continue de calculer et de publier ses décisions, marquées « observation » : energy-manager ne les applique pas et garde ses propres règles.',
+  inactif:
+    'Elle ne tourne plus et ne publie plus de décision : energy-manager reprend ses propres règles une fois la dernière décision périmée.',
+};
+
+/** Bascule d'état, avec confirmation avant « actif » (les commandes partent pour de vrai) et
+ *  avant tout changement d'une règle prioritaire. */
 export function useChangerEtat(apres: () => void) {
   const { message, modal } = App.useApp();
   return useCallback(
-    (a: { id: string; nom: string }, etat: EtatAut) => {
+    (a: { id: string; nom: string; prioritaire?: boolean }, etat: EtatAut) => {
       const faire = async () => {
         try {
           await api.changerEtat(a.id, etat);
@@ -85,7 +96,16 @@ export function useChangerEtat(apres: () => void) {
         }
         apres();
       };
-      if (etat === 'actif') {
+      if (a.prioritaire) {
+        modal.confirm({
+          title: `Règle prioritaire : passer « ${a.nom} » en ${etat} ?`,
+          content: EFFET_PRIORITAIRE[etat],
+          okText: `Passer en ${etat}`,
+          okButtonProps: { danger: true },
+          cancelText: 'Annuler',
+          onOk: faire,
+        });
+      } else if (etat === 'actif') {
         modal.confirm({
           title: `Passer « ${a.nom} » en actif ?`,
           content:
@@ -305,6 +325,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
         a.nom,
         a.id,
         a.description ?? '',
+        a.prioritaire ? 'prioritaire' : '',
         ...Object.entries(a.objets).map(([r, id]) => `${r} ${id} ${parId[id]?.nom ?? ''}`),
         ...a.declencheurs.map(resumeDeclencheur),
       ].join(' ');
@@ -319,7 +340,10 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
   );
   const filtre = filtres.recherche.trim() !== '' || filtres.etats.length > 0 || filtres.genres.length > 0 || !!filtres.lieu;
   const programmes = onglet === 'programmes';
-  const visibles = lignes.filter((a) => estProgramme(a) === programmes);
+  // Règles prioritaires en tête, puis l'ordre des identifiants.
+  const visibles = lignes
+    .filter((a) => estProgramme(a) === programmes)
+    .sort((a, b) => Number(!!b.prioritaire) - Number(!!a.prioritaire));
   const total = liste.automatismes.filter((a) => estProgramme(a) === programmes).length;
   const nombre = (p: boolean) => lignes.filter((a) => estProgramme(a) === p).length;
 
@@ -510,6 +534,13 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                   >
                     {a.nom}
                   </a>
+                  {a.prioritaire && (
+                    <Tooltip title="Règle d’énergie prioritaire : confirmation avant tout changement, alerte Telegram si elle tombe en erreur ou ne publie plus sa décision">
+                      <Tag color="volcano" style={{ marginLeft: 8 }}>
+                        prioritaire
+                      </Tag>
+                    </Tooltip>
+                  )}
                   {a.genre === 'programme' && (
                     <Tooltip title={a.charge ? 'Chargé sur le moteur Logic-Mesh' : 'Non chargé sur le moteur Logic-Mesh'}>
                       <Tag color={a.charge ? 'geekblue' : 'default'} style={{ marginLeft: 8 }}>

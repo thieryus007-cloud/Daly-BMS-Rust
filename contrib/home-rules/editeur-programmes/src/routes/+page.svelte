@@ -309,6 +309,12 @@
 
   async function onSave() {
     if (!original || model.lectureSeule || enregistrement) return;
+    // Règle prioritaire (énergie) : la nouvelle version remplace aussitôt celle en service.
+    if (
+      original.santuario.prioritaire &&
+      !confirm(`Enregistrer la règle prioritaire « ${original.santuario.nom ?? original.santuario.id} » ? La nouvelle version remplace aussitôt celle en service.`)
+    )
+      return;
     enregistrement = true;
     try {
       const programme = enregistrer(original.programme, model.nodes, model.edges);

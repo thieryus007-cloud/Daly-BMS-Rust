@@ -13,6 +13,9 @@
 //!   du bloc et repris à son premier passage. Logique reprise des blocs d'origine `OnDelay`,
 //!   `OffDelay` et `OneShot` de Logic-Mesh (Copyright (c) 2022-2026, Radu Racariu, licence
 //!   BSD-3-Clause) ;
+//! - `Decision` : la décision d'un appareil piloté par energy-manager (chauffe-eau LG,
+//!   Shorai), remise au service qui la publie sur MQTT ; energy-manager l'appliquera quand
+//!   son interrupteur de l'appareil sera sur « automatismes » ;
 //! - `DecisionTable` : un graphe JDM de home-rules (identifiant + version du journal) évalué
 //!   sur le thread `moteur-zen` ; contexte construit comme pour un automatisme (objets du
 //!   catalogue par rôle, heure), complété par les entrées du bloc ; sorties choisies par
@@ -74,8 +77,13 @@ fn admis(lib: &str, nom: &str) -> bool {
 /// `comparaisons` (substitution dans `preparer`).
 const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
 /// Blocs du service.
-pub const BLOCS_SANTUARIO: &[&str] =
-    &["Entree", "Action", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP", "DecisionTable"];
+pub const BLOCS_SANTUARIO: &[&str] = &[
+    "Entree", "Action", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
+    "DecisionTable",
+];
+/// Période de publication d'une décision inchangée (bloc `Decision`) : energy-manager la
+/// tient pour périmée après quelques périodes sans nouvelle publication.
+pub const PERIODE_DECISION_MS: u64 = 60_000;
 
 /// Broches `in0…in15` et `out0…out7` d'un bloc `DecisionTable` (le nombre d'entrées est
 /// aussi écrit dans l'attribut `#[input(count = 16)]` du bloc).
@@ -458,6 +466,76 @@ impl Block for Action {
                 self.envois.set((self.n as f64).into());
             }
             Err(e) => tracing::warn!("programme {programme} : action non remise au service ({e})"),
+        }
+    }
+}
+
+/// Décision d'un appareil piloté par energy-manager : `appareil` (rôle ou identifiant, fixe),
+/// `valeur` (texte, nombre, ou objet JSON écrit en texte, comme les sorties d'une table),
+/// `raison` (texte, facultatif), `valide` (facultatif : faux → rien n'est publié). Remise au
+/// service à chaque changement et toutes les `PERIODE_DECISION_MS` ; le service la publie,
+/// retenue, sur `<prefixe>/decision/<appareil>` avec l'état de l'automatisme et l'heure.
+/// Une valeur inconnue n'est pas publiée : sans décision fraîche, energy-manager garde ses
+/// propres règles. `publications` : nombre de remises depuis le chargement.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Decision {
+    #[input(kind = "Str")]
+    pub appareil: InputImpl,
+    #[input(kind = "Null")]
+    pub valeur: InputImpl,
+    #[input(kind = "Str")]
+    pub raison: InputImpl,
+    #[input(kind = "Bool")]
+    pub valide: InputImpl,
+    #[output(kind = "Number")]
+    pub publications: OutputImpl,
+    derniere: Option<Json>,
+    derniere_ms: u64,
+    n: u64,
+}
+
+/// Valeur publiée : un texte qui contient un objet ou un tableau JSON (sortie de table) est
+/// rendu comme tel.
+fn valeur_decision(v: &Value) -> Json {
+    match vers_json(v) {
+        Json::String(s) if s.trim_start().starts_with(['{', '[']) => serde_json::from_str(&s).unwrap_or(Json::String(s)),
+        autre => autre,
+    }
+}
+
+impl Block for Decision {
+    async fn execute(&mut self) {
+        if self.derniere_ms == 0 && self.n == 0 {
+            self.publications.set(0.0.into());
+        }
+        self.wait_on_inputs(Duration::from_secs(5)).await;
+        if !ARME.load(Ordering::Relaxed) || booleen(self.valide.value()) == Some(false) {
+            return;
+        }
+        let Some(appareil) = chaine(self.appareil.value()).filter(|a| !a.trim().is_empty()) else { return };
+        let valeur = match self.valeur.value() {
+            None | Some(Value::Null) => return,
+            Some(v) => valeur_decision(v),
+        };
+        let raison = chaine(self.raison.value()).filter(|r| !r.trim().is_empty());
+        let cle = json!([valeur, raison]);
+        let maintenant = maintenant_ms();
+        let change = self.derniere.as_ref() != Some(&cle);
+        if !change && maintenant.saturating_sub(self.derniere_ms) < PERIODE_DECISION_MS {
+            return;
+        }
+        let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
+        match remettre(Message::Decision { id: programme.clone(), appareil, valeur, raison, change }) {
+            Ok(()) => {
+                self.derniere = Some(cle);
+                self.derniere_ms = maintenant;
+                self.n += 1;
+                self.publications.set((self.n as f64).into());
+            }
+            Err(e) => tracing::warn!("programme {programme} : décision non remise au service ({e})"),
         }
     }
 }
@@ -1269,6 +1347,7 @@ fn enregistrer_blocs() -> Result<(), String> {
         let e = |n: &str, r: Result<(), _>| r.map_err(|x| format!("bloc {n} : {x:?}"));
         e("Entree", registry::register::<Entree>())?;
         e("Action", registry::register::<Action>())?;
+        e("Decision", registry::register::<Decision>())?;
         e("OnDelayP", registry::register::<OnDelayP>())?;
         e("OffDelayP", registry::register::<OffDelayP>())?;
         e("OneShotP", registry::register::<OneShotP>())?;
@@ -1358,6 +1437,7 @@ const ENTREES_REQUISES: &[(&str, &str, &[&str])] = &[
     ("santuario", "OneShotP", &["in", "width"]),
     ("santuario", "DeadbandP", &["in", "high", "low"]),
     ("santuario", "Action", &["declencher"]),
+    ("santuario", "Decision", &["valeur"]),
 ];
 
 fn entree_fixe<'a>(b: &'a Json, broche: &str) -> Option<&'a Json> {
@@ -1404,6 +1484,18 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
             let requise = if nom == "Entree" { "cle" } else { "action" };
             if entree_fixe(b, requise).and_then(Json::as_str).is_none() && !cibles.iter().any(|(t, broche)| t == k && broche == requise) {
                 return Err(format!("bloc « {} » : « {requise} » absent", nom_bloc(b, k)));
+            }
+        }
+        if lib == "santuario" && nom == "Decision" {
+            if cibles.iter().any(|(t, broche)| t == k && broche == "appareil") {
+                return Err(format!("bloc « {} » : « appareil » doit être fixe, pas relié", nom_bloc(b, k)));
+            }
+            let a = entree_fixe(b, "appareil")
+                .and_then(Json::as_str)
+                .ok_or_else(|| format!("bloc « {} » : « appareil » absent", nom_bloc(b, k)))?;
+            let id = meta.resoudre(a).ok_or_else(|| format!("bloc « {} » : rôle « {a} » non défini dans « objets »", nom_bloc(b, k)))?;
+            if !id.chars().all(|c| c.is_ascii_alphanumeric() || ":_.-".contains(c)) {
+                return Err(format!("bloc « {} » : appareil « {id} » : lettres, chiffres et « :_.- » seulement", nom_bloc(b, k)));
             }
         }
         if lib == "santuario" && nom == "DecisionTable" {
@@ -1477,6 +1569,21 @@ fn analyser_table(b: &Json, k: &str, meta: &Meta, cibles: &[(String, String)]) -
     Ok(())
 }
 
+/// Appareils dont un programme publie la décision (blocs `Decision`), rôles résolus.
+pub fn appareils_decisions(p: &Json, meta: &Meta) -> Vec<String> {
+    let mut v: Vec<String> = p
+        .get("blocks")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, b)| b.get("lib").and_then(Json::as_str) == Some("santuario") && b.get("name").and_then(Json::as_str) == Some("Decision"))
+        .filter_map(|(_, b)| meta.resoudre(entree_fixe(b, "appareil")?.as_str()?))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 /// Tables référencées par les blocs `DecisionTable` : (bloc, table, version).
 pub fn references_tables(p: &Json) -> Vec<(Uuid, String, i64)> {
     p.get("blocks")
@@ -1526,6 +1633,13 @@ pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
             for (broche, v) in entrees.iter_mut() {
                 if cibles.iter().any(|(t, c)| t == k && c == broche) {
                     v["value"] = Json::Null;
+                }
+            }
+            if nom == "Decision" {
+                if let Some(v) = entrees.get_mut("appareil").and_then(|o| o.get_mut("value")) {
+                    if let Some(id) = v.as_str().and_then(|r| objets.get(r)) {
+                        *v = json!(id);
+                    }
                 }
             }
             if nom == "Entree" {
@@ -1808,6 +1922,31 @@ mod tests {
         o
     }
 
+    /// Canal du service partagé par les tests qui lisent les messages des blocs (un seul
+    /// branchement ; le verrou les fait passer l'un après l'autre).
+    fn canal() -> &'static tokio::sync::Mutex<mpsc::Receiver<Message>> {
+        static C: OnceLock<tokio::sync::Mutex<mpsc::Receiver<Message>>> = OnceLock::new();
+        C.get_or_init(|| {
+            let (tx, rx) = mpsc::channel(4096);
+            brancher(tx);
+            tokio::sync::Mutex::new(rx)
+        })
+    }
+
+    /// Prochaine décision du programme `prog` : (appareil, valeur, raison, changée).
+    async fn decision(rx: &mut mpsc::Receiver<Message>, prog: &str, delai: Duration) -> Option<(String, Json, Option<String>, bool)> {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            match tokio::time::timeout_at(fin, rx.recv()).await {
+                Ok(Some(Message::Decision { id, appareil, valeur, raison, change })) if id == prog => {
+                    return Some((appareil, valeur, raison, change))
+                }
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    }
+
     /// Prochaine action de programme (les messages des tables, d'un autre test lancé en
     /// parallèle sur le même service, sont ignorés).
     async fn action(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, Vec<Json>, Json)> {
@@ -1961,8 +2100,7 @@ mod tests {
     async fn bouilloire_bout_a_bout() {
         fixer_demarrage_ms(0);
         armer();
-        let (tx, mut rx) = mpsc::channel(4096);
-        brancher(tx);
+        let mut rx = canal().lock().await;
         objet("matter:23", json!({"on": true, "power_w": 2000.0}));
         let m = meta();
         let p = bouilloire(300);
@@ -1996,6 +2134,66 @@ mod tests {
         assert!(lm.lire("bouilloire-lm").await.is_err());
         let p = verrou(proprietaires());
         assert!(blocs.iter().all(|b| !p.contains_key(b)));
+    }
+
+    #[test]
+    fn decision_analyse_et_valeur() {
+        let m: Meta =
+            serde_json::from_value(json!({"id": "dec", "nom": "D", "etat": "actif", "objets": {"ce": "lg:chauffe-eau"}})).unwrap();
+        let b = |entrees: Json| json!({"version": 1, "blocks": {D: {"name": "Decision", "lib": "santuario", "inputs": entrees}}, "links": {}});
+        let ok = b(json!({"appareil": {"value": "ce"}, "valeur": {"value": "HEAT_PUMP"}}));
+        assert_eq!(analyser(&ok, &m).unwrap().len(), 1);
+        assert_eq!(appareils_decisions(&ok, &m), vec!["lg:chauffe-eau".to_string()]);
+        assert_eq!(preparer(&ok, &m.objets)["blocks"][D]["inputs"]["appareil"]["value"], json!("lg:chauffe-eau"), "rôle résolu");
+        assert!(analyser(&b(json!({"valeur": {"value": 1}})), &m).unwrap_err().contains("« appareil » absent"));
+        assert!(analyser(&b(json!({"appareil": {"value": "clim"}, "valeur": {"value": 1}})), &m).unwrap_err().contains("rôle « clim »"));
+        assert!(analyser(&b(json!({"appareil": {"value": "toshiba:Shorai 31"}, "valeur": {"value": 1}})), &m)
+            .unwrap_err()
+            .contains("lettres, chiffres"));
+        assert!(analyser(&b(json!({"appareil": {"value": "ce"}})), &m).unwrap_err().contains("« valeur » ni reliée ni fixée"), "actif");
+        let mut relie = b(json!({"appareil": {"value": "ce"}, "valeur": {"value": 1}}));
+        relie["blocks"][G] = json!({"name": "Not", "lib": "core", "inputs": {"in": {"value": true}}});
+        relie["links"] = Json::Object([lien(1, G, "out", D, "appareil")].into_iter().collect());
+        assert!(analyser(&relie, &m).unwrap_err().contains("« appareil » doit être fixe"));
+        assert_eq!(valeur_decision(&Value::from("{\"action\": \"on\", \"preset\": \"eco\"}")), json!({"action": "on", "preset": "eco"}));
+        assert_eq!(valeur_decision(&Value::from("HEAT_PUMP")), json!("HEAT_PUMP"));
+        assert_eq!(valeur_decision(&Value::from(2.0)), json!(2));
+    }
+
+    /// Décision remise au service : au chargement, à chaque changement, pas de répétition avant
+    /// la période ; `valide` à faux : rien.
+    #[tokio::test]
+    async fn decision_publiee() {
+        fixer_demarrage_ms(0);
+        armer();
+        let mut rx = canal().lock().await;
+        objet("test:dec", json!({"mode": "HEAT_PUMP"}));
+        let m: Meta =
+            serde_json::from_value(json!({"id": "dec", "nom": "D", "objets": {"ce": "lg:chauffe-eau", "src": "test:dec"}})).unwrap();
+        let u = |k: u32| format!("00000000-0000-4000-8555-{k:012}");
+        let (e, d, o) = (u(1), u(2), u(3));
+        let mut blocs = serde_json::Map::new();
+        blocs.insert(e.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "src"}, "cle": {"value": "mode"}}}));
+        blocs.insert(d.clone(), json!({"name": "Decision", "lib": "santuario", "inputs": {"appareil": {"value": "ce"}, "raison": {"value": "essai"}}}));
+        blocs.insert(o.clone(), json!({"name": "Decision", "lib": "santuario", "inputs": {
+            "appareil": {"value": "test:dec"}, "valeur": {"value": "{\"action\": \"on\"}"}, "valide": {"value": false}}}));
+        let id = "00000000-0000-4000-9555-000000000001";
+        let liens = json!({id: {"id": id, "sourceBlockUuid": e, "targetBlockUuid": d, "sourceBlockPinName": "texte", "targetBlockPinName": "valeur"}});
+        let p = json!({"version": 1, "blocks": blocs, "links": liens});
+        let uuids = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("dec", preparer(&p, &m.objets), uuids, Vec::new(), Vec::new()).await.unwrap();
+
+        let (appareil, valeur, raison, change) = decision(&mut rx, "dec", Duration::from_secs(8)).await.expect("décision au chargement");
+        assert_eq!((appareil.as_str(), valeur, raison.as_deref(), change), ("lg:chauffe-eau", json!("HEAT_PUMP"), Some("essai"), true));
+        assert!(decision(&mut rx, "dec", Duration::from_millis(2500)).await.is_none(), "ni répétition avant la période, ni décision « valide » à faux");
+        objet("test:dec", json!({"mode": "TURBO"}));
+        let (_, valeur, _, change) = decision(&mut rx, "dec", Duration::from_secs(8)).await.expect("décision changée");
+        assert_eq!((valeur, change), (json!("TURBO"), true));
+        let direct = lm.lire("dec").await.unwrap();
+        assert_eq!(direct["blocks"][&d]["outputs"]["publications"]["value"], json!(2));
+        assert_eq!(direct["blocks"][&o]["outputs"]["publications"]["value"], json!(0));
+        lm.arreter("dec").await;
     }
 
     /// L'exemple livré (A3 en blocs) : sous 1 300 W pas de coupure, au-dessus coupure puis
@@ -2227,7 +2425,7 @@ mod tests {
 
     /// Critère de la phase 2 : une table évaluée par un bloc `DecisionTable` donne les mêmes
     /// sorties que le graphe JDM seul, sur tous les cas de test des tables en service
-    /// (chauffe-eau, Shorai 31, 32, 33). Objets donnés par la copie du catalogue (comme en
+    /// (chauffe-eau, Shorai 31, 32, 33, décision Shorai). Objets donnés par la copie du catalogue (comme en
     /// service), le reste de l'entrée du cas de test par `contexte`.
     #[tokio::test]
     async fn table_comme_le_graphe_seul() {
@@ -2236,7 +2434,7 @@ mod tests {
         let lm = MoteurLm::demarrer().unwrap();
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let mut cas = 0;
-        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json"] {
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json"] {
             let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
             let table = Arc::new(TableRef {
                 id: a.meta.id.clone(),
@@ -2302,6 +2500,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 9 + 3 * 11, "cas de test rejoués");
+        assert_eq!(cas, 9 + 3 * 11 + 19, "cas de test rejoués");
     }
 }

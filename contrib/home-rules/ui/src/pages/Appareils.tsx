@@ -243,6 +243,7 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
             <Space key={a.id} size={6} wrap>
               <a href={lienAut(a)}>{a.nom}</a>
               <Tag color={COULEUR_ETAT[a.etat]}>{a.etat}</Tag>
+              {a.prioritaire && <Tag color="volcano">prioritaire</Tag>}
               {a.genre === 'programme' && <Tag>Logic-Mesh</Tag>}
               <Typography.Text type="secondary" className="hr-petit">
                 rôle {roles.map((r) => `« ${r} »`).join(', ')}
