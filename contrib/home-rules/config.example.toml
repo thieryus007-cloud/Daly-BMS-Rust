@@ -95,6 +95,76 @@ energie_jour_kwh = "santuario/tasmota/tongou_B459B8/energy_today"
 [objets_mqtt.moyennes]
 power_w = [300]
 
+# Objets de daly-bms-server (un par BMS, compteur ET112, prise Tasmota) : un pointeur JSON
+# après « # » lit un champ du message. Les séries d'historique en sont déduites (contrats-socle
+# § 2.2) ; l'âge vient de daly-bms-server, qui republie chaque seconde son dernier relevé.
+[[objets_mqtt]]
+id = "bms:1"
+nom = "BMS-360Ah"
+genre = "batterie"
+[objets_mqtt.valeurs]
+soc_pct = "santuario/bms/1/status#/Soc"
+soh_pct = "santuario/bms/1/status#/Soh"
+voltage_v = "santuario/bms/1/status#/Dc/Voltage"
+current_a = "santuario/bms/1/status#/Dc/Current"
+power_w = "santuario/bms/1/status#/Dc/Power"
+capacite_ah = "santuario/bms/1/status#/Capacity"
+autonomie_s = "santuario/bms/1/status#/TimeToGo"
+equilibrage = "santuario/bms/1/status#/Balancing"
+cellule_max_v = "santuario/bms/1/status#/System/MaxCellVoltage"
+cellule_min_v = "santuario/bms/1/status#/System/MinCellVoltage"
+temp_max_c = "santuario/bms/1/status#/System/MaxCellTemperature"
+temp_min_c = "santuario/bms/1/status#/System/MinCellTemperature"
+temp_mos_c = "santuario/bms/1/status#/System/MOSTemperature"
+cycles = "santuario/bms/1/status#/History/ChargeCycles"
+charge_autorisee = "santuario/bms/1/status#/Io/AllowToCharge"
+decharge_autorisee = "santuario/bms/1/status#/Io/AllowToDischarge"
+alarmes = "santuario/bms/1/status#/Alarms"
+
+# Compteur ET112 : grid/<n> ou pvinverter/<n>, n = adresse Modbus du compteur.
+[[objets_mqtt]]
+id = "et112:8"
+nom = "ET112-Maison"
+genre = "energie"
+[objets_mqtt.valeurs]
+power_w = "santuario/grid/8/venus#/Ac/Power"
+voltage_v = "santuario/grid/8/venus#/Ac/L1/Voltage"
+current_a = "santuario/grid/8/venus#/Ac/L1/Current"
+energie_import_kwh = "santuario/grid/8/venus#/Ac/Energy/Forward"
+energie_export_kwh = "santuario/grid/8/venus#/Ac/Energy/Reverse"
+
+# Prise Tasmota : <tasmota_id> de [[tasmota]] dans la configuration de daly-bms-server ;
+# série à déclarer dans series.json (tasmota_power_w{id="<id>"}).
+# [[objets_mqtt]]
+# id = "tasmota:7"
+# nom = "DEYE"
+# genre = "prise"
+# [objets_mqtt.valeurs]
+# power_w = "santuario/tasmota/<tasmota_id>/power"
+# energie_jour_kwh = "santuario/tasmota/<tasmota_id>/energy_today"
+# relais = "santuario/tasmota/<tasmota_id>/state"
+
+[[objets_mqtt]]
+id = "ats:chint"
+nom = "Commutateur de sources (ATS)"
+genre = "energie"
+[objets_mqtt.valeurs]
+source = "santuario/ats/source"   # 0 aucune, 1 source 1, 2 source 2
+mode = "santuario/ats/mode"       # 0 manuel, 1 automatique
+
+# Bilan publié par energy-manager.
+[[objets_mqtt]]
+id = "energie:bilan"
+nom = "Bilan énergie"
+genre = "energie"
+[objets_mqtt.valeurs]
+maison_w = "santuario/em/solar#/house_power_w"
+solaire_w = "santuario/em/solar#/solar_total_w"
+micro_onduleurs_w = "santuario/em/solar#/pvinv_power_w"
+pv_dc_w = "santuario/em/solar#/dc_pv_power_w"
+mppt_w = "santuario/em/solar#/mppt_power_w"
+rendement_jour_kwh = "santuario/em/solar#/total_yield_kwh"
+
 # Climatiseurs : état de l'unité, réglage et statut de la règle d'hiver d'energy-manager.
 [[objets_mqtt]]
 id = "toshiba:Shorai-31"

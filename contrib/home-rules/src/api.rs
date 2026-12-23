@@ -282,6 +282,7 @@ async fn fichier(State(e): State<Partage>, uri: Uri) -> Response {
 /// Routes du socle de supervision : registre des points, valeurs qualifiées, export de
 /// l'historique (séries de daly-bms-server). Lecture seule.
 mod routes_socle {
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use axum::http::{header, StatusCode};
@@ -291,9 +292,10 @@ mod routes_socle {
     use serde_json::{json, Value};
     use socle::qualite::ReleveValeurs;
     use socle::registre::{Point, Registre};
+    use socle::Service;
 
     use super::{demander_valeur, erreur, ParamsSocle, Partage};
-    use crate::registre::{champ_csv, registre_csv, releve_csv};
+    use crate::registre::{champ_csv, registre_csv, releve_csv, requalifier};
     use crate::runtime::Requete;
 
     /// Période la plus longue d'un export.
@@ -336,6 +338,30 @@ mod routes_socle {
         }
     }
 
+    /// Âge de chaque source de daly-bms-server ; vide s'il ne répond pas (la qualité reste
+    /// alors celle des messages MQTT).
+    async fn ages_sources(base: &str) -> BTreeMap<String, f64> {
+        let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(3)).build() else { return BTreeMap::new() };
+        let url = format!("{}/api/v1/query", base.trim_end_matches('/'));
+        let Ok(rep) = client.get(url).query(&[("query", "source_last_update_age_seconds")]).send().await else {
+            return BTreeMap::new();
+        };
+        let Ok(corps) = rep.json::<Value>().await else { return BTreeMap::new() };
+        corps
+            .pointer("/data/result")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| {
+                        let s = r.pointer("/metric/source")?.as_str()?.to_string();
+                        let age = r.pointer("/value/1")?.as_str()?.parse::<f64>().ok()?;
+                        age.is_finite().then_some((s, age))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub async fn valeurs(e: &Partage, p: ParamsSocle) -> Response {
         let mut v = match demander_valeur(e, Requete::Socle { filtre: p.filtre(), valeurs: true }).await {
             Ok(v) => v,
@@ -344,12 +370,17 @@ mod routes_socle {
         let (Some(r), Some(vals)) = (v.get_mut("registre").map(Value::take), v.get_mut("valeurs").map(Value::take)) else {
             return erreur(StatusCode::INTERNAL_SERVER_ERROR, "réponse du service incomplète");
         };
-        if !p.csv() {
-            return Json(vals).into_response();
+        let (r, mut vals) = match (lire::<Registre>(r), lire::<ReleveValeurs>(vals)) {
+            (Ok(r), Ok(v)) => (r, v),
+            (Err(x), _) | (_, Err(x)) => return x,
+        };
+        if r.points.iter().any(|p| p.source.service == Service::DalyBmsServer) {
+            requalifier(&r, &mut vals, &ages_sources(&e.historique).await);
         }
-        match (lire::<Registre>(r), lire::<ReleveValeurs>(vals)) {
-            (Ok(r), Ok(v)) => csv(releve_csv(&r, &v), "socle-valeurs"),
-            (Err(x), _) | (_, Err(x)) => x,
+        if p.csv() {
+            csv(releve_csv(&r, &vals), "socle-valeurs")
+        } else {
+            Json(vals).into_response()
         }
     }
 

@@ -85,7 +85,6 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
         ("ble", "yaw") => m("Lacet", N, Some(Degre), &["sensor"]),
 
         // Victron (SmartShunt, MultiPlus) et MPPT global.
-        ("victron", "soc_pct") => m("État de charge", N, Some(Pourcent), &["sensor", "soc", "battery"]),
         ("victron", "time_to_go_s") => m("Autonomie", N, Some(Seconde), &["sensor", "duration", "battery"]),
         ("victron", "ignore_ac_in") => m("Entrée AC ignorée", N, None, &["sensor", "inverter"]),
         ("victron", "pv_w") => m("Production PV", N, Some(Watt), &["sensor", "power", "pv"]),
@@ -142,6 +141,30 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
         ("lg", "relais") => m("Relais", N, None, &["sensor", "water", "elec"]),
         ("lg", "energie_jour_kwh") => m("Énergie du jour", N, Some(KilowattHeure), &["sensor", "energy", "water"]),
 
+        // Commutateur de sources (ATS) et bilan énergétique d'energy-manager.
+        ("ats", "source") => Some(Modele {
+            libelle: "Source active",
+            type_valeur: TypeValeur::Enum,
+            unite: None,
+            etiquettes: &["sensor", "elec", "mode"],
+            calcul: false,
+            enumeration: &[(0, "aucune"), (1, "source 1"), (2, "source 2")],
+        }),
+        ("ats", "mode") => Some(Modele {
+            libelle: "Mode du commutateur",
+            type_valeur: TypeValeur::Enum,
+            unite: None,
+            etiquettes: &["elec", "mode"],
+            calcul: false,
+            enumeration: &[(0, "manuel"), (1, "automatique")],
+        }),
+        ("energie", "maison_w") => m("Consommation de la maison", N, Some(Watt), &["sensor", "power", "load", "elec"]),
+        ("energie", "solaire_w") => m("Production solaire totale", N, Some(Watt), &["sensor", "power", "pv"]),
+        ("energie", "micro_onduleurs_w") => m("Micro-onduleurs", N, Some(Watt), &["sensor", "power", "pv", "inverter"]),
+        ("energie", "pv_dc_w") => m("PV continu (MPPT)", N, Some(Watt), &["sensor", "power", "pv", "charger"]),
+        ("energie", "mppt_w") => m("Chargeurs MPPT", N, Some(Watt), &["sensor", "power", "pv", "charger"]),
+        ("energie", "rendement_jour_kwh") => m("Production solaire du jour", N, Some(KilowattHeure), &["sensor", "energy", "pv"]),
+
         ("capteur", "irradiance_wm2") => {
             m("Irradiance", N, Some(WattParM2), &["sensor", "irradiance", "weather", "outside"])
         }
@@ -169,6 +192,26 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
         (_, "hue_deg") => m("Teinte", N, Some(Degre), &["light"]),
         (_, "saturation_pct") => m("Saturation", N, Some(Pourcent), &["light"]),
         (_, "reboot_count") => m("Redémarrages", N, None, &["diag"]),
+        // Batteries (BMS Daly, SmartShunt).
+        (_, "soc_pct") => m("État de charge", N, Some(Pourcent), &["sensor", "soc", "battery"]),
+        (_, "soh_pct") => m("État de santé", N, Some(Pourcent), &["sensor", "battery", "diag"]),
+        (_, "autonomie_s") => m("Autonomie", N, Some(Seconde), &["sensor", "duration", "battery"]),
+        (_, "capacite_ah") => m("Capacité restante", N, Some(AmpereHeure), &["sensor", "battery"]),
+        (_, "cellule_max_v") => m("Cellule la plus haute", N, Some(Volt), &["sensor", "volt", "battery"]),
+        (_, "cellule_min_v") => m("Cellule la plus basse", N, Some(Volt), &["sensor", "volt", "battery"]),
+        (_, "temp_max_c") => m("Température maximale", N, Some(DegreCelsius), &["sensor", "temp", "battery"]),
+        (_, "temp_min_c") => m("Température minimale", N, Some(DegreCelsius), &["sensor", "temp", "battery"]),
+        (_, "temp_mos_c") => m("Température des MOS", N, Some(DegreCelsius), &["sensor", "temp", "battery", "diag"]),
+        (_, "cycles") => m("Cycles de charge", N, None, &["battery", "diag"]),
+        (_, "equilibrage") => m("Équilibrage", N, None, &["battery", "diag"]),
+        (_, "charge_autorisee") => m("Charge autorisée", N, None, &["battery"]),
+        (_, "decharge_autorisee") => m("Décharge autorisée", N, None, &["battery"]),
+        (_, "alarmes") => m("Alarmes", O, None, &["battery", "diag"]),
+        // Compteurs et prises.
+        (_, "energie_import_kwh") => m("Énergie importée", N, Some(KilowattHeure), &["sensor", "energy", "elec", "meter"]),
+        (_, "energie_export_kwh") => m("Énergie exportée", N, Some(KilowattHeure), &["sensor", "energy", "elec", "meter"]),
+        (_, "energie_jour_kwh") => m("Énergie du jour", N, Some(KilowattHeure), &["sensor", "energy", "elec"]),
+        (_, "relais") => m("Relais", N, None, &["sensor", "elec"]),
         _ => None,
     }
 }
@@ -208,9 +251,10 @@ fn service_du_sujet(s: &str) -> Service {
         Service::EnergyManager
     } else if s.starts_with("santuario/toshiba/") {
         Service::ToshibaSuzumiRs
-    } else if s.starts_with("santuario/tasmota/") {
-        Service::Tasmota
-    } else if s.starts_with("santuario/irradiance/") {
+    } else if ["santuario/tasmota/", "santuario/irradiance/", "santuario/bms/", "santuario/et112/", "santuario/grid/", "santuario/pvinverter/", "santuario/ats/"]
+        .iter()
+        .any(|p| s.starts_with(p))
+    {
         Service::DalyBmsServer
     } else if s.starts_with("santuario/matter/") {
         Service::MatterGateway
@@ -226,9 +270,13 @@ fn etiquette_promql(v: &str) -> String {
     v.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// Série de daly-bms-server qui historise la même valeur, d'après le sujet MQTT.
-fn serie_du_sujet(sujet: &str, cle: &str) -> Option<String> {
+/// Série de daly-bms-server qui historise la même valeur, d'après le sujet MQTT et, pour un
+/// message JSON, le pointeur de la valeur.
+fn serie_du_sujet(sujet: &str, pointeur: Option<&str>, cle: &str) -> Option<String> {
     let p: Vec<&str> = sujet.split('/').collect();
+    if let Some(ptr) = pointeur {
+        return serie_du_pointeur(&p, ptr);
+    }
     let nom = match p.as_slice() {
         ["N", _, "battery", _, "Soc"] => "venus_shunt_soc_percent",
         ["N", _, "battery", _, "Dc", "0", "Power"] => "venus_shunt_power_w",
@@ -239,6 +287,7 @@ fn serie_du_sujet(sujet: &str, cle: &str) -> Option<String> {
         ["santuario", "em", "water_heater", "temp"] => "wh_current_temp_c",
         ["santuario", "em", "water_heater", "target"] => "wh_target_temp_c",
         ["santuario", "em", "water_heater", "mode"] => "wh_mode",
+        ["santuario", "ats", "mode"] => "ats_sw_mode",
         ["santuario", "toshiba_rules", "room", zone] => {
             return Some(format!("toshiba_room_temp_c{{zone=\"{}\"}}", etiquette_promql(zone)))
         }
@@ -257,6 +306,105 @@ fn serie_du_sujet(sujet: &str, cle: &str) -> Option<String> {
         _ => return None,
     };
     Some(nom.to_string())
+}
+
+/// Valeur d'un message JSON : BMS (`santuario/bms/<n>/status`), compteurs ET112 au format
+/// Venus (`santuario/grid|pvinverter/<adresse>/venus`), bilan solaire (`santuario/em/solar`).
+fn serie_du_pointeur(p: &[&str], ptr: &str) -> Option<String> {
+    match p {
+        ["santuario", "bms", n, "status"] => {
+            let nom = match ptr {
+                "/Soc" => "bms_soc",
+                "/Soh" => "bms_soh",
+                "/Dc/Voltage" => "bms_voltage",
+                "/Dc/Current" => "bms_current",
+                "/Dc/Power" => "bms_power",
+                "/Capacity" => "bms_capacity_remaining_ah",
+                "/TimeToGo" => "bms_time_to_go_secs",
+                "/Balancing" => "bms_balancing_active",
+                "/System/MaxCellVoltage" => "bms_max_cell_voltage",
+                "/System/MinCellVoltage" => "bms_min_cell_voltage",
+                "/System/MaxCellTemperature" => "bms_temp_max",
+                "/System/MinCellTemperature" => "bms_temp_min",
+                "/System/MOSTemperature" => "bms_mos_temp_c",
+                "/History/ChargeCycles" => "bms_charge_cycles",
+                _ => return None,
+            };
+            let n: u32 = n.parse().ok()?;
+            Some(format!("{nom}{{bms_id=\"0x{n:02X}\"}}"))
+        }
+        ["santuario", "grid" | "pvinverter", n, "venus"] => {
+            let n: u32 = n.parse().ok()?;
+            let etiquette = format!("{{address=\"0x{n:02X}\"}}");
+            // daly-bms-server garde l'énergie en Wh, Venus la publie en kWh.
+            Some(match ptr {
+                "/Ac/Power" => format!("et112_power_w{etiquette}"),
+                "/Ac/L1/Voltage" => format!("et112_voltage_v{etiquette}"),
+                "/Ac/L1/Current" => format!("et112_current_a{etiquette}"),
+                "/Ac/Energy/Forward" => format!("et112_energy_import_wh{etiquette} / 1000"),
+                "/Ac/Energy/Reverse" => format!("et112_energy_export_wh{etiquette} / 1000"),
+                _ => return None,
+            })
+        }
+        ["santuario", "em", "solar"] => Some(
+            match ptr {
+                "/house_power_w" => "house_power_w",
+                "/solar_total_w" => "solar_total_w",
+                "/pvinv_power_w" => "pvinv_power_w",
+                "/dc_pv_power_w" => "dc_pv_power_w",
+                "/total_yield_kwh" => "solar_yield_kwh",
+                _ => return None,
+            }
+            .to_string(),
+        ),
+        _ => None,
+    }
+}
+
+/// Source de fraîcheur de daly-bms-server (`source_last_update_age_seconds{source=…}`)
+/// d'une de ses séries : `bms_0x01`, `et112_0x08`, `tasmota_7`, `ats`, `irradiance`.
+pub fn source_fraicheur(serie: &str) -> Option<String> {
+    let s = serie.trim_start_matches("sum(");
+    let nom = &s[..s.find(['{', ' ', ')']).unwrap_or(s.len())];
+    let etiquette = |e: &str| -> Option<String> {
+        let debut = s.find(&format!("{e}=\""))? + e.len() + 2;
+        let fin = s[debut..].find('"')? + debut;
+        Some(s[debut..fin].to_ascii_lowercase())
+    };
+    if nom.starts_with("bms_") {
+        etiquette("bms_id").map(|a| format!("bms_{a}"))
+    } else if nom.starts_with("et112_") {
+        etiquette("address").map(|a| format!("et112_{a}"))
+    } else if nom.starts_with("tasmota_") {
+        etiquette("id").map(|i| format!("tasmota_{i}"))
+    } else if nom.starts_with("ats_") {
+        Some("ats".into())
+    } else if nom == "irradiance_wm2" {
+        Some("irradiance".into())
+    } else {
+        None
+    }
+}
+
+/// daly-bms-server republie à chaque tour (1 s) son dernier relevé, frais ou non : pour ses
+/// points, l'âge retenu est le plus grand de l'âge MQTT et de l'âge de la source chez lui.
+pub fn requalifier(r: &Registre, v: &mut ReleveValeurs, ages_sources: &BTreeMap<String, f64>) {
+    let points: BTreeMap<&str, &Point> = r.points.iter().map(|p| (p.id.as_str(), p)).collect();
+    for x in &mut v.valeurs {
+        let (Some(p), Some(age)) = (points.get(x.point.as_str()), x.age_s) else { continue };
+        if p.source.service != Service::DalyBmsServer {
+            continue;
+        }
+        let Some(a) = p.source.serie.as_deref().and_then(source_fraicheur).and_then(|s| ages_sources.get(&s).copied())
+        else {
+            continue;
+        };
+        if a > age {
+            x.age_s = Some(a);
+            x.ts = Some(v.ts - (a * 1000.0) as i64);
+            x.qualite = p.qualifier(Some(a), x.disponible.unwrap_or(true));
+        }
+    }
 }
 
 /// Point commandé par energy-manager (seul à écrire sur l'appareil) : clés de l'état Toshiba
@@ -393,9 +541,7 @@ impl Contexte<'_> {
                 _ => {
                     if let Some((sujet, pointeur)) = om.and_then(|om| sujet_mqtt(om, cle)) {
                         source.service = service_du_sujet(&sujet);
-                        if pointeur.is_none() {
-                            source.serie = serie_du_sujet(&sujet, cle);
-                        }
+                        source.serie = serie_du_sujet(&sujet, pointeur.as_deref(), cle);
                         if let Some(role) = commande_em(&sujet, cle) {
                             if !etiquettes.iter().any(|e| e == role) {
                                 etiquettes.retain(|e| e != "sensor");
@@ -635,6 +781,31 @@ genre = "chauffe-eau"
 mode = "santuario/em/water_heater/mode"
 power_w = "santuario/tasmota/tongou_X/power"
 
+[[objets_mqtt]]
+id = "bms:1"
+nom = "BMS-360Ah"
+genre = "batterie"
+[objets_mqtt.valeurs]
+soc_pct = "santuario/bms/1/status#/Soc"
+cellule_max_v = "santuario/bms/1/status#/System/MaxCellVoltage"
+alarmes = "santuario/bms/1/status#/Alarms"
+
+[[objets_mqtt]]
+id = "et112:8"
+nom = "ET112-Maison"
+genre = "energie"
+[objets_mqtt.valeurs]
+power_w = "santuario/grid/8/venus#/Ac/Power"
+energie_import_kwh = "santuario/grid/8/venus#/Ac/Energy/Forward"
+
+[[objets_mqtt]]
+id = "energie:bilan"
+nom = "Bilan"
+genre = "energie"
+[objets_mqtt.valeurs]
+maison_w = "santuario/em/solar#/house_power_w"
+rendement_jour_kwh = "santuario/em/solar#/total_yield_kwh"
+
 [mppt]
 instances = [273, 288]
 "##,
@@ -673,6 +844,9 @@ instances = [273, 288]
             objet("matter:2", "matter", "lampe", true, json!({"on": true, "brightness_pct": 50.0, "onoff_ep": 1, "color_temp_mireds": 370})),
             objet("matter:8", "matter", "prise", false, json!({"on": true, "power_w": 56.0})),
             objet("ble:abc", "ble", "capteur", true, json!({"temperature": 4.3, "name": "XIAO", "last_seen": 1000, "via": "x"})),
+            objet("bms:1", "mqtt", "batterie", true, json!({"soc_pct": 93.4, "cellule_max_v": 3.322, "alarmes": {"LowSoc": 0}})),
+            objet("et112:8", "mqtt", "energie", true, json!({"power_w": 573.4, "energie_import_kwh": 6299.2})),
+            objet("energie:bilan", "mqtt", "energie", true, json!({"maison_w": 615.2, "rendement_jour_kwh": 24.59})),
         ] {
             c.insert(o.id.clone(), o);
         }
@@ -753,7 +927,7 @@ instances = [273, 288]
         assert_eq!(mode.type_valeur, TypeValeur::Enum);
         assert_eq!(mode.valeurs.len(), 3);
         assert_eq!(mode.etiquettes[0], "cmd");
-        assert_eq!(r.point("lg:chauffe-eau/power_w").map(|p| p.source.service), Some(Service::Tasmota));
+        assert_eq!(r.point("lg:chauffe-eau/power_w").map(|p| p.source.service), Some(Service::DalyBmsServer));
 
         let pv = r.point("victron:mppt/pv_w").expect("pv");
         assert_eq!(pv.nature, Nature::Calcul);
@@ -761,6 +935,48 @@ instances = [273, 288]
 
         let ble = r.point("ble:abc/temperature").expect("ble");
         assert_eq!((ble.source.service, ble.fraicheur_s), (Service::BleGateway, FRAICHEUR_BLE_S));
+    }
+
+    #[test]
+    fn points_de_daly_bms_server() {
+        let r = construire(BTreeMap::new());
+        let serie = |id: &str| r.point(id).and_then(|p| p.source.serie.clone()).unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(serie("bms:1/soc_pct"), "bms_soc{bms_id=\"0x01\"}");
+        assert_eq!(serie("bms:1/cellule_max_v"), "bms_max_cell_voltage{bms_id=\"0x01\"}");
+        assert_eq!(serie("et112:8/power_w"), "et112_power_w{address=\"0x08\"}");
+        assert_eq!(serie("et112:8/energie_import_kwh"), "et112_energy_import_wh{address=\"0x08\"} / 1000");
+        assert_eq!(serie("energie:bilan/rendement_jour_kwh"), "solar_yield_kwh");
+        let alarmes = r.point("bms:1/alarmes").expect("alarmes");
+        assert_eq!((alarmes.type_valeur, alarmes.source.serie.as_deref()), (TypeValeur::Objet, None));
+        let soc = r.point("bms:1/soc_pct").expect("soc");
+        assert_eq!((soc.unite, soc.source.service), (Some(Unite::Pourcent), Service::DalyBmsServer));
+        assert_eq!(r.point("energie:bilan/maison_w").map(|p| p.source.service), Some(Service::EnergyManager));
+        assert_eq!(r.point("et112:8/energie_import_kwh").and_then(|p| p.unite), Some(Unite::KilowattHeure));
+    }
+
+    #[test]
+    fn fraicheur_des_sources_de_daly_bms_server() {
+        assert_eq!(source_fraicheur("bms_soc{bms_id=\"0x01\"}").as_deref(), Some("bms_0x01"));
+        assert_eq!(source_fraicheur("et112_energy_import_wh{address=\"0x0A\"} / 1000").as_deref(), Some("et112_0x0a"));
+        assert_eq!(source_fraicheur("tasmota_power_w{id=\"6\"}").as_deref(), Some("tasmota_6"));
+        assert_eq!(source_fraicheur("ats_sw_mode").as_deref(), Some("ats"));
+        assert_eq!(source_fraicheur("sum(venus_mppt_power_w{instance=~\"273\"})"), None);
+
+        let mut s = BTreeMap::new();
+        s.insert("lg:chauffe-eau/power_w".to_string(), Some("tasmota_power_w{id=\"6\"}".to_string()));
+        let r = construire(s);
+        let mut v = releve(&r, &catalogue(), 1_100_000);
+        let ages = BTreeMap::from([("bms_0x01".to_string(), 400.0), ("tasmota_6".to_string(), 30.0)]);
+        requalifier(&r, &mut v, &ages);
+        assert!(v.valider().is_empty());
+        let x = |id: &str| v.valeurs.iter().find(|x| x.point == id).cloned().expect(id);
+        // Relevé BMS figé depuis 400 s, republié chaque seconde : périmé.
+        assert_eq!((x("bms:1/soc_pct").qualite, x("bms:1/soc_pct").age_s), (Qualite::Perimee, Some(400.0)));
+        assert_eq!(x("bms:1/soc_pct").ts, Some(1_100_000 - 400_000));
+        // Âge de la source plus petit que l'âge MQTT : inchangé (100 s, mesurée).
+        assert_eq!((x("lg:chauffe-eau/power_w").qualite, x("lg:chauffe-eau/power_w").age_s), (Qualite::Mesuree, Some(100.0)));
+        // Point d'un autre service : jamais touché.
+        assert_eq!(x("victron:smartshunt/soc_pct").age_s, Some(100.0));
     }
 
     #[test]

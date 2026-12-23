@@ -15,6 +15,9 @@ export function resumeEtat(o: Objet): string {
     p.push(e.power ? `marche ${e.mode ?? ''} ${e.preset ?? ''} ${e.target_temp ?? ''} °C`.replace(/\s+/g, ' ') : 'arrêt');
   if (typeof e.soc_pct === 'number') p.push(`SOC ${n(e.soc_pct)} %`);
   if (typeof e.pv_w === 'number') p.push(`${n(e.pv_w)} W PV`);
+  if (typeof e.maison_w === 'number') p.push(`maison ${n(e.maison_w)} W`);
+  if (typeof e.solaire_w === 'number') p.push(`solaire ${n(e.solaire_w)} W`);
+  if (o.genre === 'prise' && typeof e.relais === 'number') p.push(e.relais ? 'marche' : 'arrêt');
   if (typeof e.bridees === 'number' && e.bridees > 0) p.push(`${e.bridees} bridé(s)`);
   if (typeof e.irradiance_wm2 === 'number') p.push(`${n(e.irradiance_wm2)} W/m²`);
   if (typeof e.temp_c === 'number') p.push(`cuve ${n(e.temp_c)} °C`);
