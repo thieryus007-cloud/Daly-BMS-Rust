@@ -447,13 +447,16 @@ messages seulement en actif.
    `energy-manager`/`automatismes` par appareil, décision appliquée seulement si `etat` =
    `actif` et fraîche, garde-fous gardés, retour automatique à ses règles sinon ; bascule un
    appareil à la fois (LG, Shorai-33, 31, 32) avec un essai de retour à chaque fois ; règles
-   d'`energy-manager` gardées en secours. Shorai-31 et Shorai-32 ne prennent pas la consigne
-   19 °C depuis le 22/12 (écriture acquittée, relues 18 et 20 °C ; cause côté unité ou firmware
-   non établie) : `energy-manager` la tient pour « non prise » et ne la renvoie qu'une fois
-   toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2), statut « En marche … · non
-   pris par l'unité … », parité home-rules « identique ». Binaire `energy-manager` de 201bddb
-   installé le 23/12 16:12 UTC ; retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus`
-   puis `sudo systemctl restart energy-manager`.
+   d'`energy-manager` gardées en secours. Consigne des Shorai : les unités prennent les
+   consignes écrites, mais le firmware `toshiba-suzumi-rs` ne relit plus la valeur après une
+   écriture (relecture unique 100 ms après, sans réponse) ; la consigne publiée reste celle lue
+   au démarrage de la carte (vérifié sur Shorai-31 : 20 °C écrits, 18 °C publiés, 20 °C relus
+   au redémarrage). `energy-manager` voit donc une consigne « non prise » et ne la renvoie
+   qu'une fois toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
+   « identique ». Correctif du firmware (relecture différée et périodique des réglages) en
+   essai sur Shorai-31. Binaire `energy-manager` de 201bddb installé le 23/12 16:12 UTC ;
+   retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
+   `sudo systemctl restart energy-manager`.
 
 ## 7. Opérations courantes
 
