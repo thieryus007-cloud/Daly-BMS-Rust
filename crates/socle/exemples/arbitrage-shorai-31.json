@@ -1,0 +1,42 @@
+{
+  "schema": "socle.arbitrage/1",
+  "appareil": "toshiba:Shorai-31",
+  "ts": 1798048800000,
+  "propositions": [
+    {
+      "niveau": "automatisme",
+      "auteur": "home-rules:shorai-31-programme",
+      "valeur": { "action": "on", "mode": "heat", "preset": "eco", "power_level": 50, "target_temp": 19 },
+      "raison": "créneau jusqu'à 00:00, régulation 16-18 °C (relance)",
+      "ts": 1798048790000,
+      "expire_ts": 1798048970000,
+      "observation": true
+    },
+    {
+      "niveau": "regles",
+      "auteur": "energy-manager",
+      "valeur": { "action": "on", "mode": "heat", "preset": "eco", "power_level": 50, "target_temp": 19 },
+      "raison": "En marche chauffage ECO 50 % 19 °C jusqu'à 00:00 · régulation 16-18 °C, unité 12.0 °C (relance)",
+      "ts": 1798048800000,
+      "expire_ts": 1798048860000
+    }
+  ],
+  "retenue": {
+    "niveau": "regles",
+    "auteur": "energy-manager",
+    "valeur": { "action": "on", "mode": "heat", "preset": "eco", "power_level": 50, "target_temp": 19 },
+    "raison": "En marche chauffage ECO 50 % 19 °C jusqu'à 00:00 · régulation 16-18 °C, unité 12.0 °C (relance)",
+    "ts": 1798048800000,
+    "expire_ts": 1798048860000
+  },
+  "retenue_si_actif": {
+    "niveau": "automatisme",
+    "auteur": "home-rules:shorai-31-programme",
+    "valeur": { "action": "on", "mode": "heat", "preset": "eco", "power_level": 50, "target_temp": 19 },
+    "raison": "créneau jusqu'à 00:00, régulation 16-18 °C (relance)",
+    "ts": 1798048790000,
+    "expire_ts": 1798048970000,
+    "observation": true
+  },
+  "ecart": false
+}

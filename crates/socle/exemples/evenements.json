@@ -1,0 +1,146 @@
+[
+  {
+    "schema": "socle.evenement/1",
+    "id": "em-1798044129000-1",
+    "ts": 1798044129000,
+    "source": "energy-manager",
+    "type": "decision",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-31",
+    "point": "toshiba:Shorai-31/target_temp",
+    "message": "Correction : consigne 19 °C (relue 20 °C)",
+    "trace": { "id": "em-1798044129000-1", "etape": "decision" },
+    "donnees": { "voulu": 19, "relu": 20 }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "em-1798044129050-2",
+    "ts": 1798044129050,
+    "source": "energy-manager",
+    "type": "commande",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-31",
+    "point": "toshiba:Shorai-31/target_temp",
+    "message": "Consigne 19 °C envoyée",
+    "trace": { "id": "em-1798044129000-1", "etape": "commande" },
+    "donnees": { "sujet": "santuario/toshiba/Shorai-31/command", "valeur": { "target_temp": 19 } }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "em-1798045564400-1",
+    "ts": 1798045564400,
+    "source": "energy-manager",
+    "type": "decision",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-31",
+    "point": "toshiba:Shorai-31/target_temp",
+    "message": "Correction : consigne 19 °C (relue 20 °C)",
+    "trace": { "id": "em-1798045564400-1", "etape": "decision" },
+    "donnees": { "voulu": 19, "relu": 20 }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "em-1798045564450-2",
+    "ts": 1798045564450,
+    "source": "energy-manager",
+    "type": "commande",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-31",
+    "point": "toshiba:Shorai-31/target_temp",
+    "message": "Consigne 19 °C envoyée",
+    "trace": { "id": "em-1798045564400-1", "etape": "commande" },
+    "donnees": { "sujet": "santuario/toshiba/Shorai-31/command", "valeur": { "target_temp": 19 } }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "em-1798045565080-3",
+    "ts": 1798045565080,
+    "source": "energy-manager",
+    "type": "relecture",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-31",
+    "point": "toshiba:Shorai-31/target_temp",
+    "message": "Consigne relue 19 °C, 0,63 s après la commande",
+    "trace": { "id": "em-1798045564400-1", "etape": "relecture" },
+    "donnees": { "valeur": 19, "conforme": true, "delai_ms": 630 }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "deploiement-1798047511000",
+    "ts": 1798047511000,
+    "source": "deploiement",
+    "type": "changement",
+    "severite": "info",
+    "appareil": "toshiba:Shorai-33",
+    "message": "Firmware de Shorai-33 mis à jour par OTA",
+    "changement": {
+      "domaine": "firmware",
+      "cible": "Shorai-33",
+      "auteur": "deploiement",
+      "par": "tools/ota-deploy.ps1",
+      "version_avant": "9b4b9d9@1797069152",
+      "version_apres": "fb1059d@1798047246",
+      "resume": "Réglages relus 500 ms après l'écriture, puis toutes les 30 s",
+      "retour": "OTA de /srv/ota/toshiba/Shorai-33.bin.bak-20261223-avant-relecture"
+    }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "matter-gateway-1798048800000",
+    "ts": 1798048800000,
+    "source": "matter-gateway",
+    "type": "disponibilite",
+    "severite": "avertissement",
+    "appareil": "matter:2",
+    "message": "Lumière Thiery injoignable",
+    "donnees": { "disponible": false }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "alertes-1798048830000-1",
+    "ts": 1798048830000,
+    "source": "daly-bms-server",
+    "type": "alarme_declenchee",
+    "severite": "avertissement",
+    "message": "Données du BMS 1 figées depuis 75 s",
+    "alarme": { "regle": "fraicheur_source", "instance": "source=bms_0x01", "etat": "active_non_acquittee", "valeur": 75.0 }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "alertes-1798048860000-1",
+    "ts": 1798048860000,
+    "source": "daly-bms-server",
+    "type": "alarme_acquittee",
+    "severite": "info",
+    "message": "Alarme acquittée : données du BMS 1 figées",
+    "alarme": { "regle": "fraicheur_source", "instance": "source=bms_0x01", "etat": "active_acquittee", "motif": "vu, bus RS485 en cours de reprise" }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "alertes-1798048890000-1",
+    "ts": 1798048890000,
+    "source": "daly-bms-server",
+    "type": "alarme_resolue",
+    "severite": "info",
+    "message": "Données du BMS 1 de nouveau à jour",
+    "alarme": { "regle": "fraicheur_source", "instance": "source=bms_0x01", "etat": "normale", "valeur": 2.0 }
+  },
+  {
+    "schema": "socle.evenement/1",
+    "id": "mcp-1798048920000-1",
+    "ts": 1798048920000,
+    "source": "santuario-mcp",
+    "type": "changement",
+    "severite": "info",
+    "message": "Brouillon d'automatisme créé par l'assistant, en observation",
+    "changement": {
+      "domaine": "automatisme",
+      "cible": "eclairage-sdb2-presence",
+      "auteur": "ia",
+      "par": "claude-opus-5-5",
+      "version_apres": "1",
+      "resume": "Éteindre l'éclairage SDB2 (matter:7) 10 min après la fin de présence (matter:11)",
+      "etat_apres": "observation"
+    }
+  }
+]

@@ -15,7 +15,8 @@ production du Pi5.
 > Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
-> Commence par la phase 0 du § 6 (contrats écrits, aucun changement en production).
+> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`) : commence par la
+> phase 1 du § 6, en t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -151,9 +152,11 @@ par appareil, après une période d'observation.
    absente`, calculée à partir de la fraîcheur (`freshness.rs` existe déjà côté serveur). Une
    valeur absente n'est jamais remplacée par zéro.
 3. **Arbitrage des commandes** : pour chaque point commandable, un tableau de priorités
-   publié sur MQTT. Niveaux proposés, du plus fort au plus faible :
+   publié sur MQTT. Niveaux, du plus fort au plus faible :
    `1 sûreté` (gardes d'`energy-manager`) > `2 manuel` (utilisateur) > `3 délestage` >
-   `4 plan` (planificateur) > `5 automatisme` > `6 horaire` > `défaut`.
+   `4 automatisme` (home-rules) > `5 plan` (planificateur) > `6 règles` (règles intégrées
+   d'`energy-manager`) > `7 défaut`. Un automatisme passe avant le plan : il exprime une
+   intention écrite par l'utilisateur (`docs/contrats-socle.md` § 4).
    Le **point de décision reste `energy-manager`** pour LG et Shorai (il est déjà
    l'arbitre) et l'exécuteur de home-rules pour Matter. Phase 1 : le tableau est seulement
    **calculé et affiché**, à côté du comportement réel.
@@ -244,7 +247,7 @@ par appareil, après une période d'observation.
   fait. Le gain contrefactuel est calculé chaque nuit sur données rejouées. Rien n'est
   commandé.
 - **Sûreté inchangée** : la boucle rapide reste dans `energy-manager` (coupure sur décharge,
-  verrou de 1 800 s, DVCC). Le plan n'est qu'une **proposition** de niveau 4 dans l'arbitrage.
+  verrou de 1 800 s, DVCC). Le plan n'est qu'une **proposition** de niveau 5 (`plan`) dans l'arbitrage.
 
 ### 5.4 Valeur du kWh hors réseau (point 4)
 
@@ -278,7 +281,9 @@ L'installation est 100 % hors réseau : il n'y a pas de tarif. L'utilisateur pro
 ### 5.6 Alertes et export (point 6)
 
 - **Cycle de vie ISA-18.2** dans l'AlertEngine (en Rust, dans `daly-bms-server`, comme
-  recommandé le 14/12) : acquitter, mettre en sommeil pour une durée donnée avec un motif,
+  recommandé le 14/12). Il a déjà un acquittement par événement (`alert_events.acknowledged`)
+  et des silences de routage ; le contrat place ces états dans le cycle de la norme
+  (`docs/contrats-socle.md` § 5.2). À ajouter : mettre en sommeil pour une durée donnée avec un motif,
   supprimer pendant une maintenance, regrouper (anti-avalanche : une cause racine masque ses
   conséquences, par exemple « Pi5 sans MQTT » masque toutes les alertes de fraîcheur).
 - **Fiche d'alarme rationalisée** : cause, conséquence, action, délai de réponse, lien vers
@@ -403,11 +408,11 @@ une modification active.
 ## 6. Plan par phases (sans rien casser)
 
 Chaque phase : livrable, critère de sortie, retour arrière. Rien n'agit sur un appareil
-avant la phase 5, et alors un appareil à la fois, avec l'accord de l'utilisateur.
+avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateur.
 
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
-| **0. Contrats** | `docs/contrats-socle.md` : schémas JSON du registre de points, de la qualité de donnée, de l'arbitrage, des événements, de la trace et des changements ; exemples ; tests de validation des schémas | Schémas relus et validés par l'utilisateur | Aucun : documentation |
+| **0. Contrats** (fait) | `docs/contrats-socle.md` et crate `crates/socle` : types Rust, schémas JSON générés, exemples tirés de faits réels, tests | Exemples conformes, schémas à jour, écarts détectés (`cargo test -p socle`) | Aucun : aucun service ne l'utilise encore |
 | **1. Registre et export** | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
 | **2. MCP en lecture** | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
 | **3. Journal et trace** | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
@@ -422,29 +427,34 @@ tôt la valeur de l'IA, sans risque.
 
 ---
 
-## 7. Décisions à prendre par l'utilisateur
+## 7. Décisions
 
-1. **Données envoyées à l'API Anthropic** : accepter l'envoi des noms et valeurs de points
-   (sans MAC, ni `ble:`, ni secret) ? Si non, l'IA reste limitée à Claude Code sur le PC
-   avec le serveur MCP.
-2. **Modèles et budget** : `claude-opus-5-5` pour la rédaction (recommandé) et
-   `claude-haiku-5-5` pour les textes courts, ou garder Sonnet 5.5 et Haiku 5.5 comme le
-   relais actuel ? Quel plafond mensuel ? Le crédit Anthropic est un préalable : l'essai
-   NeoMind est bloqué faute de crédit.
-3. **Boucle de l'assistant** : boucle manuelle sur l'API Messages hébergée sur le Pi5
-   (recommandée), ou Managed Agents ?
-4. **Valeur de 0,40 €/kWh** confirmée ? **Coût d'usure de la batterie** : prix des packs,
-   nombre de cycles visé ?
-5. **Orientation des champs PV** : inclinaison et azimut par MPPT (6 MPPT).
-6. **Groupe électrogène ou autre source d'appoint** : y en a-t-il un ? Il change les
-   contraintes du planificateur.
-7. **Exposition du serveur MCP** : réseau local seulement (recommandé) ou aussi par Tailscale ?
-8. **Interface** : barre commune servie par les deux origines (recommandé d'abord), ou
-   relais de :8092 sous :8080 tout de suite ?
-9. **Priorité des phases** : l'ordre du § 6 convient-il ? Faut-il avancer l'IA (phase 8) ou
-   l'optimisation (phases 4 à 6) ?
-10. **Calendrier** : attendre le nouvel ordinateur à base de CM5 (commandé, arrivée prévue
-    la semaine du 28/12) avant d'ajouter des services au Pi5 ?
+Le 23/12/2026, l'utilisateur a décidé de ne pas attendre le nouvel ordinateur à base de CM5
+et a confié les autres choix à Claude (« au mieux »). Choix retenus, révisables à tout
+moment :
+
+1. **Données envoyées à l'API Anthropic** : le minimum utile, filtré côté serveur par une
+   liste blanche : noms et valeurs de points, lieux, textes des règles. Jamais d'adresse
+   MAC ni de secret ; un identifiant `ble:` est remplacé par le nom choisi de l'appareil.
+2. **Modèles et budget** : `claude-opus-5-5` pour rédiger règles et alertes,
+   `claude-haiku-5-5` pour les textes courts (récit du rapport de 21:00, résumé d'alerte).
+   Plafond par défaut de 1 € par jour, réglable ; au-delà, l'assistant se met en pause et le
+   dit. Le crédit Anthropic n'est un préalable que pour l'assistant intégré (phase 8) : le
+   serveur MCP sert d'abord Claude Code, sans coût d'API.
+3. **Boucle de l'assistant** : boucle manuelle sur l'API Messages, hébergée sur le Pi5.
+4. **Valeur du kWh** : 0,40 €/kWh. **Usure de la batterie** : 0,03 € par kWh traversant par
+   défaut. C'est un ordre de grandeur pour du LiFePO4 (environ 150 à 200 € par kWh de
+   capacité, environ 6 000 cycles), à remplacer par le prix réel des packs.
+5. **Orientation des champs PV** : estimée en phase 4 à partir de l'historique de chaque
+   MPPT (forme de la courbe d'une journée claire) ; une valeur saisie par l'utilisateur la
+   remplace.
+6. **Source d'appoint** : aucune n'est supposée. Le planificateur ne modélise que le PV et la
+   batterie ; une entrée « source d'appoint » s'ajoutera si l'installation en a une.
+7. **Serveur MCP** : réseau local seulement, avec un jeton.
+8. **Interface** : d'abord une barre de navigation commune servie par les deux origines.
+9. **Ordre des phases** : celui du § 6.
+10. **Calendrier** : décision de l'utilisateur, on n'attend pas le nouvel ordinateur. Les
+    services nouveaux restent légers et se déplaceront avec le reste.
 
 ---
 
@@ -485,8 +495,6 @@ tôt la valeur de l'IA, sans risque.
 - Paramètres Open-Meteo `minutely_15` et `global_tilted_irradiance` avec `tilt` et `azimuth`
   par champ : à valider par un appel réel avant la phase 4, ainsi que les limites d'usage
   gratuit.
-- Existence d'un acquittement ou d'une mise en sommeil par alerte dans l'AlertEngine
-  actuel : à lire dans `bridges/alerts*.rs` avant la phase 7.
 - Coût CPU et mémoire du planificateur DP sur le CM5 : estimé très faible
   (192 pas × ~200 états × quelques actions), à mesurer.
 - Noms des bêtas Anthropic citées (`server-side-fallback-2026-07-01`,

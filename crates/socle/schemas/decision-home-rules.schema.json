@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DecisionHomeRules",
+  "description": "Décision publiée par home-rules sur `santuario/home-rules/decision/<appareil>` (contrat\nen service, `docs/TRANSITION-home-rules.md` § 5, bloc `Decision`).",
+  "type": "object",
+  "properties": {
+    "appareil": {
+      "type": "string"
+    },
+    "automatisme": {
+      "description": "Identifiant de l'automatisme.",
+      "type": "string"
+    },
+    "etat": {
+      "description": "État de l'automatisme : `observation` ou `actif`.",
+      "type": "string"
+    },
+    "periode_s": {
+      "description": "Période de republication (60 s).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "raison": {
+      "type": "string"
+    },
+    "trace_id": {
+      "description": "Ajout prévu par le socle (facultatif).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts": {
+      "description": "ms Unix.",
+      "type": "integer",
+      "format": "int64"
+    },
+    "valeur": true
+  },
+  "required": [
+    "appareil",
+    "valeur",
+    "raison",
+    "automatisme",
+    "etat",
+    "ts",
+    "periode_s"
+  ]
+}

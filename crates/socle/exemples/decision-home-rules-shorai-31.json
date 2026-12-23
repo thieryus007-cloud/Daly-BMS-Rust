@@ -1,0 +1,9 @@
+{
+  "appareil": "toshiba:Shorai-31",
+  "valeur": { "action": "on", "mode": "heat", "preset": "eco", "power_level": 50, "target_temp": 19 },
+  "raison": "créneau jusqu'à 00:00, régulation 16-18 °C (relance)",
+  "automatisme": "shorai-31-programme",
+  "etat": "observation",
+  "ts": 1798048790000,
+  "periode_s": 60
+}

@@ -1,0 +1,154 @@
+{
+  "schema": "socle.registre/1",
+  "genere_ts": 1798048800000,
+  "service": "daly-bms-server",
+  "points": [
+    {
+      "id": "victron:smartshunt/soc_pct",
+      "objet": "victron:smartshunt",
+      "cle": "soc_pct",
+      "nom": "SOC batterie",
+      "type": "nombre",
+      "unite": "%",
+      "etiquettes": ["sensor", "battery", "soc", "elec"],
+      "source": { "service": "venus" },
+      "nature": "mesure",
+      "fraicheur_s": 60
+    },
+    {
+      "id": "victron:mppt/pv_w",
+      "objet": "victron:mppt",
+      "cle": "pv_w",
+      "nom": "Production PV (6 MPPT)",
+      "type": "nombre",
+      "unite": "W",
+      "etiquettes": ["sensor", "pv", "charger", "power", "elec"],
+      "source": { "service": "home-rules" },
+      "nature": "calcul",
+      "fraicheur_s": 90
+    },
+    {
+      "id": "capteur:irradiance/irradiance_wm2",
+      "objet": "capteur:irradiance",
+      "cle": "irradiance_wm2",
+      "nom": "Irradiance (PRALRAN)",
+      "type": "nombre",
+      "unite": "W/m²",
+      "etiquettes": ["sensor", "irradiance", "weather", "outside"],
+      "source": { "service": "daly-bms-server" },
+      "nature": "mesure",
+      "fraicheur_s": 60
+    },
+    {
+      "id": "lg:chauffe-eau/mode",
+      "objet": "lg:chauffe-eau",
+      "cle": "mode",
+      "nom": "Mode du chauffe-eau LG",
+      "type": "enum",
+      "valeurs": [
+        { "valeur": 0, "libelle": "VACATION" },
+        { "valeur": 1, "libelle": "HEAT_PUMP" },
+        { "valeur": 2, "libelle": "TURBO" }
+      ],
+      "etiquettes": ["cmd", "water", "heating", "mode"],
+      "source": { "service": "energy-manager" },
+      "nature": "mesure",
+      "fraicheur_s": 600,
+      "commande": { "proprietaire": "energy-manager" }
+    },
+    {
+      "id": "toshiba:Shorai-32/target_temp",
+      "objet": "toshiba:Shorai-32",
+      "cle": "target_temp",
+      "nom": "Consigne Shorai-32",
+      "type": "nombre",
+      "unite": "°C",
+      "etiquettes": ["sp", "hvac", "heating", "temp"],
+      "source": {
+        "service": "toshiba-suzumi-rs",
+        "sujet": "santuario/toshiba/Shorai-32/state",
+        "pointeur": "/target_temp"
+      },
+      "nature": "mesure",
+      "fraicheur_s": 90,
+      "commande": { "proprietaire": "energy-manager" }
+    },
+    {
+      "id": "toshiba:Shorai-32/current_temp",
+      "objet": "toshiba:Shorai-32",
+      "cle": "current_temp",
+      "nom": "Température lue par Shorai-32",
+      "type": "nombre",
+      "unite": "°C",
+      "etiquettes": ["sensor", "hvac", "temp"],
+      "source": {
+        "service": "toshiba-suzumi-rs",
+        "sujet": "santuario/toshiba/Shorai-32/state",
+        "pointeur": "/current_temp"
+      },
+      "nature": "mesure",
+      "fraicheur_s": 90
+    },
+    {
+      "id": "matter:2/on",
+      "objet": "matter:2",
+      "cle": "on",
+      "nom": "Lumière Thiery",
+      "type": "booleen",
+      "lieu": "etage-3-chambre-1",
+      "etiquettes": ["cmd", "light", "elec", "zone"],
+      "source": {
+        "service": "matter-gateway",
+        "sujet": "santuario/matter/node/2/state",
+        "pointeur": "/on"
+      },
+      "nature": "mesure",
+      "fraicheur_s": 900,
+      "commande": { "proprietaire": "home-rules", "actions": ["on", "off", "toggle"] }
+    },
+    {
+      "id": "matter:8/on",
+      "objet": "matter:8",
+      "cle": "on",
+      "nom": "Frigo 3",
+      "type": "booleen",
+      "etiquettes": ["cmd", "plug", "elec"],
+      "source": {
+        "service": "matter-gateway",
+        "sujet": "santuario/matter/node/8/state",
+        "pointeur": "/on"
+      },
+      "nature": "mesure",
+      "fraicheur_s": 900,
+      "commande": { "proprietaire": "home-rules", "protege": true, "actions": ["on", "off"] }
+    },
+    {
+      "id": "matter:25/on",
+      "objet": "matter:25",
+      "cle": "on",
+      "nom": "P3",
+      "type": "booleen",
+      "etiquettes": ["cmd", "plug", "elec"],
+      "source": {
+        "service": "matter-gateway",
+        "sujet": "santuario/matter/node/25/state",
+        "pointeur": "/on"
+      },
+      "nature": "mesure",
+      "fraicheur_s": 900,
+      "commande": { "proprietaire": "home-rules", "protege": true, "actions": ["on", "off"] }
+    },
+    {
+      "id": "planificateur:pv/prevu_w",
+      "objet": "planificateur:pv",
+      "cle": "prevu_w",
+      "nom": "PV prévu, quart d'heure en cours (P50)",
+      "type": "nombre",
+      "unite": "W",
+      "etiquettes": ["forecast", "pv", "power", "elec"],
+      "source": { "service": "planificateur", "sujet": "santuario/plan/prevision", "pointeur": "/actuel/pv_w_p50" },
+      "nature": "prevision",
+      "fraicheur_s": 1800
+    }
+  ]
+}

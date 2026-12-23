@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Registre",
+  "description": "Registre complet.",
+  "type": "object",
+  "properties": {
+    "genere_ts": {
+      "description": "Instant de génération (ms Unix).",
+      "type": "integer",
+      "format": "int64"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Point"
+      }
+    },
+    "schema": {
+      "description": "Toujours `socle.registre/1`.",
+      "type": "string"
+    },
+    "service": {
+      "description": "Service qui a assemblé le registre.",
+      "$ref": "#/$defs/Service"
+    }
+  },
+  "required": [
+    "schema",
+    "genere_ts",
+    "service",
+    "points"
+  ],
+  "$defs": {
+    "Commande": {
+      "description": "Point commandable.",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "description": "Actions admises (`on`, `off`, `toggle`, `brightness`…) ; vide : la valeur elle-même.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proprietaire": {
+          "description": "Seul service qui écrit sur l'appareil ; il applique l'arbitrage.",
+          "$ref": "#/$defs/Service"
+        },
+        "protege": {
+          "description": "Jamais commandé par un automatisme, un plan ou une IA (Frigo 3, P3).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "proprietaire"
+      ]
+    },
+    "Nature": {
+      "description": "Origine d'un point, déclarée dans le registre.",
+      "oneOf": [
+        {
+          "description": "Lue sur un appareil ou un capteur.",
+          "type": "string",
+          "const": "mesure"
+        },
+        {
+          "description": "Calculée à partir d'autres valeurs (moyenne glissante, somme, modèle).",
+          "type": "string",
+          "const": "calcul"
+        },
+        {
+          "description": "Prévue (planificateur, météo).",
+          "type": "string",
+          "const": "prevision"
+        }
+      ]
+    },
+    "Point": {
+      "description": "Un point du registre.",
+      "type": "object",
+      "properties": {
+        "cle": {
+          "description": "Clé de la valeur chez la passerelle (`soc_pct`).",
+          "type": "string"
+        },
+        "commande": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Commande"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "etiquettes": {
+          "description": "Étiquettes du vocabulaire [`ETIQUETTES`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fraicheur_s": {
+          "description": "Âge au-delà duquel la valeur est périmée (s).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "description": "`objet/cle`.",
+          "type": "string"
+        },
+        "lieu": {
+          "description": "Lieu (`lieux.json`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nature": {
+          "$ref": "#/$defs/Nature"
+        },
+        "nom": {
+          "description": "Nom lisible.",
+          "type": "string"
+        },
+        "objet": {
+          "description": "Objet du catalogue (`victron:smartshunt`).",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "type": {
+          "$ref": "#/$defs/TypeValeur"
+        },
+        "unite": {
+          "description": "Unité (type `nombre` seulement).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valeurs": {
+          "description": "Valeurs admises (type `enum` seulement).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ValeurEnum"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "objet",
+        "cle",
+        "nom",
+        "type",
+        "source",
+        "nature",
+        "fraicheur_s"
+      ]
+    },
+    "Service": {
+      "description": "Services du Pi5 qui produisent ou consomment les contrats. Ajouter un service ne change\npas la version des contrats (les consommateurs TypeScript traitent un nom inconnu comme\n« autre »).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "daly-bms-server",
+            "energy-manager",
+            "home-rules",
+            "matter-gateway",
+            "ble-gateway",
+            "planificateur",
+            "santuario-mcp"
+          ]
+        },
+        {
+          "description": "Firmware des passerelles Toshiba (ESP32).",
+          "type": "string",
+          "const": "toshiba-suzumi-rs"
+        },
+        {
+          "description": "Collecteur d'événements du socle.",
+          "type": "string",
+          "const": "collecteur"
+        },
+        {
+          "description": "Scripts de déploiement et d'OTA.",
+          "type": "string",
+          "const": "deploiement"
+        },
+        {
+          "description": "Cerbo GX (Venus OS) : SmartShunt, MultiPlus, MPPT.",
+          "type": "string",
+          "const": "venus"
+        },
+        {
+          "description": "Prises Tasmota.",
+          "type": "string",
+          "const": "tasmota"
+        }
+      ]
+    },
+    "Source": {
+      "description": "D'où vient la valeur.",
+      "type": "object",
+      "properties": {
+        "pointeur": {
+          "description": "Pointeur JSON dans le message du sujet (`/soc_pct`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serie": {
+          "description": "Série PromQL de l'historique (redb), avec ses étiquettes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service": {
+          "description": "Service qui publie la valeur.",
+          "$ref": "#/$defs/Service"
+        },
+        "sujet": {
+          "description": "Sujet MQTT.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "service"
+      ]
+    },
+    "TypeValeur": {
+      "description": "Type d'une valeur.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "nombre",
+            "booleen",
+            "texte"
+          ]
+        },
+        {
+          "description": "Valeur parmi une liste (`valeurs`).",
+          "type": "string",
+          "const": "enum"
+        },
+        {
+          "description": "Objet JSON (réglages, statut composé).",
+          "type": "string",
+          "const": "objet"
+        }
+      ]
+    },
+    "Unite": {
+      "description": "Unités admises.",
+      "type": "string",
+      "enum": [
+        "%",
+        "W",
+        "kW",
+        "Wh",
+        "kWh",
+        "V",
+        "mV",
+        "A",
+        "Ah",
+        "°C",
+        "W/m²",
+        "s",
+        "min",
+        "h",
+        "Hz",
+        "dBm",
+        "lx",
+        "€",
+        "€/kWh"
+      ]
+    },
+    "ValeurEnum": {
+      "description": "Valeur admise d'un point de type `enum`, avec son libellé.",
+      "type": "object",
+      "properties": {
+        "libelle": {
+          "type": "string"
+        },
+        "valeur": true
+      },
+      "required": [
+        "valeur",
+        "libelle"
+      ]
+    }
+  }
+}

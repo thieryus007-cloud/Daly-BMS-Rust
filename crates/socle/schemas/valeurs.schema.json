@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReleveValeurs",
+  "description": "Relevé de valeurs (`GET /api/v1/socle/valeurs`, outil MCP `lire_point`).",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "description": "Toujours `socle.valeurs/1`.",
+      "type": "string"
+    },
+    "ts": {
+      "description": "Instant du relevé (ms Unix).",
+      "type": "integer",
+      "format": "int64"
+    },
+    "valeurs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Valeur"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "ts",
+    "valeurs"
+  ],
+  "$defs": {
+    "Qualite": {
+      "description": "Qualité d'une valeur à un instant donné.",
+      "oneOf": [
+        {
+          "description": "Mesure plus récente que la fraîcheur attendue.",
+          "type": "string",
+          "const": "mesuree"
+        },
+        {
+          "description": "Valeur calculée, à jour.",
+          "type": "string",
+          "const": "estimee"
+        },
+        {
+          "description": "Valeur prévue, à jour.",
+          "type": "string",
+          "const": "prevue"
+        },
+        {
+          "description": "Dernière valeur connue, plus vieille que la fraîcheur attendue (affichée hachurée).",
+          "type": "string",
+          "const": "perimee"
+        },
+        {
+          "description": "Jamais reçue, ou source indisponible : `valeur` vaut `null`.",
+          "type": "string",
+          "const": "absente"
+        }
+      ]
+    },
+    "Valeur": {
+      "description": "Valeur d'un point avec sa qualité (réponses d'API, outils MCP, écrans).",
+      "type": "object",
+      "properties": {
+        "age_s": {
+          "description": "Âge de la valeur au moment de la réponse (s).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "point": {
+          "description": "Identifiant du point (`victron:smartshunt/soc_pct`).",
+          "type": "string"
+        },
+        "qualite": {
+          "$ref": "#/$defs/Qualite"
+        },
+        "ts": {
+          "description": "Horodatage de la valeur (ms Unix) ; absent si la valeur n'a jamais été reçue.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "valeur": {
+          "description": "Valeur, telle que publiée par la passerelle ; `null` si absente."
+        }
+      },
+      "required": [
+        "point",
+        "qualite"
+      ]
+    }
+  }
+}

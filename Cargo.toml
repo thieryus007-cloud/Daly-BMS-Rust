@@ -10,6 +10,7 @@ members = [
     "crates/dbus-mqtt-venus",
     "crates/energy-manager",
     "crates/metrics-store",
+    "crates/socle",
 ]
 
 [workspace.package]

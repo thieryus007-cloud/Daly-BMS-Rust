@@ -1,0 +1,262 @@
+# Contrats du socle commun de supervision
+
+Phase 0 de `docs/PLAN-socle-supervision.md`. Ce document décrit les formats partagés par les
+services du Pi5 : registre de points, qualité des valeurs, arbitrage des commandes,
+événements (dont alarmes et changements) et trace de décision. **Aucun service ne les
+utilise encore** ; ils seront adoptés phase par phase, sans changer les contrats en
+service (`…/decision/<appareil>`, journaux, alertes).
+
+| Élément | Emplacement |
+|---|---|
+| Types Rust (source de vérité) et validation | `crates/socle/src/` |
+| Schémas JSON (2020-12), générés à partir des types | `crates/socle/schemas/*.schema.json` |
+| Exemples, tirés de faits réels du 23/12/2026 | `crates/socle/exemples/*.json` |
+| Tests (exemples conformes, schémas à jour, écarts détectés) | `crates/socle/tests/contrats.rs` et tests des modules |
+
+Commandes (PC) : `CARGO_TARGET_DIR=C:/t/socle cargo test -p socle`. Après un changement de
+type : `SOCLE_ECRIRE_SCHEMAS=1 cargo test -p socle` régénère les schémas, puis les relire et
+les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars` 1.0.4
+(épinglé : la sortie des schémas reste stable d'une compilation à l'autre).
+
+---
+
+## 1. Conventions communes
+
+- **Horodatages** : millisecondes Unix, UTC (`ts`, `expire_ts`, `debut_ts`…), comme le
+  contrat de décision de home-rules.
+- **Identifiants** (`crates/socle/src/ident.rs`) :
+
+  | Identifiant | Forme | Exemples |
+  |---|---|---|
+  | objet | `famille:nom` ; famille en minuscules, nom en lettres, chiffres et `:_.-` | `matter:2`, `victron:smartshunt`, `toshiba:Shorai-31`, `lg:chauffe-eau` |
+  | point | `objet/cle` ; clé de la passerelle sans traduction, segments `[A-Za-z0-9_]` séparés par `/` | `victron:smartshunt/soc_pct`, `toshiba:Shorai-31/regle/text` |
+  | lieu | identifiant de `lieux.json` | `etage-3-chambre-1` |
+  | trace | 6 à 80 caractères parmi lettres, chiffres et `:_.-` | `em-1798045564400-1` |
+  | événement | 1 à 128 caractères ASCII visibles | `em-1798045564450-2` |
+
+- **Version** : chaque document porte `schema` (`socle.registre/1`, `socle.valeurs/1`,
+  `socle.arbitrage/1`, `socle.evenement/1`, `socle.trace/1`). Ajouter un champ facultatif ou
+  une valeur d'énumération ne change pas la version ; tout autre changement passe à `/2`.
+- **Tolérance** : un consommateur ignore les champs qu'il ne connaît pas. Un consommateur
+  TypeScript traite une valeur d'énumération inconnue comme « autre ». Les tests, eux,
+  refusent tout champ inconnu dans les exemples (aller-retour exact).
+- **Textes** en français. Aucun secret, aucune adresse MAC dans un message ; les exemples
+  du dépôt n'utilisent pas d'identifiant `ble:` réel.
+- **Services** (`Service`) : `daly-bms-server`, `energy-manager`, `home-rules`,
+  `matter-gateway`, `ble-gateway`, `toshiba-suzumi-rs`, `planificateur`, `santuario-mcp`,
+  `collecteur`, `deploiement`, `venus` (Cerbo GX), `tasmota`.
+
+### 1.1 Sujets MQTT et API prévus
+
+| Contrat | Transport | Phase |
+|---|---|---|
+| Registre | `GET /api/v1/socle/registre` (jamais en entier sur MQTT) | 1 |
+| Valeurs qualifiées | `GET /api/v1/socle/valeurs?points=…` ; outil MCP `lire_point` | 1-2 |
+| Arbitrage | `santuario/socle/arbitrage/<appareil>`, retenu, QoS 1 | 1 (affichage), 6 (appliqué) |
+| Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; collecteur en SQLite | 3 |
+| Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…` | 3 |
+
+Le service qui assemble le registre (`daly-bms-server` ou home-rules) est choisi en phase 1.
+
+---
+
+## 2. Registre de points (`socle.registre/1`)
+
+Document : `schema`, `genere_ts`, `service` (qui l'a assemblé), `points`.
+
+| Champ d'un point | Obligatoire | Règle |
+|---|---|---|
+| `id` | oui | égal à `objet/cle` |
+| `objet`, `cle` | oui | formes du § 1 |
+| `nom` | oui | non vide (le nom choisi dans `lieux.json` quand il existe) |
+| `type` | oui | `nombre`, `booleen`, `texte`, `enum`, `objet` |
+| `unite` | non | type `nombre` seulement ; liste fermée : `%`, `W`, `kW`, `Wh`, `kWh`, `V`, `mV`, `A`, `Ah`, `°C`, `W/m²`, `s`, `min`, `h`, `Hz`, `dBm`, `lx`, `€`, `€/kWh` |
+| `valeurs` | non | obligatoire pour `enum`, interdit sinon : `[{valeur, libelle}]` |
+| `lieu` | non | identifiant de `lieux.json` |
+| `etiquettes` | non | vocabulaire fermé (§ 2.1), sans doublon |
+| `source` | oui | `service`, et selon le cas `sujet` (MQTT), `pointeur` (pointeur JSON, commence par `/`), `serie` (série PromQL) |
+| `nature` | oui | `mesure`, `calcul` (moyenne, somme, modèle), `prevision` |
+| `fraicheur_s` | oui | > 0 ; âge au-delà duquel la valeur est périmée |
+| `commande` | non | point commandable : `proprietaire` (seul service qui écrit), `protege`, `actions` |
+
+Règles d'un point commandable : nature `mesure` (c'est l'état relu de l'appareil) et
+étiquette `cmd` ou `sp`. **`protege: true`** : jamais commandé par un automatisme, un plan ou
+une IA. C'est le cas de Frigo 3 (`matter:8`) et de P3 (`matter:25`), vérifié par les tests.
+
+### 2.1 Étiquettes
+
+Vocabulaire inspiré de Project Haystack (ses noms sont repris quand ils existent) ; la liste
+de `registre::ETIQUETTES` fait foi.
+
+| Groupe | Étiquettes |
+|---|---|
+| Rôle | `sensor` mesure, `cmd` commande, `sp` consigne, `forecast` prévision, `avg` moyenne glissante, `diag` diagnostic |
+| Grandeur | `power`, `energy`, `volt`, `current`, `freq`, `temp`, `humidity`, `irradiance`, `soc`, `duration`, `signal`, `mode` |
+| Domaine | `elec`, `battery`, `pv`, `inverter`, `charger` (MPPT), `meter`, `load`, `hvac`, `heating`, `water` (eau chaude), `light`, `plug`, `occupancy`, `door`, `button`, `weather` |
+| Lieu | `outside`, `zone` (pièce) |
+
+Recherche : `Registre::par_etiquettes(&["pv", "power"])` donne toutes les puissances PV,
+mesurées ou prévues, sans liste en dur.
+
+---
+
+## 3. Qualité d'une valeur (`socle.valeurs/1`)
+
+| Qualité | Quand | Affichage |
+|---|---|---|
+| `mesuree` | nature `mesure`, âge ≤ `fraicheur_s` | normal |
+| `estimee` | nature `calcul`, âge ≤ `fraicheur_s` | normal, mention « estimée » |
+| `prevue` | nature `prevision`, âge ≤ `fraicheur_s` | pointillé |
+| `perimee` | âge > `fraicheur_s` ; la dernière valeur est gardée | hachuré gris, avec l'âge |
+| `absente` | jamais reçue ou source indisponible ; `valeur` = `null`, ni `ts` ni `age_s` | « — », **jamais zéro** |
+
+`qualite::qualifier(nature, age_s, fraicheur_s)` applique ce tableau (un âge négatif, dû à
+des horloges décalées, compte pour zéro). Une valeur présente porte `ts` et `age_s` ≥ 0.
+
+---
+
+## 4. Arbitrage des commandes (`socle.arbitrage/1`)
+
+Plusieurs auteurs proposent une valeur pour un même appareil. Niveaux, du plus fort au plus
+faible :
+
+| Rang | Niveau | Auteur aujourd'hui |
+|---|---|---|
+| 1 | `surete` | gardes d'`energy-manager` : coupure rapide sur décharge, verrou de 1 800 s, DVCC |
+| 2 | `manuel` | utilisateur : mode manuel ou suspension d'`energy-manager`, application, page |
+| 3 | `delestage` | `energy-manager` : budget de 900 W, démarrages échelonnés |
+| 4 | `automatisme` | home-rules, bloc `Decision` (`santuario/home-rules/decision/<appareil>`) |
+| 5 | `plan` | planificateur, proposition directe (phase 5 et suivantes) |
+| 6 | `regles` | règles intégrées d'`energy-manager` (comportement actuel) |
+| 7 | `defaut` | valeur de repli fixe, seulement si l'utilisateur en choisit une |
+
+Un automatisme passe avant le plan : il exprime une intention écrite par l'utilisateur ; le
+plan est une proposition d'optimisation. Un automatisme peut aussi lire le plan comme une
+entrée (bloc `Plan`, phase 6).
+
+**Calcul** (`Arbitrage::calculer`) :
+
+1. Une proposition échue (`expire_ts` ≤ instant du calcul) est écartée.
+2. Tri par niveau, puis de la plus récente à la plus ancienne.
+3. `retenue` : la première proposition qui n'est pas en observation.
+4. `retenue_si_actif` : la première, observation comprise ; `ecart` = leurs valeurs
+   diffèrent. C'est le critère de parité déjà suivi pour la reprise des règles
+   d'`energy-manager`.
+5. `conflits` : niveaux tenus en même temps par plusieurs auteurs actifs (à niveau égal, la
+   plus récente l'emporte).
+
+**Décision de home-rules** (contrat en service, inchangé) → proposition
+(`DecisionHomeRules::en_proposition`) : niveau `automatisme`, auteur
+`home-rules:<automatisme>`, `observation` tant que `etat` ≠ `actif`, échéance
+`ts + 3 × periode_s` (180 s). Le champ facultatif `trace_id` est le seul ajout prévu au
+contrat de décision.
+
+**Statut d'`energy-manager`** (`santuario/toshiba_rules/status`) → propositions, à publier
+par `energy-manager` en phase 3 :
+
+| Statut de l'unité | Niveau |
+|---|---|
+| `mode` = `manual`, ou `suspended` non nul | `manuel` |
+| `shed` = vrai | `delestage` |
+| `mode` = `auto` | `regles` |
+| `mode` = `observe` | `regles`, en observation |
+
+Le propriétaire de l'appareil (registre, `commande.proprietaire`) reste seul à écrire :
+`energy-manager` pour le chauffe-eau LG et les Shorai, home-rules pour Matter. En phase 1,
+l'arbitrage est seulement **calculé et affiché**, à côté du comportement réel.
+
+---
+
+## 5. Événements (`socle.evenement/1`)
+
+| Champ | Obligatoire | Règle |
+|---|---|---|
+| `id` | oui | unique pour le service (`<service>-<ts>-<n>`) |
+| `ts`, `source` | oui | |
+| `type` | oui | `decision`, `commande`, `relecture`, `alarme_declenchee`, `alarme_resolue`, `alarme_acquittee`, `alarme_en_sommeil`, `alarme_reveil`, `changement`, `disponibilite`, `note` |
+| `severite` | oui | `info`, `avertissement`, `alarme`, `critique` |
+| `appareil` | selon le type | obligatoire pour `decision`, `commande`, `relecture` |
+| `point` | non | doit appartenir à `appareil` s'il est donné |
+| `message` | oui | 1 à 2 000 caractères, en français |
+| `trace` | non | `{id, etape}` (§ 6) |
+| `alarme` | pour `alarme_*` seulement | `regle`, `instance`, `etat` (après l'événement), `valeur`, `sommeil_jusqu_ts`, `motif` |
+| `changement` | pour `changement` seulement | § 7 |
+| `donnees` | non | objet JSON libre (`disponible`, `conforme`, `voulu`, `relu`…) |
+
+### 5.1 Correspondance avec les journaux existants
+
+| Source actuelle | Événement |
+|---|---|
+| `alert_events` de `daly-bms-server` (`event` = `triggered` ou `cleared`, colonne `acknowledged`) | `alarme_declenchee`, `alarme_resolue`, `alarme_acquittee` ; `severity` `warning` → `avertissement`, `critical` → `critique` (`Severite::depuis_alerte`) ; `rule_id` → `alarme.regle`, étiquettes ou adresse BMS → `alarme.instance` |
+| silences du routage des alertes | `alarme_en_sommeil` (fin du silence → `alarme_reveil`) |
+| `events` du statut Toshiba d'`energy-manager` (`ts`, `node`, `text`) | `decision` quand le texte est une correction, `note` sinon ; `node` → `appareil` `toshiba:<node>` |
+| journal de home-rules (exécutions, décisions, consignes) | `decision` (bloc `Decision`, table), `commande` (action Matter envoyée), `note` |
+| disponibilité des passerelles (`availability`, `online`) | `disponibilite`, `donnees.disponible` |
+
+### 5.2 Cycle de vie d'une alarme (ISA-18.2)
+
+L'AlertEngine a déjà un acquittement par événement (`alert_events.acknowledged`) et des
+silences de routage ; le contrat les place dans le cycle de la norme. Un état « hors
+service » n'est pas repris : une maintenance est une mise en sommeil avec un motif.
+
+| État \ événement | déclenchée | résolue | acquittée | en sommeil | réveil |
+|---|---|---|---|---|---|
+| `normale` | active non acquittée | normale | — | en sommeil | — |
+| `active_non_acquittee` | (inchangé) | revenue non acquittée | active acquittée | en sommeil | — |
+| `active_acquittee` | (inchangé) | normale | — | en sommeil | — |
+| `revenue_non_acquittee` | active non acquittée | (inchangé) | normale | en sommeil | — |
+| `en_sommeil` | (masquée) | (masquée) | (masquée) | en sommeil | normale, puis réévaluation |
+
+« — » : événement refusé par la validation (`EtatAlarme::apres` rend `None`).
+
+---
+
+## 6. Trace de décision (`socle.trace/1`)
+
+Les événements qui portent le même `trace.id` forment la chaîne d'une décision. Étapes, dans
+l'ordre : `entrees`, `regle`, `decision`, `arbitrage`, `commande`, `relecture`, `effet`.
+
+- Le **premier émetteur** (la règle ou l'automatisme qui décide) crée l'identifiant
+  (`<service>-<ts>-<n>`). Les suivants le reprennent : contrat de décision (`trace_id`),
+  proposition d'arbitrage, événements de commande.
+- La **relecture** d'un appareil qui ne connaît pas les traces (firmware Toshiba, Matter) est
+  rattachée par le propriétaire de l'appareil, qui sait quelle commande il vient d'envoyer.
+  `donnees.conforme` dit si la valeur relue est celle qui était commandée.
+- **Assemblage** (`trace::assembler`) : regroupement par identifiant, tri par heure puis par
+  étape, bornes `debut_ts` et `fin_ts`.
+- **Anomalies** : `relecture_absente` (une commande sans relecture du même point après
+  35 s ; le firmware Toshiba relit 0,5 s après l'écriture et toutes les 30 s) et
+  `relecture_non_conforme`.
+
+Exemples : `trace-shorai-31-avant-correctif.json` montre l'anomalie `relecture_absente` de
+la correction de 16:42:09 UTC le 23/12 (consigne jamais relue, firmware d'avant le
+correctif). `trace-shorai-31.json` montre la même correction après le correctif, relue en
+0,63 s.
+
+---
+
+## 7. Changements
+
+Un changement est un événement de type `changement` dont le contenu `changement` porte :
+
+| Champ | Règle |
+|---|---|
+| `domaine` | `automatisme`, `regle_alerte`, `configuration`, `firmware`, `deploiement`, `lieux` |
+| `cible` | ce qui change (identifiant d'automatisme, service, unité) |
+| `auteur` | `utilisateur`, `ia`, `deploiement`, `service` |
+| `par` | précision : modèle IA (`claude-opus-5-5`), script (`tools/ota-deploy.ps1`) |
+| `version_avant`, `version_apres` | identifiants de version (version d'automatisme, build firmware) |
+| `resume` | une phrase |
+| `etat_apres` | `inactif`, `observation` ou `actif` ; obligatoire pour un automatisme ou une règle d'alerte |
+| `diff` | au plus 64 Kio |
+| `retour` | comment revenir en arrière |
+
+**Garde-fous de l'IA, vérifiés par la validation.** `auteur: ia` désigne un changement fait
+par les outils de l'assistant (serveur MCP, assistant intégré). Un tel changement :
+
+- donne le modèle dans `par` ;
+- n'a jamais `etat_apres: actif` : l'IA ne crée que des brouillons ;
+- ne touche ni au firmware, ni au déploiement, ni à la configuration.
+
+Un déploiement fait avec les scripts du dépôt, avec l'accord de l'utilisateur, a pour
+auteur `deploiement`.

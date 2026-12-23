@@ -1,0 +1,36 @@
+{
+  "schema": "socle.trace/1",
+  "id": "em-1798044129000-1",
+  "appareil": "toshiba:Shorai-31",
+  "debut_ts": 1798044129000,
+  "fin_ts": 1798044129050,
+  "evenements": [
+    {
+      "schema": "socle.evenement/1",
+      "id": "em-1798044129000-1",
+      "ts": 1798044129000,
+      "source": "energy-manager",
+      "type": "decision",
+      "severite": "info",
+      "appareil": "toshiba:Shorai-31",
+      "point": "toshiba:Shorai-31/target_temp",
+      "message": "Correction : consigne 19 °C (relue 20 °C)",
+      "trace": { "id": "em-1798044129000-1", "etape": "decision" },
+      "donnees": { "voulu": 19, "relu": 20 }
+    },
+    {
+      "schema": "socle.evenement/1",
+      "id": "em-1798044129050-2",
+      "ts": 1798044129050,
+      "source": "energy-manager",
+      "type": "commande",
+      "severite": "info",
+      "appareil": "toshiba:Shorai-31",
+      "point": "toshiba:Shorai-31/target_temp",
+      "message": "Consigne 19 °C envoyée",
+      "trace": { "id": "em-1798044129000-1", "etape": "commande" },
+      "donnees": { "sujet": "santuario/toshiba/Shorai-31/command", "valeur": { "target_temp": 19 } }
+    }
+  ],
+  "anomalies": ["relecture_absente"]
+}

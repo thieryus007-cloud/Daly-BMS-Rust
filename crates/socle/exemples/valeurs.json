@@ -1,0 +1,12 @@
+{
+  "schema": "socle.valeurs/1",
+  "ts": 1798048800000,
+  "valeurs": [
+    { "point": "victron:smartshunt/soc_pct", "valeur": 86.1, "ts": 1798048797000, "age_s": 3.0, "qualite": "mesuree" },
+    { "point": "victron:mppt/pv_w", "valeur": 0, "ts": 1798048795000, "age_s": 5.0, "qualite": "estimee" },
+    { "point": "toshiba:Shorai-32/target_temp", "valeur": 19, "ts": 1798048788000, "age_s": 12.0, "qualite": "mesuree" },
+    { "point": "lg:chauffe-eau/mode", "valeur": 1, "ts": 1798048560000, "age_s": 240.0, "qualite": "mesuree" },
+    { "point": "matter:2/on", "valeur": false, "ts": 1798047600000, "age_s": 1200.0, "qualite": "perimee" },
+    { "point": "planificateur:pv/prevu_w", "valeur": null, "qualite": "absente" }
+  ]
+}

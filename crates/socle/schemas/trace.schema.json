@@ -1,0 +1,437 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Trace",
+  "description": "Une trace assemblée.",
+  "type": "object",
+  "properties": {
+    "anomalies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Anomalie"
+      }
+    },
+    "appareil": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "debut_ts": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "evenements": {
+      "description": "Événements dans l'ordre (horodatage, puis étape).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Evenement"
+      }
+    },
+    "fin_ts": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "id": {
+      "type": "string"
+    },
+    "schema": {
+      "description": "Toujours `socle.trace/1`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "debut_ts",
+    "fin_ts",
+    "evenements"
+  ],
+  "$defs": {
+    "Alarme": {
+      "description": "Contenu d'un événement d'alarme.",
+      "type": "object",
+      "properties": {
+        "etat": {
+          "description": "État après l'événement.",
+          "$ref": "#/$defs/EtatAlarme"
+        },
+        "instance": {
+          "description": "Instance (étiquettes de la série, adresse du BMS) ; vide si la règle n'en a qu'une.",
+          "type": "string"
+        },
+        "motif": {
+          "description": "Motif (acquittement, mise en sommeil).",
+          "type": "string"
+        },
+        "regle": {
+          "description": "Identifiant de la règle (AlertEngine).",
+          "type": "string"
+        },
+        "sommeil_jusqu_ts": {
+          "description": "Fin de la mise en sommeil (ms Unix).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "valeur": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "regle",
+        "etat"
+      ]
+    },
+    "Anomalie": {
+      "oneOf": [
+        {
+          "description": "Une commande n'a pas été relue dans le délai.",
+          "type": "string",
+          "const": "relecture_absente"
+        },
+        {
+          "description": "La relecture ne donne pas la valeur commandée (`donnees.conforme` = faux).",
+          "type": "string",
+          "const": "relecture_non_conforme"
+        }
+      ]
+    },
+    "Auteur": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "utilisateur",
+            "deploiement",
+            "service"
+          ]
+        },
+        {
+          "description": "Assistant IA (serveur MCP, assistant intégré) : brouillons seulement.",
+          "type": "string",
+          "const": "ia"
+        }
+      ]
+    },
+    "Changement": {
+      "description": "Contenu d'un événement de changement.",
+      "type": "object",
+      "properties": {
+        "auteur": {
+          "$ref": "#/$defs/Auteur"
+        },
+        "cible": {
+          "description": "Ce qui change : identifiant d'automatisme, service, unité (`Shorai-33`).",
+          "type": "string"
+        },
+        "diff": {
+          "description": "Diff lisible, au plus [`DIFF_MAX`] octets.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "domaine": {
+          "$ref": "#/$defs/DomaineChangement"
+        },
+        "etat_apres": {
+          "description": "État après le changement (automatisme, règle d'alerte).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EtatRegle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "par": {
+          "description": "Précision sur l'auteur : modèle IA (`claude-opus-5-5`), script.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resume": {
+          "type": "string"
+        },
+        "retour": {
+          "description": "Comment revenir en arrière.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version_apres": {
+          "type": "string"
+        },
+        "version_avant": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "domaine",
+        "cible",
+        "auteur",
+        "version_apres",
+        "resume"
+      ]
+    },
+    "DomaineChangement": {
+      "type": "string",
+      "enum": [
+        "automatisme",
+        "regle_alerte",
+        "configuration",
+        "firmware",
+        "deploiement",
+        "lieux"
+      ]
+    },
+    "Etape": {
+      "description": "Étape d'une trace de décision, dans l'ordre de la chaîne.",
+      "type": "string",
+      "enum": [
+        "entrees",
+        "regle",
+        "decision",
+        "arbitrage",
+        "commande",
+        "relecture",
+        "effet"
+      ]
+    },
+    "EtatAlarme": {
+      "description": "État d'une alarme (ISA-18.2, sans l'état « hors service » : une maintenance est une\nmise en sommeil avec un motif).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "normale",
+            "active_non_acquittee",
+            "active_acquittee",
+            "en_sommeil"
+          ]
+        },
+        {
+          "description": "Revenue à la normale sans avoir été acquittée.",
+          "type": "string",
+          "const": "revenue_non_acquittee"
+        }
+      ]
+    },
+    "EtatRegle": {
+      "description": "État d'un automatisme ou d'une règle après un changement.",
+      "type": "string",
+      "enum": [
+        "inactif",
+        "observation",
+        "actif"
+      ]
+    },
+    "Evenement": {
+      "description": "Un événement.",
+      "type": "object",
+      "properties": {
+        "alarme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Alarme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "appareil": {
+          "description": "Objet concerné (`toshiba:Shorai-31`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Changement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "donnees": {
+          "description": "Données libres (objet JSON)."
+        },
+        "id": {
+          "description": "Unique pour le service (`em-1798045560000-1`).",
+          "type": "string"
+        },
+        "message": {
+          "description": "Texte lisible, en français.",
+          "type": "string"
+        },
+        "point": {
+          "description": "Point concerné (`toshiba:Shorai-31/target_temp`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "description": "Toujours `socle.evenement/1`.",
+          "type": "string"
+        },
+        "severite": {
+          "$ref": "#/$defs/Severite"
+        },
+        "source": {
+          "$ref": "#/$defs/Service"
+        },
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefTrace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ts": {
+          "description": "ms Unix.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "$ref": "#/$defs/TypeEvenement"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "ts",
+        "source",
+        "type",
+        "severite",
+        "message"
+      ]
+    },
+    "RefTrace": {
+      "description": "Rattachement d'un événement à une trace.",
+      "type": "object",
+      "properties": {
+        "etape": {
+          "$ref": "#/$defs/Etape"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "etape"
+      ]
+    },
+    "Service": {
+      "description": "Services du Pi5 qui produisent ou consomment les contrats. Ajouter un service ne change\npas la version des contrats (les consommateurs TypeScript traitent un nom inconnu comme\n« autre »).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "daly-bms-server",
+            "energy-manager",
+            "home-rules",
+            "matter-gateway",
+            "ble-gateway",
+            "planificateur",
+            "santuario-mcp"
+          ]
+        },
+        {
+          "description": "Firmware des passerelles Toshiba (ESP32).",
+          "type": "string",
+          "const": "toshiba-suzumi-rs"
+        },
+        {
+          "description": "Collecteur d'événements du socle.",
+          "type": "string",
+          "const": "collecteur"
+        },
+        {
+          "description": "Scripts de déploiement et d'OTA.",
+          "type": "string",
+          "const": "deploiement"
+        },
+        {
+          "description": "Cerbo GX (Venus OS) : SmartShunt, MultiPlus, MPPT.",
+          "type": "string",
+          "const": "venus"
+        },
+        {
+          "description": "Prises Tasmota.",
+          "type": "string",
+          "const": "tasmota"
+        }
+      ]
+    },
+    "Severite": {
+      "type": "string",
+      "enum": [
+        "info",
+        "avertissement",
+        "alarme",
+        "critique"
+      ]
+    },
+    "TypeEvenement": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "alarme_declenchee",
+            "alarme_resolue",
+            "alarme_acquittee",
+            "alarme_en_sommeil",
+            "changement",
+            "note"
+          ]
+        },
+        {
+          "description": "Une règle ou un automatisme a décidé une valeur pour un appareil.",
+          "type": "string",
+          "const": "decision"
+        },
+        {
+          "description": "Une commande est partie vers l'appareil.",
+          "type": "string",
+          "const": "commande"
+        },
+        {
+          "description": "L'appareil a été relu après une commande (`donnees.conforme`).",
+          "type": "string",
+          "const": "relecture"
+        },
+        {
+          "description": "Fin de mise en sommeil ; la règle est réévaluée aussitôt.",
+          "type": "string",
+          "const": "alarme_reveil"
+        },
+        {
+          "description": "Appareil ou service devenu disponible ou indisponible (`donnees.disponible`).",
+          "type": "string",
+          "const": "disponibilite"
+        }
+      ]
+    }
+  }
+}

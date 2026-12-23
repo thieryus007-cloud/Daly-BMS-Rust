@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Arbitrage",
+  "description": "État de l'arbitrage d'un appareil.",
+  "type": "object",
+  "properties": {
+    "appareil": {
+      "description": "Objet du catalogue (`toshiba:Shorai-31`).",
+      "type": "string"
+    },
+    "conflits": {
+      "description": "Niveaux tenus en même temps par plusieurs auteurs actifs.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Niveau"
+      }
+    },
+    "ecart": {
+      "description": "`retenue` et `retenue_si_actif` diffèrent par leur valeur.",
+      "type": "boolean"
+    },
+    "propositions": {
+      "description": "Propositions non échues, de la plus forte à la plus faible (puis la plus récente).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Proposition"
+      }
+    },
+    "retenue": {
+      "description": "Proposition appliquée : la plus forte parmi les actives.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Proposition"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "retenue_si_actif": {
+      "description": "Celle qui serait appliquée si les propositions en observation étaient actives.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Proposition"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema": {
+      "description": "Toujours `socle.arbitrage/1`.",
+      "type": "string"
+    },
+    "ts": {
+      "description": "Instant du calcul (ms Unix).",
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "schema",
+    "appareil",
+    "ts",
+    "propositions",
+    "ecart"
+  ],
+  "$defs": {
+    "Niveau": {
+      "description": "Niveau de priorité, du plus fort au plus faible.",
+      "oneOf": [
+        {
+          "description": "Gardes de sûreté d'`energy-manager` (coupure rapide sur décharge, verrou, DVCC).",
+          "type": "string",
+          "const": "surete"
+        },
+        {
+          "description": "Commande de l'utilisateur (mode manuel, application, page).",
+          "type": "string",
+          "const": "manuel"
+        },
+        {
+          "description": "Délestage d'`energy-manager` (budget de puissance, démarrages échelonnés).",
+          "type": "string",
+          "const": "delestage"
+        },
+        {
+          "description": "Décision d'un automatisme de home-rules (`…/decision/<appareil>`).",
+          "type": "string",
+          "const": "automatisme"
+        },
+        {
+          "description": "Proposition directe du planificateur.",
+          "type": "string",
+          "const": "plan"
+        },
+        {
+          "description": "Règles intégrées d'`energy-manager` (comportement actuel).",
+          "type": "string",
+          "const": "regles"
+        },
+        {
+          "description": "Valeur de repli fixe, choisie par l'utilisateur.",
+          "type": "string",
+          "const": "defaut"
+        }
+      ]
+    },
+    "Proposition": {
+      "description": "Une proposition de valeur pour un appareil.",
+      "type": "object",
+      "properties": {
+        "auteur": {
+          "description": "Auteur : service (`energy-manager`) ou automatisme (`home-rules:shorai-31-programme`).",
+          "type": "string"
+        },
+        "expire_ts": {
+          "description": "Échéance (ms Unix) ; absente : sans échéance.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "niveau": {
+          "$ref": "#/$defs/Niveau"
+        },
+        "observation": {
+          "description": "Montrée et comparée, jamais retenue.",
+          "type": "boolean"
+        },
+        "raison": {
+          "type": "string"
+        },
+        "trace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ts": {
+          "description": "Instant de la proposition (ms Unix).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "valeur": {
+          "description": "Valeur proposée (chauffe-eau : `\"HEAT_PUMP\"` ; Shorai : objet de réglages)."
+        }
+      },
+      "required": [
+        "niveau",
+        "auteur",
+        "valeur",
+        "ts"
+      ]
+    }
+  }
+}
