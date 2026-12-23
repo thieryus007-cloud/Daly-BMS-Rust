@@ -91,6 +91,9 @@ console.log('— Liste des automatismes');
 await page.goto(BASE + '/#/automatismes', { waitUntil: 'networkidle2' });
 await attendre(() => document.querySelectorAll('.ant-table-row').length >= 2, 'lignes');
 ok((await page.$$('.ant-table-row')).length >= 2, 'au moins 2 automatismes listés');
+const onglets = await page.$$eval('.hr-onglets-automatismes .ant-tabs-tab', (t) => t.map((x) => x.textContent));
+ok((await page.title()) === 'Automatismes' && onglets.length === 2 && onglets[0].startsWith('Graphes et tables de décision') && onglets[1].startsWith('Programmes Logic-Mesh'),
+  `page « Automatismes », ouverte sur deux onglets (${onglets.join(' | ')})`);
 ok((await texte()).includes('armé'), 'en-tête : service armé');
 ok((await texte()).includes('appui sur molette (canal 1)'), 'déclencheur de la molette résumé');
 const ligneMolette = await page.evaluateHandle(() => [...document.querySelectorAll('.ant-table-row')].find(r => r.textContent.includes('molette-b1-canal1')));
@@ -100,13 +103,13 @@ ok((await texte()).includes('réellement envoyées'), 'passage en actif : confir
 await cliquerTexte('.ant-modal-confirm button', 'Annuler');
 await sleep(500);
 ok((await api('/api/automatismes/molette-b1-canal1')).json.santuario.etat === 'observation', 'confirmation refusée : reste en observation');
-// Recherche et filtres de la liste (sur le modèle de la page Objets).
+// Recherche et filtres de la liste (onglet des graphes ; sur le modèle de la page Appareils).
 const lignesListe = () => page.$$eval('.ant-table-row', (l) => l.length);
 const total = await lignesListe();
 ok(!!(await page.$('.hr-recherche-automatismes input')), 'barre de recherche présente');
 await saisir('.hr-recherche-automatismes input', 'MOLETTE canal');
 await attendre((n) => document.querySelectorAll('.ant-table-row').length < n, 'filtrage', 5000, total);
-ok((await lignesListe()) === 1 && (await texte()).includes(`1 automatisme(s) sur ${total}`), 'recherche « MOLETTE canal » : une ligne, compteur « 1 sur N »');
+ok((await lignesListe()) === 1 && (await texte()).includes(`1 graphe(s) sur ${total}`), 'recherche « MOLETTE canal » : une ligne, compteur « 1 sur N »');
 await saisir('.hr-recherche-automatismes input', 'aucun-automatisme-ainsi');
 await sleep(300);
 ok((await texte()).includes('Aucun automatisme ne correspond'), 'recherche sans résultat : message dédié');
@@ -116,11 +119,11 @@ await page.click('.hr-recherche-automatismes .ant-select');
 await choisirOption('actif');
 await page.keyboard.press('Escape');
 await sleep(300);
-const enActif = (await api('/api/automatismes')).json.automatismes.filter((a) => a.etat === 'actif').length;
+const enActif = (await api('/api/automatismes')).json.automatismes.filter((a) => a.etat === 'actif' && a.genre !== 'programme').length;
 ok((await lignesListe()) === enActif && enActif < total, `filtre « actif » : ${enActif} ligne(s) sur ${total}`);
 await page.reload({ waitUntil: 'networkidle2' });
 await sleep(1500);
-ok((await lignesListe()) === enActif && (await texte()).includes(`${enActif} automatisme(s) sur ${total}`), 'filtre gardé après rechargement de la page');
+ok((await lignesListe()) === enActif && (await texte()).includes(`${enActif} graphe(s) sur ${total}`), 'filtre gardé après rechargement de la page');
 await cliquerTexte('.hr-recherche-automatismes button', 'Tout afficher');
 await page.screenshot({ path: `${SHOTS}/01-liste.png` });
 
@@ -178,8 +181,8 @@ ok((await boutonActif('Enregistrer')) === false, 'modifications annulées');
 
 // ── 6. Création entièrement dans la page, comparée au même écrit à la main ───────────
 console.log('— Création dans la page');
-await page.goto(BASE + '/#/automatismes', { waitUntil: 'networkidle2' });
-await cliquerTexte('button', 'Nouvel automatisme');
+await page.goto(BASE + '/#/automatismes?onglet=graphes', { waitUntil: 'networkidle2' });
+await cliquerTexte('button', 'Nouveau graphe');
 await attendre(() => document.querySelector('.ant-modal input#nom'), 'fenêtre de création');
 await saisir('.ant-modal input#nom', 'Banc bouton');
 ok((await page.$eval('.ant-modal input#id', e => e.value)) === 'banc-bouton', 'identifiant tiré du nom : banc-bouton');
@@ -251,10 +254,11 @@ ok(!!(await page.$('.ant-modal .monaco-diff-editor')), 'comparaison de versions 
 await page.screenshot({ path: `${SHOTS}/05-versions.png` });
 await page.keyboard.press('Escape'); await sleep(400);
 
-// ── 8. Lieux ────────────────────────────────────────────────────────────────────────
-console.log('— Lieux');
+// ── 8. Appareils et lieux ───────────────────────────────────────────────────────────
+console.log('— Appareils et lieux');
 await page.goto(BASE + '/#/lieux', { waitUntil: 'networkidle2' });
-await attendre(() => document.body.innerText.includes('Objets sans lieu'), 'page Lieux');
+await attendre(() => document.body.innerText.includes('Appareils sans lieu'), 'onglet Lieux');
+ok(await page.evaluate(() => document.querySelector('.ant-tabs-tab-active')?.textContent.startsWith('Lieux')), 'ancienne adresse #/lieux : onglet Lieux de la page Appareils');
 await cliquerTexte('.ant-card-extra button', 'Étage');
 await page.evaluate(() => { const i = [...document.querySelectorAll('.hr-etage input')].find(e => e.value === 'Étage 0'); i.focus(); i.select(); });
 await page.keyboard.type('Rez-de-chaussée');
@@ -262,21 +266,47 @@ await cliquerTexte('.hr-etage button', 'Cuisine');
 await cliquerTexte('.ant-card-extra button', 'Extérieur');
 await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(e => e.value === 'Nouvel espace'); i.focus(); i.select(); });
 await page.keyboard.type('Jardin');
-const nom19 = objets.find(o => o.id === 'matter:19')?.nom;
-await page.evaluate((n) => {
-  const l = [...document.querySelectorAll('.hr-lieu-ligne')].find(e => e.textContent.includes(n) && e.textContent.includes('matter:19'));
-  l.querySelector('.ant-select-selector').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-}, nom19);
-await choisirOption('Cuisine');
-await page.screenshot({ path: `${SHOTS}/06-lieux.png`, fullPage: true });
 await cliquerTexte('button', 'Enregistrer');
 await attendre(() => document.body.innerText.includes('Lieux enregistrés'), 'enregistrement des lieux');
 const lieux = (await api('/api/lieux')).json;
 ok(lieux.etages.length === 1 && lieux.etages[0].id === 'rez-de-chaussee', `étage créé, identifiant tiré du nom (${lieux.etages[0]?.id})`);
 ok(lieux.zones.some(z => z.id === 'rez-de-chaussee-cuisine' && z.etage === 'rez-de-chaussee') && lieux.zones.some(z => z.id === 'jardin' && z.genre === 'exterieur'), 'pièce Cuisine à l’étage (rez-de-chaussee-cuisine), Jardin en extérieur');
-ok(lieux.affectations['matter:19'] === 'rez-de-chaussee-cuisine', `${nom19} rangée dans la cuisine`);
-ok((await api('/api/objets')).json.find(o => o.id === 'matter:19').etat.etage === 'rez-de-chaussee', 'l’objet porte son étage dans le contexte des graphes');
-// Renommer l'étage puis recalculer : les identifiants suivent les noms, les objets restent rangés.
+
+// Fiche d'un appareil : nom et lieu choisis là, comme à l'ajout d'un appareil dans Home Assistant.
+const nom19 = objets.find(o => o.id === 'matter:19')?.nom;
+await page.goto(BASE + '/#/appareils?appareil=matter%3A19', { waitUntil: 'networkidle2' });
+await attendre(() => document.querySelector('.ant-drawer-open input'), 'fiche de l’appareil');
+ok(await page.$eval('.ant-drawer-open input', (e) => e.placeholder) === nom19, `fiche : nom vide, nom de la passerelle en indication (${nom19})`);
+await saisir('.ant-drawer-open input', 'Lampe du banc');
+await page.evaluate(() => document.querySelector('.ant-drawer-open .ant-select-selector').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+await choisirOption('Cuisine');
+await cliquerTexte('.ant-drawer-open button', 'Enregistrer');
+await attendre(() => document.body.innerText.includes('Appareil enregistré'), 'enregistrement de l’appareil');
+let l1 = (await api('/api/lieux')).json;
+const o19 = (await api('/api/objets')).json.find(o => o.id === 'matter:19');
+ok(l1.affectations['matter:19'] === 'rez-de-chaussee-cuisine' && l1.noms?.['matter:19'] === 'Lampe du banc', 'fiche : lieu et nom enregistrés');
+ok(o19.nom === 'Lampe du banc' && o19.nom_source === nom19 && o19.etat.nom === 'Lampe du banc' && o19.etat.etage === 'rez-de-chaussee', 'l’appareil porte son nom choisi et son étage dans le contexte des graphes et programmes');
+await page.screenshot({ path: `${SHOTS}/06-fiche-appareil.png` });
+// Nouvelle pièce créée depuis la fiche d'un autre appareil.
+const autre = objets.find(o => o.id !== 'matter:19' && o.id.startsWith('matter:'));
+await page.goto(BASE + `/#/appareils?appareil=${encodeURIComponent(autre.id)}`, { waitUntil: 'networkidle2' });
+await attendre((n) => document.querySelector('.ant-drawer-open .ant-drawer-title')?.textContent.includes(n), 'fiche du second appareil', 8000, autre.nom);
+await cliquerTexte('.ant-drawer-open button', 'Nouvelle pièce');
+await saisir('.ant-drawer-open input[placeholder="Nom de la pièce"]', 'Bureau');
+await cliquerTexte('.ant-drawer-open button', 'Enregistrer');
+for (let i = 0; i < 40; i++) { l1 = (await api('/api/lieux')).json; if (l1.affectations[autre.id]) break; await sleep(200); }
+ok(l1.zones.some(z => z.id === 'rez-de-chaussee-bureau' && z.etage === 'rez-de-chaussee') && l1.affectations[autre.id] === 'rez-de-chaussee-bureau' && l1.noms?.['matter:19'] === 'Lampe du banc',
+  `fiche : pièce « Bureau » créée au rez-de-chaussée et ${autre.nom} rangé dedans (${l1.affectations[autre.id]})`);
+
+// Onglet Lieux : un appareil rangé ouvre sa fiche ; recalcul des identifiants (noms et rangements gardés).
+await page.goto(BASE + '/#/appareils/lieux', { waitUntil: 'networkidle2' });
+await attendre(() => [...document.querySelectorAll('.hr-puce--lien')].some(e => e.textContent.includes('Lampe du banc')), 'appareil dans sa pièce');
+await page.screenshot({ path: `${SHOTS}/06-lieux.png`, fullPage: true });
+await page.evaluate(() => [...document.querySelectorAll('.hr-puce--lien')].find(e => e.textContent.includes('Lampe du banc')).click());
+await attendre(() => document.querySelector('.ant-drawer-open'), 'fiche depuis l’onglet Lieux');
+ok(await page.evaluate(() => location.hash === '#/appareils?appareil=matter%3A19'), 'onglet Lieux : clic sur l’appareil → sa fiche');
+await page.goto(BASE + '/#/appareils/lieux', { waitUntil: 'networkidle2' });
+await attendre(() => document.querySelector('.hr-etage input'), 'onglet Lieux');
 await page.evaluate(() => { const i = [...document.querySelectorAll('.hr-etage input')].find(e => e.value === 'Rez-de-chaussée'); i.focus(); i.select(); });
 await page.keyboard.type('RDC');
 await cliquerTexte('button', 'Recalculer les identifiants');
@@ -284,14 +314,14 @@ await attendre(() => [...document.querySelectorAll('.ant-popover li')].some(l =>
 ok(await page.evaluate(() => [...document.querySelectorAll('.ant-popover li')].some(l => l.textContent.includes('rez-de-chaussee-cuisine') && l.textContent.includes('rdc-cuisine'))), 'recalcul : changements annoncés avant d’appliquer');
 await cliquerTexte('.ant-popover button', 'Recalculer');
 await cliquerTexte('button', 'Enregistrer');
-// (le message « Lieux enregistrés » du premier enregistrement peut encore être affiché)
 let l2 = null;
 for (let i = 0; i < 40; i++) { l2 = (await api('/api/lieux')).json; if (l2.etages[0]?.id === 'rdc') break; await sleep(200); }
-ok(l2.etages[0]?.id === 'rdc' && l2.zones.some(z => z.id === 'rdc-cuisine' && z.etage === 'rdc') && l2.affectations['matter:19'] === 'rdc-cuisine' && l2.zones.some(z => z.id === 'jardin'), `recalcul enregistré : ${l2.etages[0]?.id}, rdc-cuisine, objet toujours rangé`);
+ok(l2.etages[0]?.id === 'rdc' && l2.zones.some(z => z.id === 'rdc-cuisine' && z.etage === 'rdc') && l2.affectations['matter:19'] === 'rdc-cuisine' && l2.affectations[autre.id] === 'rdc-bureau' && l2.noms?.['matter:19'] === 'Lampe du banc' && l2.zones.some(z => z.id === 'jardin'),
+  `recalcul enregistré : ${l2.etages[0]?.id}, rdc-cuisine, rdc-bureau, appareils toujours rangés, nom gardé`);
 await page.goto(BASE + '/#/objets', { waitUntil: 'networkidle2' });
-await attendre(() => document.querySelectorAll('.ant-table-row').length > 5, 'objets');
-ok(await page.evaluate(() => [...document.querySelectorAll('.ant-table-row')].some(r => r.textContent.includes('matter:19') && r.textContent.includes('Cuisine'))), 'page Objets : lieu affiché');
-await page.screenshot({ path: `${SHOTS}/07-objets.png` });
+await attendre(() => document.querySelectorAll('.ant-table-row').length > 5, 'appareils');
+ok(await page.evaluate(() => [...document.querySelectorAll('.ant-table-row')].some(r => r.textContent.includes('matter:19') && r.textContent.includes('Lampe du banc') && r.textContent.includes('Cuisine'))), 'liste des appareils (ancienne adresse #/objets) : nom choisi et lieu affichés');
+await page.screenshot({ path: `${SHOTS}/07-appareils.png` });
 
 // ── 9. Journal, thème sombre ────────────────────────────────────────────────────────
 console.log('— Journal et thème');

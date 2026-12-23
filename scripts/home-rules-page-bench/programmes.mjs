@@ -353,7 +353,14 @@ ok(await boutonActif('Enregistrer') === true, 'retour à la version en service, 
 // ── 4 bis. Liens entre les deux éditeurs ─────────────────────────────────────────
 console.log('— Liens entre éditeurs');
 const retour = await page.evaluate(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('Automatismes'))?.getAttribute('href'));
-ok(retour === `/#/automatisme/${ID}`, `retour vers l’automatisme (${retour})`);
+ok(retour === '/#/automatismes?onglet=programmes', `retour vers la liste des programmes (${retour})`);
+await page.goto(`${BASE}/#/automatismes?onglet=programmes`, { waitUntil: 'networkidle2' });
+await attendre((id) => !!document.querySelector(`a[href="/programmes?id=${id}"]`), 'programme dans l’onglet Programmes', 8000, ID);
+const listeProg = await page.evaluate((id) => ({
+  onglet: document.querySelector('.hr-onglets-automatismes .ant-tabs-tab-active')?.textContent ?? '',
+  reglages: !!document.querySelector(`a[href="/programmes?id=${id}"]`)?.closest('tr')?.querySelector('.anticon-setting'),
+}), ID);
+ok(listeProg.onglet.startsWith('Programmes Logic-Mesh') && listeProg.reglages, `page Automatismes, onglet « ${listeProg.onglet} » : le nom ouvre l’éditeur de blocs, ⚙ les réglages`);
 await page.goto(`${BASE}/#/automatisme/${ID}`, { waitUntil: 'networkidle2' });
 await attendre(() => [...document.querySelectorAll('.ant-tabs-tab')].some(t => t.textContent.trim() === 'Programme'), 'onglet Programme');
 await page.evaluate(() => [...document.querySelectorAll('.ant-tabs-tab')].find(t => t.textContent.trim() === 'Programme')?.querySelector('.ant-tabs-tab-btn')?.click());
@@ -476,6 +483,18 @@ texteInvite = null;
 const nouveau = (await api('/api/automatismes/banc-nouveau')).json;
 ok(/\/programmes\/?\?id=banc-nouveau$/.test(page.url()), `nouveau programme ouvert (${page.url().slice(BASE.length)})`);
 ok(nouveau?.santuario?.etat === 'observation' && Object.keys(nouveau.programme?.blocks ?? {}).length === 0, `nouveau programme vide en observation (${nouveau?.santuario?.etat})`);
+// Nouveau programme depuis l'onglet Programmes de la page Automatismes.
+await page.goto(`${BASE}/#/automatismes?onglet=programmes`, { waitUntil: 'networkidle2' });
+await cliquerBouton('Nouveau programme');
+await attendre(() => document.querySelector('.ant-modal input#nom'), 'fenêtre de création');
+ok(await page.evaluate(() => document.querySelector('.ant-modal-title')?.textContent) === 'Nouveau programme Logic-Mesh' && !(await page.$('.ant-modal input[type=radio]')), 'onglet Programmes : création d’un programme (sans modèle de graphe)');
+await page.click('.ant-modal input#nom'); await page.keyboard.type('Banc liste'); await sleep(200);
+await Promise.all([
+  page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 10000 }).catch(() => null),
+  cliquerBouton('Créer'),
+]);
+const depuisListe = (await api('/api/automatismes/banc-liste')).json;
+ok(/\/programmes\/?\?id=banc-liste$/.test(page.url()) && depuisListe?.santuario?.etat === 'observation' && !!depuisListe?.programme, `créé en observation, éditeur de blocs ouvert (${page.url().slice(BASE.length)})`);
 
 // ── 5. Liste des programmes, erreurs ──────────────────────────────────────────────
 console.log('— Liste des programmes');

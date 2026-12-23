@@ -125,8 +125,8 @@
   <Button
     variant="outline"
     class="gap-2"
-    href={id ? `/#/automatisme/${encodeURIComponent(id)}` : '/#/automatismes'}
-    title="Retour à l'automatisme dans l'éditeur des automatismes"
+    href="/#/automatismes?onglet=programmes"
+    title="Retour à la liste des programmes (page Automatismes)"
   >
     <ArrowLeft class="h-4 w-4" />
     Automatismes

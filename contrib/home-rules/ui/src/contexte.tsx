@@ -13,10 +13,11 @@ type Catalogue = {
   lieux: Lieux;
   charge: boolean;
   recharger: () => Promise<void>;
-  enregistrerLieux: (l: Lieux) => Promise<boolean>;
+  /** Écrit les lieux (et noms d'appareils) ; `texte` : message affiché en cas de succès. */
+  enregistrerLieux: (l: Lieux, texte?: string) => Promise<boolean>;
 };
 
-const LIEUX_VIDES: Lieux = { etages: [], zones: [], affectations: {} };
+const LIEUX_VIDES: Lieux = { etages: [], zones: [], affectations: {}, noms: {} };
 
 const CtxCatalogue = createContext<Catalogue>({
   objets: [],
@@ -37,7 +38,7 @@ export const FournisseurCatalogue: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       const [o, l] = await Promise.all([api.objets(), api.lieux()]);
       setObjets(o);
-      setLieux({ etages: l.etages ?? [], zones: l.zones ?? [], affectations: l.affectations ?? {} });
+      setLieux({ etages: l.etages ?? [], zones: l.zones ?? [], affectations: l.affectations ?? {}, noms: l.noms ?? {} });
       setCharge(true);
     } catch (e) {
       message.error(`Catalogue : ${(e as Error).message}`);
@@ -45,13 +46,13 @@ export const FournisseurCatalogue: React.FC<{ children: React.ReactNode }> = ({ 
   }, [message]);
 
   const enregistrerLieux = useCallback(
-    async (l: Lieux) => {
+    async (l: Lieux, texte?: string) => {
       try {
         const r = await api.ecrireLieux(l);
-        setLieux({ etages: r.etages ?? [], zones: r.zones ?? [], affectations: r.affectations ?? {} });
+        setLieux({ etages: r.etages ?? [], zones: r.zones ?? [], affectations: r.affectations ?? {}, noms: r.noms ?? {} });
         // Les objets portent leur lieu (`etat.lieu`, `etat.etage`) : on relit.
         setObjets(await api.objets());
-        message.success('Lieux enregistrés');
+        message.success(texte ?? 'Lieux enregistrés');
         return true;
       } catch (e) {
         message.error(`Lieux non enregistrés : ${(e as Error).message}`);

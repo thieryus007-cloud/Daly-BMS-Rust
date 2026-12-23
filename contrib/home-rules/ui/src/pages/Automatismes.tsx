@@ -1,4 +1,4 @@
-import { CopyOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined, SettingOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -12,13 +12,14 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
 } from 'antd';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { aller } from '../App';
+import { aller, type OngletAut } from '../App';
 import { api, ErreurApi } from '../api';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
@@ -26,8 +27,8 @@ import { MODELES } from '../modeles';
 import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
 import type { Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatTest } from '../types';
 
-/** Filtres de la liste, gardés pendant la session (retour depuis l'éditeur). */
-type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string };
+/** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
+type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string; onglet?: OngletAut };
 const CLE_FILTRES = 'home-rules.filtres-automatismes';
 const SANS_FILTRE: Filtres = { recherche: '', etats: [], genres: [] };
 
@@ -37,6 +38,15 @@ function lireFiltres(): Filtres {
   } catch {
     return SANS_FILTRE;
   }
+}
+
+/** Adresse de l'éditeur : éditeur de blocs pour un programme, éditeur de graphe sinon. */
+export const lienEditeur = (a: Pick<FicheAut, 'id' | 'genre'>) =>
+  a.genre === 'programme' ? `/programmes?id=${encodeURIComponent(a.id)}` : `#/automatisme/${encodeURIComponent(a.id)}`;
+
+function ouvrirEditeur(a: Pick<FicheAut, 'id' | 'genre'>) {
+  if (a.genre === 'programme') window.location.href = lienEditeur(a);
+  else aller(lienEditeur(a));
 }
 
 /** Minuscules sans accents : « présence » se trouve en tapant « presence ». */
@@ -97,7 +107,9 @@ const Creation: React.FC<{
   fermer: () => void;
   existants: string[];
   source?: Contenu | null;
-}> = ({ ouvert, fermer, existants, source }) => {
+  /** Nouveau programme Logic-Mesh vide (sinon : graphe, d'après un modèle). */
+  programme?: boolean;
+}> = ({ ouvert, fermer, existants, source, programme }) => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [idTouche, setIdTouche] = useState(false);
@@ -128,6 +140,11 @@ const Creation: React.FC<{
         contenu = JSON.parse(JSON.stringify(source));
         contenu.santuario = { ...contenu.santuario, id: v.id, nom: v.nom, etat: 'observation' };
         if (contenu.programme) contenu.programme = renouvelerUuids(contenu.programme);
+      } else if (programme) {
+        contenu = {
+          santuario: { id: v.id, nom: v.nom, etat: 'observation', objets: {} },
+          programme: { version: 1, name: v.nom, blocks: {}, links: {} },
+        } as unknown as Contenu;
       } else {
         const objets: Record<string, string> = {};
         for (const r of modele.roles) objets[r.role] = v[`role_${r.role}`];
@@ -137,7 +154,7 @@ const Creation: React.FC<{
       const echecs = r.tests.filter((t) => !t.ok).length;
       message.success(`« ${v.nom} » créé en observation${echecs ? `, ${echecs} test(s) en échec` : ''}`);
       fermer();
-      aller(`#/automatisme/${encodeURIComponent(v.id)}`);
+      ouvrirEditeur({ id: v.id, genre: contenu.programme ? 'programme' : 'graphe' });
     } catch (e) {
       message.error(`Création impossible : ${(e as Error).message}`);
     } finally {
@@ -153,7 +170,9 @@ const Creation: React.FC<{
       confirmLoading={enCours}
       okText="Créer"
       cancelText="Annuler"
-      title={source ? `Dupliquer « ${source.santuario.nom} »` : 'Nouvel automatisme'}
+      title={
+        source ? `Dupliquer « ${source.santuario.nom} »` : programme ? 'Nouveau programme Logic-Mesh' : 'Nouveau graphe de décision'
+      }
       width={620}
       destroyOnClose
     >
@@ -184,7 +203,7 @@ const Creation: React.FC<{
         >
           <Input />
         </Form.Item>
-        {!source && (
+        {!source && !programme && (
           <>
             <Form.Item name="modele" label="Modèle">
               <Radio.Group>
@@ -219,13 +238,30 @@ const Creation: React.FC<{
         )}
         <Typography.Text type="secondary">
           L’automatisme est créé <b>en observation</b> : il tourne et journalise, sans rien envoyer.
+          {programme && !source && ' L’éditeur de blocs s’ouvre ensuite.'}
         </Typography.Text>
       </Form>
     </Modal>
   );
 };
 
-export const Automatismes: React.FC = () => {
+const TEXTE_ONGLET: Record<OngletAut, React.ReactNode> = {
+  graphes: (
+    <>
+      Un graphe de décision GoRules (tables de décision, expressions) et ses réglages : rôles, déclencheurs, tests.
+      Le nom ouvre l’éditeur de graphe.
+    </>
+  ),
+  programmes: (
+    <>
+      Un programme Logic-Mesh : des blocs reliés (comparaisons, minuteries, commandes, affichages) qui tournent en
+      continu sur le moteur. Le nom ouvre l’éditeur de blocs ; <SettingOutlined /> ouvre réglages, versions et
+      tests.
+    </>
+  ),
+};
+
+export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletRoute }) => {
   const { message } = App.useApp();
   const { parId, lieux } = useCatalogue();
   const [liste, setListe] = useState<ListeAut>({ automatismes: [], erreurs: [] });
@@ -238,6 +274,13 @@ export const Automatismes: React.FC = () => {
   useEffect(() => {
     sessionStorage.setItem(CLE_FILTRES, JSON.stringify(filtres));
   }, [filtres]);
+
+  // Onglet : celui de l'adresse, sinon le dernier ouvert pendant la session.
+  const onglet: OngletAut = ongletRoute ?? filtres.onglet ?? 'graphes';
+  useEffect(() => {
+    if (ongletRoute) setFiltres((x) => (x.onglet === ongletRoute ? x : { ...x, onglet: ongletRoute }));
+  }, [ongletRoute]);
+  const estProgramme = (a: FicheAut) => a.genre === 'programme';
 
   const objetsDe = useCallback(
     (a: FicheAut): Objet[] => Object.values(a.objets).flatMap((id) => (parId[id] ? [parId[id]] : [])),
@@ -275,6 +318,10 @@ export const Automatismes: React.FC = () => {
     [liste.automatismes, objetsDe],
   );
   const filtre = filtres.recherche.trim() !== '' || filtres.etats.length > 0 || filtres.genres.length > 0 || !!filtres.lieu;
+  const programmes = onglet === 'programmes';
+  const visibles = lignes.filter((a) => estProgramme(a) === programmes);
+  const total = liste.automatismes.filter((a) => estProgramme(a) === programmes).length;
+  const nombre = (p: boolean) => lignes.filter((a) => estProgramme(a) === p).length;
 
   const lire = useCallback(async () => {
     try {
@@ -342,7 +389,7 @@ export const Automatismes: React.FC = () => {
             setCreation(true);
           }}
         >
-          Nouvel automatisme
+          {programmes ? 'Nouveau programme' : 'Nouveau graphe'}
         </Button>
         <Tooltip title="Relire les fichiers de /var/lib/home-rules/automatismes (après une modification à la main)">
           <Button icon={<SyncOutlined />} onClick={relire}>
@@ -350,10 +397,21 @@ export const Automatismes: React.FC = () => {
           </Button>
         </Tooltip>
       </Space>
+      <Tabs
+        className="hr-onglets-automatismes"
+        activeKey={onglet}
+        onChange={(k) => {
+          filtrer({ onglet: k as OngletAut });
+          aller(`#/automatismes?onglet=${k}`);
+        }}
+        items={[
+          { key: 'graphes', label: `Graphes et tables de décision (${nombre(false)})` },
+          { key: 'programmes', label: `Programmes Logic-Mesh (${nombre(true)})` },
+        ]}
+      />
       <Typography.Paragraph type="secondary">
-        Un automatisme = un fichier JSON : un graphe de décision GoRules et ses réglages (rôles, déclencheurs, tests).
-        <b> Inactif</b> : ne tourne pas. <b>Observation</b> : tourne et journalise ce qu’il ferait, sans rien
-        envoyer. <b>Actif</b> : envoie ses commandes (tous ses tests doivent réussir).
+        {TEXTE_ONGLET[onglet]} <b>Inactif</b> : ne tourne pas. <b>Observation</b> : tourne et journalise ce qu’il
+        ferait, sans rien envoyer. <b>Actif</b> : envoie ses commandes (tous ses tests doivent réussir).
       </Typography.Paragraph>
       {liste.erreurs.length > 0 && (
         <Alert
@@ -414,7 +472,8 @@ export const Automatismes: React.FC = () => {
           Relire
         </Button>
         <Typography.Text type="secondary">
-          {lignes.length} automatisme(s){filtre ? ` sur ${liste.automatismes.length}` : ''}
+          {visibles.length} {programmes ? 'programme(s)' : 'graphe(s)'}
+          {filtre ? ` sur ${total}` : ''}
         </Typography.Text>
         {filtre && (
           <Button type="link" size="small" onClick={() => setFiltres(SANS_FILTRE)}>
@@ -426,8 +485,14 @@ export const Automatismes: React.FC = () => {
         size="middle"
         rowKey="id"
         loading={charge}
-        dataSource={lignes}
-        locale={{ emptyText: filtre ? 'Aucun automatisme ne correspond aux filtres' : 'Aucun automatisme' }}
+        dataSource={visibles}
+        locale={{
+          emptyText: filtre
+            ? 'Aucun automatisme ne correspond aux filtres'
+            : programmes
+              ? 'Aucun programme'
+              : 'Aucun graphe',
+        }}
         pagination={false}
         columns={[
           {
@@ -435,13 +500,20 @@ export const Automatismes: React.FC = () => {
             render: (_, a) => (
               <Space direction="vertical" size={0}>
                 <span>
-                  <a onClick={() => aller(`#/automatisme/${encodeURIComponent(a.id)}`)} className="hr-lien-fort">
+                  <a
+                    href={lienEditeur(a)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      ouvrirEditeur(a);
+                    }}
+                    className="hr-lien-fort"
+                  >
                     {a.nom}
                   </a>
                   {a.genre === 'programme' && (
-                    <Tooltip title={a.charge ? 'Programme Logic-Mesh, chargé sur le moteur' : 'Programme Logic-Mesh, non chargé'}>
+                    <Tooltip title={a.charge ? 'Chargé sur le moteur Logic-Mesh' : 'Non chargé sur le moteur Logic-Mesh'}>
                       <Tag color={a.charge ? 'geekblue' : 'default'} style={{ marginLeft: 8 }}>
-                        programme
+                        {a.charge ? 'chargé' : 'non chargé'}
                       </Tag>
                     </Tooltip>
                   )}
@@ -482,6 +554,7 @@ export const Automatismes: React.FC = () => {
           },
           {
             title: 'Déclencheurs',
+            hidden: programmes,
             render: (_, a) =>
               a.declencheurs.length ? (
                 <ul className="hr-liste">
@@ -529,9 +602,18 @@ export const Automatismes: React.FC = () => {
           },
           {
             title: '',
-            width: 120,
+            width: 150,
             render: (_, a) => (
               <Space size={0}>
+                {estProgramme(a) && (
+                  <Tooltip title="Réglages, versions et tests">
+                    <Button
+                      type="text"
+                      icon={<SettingOutlined />}
+                      onClick={() => aller(`#/automatisme/${encodeURIComponent(a.id)}`)}
+                    />
+                  </Tooltip>
+                )}
                 <Tooltip title="Journal">
                   <Button type="text" onClick={() => aller(`#/journal?automatisme=${encodeURIComponent(a.id)}`)}>
                     📋
@@ -559,6 +641,7 @@ export const Automatismes: React.FC = () => {
         fermer={() => setCreation(false)}
         existants={liste.automatismes.map((a) => a.id)}
         source={source}
+        programme={programmes}
       />
     </div>
   );

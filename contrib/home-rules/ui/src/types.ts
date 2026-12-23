@@ -112,7 +112,9 @@ export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; e
 
 export type Objet = {
   id: string;
+  /** Nom affiché : le nom choisi s'il y en a un, sinon celui de la passerelle (`nom_source`). */
   nom: string;
+  nom_source?: string;
   genre: string;
   genres: string[];
   source: string;
@@ -124,7 +126,8 @@ export type Objet = {
 
 export type Etage = { id: string; nom: string; niveau: number; icone?: string };
 export type Zone = { id: string; nom: string; genre: 'piece' | 'exterieur'; etage?: string; icone?: string };
-export type Lieux = { etages: Etage[]; zones: Zone[]; affectations: Record<string, string> };
+/** `noms` : nom choisi pour un appareil (objet → nom), à la place de celui de sa passerelle. */
+export type Lieux = { etages: Etage[]; zones: Zone[]; affectations: Record<string, string>; noms?: Record<string, string> };
 
 export type Sante = {
   version: string;

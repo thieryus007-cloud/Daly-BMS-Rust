@@ -6,16 +6,15 @@ import { api } from './api';
 import { FournisseurCatalogue } from './contexte';
 import { Automatismes } from './pages/Automatismes';
 import { Editeur } from './pages/Editeur';
+import { PageAppareils } from './pages/Appareils';
 import { Journal } from './pages/Journal';
-import { PageLieux } from './pages/Lieux';
-import { PageObjets } from './pages/Objets';
 import type { Sante } from './types';
 
+export type OngletAut = 'graphes' | 'programmes';
 export type Route =
-  | { page: 'automatismes' }
+  | { page: 'automatismes'; onglet?: OngletAut }
   | { page: 'editeur'; id: string }
-  | { page: 'lieux' }
-  | { page: 'objets' }
+  | { page: 'appareils'; lieux: boolean; appareil?: string }
   | { page: 'journal'; automatisme?: string };
 
 function lireRoute(): Route {
@@ -26,10 +25,16 @@ function lireRoute(): Route {
   switch (p[0]) {
     case 'automatisme':
       return p[1] ? { page: 'editeur', id: p[1] } : { page: 'automatismes' };
+    case 'automatismes': {
+      const o = params.get('onglet');
+      return { page: 'automatismes', onglet: o === 'programmes' || o === 'graphes' ? o : undefined };
+    }
+    // Lieux et objets sont devenus l'onglet « Lieux » et la liste des appareils.
     case 'lieux':
-      return { page: 'lieux' };
+      return { page: 'appareils', lieux: true };
     case 'objets':
-      return { page: 'objets' };
+    case 'appareils':
+      return { page: 'appareils', lieux: p[1] === 'lieux', appareil: params.get('appareil') ?? undefined };
     case 'journal':
       return { page: 'journal', automatisme: params.get('automatisme') ?? undefined };
     default:
@@ -99,7 +104,7 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
       <Layout.Header className="hr-entete">
         <a className="hr-marque" onClick={() => aller('#/automatismes')}>
           <span className="hr-marque__icone">🏠</span>
-          <span>Règles de la maison</span>
+          <span>Automatismes</span>
         </a>
         <Menu
           mode="horizontal"
@@ -108,8 +113,7 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
           onClick={(e) => aller(`#/${e.key}`)}
           items={[
             { key: 'automatismes', label: 'Automatismes' },
-            { key: 'lieux', label: 'Lieux' },
-            { key: 'objets', label: 'Objets' },
+            { key: 'appareils', label: 'Appareils' },
             { key: 'journal', label: 'Journal' },
           ]}
         />
@@ -156,10 +160,9 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
         </Space>
       </Layout.Header>
       <Layout.Content className={route.page === 'editeur' ? 'hr-contenu hr-contenu--plein' : 'hr-contenu'}>
-        {route.page === 'automatismes' && <Automatismes />}
+        {route.page === 'automatismes' && <Automatismes onglet={route.onglet} />}
         {route.page === 'editeur' && <Editeur key={route.id} id={route.id} />}
-        {route.page === 'lieux' && <PageLieux />}
-        {route.page === 'objets' && <PageObjets />}
+        {route.page === 'appareils' && <PageAppareils lieux={route.lieux} appareil={route.appareil} />}
         {route.page === 'journal' && <Journal automatisme={route.automatisme} />}
       </Layout.Content>
     </Layout>

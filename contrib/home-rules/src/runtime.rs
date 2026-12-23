@@ -1268,6 +1268,11 @@ impl Runtime {
                 l.valider().map_err(|e| ErreurApi::new(422, e))?;
                 l.ecrire(&self.config.donnees.dossier.join("lieux.json")).map_err(|e| ErreurApi::new(500, e.to_string()))?;
                 self.lieux = l;
+                // Nom et lieu font partie de ce que lisent les programmes.
+                let maintenant_s = maintenant_ms() / 1000;
+                for o in self.catalogue.values() {
+                    programme::noter(o, o.vue(&self.lieux, maintenant_s));
+                }
                 serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string()))
             }
             Requete::Liste => Ok(json!({

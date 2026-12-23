@@ -47,7 +47,7 @@ export const SelecteurLieu: React.FC<Props> = ({ lieux, value, onChange, etages,
       options={options}
       optionFilterProp="label"
       popupMatchSelectWidth={false}
-      notFoundContent="Aucun lieu : créez étages et pièces dans « Lieux »"
+      notFoundContent="Aucun lieu : créez étages et pièces dans Appareils › Lieux"
     />
   );
 };

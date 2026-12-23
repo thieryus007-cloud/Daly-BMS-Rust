@@ -245,7 +245,11 @@ export const Editeur: React.FC<{ id: string }> = ({ id }) => {
   return (
     <div className="hr-editeur">
       <div className="hr-editeur__entete">
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => aller('#/automatismes')} />
+        <Button
+          type="text"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => aller(`#/automatismes?onglet=${estProgramme ? 'programmes' : 'graphes'}`)}
+        />
         <Space direction="vertical" size={0} className="hr-editeur__titre">
           <Typography.Text strong className="hr-editeur__nom">
             {doc.santuario.nom || '(sans nom)'}

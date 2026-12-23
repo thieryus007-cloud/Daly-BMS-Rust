@@ -42,7 +42,7 @@ impl Objet {
     pub fn vue(&self, lieux: &Lieux, maintenant_s: i64) -> Value {
         let mut m = self.valeurs.clone();
         m.insert("id".into(), json!(self.id));
-        m.insert("nom".into(), json!(self.nom));
+        m.insert("nom".into(), json!(lieux.nom_de(&self.id).unwrap_or(&self.nom)));
         m.insert("genre".into(), json!(self.genre));
         m.insert("disponible".into(), json!(self.disponible));
         m.insert("age_s".into(), json!((maintenant_s - self.maj_s).max(0)));
@@ -56,7 +56,8 @@ impl Objet {
     pub fn fiche(&self, lieux: &Lieux, maintenant_s: i64, commandable: bool, protege: bool) -> Value {
         json!({
             "id": self.id,
-            "nom": self.nom,
+            "nom": lieux.nom_de(&self.id).unwrap_or(&self.nom),
+            "nom_source": self.nom,
             "genre": self.genre,
             "genres": self.genres,
             "source": self.source,

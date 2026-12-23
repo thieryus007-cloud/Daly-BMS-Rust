@@ -1,6 +1,7 @@
 //! Lieux de la maison, sur le modèle de Home Assistant : des étages, des zones (pièces ou
-//! espaces extérieurs, rattachées ou non à un étage) et l'affectation de chaque objet à une
-//! zone. Fichier `lieux.json` du dossier de données, modifié par l'éditeur ou à la main.
+//! espaces extérieurs, rattachées ou non à un étage), l'affectation de chaque appareil (objet)
+//! à une zone et le nom choisi pour un appareil. Fichier `lieux.json` du dossier de données,
+//! modifié par l'éditeur (fiche d'un appareil, onglet Lieux) ou à la main.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -17,6 +18,9 @@ pub struct Lieux {
     /// Objet (`matter:2`) → identifiant de zone.
     #[serde(default)]
     pub affectations: BTreeMap<String, String>,
+    /// Objet → nom choisi, à la place de celui de sa passerelle (Matter, configuration).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub noms: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -88,7 +92,18 @@ impl Lieux {
                 return Err(format!("objet « {objet} » : zone inconnue « {zone} »"));
             }
         }
+        for (objet, nom) in &self.noms {
+            let n = nom.trim();
+            if n.is_empty() || n.chars().count() > 80 || n != nom {
+                return Err(format!("appareil « {objet} » : nom « {nom} » (1 à 80 caractères, sans espace au bord)"));
+            }
+        }
         Ok(())
+    }
+
+    /// Nom choisi pour un appareil, s'il y en a un.
+    pub fn nom_de(&self, objet: &str) -> Option<&str> {
+        self.noms.get(objet).map(String::as_str)
     }
 
     /// Zone et étage d'un objet.
@@ -145,6 +160,22 @@ mod tests {
         assert!(l.contient("cuisine-1", "matter:19"));
         assert!(!l.contient("jardin", "matter:19"));
         assert_eq!(l.lieu_de("matter:2"), (None, None));
+        assert_eq!(l.nom_de("matter:19"), None);
+    }
+
+    #[test]
+    fn noms_choisis() {
+        let mut l = exemple();
+        l.noms.insert("matter:19".into(), "Lampe de la cuisine".into());
+        assert_eq!(l.valider(), Ok(()));
+        assert_eq!(l.nom_de("matter:19"), Some("Lampe de la cuisine"));
+        // Écrit seulement s'il y en a : un fichier sans noms reste tel quel.
+        assert!(serde_json::to_string(&exemple()).unwrap().find("noms").is_none());
+        for mauvais in ["", " Lampe", &"x".repeat(81)] {
+            let mut l = exemple();
+            l.noms.insert("matter:19".into(), mauvais.to_string());
+            assert!(l.valider().is_err(), "{mauvais:?}");
+        }
     }
 
     #[test]

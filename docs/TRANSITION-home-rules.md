@@ -69,7 +69,8 @@ commits.
 | Sujet | Décision |
 |---|---|
 | Liaisons boutons → lampes/prises | Faites par l'utilisateur dans l'éditeur (JSON ou graphe) ; rien de figé dans le code |
-| Éditeur | Page séparée sur le port **8092**, lien « 🧩 Règles de la maison » dans le menu de `daly-bms-server` (en place) |
+| Éditeur | Page séparée sur le port **8092**, nommée « Automatismes » ; s'ouvre sur deux onglets : graphes et tables de décision, programmes Logic-Mesh. Lien « 🧩 Automatismes » dans le menu de `daly-bms-server` (le serveur en service affiche encore « Règles de la maison » jusqu'à son prochain déploiement) |
+| Appareils | Comme l'ajout d'un appareil dans Home Assistant : nom et lieu choisis dans la fiche de l'appareil ; ses composants sont les valeurs qu'il publie ; étages et pièces dans l'onglet « Lieux » |
 | Mot de passe | Non, pas pour le moment |
 | Notifications | Bot Telegram existant |
 | Objets protégés | Frigo 3 (`matter:8`) et P3 congélateur (`matter:25`) : jamais `off` ni `toggle` par un automatisme |
@@ -136,7 +137,7 @@ présences). A4 reste en observation : aucun cycle de lavage depuis l'installati
 
 Identifiants : un étage ou un extérieur prend son nom (`jardin-4`), une pièce d'un étage
 `<étage>-<nom>` (`etage-3-cuisine`). Ils ne changent plus ensuite, sauf par « Recalculer les
-identifiants » dans la page Lieux. Aucun graphe ne les écrit en dur.
+identifiants » dans l'onglet Lieux de la page Appareils. Aucun graphe ne les écrit en dur.
 
 | Étage (niveau) | Pièces |
 |---|---|
@@ -157,10 +158,10 @@ Vite 8, React 18.3, TypeScript 5.9, `@gorules/jdm-editor` 1.52.0, Monaco chargé
 
 | Page (`#/…`) | Contenu |
 |---|---|
-| `automatismes` | Recherche (plusieurs mots, sans accents : nom, identifiant, description, rôles, objets, déclencheurs), filtres état, genre des objets et lieu, « Relire », compteur « N sur M », filtres gardés pendant la session ; état (inactif/observation/actif, confirmation avant actif), déclencheurs, rôles, activité ; création depuis un modèle ou par duplication ; corbeille |
+| `automatismes` | Page d'ouverture, deux onglets (`?onglet=graphes` ou `programmes`, dernier ouvert gardé pendant la session). Graphes et tables de décision : le nom ouvre l'éditeur de graphe ; création depuis un modèle. Programmes Logic-Mesh : le nom ouvre l'éditeur de blocs (`/programmes?id=`), ⚙ les réglages (`#/automatisme/<id>`) ; « Nouveau programme » en crée un vide en observation et ouvre l'éditeur de blocs. Communs : recherche (plusieurs mots, sans accents : nom, identifiant, description, rôles, objets, déclencheurs), filtres état, genre des objets et lieu, « Relire », compteur « N sur M », filtres gardés pendant la session ; état (inactif/observation/actif, confirmation avant actif), rôles, activité ; duplication ; corbeille |
 | `automatisme/<id>` | Onglets Graphe (palette « Maison » de 5 nœuds, panneau Objets, simulateur sur `/api/simuler`), Rôles et déclencheurs, Tests, Versions (comparaison), Journal, JSON |
-| `lieux` | Étages, pièces, extérieurs, objets par étage et par pièce, objets sans lieu, « Recalculer les identifiants » |
-| `objets` | Catalogue, état (résumé lisible des objets d'énergie et des climatiseurs, nombres arrondis), lieu modifiable sur place |
+| `appareils` | Liste des appareils (lieu, état lisible, nombre de composants, disponibilité, pilotage, nombre d'automatismes qui l'utilisent ; filtres genre et lieu ; appareils sans lieu signalés). Fiche (`?appareil=<id>`) : nom choisi (vide : nom de la passerelle), lieu avec création d'une pièce sur place, composants et leurs valeurs, automatismes qui l'utilisent (rôle), état brut. `#/objets` y mène |
+| `appareils/lieux` | Étages, pièces, extérieurs, appareils par étage et par pièce (un clic ouvre la fiche), appareils sans lieu, « Recalculer les identifiants ». `#/lieux` y mène |
 | `journal` | Exécutions, filtre, détails (entrée, trace, actions et décisions) |
 
 ### 3.5 Objets en lecture seule tirés de MQTT
@@ -217,7 +218,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `main.rs` | service ; `home-rules verifier FICHIER.json…` (hors ligne : structure, graphe, tests) ; `home-rules mesurer FICHIER.json [N]` |
 | `config.rs` | configuration (exemple : `config.example.toml`) |
 | `objets.rs` | catalogue : états Matter (`santuario/matter/node/<id>/state`) et BLE (`santuario/ble/<id>/state`) ; appuis normalisés (molette : `canal`, `geste`, `crans`) |
-| `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations ; `lieux.json` |
+| `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations, noms choisis des appareils ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
 | `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
@@ -235,12 +236,12 @@ parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
 Shorai rejoués par un bloc `DecisionTable`, sorties identiques à l'attendu et au graphe seul) ;
 `reprise_apres_redemarrage` (délai, verrou, hystérésis et intégrale rechargés avec leur état,
 comparés à un témoin chargé sans état). `ui/src/` : `pages/`
-(Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
+(Automatismes, Editeur, Appareils, Lieux, Journal), `editeur/` (Graphe, noeuds, Parametres,
 Tests, Versions, JsonBrut, Programme), `composants/`,
-`modeles.ts`, `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
+`modeles.ts`, `etat.ts` (résumé lisible d'un état), `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
 programmes (F14 et F15, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
 (`docs/PLAN-F14-editeur-graphique.md`). Bancs : `scripts/home-rules-page-bench/test.mjs`
-(44 vérifications) et `programmes.mjs` (90 à 95), contre l'instance d'essai ; refusent le
+(49 vérifications) et `programmes.mjs` (93 à 98), contre l'instance d'essai ; refusent le
 port 8092.
 
 ## 5. Contrat des graphes et API
@@ -346,6 +347,10 @@ l'ordre : `nom`, `ordre`, `duree`, `donnees`) et la durée ; rien tant que les d
 ne sont pas armés ni quand le programme est inactif. Une table introuvable, une version
 absente ou qui n'est pas un graphe empêche le chargement du programme (`erreur_chargement` à
 l'enregistrement).
+
+Noms choisis : `lieux.json` porte `noms` (appareil → nom, 80 caractères au plus) ; ce nom
+remplace celui de la passerelle partout (`nom` de `/api/objets`, de l'état lu par les graphes
+et les programmes) ; `/api/objets` garde le nom d'origine dans `nom_source`.
 
 API :8092 : `GET /api/sante`, `/api/objets`, `/api/lieux` (+ `PUT`), `/api/automatismes`
 (+ `POST`, **409** si l'identifiant existe), `/api/automatismes/{id}` (+ `PUT`, `DELETE` →

@@ -17,11 +17,11 @@ import {
 } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { SelecteurLieu } from '../composants/SelecteurLieu';
+import { aller } from '../App';
 import { useCatalogue } from '../contexte';
+import { resumeEtat } from '../etat';
 import { egaux, genre, idLibre, json, slug } from '../outils';
 import type { Etage, Lieux, Objet, Zone } from '../types';
-import { resumeEtat } from './Objets';
 
 /** Les nouveaux lieux portent un identifiant provisoire, remplacé à l'enregistrement par un
  *  identifiant tiré du nom : étage et extérieur → `jardin-4`, pièce d'un étage → `etage-3-cuisine`
@@ -29,7 +29,7 @@ import { resumeEtat } from './Objets';
  *  pas d'eux-mêmes ; « Recalculer les identifiants » les refait tous à partir des noms. */
 const PROVISOIRE = 'tmp-';
 let compteur = 0;
-const provisoire = () => `${PROVISOIRE}${++compteur}`;
+export const provisoire = () => `${PROVISOIRE}${++compteur}`;
 
 /** Recalcule les identifiants voulus (`tous`) ou seulement les provisoires ; étages d'abord, pour
  *  que les pièces reprennent l'identifiant final de leur étage. Renvoie aussi les changements. */
@@ -57,12 +57,13 @@ export function identifiants(l: Lieux, tous: boolean): { lieux: Lieux; changes: 
       etages: l.etages.map((e) => ({ ...e, id: r(e.id)! })),
       zones: l.zones.map((z) => ({ ...z, id: r(z.id)!, etage: r(z.etage) })),
       affectations: Object.fromEntries(Object.entries(l.affectations).map(([o, z]) => [o, r(z)!])),
+      noms: l.noms,
     },
     changes,
   };
 }
 
-const definitif = (l: Lieux): Lieux => identifiants(l, false).lieux;
+export const definitif = (l: Lieux): Lieux => identifiants(l, false).lieux;
 
 const SUGGESTIONS = ['Cuisine', 'Salle de bain', 'Chambre', 'Séjour', 'Couloir'];
 
@@ -88,11 +89,11 @@ const LigneZone: React.FC<{
       />
     )}
     <Typography.Text type="secondary" className="hr-petit">
-      {z.id.startsWith(PROVISOIRE) ? 'nouveau' : z.id} · {nbObjets} objet(s)
+      {z.id.startsWith(PROVISOIRE) ? 'nouveau' : z.id} · {nbObjets} appareil(s)
     </Typography.Text>
     <Popconfirm
       title={`Supprimer « ${z.nom} » ?`}
-      description={nbObjets ? `${nbObjets} objet(s) n’auront plus de lieu.` : undefined}
+      description={nbObjets ? `${nbObjets} appareil(s) n’auront plus de lieu.` : undefined}
       onConfirm={suppr}
       okText="Supprimer"
       cancelText="Annuler"
@@ -102,9 +103,10 @@ const LigneZone: React.FC<{
   </div>
 );
 
-const PuceObjet: React.FC<{ o: Objet | undefined; id: string; retirer?: () => void }> = ({ o, id, retirer }) => (
-  <Tooltip title={o ? `${o.id} · ${resumeEtat(o) || 'pas de valeur'}` : 'absent du catalogue'}>
-    <Tag closable={!!retirer} onClose={(e) => (e.preventDefault(), retirer?.())} className="hr-puce">
+/** Appareil rangé dans une pièce : un clic ouvre sa fiche (le lieu se change là). */
+const PuceObjet: React.FC<{ o: Objet | undefined; id: string }> = ({ o, id }) => (
+  <Tooltip title={o ? `${o.id} · ${resumeEtat(o) || 'pas de valeur'} — ouvrir la fiche` : 'absent du catalogue'}>
+    <Tag className="hr-puce hr-puce--lien" onClick={() => aller(`#/appareils?appareil=${encodeURIComponent(id)}`)}>
       {o ? `${genre(o.genre).icone} ${o.nom}` : id}
     </Tag>
   </Tooltip>
@@ -148,13 +150,6 @@ export const PageLieux: React.FC = () => {
     const niveau = b.etages.length ? Math.max(...b.etages.map((e) => e.niveau)) + 1 : 0;
     setB({ ...b, etages: [...b.etages, { id: provisoire(), nom: `Étage ${niveau}`, niveau }] });
   };
-  const affecter = (objet: string, zone?: string) => {
-    const a = { ...b.affectations };
-    if (zone) a[objet] = zone;
-    else delete a[objet];
-    setB({ ...b, affectations: a });
-  };
-
   const enregistrer = async () => {
     const vides = [...b.etages, ...b.zones].filter((x) => !x.nom.trim());
     if (vides.length) return;
@@ -178,10 +173,10 @@ export const PageLieux: React.FC = () => {
         </Typography.Text>
         <div>
           {liste.length ? (
-            liste.map((o) => <PuceObjet key={o} id={o} o={parId[o]} retirer={() => affecter(o)} />)
+            liste.map((o) => <PuceObjet key={o} id={o} o={parId[o]} />)
           ) : (
             <Typography.Text type="secondary" className="hr-petit">
-              aucun objet
+              aucun appareil
             </Typography.Text>
           )}
         </div>
@@ -190,10 +185,10 @@ export const PageLieux: React.FC = () => {
   };
 
   return (
-    <div className="hr-cadre">
+    <div>
       <Space className="hr-titre-ligne" wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          Lieux
+        <Typography.Title level={5} style={{ margin: 0 }}>
+          Étages, pièces et extérieurs
         </Typography.Title>
         <Button type="primary" disabled={!modifie || nomsVides} loading={enCours} onClick={enregistrer}>
           Enregistrer
@@ -231,9 +226,9 @@ export const PageLieux: React.FC = () => {
         {modifie && <Tag color="orange">modifications non enregistrées</Tag>}
       </Space>
       <Typography.Paragraph type="secondary">
-        Étages, pièces et espaces extérieurs, sur le modèle de Home Assistant. Chaque objet se range dans une pièce
-        ou un extérieur ; une commande d’automatisme peut viser une pièce ou un étage entier (par exemple « éteindre
-        toutes les lampes de la pièce »). L’identifiant d’un lieu est tiré de son nom (et de son étage pour une pièce :
+        Étages, pièces et espaces extérieurs, sur le modèle de Home Assistant. Chaque appareil se range dans une pièce
+        ou un extérieur depuis sa fiche (liste des appareils, ou clic sur un appareil ci-contre) ; une commande
+        d’automatisme peut viser une pièce ou un étage entier (par exemple « éteindre toutes les lampes de la pièce »). L’identifiant d’un lieu est tiré de son nom (et de son étage pour une pièce :
         <code>etage-3-cuisine</code>) au premier enregistrement, puis ne change plus ; « Recalculer les identifiants » les
         refait à partir des noms actuels.
       </Typography.Paragraph>
@@ -335,14 +330,14 @@ export const PageLieux: React.FC = () => {
           </Card>
         </Col>
         <Col xs={24} xl={13}>
-          <Card size="small" title="Objets par étage et par pièce" className="hr-carte">
+          <Card size="small" title="Appareils par étage et par pièce" className="hr-carte">
             {etages.map((e) => {
               const zones = b.zones.filter((z) => z.etage === e.id);
               const n = zones.reduce((s, z) => s + objetsDe(z.id).length, 0);
               return (
                 <div key={e.id} className="hr-vue-etage">
                   <Typography.Title level={5}>
-                    ▤ {e.nom} <Typography.Text type="secondary">({n} objet(s))</Typography.Text>
+                    ▤ {e.nom} <Typography.Text type="secondary">({n} appareil(s))</Typography.Text>
                   </Typography.Title>
                   {zones.length ? zones.map(blocZone) : <Typography.Text type="secondary">aucune pièce</Typography.Text>}
                 </div>
@@ -362,19 +357,15 @@ export const PageLieux: React.FC = () => {
             )}
             <div className="hr-vue-etage">
               <Typography.Title level={5}>
-                Objets sans lieu <Typography.Text type="secondary">({sansLieu.length})</Typography.Text>
+                Appareils sans lieu <Typography.Text type="secondary">({sansLieu.length})</Typography.Text>
               </Typography.Title>
-              {sansLieu.map((o) => (
-                <div key={o.id} className="hr-lieu-ligne">
-                  <span className="hr-sans-lieu__nom">
-                    {genre(o.genre).icone} {o.nom}
-                  </span>
-                  <Typography.Text type="secondary" className="hr-petit">
-                    {o.id}
-                  </Typography.Text>
-                  <SelecteurLieu lieux={b} size="small" onChange={(z) => affecter(o.id, z)} placeholder="Ranger dans…" />
-                </div>
-              ))}
+              {sansLieu.length ? (
+                sansLieu.map((o) => <PuceObjet key={o.id} id={o.id} o={o} />)
+              ) : (
+                <Typography.Text type="secondary" className="hr-petit">
+                  aucun
+                </Typography.Text>
+              )}
             </div>
           </Card>
         </Col>

@@ -374,6 +374,39 @@ html[data-theme='sombre'] .grl-dg__graph {
   margin: 3px 4px 0 0;
 }
 
+.hr-puce--lien {
+  cursor: pointer;
+}
+
+.hr-puce--lien:hover {
+  border-color: #1677ff;
+}
+
+.hr-ligne-cliquable {
+  cursor: pointer;
+}
+
+.hr-ligne-choisie > td {
+  background: rgba(22, 119, 255, 0.1) !important;
+}
+
+.hr-fiche-ligne {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hr-fiche-ligne__etiquette {
+  width: 48px;
+  color: var(--hr-texte-doux);
+}
+
+.hr-valeur-composant {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
 .hr-sans-lieu__nom {
   min-width: 200px;
 }
