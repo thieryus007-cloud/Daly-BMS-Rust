@@ -1,14 +1,14 @@
 # Transition — home-rules, moteur de règles de la maison (GoRules ZEN)
 
-Document de reprise pour une nouvelle conversation : il décrit l'état au 18/12/2026 et la
+Document de reprise pour une nouvelle conversation : il décrit l'état au 23/12/2026 et la
 suite. Plan complet et règles de travail :
 [PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md) (§ 0 = règles, à relire).
 Énergie, chauffe-eau et climatiseurs Shorai en observation :
 [PROPOSITION-home-rules-energie-shorai.md](PROPOSITION-home-rules-energie-shorai.md) ;
 composants à ajouter et bilan d'une bascule sur GoRules seul :
 [ETUDE-bascule-gorules-chauffe-eau-shorai.md](ETUDE-bascule-gorules-chauffe-eau-shorai.md) ;
-plan révisé « décision (ZEN) + régulation (Logic-Mesh) dans home-rules », phases 0 à 7,
-aucune démarrée : [PLAN-decision-et-regulation.md](PLAN-decision-et-regulation.md).
+plan révisé « décision (ZEN) + régulation (Logic-Mesh) dans home-rules », phases 0 à 7
+(0 à 3 en production, 4 en cours, § 6) : [PLAN-decision-et-regulation.md](PLAN-decision-et-regulation.md).
 Code : `contrib/home-rules/` (service Rust, éditeur `ui/`, exemples), banc de l'éditeur
 `scripts/home-rules-page-bench/`.
 
@@ -84,13 +84,13 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `8f770b8b97f13356…`, e035a15 : programmes Logic-Mesh, phases 1 à 3, éditeur graphique des programmes F14), compilé sur le Pi5 (`~/emmc-rust`), installé le 22/12 16:04 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `38bab5499adce371…`, ba7afde : programmes Logic-Mesh, phases 1 à 3, éditeur graphique des programmes F14 et F15), compilé sur le Pi5 (`~/emmc-rust`, 34 tests passés sur le Pi), installé le 23/12 08:32 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
 | Adresses | `http://192.168.1.141:8092/` (éditeur), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur graphique des programmes, aussi par « Ouvrir l'éditeur graphique » de l'onglet Programme), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh` et `*.bak-20261222-avant-editeur-programmes` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite) |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes` et `*.bak-20261223-avant-f15` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
@@ -107,16 +107,23 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 |---|---|---|---|---|
 | `molette-b1-canal1` | **actif** | molette B1 `matter:27` canal 1 → Lumière Thiery `matter:2` | appui de bouton, canal 1 | ↻ +5 %/cran, ↺ −5 %/cran (1-100 %), appui = marche/arrêt |
 | `bouton-chambre` | **actif** | BILRESA `matter:5` → `matter:2` | appui | bouton 1 marche/arrêt ; bouton 2 éteint les lampes de la pièce de la lampe (`zone = {{ objets.lampe.lieu }}`) |
-| `bouilloire-arret` (A3) | **actif** | bouilloire `matter:21` | `power_w` > 1300 pendant 240 s ; minuterie `rallumer` | coupe la prise après 4 min de chauffe, la rallume 60 s plus tard (minuterie enregistrée en base) pour une nouvelle chauffe (demande de l'utilisateur du 18/12). Les 4 min partent du premier relevé au-dessus de 1300 W (relevés ≈ toutes les 60 s, le premier d'une chauffe parfois sous 1300 W) : coupure 4 à 6 min après l'allumage. Une bouilloire dont l'interrupteur reste enclenché repart au rallumage et sera recoupée 4 min plus tard |
+| `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC) | bouilloire `matter:21` | programme : `power_w` > 1000 W tenu 5 min (`OnDelayP`) et > 1300 W à ce moment → `off` ; impulsion de 60 s (`OneShotP`) → `on` à sa fin | coupe la prise après 5 min de chauffe, la rallume 60 s plus tard pour une nouvelle chauffe ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
+| `bouilloire-arret` (ancien A3, graphe) | inactif | bouilloire `matter:21` | `power_w` > 1000 pendant 300 s ; minuterie `rallumer` | remplacé par `bouilloire-programme` : son déclencheur tenu garde la valeur du franchissement, son test « > 1300 W » portait donc sur le premier relevé au-dessus de 1000 W (sous 1300 W au début d'une chauffe : pas de coupure) ; gardé pour retour arrière |
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
-| `chauffe-eau-observation` | observation (créé le 18/12 11:05) | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | toutes les 300 s ; changement de `mode` du chauffe-eau | décision de la règle d'`energy-manager` refaite en table GoRules, comparée au mode relu ; aucune action (PROPOSITION § 2) |
-| `shorai-31-observation`, `-32-`, `-33-` | observation (créés le 18/12 11:09) | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | toutes les 300 s ; changement de `power` ou de `regle.action` | règle d'hiver d'`energy-manager` refaite en GoRules (créneaux lus dans la configuration de la page Toshiba, régulation avec la relance retenue en variable `relance`, délestage à titre indicatif), comparée à `regle` ; aucune action (PROPOSITION § 3) |
+| `chauffe-eau-programme` | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | programme continu | bloc `DecisionTable` → table `chauffe-eau-observation` version 21 : décision de la règle d'`energy-manager` comparée au mode relu, journalisée à chaque changement ; aucune action |
+| `chauffe-eau-observation` | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | graphe seul, remplacé par `chauffe-eau-programme` (PROPOSITION § 2) |
+| `shorai-32-programme` | observation | comme `shorai-32-observation` | programme continu | table `shorai-32-regulation` v36 → `DeadbandP` (relance, état repris au redémarrage) → même table : consigne, préréglage, délestage, écart avec `energy-manager` ; aucune action |
+| `shorai-32-regulation` | inactif (table de `shorai-32-programme`) | idem | — | 12 cas de test |
+| `shorai-31-observation`, `-33-` ; `-32-` inactif (remplacé par `shorai-32-programme`) | observation (créés le 18/12 11:09) | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | toutes les 300 s ; changement de `power` ou de `regle.action` | règle d'hiver d'`energy-manager` refaite en GoRules (créneaux lus dans la configuration de la page Toshiba, régulation avec la relance retenue en variable `relance`, délestage à titre indicatif), comparée à `regle` ; aucune action (PROPOSITION § 3) |
 
 A3 à A6, `chauffe-eau-observation` et les trois `shorai-3x-observation` sont aussi dans
 `contrib/home-rules/exemples/` avec leurs cas de test (10 fichiers, 63 tests sur 63 avec
-`home-rules verifier exemples/*.json`) ; le service en a 10 (5 actifs, 5 en observation). Boutons et molette en actif : validés par
+`home-rules verifier exemples/*.json`) ; le service en a 14 (5 actifs, 5 en observation, 4 inactifs).
+Une seule règle en service par fonction (décision de l'utilisateur du 23/12) : pour la bouilloire,
+le chauffe-eau et Shorai-32, le programme est gardé, le graphe passé inactif (table du programme
+ou retour arrière) ; les règles d'`energy-manager` ne sont pas touchées. Boutons et molette en actif : validés par
 l'utilisateur ; une exécution et une commande par geste, évaluation 0,2 à 0,6 ms.
 
 Passages en actif du 18/12, avec l'accord de l'utilisateur, sur le relevé de l'observation
@@ -263,8 +270,7 @@ Déclencheurs (`santuario.declencheurs`) : `evenement` (`objet`, `canal`, `bouto
 **Programmes Logic-Mesh** (au lieu de `nodes`/`edges`, une clé `programme` au format de
 Logic-Mesh 2.1.1 : `version`, `blocks` (UUID → `name`, `lib`, `label`, `inputs`), `links`).
 Un programme tourne en continu : pas de `declencheurs` ni (pour l'instant) de `tests`. Blocs
-admis (F15, binaire de l'instance d'essai ; en production, binaire e035a15 : liste F7
-seulement) : tous les blocs `core` sauf `ExternalIn`, `ExternalOut`, `Request`, `OnDelay`,
+admis (F15) : tous les blocs `core` sauf `ExternalIn`, `ExternalOut`, `Request`, `OnDelay`,
 `OffDelay`, `OneShot`, `Integrator`, `Deadband`, `FlipFlop` (les blocs `core` à mémoire
 repartent de zéro au rechargement ; heure réelle pour `Schedule`, `Sun`, `Calendar`, `Now`) ;
 les six comparaisons sont exécutées par des équivalents `santuario` de mêmes noms et
@@ -343,8 +349,8 @@ corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/dire
 (programme tel qu'il tourne, valeurs des broches ; 409 s'il n'est pas chargé),
 `PUT /api/automatismes/{id}/consignes/{bloc}` `{valeur}` (consigne d'un bloc de commande du
 programme en service, gardée au redémarrage, journal `{type: consigne}` ; 404 bloc absent du
-programme enregistré, 422 pas une commande ou mauvais type, 409 programme non chargé ;
-binaire de l'instance d'essai), `GET /api/programmes/blocs` (palette de l'éditeur),
+programme enregistré, 422 pas une commande ou mauvais type, 409 programme non chargé),
+`GET /api/programmes/blocs` (palette de l'éditeur),
 `GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`
 `{contenu, declencheur?, entree?}` (rien n'est envoyé), `POST /api/relire`,
@@ -354,8 +360,9 @@ messages seulement en actif.
 
 ## 6. Suite
 
-1. **Relevé des automatismes actifs** (A3, A5, A6) : chaque `off` envoyé au bon moment, aucun
-   refus inattendu ; pour A3, chaque coupure suivie d'un `on` 60 s après. A4 au premier cycle observé (vérifier que le message serait parti à la
+1. **Relevé des automatismes actifs** (A3 = `bouilloire-programme`, A5, A6) : chaque `off`
+   envoyé au bon moment, aucun refus inattendu ; pour A3, chaque coupure suivie d'un `on` 60 s
+   après, y compris une chauffe dont le premier relevé est sous 1300 W. A4 au premier cycle observé (vérifier que le message serait parti à la
    vraie fin, pas pendant une pause du programme ; sinon allonger les 180 s), puis actif avec
    l'accord de l'utilisateur.
 2. **Chauffe-eau en parallèle** : après 3 à 7 jours, part d'« identique » et écarts expliqués
@@ -374,18 +381,14 @@ messages seulement en actif.
    PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F15) ;
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
    (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
-   **Phase 4 (observation réelle) commencée le 22/12 12:16 UTC** : `bouilloire-programme`
-   (à côté de A3 `bouilloire-arret`, actif), `chauffe-eau-programme` (à côté de
-   `chauffe-eau-observation`) et `shorai-32-programme` (table `shorai-32-regulation` v36,
-   à côté de `shorai-32-observation`), en observation ; premières décisions identiques aux
-   graphes seuls. Reste pour la phase 4 : quelques jours de relevés (écarts expliqués ;
-   lisibilité jugée par l'utilisateur), les métriques vers Grafana (quand le nouvel
-   ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
+   **Phase 4** : les programmes remplacent les graphes (§ 3.2) — `bouilloire-programme`
+   actif, `chauffe-eau-programme` et `shorai-32-programme` en observation à côté
+   d'`energy-manager`, qui pilote. Reste : relevés des écarts avec `energy-manager`, les
+   métriques vers Grafana (quand le nouvel ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
    `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
-   affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) prêt et passé
-   aux bancs sur l'instance d'essai ; installation en production avec l'accord de
-   l'utilisateur (binaire et interface, comme E7).
+   affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) en production
+   depuis le 23/12 08:32 UTC.
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

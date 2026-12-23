@@ -67,7 +67,7 @@ affichages et commandes, barre d'outils) est au § 4.
 | E5 | liens entre les deux éditeurs | aller-retour sans perte | fait |
 | E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 88 vérifications (`bouilloire-programme`), 93 (`chauffe-eau-programme`), F15 compris |
 | E7 | installation en production, accord de l'utilisateur : binaire (route des blocs, page `/programmes`, empreinte) et interface, redémarrage de home-rules | page ouverte sur :8092, états des blocs repris | fait le 22/12 16:04 UTC (binaire `8f770b8b…`, e035a15) : `bouilloire-programme` 4 états repris, `shorai-32-programme` 1 ; page ouverte en lecture seule sur :8092 (8 blocs, objets rangés par lieu) |
-| E8 | F15 (§ 4) : service (palette, blocs d'affichage et de commande, consignes) et éditeur | `cargo test`, `npm test`, bancs passés sur :8093 ; installation en production avec l'accord de l'utilisateur | prêt sur :8093 (`programmes.mjs` 88 et 93, `test.mjs` 44) ; production : à installer |
+| E8 | F15 (§ 4) : service (palette, blocs d'affichage et de commande, consignes) et éditeur | `cargo test`, `npm test`, bancs passés sur :8093 ; installation en production avec l'accord de l'utilisateur | fait le 23/12 08:32 UTC (binaire `38bab549…`, ba7afde ; bancs `programmes.mjs` 88 et 93, `test.mjs` 44 sur :8093) : `bouilloire-programme` 4 états repris, `shorai-32-programme` 1 ; page (icône d'onglet) et palette (99 blocs) vérifiées sur :8092 |
 
 ## 4. F15 — palette complète, affichages et commandes
 
