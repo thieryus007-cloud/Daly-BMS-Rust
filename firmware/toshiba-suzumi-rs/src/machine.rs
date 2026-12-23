@@ -33,6 +33,23 @@ pub const POLL_MS: u32 = 30_000;
 /// Fenêtre d'estimation de la puissance moyenne à partir de l'énergie du jour.
 pub const POWER_WINDOW_MS: u32 = 300_000;
 
+/// Attente entre une écriture et sa relecture : l'unité acquitte l'écriture
+/// (trame de 16 o) puis seulement répond aux requêtes ; une relecture émise
+/// [`COMMAND_DELAY_MS`] après l'écriture restait sans réponse (Shorai, 12/2026).
+pub const WRITE_SETTLE_MS: u32 = 500;
+
+/// Réglages relus à chaque [`POLL_MS`] : une relecture perdue ou un changement
+/// non annoncé par l'unité ne laisse pas l'état publié faux plus de 30 s.
+/// `SpecialMode` d'abord : il décide du décalage de la consigne (mode 8°).
+pub const SETTING_QUERIES: [CmdType; 6] = [
+    CmdType::SpecialMode,
+    CmdType::Mode,
+    CmdType::TargetTemp,
+    CmdType::Fan,
+    CmdType::PowerSel,
+    CmdType::Swing,
+];
+
 /// Phase de connexion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -265,6 +282,9 @@ impl Client {
             // muette entre deux changements d'état et le watchdog rejouerait
             // tout le handshake chaque minute.
             self.queue_read(CmdType::PowerState);
+            for cmd in SETTING_QUERIES {
+                self.queue_read(cmd);
+            }
             if self.state.energy_supported() {
                 self.queue_read(CmdType::OduStatus);
                 self.queue_read(CmdType::IduStatus);
@@ -317,6 +337,7 @@ impl Client {
     pub fn queue_write(&mut self, cmd: CmdType, value: u8) {
         self.queue
             .push_back(OutFrame::Bytes(build_write(cmd, value)));
+        self.queue.push_back(OutFrame::Delay(WRITE_SETTLE_MS));
         self.queue_read(cmd);
     }
 
@@ -367,6 +388,7 @@ impl Client {
         let frame = build_target_temp(celsius, self.state.eight_deg_active());
         self.queue.push_back(OutFrame::Bytes(frame));
         // Acquittée sans valeur par l'unité, comme toute écriture : relire.
+        self.queue.push_back(OutFrame::Delay(WRITE_SETTLE_MS));
         self.queue_read(CmdType::TargetTemp);
     }
 
@@ -404,6 +426,10 @@ mod tests {
         swing: Swing,
         pwr: PwrLevel,
         special: SpecialMode,
+        /// Requêtes ignorées pendant ce délai après une écriture (ms) : unité
+        /// occupée à appliquer le réglage (relecture perdue, Shorai 12/2026).
+        busy_ms: u32,
+        busy_until: u32,
     }
 
     impl Default for FakeUnit {
@@ -418,16 +444,21 @@ mod tests {
                 swing: Swing::Vertical,
                 pwr: PwrLevel::Pct100,
                 special: SpecialMode::Standard,
+                busy_ms: 0,
+                busy_until: 0,
             }
         }
     }
 
     impl FakeUnit {
         /// Reçoit une trame émise par le client ; renvoie la réponse (peut être vide).
-        fn feed(&mut self, frame: &[u8]) -> Vec<u8> {
+        fn feed(&mut self, frame: &[u8], now: u32) -> Vec<u8> {
             // Handshake : en-tête 0x02 mais [2] != 0x03 → ignoré.
             if frame.len() < 14 || frame[0] != 0x02 || frame[2] != 0x03 {
                 return Vec::new();
+            }
+            if (self.busy_until.wrapping_sub(now) as i32) > 0 {
+                return Vec::new(); // occupée : requête perdue
             }
             let cmd = frame[12];
             if frame[11] == 0x01 {
@@ -439,6 +470,7 @@ mod tests {
             } else {
                 // écriture (valeur en [13])
                 self.apply_write(cmd, frame[13]);
+                self.busy_until = now.wrapping_add(self.busy_ms);
                 Vec::new() // pas d'ACK simulé
             }
         }
@@ -528,7 +560,7 @@ mod tests {
             *now += 25;
             client.on_tick(*now);
             if let Some(tx) = client.poll_tx(*now) {
-                let resp = unit.feed(&tx);
+                let resp = unit.feed(&tx, *now);
                 for b in resp {
                     client.on_rx_byte(b, *now);
                 }
@@ -593,7 +625,8 @@ mod tests {
         for c in cmds {
             client.apply_command(c);
         }
-        drive(&mut client, &mut unit, &mut now, 80);
+        // 6 écritures, chacune suivie de WRITE_SETTLE_MS puis de sa relecture.
+        drive(&mut client, &mut unit, &mut now, 200);
         let s = client.status();
         assert_eq!(unit.pwr, PwrLevel::Pct75);
         assert_eq!(s.pwr_level, Some(PwrLevel::Pct75));
@@ -604,8 +637,49 @@ mod tests {
         assert_eq!(s.special_mode, Some(SpecialMode::Eco));
 
         client.set_power(false);
-        drive(&mut client, &mut unit, &mut now, 20);
+        drive(&mut client, &mut unit, &mut now, 40);
         assert_eq!(client.status().power, Some(State::Off));
+    }
+
+    /// Unité occupée après une écriture (requêtes ignorées 300 ms) : la
+    /// relecture, émise WRITE_SETTLE_MS après l'écriture, obtient la valeur.
+    #[test]
+    fn read_back_waits_for_a_busy_unit() {
+        let mut client = Client::new();
+        let mut unit = FakeUnit { busy_ms: 300, ..FakeUnit::default() };
+        client.start(0);
+        let mut now = 0;
+        drive(&mut client, &mut unit, &mut now, 400);
+        assert_eq!(client.status().target_temp, Some(24));
+
+        client.set_target_temp(19);
+        drive(&mut client, &mut unit, &mut now, 40); // 1 s, bien avant la relecture périodique
+        assert_eq!(unit.target, 19);
+        assert_eq!(client.status().target_temp, Some(19));
+    }
+
+    /// Réglage changé sans annonce de l'unité (télécommande, relecture perdue) :
+    /// l'état publié le rattrape à la relecture périodique suivante.
+    #[test]
+    fn settings_are_re_read_periodically() {
+        let mut client = Client::new();
+        let mut unit = FakeUnit::default();
+        client.start(0);
+        let mut now = 0;
+        drive(&mut client, &mut unit, &mut now, 400);
+        unit.target = 20;
+        unit.fan = Fan::Level2;
+        unit.special = SpecialMode::Eco;
+        drive(&mut client, &mut unit, &mut now, 10);
+        assert_eq!(client.status().target_temp, Some(24), "pas encore relu");
+        // Relecture périodique (POLL_MS après le démarrage) + émission des 7 requêtes.
+        while now < POLL_MS + 1_000 {
+            drive(&mut client, &mut unit, &mut now, 1);
+        }
+        let s = client.status();
+        assert_eq!(s.target_temp, Some(20));
+        assert_eq!(s.fan, Some(Fan::Level2));
+        assert_eq!(s.special_mode, Some(SpecialMode::Eco));
     }
 
     #[test]
@@ -724,8 +798,8 @@ mod tests {
         assert!(!client.status().energy_supported());
         now += POLL_MS;
         client.on_tick(now);
-        assert_eq!(client.pending_tx(), 1, "maintien 0x80 seulement");
-        drive(&mut client, &mut unit, &mut now, 10);
+        assert_eq!(client.pending_tx(), 1 + SETTING_QUERIES.len(), "maintien 0x80 + réglages");
+        drive(&mut client, &mut unit, &mut now, 100);
 
         // Masque 2c 03 (RAS-13NKVRG) : maintien + ODU + IDU + énergie.
         for b in mask(0x03) {
@@ -734,7 +808,7 @@ mod tests {
         assert!(client.status().energy_supported());
         now += POLL_MS;
         client.on_tick(now);
-        assert_eq!(client.pending_tx(), 4);
+        assert_eq!(client.pending_tx(), 1 + SETTING_QUERIES.len() + 3);
     }
 
     #[test]
