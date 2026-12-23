@@ -1,0 +1,512 @@
+# Plan — socle commun de supervision, prévision, optimisation et assistant IA
+
+Document de départ pour une **nouvelle conversation**. Il analyse ce qui est en place
+(automatismes Logic-Mesh, tables de décision GoRules, alertes, règles d'`energy-manager`) et
+propose un socle commun, construit **à côté** de l'existant, sans rien casser. Rédigé le
+23/12/2026 à partir du code de la branche `feat/home-rules` (8394c56) et de l'état de
+production du Pi5.
+
+---
+
+## 0. Message pour ouvrir la nouvelle conversation
+
+À coller tel quel :
+
+> Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
+> `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
+> `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
+> Commence par la phase 0 du § 6 (contrats écrits, aucun changement en production).
+> Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
+> toute mise en production, tout push et toute OTA attendent mon accord explicite.
+
+---
+
+## 1. Synthèse
+
+| Demande | Proposition | Risque pour l'existant |
+|---|---|---|
+| Unifier ou donner un socle commun | Pas de fusion des moteurs. Six contrats partagés, plus un shell d'interface : registre de points, arbitrage des commandes, journal d'événements, trace de décision, gestion des changements, système visuel | Nul au départ : lecture seule et observation |
+| 1. Temps réel et historique clair | Badges de qualité de donnée (mesurée, estimée, périmée), synoptique ISA-101 à 4 niveaux, chronologie de décision par appareil | Nul : nouvelles vues |
+| 2. Prévision solaire et consommation | Prévision PV par MPPT à partir de l'irradiance inclinée d'Open-Meteo, recalée chaque jour sur l'historique redb et le capteur PRALRAN ; profil de charge appris | Nul : publication seule |
+| 3. Optimisation de la batterie | Planificateur 48 h au pas de 15 min, en **mode ombre** d'abord : il publie un plan sans rien commander | Nul en mode ombre |
+| 4. Tarif (hors réseau) | Valeur de référence de 0,40 €/kWh pour chiffrer les gains, le PV écrêté et les pertes | — |
+| 5. Charges flexibles | Le plan devient une **entrée** des automatismes existants (contrat `…/decision/<appareil>`) ; `energy-manager` reste le pilote, gardes de sûreté comprises | Faible : un appareil à la fois, avec retour |
+| 6. Alertes et export | Gestion d'alarmes façon ISA-18.2 (acquitter, mettre en sommeil, anti-avalanche) ; export CSV/JSON et archive nocturne | Faible |
+| Règles écrites avec une IA | Serveur MCP `santuario-mcp`, lecture seule puis brouillons, plus un assistant intégré à l'interface. **L'IA ne crée que des brouillons en observation** ; seul l'utilisateur les active, après avoir vu une simulation sur données rejouées | Nul : aucune activation par l'IA |
+
+**Principe directeur.** Le plus solide n'est pas de remplacer les moteurs, mais de rendre le
+système **lisible** : qui commande quoi, pourquoi, avec quelles données, et ce qui a changé.
+Le correctif de consigne Shorai du 23/12 l'a montré : il a fallu croiser trois sources
+(statut d'`energy-manager`, journal home-rules, sujet `uart` du firmware) pour découvrir que
+l'unité acceptait bien la consigne et que c'était la relecture qui était fausse. Une vue
+« trace de décision » l'aurait montré en une minute.
+
+---
+
+## 2. État actuel et points de douleur
+
+### 2.1 Ce qui existe (vérifié dans le code le 23/12/2026)
+
+| Brique | Où | Rôle | Éditeur et vue |
+|---|---|---|---|
+| Règles critiques | `crates/energy-manager` (Rust, 107 tests) | DVCC, inverseur de source, DEYE, courant de charge, ATS ; pilote du chauffe-eau LG et des Shorai (relecture, renvois, gardes de sûreté) | `config.toml`, page `/dashboard/toshiba` |
+| Automatismes | `contrib/home-rules` (axum :8092, SQLite) | Graphes JDM (zen-engine) et programmes Logic-Mesh (blocs `Entree`, `Action`, délais, `Decision`, `DecisionTable`), catalogue d'objets Matter, BLE et MQTT, garde-fous, observation, simulateur, versions, journal avec trace | React + antd + `@gorules/jdm-editor` ; éditeur Logic-Mesh en Svelte 5 + `@xyflow/svelte` ; pages Automatismes, Appareils, Éditeur, Journal, Lieux |
+| Alertes | `crates/daly-bms-server/src/bridges/alert*.rs` | Règles TOML, AlertEngine v2 PromQL (en observation), routage, Telegram, rapport du soir à 21:00 | `/dashboard/alerts` : éditeur de nœuds React + ReactFlow 11 (fichiers fournis dans le dépôt), versions SQLite |
+| Historique | `crates/metrics-store` (redb) | Séries temporelles, API PromQL `/api/v1/query` et `query_range` | Grafana (`contrib/grafana`) et graphiques ECharts |
+| Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | 13 pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
+| Météo | `energy-manager/src/http_clients/open_meteo.rs` | Météo **du moment** seulement (température, humidité, pression, vent) | — |
+| Irradiance | `daly-bms-server/src/irradiance` | Capteur PRALRAN RS485 (mesure locale) | — |
+| Essai IA | `contrib/claude-relay`, `contrib/neomind*` | Relais vers l'API Anthropic (Sonnet 5.5, Haiku 5.5) pour NeoMind ; bloqué par le crédit Anthropic | — |
+
+### 2.2 Points de douleur
+
+1. **Trois moteurs, trois éditeurs, deux origines web** (:8080 et :8092), trois journaux
+   (`energy-manager` sur MQTT et journald, home-rules en SQLite, alertes en SQLite). Chaque
+   brique est saine, mais l'utilisateur n'a pas de vue d'ensemble.
+2. **Pas de réponse directe à « pourquoi cet appareil fait-il cela ? »** : la chaîne
+   entrées → règle → décision → commande → relecture est répartie entre plusieurs services.
+3. **Aucune anticipation** : les règles réagissent aux seuils du moment (irradiance 200 W/m²,
+   SOC 92 % ou 95 %, régulation 16-18 °C). Aucune prévision solaire ni de consommation n'est
+   utilisée.
+4. **Qualité des données peu visible** : une valeur figée (exemple : Thingy figé 21,7 h le
+   14/12, consigne Shorai figée jusqu'au 23/12) ressemble à une valeur valide.
+5. **Changements dispersés** : versions des automatismes (SQLite home-rules), versions des
+   alertes (SQLite du serveur), `config.toml` d'`energy-manager`, builds firmware. Il n'existe
+   ni journal commun ni repère « changement » sur les graphiques.
+6. **Les alertes n'ont pas de cycle de vie standard**. L'existence d'un acquittement ou d'une
+   mise en sommeil par alerte est à vérifier (§ 9).
+
+---
+
+## 3. Ce que font les meilleurs
+
+### 3.1 Sources demandées (lues le 23/12/2026)
+
+| Source | À reprendre | À laisser |
+|---|---|---|
+| AION-EMS « Zeus » (showupch) | Scènes de flux d'énergie orientées et animées ; mise en page kiosque ; étiquette de qualité sur chaque valeur (« mesurée », « estimée », « vérifiée ») ; donnée absente affichée **comme absente** ; prévision PV qui se recale seule avec suivi MAE/RMSE ; tarif fixe plus abonnement ; « copilote » | Dépendance à HA |
+| Smart Storage EMS (HA, EMHASS) | Optimisation MPC/MILP sur 48 h, cycle de 30 min ; **mode observateur** (simulation à blanc) ; écritures dédupliquées avec bande morte ; actions abstraites (`self_consumption`, `hold_standby`, `force_charge`, …) ; frise SOC 48 h avec réticule ; fichier d'invite pour configurer avec une IA | Tarifs dynamiques et export réseau |
+| Sourceful FTW | Planificateur 2 jours calculé à rebours (programmation dynamique), pas de 15 min ; replanification toutes les 15 min ou sur écart ; **boucle de sûreté rapide séparée du plan** ; banc de rejeu et mode ombre ; évaluation honnête | — |
+| PredBat | Tableau du plan par demi-heure avec états lisibles (Demand, Charge, Freeze, Hold…) ; réserve dure distincte de la réserve souhaitée, qui n'est qu'une pénalité ; mode « watch only » ; gain affiché par rapport à l'autoconsommation simple | Export et tarifs |
+
+### 3.2 Références industrielles et domotiques
+
+- **ISA-101 (IHM haute performance)** : fond neutre, couleur réservée aux états anormaux,
+  hiérarchie en 4 niveaux (vue d'ensemble → zone → équipement → diagnostic), tendances
+  plutôt que chiffres isolés.
+- **ISA-18.2 / IEC 62682 (gestion des alarmes)** : chaque alarme a une cause, une
+  conséquence et une action attendue. États : active non acquittée, acquittée, revenue non
+  acquittée, en sommeil, supprimée. Indicateurs : alarmes par jour, alarmes permanentes,
+  alarmes qui battent.
+- **Priorités d'écriture BACnet (tableau de 16 niveaux)** : plusieurs écrivains proposent
+  une valeur pour un même point, la priorité la plus haute l'emporte, et on voit qui tient
+  le point. C'est la généralisation naturelle du contrat `…/decision/<appareil>` et de
+  l'interrupteur par appareil d'`energy-manager`.
+- **Project Haystack (étiquettes sémantiques)** : Logic-Mesh en vient déjà. Les étiquettes
+  (`elec`, `power`, `sensor`, `temp`, `battery`, `zone`…) permettent de trouver « toutes les
+  puissances de la cuisine » sans liste en dur. Elles sont aussi ce qui permet à une IA de
+  comprendre l'installation.
+- **Sparkplug B (MQTT)** : messages de naissance et de mort d'un appareil, d'où un état
+  « périmé » fiable. On s'en inspire, sans l'adopter en entier.
+- **IEC 61131-3 (blocs fonctionnels)** : les programmes Logic-Mesh en sont proches. Garder
+  ce vocabulaire dans l'interface parle aux automaticiens.
+
+---
+
+## 4. Architecture cible
+
+Règle d'or : **les moteurs restent où ils sont**. `energy-manager` garde le critique, home-rules
+les automatismes et `daly-bms-server` les alertes et l'historique. Le socle ajoute des
+**contrats** et des **services de lecture**. Il ne prend la main sur une commande qu'appareil
+par appareil, après une période d'observation.
+
+```
+                    ┌────────────────────────── Interface unifiée (shell) ───────────────────────────┐
+                    │ Vue d'ensemble · Énergie · Climat · Maison (plan) · Automatismes · Alarmes ·   │
+                    │ Plan 48 h · Changements · Assistant                                             │
+                    └───────▲───────────────▲────────────────▲───────────────▲───────────────▲───────┘
+                            │               │                │               │               │
+ ┌──────────────────────────┴─┐ ┌───────────┴──────────┐ ┌───┴──────────┐ ┌──┴──────────┐ ┌──┴─────────────┐
+ │ daly-bms-server :8080      │ │ home-rules :8092     │ │ planificateur│ │ journal     │ │ santuario-mcp   │
+ │ redb + PromQL, alertes,    │ │ JDM + Logic-Mesh,    │ │ (nouveau)    │ │ d'événements│ │ (nouveau)       │
+ │ registre de points (lect.) │ │ décisions, simulateur│ │ prévision +  │ │ (nouveau,   │ │ outils lecture  │
+ │                            │ │                      │ │ plan 48 h    │ │ collecteur) │ │ + brouillons    │
+ └──────────────▲─────────────┘ └──────────▲───────────┘ └──────▲───────┘ └─────▲───────┘ └───────▲─────────┘
+                │ MQTT santuario/#         │ …/decision/<app.>  │ …/plan/#      │ …/events/#     │ API locales
+ ┌──────────────┴──────────────────────────┴────────────────────┴───────────────┴────────────────┴────────┐
+ │ energy-manager (critique, inchangé) : DVCC, inverseur, DEYE, ATS ; pilote LG et Shorai, gardes de       │
+ │ sûreté, arbitrage final par appareil                                                                    │
+ └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 4.1 Les six contrats du socle
+
+1. **Registre de points** (`points.json`, servi par l'API). Un point a un identifiant stable
+   (`bms:1.soc`, `mppt:288.power_w`, `matter:21.on`, `toshiba:Shorai-32.target_temp`), un type
+   et une unité, un lieu (`lieux.json`), des étiquettes de type Haystack, une source, une
+   fraîcheur attendue, un **propriétaire en écriture** et un indicateur `protege` (Frigo 3 =
+   `matter:8`, P3 = `matter:25`). On part des catalogues existants (`objets.rs` de home-rules,
+   noms de métriques de `daly-bms-server`), d'abord générés automatiquement, en lecture seule.
+2. **Qualité de donnée** : chaque valeur porte `mesuree | estimee | prevue | perimee |
+   absente`, calculée à partir de la fraîcheur (`freshness.rs` existe déjà côté serveur). Une
+   valeur absente n'est jamais remplacée par zéro.
+3. **Arbitrage des commandes** : pour chaque point commandable, un tableau de priorités
+   publié sur MQTT. Niveaux proposés, du plus fort au plus faible :
+   `1 sûreté` (gardes d'`energy-manager`) > `2 manuel` (utilisateur) > `3 délestage` >
+   `4 plan` (planificateur) > `5 automatisme` > `6 horaire` > `défaut`.
+   Le **point de décision reste `energy-manager`** pour LG et Shorai (il est déjà
+   l'arbitre) et l'exécuteur de home-rules pour Matter. Phase 1 : le tableau est seulement
+   **calculé et affiché**, à côté du comportement réel.
+4. **Événements** : schéma commun inspiré de CloudEvents (`id`, `time`, `source`, `type`,
+   `severite`, `point`, `message`, `trace_id`, `version`), publié sur
+   `santuario/events/<source>`. Un collecteur unique l'enregistre en SQLite avec une durée
+   de rétention et compte les événements dans redb pour Grafana. Les journaux existants
+   restent en place ; ils sont **lus**, pas remplacés.
+5. **Trace de décision** : `trace_id` relie entrées → règle et version → décision →
+   commande → relecture → effet mesuré. home-rules a déjà une trace dans son journal ;
+   `energy-manager` et les passerelles ajoutent seulement le `trace_id` à ce qu'ils publient.
+6. **Changements** : tout changement (version d'automatisme, règle d'alerte, `config.toml`,
+   build firmware, déploiement) devient un événement `type=changement` avec son auteur
+   (`utilisateur`, `ia`, `deploiement`), son diff et la référence de retour. Il s'affiche
+   comme une annotation sur les graphiques (ECharts et Grafana).
+
+### 4.2 Pourquoi ne pas fusionner les moteurs
+
+- La seule tentative de moteur générique (`.grl`, retirée en 06/2026) donnait des résultats
+  faux. Le POC zen-engine dans `energy-manager` a été retiré le 23/06/2026 parce qu'il était
+  trop lourd.
+- L'étude du 14/12 (`etude-moteur-flux-alertes.md`) recommande trois briques séparées ; rien
+  de ce qui a été vu depuis ne la contredit.
+- Le socle donne le bénéfice attendu d'une fusion (une seule vue, un seul vocabulaire, une
+  seule trace) sans le risque de tout réécrire.
+
+---
+
+## 5. Propositions détaillées
+
+### 5.1 Temps réel et historique clair (point 1)
+
+- **Shell unifié** : une barre de navigation et une feuille de styles communes
+  (`design-tokens.css`) servies par les deux origines. Plus tard, `daly-bms-server` relaie
+  `/automatismes/*` vers :8092 pour n'avoir qu'une seule adresse. L'accès direct à :8092 reste
+  possible, au cas où le serveur principal serait arrêté.
+- **Niveaux ISA-101** :
+  - L1, vue d'ensemble : SOC, autonomie restante, production prévue contre réalisée,
+    alarmes actives, état des automatismes ;
+  - L2, zones : Énergie, Climat, Eau chaude, Maison ;
+  - L3, équipement : la fiche détail existante de `/dashboard/visualization` ;
+  - L4, diagnostic : trames, `uart`, journal.
+- **Badges de qualité** sur chaque valeur, et grisé hachuré pour une donnée périmée.
+- **Synoptique des flux** : garder la visualisation actuelle et y ajouter les étiquettes
+  « mesurée / estimée » de Zeus, les flux prévus en pointillé et le PV écrêté en rouge.
+- **Graphiques synchronisés** (`echarts.connect`) : réticule commun SOC, PV, charge, décisions.
+- **Mode kiosque** pour une tablette murale : L1 en plein écran, luminosité réduite la nuit.
+
+### 5.2 Prévision solaire et consommation (point 2)
+
+- **PV** : `global_tilted_irradiance` d'Open-Meteo, au pas de 15 min (`minutely_15`) sur
+  48 h, avec l'inclinaison et l'azimut **de chaque champ** (6 MPPT ; orientations à fournir
+  par l'utilisateur, § 7).
+  - Modèle par MPPT : `P = k · GTI · (1 − α·(T_cellule − 25))`, écrêté à la puissance
+    maximale ; `k` est recalé chaque nuit par régression robuste sur les 14 derniers jours
+    de redb.
+  - Le capteur PRALRAN sépare l'erreur de la météo prévue de l'erreur du modèle.
+  - Suivi publié : MAE et biais par jour et par MPPT.
+- **Consommation** :
+  - talon appris : médiane par jour de semaine et par quart d'heure sur 4 semaines de redb,
+    **hors charges pilotées** ;
+  - charges pilotées modélisées à part : chauffe-eau LG par énergie de chauffe,
+    Shorai par degré-heure extérieur avec les mesures du tableau
+    `toshiba-mise-en-service-shorai.md` § 8 ;
+  - charges planifiées connues (lave-linge, programmes).
+- **Publication** : `santuario/plan/prevision` (MQTT, retenu) et séries redb `prevision_*`,
+  affichées en bande P10/P50/P90 contre le réalisé.
+- **Emplacement** : un nouveau service `planificateur` (crate du workspace). Ni
+  `energy-manager`, qui doit rester petit et critique, ni `daly-bms-server`, qui est maître
+  RS485 et compilé en `panic = "abort"`.
+
+### 5.3 Optimisation de la batterie (point 3)
+
+- **Méthode** : programmation dynamique à rebours sur 48 h au pas de 15 min (192 pas), état
+  = SOC discrétisé à 0,5 % × état des charges différables (chauffe-eau fait ou non, cycle de
+  lavage lancé ou non). Pas de solveur externe, résultat déterministe et explicable. Une
+  formulation LP ou MILP (crate `good_lp`, back-end pur Rust) reste une option si le modèle
+  grossit (§ 9).
+- **Contraintes dures** : SOC ≥ réserve de sûreté, puissance maximale des onduleurs
+  (MultiPlus AC-1, Inverter RS AC-2), budget Shorai de 900 W, durées minimales de marche.
+- **Pénalités douces** : SOC du soir sous la cible, PV écrêté, énergie passée par la
+  batterie (usure, plus pertes aller-retour).
+- **Cycle** : replanification toutes les 15 min, ou dès que l'écart entre prévu et réalisé
+  dépasse un seuil.
+- **Sortie** : un **plan** lisible au format PredBat (tableau par quart d'heure, états
+  `Solaire`, `Batterie`, `Réserve`, `Chauffe-eau`, `Climat`, `Écrêtage évité`) et une frise SOC.
+- **Mode ombre d'abord** : le plan est publié et comparé à ce que les règles ont réellement
+  fait. Le gain contrefactuel est calculé chaque nuit sur données rejouées. Rien n'est
+  commandé.
+- **Sûreté inchangée** : la boucle rapide reste dans `energy-manager` (coupure sur décharge,
+  verrou de 1 800 s, DVCC). Le plan n'est qu'une **proposition** de niveau 4 dans l'arbitrage.
+
+### 5.4 Valeur du kWh hors réseau (point 4)
+
+L'installation est 100 % hors réseau : il n'y a pas de tarif. L'utilisateur propose une
+**valeur de référence de 0,40 €/kWh**, abonnement compris. Usage proposé :
+
+- **Chiffrer les gains** : kWh de charges flexibles servis par du PV qui serait sinon
+  écrêté, × 0,40 €. Le gain est affiché chaque jour et par mois par rapport à une
+  référence : les règles actuelles, rejouées.
+- **Chiffrer les pertes** : PV écrêté × 0,40 € ; pertes aller-retour de la batterie
+  × 0,40 €.
+- **Usure de la batterie** : un coût par kWh traversant, paramètre à fixer avec
+  l'utilisateur (prix des packs divisé par le nombre de cycles × capacité utile).
+- **Équivalent réseau** : consommation × 0,40 €, pour l'affichage (« l'installation a fourni
+  l'équivalent de X € aujourd'hui »).
+
+### 5.5 Charges flexibles (point 5)
+
+- **Ordre de bascule**, un appareil à la fois avec un essai de retour chaque fois :
+  chauffe-eau LG (fenêtre de chauffe sur le pic PV prévu), lave-linge (heure de départ
+  conseillée, puis commandée si une prise Matter le permet), Shorai (préchauffage avant la
+  fin du soleil, dans le budget de 900 W), prises Matter non protégées.
+- **Mécanisme** : le planificateur publie `santuario/plan/<appareil>` (créneaux et
+  consignes). Un bloc Logic-Mesh `Plan` (nouveau, symétrique de `Entree`) le lit. Les
+  automatismes existants l'utilisent comme entrée. La décision part par le contrat actuel
+  `…/decision/<appareil>`, et `energy-manager` l'applique selon son interrupteur et ses
+  gardes. **Aucun nouveau chemin de commande.**
+- **Retour automatique** : plan absent ou trop vieux → l'automatisme revient à ses seuils
+  actuels.
+
+### 5.6 Alertes et export (point 6)
+
+- **Cycle de vie ISA-18.2** dans l'AlertEngine (en Rust, dans `daly-bms-server`, comme
+  recommandé le 14/12) : acquitter, mettre en sommeil pour une durée donnée avec un motif,
+  supprimer pendant une maintenance, regrouper (anti-avalanche : une cause racine masque ses
+  conséquences, par exemple « Pi5 sans MQTT » masque toutes les alertes de fraîcheur).
+- **Fiche d'alarme rationalisée** : cause, conséquence, action, délai de réponse, lien vers
+  la trace et le graphique.
+- **Indicateurs** sur la page Alarmes : alarmes par jour, alarmes permanentes, alarmes
+  battantes, top 10.
+- **Export** :
+  - `GET /api/v1/export?query=…&start=…&end=…&step=…&format=csv|json`, une enveloppe de
+    `query_range` avec des plafonds de points et de durée ;
+  - export des journaux (événements, automatismes, alertes) en CSV ;
+  - archive nocturne compressée vers un disque désigné par l'utilisateur. **Jamais** le SSD
+    Jetson ni l'ancien NVMe (§ 8).
+
+### 5.7 Assistant IA et serveur MCP
+
+**Objectif** : décrire en français un automatisme, une alerte ou une question (« pourquoi la
+chambre était à 12 °C cette nuit ? ») et obtenir un **brouillon vérifié et simulé**, jamais
+une modification active.
+
+**A. Serveur MCP `santuario-mcp`** (Rust, SDK officiel `rmcp`, § 9) sur le Pi5.
+
+- **Transports** : stdio (lancé par SSH depuis Claude Code sur le PC) et HTTP « streamable »
+  sur le réseau local, avec un jeton porteur. L'API locale est aujourd'hui sans
+  authentification ; ce jeton est donc nécessaire.
+- **Outils en lecture** :
+  - `lister_points` (filtres par étiquette, lieu, type), `lire_point` ;
+  - `historique` : PromQL `query_range` plafonné en durée et en nombre de points ;
+  - `lister_automatismes`, `lire_automatisme` (JDM ou programme, version), `journal` ;
+  - `alertes_actives`, `regles_alertes` ;
+  - `expliquer_decision(appareil, instant)` à partir de la trace (§ 4.1) ;
+  - `plan_energie` et `prevision`.
+- **Outils de brouillon**, ajoutés seulement après le simulateur sur rejeu :
+  - `creer_brouillon_automatisme` (JDM ou Logic-Mesh) et `creer_brouillon_alerte` (PromQL) :
+    validation de schéma, vérification que les points existent, refus des points
+    `protege`, création **en observation** avec l'auteur `ia` ;
+  - `simuler_brouillon` : rejeu des N derniers jours. Il retourne les actions que le
+    brouillon aurait déclenchées, les conflits d'arbitrage et le nombre de commandes par
+    heure.
+- **Aucun outil** d'activation, de déploiement, de commande d'appareil ni d'écriture de
+  configuration.
+- **Ressources** : contrats du § 4.1, conventions de nommage, exemples d'automatismes
+  (`contrib/home-rules/exemples`), schéma JDM.
+- **Premier usage, sans coût d'API supplémentaire** : Claude Code sur le PC, avec le serveur
+  déclaré dans `.mcp.json`.
+
+**B. Assistant intégré** : un panneau dans les pages Automatismes et Alarmes.
+
+- **Boucle d'outils manuelle** sur l'API Messages, hébergée sur le Pi5. Elle réutilise
+  **les mêmes fonctions d'outils** que le serveur MCP (crate commune `santuario-outils`).
+  La boucle manuelle est préférable ici : l'approbation humaine se place entre la
+  proposition et l'enregistrement, et les données restent locales.
+- **Rust** : il n'y a pas de SDK Anthropic officiel en Rust. Appel HTTP brut
+  (`reqwest`, `POST /v1/messages`), ou passage par `contrib/claude-relay`, qui existe déjà.
+- **Modèle** : `claude-opus-5-5` pour rédiger des règles. Réglage `output_config.effort` à
+  `high` pour un brouillon, `medium` (sa valeur par défaut) pour une question. La réflexion
+  adaptative ne se désactive pas sur ce modèle. `claude-haiku-5-5` convient aux textes
+  courts et nombreux (récit du rapport de 21:00, résumé d'une alerte). Le relais actuel
+  utilise Sonnet 5.5 et Haiku 5.5 : choix à confirmer (§ 7).
+- **Appels** :
+  - outils clients avec `strict: true` et `tool_choice: auto` (le choix d'outil forcé
+    renvoie une erreur 400 sur Opus 5.5) ;
+  - brouillon final contraint par `output_config.format` (schéma JSON) ;
+  - streaming pour les réponses longues ;
+  - mise en cache du préfixe stable (outils, consigne système, registre de points), vérifiée
+    par `usage.cache_read_input_tokens` ;
+  - lire `stop_reason` avant le contenu ; repli côté serveur sur refus (bêta
+    `server-side-fallback-2026-07-01`, `fallbacks: "default"`).
+- **Connecteur MCP côté API** (`mcp_servers` et `mcp_toolset`, bêta `mcp-client-2025-11-20`) :
+  il exige un serveur MCP joignable depuis l'infrastructure d'Anthropic, donc un Pi exposé
+  sur Internet. **Non recommandé** : les outils clients locaux font la même chose sans
+  exposition.
+- **Variante hébergée** : Managed Agents (bêta ; Anthropic exécute la boucle). Elle reste
+  possible, avec des outils clients, mais ajoute une dépendance et la conservation des
+  sessions chez Anthropic. Décision au § 7.
+
+**C. Garde-fous** (non négociables) :
+
+1. L'IA ne crée que des **brouillons en observation**. L'activation se fait uniquement dans
+   l'interface, par l'utilisateur, après un **diff** et un **résultat de simulation sur
+   rejeu**.
+2. Validation côté serveur, indépendante du modèle : schéma, points existants, points
+   protégés refusés, plafond de commandes par heure, absence de conflit de priorité avec un
+   automatisme actif.
+3. **Traçabilité** : auteur `ia`, invite et réponse archivées avec la version ; retour en un
+   clic.
+4. **Injection d'instructions** : les noms d'appareils, les messages MQTT et le contenu des
+   journaux sont des **données**. La consigne système le dit, et les outils d'écriture
+   n'acceptent que des structures validées, pas du texte libre exécuté.
+5. **Budget** : plafond quotidien de jetons (et donc d'euros) dans la configuration ; au-delà,
+   l'assistant se met en pause et le dit.
+6. **Confidentialité** : seules les données nécessaires partent vers l'API (valeurs et noms de
+   points). Ni identifiant `ble:`, ni MAC, ni secret. La clé d'API reste dans la
+   configuration du Pi5, **jamais** dans le dépôt (le dépôt est public).
+
+### 5.8 Gestion des changements
+
+- Page **Changements** : chronologie de tous les événements `type=changement` (§ 4.1), avec
+  filtres par auteur, appareil et service ; diff lisible (JDM, programme, TOML) ; bouton de
+  retour quand la brique le permet (home-rules et alertes ont déjà des versions).
+- **Repères sur les graphiques** : une ligne verticale à chaque changement. On voit alors
+  tout de suite si une courbe a changé de comportement après une modification.
+- **Avant/après automatique** pour une règle activée : comparaison sur 7 jours des
+  indicateurs qu'elle vise (commandes, énergie, confort).
+
+### 5.9 Visualisations proposées (de la plus utile à la plus ambitieuse)
+
+1. **Chronologie de décision** par appareil : couloirs Entrées, Règle, Décision, Commande,
+   Relecture, Effet. Cliquer sur un instant ouvre la trace.
+2. **Plan 48 h** : frise SOC avec bande de prévision, barres de Gantt des charges planifiées
+   puis réalisées, ligne « maintenant », PV prévu contre réel.
+3. **Synoptique de flux** enrichi (§ 5.1) et **Sankey du jour** (PV vers charges, batterie,
+   écrêté).
+4. **Plan de la maison** (SVG, à partir de `lieux.json`) : températures, portes BLE,
+   lumières, occupation, état des Shorai ; un clic ouvre la fiche L3.
+5. **Page Alarmes ISA-18.2** avec indicateurs.
+6. **Simulateur « et si »** : déplacer un créneau du chauffe-eau et voir l'effet sur le SOC du
+   soir, calculé par le planificateur.
+7. **Mode kiosque** pour une tablette.
+
+---
+
+## 6. Plan par phases (sans rien casser)
+
+Chaque phase : livrable, critère de sortie, retour arrière. Rien n'agit sur un appareil
+avant la phase 5, et alors un appareil à la fois, avec l'accord de l'utilisateur.
+
+| Phase | Livrable | Critère de sortie | Risque |
+|---|---|---|---|
+| **0. Contrats** | `docs/contrats-socle.md` : schémas JSON du registre de points, de la qualité de donnée, de l'arbitrage, des événements, de la trace et des changements ; exemples ; tests de validation des schémas | Schémas relus et validés par l'utilisateur | Aucun : documentation |
+| **1. Registre et export** | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
+| **2. MCP en lecture** | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
+| **3. Journal et trace** | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
+| **4. Prévision** | Service `planificateur` (prévision seule), MQTT et redb, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
+| **5. Plan en ombre** | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
+| **6. Plan vers automatismes** | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
+| **7. Interface et alarmes** | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
+| **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+
+Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
+tôt la valeur de l'IA, sans risque.
+
+---
+
+## 7. Décisions à prendre par l'utilisateur
+
+1. **Données envoyées à l'API Anthropic** : accepter l'envoi des noms et valeurs de points
+   (sans MAC, ni `ble:`, ni secret) ? Si non, l'IA reste limitée à Claude Code sur le PC
+   avec le serveur MCP.
+2. **Modèles et budget** : `claude-opus-5-5` pour la rédaction (recommandé) et
+   `claude-haiku-5-5` pour les textes courts, ou garder Sonnet 5.5 et Haiku 5.5 comme le
+   relais actuel ? Quel plafond mensuel ? Le crédit Anthropic est un préalable : l'essai
+   NeoMind est bloqué faute de crédit.
+3. **Boucle de l'assistant** : boucle manuelle sur l'API Messages hébergée sur le Pi5
+   (recommandée), ou Managed Agents ?
+4. **Valeur de 0,40 €/kWh** confirmée ? **Coût d'usure de la batterie** : prix des packs,
+   nombre de cycles visé ?
+5. **Orientation des champs PV** : inclinaison et azimut par MPPT (6 MPPT).
+6. **Groupe électrogène ou autre source d'appoint** : y en a-t-il un ? Il change les
+   contraintes du planificateur.
+7. **Exposition du serveur MCP** : réseau local seulement (recommandé) ou aussi par Tailscale ?
+8. **Interface** : barre commune servie par les deux origines (recommandé d'abord), ou
+   relais de :8092 sous :8080 tout de suite ?
+9. **Priorité des phases** : l'ordre du § 6 convient-il ? Faut-il avancer l'IA (phase 8) ou
+   l'optimisation (phases 4 à 6) ?
+10. **Calendrier** : attendre le nouvel ordinateur à base de CM5 (commandé, arrivée prévue
+    la semaine du 28/12) avant d'ajouter des services au Pi5 ?
+
+---
+
+## 8. Règles de travail (reprises des conversations précédentes)
+
+- Réponses en **français**. Annoncer le résultat attendu avant chaque étape.
+- Dépôt **public** : aucun secret, aucune MAC, aucun identifiant `ble:` dans le code, la doc
+  ou les commits. Ne jamais écrire le jeton Telegram, l'identifiant de portail Venus, le
+  `device_id` LG, ni un mot de passe SSH ou Wi-Fi.
+- Production sur le Pi5 (`pi5compute@192.168.1.141`, clé `~/.ssh/id_ed25519_pi5`) : ne jamais
+  la casser ; relever les PID avant et après chaque intervention ; arrêter seulement les
+  programmes qu'on a lancés soi-même (par PID).
+- **Accord explicite de l'utilisateur** pour : push, fusion, installation en production,
+  déploiement, OTA. Avant un push, vérifier que `git log origin/main..` ne contient que ses
+  propres commits.
+- Ne jamais lancer `deploy-pi5.sh --apply-config` ni un second `daly-bms-server`. Déployer
+  `daly-bms-server` seulement depuis `main`.
+- home-rules ne redémarre jamais `matter-gateway`. Ne jamais utiliser le `client_id`
+  `home-rules` pour une instance de test.
+- Frigo 3 (`matter:8`) et P3 (`matter:25`) sont protégés.
+- Ne jamais changer la branche de `C:\Daly-BMS-Rust`.
+- `energy-manager` se compile et se teste **sur le Pi** (`~/emmc-rust/em`, `target-em`,
+  scripts `tester-em.sh`, `compiler-em.sh`, `installer-em.sh`) ; il ne compile pas sous
+  Windows.
+- home-rules sur le PC : `CARGO_TARGET_DIR=C:/t/hr`. Outils USB, série et ESP : PowerShell.
+- Ne jamais formater le SSD Jetson ni l'ancien NVMe, et ne jamais y écrire. Disque presque
+  plein : aucune copie dérivée de gros journaux.
+- Docs d'état : l'état courant seulement, sans récit. Commits terminés par
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. rustfmt n'est pas appliqué.
+- Chercher les causes dans le code, pas dans l'environnement.
+
+---
+
+## 9. Points non vérifiés
+
+- Versions et API exactes des crates `rmcp` (SDK MCP officiel en Rust) et `good_lp` (avec un
+  back-end pur Rust) : à vérifier sur crates.io au moment de la phase 2 ou 5.
+- Paramètres Open-Meteo `minutely_15` et `global_tilted_irradiance` avec `tilt` et `azimuth`
+  par champ : à valider par un appel réel avant la phase 4, ainsi que les limites d'usage
+  gratuit.
+- Existence d'un acquittement ou d'une mise en sommeil par alerte dans l'AlertEngine
+  actuel : à lire dans `bridges/alerts*.rs` avant la phase 7.
+- Coût CPU et mémoire du planificateur DP sur le CM5 : estimé très faible
+  (192 pas × ~200 états × quelques actions), à mesurer.
+- Noms des bêtas Anthropic citées (`server-side-fallback-2026-07-01`,
+  `mcp-client-2025-11-20`) : relevés le 23/12/2026 dans la référence de l'API, à revérifier
+  au moment de coder.
+- Les valeurs de MAE de prévision atteignables ici ne sont pas connues : elles seront
+  mesurées en phase 4, sans objectif chiffré fixé à l'avance.
+
+---
+
+## 10. Sources
+
+- AION-EMS Zeus : https://github.com/showupch/AION-EMS-Zeus
+- Smart Storage EMS (forum HA) :
+  https://community.home-assistant.io/t/custom-integration-smart-storage-ems-local-battery-emhass-optimization-goodwe-deye-sunsynk-hoymiles-sofar-foxess-solax-generic/1036108
+- Sourceful, EMS open source : https://www.sourceful.energy/blog/how-we-build-an-open-source-energy-management-system-with-data
+- PredBat : https://predbat.com
+- Open-Meteo, API de prévision : https://open-meteo.com/en/docs
+- Model Context Protocol : https://modelcontextprotocol.io
+- API Claude (Messages, outils, sorties structurées, cache) : https://platform.claude.com/docs
+- Documents internes : `docs/etude-moteur-flux-alertes.md`, `docs/PLAN-decision-et-regulation.md`,
+  `docs/TRANSITION-home-rules.md`, `docs/TRANSITION-alertengine-v2.md`,
+  `docs/TRANSITION-refonte-visualisation.md`, `docs/toshiba-mise-en-service-shorai.md`.
