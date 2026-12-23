@@ -1,8 +1,8 @@
 {
   "santuario": {
     "id": "bouilloire-programme",
-    "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W si plus de 1300 W, rallumage 60 s après",
-    "description": "Traduction en blocs de A3 (bouilloire-arret), en observation à côté du graphe. Puissance → plus de 1000 W → délai 5 min, et plus de 1300 W à ce moment (condition du graphe) → coupure ; impulsion de 60 s → rallumage à sa fin (front descendant). Écart connu : A3 ne teste les 1300 W qu'une fois, à la fin des 5 min ; le programme coupe aussi si la puissance passe 1300 W plus tard sans être redescendue sous 1000 W. Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr (comme A3).",
+    "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W si plus de 1300 W, rallumage 5 min après",
+    "description": "A3 en blocs (remplace le graphe bouilloire-arret). Puissance → plus de 1000 W → délai 5 min, et plus de 1300 W à ce moment → coupure ; impulsion de 300 s → rallumage à sa fin (front descendant) : 5 min laissées à la personne qui a mis l'eau à chauffer pour revenir couper la bouilloire, sans cycle de chauffe inutile. Coupe aussi si la puissance passe 1300 W plus tard sans être redescendue sous 1000 W. Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr.",
     "etat": "observation",
     "objets": {
       "bouilloire": "matter:21"
@@ -64,10 +64,10 @@
       "75c61f64-489e-48b0-aaa3-c5be3f299974": {
         "name": "OneShotP",
         "lib": "santuario",
-        "label": "Attente 60 s",
+        "label": "Attente 5 min",
         "inputs": {
           "width": {
-            "value": 60000
+            "value": 300000
           }
         }
       },

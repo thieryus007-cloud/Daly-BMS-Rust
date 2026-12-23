@@ -407,6 +407,13 @@ ok(await attendreToast('enregistrée'), 'programme avec curseur et afficheur enr
 let pu = (await api(`/api/automatismes/${ID}`)).json;
 ok(pu.programme.blocks[uCurseur]?.editor?.widget?.kind === 'Slider' && pu.programme.blocks[uCurseur].editor.widget.config.value === 0, `fichier : réglage du curseur (${JSON.stringify(pu.programme.blocks[uCurseur]?.editor?.widget)})`);
 ok(pu.programme.blocks[uAfficheur]?.editor?.widget?.kind === 'Display', 'fichier : réglage de l’afficheur');
+// Programme actif avec une comparaison sans seuil (ni lien ni valeur fixe) : refusé, sa sortie
+// resterait inconnue (un brouillon en observation, lui, s'enregistre).
+const sansSeuil = structuredClone(pu.programme);
+sansSeuil.blocks[crypto.randomUUID()] = { name: 'GreaterThan', lib: 'core', label: 'Banc sans seuil', position: { x: 0, y: 900 } };
+const refusSeuil = await api(`/api/automatismes/${ID}`, 'PUT', { santuario: { ...pu.santuario, etat: 'actif' }, programme: sansSeuil });
+ok(refusSeuil.status === 422 && /Banc sans seuil.*ni reliée ni fixée/.test(refusSeuil.json?.erreur ?? ''), `programme actif avec une comparaison sans seuil refusé (${refusSeuil.status} ${refusSeuil.json?.erreur ?? ''})`);
+ok((await api(`/api/automatismes/${ID}`)).json.santuario.etat === 'observation', 'banc toujours en observation');
 // Lien curseur → afficheur et valeur de départ 21, par l'API.
 const lienUi = crypto.randomUUID();
 pu.programme.links[lienUi] = { id: lienUi, sourceBlockUuid: uCurseur, sourceBlockPinName: 'out', targetBlockUuid: uAfficheur, targetBlockPinName: 'in' };

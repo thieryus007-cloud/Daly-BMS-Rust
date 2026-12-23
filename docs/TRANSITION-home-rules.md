@@ -107,7 +107,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 |---|---|---|---|---|
 | `molette-b1-canal1` | **actif** | molette B1 `matter:27` canal 1 → Lumière Thiery `matter:2` | appui de bouton, canal 1 | ↻ +5 %/cran, ↺ −5 %/cran (1-100 %), appui = marche/arrêt |
 | `bouton-chambre` | **actif** | BILRESA `matter:5` → `matter:2` | appui | bouton 1 marche/arrêt ; bouton 2 éteint les lampes de la pièce de la lampe (`zone = {{ objets.lampe.lieu }}`) |
-| `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC) | bouilloire `matter:21` | programme : `power_w` > 1000 W tenu 5 min (`OnDelayP`) et > 1300 W à ce moment → `off` ; impulsion de 60 s (`OneShotP`) → `on` à sa fin | coupe la prise après 5 min de chauffe, la rallume 60 s plus tard pour une nouvelle chauffe ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
+| `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC) | bouilloire `matter:21` | programme : `power_w` > 1000 W tenu 5 min (`OnDelayP`) et > 1300 W à ce moment (seuil réglé par le curseur « réglage puissance ») → `off` ; impulsion de 300 s (`OneShotP`) → `on` à sa fin | coupe la prise après 5 min de chauffe, la rallume 5 min plus tard (demande de l'utilisateur du 23/12 : le temps de revenir couper la bouilloire, sans cycle de chauffe inutile) ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
 | `bouilloire-arret` (ancien A3, graphe) | inactif | bouilloire `matter:21` | `power_w` > 1000 pendant 300 s ; minuterie `rallumer` | remplacé par `bouilloire-programme` : son déclencheur tenu garde la valeur du franchissement, son test « > 1300 W » portait donc sur le premier relevé au-dessus de 1000 W (sous 1300 W au début d'une chauffe : pas de coupure) ; gardé pour retour arrière |
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
@@ -240,7 +240,7 @@ Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
 programmes (F14 et F15, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
 (`docs/PLAN-F14-editeur-graphique.md`). Bancs : `scripts/home-rules-page-bench/test.mjs`
-(44 vérifications) et `programmes.mjs` (88 à 93), contre l'instance d'essai ; refusent le
+(44 vérifications) et `programmes.mjs` (90 à 95), contre l'instance d'essai ; refusent le
 port 8092.
 
 ## 5. Contrat des graphes et API
@@ -286,7 +286,11 @@ s), `DeadbandP` (`in`, `high`, `low` → `out`), `FlipFlopP` (`set`, `reset` →
 programme suit le même chemin qu'une action de graphe (garde-fous, observation, journal ;
 déclencheur `{type: programme, bloc, front}`) ; un passage d'« inconnu » à « vrai » n'est pas
 un front. Un changement d'état ne recharge pas le programme ; un changement du programme ou
-des rôles le recharge. Un bloc (UUID) n'appartient qu'à un programme. Exemples :
+des rôles le recharge. Un programme **actif** est refusé à l'enregistrement (et un passage en
+actif aussi) si une entrée sans laquelle la sortie resterait inconnue n'est ni reliée ni
+fixée : `in1`/`in2` des comparaisons, de `And`, `Or`, `Xor` ; `in` de `Not` ; `in` et
+`delay`/`width` d'`OnDelayP`, `OffDelayP`, `OneShotP` ; `in`, `high`, `low` de `DeadbandP` ;
+`declencher` d'`Action`. Un brouillon en observation ou inactif s'enregistre. Un bloc (UUID) n'appartient qu'à un programme. Exemples :
 `exemples/bouilloire-programme.json` (A3 en blocs, avec sa condition « plus de 1300 W » ;
 écart connu dans sa description) et `exemples/chauffe-eau-programme.json` (table du
 chauffe-eau dans un bloc `DecisionTable` ; `version` = identifiant de version de
@@ -361,7 +365,7 @@ messages seulement en actif.
 ## 6. Suite
 
 1. **Relevé des automatismes actifs** (A3 = `bouilloire-programme`, A5, A6) : chaque `off`
-   envoyé au bon moment, aucun refus inattendu ; pour A3, chaque coupure suivie d'un `on` 60 s
+   envoyé au bon moment, aucun refus inattendu ; pour A3, chaque coupure suivie d'un `on` 300 s
    après, y compris une chauffe dont le premier relevé est sous 1300 W. A4 au premier cycle observé (vérifier que le message serait parti à la
    vraie fin, pas pendant une pause du programme ; sinon allonger les 180 s), puis actif avec
    l'accord de l'utilisateur.

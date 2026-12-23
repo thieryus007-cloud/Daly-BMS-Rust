@@ -38,7 +38,7 @@ use serde_json::{json, Value as Json};
 use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::automatisme::Meta;
+use crate::automatisme::{Etat, Meta};
 use crate::moteur::{Evaluation, Moteur};
 use crate::objets::Objet;
 use crate::runtime::Message;
@@ -1337,6 +1337,29 @@ fn nom_bloc(b: &Json, uuid: &str) -> String {
     }
 }
 
+/// Entrées sans lesquelles un bloc ne rend jamais de sortie définie : dans un programme actif,
+/// chacune doit être reliée ou avoir une valeur fixe, sinon il est refusé à l'enregistrement
+/// (un seuil vidé par erreur laisserait une comparaison muette, donc une commande qui ne part
+/// jamais). Un brouillon en observation ou inactif s'enregistre ; son passage en actif est
+/// refusé tant qu'il en manque une.
+const ENTREES_REQUISES: &[(&str, &str, &[&str])] = &[
+    ("core", "GreaterThan", &["in1", "in2"]),
+    ("core", "GreaterThanEq", &["in1", "in2"]),
+    ("core", "LessThan", &["in1", "in2"]),
+    ("core", "LessThanEq", &["in1", "in2"]),
+    ("core", "Equal", &["in1", "in2"]),
+    ("core", "NotEqual", &["in1", "in2"]),
+    ("core", "And", &["in1", "in2"]),
+    ("core", "Or", &["in1", "in2"]),
+    ("core", "Xor", &["in1", "in2"]),
+    ("core", "Not", &["in"]),
+    ("santuario", "OnDelayP", &["in", "delay"]),
+    ("santuario", "OffDelayP", &["in", "delay"]),
+    ("santuario", "OneShotP", &["in", "width"]),
+    ("santuario", "DeadbandP", &["in", "high", "low"]),
+    ("santuario", "Action", &["declencher"]),
+];
+
 fn entree_fixe<'a>(b: &'a Json, broche: &str) -> Option<&'a Json> {
     b.pointer(&format!("/inputs/{broche}/value")).filter(|v| !v.is_null())
 }
@@ -1356,6 +1379,17 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
         let lib = b.get("lib").and_then(Json::as_str).unwrap_or("");
         if !admis(lib, nom) {
             return Err(format!("bloc « {} » : {lib}/{nom} non admis dans un programme", nom_bloc(b, k)));
+        }
+        let requises = ENTREES_REQUISES.iter().find(|(l, n, _)| *l == lib && *n == nom).map(|(_, _, r)| *r);
+        if let (Etat::Actif, Some(requises)) = (meta.etat, requises) {
+            for broche in requises {
+                if entree_fixe(b, broche).is_none() && !cibles.iter().any(|(t, p)| t == k && p == broche) {
+                    return Err(format!(
+                        "bloc « {} » : entrée « {broche} » ni reliée ni fixée (sa sortie resterait inconnue)",
+                        nom_bloc(b, k)
+                    ));
+                }
+            }
         }
         if lib == "santuario" && (nom == "Entree" || nom == "Action") {
             if cibles.iter().any(|(t, broche)| t == k && broche == "objet") {
@@ -2073,6 +2107,23 @@ mod tests {
         let relie = json!({"version": 1, "blocks": {u: {"name": "Slider", "lib": "santuario"}, v: {"name": "Add", "lib": "core"}},
                            "links": {id: l}});
         assert!(analyser(&relie, &m).unwrap_err().contains("pas d'un lien"));
+        // Seuil d'une comparaison vidé : refusé dans un programme actif ; relié ou fixé :
+        // accepté ; brouillon en observation : accepté.
+        let mut actif = meta();
+        actif.etat = Etat::Actif;
+        let (id, l) = lien(83, v, "out", u, "in1");
+        let seuil = |in2: Json| {
+            json!({"version": 1, "blocks": {u: {"name": "GreaterThan", "lib": "core", "label": "Plus de 1000 W", "inputs": {"in2": in2}},
+                   v: {"name": "Add", "lib": "core"}}, "links": {(id.clone()): l.clone()}})
+        };
+        let e = analyser(&seuil(json!({"value": null})), &actif).unwrap_err();
+        assert!(e.contains("Plus de 1000 W") && e.contains("« in2 » ni reliée ni fixée"), "{e}");
+        assert!(analyser(&seuil(json!({"value": null})), &m).is_ok());
+        assert!(analyser(&seuil(json!({"value": 1000})), &actif).is_ok());
+        let (id2, l2) = lien(84, v, "out", u, "in2");
+        let deux = json!({"version": 1, "blocks": {u: {"name": "GreaterThan", "lib": "core"}, v: {"name": "Add", "lib": "core"}},
+                          "links": {(id.clone()): l.clone(), id2: l2}});
+        assert!(analyser(&deux, &actif).is_ok());
         let mal = json!({"version": 1, "blocks": {u: {"name": "Slider", "lib": "santuario",
                          "editor": {"widget": {"kind": "Slider", "config": {"value": "chaud"}}}}}, "links": {}});
         assert!(analyser(&mal, &m).unwrap_err().contains("non admise"));

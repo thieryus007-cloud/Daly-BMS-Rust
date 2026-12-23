@@ -253,9 +253,13 @@ export function enregistrer(
   return program;
 }
 
+/** Valeurs fixes des entrées reliées pendant la séance, rendues si le lien est retiré. */
+const fixesSousLien = new Map<string, unknown>();
+
 /**
- * Recalcule quelles broches sont reliées, d'après les arêtes du dessin. Une entrée qui ne
- * l'est plus perd la valeur venue du service (sinon elle serait enregistrée comme valeur
+ * Recalcule quelles broches sont reliées, d'après les arêtes du dessin. Une entrée qui
+ * devient reliée garde de côté sa valeur fixe ; quand elle ne l'est plus, elle la retrouve
+ * (sinon elle reste vide : la valeur venue du service n'est jamais enregistrée comme valeur
  * fixe).
  */
 export function recalculerConnexions(blocs: Iterable<{ value: Block }>, edges: Edge[]) {
@@ -263,8 +267,13 @@ export function recalculerConnexions(blocs: Iterable<{ value: Block }>, edges: E
   const sorties = new Set(edges.map((e) => `${e.source}\u0000${e.sourceHandle ?? ''}`));
   for (const { value: b } of blocs) {
     for (const [nom, broche] of Object.entries(b.inputs)) {
-      const reliee = entrees.has(`${b.id}\u0000${nom}`);
-      if (broche.isConnected && !reliee) broche.value = undefined;
+      const cle = `${b.id}\u0000${nom}`;
+      const reliee = entrees.has(cle);
+      if (!broche.isConnected && reliee && broche.value != null) fixesSousLien.set(cle, broche.value);
+      if (broche.isConnected && !reliee) {
+        broche.value = fixesSousLien.get(cle) as typeof broche.value;
+        fixesSousLien.delete(cle);
+      }
       broche.isConnected = reliee;
     }
     for (const [nom, broche] of Object.entries(b.outputs)) {

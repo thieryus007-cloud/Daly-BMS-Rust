@@ -173,7 +173,38 @@ describe('affichages et commandes', () => {
     // Une consigne changée dans l'éditeur devient la valeur de départ.
     blocs.get(C)!.value.widget!.config = { ...blocs.get(C)!.value.widget!.config, value: 23.5 };
     const r2 = enregistrer(p, nodes, edges);
-    expect((r2.blocks[C].editor as { widget: { config: { value: number } } }).widget.config.value).toBe(23.5);
+    expect(r2.blocks[C].editor?.widget?.config?.value).toBe(23.5);
     expect(p.blocks[C].editor).toEqual(programme().blocks[C].editor);
+  });
+});
+
+describe('lien retiré', () => {
+  it('une entrée reliée puis déliée retrouve sa valeur fixe', () => {
+    const G = '00000000-0000-4000-8000-0000000000a1';
+    const S = '00000000-0000-4000-8000-0000000000a2';
+    const p = {
+      version: 1,
+      blocks: {
+        [G]: { name: 'GreaterThan', lib: 'core', label: 'Plus de 1000 W', position: { x: 0, y: 0 }, inputs: { in2: { value: 1000 } } },
+        [S]: { name: 'Add', lib: 'core', position: { x: 300, y: 0 } },
+      },
+      links: {},
+    } as unknown as EditorProgram;
+    const pal: BlockDesc[] = [
+      { name: 'GreaterThan', lib: 'core', dis: 'GreaterThan', ver: '', category: 'logic', doc: '', implementation: 'native',
+        inputs: [{ name: 'in1', kind: 'null' }, { name: 'in2', kind: 'null' }], outputs: [{ name: 'out', kind: 'bool' }] },
+      { name: 'Add', lib: 'core', dis: 'Add', ver: '', category: 'math', doc: '', implementation: 'native',
+        inputs: [{ name: 'in1', kind: 'number' }], outputs: [{ name: 'out', kind: 'number' }] },
+    ];
+    const { nodes, edges, blocs } = ouvrir(p, pal);
+    const g = blocs.get(G)!.value;
+    const arete = { id: 'e1', source: S, target: G, sourceHandle: 'out', targetHandle: 'in2' } as Edge;
+    recalculerConnexions(blocs.values(), [...edges, arete]);
+    expect(g.inputs.in2.isConnected).toBe(true);
+    g.inputs.in2.value = 1300; // valeur en direct pendant que le lien existe
+    recalculerConnexions(blocs.values(), edges);
+    expect(g.inputs.in2.isConnected).toBe(false);
+    expect(g.inputs.in2.value).toBe(1000);
+    expect(enregistrer(p, nodes, edges).blocks[G].inputs).toEqual({ in2: { value: 1000 } });
   });
 });

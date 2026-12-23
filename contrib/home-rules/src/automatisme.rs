@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn programme() {
         let bloc = "00000000-0000-4000-8000-0000000000aa";
-        let p = json!({"version": 1, "blocks": {bloc: {"name": "Not", "lib": "core"}}, "links": {}});
+        let p = json!({"version": 1, "blocks": {bloc: {"name": "Not", "lib": "core", "inputs": {"in": {"value": false}}}}, "links": {}});
         let f = json!({"santuario": {"id": "prog", "nom": "Programme", "objets": {"lampe": "matter:2"}}, "programme": p});
         let a = analyser(f.clone()).unwrap();
         assert_eq!(a.genre, Genre::Programme);
