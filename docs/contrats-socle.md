@@ -117,17 +117,33 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
 - **Nom** : « nom de l'appareil · libellé » (nom choisi dans `lieux.json` s'il existe) ;
   **lieu** : la zone de l'appareil dans `lieux.json`.
 - **Rythme** : Matter `sur_changement` (fraîcheur 3600 s, sans effet) ; BLE périodique 1800 s ;
-  sujets MQTT (Victron, Toshiba, chauffe-eau, irradiance, MPPT) périodiques 120 s. Le
-  catalogue ne date que l'objet : l'âge d'un point est celui de son objet.
+  sujets MQTT (Victron, Toshiba, chauffe-eau, irradiance, MPPT, objets de daly-bms-server)
+  périodiques 120 s. Le catalogue ne date que l'objet : l'âge d'un point est celui de son
+  objet.
+- **Âge réel des points de daly-bms-server** : il republie chaque seconde son dernier relevé,
+  frais ou non, si bien que l'âge MQTT reste proche de zéro. Pour ses points ayant une série,
+  la route `valeurs` lit `source_last_update_age_seconds` (`bms_0x01`, `et112_0x08`,
+  `tasmota_7`, `ats`, `irradiance`) et retient le plus grand des deux âges, puis requalifie.
+  Sans réponse de daly-bms-server, l'âge MQTT est gardé.
 - **Source** : service déduit du sujet MQTT (`N/…` venus, `santuario/em/` et
   `santuario/toshiba_rules/` energy-manager, `santuario/toshiba/` toshiba-suzumi-rs,
-  `santuario/tasmota/` tasmota, `santuario/irradiance/` daly-bms-server ; inconnu :
+  `santuario/bms/`, `santuario/grid/`, `santuario/pvinverter/`, `santuario/et112/`,
+  `santuario/tasmota/`, `santuario/ats/`, `santuario/irradiance/` daly-bms-server ; inconnu :
   home-rules, qui lit le sujet). Les agrégats MPPT et les moyennes : home-rules, nature
   `calcul`.
 - **Série** (historique de daly-bms-server), déduite du sujet : SmartShunt (`Soc`,
   `Dc/0/Power|Current|Voltage` → `venus_shunt_*`), MultiPlus `IgnoreAcIn1`, irradiance,
   chauffe-eau (`wh_*`), Toshiba (`toshiba_ac_*{zone}`, `toshiba_room_temp_c{zone}`), MPPT
-  (`sum(venus_mppt_*{instance=~…})` sur les instances de `[mppt]`). Le fichier
+  (`sum(venus_mppt_*{instance=~…})` sur les instances de `[mppt]`). Avec pointeur JSON :
+  BMS `santuario/bms/<n>/status#/…` → `bms_*{bms_id="0x0n"}` (SOC, SOH, tension, courant,
+  puissance, capacité restante, autonomie, équilibrage, cellules et températures min/max, MOS,
+  cycles) ; ET112 `santuario/grid|pvinverter/<n>/venus#/…` → `et112_*{address="0x0n"}`
+  (l'indice du sujet est pris pour l'adresse Modbus, ce qui est vrai dans cette
+  installation), énergies `et112_energy_import_wh{…} / 1000` en kWh ; bilan
+  `santuario/em/solar#/…` → `house_power_w`, `solar_total_w`, `pvinv_power_w`,
+  `dc_pv_power_w`, `solar_yield_kwh` ; sans pointeur, `santuario/ats/mode` → `ats_sw_mode`
+  (`santuario/ats/source` n'a pas de série : 0 aucune, 1 source 1, 2 source 2, codage
+  différent de `ats_active_source`). Le fichier
   `series.json` du dossier de données en ajoute ou en retire : `{"objet/cle": "série"}`,
   `null` pour retirer (prises Tasmota : `tasmota_power_w{id="…"}`).
 - **Commande** : objet Matter de la liste `controle.proprietaire` → propriétaire home-rules,
@@ -167,6 +183,12 @@ publié au changement n'est jamais jugé sur son âge. `Point::qualifier(age_s, 
 (soit `qualite::qualifier_complet`) applique ce tableau ; un âge négatif, dû à des horloges
 décalées, compte pour zéro. Une valeur présente porte `ts` et `age_s` ≥ 0, et `disponible`
 quand la passerelle l'annonce.
+
+Tableau de bord de daly-bms-server : il lit `source_last_update_age_seconds` toutes les 15 s
+et juge une source périmée au-delà de 120 s (la fraîcheur des objets MQTT du registre). Le
+pied du menu donne le nombre de sources à jour, le détail par source au survol ; les cartes
+BMS, ET112, Tasmota, Shelly et l'en-tête de l'ATS portent un badge `mesurée` / `périmée` /
+`absente` (balise `data-socle-source="<source>"` dans les gabarits).
 
 ---
 

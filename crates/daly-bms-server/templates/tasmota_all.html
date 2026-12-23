@@ -65,6 +65,7 @@
     </div>
     <div class="bms-hdr-right">
       <span class="bms-badge">{{ d.tasmota_id }}</span>
+      <span data-socle-source="tasmota_{{ d.id }}"></span>
       <span class="bms-ts" id="ts-{{ d.id }}">{{ d.last_ts }}</span>
     </div>
   </div>
@@ -144,6 +145,7 @@
     </div>
     <div class="bms-hdr-right">
       <span class="bms-badge">{{ s.shelly_id }}</span>
+      <span data-socle-source="shelly"></span>
       <span class="bms-ts" id="sh-ts-{{ s.id }}">{{ s.last_ts }}</span>
     </div>
   </div>

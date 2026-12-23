@@ -404,6 +404,15 @@
     .topbar-kpi-dot.live  { background: var(--green);  box-shadow: 0 0 6px rgba(63,185,80,0.5); animation: pulse-dot 2s infinite; }
     .topbar-kpi-dot.warn  { background: var(--yellow); box-shadow: 0 0 6px rgba(210,153,34,0.5); animation: pulse-dot 2s infinite; }
     .topbar-kpi-dot.alarm { background: var(--red);    box-shadow: 0 0 6px rgba(248,81,73,0.5); animation: pulse-dot 2s infinite; }
+    /* Qualité des données (socle) : fraîcheur des sources, badges des cartes */
+    .src-qualite { display: flex; align-items: center; gap: 6px; font-size: 0.7rem; color: var(--muted); margin-top: 4px; cursor: help; }
+    .src-qualite-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted2); flex-shrink: 0; }
+    .src-qualite-dot.ok   { background: var(--green); }
+    .src-qualite-dot.warn { background: var(--yellow); }
+    .q-badge { display: inline-block; font-size: 0.58rem; padding: 0 6px; border-radius: 8px; border: 1px solid currentColor; line-height: 1.5; font-family: 'JetBrains Mono', monospace; cursor: help; }
+    .q-badge.q-mesuree { color: var(--green); }
+    .q-badge.q-perimee { color: var(--yellow); }
+    .q-badge.q-absente { color: var(--muted2); }
     @media (max-width: 920px) {
       .topbar-kpi-item:nth-child(n+3) { display: none; }
     }
@@ -908,6 +917,10 @@
       <div class="ws-dot" id="ws-dot"></div>
       <span id="ws-label">Connexion…</span>
     </div>
+    <div class="src-qualite" id="src-qualite" title="Fraîcheur des sources de données">
+      <span class="src-qualite-dot" id="src-qualite-dot"></span>
+      <span id="src-qualite-txt">Sources…</span>
+    </div>
     <div class="sidebar-clock" id="sb-clock"></div>
   </div>
 </aside>
@@ -979,6 +992,57 @@
 (function () {
   const a = document.getElementById('nav-home-rules');
   if (a) a.href = location.protocol + '//' + location.hostname + ':8092/';
+})();
+
+// ── Qualité des données (socle, docs/contrats-socle.md § 3) ───────────
+// Âge de la dernière donnée de chaque source (registre de fraîcheur) : au-delà de
+// 120 s, ce qui est affiché est périmé (même seuil que le registre de home-rules).
+// Toute balise `data-socle-source="bms_0x01"` devient un badge mesurée / périmée.
+(function qualiteSources() {
+  const SEUIL_S = 120;
+  const LIBELLES = { mesuree: 'mesurée', perimee: 'périmée', absente: 'absente' };
+  const duree = (s) => s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+  function afficher(ages) {
+    const dot = document.getElementById('src-qualite-dot');
+    const txt = document.getElementById('src-qualite-txt');
+    const box = document.getElementById('src-qualite');
+    if (!dot || !txt || !box) return;
+    if (!ages) {
+      dot.className = 'src-qualite-dot';
+      txt.textContent = 'Sources : inconnues';
+      return;
+    }
+    const noms = Object.keys(ages).sort();
+    const perimees = noms.filter((n) => ages[n] > SEUIL_S);
+    dot.className = 'src-qualite-dot ' + (perimees.length ? 'warn' : 'ok');
+    txt.textContent = perimees.length ? perimees.length + ' source(s) périmée(s)' : noms.length + ' sources à jour';
+    box.title = noms.map((n) => n + ' : ' + duree(ages[n]) + (ages[n] > SEUIL_S ? ' — périmée' : '')).join('\n');
+    document.querySelectorAll('[data-socle-source]').forEach((el) => {
+      const a = ages[el.getAttribute('data-socle-source')];
+      const q = a === undefined ? 'absente' : a > SEUIL_S ? 'perimee' : 'mesuree';
+      el.className = 'q-badge q-' + q;
+      el.textContent = LIBELLES[q];
+      el.title = a === undefined ? 'aucune donnée reçue de cette source'
+        : 'dernière donnée il y a ' + duree(a) + (q === 'perimee' ? ' (au-delà de ' + SEUIL_S + ' s)' : '');
+    });
+  }
+  async function lire() {
+    let ages = {};
+    try {
+      const r = await fetch('/api/v1/query?query=source_last_update_age_seconds', { cache: 'no-store' });
+      const j = await r.json();
+      for (const x of (j.data && j.data.result) || []) {
+        const a = parseFloat(x.value && x.value[1]);
+        if (x.metric && x.metric.source && isFinite(a)) ages[x.metric.source] = a;
+      }
+    } catch (e) {
+      ages = null;
+    }
+    window.socleAges = ages;
+    afficher(ages);
+  }
+  lire();
+  setInterval(lire, 15000);
 })();
 
 // ── Horloge ────────────────────────────────────────────────────────────

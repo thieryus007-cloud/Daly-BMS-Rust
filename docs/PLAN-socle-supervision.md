@@ -423,17 +423,25 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **7. Interface et alarmes** | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
-**État de la phase 1.** Partie home-rules faite et vérifiée sur l'instance d'essai (port 8093) :
+**État de la phase 1.** Partie home-rules en production (fa9708a, installée le 23/12 à 20:07 UTC) :
 registre des 40 appareils du catalogue (303 points, conformes au contrat), valeurs qualifiées,
 export CSV ou JSON de l'historique de daly-bms-server (34 points ont une série ; journée du
 22/12 exportée, valeurs identiques à une lecture directe), onglet « Registre des points » et
-badges de qualité dans la fiche d'un appareil (`docs/contrats-socle.md` § 2.2). Reste :
+badges de qualité dans la fiche d'un appareil (`docs/contrats-socle.md` § 2.2).
 
-- installation en production (binaire, interface, `series.json` des prises Tasmota) ;
-- points propres à daly-bms-server, hors catalogue de home-rules (BMS, ATS, ET112, Shelly,
-  autres prises Tasmota) et badges dans son tableau de bord ;
-- lieux à choisir pour 8 appareils (3 capteurs BLE, Matter 20, 22, 23, 24, 26), dans la
-  fiche de l'appareil ; les grandeurs sans dimension (comptes, états 0/1) n'ont pas d'unité.
+Prêt dans le dépôt, à installer : points de daly-bms-server et d'energy-manager déclarés en
+`[[objets_mqtt]]` (3 BMS, 3 ET112, 8 prises Tasmota, ATS, bilan énergie : 401 points), séries
+déduites des pointeurs JSON, âge réel lu chez daly-bms-server (`source_last_update_age_seconds`,
+car il republie chaque seconde son dernier relevé) ; dans son tableau de bord, fraîcheur des
+sources au pied du menu et badge mesurée / périmée sur les cartes BMS, ET112, Tasmota, Shelly et ATS.
+Installer demande : binaire et interface de home-rules, 16 objets ajoutés à
+`/etc/home-rules/config.toml`, 24 séries Tasmota dans `series.json`, déploiement de
+daly-bms-server (gabarits seulement). Reste :
+
+- Shelly : aucun sujet MQTT `santuario/…`, donc hors registre ;
+- lieux à choisir pour 8 appareils (3 capteurs BLE, Matter 20, 22, 23, 24, 26) et pour les
+  16 objets de daly-bms-server, dans la fiche de l'appareil ; les grandeurs sans dimension
+  (comptes, états 0/1) n'ont pas d'unité.
 
 L'historique de daly-bms-server commence le 22/12 vers 08:50 (base sur l'eMMC depuis
 l'incident NVMe, rétention 7 jours) : la première journée complète exportable est le 23/12.
