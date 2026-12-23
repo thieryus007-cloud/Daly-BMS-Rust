@@ -231,6 +231,13 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   = Marche chauffage, ECO, 50 %. **Libre** : la règle ne fait rien.
 - **Démarrage** : les réglages imposés sont envoyés d'abord, l'unité arrêtée ; la mise
   en marche suit une fois ces réglages relus.
+- **Réglage non pris** : en marche, un réglage imposé envoyé 3 fois de suite (une fois
+  par minute) sans être relu sur l'unité est tenu pour refusé. La règle ne le renvoie
+  plus qu'une fois toutes les 30 min et le signale dans le statut (« non pris par
+  l'unité : consigne 19 °C (relue 18 °C), nouvel essai dans N min ») et une fois dans le
+  journal ; les autres réglages restent rétablis normalement. Le compte repart de zéro
+  dès que la valeur relue change (télécommande, page), que le réglage voulu change
+  (créneau, régulation) ou que l'unité s'arrête.
 - **🌡 Régulation** (option d'un créneau Marche, réglage 🌡 du créneau dans l'onglet **Règles**) :
   sous le seuil bas → préréglage de relance (ex. standard) ; au seuil haut ou au-dessus →
   retour au préréglage du créneau ; au moins 20 min entre deux bascules ; seuils

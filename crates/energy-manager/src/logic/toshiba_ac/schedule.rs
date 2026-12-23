@@ -54,6 +54,11 @@ pub const REG_MIN_DWELL_S: i64 = 1200;
 pub const ROOM_STALE_S: i64 = 1200;
 /// Nombre d'événements gardés pour la page.
 pub const MAX_EVENTS: usize = 30;
+/// Correction en marche : un réglage envoyé autant de fois de suite sans être relu est
+/// tenu pour refusé par l'unité ; il n'est alors renvoyé qu'une fois par [`FIX_RETRY_S`]
+/// (les autres réglages restent corrigés normalement).
+pub const MAX_FIX_TRIES: u8 = 3;
+pub const FIX_RETRY_S: i64 = 1800;
 
 // ---------------------------------------------------------------------------
 // Configuration (retenue sur santuario/toshiba_rules/config)
@@ -610,6 +615,46 @@ struct UnitRt {
     /// Régulation : relance en cours, et heure de la dernière bascule.
     reg_boost: bool,
     reg_changed_at: Option<DateTime<Utc>>,
+    /// Correction en marche, par réglage envoyé et pas encore relu.
+    fix_tries: BTreeMap<String, FixTry>,
+    /// Réglages refusés déjà signalés dans les événements.
+    refused_logged: Vec<String>,
+}
+
+/// Envois d'un même réglage restés sans effet. Oublié dès que le réglage est relu, que la
+/// valeur voulue change ou que la valeur relue change (l'unité accepte à nouveau).
+#[derive(Debug, Clone)]
+struct FixTry {
+    want: serde_json::Value,
+    read: Option<String>,
+    sent: u8,
+    last: DateTime<Utc>,
+}
+
+/// Valeur relue sur l'unité pour un réglage de correction.
+fn read_value(field: &str, o: &UnitObs) -> Option<String> {
+    match field {
+        "target_temp" => o.target_temp.map(|t| t.to_string()),
+        "power_level" => o.pwr_level.map(|l| l.to_string()),
+        "preset" => o.preset.clone(),
+        "fan" => o.fan.clone(),
+        "mode" => o.mode.clone(),
+        _ => None,
+    }
+}
+
+/// « consigne 19 °C (relue 18 °C) » : réglage voulu et valeur relue sur l'unité.
+fn refused_text(field: &str, want: &serde_json::Value, o: &UnitObs) -> String {
+    let w = want.as_str().map_or_else(|| want.to_string(), str::to_string);
+    let r = read_value(field, o).unwrap_or_else(|| "?".into());
+    match field {
+        "target_temp" => format!("consigne {w} °C (relue {r} °C)"),
+        "power_level" => format!("puissance {w} % (relue {r} %)"),
+        "preset" => format!("préréglage {w} (relu {r})"),
+        "fan" => format!("ventilation {w} (relue {r})"),
+        "mode" => format!("mode {w} (relu {r})"),
+        f => format!("{f} {w} (relu {r})"),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -700,6 +745,15 @@ impl Engine {
         self.events.truncate(MAX_EVENTS);
     }
 
+    /// Unité hors marche réglée (arrêt, libre, manuel, suspendue, hors saison) : ni
+    /// délestage en cours ni correction en attente.
+    fn release(&mut self, node: &str) {
+        let rt = self.units.entry(node.to_string()).or_default();
+        rt.shed_at = None;
+        rt.fix_tries.clear();
+        rt.refused_logged.clear();
+    }
+
     fn can_cmd(&self, node: &str, now: DateTime<Utc>) -> bool {
         self.units
             .get(node)
@@ -753,13 +807,13 @@ impl Engine {
             };
             if mode == UnitMode::Manual {
                 st.text = "Mode manuel : la règle ne fait rien".into();
-                self.units.entry(node.clone()).or_default().shed_at = None;
+                self.release(node);
                 status.insert(node.clone(), st);
                 continue;
             }
             if !season {
                 st.text = "Hors période d'hiver : règle inactive".into();
-                self.units.entry(node.clone()).or_default().shed_at = None;
+                self.release(node);
                 status.insert(node.clone(), st);
                 continue;
             }
@@ -785,7 +839,7 @@ impl Engine {
                         SuspendKind::Manual => "Règle suspendue (jusqu'à réactivation)".into(),
                         SuspendKind::NextSlot => format!("Règle suspendue jusqu'à {}", next.format("%H:%M")),
                     };
-                    self.units.entry(node.clone()).or_default().shed_at = None;
+                    self.release(node);
                     status.insert(node.clone(), st);
                     continue;
                 }
@@ -801,11 +855,11 @@ impl Engine {
 
             match action {
                 SlotAction::Free => {
-                    self.units.entry(node.clone()).or_default().shed_at = None;
+                    self.release(node);
                     st.text = format!("Libre jusqu'à {}", next.format("%H:%M"));
                 }
                 SlotAction::Off => {
-                    self.units.entry(node.clone()).or_default().shed_at = None;
+                    self.release(node);
                     if on {
                         st.text = "Arrêt imposé : arrêt envoyé".into();
                         if self.can_cmd(node, now) {
@@ -867,17 +921,85 @@ impl Engine {
                         if o.mode.as_deref().is_some_and(|m| m != rs.mode) {
                             fix.insert("mode".into(), json!(rs.mode));
                         }
+                        // Réglage envoyé MAX_FIX_TRIES fois sans être relu : refusé par
+                        // l'unité, renvoyé seulement toutes les FIX_RETRY_S (sinon la
+                        // correction repart à chaque CMD_GAP_S, sans fin).
+                        // Les unités en observation ne reçoivent rien : pas de compte.
+                        let rt = self.units.entry(node.clone()).or_default();
+                        if !auto {
+                            rt.fix_tries.clear();
+                        }
+                        rt.fix_tries.retain(|k, t| fix.get(k) == Some(&t.want) && read_value(k, &o) == t.read);
+                        let mut refused: Vec<(String, i64)> = Vec::new();
+                        fix.retain(|k, v| {
+                            let left = rt.fix_tries.get(k).and_then(|t| {
+                                let left = FIX_RETRY_S - (now - t.last).num_seconds();
+                                (t.sent >= MAX_FIX_TRIES && left > 0).then_some(left)
+                            });
+                            if let Some(left) = left {
+                                refused.push((refused_text(k, v, &o), left));
+                            }
+                            left.is_none()
+                        });
+                        let refused_texts: Vec<String> = refused.iter().map(|(t, _)| t.clone()).collect();
+                        let what = refused_texts.join(", ");
+                        let mut new_refusal = false;
+                        if !refused.is_empty() {
+                            new_refusal = rt.refused_logged != refused_texts;
+                            rt.refused_logged = refused_texts;
+                        } else if !rt.fix_tries.values().any(|t| t.sent >= MAX_FIX_TRIES) {
+                            // (pendant un nouvel essai, le refus reste signalé)
+                            rt.refused_logged.clear();
+                        }
+                        if new_refusal {
+                            self.event(
+                                now,
+                                node,
+                                format!(
+                                    "Non pris par l'unité après {MAX_FIX_TRIES} envois : {what} ; nouvel essai toutes les {} min",
+                                    FIX_RETRY_S / 60
+                                ),
+                            );
+                        }
                         if !fix.is_empty() {
                             st.text = format!("Correction : {label}");
                             if self.can_cmd(node, now) {
+                                let rt = self.units.entry(node.clone()).or_default();
+                                // Nouvel essai d'un réglage refusé seul : pas d'événement.
+                                let retry_only = auto
+                                    && fix.keys().all(|k| rt.fix_tries.get(k).is_some_and(|t| t.sent >= MAX_FIX_TRIES));
+                                if auto {
+                                    for (k, v) in &fix {
+                                        let t = rt.fix_tries.entry(k.clone()).or_insert_with(|| FixTry {
+                                            want: v.clone(),
+                                            read: read_value(k, &o),
+                                            sent: 0,
+                                            last: now,
+                                        });
+                                        t.sent = t.sent.saturating_add(1);
+                                        t.last = now;
+                                    }
+                                }
+                                rt.last_cmd_at = Some(now);
                                 cmds.push(Cmd { node: node.clone(), payload: serde_json::Value::Object(fix).to_string() });
-                                self.units.entry(node.clone()).or_default().last_cmd_at = Some(now);
-                                self.event(now, node, format!("Correction : {label}{tag}"));
+                                if !retry_only {
+                                    self.event(now, node, format!("Correction : {label}{tag}"));
+                                }
                             }
                         } else {
                             st.text = format!("En marche {label} jusqu'à {}{reg_note}", next.format("%H:%M"));
+                            // (« Correction : … » reste tel quel : home-rules le compare.)
+                            if let Some(left) = refused.iter().map(|(_, l)| *l).min() {
+                                st.text.push_str(&format!(
+                                    " · non pris par l'unité : {what}, nouvel essai dans {} min",
+                                    (left + 59) / 60
+                                ));
+                            }
                         }
                     } else {
+                        let rt = self.units.entry(node.clone()).or_default();
+                        rt.fix_tries.clear();
+                        rt.refused_logged.clear();
                         let shed_left = self.units.get(node).and_then(|r| r.shed_at).map(|t| {
                             i64::from(cfg.shed_min_off_min) * 60 - (now - t).num_seconds()
                         });
@@ -1406,6 +1528,80 @@ mod tests {
         o.updated = Some(t2);
         let (cmds, _) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o)]), t2, local("2026-12-12 17:21"));
         assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"target_temp":20}"#.into() }]);
+    }
+
+    #[test]
+    fn refused_setting_is_not_resent_every_minute() {
+        let mut c = active(RulesConfig::default());
+        c.units.get_mut("Shorai-32").unwrap().slots[1] = comfort_slot();
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 17:20");
+        let mut o = unit(true, "standard", 75, t0);
+        o.target_temp = Some(23);
+        let mut run = |e: &mut Engine, o: &mut UnitObs, s: i64| {
+            let t = t0 + Duration::seconds(s);
+            feed(e, t, 600.0);
+            o.updated = Some(t);
+            e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o.clone())]), t, t.naive_utc())
+        };
+        let consigne = vec![Cmd { node: "Shorai-32".into(), payload: r#"{"target_temp":20}"#.into() }];
+        // Trois envois espacés de CMD_GAP_S, consigne jamais relue.
+        for s in [0, 60, 120] {
+            assert_eq!(run(&mut e, &mut o, s).0, consigne, "envoi à {s} s");
+        }
+        let (cmds, st) = run(&mut e, &mut o, 180);
+        assert!(cmds.is_empty(), "plus de renvoi chaque minute");
+        let text = &st.units["Shorai-32"].text;
+        assert!(text.starts_with("En marche chauffage standard 75 % 20 °C jusqu'à"), "{text}");
+        assert!(text.ends_with("non pris par l'unité : consigne 20 °C (relue 23 °C), nouvel essai dans 29 min"), "{text}");
+        let refus = |st: &Status| st.events.iter().filter(|ev| ev.text.starts_with("Non pris par l'unité")).count();
+        assert_eq!(refus(&st), 1);
+        assert_eq!(st.events[0].text, "Non pris par l'unité après 3 envois : consigne 20 °C (relue 23 °C) ; nouvel essai toutes les 30 min");
+        // Les autres réglages restent corrigés, sans la consigne refusée.
+        o.preset = Some("eco".into());
+        let (cmds, st) = run(&mut e, &mut o, 240);
+        assert_eq!(cmds[0].payload, r#"{"preset":"standard"}"#);
+        assert_eq!(st.units["Shorai-32"].text, "Correction : chauffage standard 75 % 20 °C");
+        o.preset = Some("standard".into());
+        let mut n_events = 0;
+        for s in (300..1920).step_by(60) {
+            let (cmds, st) = run(&mut e, &mut o, s);
+            assert!(cmds.is_empty(), "rien à {s} s");
+            n_events = st.events.len();
+        }
+        // Nouvel essai 30 min après le dernier envoi, sans nouvel événement.
+        let (cmds, st) = run(&mut e, &mut o, 1920);
+        assert_eq!(cmds, consigne);
+        assert_eq!(st.events.len(), n_events);
+        let (cmds, st) = run(&mut e, &mut o, 1980);
+        assert!(cmds.is_empty());
+        assert_eq!(st.events.len(), n_events);
+        assert!(st.units["Shorai-32"].text.ends_with("nouvel essai dans 29 min"), "{}", st.units["Shorai-32"].text);
+        // Consigne changée sur l'unité : l'unité accepte à nouveau → trois nouveaux essais.
+        o.target_temp = Some(22);
+        assert_eq!(run(&mut e, &mut o, 2040).0, consigne);
+        assert_eq!(run(&mut e, &mut o, 2100).0, consigne);
+        // Consigne enfin relue : plus rien à corriger, plus de mention.
+        o.target_temp = Some(20);
+        let (cmds, st) = run(&mut e, &mut o, 2160);
+        assert!(cmds.is_empty());
+        assert!(!st.units["Shorai-32"].text.contains("non pris"), "{}", st.units["Shorai-32"].text);
+
+        // En observation, rien n'est envoyé ni compté : la correction reste affichée.
+        let mut c = c.clone();
+        c.units.get_mut("Shorai-32").unwrap().mode = Some(UnitMode::Observe);
+        let mut e = Engine::default();
+        let mut o = unit(true, "standard", 75, t0);
+        o.target_temp = Some(23);
+        for s in (0..600).step_by(60) {
+            let t = t0 + Duration::seconds(s);
+            feed(&mut e, t, 600.0);
+            o.updated = Some(t);
+            let (cmds, st) =
+                e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o.clone())]), t, t.naive_utc());
+            assert!(cmds.is_empty());
+            assert_eq!(st.units["Shorai-32"].text, "Correction : chauffage standard 75 % 20 °C");
+        }
     }
 
     #[test]
