@@ -447,15 +447,17 @@ messages seulement en actif.
    `energy-manager`/`automatismes` par appareil, décision appliquée seulement si `etat` =
    `actif` et fraîche, garde-fous gardés, retour automatique à ses règles sinon ; bascule un
    appareil à la fois (LG, Shorai-33, 31, 32) avec un essai de retour à chaque fois ; règles
-   d'`energy-manager` gardées en secours. Consigne des Shorai : les unités prennent les
-   consignes écrites, mais le firmware `toshiba-suzumi-rs` ne relit plus la valeur après une
-   écriture (relecture unique 100 ms après, sans réponse) ; la consigne publiée reste celle lue
-   au démarrage de la carte (vérifié sur Shorai-31 : 20 °C écrits, 18 °C publiés, 20 °C relus
-   au redémarrage). `energy-manager` voit donc une consigne « non prise » et ne la renvoie
-   qu'une fois toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
-   « identique ». Correctif du firmware (relecture différée et périodique des réglages) en
-   essai sur Shorai-31. Binaire `energy-manager` de 201bddb installé le 23/12 16:12 UTC ;
-   retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
+   d'`energy-manager` gardées en secours. Consigne des Shorai : le firmware
+   `toshiba-suzumi-rs` relisait un réglage 100 ms après l'avoir écrit, trop tôt pour l'unité
+   (pas de réponse) : la consigne publiée restait celle lue au démarrage de la carte.
+   Correctif 1b42166 (relecture 500 ms après l'écriture, réglages relus toutes les 30 s)
+   installé par OTA sur **Shorai-31** le 23/12 17:05 UTC (`1b42166@1798045306`, slot
+   `ota_0`) : consigne publiée 0,63 s après l'écriture. **Shorai-32 et Shorai-33** sont encore
+   sur l'ancien firmware (consigne publiée de Shorai-32 figée à 20 °C). Retour de Shorai-31 :
+   OTA de `/srv/ota/toshiba/Shorai-31.bin.bak-20261223-avant-relecture`. `energy-manager`
+   (binaire de 201bddb installé le 23/12 16:12 UTC) ne renvoie un réglage non relu qu'une fois
+   toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
+   « identique ». Retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
    `sudo systemctl restart energy-manager`.
 
 ## 7. Opérations courantes

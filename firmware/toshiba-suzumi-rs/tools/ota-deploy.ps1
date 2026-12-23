@@ -93,6 +93,9 @@ sleep 1
 mosquitto_pub -h 127.0.0.1 -q 1 -t '$base/ota' -m '$url'
 wait `$W
 "@
+# Script CRLF (checkout Windows) : sans ça bash reçoit « sleep 1\r », le suivi
+# ne démarre pas avant la publication et `wait` échoue.
+$watch = $watch -replace "`r", ''
 $proc = Start-Process -FilePath ssh -ArgumentList ($sshArgs + @($Pi5, $watch)) -NoNewWindow -PassThru -RedirectStandardOutput "$bin.watch.log"
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $shown = 0; $result = $null; $doneSeen = $false
