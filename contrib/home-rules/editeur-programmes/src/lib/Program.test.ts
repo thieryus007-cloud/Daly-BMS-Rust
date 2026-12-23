@@ -139,3 +139,41 @@ describe('disposition', () => {
     expect(x[1]).toBeLessThan(x[2]);
   });
 });
+
+describe('affichages et commandes', () => {
+  const C = '00000000-0000-4000-8000-0000000000c1';
+  const D = '00000000-0000-4000-8000-0000000000d1';
+  const L = '00000000-0000-4000-9000-0000000000e1';
+  const programme = (): EditorProgram =>
+    ({
+      version: 1,
+      blocks: {
+        [C]: {
+          name: 'Slider', lib: 'santuario', position: { x: 0, y: 0 },
+          editor: { widget: { kind: 'Slider', config: { value: 21, min: 15, max: 25, step: 0.5, unit: '°C' } } },
+        },
+        [D]: { name: 'Display', lib: 'santuario', position: { x: 300, y: 0 } },
+      },
+      links: { [L]: { id: L, sourceBlockUuid: C, sourceBlockPinName: 'out', targetBlockUuid: D, targetBlockPinName: 'in' } },
+    }) as unknown as EditorProgram;
+  const pal: BlockDesc[] = [
+    { name: 'Slider', lib: 'santuario', dis: 'Slider', ver: '', category: 'ui', doc: '', implementation: 'native',
+      inputs: [{ name: 'valeur', kind: 'null' }], outputs: [{ name: 'out', kind: 'number' }] },
+    { name: 'Display', lib: 'santuario', dis: 'Display', ver: '', category: 'ui', doc: '', implementation: 'native',
+      inputs: [{ name: 'in', kind: 'null' }], outputs: [{ name: 'out', kind: 'null' }] },
+  ];
+
+  it('le réglage est repris tel quel, un afficheur reçoit le réglage par défaut', () => {
+    const p = programme();
+    const { nodes, edges, blocs } = ouvrir(p, pal);
+    const r = enregistrer(p, nodes, edges);
+    expect(r.blocks[C]).toEqual(p.blocks[C]);
+    expect(r.blocks[D].editor).toEqual({ widget: { kind: 'Display', config: { label: '', unit: '' } } });
+    expect(r.blocks[C].inputs).toBeUndefined();
+    // Une consigne changée dans l'éditeur devient la valeur de départ.
+    blocs.get(C)!.value.widget!.config = { ...blocs.get(C)!.value.widget!.config, value: 23.5 };
+    const r2 = enregistrer(p, nodes, edges);
+    expect((r2.blocks[C].editor as { widget: { config: { value: number } } }).widget.config.value).toBe(23.5);
+    expect(p.blocks[C].editor).toEqual(programme().blocks[C].editor);
+  });
+});

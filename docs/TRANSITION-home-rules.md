@@ -188,7 +188,8 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
   l'ancien `Config.toml` : 600 root.
 - Instance d'essai des programmes : `~/emmc-rust/essai/` sur l'eMMC, port 8093, `client_id`
   `home-rules-essai`, préfixe `santuario/home-rules-essai`, passerelle injoignable
-  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram ; arrêtée (à
+  (`127.0.0.1:9`), objets en lecture seule de la production, sans Telegram,
+  `proprietaire = ["matter:21"]` (vide pour `test.mjs`, voir le README du banc) ; arrêtée (à
   relancer pour les bancs) ; `~/emmc-rust/essai/essai.sh demarrer|arreter|etat`
   (arrêt par SIGTERM : l'état des blocs est enregistré) ; journal
   `~/emmc-rust/essai/service.log` ; tests `~/emmc-rust/tester.sh`, installation
@@ -212,7 +213,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur) ; analyse (liste des blocs admis), préparation (rôles résolus, entrées reliées vidées) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
 | `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries, état des blocs à mémoire (`etats_blocs`) |
@@ -230,9 +231,9 @@ comparés à un témoin chargé sans état). `ui/src/` : `pages/`
 (Automatismes, Editeur, Lieux, Objets, Journal), `editeur/` (Graphe, noeuds, Parametres,
 Tests, Versions, JsonBrut, Programme), `composants/`,
 `modeles.ts`, `api.ts`, `types.ts`. `editeur-programmes/` : éditeur graphique des
-programmes (F14, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
+programmes (F14 et F15, d'après l'éditeur de Logic-Mesh, BSD-3), servi sous `/programmes`
 (`docs/PLAN-F14-editeur-graphique.md`). Bancs : `scripts/home-rules-page-bench/test.mjs`
-(44 vérifications) et `programmes.mjs` (60 à 65), contre l'instance d'essai ; refusent le
+(44 vérifications) et `programmes.mjs` (88 à 93), contre l'instance d'essai ; refusent le
 port 8092.
 
 ## 5. Contrat des graphes et API
@@ -262,13 +263,18 @@ Déclencheurs (`santuario.declencheurs`) : `evenement` (`objet`, `canal`, `bouto
 **Programmes Logic-Mesh** (au lieu de `nodes`/`edges`, une clé `programme` au format de
 Logic-Mesh 2.1.1 : `version`, `blocks` (UUID → `name`, `lib`, `label`, `inputs`), `links`).
 Un programme tourne en continu : pas de `declencheurs` ni (pour l'instant) de `tests`. Blocs
-admis : `core` sans mémoire (`GreaterThan`, `GreaterThanEq`, `LessThan`, `LessThanEq`,
-`Equal`, `NotEqual`, `And`, `Or`, `Not`, `Add`, `Sub`, `Mul`, `Min`, `Max`, `Clamp`, `Abs`,
-`Latch` ; les six comparaisons sont exécutées par des équivalents `santuario` de mêmes noms et
+admis (F15, binaire de l'instance d'essai ; en production, binaire e035a15 : liste F7
+seulement) : tous les blocs `core` sauf `ExternalIn`, `ExternalOut`, `Request`, `OnDelay`,
+`OffDelay`, `OneShot`, `Integrator`, `Deadband`, `FlipFlop` (les blocs `core` à mémoire
+repartent de zéro au rechargement ; heure réelle pour `Schedule`, `Sun`, `Calendar`, `Now`) ;
+les six comparaisons sont exécutées par des équivalents `santuario` de mêmes noms et
 broches, substitués au chargement, dont la sortie reste inconnue tant qu'une entrée est
 inconnue — les blocs d'origine rendent alors vrai pour `>`, `>=` et `!=`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
 `texte`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
-`objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `OnDelayP`, `OffDelayP`
+`objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), affichages `Display`, `Label`,
+`Led`, `Gauge`, `Bar`, `Chart`, `MultiChart` (`in`, `in1`…`in3` → `out`), commandes `Slider`,
+`Input`, `Checkbox`, `Button`, `ComboBox`, `Table` (→ `out` ; consigne de l'éditeur, valeur
+de départ dans `editor.widget.config.value`), `OnDelayP`, `OffDelayP`
 (`delay` ms), `OneShotP` (`width` ms), `IntegratorP` (`in`, `reset` → `out`, unité de `in` ×
 s), `DeadbandP` (`in`, `high`, `low` → `out`), `FlipFlopP` (`set`, `reset` → `out`). Une action de
 programme suit le même chemin qu'une action de graphe (garde-fous, observation, journal ;
@@ -335,6 +341,10 @@ API :8092 : `GET /api/sante`, `/api/objets`, `/api/lieux` (+ `PUT`), `/api/autom
 (+ `POST`, **409** si l'identifiant existe), `/api/automatismes/{id}` (+ `PUT`, `DELETE` →
 corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/direct`
 (programme tel qu'il tourne, valeurs des broches ; 409 s'il n'est pas chargé),
+`PUT /api/automatismes/{id}/consignes/{bloc}` `{valeur}` (consigne d'un bloc de commande du
+programme en service, gardée au redémarrage, journal `{type: consigne}` ; 404 bloc absent du
+programme enregistré, 422 pas une commande ou mauvais type, 409 programme non chargé ;
+binaire de l'instance d'essai), `GET /api/programmes/blocs` (palette de l'éditeur),
 `GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`
 `{contenu, declencheur?, entree?}` (rien n'est envoyé), `POST /api/relire`,
@@ -361,7 +371,7 @@ messages seulement en actif.
    proposé : même document, § 6. Plan de l'utilisateur révisé (ZEN dans un bloc
    `DecisionTable` de Logic-Mesh, le tout dans home-rules et non dans `energy-manager`,
    `energy-manager` pilote avec interrupteur `energy-manager`/`moteur`) :
-   PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F14) ;
+   PLAN-decision-et-regulation.md ; phase 0 : PHASE0-decision-regulation.md (liste F1–F15) ;
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
    (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
    **Phase 4 (observation réelle) commencée le 22/12 12:16 UTC** : `bouilloire-programme`
@@ -372,8 +382,10 @@ messages seulement en actif.
    lisibilité jugée par l'utilisateur), les métriques vers Grafana (quand le nouvel
    ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
    `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
-   main par l'utilisateur, ajustements ensuite d'après l'usage (déjà noté : pas d'icône de
-   page, `/favicon.ico` en 404).
+   main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
+   affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) prêt et passé
+   aux bancs sur l'instance d'essai ; installation en production avec l'accord de
+   l'utilisateur (binaire et interface, comme E7).
 4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
    l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;

@@ -68,7 +68,8 @@ const erreurs = [];
 const externes = new Set();
 page.on('console', m => { if (m.type() === 'error' && !/Cross-Origin-Opener-Policy|Failed to load resource/.test(m.text())) erreurs.push(m.text().slice(0, 300)); });
 page.on('pageerror', e => erreurs.push('pageerror: ' + e.message));
-page.on('dialog', async d => { await d.accept(); });
+let texteInvite = null;
+page.on('dialog', async d => { if (d.type() === 'prompt') await d.accept(texteInvite ?? d.defaultValue()); else await d.accept(); });
 page.on('request', r => { const u = r.url(); if (!u.startsWith(BASE) && !u.startsWith('data:')) externes.add(u); });
 
 async function attendre(fn, what, timeout = 8000, ...args) {
@@ -368,6 +369,106 @@ if (lienGraphique) {
   await attendre((n) => document.querySelectorAll('.svelte-flow__node').length >= n, 'nœuds', 8000, nbBlocs);
   ok(new RegExp(`/programmes/?\\?id=${ID}$`).test(page.url()) && await nbNoeuds() >= nbBlocs, `éditeur graphique ouvert depuis l’onglet Programme (${page.url().slice(BASE.length)}, ${await nbNoeuds()} blocs)`);
 }
+
+// ── 4 ter. Affichages, commandes et barre d'outils ─────────────────────────────────
+console.log('— Affichages et commandes');
+await page.goto(`${BASE}/programmes?id=${ID}`, { waitUntil: 'networkidle2' });
+await attendre((n) => document.querySelectorAll('.svelte-flow__node').length === n, 'nœuds', 8000, nbBlocs);
+const icone = await page.evaluate(() => document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '');
+ok(icone.startsWith('data:image/svg+xml'), `icône d'onglet (${icone.slice(0, 26)}…)`);
+await cliquerBouton('Ajouter un bloc');
+await attendre(() => document.querySelector('input[placeholder="Chercher…"]'), 'palette');
+const ORDRE = ['Maison', 'Affichage et commandes', 'Logique', 'Calcul', 'Régulation', 'Temporisations', 'Heure', 'Divers', 'Psychrométrie', 'Texte', 'Collections', 'Bits'];
+const categoriesVues = await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map(e => e.textContent.trim()).filter(Boolean));
+ok(egal(categoriesVues, ORDRE), `catégories de la palette dans l'ordre (${categoriesVues.join(', ')})`);
+async function ajouterBloc(cherche, nom) {
+  await page.focus('input[placeholder="Chercher…"]');
+  await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+  await page.keyboard.type(cherche); await sleep(300);
+  const fait = await page.evaluate((n) => { const i = [...document.querySelectorAll('[role="menuitem"]')].find(e => e.querySelector('span')?.textContent.trim() === n); if (!i) return false; i.click(); return true; }, nom);
+  await sleep(400);
+  return fait;
+}
+const avantUi = await nbNoeuds();
+const ajoutCurseur = await ajouterBloc('curseur', 'Curseur');
+if (!ajoutCurseur) await page.keyboard.press('Escape');
+await cliquerBouton('Ajouter un bloc');
+await attendre(() => document.querySelector('input[placeholder="Chercher…"]'), 'palette');
+const ajoutAfficheur = await ajouterBloc('afficheur', 'Afficheur');
+if (!ajoutAfficheur) await page.keyboard.press('Escape');
+ok(ajoutCurseur && ajoutAfficheur && await nbNoeuds() === avantUi + 2, 'curseur et afficheur ajoutés depuis la palette');
+const [uCurseur, uAfficheur] = await page.evaluate(() => [...document.querySelectorAll('.svelte-flow__node')].slice(-2).map(n => n.dataset.id));
+ok(await page.evaluate((u) => !!document.querySelector(`.svelte-flow__node[data-id="${u}"] .widget input[type="range"]`), uCurseur), 'le curseur se dessine (réglette)');
+ok(await page.evaluate((u) => !!document.querySelector(`.svelte-flow__node[data-id="${u}"] .widget .widget-grand`), uAfficheur), 'l’afficheur se dessine');
+ok(await page.evaluate((u) => ![...document.querySelectorAll(`.svelte-flow__node[data-id="${u}"] .pin-name`)].some(e => e.textContent.trim() === 'valeur'), uCurseur), 'entrée « valeur » du curseur cachée');
+await viderToasts();
+await cliquerBouton('Enregistrer');
+ok(await attendreToast('enregistrée'), 'programme avec curseur et afficheur enregistré');
+let pu = (await api(`/api/automatismes/${ID}`)).json;
+ok(pu.programme.blocks[uCurseur]?.editor?.widget?.kind === 'Slider' && pu.programme.blocks[uCurseur].editor.widget.config.value === 0, `fichier : réglage du curseur (${JSON.stringify(pu.programme.blocks[uCurseur]?.editor?.widget)})`);
+ok(pu.programme.blocks[uAfficheur]?.editor?.widget?.kind === 'Display', 'fichier : réglage de l’afficheur');
+// Lien curseur → afficheur et valeur de départ 21, par l'API.
+const lienUi = crypto.randomUUID();
+pu.programme.links[lienUi] = { id: lienUi, sourceBlockUuid: uCurseur, sourceBlockPinName: 'out', targetBlockUuid: uAfficheur, targetBlockPinName: 'in' };
+pu.programme.blocks[uCurseur].editor.widget.config.value = 21;
+const ecrit = await api(`/api/automatismes/${ID}`, 'PUT', { santuario: pu.santuario, programme: pu.programme });
+ok(ecrit.status === 200 && ecrit.json.erreur_chargement == null, `lien et valeur de départ acceptés (${ecrit.status} ${ecrit.json?.erreur ?? ''})`);
+await page.reload({ waitUntil: 'networkidle2' });
+const affiche = (v) => attendre((u, v) => document.querySelector(`.svelte-flow__node[data-id="${u}"] .widget-grand`)?.textContent.trim().startsWith(v), `afficheur ${v}`, 9000, uAfficheur, v);
+ok(await affiche('21'), 'afficheur : 21 (valeur de départ, en direct)');
+// Consignes par l'API.
+const c7 = await api(`/api/automatismes/${ID}/consignes/${uCurseur}`, 'PUT', { valeur: 7 });
+ok(c7.status === 200, `consigne 7 acceptée (${c7.status})`);
+ok(await affiche('7'), 'afficheur : 7 (consigne appliquée au programme en service)');
+ok((await api(`/api/automatismes/${ID}/consignes/${uCurseur}`, 'PUT', { valeur: 'abc' })).status === 422, 'consigne texte sur un curseur refusée (422)');
+ok((await api(`/api/automatismes/${ID}/consignes/${uAfficheur}`, 'PUT', { valeur: 1 })).status === 422, 'consigne sur un afficheur refusée (422)');
+ok((await api(`/api/automatismes/${ID}/consignes/${crypto.randomUUID()}`, 'PUT', { valeur: 1 })).status === 404, 'consigne sur un bloc absent refusée (404)');
+const jl = (await api(`/api/journal?automatisme=${ID}&limite=20&details=true`)).json;
+ok(JSON.stringify(jl).includes('consigne'), 'consigne inscrite au journal');
+// Consigne depuis la réglette de l'éditeur.
+await page.evaluate((u) => {
+  const r = document.querySelector(`.svelte-flow__node[data-id="${u}"] .widget input[type="range"]`);
+  r.value = '12'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true }));
+}, uCurseur);
+ok(await affiche('12'), 'réglette à 12 : l’afficheur suit');
+ok((await page.evaluate(() => document.body.innerText)).includes('Modifications non enregistrées'), 'nouvelle valeur de départ signalée comme modification');
+// Pause des valeurs en direct.
+await cliquerBouton('Figer les valeurs en direct (le programme continue de tourner sur le Pi)');
+ok((await api(`/api/automatismes/${ID}/consignes/${uCurseur}`, 'PUT', { valeur: 33 })).status === 200, 'consigne 33 pendant la pause');
+await sleep(5000);
+ok(await page.evaluate((u) => document.querySelector(`.svelte-flow__node[data-id="${u}"] .widget-grand`)?.textContent.trim().startsWith('12'), uAfficheur), 'en pause : l’afficheur reste à 12');
+await cliquerBouton('Reprendre les valeurs en direct');
+ok(await affiche('33'), 'reprise : l’afficheur passe à 33');
+await page.screenshot({ path: `${SHOTS}/programme-commandes.png` });
+// Choix du programme.
+await cliquerBouton('Ouvrir un autre programme');
+await attendre(() => [...document.querySelectorAll('[role="menuitem"]')].some(e => e.textContent.includes('Nouveau programme')), 'liste des programmes');
+const progsVus = await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map(e => e.textContent.trim()));
+ok(progsVus.some(t => t.startsWith('Banc programme')) && progsVus.length >= 3, `liste des programmes (${progsVus.length - 1} : ${progsVus.slice(0, 3).join(' | ')}…)`);
+await page.keyboard.press('Escape'); await sleep(300);
+// Copier, coller.
+const avantCopie = await nbNoeuds();
+await viderToasts();
+await cliquerBouton('Copier les blocs choisis (tous si aucun) — Ctrl+C');
+ok(await attendreToast('copié'), 'copie de tous les blocs');
+await cliquerBouton('Coller les blocs copiés — Ctrl+V');
+await sleep(600);
+ok(await nbNoeuds() === avantCopie * 2, `collage : ${await nbNoeuds()} blocs (${avantCopie} × 2)`);
+await cliquerBouton('Recharger la version en service (abandonne les modifications)');
+await attendre((n) => document.querySelectorAll('.svelte-flow__node').length === n, 'rechargement', 8000, avantCopie);
+ok(await nbNoeuds() === avantCopie, 'collage abandonné au rechargement');
+// Nouveau programme.
+texteInvite = 'Banc nouveau';
+await cliquerBouton('Ouvrir un autre programme');
+await attendre(() => [...document.querySelectorAll('[role="menuitem"]')].some(e => e.textContent.includes('Nouveau programme')), 'menu');
+await Promise.all([
+  page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 10000 }).catch(() => null),
+  page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find(e => e.textContent.includes('Nouveau programme')).click()),
+]);
+texteInvite = null;
+const nouveau = (await api('/api/automatismes/banc-nouveau')).json;
+ok(/\/programmes\/?\?id=banc-nouveau$/.test(page.url()), `nouveau programme ouvert (${page.url().slice(BASE.length)})`);
+ok(nouveau?.santuario?.etat === 'observation' && Object.keys(nouveau.programme?.blocks ?? {}).length === 0, `nouveau programme vide en observation (${nouveau?.santuario?.etat})`);
 
 // ── 5. Liste des programmes, erreurs ──────────────────────────────────────────────
 console.log('— Liste des programmes');

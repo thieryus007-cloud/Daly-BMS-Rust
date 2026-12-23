@@ -42,6 +42,29 @@ export const api = {
   version: (id: string, v: number) =>
     requete<Automatisme>(`/api/automatismes/${encodeURIComponent(id)}/versions/${v}`),
   direct: (id: string) => requete<Program>(`/api/automatismes/${encodeURIComponent(id)}/direct`),
+  /** Consigne d'un bloc de commande du programme en service (appliquée tout de suite). */
+  consigne: (id: string, bloc: string, valeur: unknown) =>
+    requete<{ bloc: string; valeur: unknown }>(
+      `/api/automatismes/${encodeURIComponent(id)}/consignes/${encodeURIComponent(bloc)}`,
+      { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valeur }) },
+    ),
+  /** Nouvel automatisme ; refusé (409) si l'identifiant existe. */
+  creer: (a: Automatisme) =>
+    requete<{ version: number | null; erreur_chargement: string | null }>('/api/automatismes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(a),
+    }),
+  /** Programmes (automatismes de genre « programme »). */
+  programmes: async () => {
+    const l = await requete<{ automatismes?: { id: string; nom: string; etat: string; genre: string }[] }>(
+      '/api/automatismes',
+    );
+    return (l.automatismes ?? [])
+      .filter((a) => a.genre === 'programme')
+      .map((a) => ({ id: a.id, nom: a.nom, etat: a.etat }))
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  },
 };
 
 /** Identifiant du programme ouvert : `?id=` de l'adresse. */

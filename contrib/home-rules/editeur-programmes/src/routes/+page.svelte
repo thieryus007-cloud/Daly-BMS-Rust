@@ -24,8 +24,8 @@
   import ListeChoix from '../components/ListeChoix.svelte';
   import { catalogue } from '#lib/objets.svelte.js';
 
-  import { blockInstance } from '#lib/Block.js';
-  import { initialiser, nouvelId, useEngine } from '#lib/Engine.js';
+  import { blockInstance, cloneWidget } from '#lib/Block.js';
+  import { initialiser, nouvelId, pauserDirect, useEngine } from '#lib/Engine.js';
   import { model, blockInstances } from '#lib/model.svelte.js';
   import { enregistrer, instanceDuNoeud, prepare, recalculerConnexions, recaler } from '#lib/Program.js';
   import { api, idDuProgramme, type Automatisme, type VersionResume } from '#lib/Api.js';
@@ -66,6 +66,58 @@
 
   /** Panneau des objets ouvert (d'office sur un grand écran). */
   let panneau = $state(false);
+  /** Valeurs en direct figées. */
+  let enPause = $state(false);
+
+  function onChoisirProgramme(autre: string) {
+    if (autre === id || !abandonnerModifications()) return;
+    window.location.href = `/programmes?id=${encodeURIComponent(autre)}`;
+  }
+
+  /** Nouveau programme vide, en observation (rien n'est envoyé aux objets). */
+  async function onNouveau() {
+    if (!abandonnerModifications()) return;
+    const nom = prompt('Nom du nouveau programme', 'Nouveau programme')?.trim();
+    if (!nom) return;
+    const base =
+      nom
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 50) || 'programme';
+    for (let i = 1; i <= 20; i++) {
+      const nouvel = i === 1 ? base : `${base}-${i}`;
+      try {
+        await api.creer({
+          santuario: { id: nouvel, nom, etat: 'observation', objets: {} },
+          programme: { version: 1, name: nom, blocks: {}, links: {} } as unknown as Automatisme['programme'],
+        });
+        window.location.href = `/programmes?id=${encodeURIComponent(nouvel)}`;
+        return;
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e);
+        if (!/existe/.test(m)) {
+          toast.error(`Création refusée : ${m}`);
+          return;
+        }
+      }
+    }
+    toast.error('Création refusée : identifiant déjà pris');
+  }
+
+  function onCopier() {
+    const choisis = model.nodes.filter((n) => n.selected);
+    const blocs = choisis.length ? choisis : model.nodes;
+    clipboardWrite(blocs, model.edges);
+    toast.success(`${blocs.length} bloc(s) copié(s)`);
+  }
+
+  function onColler() {
+    if (clipboardHasContent()) void pasteSelection();
+    else toast.info('Rien à coller : copier d’abord des blocs');
+  }
 
   function abandonnerModifications(): boolean {
     return !modifie || confirm('Abandonner les modifications non enregistrées ?');
@@ -322,6 +374,7 @@
       idMap.set(cn.originalId, newId);
       const blockValue = $state(blockInstance(newId, cn.desc));
       blockValue.label = cn.label;
+      blockValue.widget = cn.widget ? cloneWidget(cn.widget) : undefined;
       for (const [name, pin] of Object.entries(cn.inputs)) {
         if (blockValue.inputs[name] && pin.value != null && !pin.isConnected) {
           blockValue.inputs[name].value = pin.value;
@@ -478,6 +531,16 @@
               {onReload}
               chargerVersions={() => api.versions(id ?? '')}
               {onOpenVersion}
+              nom={original?.santuario.nom ?? id ?? ''}
+              {enPause}
+              onPause={() => {
+                enPause = !enPause;
+                pauserDirect(enPause);
+              }}
+              {onChoisirProgramme}
+              {onNouveau}
+              {onCopier}
+              {onColler}
             />
           </Panel>
         {/if}

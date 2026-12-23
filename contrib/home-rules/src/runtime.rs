@@ -70,6 +70,8 @@ pub enum Requete {
     Restaurer { id: String, version: i64 },
     /// Programme Logic-Mesh tel qu'il tourne (valeurs des broches).
     Direct(String),
+    /// Consigne d'un bloc de commande (`Slider`, `Checkbox`, `Button`…) d'un programme chargé.
+    Consigne { id: String, bloc: String, valeur: Value },
 }
 
 #[derive(Debug)]
@@ -1360,6 +1362,43 @@ impl Runtime {
                     return Err(introuvable(&id));
                 }
                 self.lm.lire(&id).await.map_err(|e| ErreurApi::new(409, e))
+            }
+            Requete::Consigne { id, bloc, valeur } => {
+                let x = self.auts.get(&id).ok_or_else(|| introuvable(&id))?;
+                let b = x
+                    .a
+                    .contenu
+                    .get("programme")
+                    .and_then(|p| p.get("blocks"))
+                    .and_then(|bs| bs.get(&bloc))
+                    .ok_or_else(|| ErreurApi::new(404, format!("bloc « {bloc} » absent du programme")))?;
+                let nom = b.get("name").and_then(Value::as_str).unwrap_or("");
+                if b.get("lib").and_then(Value::as_str) != Some("santuario") || !programme::COMMANDES.contains(&nom) {
+                    return Err(ErreurApi::new(422, format!("bloc « {bloc} » : {nom} n'est pas un bloc de commande")));
+                }
+                if nom != "Button" {
+                    programme::verifier_consigne(nom, &valeur).map_err(|e| ErreurApi::new(422, e))?;
+                }
+                if !self.programmes.contains_key(&id) {
+                    return Err(ErreurApi::new(409, "programme arrêté (inactif ou suspendu) : consigne non appliquée"));
+                }
+                let u = logic_mesh::Uuid::parse_str(&bloc).map_err(|_| ErreurApi::new(422, "identifiant de bloc invalide"))?;
+                programme::ecrire_consigne(&u, nom, valeur.clone());
+                let libelle = b.get("label").and_then(Value::as_str).unwrap_or(nom);
+                let note = format!("consigne « {libelle} » : {valeur}");
+                self.journal.execution(
+                    &id,
+                    x.a.meta.etat.nom(),
+                    &json!({"type": "consigne", "bloc": bloc, "valeur": valeur}),
+                    None,
+                    None,
+                    &json!([]),
+                    Some(&note),
+                    None,
+                    None,
+                );
+                tracing::info!("programme {id} : {note}");
+                Ok(json!({"bloc": bloc, "valeur": valeur}))
             }
         }
     }

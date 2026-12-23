@@ -8,7 +8,8 @@
 // pas : l'éditeur les calcule à l'ouverture).
 import type { Edge, Node } from '@xyflow/svelte';
 import { PROGRAM_FORMAT_VERSION, type BlockDesc, type PinValue } from './logic-mesh';
-import { blockInstance, type Block } from './Block';
+import { blockInstance, cloneWidget, type Block, type Widget } from './Block';
+import { widgetParDefaut } from './Widgets';
 import {
   upgradeFormat,
   type EditorBlock,
@@ -126,6 +127,7 @@ export function prepare(saved: unknown): {
         label: block.label ?? '',
         inputs: block.inputs ?? {},
         outputs: {},
+        widget: block.editor?.widget,
       },
     });
   }
@@ -149,7 +151,13 @@ export function prepare(saved: unknown): {
  * un bloc que le service ne propose plus, d'après ce que le programme en dit).
  */
 export function instanceDuNoeud(node: Node, palette: BlockDesc[]): Block {
-  const data = node.data as { name: string; lib: string; label?: string; inputs?: Record<string, PinValue> };
+  const data = node.data as {
+    name: string;
+    lib: string;
+    label?: string;
+    inputs?: Record<string, PinValue>;
+    widget?: Widget;
+  };
   const desc: BlockDesc = palette.find((b) => b.name === data.name && b.lib === data.lib) ?? {
     name: data.name,
     lib: data.lib,
@@ -163,6 +171,7 @@ export function instanceDuNoeud(node: Node, palette: BlockDesc[]): Block {
   };
   const b = blockInstance(node.id, desc);
   b.label = data.label ?? '';
+  b.widget = data.widget ? cloneWidget(data.widget) : widgetParDefaut(desc);
   for (const [nom, e] of Object.entries(data.inputs ?? {})) {
     if (b.inputs[nom]) b.inputs[nom].value = e.value;
   }
@@ -202,6 +211,15 @@ export function enregistrer(
 
     if (bloc.label) b.label = bloc.label;
     else delete b.label;
+
+    // Réglage d'un bloc d'affichage ou de commande (consigne de départ comprise).
+    if (bloc.widget) {
+      const w = cloneWidget(bloc.widget);
+      b.editor = {
+        ...(avant?.editor ?? {}),
+        widget: JSON.parse(JSON.stringify(w)),
+      };
+    }
 
     const entrees: Record<string, { value: unknown; isConnected?: boolean }> = {};
     for (const [nom, broche] of Object.entries(bloc.inputs)) {

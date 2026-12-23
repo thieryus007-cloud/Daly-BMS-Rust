@@ -80,10 +80,14 @@ révision explicite de cette liste.
 | F12 | Observabilité : journal (entrées, sorties, décisions, refus), abonnement `Watch`, métriques vers `daly-bms-server` |
 | F13 | Cas de test d'un programme avec horloge simulée : les blocs persistants prennent l'heure d'une horloge fournie par home-rules (un délai de 240 s se teste sans attendre 240 s) |
 | F14 | Éditeur graphique des programmes : l'éditeur SvelteKit de Logic-Mesh adapté à l'API de home-rules (chargement, enregistrement, versions, valeurs en direct du Pi5) ; ajouté le 22/12 à la demande de l'utilisateur, après le socle (phase 1) |
+| F15 | Palette complète, affichages et commandes dans l'éditeur graphique : tous les blocs d'origine de Logic-Mesh sauf `ExternalIn`, `ExternalOut`, `Request` (HTTP depuis le Pi, hors garde-fous) et les blocs à mémoire remplacés par F6 ; blocs d'affichage (afficheur, étiquette, voyant, cadran, barre, courbes) et de commande (curseur, saisie, case à cocher, bouton, liste de choix, table de valeurs) dont la consigne s'applique au programme en service, gardée au redémarrage et inscrite au journal ; barre d'outils (choix et création d'un programme, pause des valeurs en direct, copier/coller) ; ajouté le 23/12 à la demande de l'utilisateur, d'après les copies d'écran de la démonstration Logic-Mesh |
 
-Hors liste : `PID`, `Sequencer`, connecteurs `ExternalIn`/`ExternalOut` d'origine (remplacés
-par F2, F3), blocs de psychrométrie. Jusqu'à l'éditeur (F14), les programmes s'écrivent en
-JSON dans l'onglet JSON, avec cas de test.
+Hors liste : connecteurs `ExternalIn`/`ExternalOut` et `Request` d'origine (remplacés par F2,
+F3). Les blocs d'origine à mémoire admis par F15 (`Pid`, `LeadLag`, `Sequencer`, `Ema`,
+`MovingAverage`, `SampleHold`, …) repartent de zéro au redémarrage du service ou au
+rechargement du programme, et les blocs d'heure d'origine (`Schedule`, `Sun`, `Calendar`,
+`Now`) lisent l'heure réelle du Pi, sans l'horloge simulée de F13 : l'aide de chaque bloc le
+dit dans la palette.
 
 ## 5. Cartographie des automatismes
 
@@ -97,6 +101,6 @@ JSON dans l'onglet JSON, avec cas de test.
 
 | Sujet | Décision (22/12/2026) |
 |---|---|
-| Liste des fonctionnalités | F1 à F13 validées et gelées ; F14 (éditeur graphique) ajoutée le 22/12 à la demande de l'utilisateur |
+| Liste des fonctionnalités | F1 à F13 validées et gelées ; F14 (éditeur graphique) ajoutée le 22/12 et F15 (palette complète, affichages et commandes) le 23/12, à la demande de l'utilisateur |
 | Interface d'état | Blocs persistants écrits chez nous (prouvé ici, aucune modification de la crate) |
 | Compilation | Sur le PC tant que le Pi5 n'a pas sa chaîne Rust ; un NVMe de 512 Go remplace l'ancien (livraison attendue sous 2 à 3 jours), puis compilation et essais sur le Pi5 comme avant |

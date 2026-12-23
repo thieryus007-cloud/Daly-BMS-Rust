@@ -8,13 +8,13 @@ commandable.
 
 | Fichier | Rôle |
 |---------|------|
-| `programmes.mjs` | Éditeur graphique des programmes (`/programmes`, F14), 60 vérifications (`bouilloire-programme`), 65 (`chauffe-eau-programme`) : copie `banc-programme` (nouveaux UUID, en observation) d'un programme de l'instance (`SOURCE`, `bouilloire-programme` par défaut), ouverture (blocs, liens, disposition en colonnes sans chevauchement tenant dans la page, valeurs en service), enregistrement sans modification (programme identique aux positions près, puis aucune version), bloc déplacé, lien retiré, bloc ajouté depuis la palette (fichier relu), noms français et valeurs fixes (refus d'une valeur non numérique, version de table refusée), panneau Objets (composant et commande d'un objet ajoutés, listes de choix `action`, `cle`, `objet`, rôle enregistré dans `santuario.objets`), versions (lecture seule, restauration identique), liste des programmes, programme inconnu, aucune ressource hors de l'instance, aucune erreur JavaScript. Supprime `banc-programme` avant et après |
+| `programmes.mjs` | Éditeur graphique des programmes (`/programmes`, F14 et F15), 88 vérifications (`bouilloire-programme`), 93 (`chauffe-eau-programme`) : copie `banc-programme` (nouveaux UUID, en observation) d'un programme de l'instance (`SOURCE`, `bouilloire-programme` par défaut), ouverture (blocs, liens, disposition en colonnes sans chevauchement tenant dans la page, valeurs en service), enregistrement sans modification (programme identique aux positions près, puis aucune version), bloc déplacé, lien retiré, bloc ajouté depuis la palette (fichier relu), noms français et valeurs fixes (refus d'une valeur non numérique, version de table refusée), panneau Objets (composant et commande d'un objet ajoutés, listes de choix `action`, `cle`, `objet`, rôle enregistré dans `santuario.objets`), versions (lecture seule, restauration identique), affichages et commandes (icône d'onglet, ordre des catégories de la palette, curseur et afficheur ajoutés et enregistrés avec leurs réglages, lien et valeur de départ affichée en direct, consignes par l'API et par la réglette, refus 422 et 404, consigne au journal, pause des valeurs en direct, liste des programmes, copier/coller, nouveau programme), liste des programmes, programme inconnu, aucune ressource hors de l'instance, aucune erreur JavaScript. Supprime les automatismes `banc-*` avant et après |
 | `test.mjs` | Parcours (44 vérifications) : liste des automatismes (état, déclencheur, confirmation avant « actif », recherche à plusieurs mots, filtre d'état gardé après rechargement, « Tout afficher »), éditeur (nœuds Maison dans la palette, pas de nœud Function, résumé avec le nom de l'objet, pas de modification signalée à l'ouverture), simulation (bandeau des décisions, trace par nœud), tests (lancés, ajout d'un test tiré de la simulation), renommage d'un rôle partout puis annulation, création depuis un modèle, nœud ajouté depuis le panneau des objets, enregistrement par l'éditeur comparé à la même version écrite à la main (fichier et décisions), enregistrement sans changement (aucune version), versions et comparaison (Monaco chargé localement), lieux (étage, pièce, extérieur, objet rangé, étage visible dans le contexte des graphes), pages Objets et Journal, thème sombre, aucune erreur JavaScript. Remet l'instance à zéro avant et après (automatismes `banc-*` supprimés, lieux vidés) |
 
 ## Instance d'essai (Pi5)
 
-Copie du binaire en place, dans `/mnt/nvme/pi5-home/home-rules/essai/`, avec sa propre
-configuration :
+Dans `~/emmc-rust/essai/` (binaire de `~/emmc-rust/target/release`, copié au démarrage par
+`essai.sh demarrer|arreter|etat`), avec sa propre configuration (extrait) :
 
 ```toml
 # Instance d essai du banc de l editeur : AUCUNE commande possible.
@@ -26,29 +26,33 @@ prefixe = "santuario/home-rules-essai"
 
 [http]
 ecoute = "0.0.0.0:8093"
-ui = "/mnt/nvme/pi5-home/home-rules/essai/ui"
+ui = "/home/pi5compute/emmc-rust/essai/ui"
 
 [donnees]
-dossier = "/mnt/nvme/pi5-home/home-rules/essai/donnees"
+dossier = "/home/pi5compute/emmc-rust/essai/donnees"
 jours_journal = 30
 
 [matter]
 passerelle = "http://127.0.0.1:9"       # injoignable : aucune commande ne peut partir
 
 [controle]
-proprietaire = []                       # aucun objet commandable
+proprietaire = ["matter:21"]            # pour programmes.mjs ; test.mjs exige []
 proteges = ["matter:8", "matter:25"]
 ```
 
 ```bash
 # sur le Pi5
-cd /mnt/nvme/pi5-home/home-rules/essai
-cp /usr/local/bin/home-rules ./home-rules
-setsid nohup nice -n 10 ./home-rules --config "$PWD/config.toml" > essai.log 2>&1 < /dev/null &
+sh ~/emmc-rust/essai/essai.sh demarrer     # journal : ~/emmc-rust/essai/service.log
 ```
 
-Les automatismes d'exemple (`molette-b1-canal1`, `bouton-chambre`) sont copiés dans
-`donnees/automatismes/` : le banc s'en sert pour la simulation et les tests.
+`test.mjs` refuse de tourner si un objet est commandable et tant que l'instance n'est pas
+armée (`"arme": true` dans `/api/sante`, quelques secondes après la connexion MQTT) : pour ce
+banc, relancer l'instance avec `proprietaire = []`, puis remettre `["matter:21"]`
+(`programmes.mjs` ajoute une commande de la bouilloire depuis le panneau Objets ; la passerelle
+est injoignable, rien ne part). Les automatismes d'exemple (`molette-b1-canal1`,
+`bouton-chambre`, copiés depuis `contrib/home-rules/exemples/`) sont dans
+`donnees/automatismes/` : `test.mjs` s'en sert pour la simulation et les tests ;
+`programmes.mjs` copie `bouilloire-programme` ou `chauffe-eau-programme`.
 
 ## Lancer (PC)
 

@@ -51,13 +51,19 @@ const command: EngineCommand = {
 export type EntreesReliees = (bloc: string, broche: string) => boolean;
 
 let minuterie: ReturnType<typeof setInterval> | undefined;
+let enPause = false;
+
+/** Fige (ou reprend) les valeurs en direct : le programme continue de tourner sur le Pi. */
+export function pauserDirect(p: boolean) {
+  enPause = p;
+}
 
 function startWatch(callback: (n: BlockNotification) => void, reliee: EntreesReliees, erreur?: (e: string) => void) {
   const id = idDuProgramme();
   if (!id || minuterie) return;
   let enCours = false;
   const relire = async () => {
-    if (enCours || document.hidden) return;
+    if (enCours || document.hidden || enPause) return;
     enCours = true;
     try {
       const p = await api.direct(id);

@@ -2,8 +2,14 @@
   import {
     ArrowLeft,
     Blocks,
+    ChevronDown,
+    ClipboardPaste,
+    Copy,
     House,
     History,
+    Pause,
+    Play,
+    Plus,
     RotateCcw,
     Save,
     Search,
@@ -13,7 +19,8 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import type { BlockDesc } from '#lib/logic-mesh.js';
   import type { VersionResume } from '#lib/Api.js';
-  import { categorie, docBloc, nomBloc, texteRecherche } from '#lib/Catalogue.js';
+  import { categorie, docBloc, nomBloc, rangCategorie, texteRecherche } from '#lib/Catalogue.js';
+  import { api } from '#lib/Api.js';
 
   interface Props {
     id: string | null;
@@ -27,6 +34,13 @@
     onReload: () => void;
     chargerVersions: () => Promise<VersionResume[]>;
     onOpenVersion: (v: VersionResume) => void;
+    nom: string;
+    enPause: boolean;
+    onPause: () => void;
+    onChoisirProgramme: (id: string) => void;
+    onNouveau: () => void;
+    onCopier: () => void;
+    onColler: () => void;
   }
 
   let {
@@ -41,7 +55,25 @@
     onReload,
     chargerVersions,
     onOpenVersion,
+    nom,
+    enPause,
+    onPause,
+    onChoisirProgramme,
+    onNouveau,
+    onCopier,
+    onColler,
   }: Props = $props();
+
+  let programmes = $state<{ id: string; nom: string; etat: string }[] | null>(null);
+  async function ouvrirProgrammes(open: boolean) {
+    if (!open) return;
+    programmes = null;
+    try {
+      programmes = await api.programmes();
+    } catch {
+      programmes = [];
+    }
+  }
 
   let blockSearch = $state('');
   let versions = $state<VersionResume[] | null>(null);
@@ -57,10 +89,10 @@
       .sort((a, b) => nomBloc(a).localeCompare(nomBloc(b), 'fr')),
   );
 
-  /** Catégories, la maison d'abord. */
+  /** Catégories, dans l'ordre du menu (la maison d'abord). */
   const categories = $derived(
-    [...new Set(blocksFiltered.map((b) => categorie(b.category)))].sort((a, b) =>
-      a === 'Maison' ? -1 : b === 'Maison' ? 1 : a.localeCompare(b, 'fr'),
+    [...new Set(blocksFiltered.map((b) => categorie(b.category)))].sort(
+      (a, b) => rangCategorie(a) - rangCategorie(b) || a.localeCompare(b, 'fr'),
     ),
   );
 
@@ -172,6 +204,66 @@
   >
     <House class="h-4 w-4" />
     Objets
+  </Button>
+
+  <Separator orientation="vertical" class="hidden h-6 sm:block" />
+
+  <!-- Choix du programme -->
+  <DropdownMenu.Root onOpenChange={ouvrirProgrammes}>
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}
+        <Button {...props} variant="outline" class="max-w-56 gap-2" title="Ouvrir un autre programme">
+          <span class="truncate">{nom}</span>
+          <ChevronDown class="h-4 w-4 shrink-0" />
+        </Button>
+      {/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content class="max-h-80 w-72 overflow-y-auto" align="start">
+      {#if programmes === null}
+        <div class="px-2 py-1.5 text-sm text-muted-foreground">Lecture…</div>
+      {:else}
+        {#each programmes as p (p.id)}
+          <DropdownMenu.Item onclick={() => onChoisirProgramme(p.id)} title={p.id}>
+            <span class={['truncate', p.id === id && 'font-semibold']}>{p.nom}</span>
+            <span class="ml-auto text-xs text-muted-foreground">{p.etat}</span>
+          </DropdownMenu.Item>
+        {/each}
+      {/if}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item onclick={onNouveau}>
+        <Plus class="h-4 w-4" />
+        Nouveau programme…
+      </DropdownMenu.Item>
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+
+  <Button
+    variant={enPause ? 'secondary' : 'outline'}
+    size="icon"
+    title={enPause
+      ? 'Reprendre les valeurs en direct'
+      : 'Figer les valeurs en direct (le programme continue de tourner sur le Pi)'}
+    onclick={onPause}
+  >
+    {#if enPause}<Play class="h-4 w-4" />{:else}<Pause class="h-4 w-4" />{/if}
+  </Button>
+  <Button
+    variant="outline"
+    size="icon"
+    title="Copier les blocs choisis (tous si aucun) — Ctrl+C"
+    disabled={lectureSeule}
+    onclick={onCopier}
+  >
+    <Copy class="h-4 w-4" />
+  </Button>
+  <Button
+    variant="outline"
+    size="icon"
+    title="Coller les blocs copiés — Ctrl+V"
+    disabled={lectureSeule}
+    onclick={onColler}
+  >
+    <ClipboardPaste class="h-4 w-4" />
   </Button>
 
   <Separator orientation="vertical" class="hidden h-6 sm:block" />

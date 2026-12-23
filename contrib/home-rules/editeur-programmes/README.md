@@ -11,8 +11,15 @@ commit 508178f, licence BSD-3 : `LICENSE-logic-mesh`). Différences :
 - pas de moteur WebAssembly : le programme ne tourne que sur le service. `src/lib/Engine.ts`
   (« moteur distant ») garde la forme du moteur d'origine ; ajouter un bloc ou un lien ne
   modifie que le dessin, jusqu'à « Enregistrer » (`PUT /api/automatismes/{id}`) ;
-- palette : les blocs que le service admet (`GET /api/programmes/blocs`) ;
-- pas de widgets, de connecteurs JS, de services de démonstration ni d'exemples ;
+- palette : les blocs que le service admet (`GET /api/programmes/blocs`), rangés par
+  catégories, noms et aides en français (`src/lib/Catalogue.ts`) ;
+- pas de connecteurs JS, de services de démonstration ni d'exemples ; affichages et commandes
+  sont des blocs du service, dessinés par `src/components/blocks/Widget.svelte` (réglages par
+  défaut et champs : `src/lib/Widgets.ts`, enregistrés dans `editor.widget` du bloc) ; une
+  commande envoie sa consigne au programme en service
+  (`PUT /api/automatismes/{id}/consignes/{bloc}`) ;
+- barre d'outils (`src/components/ToolBar.svelte`) : choix et création d'un programme, pause
+  des valeurs en direct, copier/coller, versions ;
 - panneau « Objets » (`src/components/PanneauObjets.svelte`) : rôles du programme et
   catalogue de la maison (`/api/objets`, `/api/lieux`) ; un composant ou une commande d'un
   objet ajoute le bloc `Entree` ou `Action` correspondant ; rôles enregistrés dans
@@ -24,7 +31,7 @@ commit 508178f, licence BSD-3 : `LICENSE-logic-mesh`). Différences :
 
 ```bash
 npm ci
-npm test            # aller-retour ouvrir → enregistrer sur exemples/*-programme.json, catalogue
+npm test            # aller-retour ouvrir → enregistrer (exemples/*-programme.json, réglages d'affichage), catalogue
 npm run check
 npm run build       # écrit dans ../ui/dist/programmes (aussi lancé par le build de ui/)
 HOME_RULES=http://192.168.1.141:8093 npm run dev   # /api relayé vers l'instance d'essai

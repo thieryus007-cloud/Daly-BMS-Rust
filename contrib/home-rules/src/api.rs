@@ -52,6 +52,11 @@ struct CorpsEtat {
 }
 
 #[derive(Deserialize)]
+struct CorpsConsigne {
+    valeur: Value,
+}
+
+#[derive(Deserialize)]
 struct CorpsVersion {
     version: i64,
 }
@@ -110,6 +115,14 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
         .route(
             "/api/automatismes/{id}/direct",
             get(|State(e): State<Partage>, Chemin(id): Chemin<String>| async move { demander(&e, Requete::Direct(id)).await }),
+        )
+        .route(
+            "/api/automatismes/{id}/consignes/{bloc}",
+            axum::routing::put(
+                |State(e): State<Partage>, Chemin((id, bloc)): Chemin<(String, String)>, Json(c): Json<CorpsConsigne>| async move {
+                    demander(&e, Requete::Consigne { id, bloc, valeur: c.valeur }).await
+                },
+            ),
         )
         .route(
             "/api/automatismes/{id}/versions",

@@ -2,7 +2,8 @@
 
 Fonctionnalité gelée en phase 0 (PHASE0-decision-regulation.md § 4) : l'éditeur SvelteKit de
 Logic-Mesh adapté à l'API de home-rules — chargement, enregistrement, versions, valeurs en
-direct du Pi5. Ce document dit comment, et dans quel ordre.
+direct du Pi5. Ce document dit comment, et dans quel ordre ; F15 (palette complète,
+affichages et commandes, barre d'outils) est au § 4.
 
 ## 1. Point de départ
 
@@ -20,7 +21,7 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
 - **Pas de moteur dans le navigateur** : un programme ne s'exécute que sur le Pi5 (blocs
   `santuario` reliés au catalogue, aux tables et au journal). `Engine.ts` est remplacé par un
   « moteur distant » de même forme :
-  - liste des blocs : `GET /api/programmes/blocs` (blocs admis seulement, liste F7) ;
+  - liste des blocs : `GET /api/programmes/blocs` (blocs admis seulement, F7 puis F15) ;
   - ajout, retrait, liens, valeurs d'entrée : modifications du dessin, sans appel au Pi ;
   - chargement : `GET /api/automatismes/{id}` ; enregistrement : `PUT` (la section
     `santuario` est gardée telle quelle ; les refus de l'analyse sont affichés) ;
@@ -28,8 +29,9 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
     existante ;
   - valeurs en direct : `GET …/direct` toutes les 2 s tant que la page est visible, posées sur
     les broches comme les notifications du moteur d'origine.
-- Retirés : widgets et connecteurs d'interface (`ExternalIn`/`ExternalOut`, hors liste F7),
-  services de démonstration, exemples, blocs graphiques.
+- Retirés : connecteurs `ExternalIn`/`ExternalOut`/`Request`, services de démonstration,
+  exemples. Les widgets d'origine (code de la page) sont remplacés par des blocs du service
+  (§ 4).
 - Textes de l'interface en français ; aucune ressource chargée depuis Internet.
 - Servi par home-rules sous `/programmes` (`ui/dist/programmes/`, construit avec l'éditeur
   actuel), lien depuis l'onglet « Programme » de l'éditeur actuel et retour.
@@ -63,5 +65,39 @@ direct du Pi5. Ce document dit comment, et dans quel ordre.
 | E3 | moteur distant (§ 2) | un programme existant s'ouvre, s'enregistre sans changement en JSON identique (positions ajoutées la première fois), une modification donne une nouvelle version rechargée par le service | fait (tests `npm test`, banc) |
 | E4 | palette limitée, broches fixes éditables (valeur typée selon la broche, refus affiché), broches numérotées d'une table nommées d'après `entrees` et `sorties`, textes en français, modifications non enregistrées signalées ; panneau « Objets » et listes de choix des broches (§ 2) | revue par l'utilisateur | en usage en production ; ajustements d'après la pratique |
 | E5 | liens entre les deux éditeurs | aller-retour sans perte | fait |
-| E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 60 vérifications (`bouilloire-programme`), 65 (`chauffe-eau-programme`) |
+| E6 | banc sur :8093 (`scripts/home-rules-page-bench/programmes.mjs`) | banc passé | fait : 88 vérifications (`bouilloire-programme`), 93 (`chauffe-eau-programme`), F15 compris |
 | E7 | installation en production, accord de l'utilisateur : binaire (route des blocs, page `/programmes`, empreinte) et interface, redémarrage de home-rules | page ouverte sur :8092, états des blocs repris | fait le 22/12 16:04 UTC (binaire `8f770b8b…`, e035a15) : `bouilloire-programme` 4 états repris, `shorai-32-programme` 1 ; page ouverte en lecture seule sur :8092 (8 blocs, objets rangés par lieu) |
+| E8 | F15 (§ 4) : service (palette, blocs d'affichage et de commande, consignes) et éditeur | `cargo test`, `npm test`, bancs passés sur :8093 ; installation en production avec l'accord de l'utilisateur | prêt sur :8093 (`programmes.mjs` 88 et 93, `test.mjs` 44) ; production : à installer |
+
+## 4. F15 — palette complète, affichages et commandes
+
+- **Palette** : tous les blocs d'origine de Logic-Mesh 2.1.1 sauf `ExternalIn`,
+  `ExternalOut`, `Request` (HTTP depuis le Pi, hors garde-fous) et `OnDelay`, `OffDelay`,
+  `OneShot`, `Integrator`, `Deadband`, `FlipFlop` (remplacés par leur version persistante,
+  F6) ; comparaisons à trois états de home-rules. Rangée par catégories, dans cet ordre :
+  Maison, Affichage et commandes, Logique, Calcul, Régulation, Temporisations, Heure, Divers,
+  Psychrométrie, Texte, Collections, Bits ; noms et aides en français. L'aide signale la
+  mémoire non conservée d'un bloc d'origine (`Pid`, `LeadLag`, `Ema`, …) et l'heure réelle
+  du Pi (`Schedule`, `Sun`, `Calendar`, `Now` : pas d'horloge simulée dans les tests).
+- **Affichages** (blocs `santuario`, entrée `in` recopiée sur `out`) : Afficheur (`Display`),
+  Étiquette (`Label`), Voyant (`Led`), Cadran (`Gauge`), Barre (`Bar`), Courbe (`Chart`),
+  Courbes (`MultiChart`, `in` à `in3`). Dessinés dans le bloc d'après les valeurs en direct ;
+  courbes sur les 30 dernières minutes depuis l'ouverture de la page.
+- **Commandes** : Curseur (`Slider`, nombre entre min et max), Saisie (`Input`, nombre ou
+  texte), Case à cocher (`Checkbox`), Bouton (`Button`, impulsion vraie d'1 s), Liste de choix
+  (`ComboBox`, réglage « choix »), Table de valeurs (`Table`, dictionnaire). Une valeur réglée
+  dans l'éditeur s'applique tout de suite au programme en service
+  (`PUT /api/automatismes/{id}/consignes/{bloc}`, corps `{valeur}`), est inscrite au journal
+  (`{type: consigne}`) et gardée au redémarrage (état du bloc, `etats_blocs`). Refus : 404 si
+  le bloc n'est pas dans le programme enregistré, 422 si ce n'est pas une commande ou si le
+  type ne convient pas, 409 si le programme n'est pas chargé (inactif ou suspendu). La valeur
+  de départ est celle du réglage enregistré : une consigne changée marque le dessin modifié,
+  l'enregistrer en fait la valeur de départ. L'entrée `valeur` d'une commande est cachée et
+  ne se relie pas.
+- **Réglages** (libellé, unité, bornes, pas, couleur, choix, noms des courbes ; roue dentée
+  du bloc) : dans `editor.widget` du bloc (`{kind, config}`), hors empreinte : les changer ne
+  recharge pas le programme.
+- **Barre d'outils** : choix du programme (liste des programmes ; « Nouveau programme… » crée
+  un programme vide en observation, identifiant tiré du nom), pause des valeurs en direct (le
+  programme continue de tourner sur le Pi), copier (blocs choisis, tous si aucun) et coller ;
+  icône d'onglet.

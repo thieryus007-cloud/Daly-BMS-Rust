@@ -2,6 +2,8 @@
   import { tick } from 'svelte';
   import { Handle, Position, type IsValidConnection } from '@xyflow/svelte';
   import BlockCommons from '../BlockCommons.svelte';
+  import Widget from './Widget.svelte';
+  import { estAffichage, estCommande } from '#lib/Widgets.js';
   import type { Block } from '#lib/Block.js';
   import type { BlockPin } from '#lib/logic-mesh.js';
   import { model, roleDe } from '#lib/model.svelte.js';
@@ -45,7 +47,11 @@
 
   const inputPins = $derived(avecAlias(entreesVisibles(), 'in'));
 
+  const estUi = $derived(estAffichage(block.desc) || estCommande(block.desc));
+
   function entreesVisibles(): [string, BlockPin][] {
+    // Commande : `valeur` vient de l'éditeur (consigne), pas d'un lien ni d'une valeur fixe.
+    if (estCommande(block.desc)) return [];
     const entrees = Object.entries(block.inputs);
     if (estTable) {
       // Entrées numérotées : celles que nomme `entrees`, et celles qui sont reliées.
@@ -233,6 +239,10 @@
 </script>
 
 <BlockCommons data={block}>
+  {#if estUi}
+    <Widget {block} />
+    <div class="pin-separator"></div>
+  {/if}
   {#each outputPins as [name, output, a] (name)}
     <div class="pin-row pin-row-output" title={a ? `${name} : ${a}` : name}>
       {#if a}<span class="pin-alias">{a}</span>{/if}

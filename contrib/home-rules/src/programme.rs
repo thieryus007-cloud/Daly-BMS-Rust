@@ -43,11 +43,33 @@ use crate::moteur::{Evaluation, Moteur};
 use crate::objets::Objet;
 use crate::runtime::Message;
 
-/// Blocs d'origine admis : sans mémoire (liste F7 de la phase 0).
-pub const BLOCS_CORE: &[&str] = &[
-    "GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual", "And", "Or", "Not", "Add", "Sub",
-    "Mul", "Min", "Max", "Clamp", "Abs", "Latch",
-];
+/// Blocs d'origine écartés : connecteurs hors des garde-fous du service (remplacés par
+/// `Entree` et `Action`), requête HTTP depuis le Pi, blocs à mémoire remplacés par leur
+/// version `santuario` à état gardé (`…P`). Tous les autres blocs d'origine sont admis (F15).
+pub const BLOCS_CORE_ECARTES: &[&str] =
+    &["ExternalIn", "ExternalOut", "Request", "OnDelay", "OffDelay", "OneShot", "Integrator", "Deadband", "FlipFlop"];
+
+/// Blocs d'origine admis : la bibliothèque `core` moins `BLOCS_CORE_ECARTES`.
+fn core_admis(nom: &str) -> bool {
+    static NOMS: OnceLock<HashSet<String>> = OnceLock::new();
+    NOMS.get_or_init(|| {
+        registry::list_registered_blocks()
+            .into_iter()
+            .filter(|d| d.library == registry::CORE_LIB && !BLOCS_CORE_ECARTES.contains(&d.name.as_str()))
+            .map(|d| d.name)
+            .collect()
+    })
+    .contains(nom)
+}
+
+/// Bloc admis dans un programme.
+fn admis(lib: &str, nom: &str) -> bool {
+    match lib {
+        "core" => core_admis(nom),
+        "santuario" => BLOCS_SANTUARIO.contains(&nom) || AFFICHAGES.contains(&nom) || COMMANDES.contains(&nom),
+        _ => false,
+    }
+}
 /// Comparaisons `core` exécutées par leurs équivalents à trois états du module
 /// `comparaisons` (substitution dans `preparer`).
 const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
@@ -214,6 +236,10 @@ enum EtatBloc {
     Bande { sortie: bool },
     /// `FlipFlopP` : sortie du verrou.
     Bascule { sortie: bool },
+    /// Bloc de commande : consigne donnée dans l'éditeur.
+    Consigne { valeur: Json },
+    /// `Button` : fin de l'impulsion (ms Unix UTC).
+    Appui { jusqu_ms: u64 },
 }
 
 fn lire_etat(id: &Uuid) -> Option<EtatBloc> {
@@ -728,6 +754,176 @@ impl Block for FlipFlopP {
     }
 }
 
+// ── Affichage et commandes (catégorie « ui » de l'éditeur) ─────────────────────────────
+
+/// Blocs d'affichage : entrée `in` (et `in1`…`in3` pour `MultiChart`), recopiée sur `out`,
+/// sans autre effet. L'éditeur montre la valeur de l'entrée lue dans le programme en service ; le
+/// réglage de l'affichage (unité, bornes, couleur) est dans `editor.widget.config` du bloc,
+/// hors empreinte.
+pub const AFFICHAGES: &[&str] = &["Display", "Label", "Led", "Gauge", "Bar", "Chart", "MultiChart"];
+
+/// Blocs de commande : sortie `out` = la consigne donnée dans l'éditeur
+/// (`PUT …/consignes/{bloc}`), gardée comme l'état d'un bloc à mémoire (reprise après un
+/// redémarrage, même empreinte), sinon l'entrée `valeur` : la valeur enregistrée dans
+/// `editor.widget.config.value`, posée par `preparer`. `Button` : impulsion d'une seconde.
+pub const COMMANDES: &[&str] = &["Slider", "Input", "Checkbox", "Button", "ComboBox", "Table"];
+
+/// Durée de l'impulsion d'un bloc `Button`.
+const APPUI_MS: u64 = 1_000;
+
+mod ui {
+    use super::*;
+
+    macro_rules! affichage {
+        ($nom:ident) => {
+            #[block]
+            #[derive(BlockProps, Debug)]
+            #[library = "santuario"]
+            #[category = "ui"]
+            pub struct $nom {
+                #[input(name = "in", kind = "Null")]
+                pub input: InputImpl,
+                #[output(kind = "Null")]
+                pub out: OutputImpl,
+            }
+
+            impl Block for $nom {
+                async fn execute(&mut self) {
+                    self.read_inputs_until_ready().await;
+                    recopier(self.input.value(), &mut self.out);
+                }
+            }
+        };
+    }
+
+    affichage!(Display);
+    affichage!(Label);
+    affichage!(Led);
+    affichage!(Gauge);
+    affichage!(Bar);
+    affichage!(Chart);
+
+    #[block]
+    #[derive(BlockProps, Debug)]
+    #[library = "santuario"]
+    #[category = "ui"]
+    pub struct MultiChart {
+        #[input(name = "in", kind = "Null")]
+        pub input: InputImpl,
+        #[input(kind = "Null")]
+        pub in1: InputImpl,
+        #[input(kind = "Null")]
+        pub in2: InputImpl,
+        #[input(kind = "Null")]
+        pub in3: InputImpl,
+        #[output(kind = "Null")]
+        pub out: OutputImpl,
+    }
+
+    impl Block for MultiChart {
+        async fn execute(&mut self) {
+            self.read_inputs_until_ready().await;
+            recopier(self.input.value(), &mut self.out);
+        }
+    }
+
+    /// `out` = `in` (un bloc d'affichage se chaîne).
+    fn recopier(v: Option<&Value>, out: &mut OutputImpl) {
+        let v = v.cloned().unwrap_or(Value::Null);
+        if out.value() != &v {
+            out.set(v);
+        }
+    }
+
+    macro_rules! commande {
+        ($nom:ident, $genre:literal) => {
+            #[block]
+            #[derive(BlockProps, Debug)]
+            #[library = "santuario"]
+            #[category = "ui"]
+            pub struct $nom {
+                #[input(kind = "Null")]
+                pub valeur: InputImpl,
+                #[output(kind = $genre)]
+                pub out: OutputImpl,
+            }
+
+            impl Block for $nom {
+                async fn execute(&mut self) {
+                    self.wait_on_inputs(SCRUTATION).await;
+                    let v = match lire_etat(self.id()) {
+                        Some(EtatBloc::Consigne { valeur }) => valeur_consigne(&valeur),
+                        _ => self.valeur.value().cloned().unwrap_or(Value::Null),
+                    };
+                    if self.out.value() != &v {
+                        self.out.set(v);
+                    }
+                }
+            }
+        };
+    }
+
+    commande!(Slider, "Number");
+    commande!(Input, "Null");
+    commande!(Checkbox, "Bool");
+    commande!(ComboBox, "Str");
+    commande!(Table, "Dict");
+
+    #[block]
+    #[derive(BlockProps, Debug)]
+    #[library = "santuario"]
+    #[category = "ui"]
+    pub struct Button {
+        #[output(kind = "Bool")]
+        pub out: OutputImpl,
+    }
+
+    impl Block for Button {
+        async fn execute(&mut self) {
+            tokio::time::sleep(SCRUTATION / 2).await;
+            let appuye = matches!(lire_etat(self.id()), Some(EtatBloc::Appui { jusqu_ms }) if maintenant_ms() < jusqu_ms);
+            if self.out.value() != &Value::from(appuye) {
+                self.out.set(appuye.into());
+            }
+        }
+    }
+}
+
+/// Consigne JSON → valeur Logic-Mesh ; un objet devient un dictionnaire (bloc `Table`).
+fn valeur_consigne(v: &Json) -> Value {
+    match v {
+        Json::Object(_) => serde_json::from_value::<Value>(v.clone()).unwrap_or(Value::Null),
+        autre => vers_lm(autre),
+    }
+}
+
+/// Valeur admise pour la consigne d'un bloc de commande (genre du bloc) ; message sinon.
+pub fn verifier_consigne(nom: &str, v: &Json) -> Result<(), String> {
+    let ok = match nom {
+        "Slider" => v.is_number(),
+        "Checkbox" | "Button" => v.is_boolean(),
+        "ComboBox" => v.is_string(),
+        "Input" => v.is_string() || v.is_number(),
+        "Table" => v.as_object().is_some_and(|o| o.values().all(|x| x.is_string() || x.is_number() || x.is_boolean())),
+        _ => return Err(format!("{nom} n'est pas un bloc de commande")),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("valeur {v} non admise pour un bloc {nom}"))
+    }
+}
+
+/// Consigne donnée dans l'éditeur au bloc de commande `bloc` (vérifiée par l'appelant) ;
+/// `Button` : appui (impulsion de `APPUI_MS`).
+pub fn ecrire_consigne(bloc: &Uuid, nom: &str, valeur: Json) {
+    if nom == "Button" {
+        ecrire_etat(bloc, EtatBloc::Appui { jusqu_ms: maintenant_ms() + APPUI_MS });
+    } else {
+        ecrire_etat(bloc, EtatBloc::Consigne { valeur });
+    }
+}
+
 /// Comparaison à trois états : `None` (sortie inconnue) tant qu'une entrée est inconnue ou
 /// que les deux ne sont pas comparables (nombres et booléens entre eux, textes entre eux).
 fn comparer(a: Option<&Value>, b: Option<&Value>, nom: &str) -> Option<bool> {
@@ -1086,13 +1282,26 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("Equal", registry::register::<comparaisons::Equal>())?;
         e("NotEqual", registry::register::<comparaisons::NotEqual>())?;
         e("DecisionTable", registry::register::<DecisionTable>())?;
+        e("Display", registry::register::<ui::Display>())?;
+        e("Label", registry::register::<ui::Label>())?;
+        e("Led", registry::register::<ui::Led>())?;
+        e("Gauge", registry::register::<ui::Gauge>())?;
+        e("Bar", registry::register::<ui::Bar>())?;
+        e("Chart", registry::register::<ui::Chart>())?;
+        e("MultiChart", registry::register::<ui::MultiChart>())?;
+        e("Slider", registry::register::<ui::Slider>())?;
+        e("Input", registry::register::<ui::Input>())?;
+        e("Checkbox", registry::register::<ui::Checkbox>())?;
+        e("Button", registry::register::<ui::Button>())?;
+        e("ComboBox", registry::register::<ui::ComboBox>())?;
+        e("Table", registry::register::<ui::Table>())?;
         Ok(())
     })
     .clone()
 }
 
-/// Palette de l'éditeur graphique : les blocs admis dans un programme (liste F7), sous la
-/// forme de `listBlocks` de Logic-Mesh. Les comparaisons y sont celles de `core`, comme les
+/// Palette de l'éditeur graphique : les blocs admis dans un programme, sous la forme de
+/// `listBlocks` de Logic-Mesh. Les comparaisons y sont celles de `core`, comme les
 /// programmes les écrivent (la préparation les remplace par les nôtres, à trois états).
 pub fn descripteurs_blocs() -> Result<Json, String> {
     enregistrer_blocs()?;
@@ -1101,10 +1310,9 @@ pub fn descripteurs_blocs() -> Result<Json, String> {
     };
     let mut blocs: Vec<Json> = registry::list_registered_blocks()
         .into_iter()
-        .filter(|d| match d.library.as_str() {
-            "core" => BLOCS_CORE.contains(&d.name.as_str()),
-            "santuario" => BLOCS_SANTUARIO.contains(&d.name.as_str()),
-            _ => false,
+        .filter(|d| {
+            let (lib, nom) = (d.library.as_str(), d.name.as_str());
+            admis(lib, nom) && !(lib == "santuario" && COMPARAISONS.contains(&nom))
         })
         .map(|d| {
             json!({
@@ -1146,12 +1354,7 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
         uuids.push(u);
         let nom = b.get("name").and_then(Json::as_str).unwrap_or("");
         let lib = b.get("lib").and_then(Json::as_str).unwrap_or("");
-        let admis = match lib {
-            "core" => BLOCS_CORE.contains(&nom),
-            "santuario" => BLOCS_SANTUARIO.contains(&nom),
-            _ => false,
-        };
-        if !admis {
+        if !admis(lib, nom) {
             return Err(format!("bloc « {} » : {lib}/{nom} non admis dans un programme", nom_bloc(b, k)));
         }
         if lib == "santuario" && (nom == "Entree" || nom == "Action") {
@@ -1171,6 +1374,16 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
         }
         if lib == "santuario" && nom == "DecisionTable" {
             analyser_table(b, k, meta, &cibles)?;
+        }
+        if lib == "santuario" && COMMANDES.contains(&nom) {
+            if cibles.iter().any(|(t, broche)| t == k && broche == "valeur") {
+                return Err(format!("bloc « {} » : « valeur » vient de l'éditeur, pas d'un lien", nom_bloc(b, k)));
+            }
+            if let Some(v) = b.pointer("/editor/widget/config/value").filter(|v| !v.is_null() && *v != "") {
+                if nom != "Button" {
+                    verifier_consigne(nom, v).map_err(|e| format!("bloc « {} » : {e}", nom_bloc(b, k)))?;
+                }
+            }
         }
     }
     for l in prog.links.values() {
@@ -1268,6 +1481,12 @@ pub fn preparer(p: &Json, objets: &BTreeMap<String, String>) -> Json {
             let nom = b.get("name").and_then(Json::as_str).unwrap_or("").to_string();
             if b.get("lib").and_then(Json::as_str) == Some("core") && COMPARAISONS.contains(&nom.as_str()) {
                 b["lib"] = json!("santuario");
+            }
+            // Bloc de commande : valeur enregistrée dans l'éditeur, consigne de départ.
+            if b.get("lib").and_then(Json::as_str) == Some("santuario") && COMMANDES.contains(&nom.as_str()) && nom != "Button" {
+                if let Some(v) = b.pointer("/editor/widget/config/value").cloned().filter(|v| !v.is_null() && *v != "") {
+                    b["inputs"]["valeur"] = json!({"value": v});
+                }
             }
             let Some(entrees) = b.get_mut("inputs").and_then(Json::as_object_mut) else { continue };
             for (broche, v) in entrees.iter_mut() {
@@ -1513,7 +1732,7 @@ mod tests {
         let m = meta();
         assert_eq!(analyser(&bouilloire(240_000), &m).unwrap().len(), 4);
         let mut p = bouilloire(1);
-        p["blocks"][G]["name"] = json!("Pid");
+        p["blocks"][G]["name"] = json!("Request");
         assert!(analyser(&p, &m).unwrap_err().contains("non admis"));
         let mut p = bouilloire(1);
         p["blocks"][A]["inputs"]["objet"]["value"] = json!("lampe");
@@ -1799,18 +2018,35 @@ mod tests {
     #[test]
     fn palette_de_l_editeur() {
         let p = descripteurs_blocs().unwrap();
+        if let Ok(f) = std::env::var("PALETTE_JSON") {
+            std::fs::write(f, serde_json::to_string_pretty(&p).unwrap()).unwrap();
+        }
         let blocs = p.as_array().unwrap();
         let noms: Vec<(String, String)> =
             blocs.iter().map(|b| (b["lib"].as_str().unwrap().into(), b["name"].as_str().unwrap().into())).collect();
-        let attendus: Vec<(String, String)> = BLOCS_CORE
+        let core: Vec<String> = registry::list_registered_blocks()
+            .into_iter()
+            .filter(|d| d.library == registry::CORE_LIB)
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(core.len(), 86, "bibliothèque d'origine de logic-mesh 2.1.1");
+        let attendus: Vec<(String, String)> = core
             .iter()
-            .map(|n| ("core".to_string(), n.to_string()))
-            .chain(BLOCS_SANTUARIO.iter().map(|n| ("santuario".to_string(), n.to_string())))
+            .filter(|n| !BLOCS_CORE_ECARTES.contains(&n.as_str()))
+            .map(|n| ("core".to_string(), n.clone()))
+            .chain(BLOCS_SANTUARIO.iter().chain(AFFICHAGES).chain(COMMANDES).map(|n| ("santuario".to_string(), n.to_string())))
             .collect();
         for a in &attendus {
             assert!(noms.contains(a), "bloc admis absent de la palette : {a:?}");
         }
         assert_eq!(noms.len(), attendus.len(), "aucun autre bloc : {noms:?}");
+        for e in BLOCS_CORE_ECARTES {
+            assert!(core.iter().any(|n| n == e), "bloc écarté inconnu de la bibliothèque : {e}");
+            assert!(!noms.contains(&("core".to_string(), e.to_string())), "bloc écarté dans la palette : {e}");
+        }
+        for n in ["Pid", "Sequencer", "LeadLag", "Schedule", "Sun", "Enthalpy", "Concat", "Dict", "BitwiseAnd", "Ema"] {
+            assert!(noms.contains(&("core".to_string(), n.to_string())), "{n} attendu dans la palette");
+        }
         let gt: Vec<_> = noms.iter().filter(|(_, n)| n == "GreaterThan").collect();
         assert_eq!(gt, vec![&("core".to_string(), "GreaterThan".to_string())], "comparaison une seule fois, sous core");
         let table = blocs.iter().find(|b| b["name"] == "DecisionTable").unwrap();
@@ -1818,6 +2054,89 @@ mod tests {
         assert!(entrees.contains(&"table") && entrees.contains(&"in15"), "{entrees:?}");
         let entree = blocs.iter().find(|b| b["name"] == "Entree").unwrap();
         assert_eq!(entree["outputs"][0]["kind"].as_str().map(str::is_empty), Some(false));
+    }
+
+    #[test]
+    fn analyse_blocs_d_origine_et_ui() {
+        let m = meta();
+        let u = "00000000-0000-4000-8000-000000000081";
+        let v = "00000000-0000-4000-8000-000000000082";
+        let un = |nom: &str, lib: &str| json!({"version": 1, "blocks": {u: {"name": nom, "lib": lib}}, "links": {}});
+        for (nom, lib) in [("Pid", "core"), ("Schedule", "core"), ("Display", "santuario"), ("Slider", "santuario"), ("Button", "santuario")] {
+            assert!(analyser(&un(nom, lib), &m).is_ok(), "{lib}/{nom} admis");
+        }
+        for (nom, lib) in [("Request", "core"), ("ExternalOut", "core"), ("OnDelay", "core"), ("Pid", "santuario"), ("Display", "core")] {
+            assert!(analyser(&un(nom, lib), &m).unwrap_err().contains("non admis"), "{lib}/{nom} refusé");
+        }
+        // Commande : valeur de l'éditeur, jamais par un lien ; genre vérifié.
+        let (id, l) = lien(81, v, "out", u, "valeur");
+        let relie = json!({"version": 1, "blocks": {u: {"name": "Slider", "lib": "santuario"}, v: {"name": "Add", "lib": "core"}},
+                           "links": {id: l}});
+        assert!(analyser(&relie, &m).unwrap_err().contains("pas d'un lien"));
+        let mal = json!({"version": 1, "blocks": {u: {"name": "Slider", "lib": "santuario",
+                         "editor": {"widget": {"kind": "Slider", "config": {"value": "chaud"}}}}}, "links": {}});
+        assert!(analyser(&mal, &m).unwrap_err().contains("non admise"));
+        assert!(verifier_consigne("Table", &json!({"a": 1, "b": "x"})).is_ok());
+        assert!(verifier_consigne("Table", &json!({"a": [1]})).is_err());
+        assert!(verifier_consigne("Checkbox", &json!(1)).is_err());
+        assert!(verifier_consigne("Display", &json!(1)).is_err());
+    }
+
+    /// Commandes en marche : valeur enregistrée au départ, consigne de l'éditeur ensuite,
+    /// reprise comme un état ; impulsion du bouton ; dictionnaire de la table ; affichage.
+    #[tokio::test]
+    async fn commandes_et_affichages() {
+        let m = meta();
+        let (c, b, t, a, d) = (
+            "00000000-0000-4000-8000-000000000091",
+            "00000000-0000-4000-8000-000000000092",
+            "00000000-0000-4000-8000-000000000093",
+            "00000000-0000-4000-8000-000000000094",
+            "00000000-0000-4000-8000-000000000095",
+        );
+        let (l1, j1) = lien(91, c, "out", a, "in1");
+        let (l2, j2) = lien(92, a, "out", d, "in");
+        let p = json!({"version": 1, "blocks": {
+            c: {"name": "Slider", "lib": "santuario", "editor": {"widget": {"kind": "Slider", "config": {"value": 3, "min": 0, "max": 10}}}},
+            b: {"name": "Button", "lib": "santuario"},
+            t: {"name": "Table", "lib": "santuario", "editor": {"widget": {"kind": "Table", "config": {"value": {"seuil": 5}}}}},
+            a: {"name": "Add", "lib": "core", "inputs": {"in2": {"value": 10}}},
+            d: {"name": "Display", "lib": "santuario"},
+        }, "links": {l1: j1, l2: j2}});
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("ui", preparer(&p, &m.objets), blocs.clone(), Vec::new(), Vec::new()).await.unwrap();
+        let sortie = |v: &Json, bloc: &str| v["blocks"][bloc]["outputs"]["out"]["value"].clone();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let v = lm.lire("ui").await.unwrap();
+        assert_eq!(sortie(&v, c), json!(3), "valeur enregistrée");
+        assert_eq!(sortie(&v, a), json!(13), "3 + 10");
+        assert_eq!(v["blocks"][d]["inputs"]["in"]["value"], json!(13), "affichage : valeur reçue");
+        assert_eq!(sortie(&v, b), json!(false));
+        assert_eq!(sortie(&v, t), json!({"seuil": 5}), "dictionnaire");
+
+        let uc = Uuid::parse_str(c).unwrap();
+        ecrire_consigne(&uc, "Slider", json!(7));
+        ecrire_consigne(&Uuid::parse_str(b).unwrap(), "Button", json!(true));
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let v = lm.lire("ui").await.unwrap();
+        assert_eq!(sortie(&v, c), json!(7), "consigne de l'éditeur");
+        assert_eq!(sortie(&v, a), json!(17));
+        assert_eq!(sortie(&v, b), json!(true), "bouton appuyé");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let v = lm.lire("ui").await.unwrap();
+        assert_eq!(sortie(&v, b), json!(false), "fin de l'impulsion");
+
+        // Reprise : la consigne est un état enregistré du bloc.
+        let etats: Vec<(Uuid, Json)> =
+            etats_a_enregistrer(true).into_iter().filter(|(prog, _, _)| prog == "ui").map(|(_, b, e)| (b, e)).collect();
+        assert!(etats.iter().any(|(u, e)| *u == uc && e["valeur"] == json!(7)), "{etats:?}");
+        lm.arreter("ui").await;
+        lm.charger("ui", preparer(&p, &m.objets), blocs, Vec::new(), etats).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let v = lm.lire("ui").await.unwrap();
+        assert_eq!(sortie(&v, c), json!(7), "consigne reprise");
+        lm.arreter("ui").await;
     }
 
     #[test]

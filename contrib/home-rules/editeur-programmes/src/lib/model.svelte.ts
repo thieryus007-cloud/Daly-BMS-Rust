@@ -4,6 +4,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { blockInstance, type Block } from './Block';
 import { useEngine } from './Engine';
 import { recalculerConnexions } from './Program';
+import { widgetParDefaut } from './Widgets';
 
 const { command } = useEngine();
 
@@ -41,6 +42,7 @@ class FlowModel {
   ): Promise<Block> {
     const id = await command.addBlock(desc.name, undefined, desc.lib);
     const blockValue = $state(blockInstance(id, desc));
+    blockValue.widget = widgetParDefaut(desc);
     for (const [k, v] of Object.entries(preset?.inputs ?? {})) {
       if (blockValue.inputs[k]) blockValue.inputs[k].value = v;
     }
