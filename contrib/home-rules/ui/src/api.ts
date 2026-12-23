@@ -1,6 +1,21 @@
 // Client de l'API du service (même origine : la page est servie par le service).
 
-import type { Contenu, EtatAut, Execution, Lieux, ListeAut, Objet, ProgrammeLm, ResultatEcriture, ResultatSimulation, ResultatTest, Sante, Version } from './types';
+import type {
+  Contenu,
+  EtatAut,
+  Execution,
+  Lieux,
+  ListeAut,
+  Objet,
+  ProgrammeLm,
+  RegistreSocle,
+  ReleveSocle,
+  ResultatEcriture,
+  ResultatSimulation,
+  ResultatTest,
+  Sante,
+  Version,
+} from './types';
 
 export class ErreurApi extends Error {
   statut: number;
@@ -40,6 +55,15 @@ async function appel<T>(methode: string, chemin: string, corps?: unknown): Promi
 
 const enc = encodeURIComponent;
 
+/** Filtre des routes du socle (listes séparées par des virgules). */
+type FiltreSocle = { objet?: string; points?: string; etiquettes?: string };
+const requete = (q: Record<string, string | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+  const t = p.toString();
+  return t ? `?${t}` : '';
+};
+
 export const api = {
   sante: () => appel<Sante>('GET', '/api/sante'),
   objets: () => appel<Objet[]>('GET', '/api/objets'),
@@ -62,6 +86,8 @@ export const api = {
   simuler: (contenu: Contenu, declencheur?: unknown, entree?: unknown) =>
     appel<ResultatSimulation>('POST', '/api/simuler', { contenu, declencheur, entree }),
   relire: () => appel<{ automatismes: number; erreurs: { fichier: string; erreur: string }[] }>('POST', '/api/relire'),
+  socleRegistre: (f: FiltreSocle = {}) => appel<RegistreSocle>('GET', `/api/v1/socle/registre${requete(f)}`),
+  socleValeurs: (f: FiltreSocle = {}) => appel<ReleveSocle>('GET', `/api/v1/socle/valeurs${requete(f)}`),
   journal: (p: { automatisme?: string; limite?: number; details?: boolean }) => {
     const q = new URLSearchParams();
     if (p.automatisme) q.set('automatisme', p.automatisme);

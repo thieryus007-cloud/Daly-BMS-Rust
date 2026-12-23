@@ -50,13 +50,15 @@ les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars
 
 | Contrat | Transport | Phase |
 |---|---|---|
-| Registre | `GET /api/v1/socle/registre` (jamais en entier sur MQTT) | 1 |
-| Valeurs qualifiées | `GET /api/v1/socle/valeurs?points=…` ; outil MCP `lire_point` | 1-2 |
+| Registre | `GET /api/v1/socle/registre` sur home-rules (jamais en entier sur MQTT) | 1 |
+| Valeurs qualifiées | `GET /api/v1/socle/valeurs` sur home-rules ; outil MCP `lire_point` | 1-2 |
+| Historique | `GET /api/v1/socle/export` sur home-rules (séries de daly-bms-server) | 1 |
 | Arbitrage | `santuario/socle/arbitrage/<appareil>`, retenu, QoS 1 | 1 (affichage), 6 (appliqué) |
 | Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; collecteur en SQLite | 3 |
 | Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…` | 3 |
 
-Le service qui assemble le registre (`daly-bms-server` ou home-rules) est choisi en phase 1.
+Le registre est assemblé par home-rules, qui tient le catalogue des appareils, les lieux,
+les noms choisis et la liste des appareils commandables (§ 2.2).
 
 ---
 
@@ -70,13 +72,14 @@ Document : `schema`, `genere_ts`, `service` (qui l'a assemblé), `points`.
 | `objet`, `cle` | oui | formes du § 1 |
 | `nom` | oui | non vide (le nom choisi dans `lieux.json` quand il existe) |
 | `type` | oui | `nombre`, `booleen`, `texte`, `enum`, `objet` |
-| `unite` | non | type `nombre` seulement ; liste fermée : `%`, `W`, `kW`, `Wh`, `kWh`, `V`, `mV`, `A`, `Ah`, `°C`, `W/m²`, `s`, `min`, `h`, `Hz`, `dBm`, `lx`, `€`, `€/kWh` |
+| `unite` | non | type `nombre` seulement ; liste fermée : `%`, `W`, `kW`, `Wh`, `kWh`, `V`, `mV`, `A`, `Ah`, `°C`, `W/m²`, `s`, `min`, `h`, `Hz`, `dBm`, `lx`, `hPa`, `K`, `°`, `m/s²`, `€`, `€/kWh` ; absente pour une grandeur sans dimension (compte, état 0/1) |
 | `valeurs` | non | obligatoire pour `enum`, interdit sinon : `[{valeur, libelle}]` |
 | `lieu` | non | identifiant de `lieux.json` |
 | `etiquettes` | non | vocabulaire fermé (§ 2.1), sans doublon |
 | `source` | oui | `service`, et selon le cas `sujet` (MQTT), `pointeur` (pointeur JSON, commence par `/`), `serie` (série PromQL) |
 | `nature` | oui | `mesure`, `calcul` (moyenne, somme, modèle), `prevision` |
-| `fraicheur_s` | oui | > 0 ; âge au-delà duquel la valeur est périmée |
+| `maj` | non | `periodique` (défaut, omis) ou `sur_changement` (publié seulement quand la valeur change : Matter) |
+| `fraicheur_s` | oui | > 0 ; pour un point périodique, âge au-delà duquel la valeur est périmée |
 | `commande` | non | point commandable : `proprietaire` (seul service qui écrit), `protege`, `actions` |
 
 Règles d'un point commandable : nature `mesure` (c'est l'état relu de l'appareil) et
@@ -91,12 +94,61 @@ de `registre::ETIQUETTES` fait foi.
 | Groupe | Étiquettes |
 |---|---|
 | Rôle | `sensor` mesure, `cmd` commande, `sp` consigne, `forecast` prévision, `avg` moyenne glissante, `diag` diagnostic |
-| Grandeur | `power`, `energy`, `volt`, `current`, `freq`, `temp`, `humidity`, `irradiance`, `soc`, `duration`, `signal`, `mode` |
+| Grandeur | `power`, `energy`, `volt`, `current`, `freq`, `temp`, `humidity`, `irradiance`, `illuminance`, `pressure`, `soc`, `duration`, `signal`, `mode` |
 | Domaine | `elec`, `battery`, `pv`, `inverter`, `charger` (MPPT), `meter`, `load`, `hvac`, `heating`, `water` (eau chaude), `light`, `plug`, `occupancy`, `door`, `button`, `weather` |
 | Lieu | `outside`, `zone` (pièce) |
 
 Recherche : `Registre::par_etiquettes(&["pv", "power"])` donne toutes les puissances PV,
 mesurées ou prévues, sans liste en dur.
+
+### 2.2 Assemblage par home-rules
+
+Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depuis le catalogue.
+
+- **Un point par valeur** d'un objet du catalogue. Ne sont pas des points : les valeurs
+  ajoutées par le service (`id`, `nom`, `genre`, `disponible`, `age_s`, `lieu`, `etage`),
+  l'identité BLE (`name`, `via`, `pid`, `last_seen`), les points d'accès Matter (`*_ep`), les
+  redites (`color_temp_mireds`, `ct_*_mireds`, `color_modes`) et les tableaux (`switches`,
+  `chargeurs`).
+- **Description** : table par famille et clé (nom, type, unité, étiquettes, nature). Une clé
+  absente de la table devient un point générique (type déduit de la valeur, sans unité ni
+  étiquette). Une moyenne `<clé>_moy_<N>s` reprend la description de sa clé, étiquette `avg`,
+  nature `calcul`.
+- **Nom** : « nom de l'appareil · libellé » (nom choisi dans `lieux.json` s'il existe) ;
+  **lieu** : la zone de l'appareil dans `lieux.json`.
+- **Rythme** : Matter `sur_changement` (fraîcheur 3600 s, sans effet) ; BLE périodique 1800 s ;
+  sujets MQTT (Victron, Toshiba, chauffe-eau, irradiance, MPPT) périodiques 120 s. Le
+  catalogue ne date que l'objet : l'âge d'un point est celui de son objet.
+- **Source** : service déduit du sujet MQTT (`N/…` venus, `santuario/em/` et
+  `santuario/toshiba_rules/` energy-manager, `santuario/toshiba/` toshiba-suzumi-rs,
+  `santuario/tasmota/` tasmota, `santuario/irradiance/` daly-bms-server ; inconnu :
+  home-rules, qui lit le sujet). Les agrégats MPPT et les moyennes : home-rules, nature
+  `calcul`.
+- **Série** (historique de daly-bms-server), déduite du sujet : SmartShunt (`Soc`,
+  `Dc/0/Power|Current|Voltage` → `venus_shunt_*`), MultiPlus `IgnoreAcIn1`, irradiance,
+  chauffe-eau (`wh_*`), Toshiba (`toshiba_ac_*{zone}`, `toshiba_room_temp_c{zone}`), MPPT
+  (`sum(venus_mppt_*{instance=~…})` sur les instances de `[mppt]`). Le fichier
+  `series.json` du dossier de données en ajoute ou en retire : `{"objet/cle": "série"}`,
+  `null` pour retirer (prises Tasmota : `tasmota_power_w{id="…"}`).
+- **Commande** : objet Matter de la liste `controle.proprietaire` → propriétaire home-rules,
+  `on` (actions `on`, `off`, `toggle`, étiquette `cmd`), `brightness_pct` (`brightness`, %),
+  `color_temp_k` (`color_temp`, K) ; `protege` d'après `controle.proteges`. energy-manager :
+  Toshiba `power`, `mode`, `preset` (`cmd`), `target_temp`, `pwr_level` (`sp`) ; chauffe-eau
+  `mode` (`cmd`) et `cible_c` (`sp`).
+
+Routes (lecture seule) :
+
+| Route | Paramètres | Réponse |
+|---|---|---|
+| `GET /api/v1/socle/registre` | `points`, `objet`, `etiquettes` (listes séparées par des virgules ; étiquettes : toutes requises), `format=csv` | registre ; CSV une ligne par point |
+| `GET /api/v1/socle/valeurs` | idem | relevé `socle.valeurs/1` ; CSV `point,valeur,unite,qualite,age_s,disponible,ts_ms` |
+| `GET /api/v1/socle/export` | filtres, `jour=AAAA-MM-JJ` (jour local) ou `debut`/`fin` (ms Unix, fin exclue), `pas_s` (≥ 10, défaut 60), `format=csv` | points ayant une série : CSV `horodatage,ts_ms,point,valeur,unite` ; JSON `{debut, fin, pas_s, series, erreurs}` |
+
+Limites de l'export : 31 jours, 11 000 valeurs par série (limite de `query_range`), 2 millions
+de lignes ; refus en 422 avec le motif. Une série en erreur est listée dans `erreurs` (CSV :
+en-tête `x-socle-erreurs`) ; si toutes échouent, 502. Les CSV commencent par une marque UTF-8
+pour les tableurs. L'URL de l'historique se règle dans `[socle] historique` (défaut
+`http://127.0.0.1:8080`).
 
 ---
 
@@ -104,14 +156,17 @@ mesurées ou prévues, sans liste en dur.
 
 | Qualité | Quand | Affichage |
 |---|---|---|
-| `mesuree` | nature `mesure`, âge ≤ `fraicheur_s` | normal |
-| `estimee` | nature `calcul`, âge ≤ `fraicheur_s` | normal, mention « estimée » |
-| `prevue` | nature `prevision`, âge ≤ `fraicheur_s` | pointillé |
-| `perimee` | âge > `fraicheur_s` ; la dernière valeur est gardée | hachuré gris, avec l'âge |
-| `absente` | jamais reçue ou source indisponible ; `valeur` = `null`, ni `ts` ni `age_s` | « — », **jamais zéro** |
+| `mesuree` | nature `mesure`, à jour | normal |
+| `estimee` | nature `calcul`, à jour | normal, mention « estimée » |
+| `prevue` | nature `prevision`, à jour | pointillé |
+| `perimee` | source indisponible, ou âge > `fraicheur_s` pour un point périodique ; la dernière valeur est gardée | hachuré gris, avec l'âge |
+| `absente` | jamais reçue, ou nulle (moyenne pas encore couverte) ; `valeur` = `null`, ni `ts` ni `age_s` | « — », **jamais zéro** |
 
-`qualite::qualifier(nature, age_s, fraicheur_s)` applique ce tableau (un âge négatif, dû à
-des horloges décalées, compte pour zéro). Une valeur présente porte `ts` et `age_s` ≥ 0.
+« À jour » : source disponible et, pour un point périodique, âge ≤ `fraicheur_s` ; un point
+publié au changement n'est jamais jugé sur son âge. `Point::qualifier(age_s, disponible)`
+(soit `qualite::qualifier_complet`) applique ce tableau ; un âge négatif, dû à des horloges
+décalées, compte pour zéro. Une valeur présente porte `ts` et `age_s` ≥ 0, et `disponible`
+quand la passerelle l'annonce.
 
 ---
 

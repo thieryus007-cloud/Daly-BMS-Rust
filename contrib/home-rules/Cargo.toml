@@ -26,6 +26,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
+# Contrats du socle de supervision (registre, qualité) : crate du dépôt, sans dépendance lourde.
+socle = { path = "../../crates/socle" }
 
 [profile.release]
 opt-level = 3

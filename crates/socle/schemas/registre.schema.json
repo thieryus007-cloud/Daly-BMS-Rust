@@ -55,6 +55,21 @@
         "proprietaire"
       ]
     },
+    "ModeMaj": {
+      "description": "Rythme de publication d'un point, déclaré dans le registre.",
+      "oneOf": [
+        {
+          "description": "Publié à intervalle régulier : l'âge comparé à la fraîcheur dit si la valeur est à jour.",
+          "type": "string",
+          "const": "periodique"
+        },
+        {
+          "description": "Publié seulement quand la valeur change (Matter, BLE) : l'âge ne dit rien ; seule la\ndisponibilité annoncée par la passerelle compte.",
+          "type": "string",
+          "const": "sur_changement"
+        }
+      ]
+    },
     "Nature": {
       "description": "Origine d'un point, déclarée dans le registre.",
       "oneOf": [
@@ -101,7 +116,7 @@
           }
         },
         "fraicheur_s": {
-          "description": "Âge au-delà duquel la valeur est périmée (s).",
+          "description": "Âge au-delà duquel la valeur est périmée (s), pour un point périodique.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -116,6 +131,10 @@
             "string",
             "null"
           ]
+        },
+        "maj": {
+          "description": "Rythme de publication ; absent : `periodique`.",
+          "$ref": "#/$defs/ModeMaj"
         },
         "nature": {
           "$ref": "#/$defs/Nature"
@@ -284,6 +303,10 @@
         "Hz",
         "dBm",
         "lx",
+        "hPa",
+        "K",
+        "°",
+        "m/s²",
         "€",
         "€/kWh"
       ]

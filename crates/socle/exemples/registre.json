@@ -103,7 +103,8 @@
         "pointeur": "/on"
       },
       "nature": "mesure",
-      "fraicheur_s": 900,
+      "maj": "sur_changement",
+      "fraicheur_s": 3600,
       "commande": { "proprietaire": "home-rules", "actions": ["on", "off", "toggle"] }
     },
     {
@@ -119,7 +120,8 @@
         "pointeur": "/on"
       },
       "nature": "mesure",
-      "fraicheur_s": 900,
+      "maj": "sur_changement",
+      "fraicheur_s": 3600,
       "commande": { "proprietaire": "home-rules", "protege": true, "actions": ["on", "off"] }
     },
     {
@@ -135,7 +137,8 @@
         "pointeur": "/on"
       },
       "nature": "mesure",
-      "fraicheur_s": 900,
+      "maj": "sur_changement",
+      "fraicheur_s": 3600,
       "commande": { "proprietaire": "home-rules", "protege": true, "actions": ["on", "off"] }
     },
     {

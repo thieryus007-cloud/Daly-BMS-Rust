@@ -6,7 +6,7 @@ import { api } from './api';
 import { FournisseurCatalogue } from './contexte';
 import { Automatismes } from './pages/Automatismes';
 import { Editeur } from './pages/Editeur';
-import { PageAppareils } from './pages/Appareils';
+import { type OngletAppareils, PageAppareils } from './pages/Appareils';
 import { Journal } from './pages/Journal';
 import type { Sante } from './types';
 
@@ -14,7 +14,7 @@ export type OngletAut = 'graphes' | 'programmes';
 export type Route =
   | { page: 'automatismes'; onglet?: OngletAut }
   | { page: 'editeur'; id: string }
-  | { page: 'appareils'; lieux: boolean; appareil?: string }
+  | { page: 'appareils'; onglet: OngletAppareils; appareil?: string }
   | { page: 'journal'; automatisme?: string };
 
 function lireRoute(): Route {
@@ -31,10 +31,14 @@ function lireRoute(): Route {
     }
     // Lieux et objets sont devenus l'onglet « Lieux » et la liste des appareils.
     case 'lieux':
-      return { page: 'appareils', lieux: true };
+      return { page: 'appareils', onglet: 'lieux' };
     case 'objets':
     case 'appareils':
-      return { page: 'appareils', lieux: p[1] === 'lieux', appareil: params.get('appareil') ?? undefined };
+      return {
+        page: 'appareils',
+        onglet: p[1] === 'lieux' || p[1] === 'registre' ? p[1] : 'appareils',
+        appareil: params.get('appareil') ?? undefined,
+      };
     case 'journal':
       return { page: 'journal', automatisme: params.get('automatisme') ?? undefined };
     default:
@@ -162,7 +166,7 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
       <Layout.Content className={route.page === 'editeur' ? 'hr-contenu hr-contenu--plein' : 'hr-contenu'}>
         {route.page === 'automatismes' && <Automatismes onglet={route.onglet} />}
         {route.page === 'editeur' && <Editeur key={route.id} id={route.id} />}
-        {route.page === 'appareils' && <PageAppareils lieux={route.lieux} appareil={route.appareil} />}
+        {route.page === 'appareils' && <PageAppareils onglet={route.onglet} appareil={route.appareil} />}
         {route.page === 'journal' && <Journal automatisme={route.automatisme} />}
       </Layout.Content>
     </Layout>

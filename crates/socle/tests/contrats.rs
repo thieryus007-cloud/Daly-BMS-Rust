@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use socle::arbitrage::{Arbitrage, DecisionHomeRules};
 use socle::evenement::Evenement;
-use socle::qualite::{qualifier, ReleveValeurs};
+use socle::qualite::ReleveValeurs;
 use socle::registre::Registre;
 use socle::trace::{self, Anomalie, Trace};
 use socle::{schemas, Probleme};
@@ -73,7 +73,7 @@ fn valeurs_qualifiees_selon_le_registre() {
         let point = r.point(&val.point).unwrap_or_else(|| panic!("{} absent du registre", val.point));
         let age = val.ts.map(|ts| (v.ts - ts) as f64 / 1000.0);
         assert_eq!(val.age_s, age, "{} : age_s", val.point);
-        assert_eq!(qualifier(point.nature, age, point.fraicheur_s), val.qualite, "{} : qualité", val.point);
+        assert_eq!(point.qualifier(age, val.disponible.unwrap_or(true)), val.qualite, "{} : qualité", val.point);
     }
 }
 

@@ -15,8 +15,9 @@ production du Pi5.
 > Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
-> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`) : commence par la
-> phase 1 du § 6, en t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
+> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`) et la phase 1 est en
+> cours (§ 6, « État de la phase 1 ») : poursuis-la, en t'appuyant sur ces contrats. Les
+> décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -413,7 +414,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
 | **0. Contrats** (fait) | `docs/contrats-socle.md` et crate `crates/socle` : types Rust, schémas JSON générés, exemples tirés de faits réels, tests | Exemples conformes, schémas à jour, écarts détectés (`cargo test -p socle`) | Aucun : aucun service ne l'utilise encore |
-| **1. Registre et export** | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
+| **1. Registre et export** (en cours) | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/socle/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
 | **2. MCP en lecture** | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
 | **3. Journal et trace** | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** | Service `planificateur` (prévision seule), MQTT et redb, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
@@ -421,6 +422,21 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **6. Plan vers automatismes** | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+
+**État de la phase 1.** Partie home-rules faite et vérifiée sur l'instance d'essai (port 8093) :
+registre des 40 appareils du catalogue (303 points, conformes au contrat), valeurs qualifiées,
+export CSV ou JSON de l'historique de daly-bms-server (34 points ont une série ; journée du
+22/12 exportée, valeurs identiques à une lecture directe), onglet « Registre des points » et
+badges de qualité dans la fiche d'un appareil (`docs/contrats-socle.md` § 2.2). Reste :
+
+- installation en production (binaire, interface, `series.json` des prises Tasmota) ;
+- points propres à daly-bms-server, hors catalogue de home-rules (BMS, ATS, ET112, Shelly,
+  autres prises Tasmota) et badges dans son tableau de bord ;
+- lieux à choisir pour 8 appareils (3 capteurs BLE, Matter 20, 22, 23, 24, 26), dans la
+  fiche de l'appareil ; les grandeurs sans dimension (comptes, états 0/1) n'ont pas d'unité.
+
+L'historique de daly-bms-server commence le 22/12 vers 08:50 (base sur l'eMMC depuis
+l'incident NVMe, rétention 7 jours) : la première journée complète exportable est le 23/12.
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.

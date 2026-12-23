@@ -28,6 +28,27 @@ pub struct Config {
     /// Objet agrégé des chargeurs solaires Victron (« MPPT global »).
     #[serde(default)]
     pub mppt: Option<Mppt>,
+    /// Socle de supervision (registre, export) ; absent : valeurs par défaut.
+    #[serde(default)]
+    pub socle: Socle,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Socle {
+    /// API PromQL de daly-bms-server, source de l'historique exporté.
+    #[serde(default = "historique")]
+    pub historique: String,
+}
+
+impl Default for Socle {
+    fn default() -> Self {
+        Self { historique: historique() }
+    }
+}
+
+fn historique() -> String {
+    "http://127.0.0.1:8080".into()
 }
 
 /// Objet décrit sujet par sujet : `valeurs` associe une clé de l'objet à un sujet MQTT

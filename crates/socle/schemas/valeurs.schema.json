@@ -68,6 +68,13 @@
           ],
           "format": "double"
         },
+        "disponible": {
+          "description": "Disponibilité de la source, quand la passerelle l'annonce.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "point": {
           "description": "Identifiant du point (`victron:smartshunt/soc_pct`).",
           "type": "string"

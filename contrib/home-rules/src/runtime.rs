@@ -18,6 +18,7 @@ use crate::lieux::Lieux;
 use crate::moteur::{Evaluation, Moteur};
 use crate::objets::{self, Appui, Catalogue, Objet};
 use crate::programme::{self, MoteurLm};
+use crate::registre;
 use crate::sources::Sources;
 
 /// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
@@ -79,6 +80,9 @@ pub enum Requete {
     Direct(String),
     /// Consigne d'un bloc de commande (`Slider`, `Checkbox`, `Button`…) d'un programme chargé.
     Consigne { id: String, bloc: String, valeur: Value },
+    /// Registre du socle (filtré) et, si demandé, valeurs qualifiées :
+    /// `{"registre": …, "valeurs": …}`, sinon le registre seul.
+    Socle { filtre: registre::Filtre, valeurs: bool },
 }
 
 #[derive(Debug)]
@@ -1387,6 +1391,18 @@ impl Runtime {
                         .map(|o| o.fiche(&self.lieux, maintenant_s, c.proprietaire.contains(&o.id), c.proteges.contains(&o.id)))
                         .collect(),
                 ))
+            }
+            Requete::Socle { filtre, valeurs } => {
+                let series = registre::lire_series(&self.config.donnees.dossier).map_err(|e| ErreurApi::new(500, e))?;
+                let maintenant = maintenant_ms();
+                let mut r = registre::registre(&self.catalogue, &self.lieux, &self.config, &series, maintenant);
+                registre::filtrer(&mut r, &filtre);
+                if valeurs {
+                    let v = registre::releve(&r, &self.catalogue, maintenant);
+                    Ok(json!({"registre": r, "valeurs": v}))
+                } else {
+                    serde_json::to_value(&r).map_err(|e| ErreurApi::new(500, e.to_string()))
+                }
             }
             Requete::Lieux => serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string())),
             Requete::EcrireLieux(v) => {

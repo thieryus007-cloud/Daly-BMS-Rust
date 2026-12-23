@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::qualite::Nature;
+use crate::qualite::{qualifier_complet, ModeMaj, Nature, Qualite};
 use crate::{ident, verifier_schema, Probleme, Service};
 
 pub const SCHEMA: &str = "socle.registre/1";
@@ -37,6 +37,8 @@ pub const ETIQUETTES: &[(&str, &str)] = &[
     ("temp", "température"),
     ("humidity", "humidité"),
     ("irradiance", "irradiance"),
+    ("illuminance", "éclairement"),
+    ("pressure", "pression"),
     ("soc", "état de charge"),
     ("duration", "durée"),
     ("signal", "qualité de signal (RSSI)"),
@@ -100,6 +102,14 @@ pub enum Unite {
     Dbm,
     #[serde(rename = "lx")]
     Lux,
+    #[serde(rename = "hPa")]
+    Hectopascal,
+    #[serde(rename = "K")]
+    Kelvin,
+    #[serde(rename = "°")]
+    Degre,
+    #[serde(rename = "m/s²")]
+    MetreParSeconde2,
     #[serde(rename = "€")]
     Euro,
     #[serde(rename = "€/kWh")]
@@ -182,13 +192,21 @@ pub struct Point {
     pub etiquettes: Vec<String>,
     pub source: Source,
     pub nature: Nature,
-    /// Âge au-delà duquel la valeur est périmée (s).
+    /// Rythme de publication ; absent : `periodique`.
+    #[serde(default, skip_serializing_if = "ModeMaj::est_periodique")]
+    pub maj: ModeMaj,
+    /// Âge au-delà duquel la valeur est périmée (s), pour un point périodique.
     pub fraicheur_s: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commande: Option<Commande>,
 }
 
 impl Point {
+    /// Qualité de la valeur de ce point (âge `None` : jamais reçue).
+    pub fn qualifier(&self, age_s: Option<f64>, disponible: bool) -> Qualite {
+        qualifier_complet(self.nature, self.maj, age_s, self.fraicheur_s, disponible)
+    }
+
     pub fn valider(&self, chemin: &str, problemes: &mut Vec<Probleme>) {
         let mut pb = |m: String| problemes.push(Probleme::new(chemin, m));
         if !ident::objet_valide(&self.objet) {
@@ -301,7 +319,8 @@ mod tests {
             etiquettes: vec!["cmd".into(), "plug".into()],
             source: Source { service: Service::MatterGateway, sujet: Some("santuario/matter/node/8/state".into()), pointeur: Some("/on".into()), serie: None },
             nature: Nature::Mesure,
-            fraicheur_s: 900,
+            maj: ModeMaj::SurChangement,
+            fraicheur_s: 3600,
             commande: Some(Commande { proprietaire: Service::HomeRules, protege: true, actions: vec!["on".into(), "off".into()] }),
         }
     }

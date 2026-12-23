@@ -16,27 +16,41 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::Etat;
+use crate::registre;
 use crate::runtime::{ErreurApi, Message, Requete};
 
 #[derive(Clone)]
 struct Partage {
     tx: mpsc::Sender<Message>,
     ui: PathBuf,
+    /// API PromQL de daly-bms-server (historique exporté).
+    historique: String,
 }
 
 async fn demander(e: &Partage, requete: Requete) -> Response {
+    match demander_valeur(e, requete).await {
+        Ok(v) => Json(v).into_response(),
+        Err(r) => r,
+    }
+}
+
+async fn demander_valeur(e: &Partage, requete: Requete) -> Result<Value, Response> {
     let (reponse, rx) = oneshot::channel();
     if e.tx.send(Message::Api { requete, reponse }).await.is_err() {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"erreur": "service arrêté"}))).into_response();
+        return Err(erreur(StatusCode::SERVICE_UNAVAILABLE, "service arrêté"));
     }
     match rx.await {
-        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Ok(v)) => Ok(v),
         Ok(Err(ErreurApi { statut, message, details })) => {
             let code = StatusCode::from_u16(statut).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-            (code, Json(json!({"erreur": message, "details": details}))).into_response()
+            Err((code, Json(json!({"erreur": message, "details": details}))).into_response())
         }
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"erreur": "service arrêté"}))).into_response(),
+        Err(_) => Err(erreur(StatusCode::SERVICE_UNAVAILABLE, "service arrêté")),
     }
+}
+
+fn erreur(code: StatusCode, message: impl Into<String>) -> Response {
+    (code, Json(json!({"erreur": message.into()}))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -44,6 +58,30 @@ struct ParamsJournal {
     automatisme: Option<String>,
     limite: Option<u32>,
     details: Option<bool>,
+}
+
+/// Paramètres des routes du socle : filtres (listes séparées par des virgules), format et,
+/// pour l'export, la période (`jour` local `AAAA-MM-JJ`, ou `debut`/`fin` en ms Unix) et le pas.
+#[derive(Deserialize, Default)]
+struct ParamsSocle {
+    points: Option<String>,
+    objet: Option<String>,
+    etiquettes: Option<String>,
+    format: Option<String>,
+    jour: Option<String>,
+    debut: Option<i64>,
+    fin: Option<i64>,
+    pas_s: Option<u32>,
+}
+
+impl ParamsSocle {
+    fn filtre(&self) -> registre::Filtre {
+        registre::Filtre::depuis_listes(self.points.as_deref(), self.objet.as_deref(), self.etiquettes.as_deref())
+    }
+
+    fn csv(&self) -> bool {
+        self.format.as_deref() == Some("csv")
+    }
 }
 
 #[derive(Deserialize)]
@@ -68,8 +106,8 @@ struct CorpsSimulation {
     entree: Option<Value>,
 }
 
-pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
-    let e = Partage { tx, ui };
+pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String) -> Router {
+    let e = Partage { tx, ui, historique };
     Router::new()
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
@@ -165,6 +203,18 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf) -> Router {
                 .await
             }),
         )
+        .route(
+            "/api/v1/socle/registre",
+            get(|State(e): State<Partage>, Query(p): Query<ParamsSocle>| async move { routes_socle::registre(&e, p).await }),
+        )
+        .route(
+            "/api/v1/socle/valeurs",
+            get(|State(e): State<Partage>, Query(p): Query<ParamsSocle>| async move { routes_socle::valeurs(&e, p).await }),
+        )
+        .route(
+            "/api/v1/socle/export",
+            get(|State(e): State<Partage>, Query(p): Query<ParamsSocle>| async move { routes_socle::export(&e, p).await }),
+        )
         .fallback(fichier)
         .layer(middleware::from_fn(entetes))
         .with_state(e)
@@ -226,5 +276,255 @@ async fn fichier(State(e): State<Partage>, uri: Uri) -> Response {
             ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], ATTENTE).into_response()
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Routes du socle de supervision : registre des points, valeurs qualifiées, export de
+/// l'historique (séries de daly-bms-server). Lecture seule.
+mod routes_socle {
+    use std::time::Duration;
+
+    use axum::http::{header, StatusCode};
+    use axum::response::{IntoResponse, Response};
+    use axum::Json;
+    use chrono::{Local, NaiveDate, SecondsFormat, TimeZone};
+    use serde_json::{json, Value};
+    use socle::qualite::ReleveValeurs;
+    use socle::registre::{Point, Registre};
+
+    use super::{demander_valeur, erreur, ParamsSocle, Partage};
+    use crate::registre::{champ_csv, registre_csv, releve_csv};
+    use crate::runtime::Requete;
+
+    /// Période la plus longue d'un export.
+    const PERIODE_MAX_MS: i64 = 31 * 86_400_000;
+    /// Pas le plus fin (s).
+    const PAS_MIN_S: u32 = 10;
+    /// Points par série : limite de `query_range` de daly-bms-server.
+    const POINTS_PAR_SERIE_MAX: i64 = 11_000;
+    /// Lignes d'un export.
+    const LIGNES_MAX: i64 = 2_000_000;
+
+    fn csv(texte: String, nom: &str) -> Response {
+        let fichier = format!("{nom}-{}.csv", Local::now().format("%Y%m%d-%H%M"));
+        (
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+                (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fichier}\"")),
+            ],
+            // Marque d'ordre UTF-8 : accents lus correctement par les tableurs.
+            format!("\u{feff}{texte}"),
+        )
+            .into_response()
+    }
+
+    fn lire<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, Response> {
+        serde_json::from_value(v).map_err(|e| erreur(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+    }
+
+    pub async fn registre(e: &Partage, p: ParamsSocle) -> Response {
+        let v = match demander_valeur(e, Requete::Socle { filtre: p.filtre(), valeurs: false }).await {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
+        if !p.csv() {
+            return Json(v).into_response();
+        }
+        match lire::<Registre>(v) {
+            Ok(r) => csv(registre_csv(&r), "socle-registre"),
+            Err(r) => r,
+        }
+    }
+
+    pub async fn valeurs(e: &Partage, p: ParamsSocle) -> Response {
+        let mut v = match demander_valeur(e, Requete::Socle { filtre: p.filtre(), valeurs: true }).await {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
+        let (Some(r), Some(vals)) = (v.get_mut("registre").map(Value::take), v.get_mut("valeurs").map(Value::take)) else {
+            return erreur(StatusCode::INTERNAL_SERVER_ERROR, "réponse du service incomplète");
+        };
+        if !p.csv() {
+            return Json(vals).into_response();
+        }
+        match (lire::<Registre>(r), lire::<ReleveValeurs>(vals)) {
+            (Ok(r), Ok(v)) => csv(releve_csv(&r, &v), "socle-valeurs"),
+            (Err(x), _) | (_, Err(x)) => x,
+        }
+    }
+
+    /// Début et fin (exclue) en ms Unix.
+    fn periode(p: &ParamsSocle) -> Result<(i64, i64), String> {
+        if let Some(j) = &p.jour {
+            let d = NaiveDate::parse_from_str(j, "%Y-%m-%d").map_err(|_| format!("jour « {j} » : attendu AAAA-MM-JJ"))?;
+            let minuit = |d: NaiveDate| -> Result<i64, String> {
+                let n = d.and_hms_opt(0, 0, 0).ok_or("date invalide")?;
+                Local.from_local_datetime(&n).earliest().map(|t| t.timestamp_millis()).ok_or_else(|| "date invalide".into())
+            };
+            let suivant = d.succ_opt().ok_or("date invalide")?;
+            return Ok((minuit(d)?, minuit(suivant)?));
+        }
+        match (p.debut, p.fin) {
+            (Some(d), Some(f)) => Ok((d, f)),
+            (Some(d), None) => Ok((d, Local::now().timestamp_millis())),
+            _ => Err("période absente : `jour=AAAA-MM-JJ`, ou `debut` (et `fin`) en ms Unix".into()),
+        }
+    }
+
+    fn horodatage(ts_ms: i64) -> String {
+        Local
+            .timestamp_millis_opt(ts_ms)
+            .single()
+            .map(|t| t.to_rfc3339_opts(SecondsFormat::Secs, false))
+            .unwrap_or_default()
+    }
+
+    /// Une série lue : identifiant affiché (point, plus les étiquettes si la série en rend
+    /// plusieurs) et valeurs `[ts_ms, texte]`.
+    struct Serie {
+        id: String,
+        valeurs: Vec<(i64, String)>,
+    }
+
+    async fn lire_serie(
+        client: &reqwest::Client,
+        base: &str,
+        point: &Point,
+        serie: &str,
+        debut_s: i64,
+        fin_s: i64,
+        pas_s: u32,
+    ) -> Result<Vec<Serie>, String> {
+        let url = format!("{}/api/v1/query_range", base.trim_end_matches('/'));
+        let rep = client
+            .get(url)
+            .query(&[
+                ("query", serie.to_string()),
+                ("start", debut_s.to_string()),
+                ("end", fin_s.to_string()),
+                ("step", pas_s.to_string()),
+            ])
+            .send()
+            .await
+            .map_err(|e| format!("historique injoignable : {e}"))?;
+        let corps: Value = rep.json().await.map_err(|e| format!("réponse illisible : {e}"))?;
+        if corps.get("status").and_then(Value::as_str) != Some("success") {
+            return Err(corps.get("error").and_then(Value::as_str).unwrap_or("erreur de l'historique").to_string());
+        }
+        let resultats = corps.pointer("/data/result").and_then(Value::as_array).cloned().unwrap_or_default();
+        let plusieurs = resultats.len() > 1;
+        Ok(resultats
+            .iter()
+            .map(|r| {
+                let mut id = point.id.clone();
+                if plusieurs {
+                    let mut m = r.get("metric").cloned().unwrap_or(Value::Null);
+                    if let Some(o) = m.as_object_mut() {
+                        o.remove("__name__");
+                    }
+                    id.push_str(&m.to_string());
+                }
+                let valeurs = r
+                    .get("values")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| {
+                                let ts = x.get(0)?.as_f64()?;
+                                let v = x.get(1)?.as_str()?;
+                                Some(((ts * 1000.0).round() as i64, v.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Serie { id, valeurs }
+            })
+            .collect())
+    }
+
+    pub async fn export(e: &Partage, p: ParamsSocle) -> Response {
+        let (debut, fin) = match periode(&p) {
+            Ok(x) => x,
+            Err(m) => return erreur(StatusCode::UNPROCESSABLE_ENTITY, m),
+        };
+        let pas = p.pas_s.unwrap_or(60);
+        if pas < PAS_MIN_S {
+            return erreur(StatusCode::UNPROCESSABLE_ENTITY, format!("pas_s : au moins {PAS_MIN_S} s"));
+        }
+        if fin <= debut || fin - debut > PERIODE_MAX_MS {
+            return erreur(StatusCode::UNPROCESSABLE_ENTITY, "période vide, ou de plus de 31 jours");
+        }
+        let par_serie = (fin - debut) / 1000 / i64::from(pas);
+        if par_serie > POINTS_PAR_SERIE_MAX {
+            return erreur(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{par_serie} valeurs par série : au plus {POINTS_PAR_SERIE_MAX}, augmenter pas_s"),
+            );
+        }
+        let r: Registre = match demander_valeur(e, Requete::Socle { filtre: p.filtre(), valeurs: false }).await {
+            Ok(v) => match lire(v) {
+                Ok(r) => r,
+                Err(x) => return x,
+            },
+            Err(x) => return x,
+        };
+        let points: Vec<&Point> = r.points.iter().filter(|p| p.source.serie.is_some()).collect();
+        if points.is_empty() {
+            return erreur(StatusCode::UNPROCESSABLE_ENTITY, "aucun des points demandés n'a d'historique (série)");
+        }
+        if par_serie * points.len() as i64 > LIGNES_MAX {
+            return erreur(StatusCode::UNPROCESSABLE_ENTITY, format!("plus de {LIGNES_MAX} lignes : réduire la période ou les points"));
+        }
+        let client = match reqwest::Client::builder().timeout(Duration::from_secs(30)).build() {
+            Ok(c) => c,
+            Err(x) => return erreur(StatusCode::INTERNAL_SERVER_ERROR, x.to_string()),
+        };
+        // `query_range` inclut la fin : dernier pas avant la fin exclue.
+        let (debut_s, fin_s) = (debut / 1000, (fin / 1000 - i64::from(pas)).max(debut / 1000));
+        let mut lues: Vec<(&Point, Serie)> = Vec::new();
+        let mut erreurs = Vec::new();
+        for pt in &points {
+            let serie = pt.source.serie.as_deref().unwrap_or_default();
+            match lire_serie(&client, &e.historique, pt, serie, debut_s, fin_s, pas).await {
+                Ok(s) => lues.extend(s.into_iter().map(|s| (*pt, s))),
+                Err(m) => erreurs.push(json!({"point": pt.id, "serie": serie, "erreur": m})),
+            }
+        }
+        if lues.is_empty() && !erreurs.is_empty() {
+            return (StatusCode::BAD_GATEWAY, Json(json!({"erreur": "historique indisponible", "details": erreurs})))
+                .into_response();
+        }
+        let unite = |pt: &Point| -> String {
+            pt.unite.as_ref().and_then(|u| serde_json::to_value(u).ok()).and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+        };
+        if p.csv() {
+            let mut s = String::from("horodatage,ts_ms,point,valeur,unite\r\n");
+            for (pt, serie) in &lues {
+                let u = unite(pt);
+                for (ts, v) in &serie.valeurs {
+                    s.push_str(&format!("{},{ts},{},{},{}\r\n", horodatage(*ts), champ_csv(&serie.id), champ_csv(v), champ_csv(&u)));
+                }
+            }
+            let mut rep = csv(s, "socle-export");
+            if let Ok(h) = erreurs.len().to_string().parse() {
+                rep.headers_mut().insert("x-socle-erreurs", h);
+            }
+            return rep;
+        }
+        Json(json!({
+            "debut": debut,
+            "fin": fin,
+            "pas_s": pas,
+            "series": lues.iter().map(|(pt, s)| json!({
+                "id": s.id,
+                "point": pt.id,
+                "nom": pt.nom,
+                "unite": unite(pt),
+                "serie": pt.source.serie,
+                "valeurs": s.valeurs.iter().map(|(ts, v)| json!([ts, v.parse::<f64>().ok().filter(|x| x.is_finite())])).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "erreurs": erreurs,
+        }))
+        .into_response()
     }
 }

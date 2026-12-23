@@ -39,6 +39,24 @@ pub enum Qualite {
     Absente,
 }
 
+/// Rythme de publication d'un point, déclaré dans le registre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeMaj {
+    /// Publié à intervalle régulier : l'âge comparé à la fraîcheur dit si la valeur est à jour.
+    #[default]
+    Periodique,
+    /// Publié seulement quand la valeur change (Matter, BLE) : l'âge ne dit rien ; seule la
+    /// disponibilité annoncée par la passerelle compte.
+    SurChangement,
+}
+
+impl ModeMaj {
+    pub fn est_periodique(&self) -> bool {
+        *self == Self::Periodique
+    }
+}
+
 /// Qualité d'une valeur d'après sa nature, son âge (`None` : jamais reçue) et la fraîcheur
 /// attendue. Un âge négatif (horloges décalées) compte pour zéro.
 pub fn qualifier(nature: Nature, age_s: Option<f64>, fraicheur_s: u32) -> Qualite {
@@ -50,6 +68,17 @@ pub fn qualifier(nature: Nature, age_s: Option<f64>, fraicheur_s: u32) -> Qualit
             Nature::Calcul => Qualite::Estimee,
             Nature::Prevision => Qualite::Prevue,
         },
+    }
+}
+
+/// Qualité complète : une valeur jamais reçue est absente ; une source indisponible rend la
+/// dernière valeur périmée ; un point publié au changement n'est pas jugé sur son âge.
+pub fn qualifier_complet(nature: Nature, maj: ModeMaj, age_s: Option<f64>, fraicheur_s: u32, disponible: bool) -> Qualite {
+    match (age_s, disponible, maj) {
+        (None, _, _) => Qualite::Absente,
+        (Some(_), false, _) => Qualite::Perimee,
+        (Some(_), true, ModeMaj::SurChangement) => qualifier(nature, Some(0.0), fraicheur_s),
+        (Some(age), true, ModeMaj::Periodique) => qualifier(nature, Some(age), fraicheur_s),
     }
 }
 
@@ -66,6 +95,9 @@ pub struct Valeur {
     /// Âge de la valeur au moment de la réponse (s).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub age_s: Option<f64>,
+    /// Disponibilité de la source, quand la passerelle l'annonce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disponible: Option<bool>,
     pub qualite: Qualite,
 }
 
@@ -127,13 +159,23 @@ mod tests {
     }
 
     #[test]
+    fn qualification_complete() {
+        use ModeMaj::*;
+        assert_eq!(qualifier_complet(Nature::Mesure, SurChangement, Some(100_000.0), 3600, true), Qualite::Mesuree);
+        assert_eq!(qualifier_complet(Nature::Mesure, SurChangement, Some(5.0), 3600, false), Qualite::Perimee);
+        assert_eq!(qualifier_complet(Nature::Mesure, Periodique, Some(200.0), 120, true), Qualite::Perimee);
+        assert_eq!(qualifier_complet(Nature::Calcul, Periodique, Some(20.0), 120, true), Qualite::Estimee);
+        assert_eq!(qualifier_complet(Nature::Mesure, Periodique, None, 120, false), Qualite::Absente);
+    }
+
+    #[test]
     fn absente_vaut_null() {
         let mut p = Vec::new();
-        Valeur { point: "matter:4/on".into(), valeur: Some(false.into()), ts: None, age_s: None, qualite: Qualite::Absente }
+        Valeur { point: "matter:4/on".into(), valeur: Some(false.into()), ts: None, age_s: None, disponible: None, qualite: Qualite::Absente }
             .valider("v", &mut p);
         assert_eq!(p.len(), 1);
         let mut p = Vec::new();
-        Valeur { point: "matter:4/on".into(), valeur: None, ts: Some(1), age_s: Some(1.0), qualite: Qualite::Mesuree }
+        Valeur { point: "matter:4/on".into(), valeur: None, ts: Some(1), age_s: Some(1.0), disponible: None, qualite: Qualite::Mesuree }
             .valider("v", &mut p);
         assert_eq!(p.len(), 1);
     }

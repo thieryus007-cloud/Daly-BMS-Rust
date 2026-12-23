@@ -1,13 +1,15 @@
 [package]
 name         = "socle"
 description  = "Contrats du socle commun de supervision : registre de points, qualité, arbitrage, événements, trace, changements"
-version.workspace      = true
-edition.workspace      = true
-license.workspace      = true
-rust-version.workspace = true
+# Autonome (pas d'héritage du workspace) : home-rules, hors du workspace, en dépend par chemin
+# et se compile sur le Pi depuis une archive qui ne contient pas le Cargo.toml racine.
+version      = "0.1.0"
+edition      = "2021"
+license      = "MIT"
+rust-version = "1.88"
 publish      = false
 
 [dependencies]
-serde      = { workspace = true }
-serde_json = { workspace = true }
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
 schemars   = "=1.0.4"

@@ -208,3 +208,38 @@ export type Execution = {
 };
 
 export type Version = { id: number; ts: number; origine: string; taille: number };
+
+// Socle de supervision (contrats `socle.registre/1` et `socle.valeurs/1`, crate `socle`).
+
+export type Qualite = 'mesuree' | 'estimee' | 'prevue' | 'perimee' | 'absente';
+
+export type PointSocle = {
+  id: string;
+  objet: string;
+  cle: string;
+  nom: string;
+  type: 'nombre' | 'booleen' | 'texte' | 'enum' | 'objet';
+  unite?: string;
+  valeurs?: { valeur: unknown; libelle: string }[];
+  lieu?: string;
+  etiquettes: string[];
+  source: { service: string; sujet?: string; pointeur?: string; serie?: string };
+  nature: 'mesure' | 'calcul' | 'prevision';
+  /** Absent : `periodique`. */
+  maj?: 'periodique' | 'sur_changement';
+  fraicheur_s: number;
+  commande?: { proprietaire: string; protege?: boolean; actions?: string[] };
+};
+
+export type RegistreSocle = { schema: string; genere_ts: number; service: string; points: PointSocle[] };
+
+export type ValeurSocle = {
+  point: string;
+  valeur?: unknown;
+  ts?: number;
+  age_s?: number;
+  disponible?: boolean;
+  qualite: Qualite;
+};
+
+export type ReleveSocle = { schema: string; ts: number; valeurs: ValeurSocle[] };

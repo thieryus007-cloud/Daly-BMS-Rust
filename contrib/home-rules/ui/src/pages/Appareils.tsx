@@ -24,12 +24,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { aller } from '../App';
 import { api } from '../api';
 import { BlocJson } from '../composants/JournalTable';
+import { BadgeQualite, libelle, texteValeurPoint } from '../composants/Qualite';
 import { SelecteurLieu } from '../composants/SelecteurLieu';
 import { nomLieu, useCatalogue } from '../contexte';
 import { resumeEtat } from '../etat';
 import { COULEUR_ETAT, duree, genre, GENRES, texteValeur } from '../outils';
-import type { FicheAut, Lieux, Objet } from '../types';
+import type { FicheAut, Lieux, Objet, PointSocle, ValeurSocle } from '../types';
 import { definitif, PageLieux, provisoire } from './Lieux';
+import { PageRegistre } from './Registre';
 
 /** Valeurs d'état ajoutées par le service (lieu, fraîcheur) : pas des composants de l'appareil. */
 const HORS_COMPOSANTS = new Set(['id', 'nom', 'genre', 'disponible', 'age_s', 'lieu', 'etage']);
@@ -63,6 +65,27 @@ const Disponible: React.FC<{ o: Objet }> = ({ o }) => (
   </Tooltip>
 );
 
+/** Points du registre d'un appareil (par clé) et leurs valeurs qualifiées, relus avec le catalogue. */
+function usePoints(o: Objet) {
+  const [r, setR] = useState<{ points: Record<string, PointSocle>; valeurs: Record<string, ValeurSocle> } | null>(null);
+  useEffect(() => {
+    let fini = false;
+    Promise.all([api.socleRegistre({ objet: o.id }), api.socleValeurs({ objet: o.id })])
+      .then(([reg, rel]) => {
+        if (!fini)
+          setR({
+            points: Object.fromEntries(reg.points.map((p) => [p.cle, p])),
+            valeurs: Object.fromEntries(rel.valeurs.map((v) => [v.point, v])),
+          });
+      })
+      .catch(() => {});
+    return () => {
+      fini = true;
+    };
+  }, [o]);
+  return r;
+}
+
 /** Fiche d'un appareil : nom et lieu (avec création d'une pièce sur place), composants, automatismes. */
 const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
   const { lieux, enregistrerLieux } = useCatalogue();
@@ -71,6 +94,7 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
   const [zone, setZone] = useState<string | undefined>(lieux.affectations[o.id]);
   const [nouvelle, setNouvelle] = useState<{ nom: string; genre: 'piece' | 'exterieur'; etage?: string } | null>(null);
   const [enCours, setEnCours] = useState(false);
+  const points = usePoints(o);
 
   const nomPropre = nom.trim();
   const modifie =
@@ -225,11 +249,47 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
         locale={{ emptyText: 'aucune valeur reçue' }}
         dataSource={composants(o).map((cle) => ({ cle, valeur: o.etat[cle] }))}
         columns={[
-          { title: 'Composant', dataIndex: 'cle', width: 200, render: (c: string) => <code>{c}</code> },
+          {
+            title: 'Composant',
+            dataIndex: 'cle',
+            width: 230,
+            render: (c: string) => {
+              const p = points?.points[c];
+              return (
+                <Space direction="vertical" size={0}>
+                  <code>{c}</code>
+                  {p && (
+                    <Typography.Text type="secondary" className="hr-petit">
+                      {libelle(p)}
+                    </Typography.Text>
+                  )}
+                </Space>
+              );
+            },
+          },
           {
             title: 'Valeur',
             dataIndex: 'valeur',
-            render: (v: unknown) => <span className="hr-valeur-composant">{texteValeur(v) || '—'}</span>,
+            render: (v: unknown, x: { cle: string }) => (
+              <span className="hr-valeur-composant">
+                {points?.points[x.cle] ? texteValeurPoint(points.points[x.cle], v) : texteValeur(v) || '—'}
+              </span>
+            ),
+          },
+          {
+            title: 'Qualité',
+            width: 100,
+            render: (_: unknown, x: { cle: string }) => {
+              const p = points?.points[x.cle];
+              if (!points) return null;
+              return p ? (
+                <BadgeQualite p={p} v={points.valeurs[p.id]} />
+              ) : (
+                <Tooltip title="Hors registre : détail technique (point d'accès Matter, tableau, identité)">
+                  <Typography.Text type="secondary">—</Typography.Text>
+                </Tooltip>
+              );
+            },
           },
         ]}
       />
@@ -411,15 +471,19 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
   );
 };
 
-export const PageAppareils: React.FC<{ lieux: boolean; appareil?: string }> = ({ lieux, appareil }) => (
+export type OngletAppareils = 'appareils' | 'lieux' | 'registre';
+
+export const PageAppareils: React.FC<{ onglet: OngletAppareils; appareil?: string }> = ({ onglet, appareil }) => (
   <div className="hr-cadre">
     <Typography.Title level={4}>Appareils</Typography.Title>
     <Tabs
-      activeKey={lieux ? 'lieux' : 'appareils'}
-      onChange={(k) => aller(k === 'lieux' ? '#/appareils/lieux' : '#/appareils')}
+      activeKey={onglet}
+      onChange={(k) => aller(k === 'appareils' ? '#/appareils' : `#/appareils/${k}`)}
+      destroyInactiveTabPane
       items={[
         { key: 'appareils', label: 'Appareils', children: <ListeAppareils appareil={appareil} /> },
         { key: 'lieux', label: 'Lieux (étages et pièces)', children: <PageLieux /> },
+        { key: 'registre', label: 'Registre des points', children: <PageRegistre /> },
       ]}
     />
   </div>
