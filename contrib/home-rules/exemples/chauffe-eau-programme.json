@@ -16,7 +16,7 @@
             "value": "chauffe-eau-observation"
           },
           "version": {
-            "value": 22
+            "value": 51
           },
           "journal": {
             "value": "voulu, raison, ecart"
@@ -85,7 +85,7 @@
   "santuario": {
     "id": "chauffe-eau-programme",
     "nom": "Chauffe-eau LG : décision publiée (règle reprise d'energy-manager)",
-    "description": "Règle du chauffe-eau d'energy-manager en programme : le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager), journalise voulu, raison et écart avec le mode relu, et le bloc Décision publie le mode voulu (VACATION, HEAT_PUMP, TURBO) et sa raison, retenus, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. En observation, energy-manager ne l'applique pas ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance (22 en production) ; à mettre à jour si la table change.",
+    "description": "Règle du chauffe-eau d'energy-manager en programme : le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager), journalise voulu, raison et écart avec le mode relu, et le bloc Décision publie le mode voulu (VACATION, HEAT_PUMP, TURBO) et sa raison, retenus, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. En observation, energy-manager ne l'applique pas ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance (51 en production) ; à mettre à jour si la table change.",
     "etat": "observation",
     "objets": {
       "batterie": "victron:smartshunt",

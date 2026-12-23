@@ -85,20 +85,22 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `04c30b366350c7fd…`, 287a023 : programmes Logic-Mesh, phases 1 à 3, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis), compilé sur le Pi5 (`~/emmc-rust`, 35 tests passés sur le Pi), installé le 23/12 11:42 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `c2647be87339f100…`, 9633967 : programmes Logic-Mesh, phases 1 à 3, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis, bloc `Decision` et règles prioritaires), compilé sur le Pi5 (`~/emmc-rust`, 37 tests passés sur le Pi), installé le 23/12 12:49 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
 | Adresses | `http://192.168.1.141:8092/` (page « Automatismes »), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur de blocs des programmes, ouvert par le nom d'un programme dans l'onglet Programmes Logic-Mesh), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes`, `*.bak-20261223-avant-f15` et `*.bak-20261223-avant-appareils` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite ; `lieux.json` en plus pour avant-appareils : le binaire précédent refuse un `lieux.json` qui porte des noms choisis) |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes`, `*.bak-20261223-avant-f15`, `*.bak-20261223-avant-appareils` et `*.bak-20261223-avant-decisions` (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite ; `lieux.json` en plus depuis avant-appareils : un binaire antérieur à 287a023 refuse un `lieux.json` qui porte des noms choisis ; un binaire antérieur à 9633967 refuse les automatismes `prioritaire`) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
 `matter:8`, `matter:25` ; débits 60 évaluations/min par automatisme, 20 commandes/min par objet,
 120/min au total ; cascade 3. 40 objets connus (Matter, BLE, 8 objets MQTT et le MPPT global,
 § 3.5 ; aucun objet MQTT commandable), `/api/sante` → `telegram: true`, `mqtt: true`,
-`arme: true`.
+`arme: true`. Décisions publiées (retenues) sur `santuario/home-rules/decision/lg:chauffe-eau`
+et `…/toshiba:Shorai-31`, `-32`, `-33` (§ 5), en observation : `energy-manager` ne les lit pas
+encore.
 
 Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autre n'en dépend).
 
@@ -113,18 +115,20 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
-| `chauffe-eau-programme` | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | programme continu | bloc `DecisionTable` → table `chauffe-eau-observation` version 21 : décision de la règle d'`energy-manager` comparée au mode relu, journalisée à chaque changement ; aucune action |
-| `chauffe-eau-observation` | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | graphe seul, remplacé par `chauffe-eau-programme` (PROPOSITION § 2) |
-| `shorai-32-programme` | observation | comme `shorai-32-observation` | programme continu | table `shorai-32-regulation` v36 → `DeadbandP` (relance, état repris au redémarrage) → même table : consigne, préréglage, délestage, écart avec `energy-manager` ; aucune action |
-| `shorai-32-regulation` | inactif (table de `shorai-32-programme`) | idem | — | 12 cas de test |
-| `shorai-31-observation`, `-33-` ; `-32-` inactif (remplacé par `shorai-32-programme`) | observation (créés le 18/12 11:09) | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | toutes les 300 s ; changement de `power` ou de `regle.action` | règle d'hiver d'`energy-manager` refaite en GoRules (créneaux lus dans la configuration de la page Toshiba, régulation avec la relance retenue en variable `relance`, délestage à titre indicatif), comparée à `regle` ; aucune action (PROPOSITION § 3) |
+| `chauffe-eau-programme` (prioritaire) | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | programme continu | bloc `DecisionTable` → table `chauffe-eau-observation` version 51 : décision de la règle d'`energy-manager` comparée au mode relu (voulu, raison, écart au journal) ; bloc `Decision` : mode voulu publié sur `…/decision/lg:chauffe-eau` ; aucune action |
+| `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 9 cas de test ; donne aussi `mode_voulu` en texte |
+| `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | observation | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | table `shorai-decision` v50 → `DeadbandP` (relance, état repris au redémarrage) → même table : décision (action et réglages comme `energy-manager`), comparaison avec son texte (journal : écart, consigne, décision, délestage) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action |
+| `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 19 cas de test |
+| `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 
-A3 à A6, `chauffe-eau-observation` et les trois `shorai-3x-observation` sont aussi dans
-`contrib/home-rules/exemples/` avec leurs cas de test (10 fichiers, 63 tests sur 63 avec
-`home-rules verifier exemples/*.json`) ; le service en a 14 (5 actifs, 5 en observation, 4 inactifs).
-Une seule règle en service par fonction (décision de l'utilisateur du 23/12) : pour la bouilloire,
-le chauffe-eau et Shorai-32, le programme est gardé, le graphe passé inactif (table du programme
-ou retour arrière) ; les règles d'`energy-manager` ne sont pas touchées. Boutons et molette en actif : validés par
+A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
+avec leurs cas de test (17 fichiers, 91 tests sur 91 avec `home-rules verifier exemples/*.json`) ;
+le service en a 17 (5 actifs, 5 en observation, 7 inactifs). Une seule règle en service par
+fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
+Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
+Règles d'`energy-manager` reprises (décision de l'utilisateur du 23/12 : chauffe-eau LG et
+Shorai seulement, règles d'`energy-manager` gardées en secours) : les programmes publient leur
+décision en observation ; `energy-manager` n'est pas modifié et continue de piloter. Boutons et molette en actif : validés par
 l'utilisateur ; une exécution et une commande par geste, évaluation 0,2 à 0,6 ms.
 
 Passages en actif du 18/12, avec l'accord de l'utilisateur, sur le relevé de l'observation
@@ -348,6 +352,31 @@ ne sont pas armés ni quand le programme est inactif. Une table introuvable, une
 absente ou qui n'est pas un graphe empêche le chargement du programme (`erreur_chargement` à
 l'enregistrement).
 
+**Bloc `Decision`** (règles reprises d'`energy-manager`) : `appareil` (rôle ou identifiant,
+fixe, lettres, chiffres et `:_.-`), `valeur` (texte, nombre, ou objet JSON écrit en texte
+comme une sortie de `DecisionTable`), `raison` (texte), `valide` (faux → rien n'est publié) →
+`publications`. Le service publie, retenu, QoS 1, sur `<prefixe>/decision/<appareil>`
+(`santuario/home-rules/decision/lg:chauffe-eau`, `…/toshiba:Shorai-31`) :
+`{appareil, valeur, raison, automatisme, etat, ts, periode_s: 60}` — `etat` = celui de
+l'automatisme (`observation` ou `actif`), `ts` en ms Unix ; à chaque changement de valeur ou
+de raison (une entrée au journal, déclencheur `{type: decision, appareil}`) et toutes les 60 s
+sinon. Rien d'un programme inactif ou suspendu, ni d'une valeur inconnue : sans décision
+fraîche, `energy-manager` garde ses propres règles. Valeurs : chauffe-eau `VACATION`,
+`HEAT_PUMP` ou `TURBO` ; Shorai `{action: on|off|free, mode, preset, power_level,
+target_temp, fan}` (réglages absents = non imposés, `free` hors saison ou sans créneau,
+préréglage après relance). Suspension, mode manuel, délestage, démarrages échelonnés, durée
+minimale entre deux bascules de régulation, préparation et garde-fous du chauffe-eau
+(coupure rapide, verrou, grâce au démarrage) restent chez `energy-manager`, qui n'applique
+aujourd'hui aucune décision (phase 5 : interrupteur par appareil, `etat` = `actif` et
+fraîcheur exigés).
+
+**Règle prioritaire** (`santuario.prioritaire: true`, règles d'énergie) : en tête de la liste
+avec l'étiquette « prioritaire » ; confirmation avant tout changement d'état et avant tout
+enregistrement (deux éditeurs) ; alerte (journal du service et Telegram), au plus une par
+30 min et par sujet, quand elle ne se charge pas, que son évaluation ou sa table échoue,
+qu'elle est suspendue, ou qu'un de ses blocs `Decision` n'a rien publié depuis 5 min (10 min
+après un chargement ; puis « décision rétablie ») ; rien pour une règle inactive.
+
 Noms choisis : `lieux.json` porte `noms` (appareil → nom, 80 caractères au plus) ; ce nom
 remplace celui de la passerelle partout (`nom` de `/api/objets`, de l'état lu par les graphes
 et les programmes) ; `/api/objets` garde le nom d'origine dans `nom_source`.
@@ -391,8 +420,8 @@ messages seulement en actif.
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
    (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
    **Phase 4** : les programmes remplacent les graphes (§ 3.2) — `bouilloire-programme`
-   actif, `chauffe-eau-programme` et `shorai-32-programme` en observation à côté
-   d'`energy-manager`, qui pilote. Reste : relevés des écarts avec `energy-manager`, les
+   actif, `chauffe-eau-programme` et `shorai-31/32/33-programme` en observation à côté
+   d'`energy-manager`, qui pilote (décisions publiées : point 7). Reste : relevés des écarts avec `energy-manager`, les
    métriques vers Grafana (quand le nouvel ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
    `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
@@ -408,8 +437,19 @@ messages seulement en actif.
    critiques, nouveaux appareils Matter (capteurs Toshiba : faits, § 3.5). Pour chaque nouvel
    actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`,
    NeoMind), puis l'ajouter à `proprietaire`.
-7. Règles d'`energy-manager` : non migrées ; seulement sur décision de l'utilisateur, après
-   les relevés de parité.
+7. **Règles d'`energy-manager` reprises** (chauffe-eau LG, Shorai ; DEYE, courant de charge et
+   ATS restent dans `energy-manager`) — plan : PLAN-decision-et-regulation.md phases 5 et 6.
+   Fait : décisions publiées en observation (§ 3.2, contrat § 5). Ensuite : relevé de parité,
+   3 jours sans écart inexpliqué par appareil (journal des programmes : `ecart` ; un écart de
+   régulation de moins de 20 min vient de la durée minimale entre deux bascules
+   d'`energy-manager`) ; puis, dans `energy-manager` (déploiement avec l'accord de
+   l'utilisateur) : lecture de `…/decision/<appareil>`, interrupteur
+   `energy-manager`/`automatismes` par appareil, décision appliquée seulement si `etat` =
+   `actif` et fraîche, garde-fous gardés, retour automatique à ses règles sinon ; bascule un
+   appareil à la fois (LG, Shorai-33, 31, 32) avec un essai de retour à chaque fois ; règles
+   d'`energy-manager` gardées en secours. Défaut constaté dans `energy-manager`, non corrigé :
+   `{"target_temp":19}` renvoyé environ toutes les 60 s à Shorai-31 et Shorai-32 depuis le 22/12
+   vers 17:08 et 17:44 UTC (les unités restent à 18 et 20 °C en ECO, texte « Correction : … »).
 
 ## 7. Opérations courantes
 
