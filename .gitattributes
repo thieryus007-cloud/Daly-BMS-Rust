@@ -5,3 +5,6 @@ crates/daly-bms-server/static/vendor/*.css -text
 
 # Fichiers copiés tels quels sur le Pi5 (script sh, unité systemd, Python) : toujours en LF.
 contrib/ble-gateway/* text eol=lf
+
+# Police Inter embarquée dans le crate socle (OFL) : binaire, octets conservés.
+crates/socle/interface/*.woff2 binary

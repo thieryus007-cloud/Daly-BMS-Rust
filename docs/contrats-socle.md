@@ -59,6 +59,8 @@ les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars
 | Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…&instant=…` (traces de la fenêtre, contexte de l'instant) | 3 |
 | Prévision | `santuario/plan/prevision`, retenu, QoS 1, schéma `santuario.prevision/1` (48 h au pas de 15 min, P10/P50/P90 du PV et de la consommation) ; `GET /api/v1/plan/{etat,prevision,qualite}` sur `santuario-planificateur` (127.0.0.1:8096), relayé par home-rules ; outil MCP `prevision` | 4 |
 | Plan | `santuario/plan/energie`, retenu, QoS 1, schéma `santuario.plan/1`, `mode = "ombre"` (aucune commande) ; `GET /api/v1/plan/{energie,ombre}` sur le planificateur, relayé par home-rules ; outil MCP `plan_energie` | 5 (ombre), 6 (entrée des automatismes) |
+| Alarmes (§ 5.2) | `GET /api/v1/alerts/etat`, `POST /api/v1/alerts/etat/{acquitter,sommeil}`, `GET /api/v1/alerts/indicateurs` sur daly-bms-server (`docs/alertes.md` § 14.11) ; événements `alarme_*` sur `santuario/socle/evenements/daly-bms-server` | 7 |
+| Interface | `/socle/barre.js` (barre de navigation, niveaux ISA-101, pastille des alarmes à traiter), `/socle/design-tokens.css` et `/socle/inter.woff2` (police Inter, OFL), servis par daly-bms-server et home-rules depuis le crate `socle` (`crates/socle/interface/`) | 7 |
 
 Le registre est assemblé par home-rules, qui tient le catalogue des appareils, les lieux,
 les noms choisis et la liste des appareils commandables (§ 2.2).
@@ -284,8 +286,9 @@ l'arbitrage est seulement **calculé et affiché**, à côté du comportement r�
 | disponibilité des passerelles (`availability`, `online`) | `disponibilite`, `donnees.disponible` |
 
 Le collecteur applique les lignes Toshiba, les décisions de home-rules et la disponibilité des
-Shorai ; les alarmes de daly-bms-server et le journal de home-rules ne sont pas encore
-collectés.
+Shorai ; le journal de home-rules (exécutions, commandes) n'est pas encore collecté. Les
+alarmes de daly-bms-server arrivent en événements natifs (ci-dessous) : la ligne
+`alert_events` de ce tableau n'a pas d'adaptateur.
 
 **Événements natifs.** daly-bms-server publie un `changement` pour chaque modification des
 règles Toshiba faite depuis la page ou l'API (mode, suspension, créneaux, réglages communs ;
@@ -293,6 +296,18 @@ règles Toshiba faite depuis la page ou l'API (mode, suspension, créneaux, rég
 suspension échue (`auteur: service`), et une `commande` pour chaque commande envoyée depuis
 la page. energy-manager publie, avant chaque commande Toshiba, une `decision` (texte du
 journal de ce cycle, entrées dans `donnees`) et la `commande`, avec le même `trace.id`.
+
+daly-bms-server publie aussi les événements d'alarme : `alarme_declenchee` et
+`alarme_resolue` à chaque ligne du journal des alertes, `alarme_acquittee`,
+`alarme_en_sommeil` et `alarme_reveil` pour les actions de l'opérateur (auteur dans
+`donnees.par`) ; `alarme.instance` porte les étiquettes lisibles (`bms_id=0x01`).
+
+home-rules publie un `changement` (`santuario/socle/evenements/home-rules`) pour chaque
+création, enregistrement, changement d'état, restauration ou suppression d'un automatisme
+(`domaine: automatisme`, versions `v<n>` du journal des versions, `etat_apres`, diff par
+feuille JSON, retour : version à restaurer) et pour chaque modification des lieux
+(`domaine: lieux`) ; `par` : page, adresse et navigateur ; rien n'est publié quand le contenu
+ne change pas.
 
 ### 5.2 Cycle de vie d'une alarme (ISA-18.2)
 
@@ -309,6 +324,12 @@ service » n'est pas repris : une maintenance est une mise en sommeil avec un mo
 | `en_sommeil` | (masquée) | (masquée) | (masquée) | en sommeil | normale, puis réévaluation |
 
 « — » : événement refusé par la validation (`EtatAlarme::apres` rend `None`).
+
+Dans daly-bms-server, l'état est calculé à la demande à partir des alertes déclenchées, du
+journal et des silences ; une mise en sommeil est un silence limité à l'alarme, avec une
+durée et un motif obligatoire ; une maintenance est un silence sur des étiquettes d'appareil ;
+« masquée » reprend les inhibitions du routage (cause racine). Détail et API :
+`docs/alertes.md` § 14.11.
 
 ---
 

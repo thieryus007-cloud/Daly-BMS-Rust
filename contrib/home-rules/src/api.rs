@@ -309,6 +309,12 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
                 ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], socle::interface::JETONS_CSS)
             }),
         )
+        .route(
+            socle::interface::CHEMIN_POLICE,
+            get(|| async {
+                ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=86400")], socle::interface::POLICE_WOFF2)
+            }),
+        )
         .fallback(fichier)
         .layer(middleware::from_fn(entetes))
         .with_state(e)

@@ -63,8 +63,9 @@
   --s-espace-4: 16px;
   --s-ombre: 0 1px 3px rgba(20, 28, 40, 0.08), 0 4px 14px rgba(20, 28, 40, 0.06);
 
-  /* Typographie : chiffres tabulaires pour les valeurs. */
-  --s-police: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Typographie : Inter, la police de l'interface de daly-bms-server (servie localement par
+     les deux services, voir @font-face plus bas) ; chiffres tabulaires pour les valeurs. */
+  --s-police: "Socle Inter", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --s-police-chiffres: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --s-taille: 14px;
   --s-taille-petite: 12px;
@@ -93,4 +94,17 @@ html[data-theme="sombre"] {
   --s-qualite-perimee: #e0a63a;
   --s-qualite-absente: #6e7886;
   --s-ombre: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* Inter 5.3.2 (sous-ensemble latin, graisses 100 à 900), SIL Open Font License 1.1
+   (Inter-OFL.txt) : servie par daly-bms-server et home-rules sous /socle/inter.woff2, sans
+   accès à Internet. Chargée seulement quand un élément l'utilise (barre de navigation). */
+@font-face {
+  font-family: "Socle Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/socle/inter.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }

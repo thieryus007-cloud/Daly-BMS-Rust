@@ -117,6 +117,42 @@
   .al-pre { margin: 0; max-height: 420px; overflow: auto; padding: 0.6rem 0.75rem; background: #0f172a; color: #e2e8f0; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .al-hint { margin: 0.6rem 0 0; font-size: 0.72rem; color: var(--muted); }
   @media (max-width: 700px) { .al-list { max-width: none; } .al-hdr-actions { margin-left: 0; } }
+  /* ── Cycle de vie ISA-18.2 : alarmes en cours et indicateurs ── */
+  .isa-resume { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+  .isa-compte { display: flex; flex-direction: column; min-width: 120px; padding: 0.55rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .isa-compte b { font-size: 1.35rem; line-height: 1.2; }
+  .isa-compte span { font-size: 0.72rem; color: var(--muted); }
+  .isa-compte.a-traiter b { color: var(--s-alarme-haute, #ef6c00); }
+  .isa-compte.critique b { color: var(--s-alarme-critique, #d32f2f); }
+  .isa-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.9rem; }
+  .isa-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .isa-table th { text-align: left; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); }
+  .isa-table td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .isa-table tr:last-child td { border-bottom: none; }
+  .isa-prio { width: 4px; padding: 0 !important; }
+  .isa-prio.critical { background: var(--s-alarme-critique, #d32f2f); }
+  .isa-prio.warning { background: var(--s-alarme-haute, #ef6c00); }
+  .isa-etat { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+  .isa-etat.active_non_acquittee { background: var(--s-alarme-critique, #d32f2f); color: var(--s-alarme-texte-sur, #fff); }
+  .isa-etat.revenue_non_acquittee { border-color: var(--s-alarme-haute, #ef6c00); color: var(--s-alarme-haute, #ef6c00); }
+  .isa-etat.active_acquittee { background: var(--surface2); color: var(--text); border-color: var(--border); }
+  .isa-etat.en_sommeil { border-color: var(--s-alarme-sommeil, #7e57c2); color: var(--s-alarme-sommeil, #7e57c2); }
+  .isa-sous { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 0.15rem; }
+  .isa-boutons { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .isa-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; padding: 0.75rem; margin-bottom: 0.9rem; }
+  .isa-form .al-field { display: flex; flex-direction: column; gap: 0.2rem; }
+  .isa-vide { padding: 1.5rem; text-align: center; color: var(--muted); }
+  .isa-kpi { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+  .isa-kpi .isa-compte { min-width: 0; }
+  .isa-kpi .hors-cible b { color: var(--s-alarme-haute, #ef6c00); }
+  .isa-barres { display: flex; align-items: flex-end; gap: 3px; height: 140px; padding: 0.5rem 0 0; border-bottom: 1px solid var(--border); }
+  .isa-barre { flex: 1; display: flex; flex-direction: column-reverse; min-width: 4px; height: 100%; }
+  .isa-barre i { display: block; width: 100%; }
+  .isa-barre i.w { background: var(--s-alarme-haute, #ef6c00); }
+  .isa-barre i.c { background: var(--s-alarme-critique, #d32f2f); }
+  .isa-axe { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--muted); margin-top: 0.25rem; }
+  .isa-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin-top: 1rem; }
+  .isa-titre { font-size: 0.8rem; font-weight: 700; margin: 0 0 0.5rem; }
 </style>
 {% endblock %}
 
@@ -144,12 +180,71 @@
 
 <div class="al-tabs" role="tablist" aria-label="Vues des alertes">
   <button type="button" class="al-tab" role="tab" id="tab-graphe" aria-controls="panel-graphe" aria-selected="true">Graphe</button>
+  <button type="button" class="al-tab" role="tab" id="tab-encours" aria-controls="panel-encours" aria-selected="false" tabindex="-1">En cours <span id="isa-onglet-n" class="al-chip chip-crit" hidden></span></button>
+  <button type="button" class="al-tab" role="tab" id="tab-indicateurs" aria-controls="panel-indicateurs" aria-selected="false" tabindex="-1">Indicateurs</button>
   <button type="button" class="al-tab" role="tab" id="tab-journal" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Journal</button>
 </div>
 
 <!-- Onglet principal : règles en graphe, lecture et édition -->
 <section id="panel-graphe" role="tabpanel" aria-labelledby="tab-graphe">
   <div id="al-editor"><div class="bms-card al-empty">Chargement…</div></div>
+</section>
+
+<!-- Onglet En cours : cycle de vie ISA-18.2 (docs/contrats-socle.md § 5.2) -->
+<section id="panel-encours" role="tabpanel" aria-labelledby="tab-encours" hidden>
+  <div id="isa-resume" class="isa-resume"></div>
+  <div class="isa-actions">
+    <button type="button" class="al-btn" id="isa-ack-revenues" hidden>Acquitter les alarmes revenues</button>
+    <button type="button" class="al-btn" id="isa-maint-ouvrir" aria-expanded="false" aria-controls="isa-maint">Maintenance…</button>
+    <span class="al-fhint" id="isa-msg" role="status"></span>
+  </div>
+  <form id="isa-maint" class="bms-card isa-form" hidden>
+    <div class="al-field" style="flex:2 1 260px;">
+      <label for="isa-maint-filtres">Filtres (un par ligne)</label>
+      <textarea id="isa-maint-filtres" class="al-input" rows="2" placeholder='bms_id="0x02"'></textarea>
+      <span class="al-fhint">Toutes les alarmes dont les étiquettes correspondent sont mises en sommeil.</span>
+    </div>
+    <div class="al-field">
+      <label for="isa-maint-duree">Durée</label>
+      <select id="isa-maint-duree" class="al-input"></select>
+    </div>
+    <div class="al-field" style="flex:2 1 220px;">
+      <label for="isa-maint-motif">Motif (obligatoire)</label>
+      <input id="isa-maint-motif" class="al-input" maxlength="200" placeholder="Remplacement d'une cellule du pack 2">
+    </div>
+    <button type="submit" class="al-btn">Mettre en maintenance</button>
+  </form>
+  <div id="isa-liste" class="bms-card"><div class="isa-vide">Chargement…</div></div>
+  <p class="al-fhint" style="margin-top:0.6rem;">
+    Cycle ISA-18.2 : une alarme active non acquittée demande une action ; acquittée, elle reste visible tant
+    qu'elle est active ; revenue à la normale sans acquittement, elle attend l'acquittement. En sommeil, elle
+    n'est plus notifiée jusqu'à la fin de la durée (ou au réveil). « Masquée par » : une cause racine active
+    la couvre (inhibition du routage).
+  </p>
+</section>
+
+<!-- Onglet Indicateurs : charge d'alarmes (ISA-18.2) -->
+<section id="panel-indicateurs" role="tabpanel" aria-labelledby="tab-indicateurs" hidden>
+  <div class="isa-actions">
+    <label class="al-fhint" for="isa-jours">Période</label>
+    <select id="isa-jours" class="al-input" style="width:auto;">
+      <option value="7">7 jours</option>
+      <option value="30">30 jours</option>
+      <option value="90">90 jours</option>
+    </select>
+    <span class="al-fhint" id="isa-ind-msg" role="status"></span>
+  </div>
+  <div id="isa-kpi" class="isa-kpi"></div>
+  <div class="bms-card" style="padding:0.9rem;">
+    <h3 class="isa-titre">Alarmes par jour</h3>
+    <div id="isa-barres" class="isa-barres" role="img" aria-label="Déclenchements par jour"></div>
+    <div id="isa-axe" class="isa-axe"></div>
+  </div>
+  <div class="isa-grille">
+    <div class="bms-card" style="padding:0.9rem;"><h3 class="isa-titre">Top 10 des alarmes</h3><div id="isa-top"></div></div>
+    <div class="bms-card" style="padding:0.9rem;"><h3 class="isa-titre">Alarmes battantes</h3><div id="isa-battantes"></div></div>
+    <div class="bms-card" style="padding:0.9rem;"><h3 class="isa-titre">Alarmes permanentes</h3><div id="isa-permanentes"></div></div>
+  </div>
 </section>
 
 <!-- Onglet Journal -->
@@ -358,7 +453,12 @@ function resetFilters() {
 }
 
 // ── Onglets : Graphe (principal) et Journal (#journal) ─────────────────────────
-const AL_TABS = ['graphe', 'journal'];
+const AL_TABS = ['graphe', 'encours', 'indicateurs', 'journal'];
+// Onglet désigné par l'adresse : #encours, #indicateurs, #journal ; sinon le Graphe.
+function tabFromHash() {
+  const h = location.hash.slice(1);
+  return AL_TABS.includes(h) ? h : 'graphe';
+}
 function showTab(name, focus) {
   for (const t of AL_TABS) {
     const on = t === name;
@@ -368,8 +468,10 @@ function showTab(name, focus) {
     document.getElementById('panel-' + t).hidden = !on;
     if (on && focus) tab.focus();
   }
+  if (name !== 'graphe' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (name === 'graphe' && location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (window.socleBarre && window.socleBarre.marquer) window.socleBarre.marquer();
   if (name === 'journal') {
-    if (location.hash !== '#journal') history.replaceState(null, '', '#journal');
     loadAlerts();
     if (!journalTimer) journalTimer = setInterval(loadAlerts, 30000);
   } else if (journalTimer) {
@@ -392,12 +494,12 @@ if (document.getElementById('tab-graphe')) {
       if (j != null) { e.preventDefault(); showTab(AL_TABS[j], true); }
     });
   }
-  showTab(location.hash === '#journal' ? 'journal' : 'graphe', false);
-  // Adresse changée sans rechargement (lien interne, précédent/suivant) : #journal
-  // ouvre le Journal, toute autre adresse ramène au Graphe.
+  showTab(tabFromHash(), false);
+  // Adresse changée sans rechargement (lien interne, barre, précédent/suivant) : l'onglet
+  // désigné s'ouvre, toute autre adresse ramène au Graphe.
   window.addEventListener('hashchange', () => {
-    const journal = location.hash === '#journal';
-    if (journal === document.getElementById('panel-journal').hidden) showTab(journal ? 'journal' : 'graphe', false);
+    const t = tabFromHash();
+    if (document.getElementById('panel-' + t).hidden) showTab(t, false);
   });
 }
 </script>
@@ -406,5 +508,8 @@ if (document.getElementById('tab-graphe')) {
 </script>
 <script>
 {% include "alerts_editor.js" %}
+</script>
+<script>
+{% include "alerts_isa.js" %}
 </script>
 {% endblock %}

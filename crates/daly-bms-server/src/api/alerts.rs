@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
 use crate::state::AppState;
+use crate::socle_evenements::Origine;
 use crate::bridges::alert_routing::{Labels, RoutingCfg, Silence};
+use crate::bridges::alerts::isa::{EtatIsa, Indicateurs};
 use crate::bridges::alert_rules::{RuleCfg, RulesFile};
 use crate::bridges::alerts::{
     render_rules, AlertEventRow, AlertRulesStatus, AlertStats, RoutingPreview, RoutingStatus, RulesVersion,
@@ -412,6 +414,7 @@ pub struct SilenceResponse {
 /// `POST /api/v1/alerts/silences`
 pub async fn create_silence(
     State(state): State<AppState>,
+    origine: Origine,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<SilenceResponse>, (StatusCode, Json<SilenceResponse>)> {
     let fail = |code, errors| (code, Json(SilenceResponse { ok: false, errors, silence: None }));
@@ -421,7 +424,11 @@ pub async fn create_silence(
         .ok_or_else(|| fail(StatusCode::SERVICE_UNAVAILABLE, vec!["AlertEngine désactivé".into()]))?;
     let req: SilenceRequest = serde_json::from_value(body)
         .map_err(|e| fail(StatusCode::UNPROCESSABLE_ENTITY, vec![format!("requête : {e}")]))?;
-    let res = spawn_blocking(move || engine.create_silence(req.matchers, req.duration_secs, req.comment))
+    let res = spawn_blocking(move || {
+        let s = engine.create_silence(req.matchers, req.duration_secs, req.comment)?;
+        engine.publier_sommeil(&s, &origine.0);
+        Ok(s)
+    })
         .await
         .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, vec![e.to_string()]))?;
     match res {
@@ -442,10 +449,11 @@ pub struct ExpireResponse {
 /// `POST /api/v1/alerts/silences/{id}/expire`
 pub async fn expire_silence(
     State(state): State<AppState>,
+    origine: Origine,
     Path(id): Path<i64>,
 ) -> Result<Json<ExpireResponse>, (StatusCode, String)> {
     let engine = engine_of(&state)?;
-    let res = spawn_blocking(move || engine.expire_silence(id))
+    let res = spawn_blocking(move || engine.lever_silence(id, &origine.0))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -488,4 +496,127 @@ pub async fn send_daily_report(
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
     Ok(Json(DailyReportResponse { text, sent: true }))
+}
+
+// =============================================================================
+// Cycle de vie ISA-18.2 (docs/contrats-socle.md § 5.2)
+// =============================================================================
+
+#[derive(Deserialize)]
+pub struct EtatQuery {
+    /// `true` : compteurs seulement (pastille de la barre de navigation).
+    resume: Option<bool>,
+}
+
+/// État de chaque alarme active ou revenue sans acquittement, et compteurs.
+///
+/// `GET /api/v1/alerts/etat`
+pub async fn etat_alarmes(
+    State(state): State<AppState>,
+    Query(q): Query<EtatQuery>,
+) -> Result<Json<EtatIsa>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    let mut e = spawn_blocking(move || engine.etat_isa())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if q.resume == Some(true) {
+        e.alarmes.clear();
+    }
+    Ok(Json(e))
+}
+
+#[derive(Deserialize)]
+pub struct AcquitterRequest {
+    regle:    Option<String>,
+    #[serde(default)]
+    instance: String,
+    /// `true` : toutes les alarmes revenues sans acquittement (pas les actives).
+    #[serde(default)]
+    revenues: bool,
+}
+
+#[derive(Serialize)]
+pub struct AcquitterResponse {
+    pub ok:        bool,
+    /// Déclenchements acquittés dans le journal.
+    pub acquittes: usize,
+}
+
+/// Acquitte une alarme (`{regle, instance}`) ou toutes les alarmes revenues
+/// (`{revenues: true}`).
+///
+/// `POST /api/v1/alerts/etat/acquitter`
+pub async fn acquitter_alarme(
+    State(state): State<AppState>,
+    origine: Origine,
+    Json(req): Json<AcquitterRequest>,
+) -> Result<Json<AcquitterResponse>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    if !req.revenues && req.regle.as_deref().is_none_or(|r| r.trim().is_empty()) {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, "règle manquante".to_string()));
+    }
+    let n = spawn_blocking(move || match req.regle {
+        Some(r) if !req.revenues => engine.acquitter_alarme(&r, &req.instance, &origine.0),
+        _ => engine.acquitter_revenues(&origine.0),
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(AcquitterResponse { ok: true, acquittes: n }))
+}
+
+#[derive(Deserialize)]
+pub struct SommeilRequest {
+    regle:    String,
+    #[serde(default)]
+    instance: String,
+    duree_s:  u64,
+    motif:    String,
+}
+
+/// Met une alarme en sommeil pour une durée avec un motif : silence limité à sa règle et
+/// à son instance (le lever par `silences/{id}/expire` la réveille).
+///
+/// `POST /api/v1/alerts/etat/sommeil`
+pub async fn endormir_alarme(
+    State(state): State<AppState>,
+    origine: Origine,
+    Json(req): Json<SommeilRequest>,
+) -> Result<Json<SilenceResponse>, (StatusCode, Json<SilenceResponse>)> {
+    let fail = |code, errors| (code, Json(SilenceResponse { ok: false, errors, silence: None }));
+    let engine = state
+        .alert_engine
+        .clone()
+        .ok_or_else(|| fail(StatusCode::SERVICE_UNAVAILABLE, vec!["AlertEngine désactivé".into()]))?;
+    let res = spawn_blocking(move || engine.endormir_alarme(&req.regle, &req.instance, req.duree_s, &req.motif, &origine.0))
+        .await
+        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, vec![e.to_string()]))?;
+    match res {
+        Ok(s) => Ok(Json(SilenceResponse { ok: true, errors: vec![], silence: Some(s) })),
+        Err(errors) => Err(fail(StatusCode::UNPROCESSABLE_ENTITY, errors)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct IndicateursQuery {
+    /// Période en jours (1 à 90, défaut 7).
+    jours: Option<i64>,
+}
+
+/// Indicateurs ISA-18.2 : alarmes par jour, avalanches, permanentes, battantes, top 10,
+/// acquittement.
+///
+/// `GET /api/v1/alerts/indicateurs`
+pub async fn indicateurs_alarmes(
+    State(state): State<AppState>,
+    Query(q): Query<IndicateursQuery>,
+) -> Result<Json<Indicateurs>, (StatusCode, String)> {
+    let engine = engine_of(&state)?;
+    let jours = q.jours.unwrap_or(7);
+    let r = spawn_blocking(move || engine.indicateurs_isa(jours))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(r))
 }

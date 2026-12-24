@@ -35,6 +35,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tracing::{debug, error, info, warn};
 
+/// Cycle de vie ISA-18.2 (état, acquittement par alarme, mise en sommeil, indicateurs).
+#[path = "alerts_isa.rs"]
+pub mod isa;
+
 /// Silences terminés gardés en base (affichage « récents » : 7 jours).
 const SILENCE_KEEP_MS: i64 = 30 * 24 * 3600 * 1000;
 const SILENCE_RECENT_MS: i64 = 7 * 24 * 3600 * 1000;
@@ -528,6 +532,8 @@ pub struct AlertEngine {
     router:   Mutex<RouterState>,
     /// Renseigné par le pont MQTT à son démarrage.
     mqtt:     OnceLock<MqttOut>,
+    /// Alarmes mises en sommeil, par silence : leur réveil est publié quand il se termine.
+    endormies: Mutex<HashMap<i64, Vec<isa::FaitAlarme>>>,
 }
 
 /// Événement d'une règle native, collecté sous le verrou puis traité hors verrou.
@@ -666,6 +672,7 @@ impl AlertEngine {
             silences: Mutex::new(silences),
             router:   Mutex::new(RouterState::default()),
             mqtt:     OnceLock::new(),
+            endormies: Mutex::new(HashMap::new()),
         });
         Ok(engine)
     }
@@ -754,6 +761,7 @@ impl AlertEngine {
     /// Tâche périodique du routage : groupes échus, fins de silence, rappels.
     pub(crate) async fn router_tick(&self) {
         let now = now_ms();
+        self.reveils_echus(now);
         let routing = self.routing();
         let silences = self.current_silences(now);
         let busy = !self.router.lock().unwrap().is_idle() || routing.has_repeat();
@@ -1098,8 +1106,15 @@ impl AlertEngine {
         }
         let engine = self.clone();
         let res = tokio::task::spawn_blocking(move || {
+            let now = now_ms();
+            let silences = engine.current_silences(now);
             let mut db = engine.db.lock().unwrap();
-            apply_ops(&mut db, &ops)
+            apply_ops(&mut db, &ops)?;
+            // Événements natifs du socle (déclenchée, résolue), état ISA-18.2 après l'écriture.
+            let faits = isa::faits_journal(&db, &ops, &silences, now);
+            drop(db);
+            engine.publier_socle(&faits, now);
+            Ok::<(), rusqlite::Error>(())
         })
         .await;
         match res {

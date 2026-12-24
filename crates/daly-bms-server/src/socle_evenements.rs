@@ -32,6 +32,11 @@ fn suivant() -> u64 {
     N.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Identifiant d'un événement natif (`daly-<ts>-<n>`, unique pour le service).
+pub fn identifiant(ts: i64) -> String {
+    format!("daly-{ts}-{}", suivant())
+}
+
 /// Origine d'un appel de l'API : page (en-tête `Referer`), adresse et navigateur.
 /// L'extraction n'échoue jamais.
 #[derive(Debug, Clone)]

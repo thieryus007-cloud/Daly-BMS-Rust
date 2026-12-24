@@ -7,6 +7,12 @@
 
 pub const CHEMIN_JETONS: &str = "/socle/design-tokens.css";
 pub const CHEMIN_BARRE: &str = "/socle/barre.js";
+pub const CHEMIN_POLICE: &str = "/socle/inter.woff2";
+
+/// Police Inter 5.3.2, sous-ensemble latin variable (graisses 100 à 900), SIL Open Font
+/// License 1.1 (`interface/Inter-OFL.txt`) : police de la barre, comme l'interface de
+/// daly-bms-server, servie sans accès à Internet.
+pub const POLICE_WOFF2: &[u8] = include_bytes!("../interface/inter-latin.woff2");
 
 /// Jetons de conception (variables CSS `--s-…`), thèmes clair et sombre.
 pub const JETONS_CSS: &str = include_str!("../interface/design-tokens.css");
@@ -25,7 +31,7 @@ mod tests {
     /// Chaque page de la barre, par service.
     fn pages() -> Vec<(String, String)> {
         let mut v = Vec::new();
-        for l in BARRE_JS.lines().filter(|l| l.contains("pages:") || l.trim().starts_with("['")) {
+        for l in BARRE_JS.lines().filter(|l| l.contains("pages:") || l.trim().starts_with("['") || l.trim().starts_with("[\"")) {
             for (service, marque) in [("daly", "DALY + '"), ("home-rules", "HR + '")] {
                 for (i, _) in l.match_indices(marque) {
                     let reste = &l[i + marque.len()..];
@@ -40,10 +46,18 @@ mod tests {
     #[test]
     fn barre_relie_les_deux_services() {
         let p = pages();
-        assert_eq!(p.len(), 19, "{p:?}");
+        assert_eq!(p.len(), 22, "{p:?}");
         let daly: Vec<&str> = p.iter().filter(|(s, _)| s == "daly").map(|(_, c)| c.as_str()).collect();
         let hr: Vec<&str> = p.iter().filter(|(s, _)| s == "home-rules").map(|(_, c)| c.as_str()).collect();
-        for c in ["/dashboard", "/dashboard/visualization", "/dashboard/alerts", "/dashboard/toshiba", "/dashboard/logs"] {
+        for c in [
+            "/dashboard",
+            "/dashboard/visualization",
+            "/dashboard/alerts",
+            "/dashboard/alerts#encours",
+            "/dashboard/alerts#indicateurs",
+            "/dashboard/toshiba",
+            "/dashboard/logs",
+        ] {
             assert!(daly.contains(&c), "{c} absent : {daly:?}");
         }
         for c in ["/#/automatismes", "/#/appareils", "/#/journal", "/#/energie", "/#/changements"] {
@@ -62,5 +76,9 @@ mod tests {
             assert!(JETONS_CSS.contains(v), "{v}");
         }
         assert!(BALISES_HEAD.contains(CHEMIN_JETONS) && BALISES_HEAD.contains(CHEMIN_BARRE));
+        // La police de la barre est servie par les deux services et déclarée dans les jetons.
+        assert_eq!(&POLICE_WOFF2[..4], b"wOF2");
+        assert!(JETONS_CSS.contains(CHEMIN_POLICE) && JETONS_CSS.contains("--s-police: \"Socle Inter\""));
+        assert!(BARRE_JS.contains("var(--s-police"));
     }
 }

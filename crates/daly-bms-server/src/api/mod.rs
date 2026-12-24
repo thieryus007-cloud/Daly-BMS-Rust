@@ -185,6 +185,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/alerts/routing/preview",   post(alerts::preview_routing))
         .route("/api/v1/alerts/silences",          get(alerts::list_silences).post(alerts::create_silence))
         .route("/api/v1/alerts/silences/{id}/expire", post(alerts::expire_silence))
+        .route("/api/v1/alerts/etat",              get(alerts::etat_alarmes))
+        .route("/api/v1/alerts/etat/acquitter",    post(alerts::acquitter_alarme))
+        .route("/api/v1/alerts/etat/sommeil",      post(alerts::endormir_alarme))
+        .route("/api/v1/alerts/indicateurs",       get(alerts::indicateurs_alarmes))
         .route("/api/v1/alerts/daily-report",      get(alerts::preview_daily_report))
         .route("/api/v1/alerts/daily-report/send", post(alerts::send_daily_report))
 

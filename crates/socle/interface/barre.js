@@ -14,6 +14,10 @@
  *   N4 diagnostic.
  * Les deux services sont sur le même hôte : daly-bms-server sur le port 8080, home-rules
  * sur le port 8092.
+ *
+ * Le groupe Alarmes porte une pastille : nombre d'alarmes à traiter (actives ou revenues
+ * sans acquittement, hors sommeil), lu toutes les 30 s sur /api/v1/alerts/etat de
+ * daly-bms-server ; rouge s'il y en a une critique.
  */
 (function () {
   'use strict';
@@ -46,7 +50,12 @@
       ['Automatismes', HR + '/#/automatismes'],
       ['Journal des évaluations', HR + '/#/journal']
     ] },
-    { titre: 'Alarmes', niveau: 2, pages: [['Alarmes', DALY + '/dashboard/alerts']] },
+    { titre: 'Alarmes', niveau: 2, pages: [
+      ['Alarmes en cours', DALY + '/dashboard/alerts#encours'],
+      ['Indicateurs', DALY + '/dashboard/alerts#indicateurs'],
+      ["Règles d'alerte", DALY + '/dashboard/alerts'],
+      ['Journal des alarmes', DALY + '/dashboard/alerts#journal']
+    ] },
     { titre: 'Changements', niveau: 2, pages: [['Changements', HR + '/#/changements']] },
     { titre: 'Diagnostic', niveau: 4, pages: [
       ['Monitoring', DALY + '/dashboard/monitor'],
@@ -115,9 +124,9 @@
     'body{padding-top:var(--socle-barre-h)!important}',
     '#socle-barre{position:fixed;top:0;left:0;right:0;height:' + HAUTEUR + 'px;z-index:2147483000;display:flex;align-items:center;gap:2px;',
     'padding:0 10px;background:var(--s-barre-fond,#1d2430);color:var(--s-barre-texte,#d7dde6);',
-    'font:13px/1 var(--s-police,system-ui,sans-serif);box-shadow:0 1px 0 rgba(0,0,0,.35);box-sizing:border-box}',
+    'font:500 13px/1 var(--s-police,system-ui,sans-serif);letter-spacing:.01em;box-shadow:0 1px 0 rgba(0,0,0,.35);box-sizing:border-box}',
     '#socle-barre *{box-sizing:border-box}',
-    '#socle-barre .sb-marque{font-weight:600;letter-spacing:.02em;margin-right:10px;white-space:nowrap;color:inherit;text-decoration:none}',
+    '#socle-barre .sb-marque{font-weight:700;letter-spacing:.02em;margin-right:10px;white-space:nowrap;color:inherit;text-decoration:none}',
     '#socle-barre .sb-groupe{position:relative}',
     '#socle-barre .sb-bouton{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;height:' + HAUTEUR + 'px;padding:0 10px;color:inherit;white-space:nowrap}',
     '#socle-barre .sb-bouton:hover,#socle-barre .sb-bouton:focus-visible,#socle-barre .sb-groupe.ouvert>.sb-bouton{background:var(--s-barre-survol,#2b3442)}',
@@ -131,6 +140,10 @@
     '#socle-barre .sb-menu a[aria-current=page]{box-shadow:inset 3px 0 0 var(--s-accent,#7fb0ff);font-weight:600}',
     '#socle-barre .sb-ici{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--s-barre-attenue,#8f9aab);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '#socle-barre .sb-ici b{color:var(--s-barre-texte,#d7dde6);font-weight:500}',
+    '#socle-barre .sb-pastille{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;',
+    'background:var(--s-alarme-haute,#ef6c00);color:var(--s-alarme-texte-sur,#fff);font-size:11px;font-weight:700}',
+    '#socle-barre .sb-pastille.critique{background:var(--s-alarme-critique,#d32f2f)}',
+    '#socle-barre .sb-pastille[hidden]{display:none}',
     '@media (max-width:900px){#socle-barre .sb-ici{display:none}#socle-barre .sb-n{display:none}}',
     '@media (max-width:640px){#socle-barre .sb-bouton{padding:0 6px}#socle-barre .sb-marque{display:none}}',
     '@media print{#socle-barre{display:none}body{padding-top:0!important}}'
@@ -197,6 +210,33 @@
     });
     window.addEventListener('hashchange', marquer);
     marquer();
+    pastille();
+  }
+
+  /* Pastille du groupe Alarmes : alarmes à traiter (actives ou revenues non acquittées). */
+  function pastille() {
+    var bouton = document.querySelector('#socle-barre .sb-groupe[data-groupe="Alarmes"] .sb-bouton');
+    if (!bouton || !window.fetch) return;
+    var p = element('span', { class: 'sb-pastille', hidden: '' });
+    bouton.appendChild(p);
+    function lire() {
+      if (document.hidden) return;
+      fetch(DALY + '/api/v1/alerts/etat?resume=true', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (e) {
+          var r = e && e.resume;
+          if (!r || !r.a_traiter) { p.hidden = true; return; }
+          p.hidden = false;
+          p.textContent = String(r.a_traiter);
+          p.className = 'sb-pastille' + (r.critiques_a_traiter ? ' critique' : '');
+          p.title = r.a_traiter + ' alarme(s) à traiter : ' + r.active_non_acquittee + ' active(s) non acquittée(s), ' +
+            r.revenue_non_acquittee + ' revenue(s) non acquittée(s)' + (r.en_sommeil ? ' ; ' + r.en_sommeil + ' en sommeil' : '');
+        })
+        .catch(function () { p.hidden = true; });
+    }
+    lire();
+    setInterval(lire, 30000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) lire(); });
   }
 
   /* Groupe, page et niveau de la page affichée. */
@@ -221,7 +261,7 @@
     }
   }
 
-  window.socleBarre = { menu: MENU, pageCourante: pageCourante };
+  window.socleBarre = { menu: MENU, pageCourante: pageCourante, marquer: function () { if (document.getElementById('socle-barre')) marquer(); } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', construire);
   else construire();

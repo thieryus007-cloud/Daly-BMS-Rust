@@ -728,7 +728,9 @@ icône cloche). L'ancienne adresse `/dashboard/alerts/graph` redirige vers cette
 N alerte(s) déclenchée(s), dont celles des règles PromQL en observation ; vert : aucune) ; mode des
 règles PromQL (observation, notifications actives, désactivées) ; intervalle et dernière évaluation.
 
-La page a deux onglets.
+La page a quatre onglets : Graphe (sans fragment), En cours (`#encours`), Indicateurs
+(`#indicateurs`) et Journal (`#journal`). La barre de navigation commune (groupe Alarmes)
+ouvre chacun d'eux ; sa pastille donne le nombre d'alarmes à traiter.
 
 ### Onglet « Graphe » (principal)
 
@@ -806,6 +808,32 @@ bibliothèque depuis Internet.
 - Changer l'identifiant d'une règle la traite comme une nouvelle règle : son état et ses
   instances repartent de zéro.
 
+### Onglet « En cours » (`#encours`)
+
+Le cycle de vie ISA-18.2 des alarmes ([§14.11](#1411-cycle-de-vie-isa-182)) :
+
+- **Compteurs** : à traiter (actives non acquittées et revenues non acquittées, hors
+  sommeil), dont critiques, puis chaque état, les alarmes masquées par une cause racine et
+  les silences actifs. L'onglet porte le nombre d'alarmes à traiter.
+- **Liste** : une ligne par alarme active ou revenue sans acquittement, la plus urgente
+  d'abord (active non acquittée, revenue non acquittée, active acquittée, en sommeil ; puis
+  critique avant avertissement). Barre de priorité (critique, avertissement), état, règle et
+  étiquettes, « Masquée par » quand une inhibition du routage la couvre, début, valeur.
+- **Actions** : « Acquitter » (tous les déclenchements non acquittés de l'alarme),
+  « Mettre en sommeil… » (durée de 30 min à 7 jours, motif obligatoire), « Réveiller » (lève
+  le silence qui l'endort), « Acquitter les alarmes revenues » (pas les actives).
+- **Maintenance…** : filtres d'étiquettes (un par ligne, ex. `bms_id="0x02"`), durée et motif
+  obligatoire ; toutes les alarmes couvertes sont mises en sommeil (silence du routage).
+- Rafraîchissement toutes les 15 s tant que l'onglet est affiché.
+
+### Onglet « Indicateurs » (`#indicateurs`)
+
+Charge d'alarmes sur 7, 30 ou 90 jours : déclenchements et moyenne par jour (cible 144, une
+alarme par 10 minutes), pointe en 10 minutes et avalanches (plus de 10 en 10 minutes),
+alarmes permanentes (actives depuis plus de 24 h), battantes (3 déclenchements ou plus en
+1 minute), part acquittée et délai médian d'acquittement ; barres par jour (critiques et
+avertissements) ; top 10, battantes et permanentes. Une valeur hors cible est en orange.
+
 ### Onglet « Journal » (`#journal`)
 
 - **Stats bar** (4 tuiles, selon le filtre d'origine) : déclenchements (total du journal),
@@ -820,7 +848,7 @@ bibliothèque depuis Internet.
 « AlertEngine désactivé », sans onglets.
 
 Les templates Askama sont compilés dans le binaire (`templates/alerts.html`, qui inclut
-`templates/alerts_routing.js` et `templates/alerts_editor.js`). Tout changement de template
+`templates/alerts_routing.js`, `templates/alerts_editor.js` et `templates/alerts_isa.js`). Tout changement de template
 nécessite `make build-arm` et un redéploiement du binaire. Ces fichiers passent par Askama :
 jamais deux accolades ouvrantes de suite, ni une accolade ouvrante suivie de `%` ou `#`, dans le
 JavaScript ou le CSS.
@@ -1330,12 +1358,60 @@ Sans authentification, réseau local uniquement.
 | `POST /api/v1/alerts/silences` | Corps : `{"matchers": ["bms_id=\"0x02\""], "duration_secs": 7200, "comment": "maintenance"}`. Crée un silence qui commence maintenant → `{"ok": true, "errors": [], "silence": {…}}` ; invalide → 422 `{"ok": false, "errors": [...], "silence": null}` |
 | `POST /api/v1/alerts/silences/{id}/expire` | Lève le silence → `{"ok": true, "changed": true}` (`false` : déjà terminé) ; inconnu → 404 |
 
+Créer ou lever un silence publie la mise en sommeil ou le réveil des alarmes qu'il couvre
+([§14.11](#1411-cycle-de-vie-isa-182)).
+
 Une alerte de `firing` : `rule`, `description`, `severity`, `origin`, `labels` (instance),
 `since_ms`, `value`, `routable` (`false` : PromQL en observation), `silenced_by` (n° du silence),
 `inhibited_by` (n° de l'inhibition, à partir de 1), `held` (déclenchement retenu en attente
 d'envoi), `routes` (routes effectives : `name`, `receivers`, `group_by`, `group_wait_secs`,
 `repeat_secs`, `send_resolved`). Une décision : `at_ms`, `rule`, `instance`, `kind` (`fired`,
 `resolved`, `reminder`, `released`), `outcome` (texte), `routes`.
+
+### 14.11 Cycle de vie ISA-18.2
+
+Les états de la norme (`docs/contrats-socle.md` § 5.2), calculés à la demande
+(`bridges/alerts_isa.rs`, sous-module d'`alerts`) à partir des alertes déclenchées, du
+journal et des silences :
+
+| État | Condition |
+|---|---|
+| `active_non_acquittee` | déclenchée, dernier déclenchement non acquitté |
+| `active_acquittee` | déclenchée, dernier déclenchement acquitté |
+| `revenue_non_acquittee` | effacée, dernier déclenchement non acquitté (tout le journal) |
+| `en_sommeil` | un silence actif couvre ses étiquettes (`rule`, `severity`, `origin`, instance) |
+
+Une alarme normale (effacée et acquittée) n'est pas listée. « Masquée par » : une autre
+alarme déclenchée qui l'inhibe (inhibitions du routage, §14.8). L'état « hors service » de la
+norme n'est pas repris : une maintenance est un silence avec un motif.
+
+**Mise en sommeil** : un silence limité à l'alarme (`rule="…"` et chaque étiquette de
+l'instance), durée de 60 s à 30 jours, motif obligatoire. **Acquittement** : tous les
+déclenchements non acquittés de l'alarme (l'acquittement d'une ligne du Journal reste
+possible).
+
+Sans authentification, réseau local uniquement.
+
+| Requête | Effet |
+|---------|-------|
+| `GET /api/v1/alerts/etat` | `{ts_ms, resume, alarmes}` ; `resume` : `active_non_acquittee`, `active_acquittee`, `revenue_non_acquittee`, `en_sommeil`, `masquees`, `a_traiter`, `critiques_a_traiter`, `silences_actifs` ; une alarme : `regle`, `description`, `severite`, `origine`, `instance` (clé JSON des étiquettes), `etiquettes` (lisibles), `etat`, `active`, `acquittee`, `non_acquittes`, `depuis_ms`, `valeur`, `sommeil` (`{silence, jusqu_ms, motif}`), `masquee_par`. `?resume=true` : compteurs seulement (pastille de la barre) |
+| `POST /api/v1/alerts/etat/acquitter` | Corps : `{"regle": "cell_ovp", "instance": "{\"bms_id\":\"0x01\"}"}` ou `{"revenues": true}` (alarmes revenues, pas les actives) → `{"ok": true, "acquittes": n}` (déclenchements acquittés) ; règle absente → 422 |
+| `POST /api/v1/alerts/etat/sommeil` | Corps : `{"regle", "instance", "duree_s", "motif"}` → `{"ok": true, "errors": [], "silence": {…}}` ; motif vide, instance illisible ou durée hors bornes → 422 |
+| `GET /api/v1/alerts/indicateurs?jours=7` | Période de 1 à 90 jours : `total`, `critiques`, `avertissements`, `moyenne_par_jour`, `par_jour` (`jour` local, `total`, `critiques`, `avertissements`, jours sans alarme compris), `pointe_10min` (`debut_ms`, `nombre`), `periodes_avalanche`, `permanentes`, `battantes` (`rafales`, `declenchements`), `top10` (`nombre`, `part_pct`), `acquittement` (`acquittes`, `non_acquittes`, `delai_median_min`), `seuils` |
+
+**Événements du socle.** daly-bms-server publie sur `santuario/socle/evenements/daly-bms-server`
+(QoS 1, non retenus, contrat `socle.evenement/1`) :
+
+- `alarme_declenchee` et `alarme_resolue` à chaque ligne du journal, avec l'état qui suit
+  (en sommeil si un silence la couvre ; après une résolution, `normale` si le dernier
+  déclenchement est acquitté, sinon `revenue_non_acquittee`) ;
+- `alarme_acquittee` (acquittement depuis l'onglet En cours ou l'API `etat/acquitter`),
+  `alarme_en_sommeil` (mise en sommeil, maintenance, tout silence créé par l'API : fin et
+  motif) et `alarme_reveil` (silence levé ou terminé), avec l'auteur (page, adresse,
+  navigateur) dans `donnees.par`.
+
+Le collecteur les enregistre. Le réveil d'un silence qui se termine de lui-même est publié par
+la tâche du routage, s'il a été créé depuis le dernier démarrage.
 
 ---
 
