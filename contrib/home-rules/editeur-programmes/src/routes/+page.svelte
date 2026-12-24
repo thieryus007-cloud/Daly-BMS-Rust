@@ -425,7 +425,7 @@
 </svelte:head>
 
 {#if erreur}
-  <div class="flex h-dvh items-center justify-center p-6">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] items-center justify-center p-6">
     <div class="max-w-lg rounded-lg border p-6 shadow">
       <h1 class="mb-2 text-lg font-semibold">Programme indisponible</h1>
       <p class="mb-4 text-sm text-muted-foreground">{erreur}</p>
@@ -433,7 +433,7 @@
     </div>
   </div>
 {:else if pret && !id}
-  <div class="flex h-dvh items-center justify-center p-6">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] items-center justify-center p-6">
     <div class="w-full max-w-lg rounded-lg border p-6 shadow">
       <h1 class="mb-4 text-lg font-semibold">Programmes</h1>
       {#if programmes && programmes.length}
@@ -454,7 +454,7 @@
     </div>
   </div>
 {:else}
-  <div class="flex h-dvh w-dvw overflow-hidden">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] w-dvw overflow-hidden">
     <div class="relative flex-1">
       <SvelteFlow
         bind:nodes={model.nodes}

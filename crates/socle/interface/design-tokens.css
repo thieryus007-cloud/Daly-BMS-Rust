@@ -1,0 +1,96 @@
+/*
+ * Jetons de conception du socle Santuario (docs/PLAN-socle-supervision.md, phase 7).
+ * Source unique : crates/socle/interface/design-tokens.css, servie telle quelle par
+ * daly-bms-server (:8080) et home-rules (:8092) sous /socle/design-tokens.css.
+ *
+ * Principe ISA-101 (IHM à haute performance) : fond et procédé normal en tons neutres, la
+ * couleur est réservée aux écarts (alarmes par priorité, qualité de donnée dégradée). Une
+ * même couleur a partout le même sens.
+ *
+ * Thème clair par défaut ; sombre avec <html class="dark"> (daly-bms-server) ou
+ * <html data-theme="sombre"> (home-rules).
+ */
+:root {
+  /* Surfaces et texte */
+  --s-fond: #eef1f4;
+  --s-surface: #ffffff;
+  --s-surface-2: #f6f8fa;
+  --s-bordure: #d4dae1;
+  --s-texte: #1c2430;
+  --s-texte-attenue: #5d6878;
+  --s-lien: #2a5fb8;
+  --s-accent: #2a5fb8;
+
+  /* Procédé : état normal neutre, marche en gris foncé (pas de vert « tout va bien »). */
+  --s-proc-normal: #8a94a3;
+  --s-proc-marche: #3c4858;
+  --s-proc-arret: #b9c1cc;
+
+  /* Priorités d'alarme (ISA-18.2) : seules couleurs saturées de l'interface. */
+  --s-alarme-critique: #d32f2f;
+  --s-alarme-haute: #ef6c00;
+  --s-alarme-moyenne: #f2b705;
+  --s-alarme-basse: #1e88c8;
+  --s-alarme-sommeil: #7e57c2;
+  --s-alarme-texte-sur: #ffffff;
+
+  /* Qualité d'une valeur (docs/contrats-socle.md § 3) */
+  --s-qualite-mesuree: transparent;
+  --s-qualite-estimee: #6c8fb3;
+  --s-qualite-prevue: #8e7cc3;
+  --s-qualite-perimee: #c98a12;
+  --s-qualite-absente: #9aa3ae;
+
+  /* Niveaux de navigation ISA-101 */
+  --s-niveau-1: #2a5fb8;
+  --s-niveau-2: #4b6584;
+  --s-niveau-3: #5f6f82;
+  --s-niveau-4: #7a6a55;
+
+  /* Barre de navigation commune (toujours sombre, quel que soit le thème de la page) */
+  --s-barre-fond: #1d2430;
+  --s-barre-texte: #d7dde6;
+  --s-barre-attenue: #8f9aab;
+  --s-barre-survol: #2b3442;
+  --s-barre-actif: #3a4658;
+
+  /* Formes et rythme */
+  --s-rayon: 8px;
+  --s-rayon-petit: 4px;
+  --s-espace-1: 4px;
+  --s-espace-2: 8px;
+  --s-espace-3: 12px;
+  --s-espace-4: 16px;
+  --s-ombre: 0 1px 3px rgba(20, 28, 40, 0.08), 0 4px 14px rgba(20, 28, 40, 0.06);
+
+  /* Typographie : chiffres tabulaires pour les valeurs. */
+  --s-police: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --s-police-chiffres: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --s-taille: 14px;
+  --s-taille-petite: 12px;
+}
+
+html.dark,
+html[data-theme="sombre"] {
+  --s-fond: #12161c;
+  --s-surface: #1a2028;
+  --s-surface-2: #212833;
+  --s-bordure: #313a47;
+  --s-texte: #e3e8ee;
+  --s-texte-attenue: #929dad;
+  --s-lien: #7fb0ff;
+  --s-accent: #7fb0ff;
+  --s-proc-normal: #6f7a89;
+  --s-proc-marche: #c2cad5;
+  --s-proc-arret: #4a5462;
+  --s-alarme-critique: #f05454;
+  --s-alarme-haute: #ff8a3d;
+  --s-alarme-moyenne: #f5c542;
+  --s-alarme-basse: #4fb3f0;
+  --s-alarme-sommeil: #a58bdc;
+  --s-qualite-estimee: #86a8cc;
+  --s-qualite-prevue: #a896d8;
+  --s-qualite-perimee: #e0a63a;
+  --s-qualite-absente: #6e7886;
+  --s-ombre: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3);
+}

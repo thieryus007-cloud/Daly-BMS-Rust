@@ -1,4 +1,4 @@
-  main { padding: 0 !important; max-width: 100% !important; height: calc(100vh - var(--topbar-h)); overflow: hidden; }
+  main { padding: 0 !important; max-width: 100% !important; height: calc(100vh - var(--topbar-h) - var(--socle-barre-h, 0px)); overflow: hidden; }
   .react-flow { background: #f0f4f8; }
   .react-flow__node { border: none !important; background: transparent !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
   .react-flow__handle { width: 8px; height: 8px; border-radius: 50%; border: 2px solid #fff; background: #94a3b8; opacity: 0; transition: opacity 0.2s; }

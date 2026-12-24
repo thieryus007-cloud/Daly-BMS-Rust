@@ -15,7 +15,7 @@ use crate::state::AppState;
 use askama::Template;
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     routing::get,
     Router,
@@ -843,6 +843,27 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/alerts",            get(dashboard_alerts))
         .route("/dashboard/alerts/graph",      get(redirect_alerts_graph))
         .route("/static/vendor/{file}",        get(vendor::vendor_asset))
+        // Barre de navigation et jetons de conception communs avec home-rules (socle, phase 7).
+        .route(socle::interface::CHEMIN_BARRE,  get(socle_barre))
+        .route(socle::interface::CHEMIN_JETONS, get(socle_jetons))
+}
+
+/// `/socle/barre.js` : barre de navigation commune (rechargée à chaque version).
+async fn socle_barre() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")],
+        socle::interface::BARRE_JS,
+    )
+        .into_response()
+}
+
+/// `/socle/design-tokens.css` : jetons de conception communs.
+async fn socle_jetons() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")],
+        socle::interface::JETONS_CSS,
+    )
+        .into_response()
 }
 
 #[cfg(test)]

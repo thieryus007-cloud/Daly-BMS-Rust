@@ -29,7 +29,7 @@ body {
 }
 
 .hr-page {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--socle-barre-h, 0px));
   background: var(--hr-fond) !important;
 }
 
@@ -43,7 +43,7 @@ body {
   background: var(--hr-surface);
   border-bottom: 1px solid var(--hr-bord);
   position: sticky;
-  top: 0;
+  top: var(--socle-barre-h, 0px);
   z-index: 20;
 }
 
@@ -80,7 +80,7 @@ body {
 
 .hr-contenu--plein {
   padding: 0;
-  height: calc(100vh - 52px);
+  height: calc(100vh - 52px - var(--socle-barre-h, 0px));
   overflow: hidden;
 }
 
@@ -409,4 +409,18 @@ html[data-theme='sombre'] .grl-dg__graph {
 
 .hr-sans-lieu__nom {
   min-width: 200px;
+}
+
+.hr-diff {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--hr-fond);
+  border: 1px solid var(--hr-bord);
+  border-radius: 6px;
 }

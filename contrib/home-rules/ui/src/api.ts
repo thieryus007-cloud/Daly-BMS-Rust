@@ -106,6 +106,17 @@ export const api = {
         limite: String(p.limite ?? 2000),
       })}`,
     ),
+  /** Changements de tous les services sur `[debut, fin[` (ms Unix), du plus récent au plus ancien. */
+  socleChangements: (p: { debut: number; fin: number; limite?: number }) =>
+    appel<{ evenements: EvenementSocle[] }>(
+      'GET',
+      `/api/v1/socle/evenements${requete({
+        types: 'changement',
+        debut: String(p.debut),
+        fin: String(p.fin),
+        limite: String(p.limite ?? 5000),
+      })}`,
+    ),
   /** Traces de décision d'un appareil autour d'un instant, et contexte à cet instant. */
   socleTraces: (p: { appareil: string; instant: number }) =>
     appel<ExplicationSocle>(

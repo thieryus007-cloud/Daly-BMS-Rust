@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, Genre, EVENEMENTS_PAR_DEFAUT};
+use crate::changements;
 use crate::config::Config;
 use crate::executeur::Executeur;
 use crate::journal::{maintenant_ms, Journal};
@@ -61,21 +62,22 @@ pub enum Requete {
     Sante,
     Objets,
     Lieux,
-    EcrireLieux(Value),
+    /// `qui` : origine de l'appel (page, adresse, navigateur), auteur du changement publié.
+    EcrireLieux { lieux: Value, qui: String },
     Liste,
     Lire(String),
-    Ecrire { contenu: Value, origine: &'static str },
+    Ecrire { contenu: Value, origine: &'static str, qui: String },
     /// Comme `Ecrire`, mais refusé (409) si l'identifiant existe déjà.
-    Creer(Value),
-    ChangerEtat { id: String, etat: Etat },
-    Supprimer(String),
+    Creer { contenu: Value, qui: String },
+    ChangerEtat { id: String, etat: Etat, qui: String },
+    Supprimer { id: String, qui: String },
     Simuler { contenu: Value, declencheur: Option<Value>, entree: Option<Value> },
     Tester(Value),
     Relire,
     Journal { automatisme: Option<String>, debut: Option<i64>, fin: Option<i64>, limite: u32, details: bool },
     Versions(String),
     Version { id: String, version: i64 },
-    Restaurer { id: String, version: i64 },
+    Restaurer { id: String, version: i64, qui: String },
     /// Programme Logic-Mesh tel qu'il tourne (valeurs des broches).
     Direct(String),
     /// Consigne d'un bloc de commande (`Slider`, `Checkbox`, `Button`…) d'un programme chargé.
@@ -1336,7 +1338,7 @@ impl Runtime {
         tests.iter().filter(|t| t["ok"] != json!(true)).count()
     }
 
-    async fn enregistrer(&mut self, contenu: Value, origine: &'static str) -> Result<Value, ErreurApi> {
+    async fn enregistrer(&mut self, contenu: Value, origine: &'static str, qui: &str, restaure: Option<i64>) -> Result<Value, ErreurApi> {
         let (a, tests) = self.verifier(contenu).await?;
         if a.meta.etat == Etat::Actif && Self::echecs(&tests) > 0 {
             return Err(ErreurApi {
@@ -1347,9 +1349,35 @@ impl Runtime {
         }
         let dossier = self.config.dossier_automatismes();
         let chemin = automatisme::chemin(&dossier, &a.meta.id);
+        let precedent = self.auts.get(&a.meta.id).map(|x| (x.a.contenu.clone(), x.a.meta.etat));
+        let version_avant = self.journal.versions(&a.meta.id).first().and_then(|v| v["id"].as_i64());
         let octets = serde_json::to_vec_pretty(&a.contenu).map_err(|e| ErreurApi::new(500, e.to_string()))?;
         automatisme::ecrire_atomique(&chemin, &octets).map_err(|e| ErreurApi::new(500, format!("écriture : {e}")))?;
         let version = self.journal.version(&a.meta.id, &a.contenu, origine).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+        if version.is_some() {
+            let quoi = match (restaure, origine, &precedent) {
+                (Some(v), _, _) => changements::Quoi::Restaure(v),
+                (None, "etat", _) => changements::Quoi::Etat,
+                (None, _, None) => changements::Quoi::Cree,
+                (None, _, Some(_)) => changements::Quoi::Enregistre,
+            };
+            let e = changements::automatisme(
+                &changements::Automatisme {
+                    id: &a.meta.id,
+                    nom: &a.meta.nom,
+                    avant: precedent.as_ref().map(|(c, _)| c),
+                    apres: Some(&a.contenu),
+                    version_avant,
+                    version_apres: version,
+                    etat_avant: precedent.as_ref().map(|(_, e)| *e),
+                    etat_apres: a.meta.etat,
+                },
+                &quoi,
+                qui,
+                maintenant_ms(),
+            );
+            self.publier_changement(e);
+        }
         let id = a.meta.id.clone();
         let mut n = Aut::new(a);
         if let Some(v) = self.auts.remove(&id) {
@@ -1364,6 +1392,24 @@ impl Runtime {
         self.synchroniser_programmes().await;
         let chargement = self.auts.get(&id).and_then(|x| x.derniere_erreur.clone().filter(|e| e.starts_with("chargement")));
         Ok(json!({"id": id, "version": version, "tests": tests, "erreur_chargement": chargement}))
+    }
+
+    /// Publie un changement (événement natif du socle), sans jamais faire échouer l'écriture.
+    fn publier_changement(&self, e: socle::evenement::Evenement) {
+        let problemes = e.valider();
+        if !problemes.is_empty() {
+            tracing::warn!("changement {} non publié (contrat) : {problemes:?}", e.id);
+            return;
+        }
+        let Some(c) = &self.mqtt else { return };
+        match serde_json::to_string(&e) {
+            Ok(j) => {
+                if let Err(err) = c.try_publish(changements::SUJET, rumqttc::QoS::AtLeastOnce, false, j) {
+                    tracing::warn!("changement {} non publié : {err}", e.id);
+                }
+            }
+            Err(err) => tracing::warn!("changement {} illisible : {err}", e.id),
+        }
     }
 
     fn fiche_aut(&self, x: &Aut) -> Value {
@@ -1405,10 +1451,15 @@ impl Runtime {
                 }
             }
             Requete::Lieux => serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string())),
-            Requete::EcrireLieux(v) => {
+            Requete::EcrireLieux { lieux: v, qui } => {
                 let l: Lieux = serde_json::from_value(v).map_err(|e| ErreurApi::new(422, format!("lieux : {e}")))?;
                 l.valider().map_err(|e| ErreurApi::new(422, e))?;
                 l.ecrire(&self.config.donnees.dossier.join("lieux.json")).map_err(|e| ErreurApi::new(500, e.to_string()))?;
+                if let (Ok(avant), Ok(apres)) = (serde_json::to_value(&self.lieux), serde_json::to_value(&l)) {
+                    if let Some(e) = changements::lieux(&avant, &apres, &qui, maintenant_ms()) {
+                        self.publier_changement(e);
+                    }
+                }
                 self.lieux = l;
                 // Nom et lieu font partie de ce que lisent les programmes.
                 let maintenant_s = maintenant_ms() / 1000;
@@ -1422,32 +1473,52 @@ impl Runtime {
                 "erreurs": self.erreurs_fichiers.iter().map(|(f, e)| json!({"fichier": format!("{f}.json"), "erreur": e})).collect::<Vec<_>>(),
             })),
             Requete::Lire(id) => self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id)),
-            Requete::Ecrire { contenu, origine } => self.enregistrer(contenu, origine).await,
-            Requete::Creer(contenu) => {
+            Requete::Ecrire { contenu, origine, qui } => self.enregistrer(contenu, origine, &qui, None).await,
+            Requete::Creer { contenu, qui } => {
                 let id = contenu.pointer("/santuario/id").and_then(Value::as_str).unwrap_or_default().to_string();
                 if self.auts.contains_key(&id) || automatisme::chemin(&self.config.dossier_automatismes(), &id).exists() {
                     return Err(ErreurApi::new(409, format!("l'automatisme « {id} » existe déjà")));
                 }
-                self.enregistrer(contenu, "editeur").await
+                self.enregistrer(contenu, "editeur", &qui, None).await
             }
-            Requete::ChangerEtat { id, etat } => {
+            Requete::ChangerEtat { id, etat, qui } => {
                 let mut contenu = self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id))?;
                 contenu["santuario"]["etat"] = json!(etat.nom());
-                let r = self.enregistrer(contenu, "etat").await?;
+                let r = self.enregistrer(contenu, "etat", &qui, None).await?;
                 if let Some(x) = self.auts.get_mut(&id) {
                     x.suspendu = None;
                 }
                 Ok(r)
             }
-            Requete::Supprimer(id) => {
+            Requete::Supprimer { id, qui } => {
                 if !self.auts.contains_key(&id) {
                     return Err(introuvable(&id));
                 }
                 let dossier = self.config.dossier_automatismes();
                 let corbeille = dossier.join("corbeille");
                 std::fs::create_dir_all(&corbeille).map_err(|e| ErreurApi::new(500, e.to_string()))?;
-                std::fs::rename(automatisme::chemin(&dossier, &id), corbeille.join(format!("{id}-{}.json", maintenant_ms())))
+                let ts = maintenant_ms();
+                let fichier = format!("{id}-{ts}.json");
+                std::fs::rename(automatisme::chemin(&dossier, &id), corbeille.join(&fichier))
                     .map_err(|e| ErreurApi::new(500, e.to_string()))?;
+                if let Some(x) = self.auts.get(&id) {
+                    let e = changements::automatisme(
+                        &changements::Automatisme {
+                            id: &id,
+                            nom: &x.a.meta.nom,
+                            avant: Some(&x.a.contenu),
+                            apres: None,
+                            version_avant: self.journal.versions(&id).first().and_then(|v| v["id"].as_i64()),
+                            version_apres: None,
+                            etat_avant: Some(x.a.meta.etat),
+                            etat_apres: x.a.meta.etat,
+                        },
+                        &changements::Quoi::Supprime(fichier),
+                        &qui,
+                        ts,
+                    );
+                    self.publier_changement(e);
+                }
                 self.auts.remove(&id);
                 self.minuteries.retain(|(a, _), _| a != &id);
                 self.persister_minuteries();
@@ -1500,9 +1571,9 @@ impl Runtime {
             Requete::Version { id, version } => {
                 self.journal.version_contenu(&id, version).ok_or_else(|| ErreurApi::new(404, "version introuvable"))
             }
-            Requete::Restaurer { id, version } => {
+            Requete::Restaurer { id, version, qui } => {
                 let contenu = self.journal.version_contenu(&id, version).ok_or_else(|| ErreurApi::new(404, "version introuvable"))?;
-                self.enregistrer(contenu, "restauration").await
+                self.enregistrer(contenu, "restauration", &qui, Some(version)).await
             }
             Requete::Direct(id) => {
                 if !self.auts.contains_key(&id) {

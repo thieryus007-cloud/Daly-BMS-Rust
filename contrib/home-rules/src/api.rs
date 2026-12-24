@@ -2,10 +2,12 @@
 //! 17/12/2026 : réseau local seulement). En-têtes COOP/COEP sur toutes les réponses : le moteur
 //! WASM de l'éditeur GoRules les exige.
 
+use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
 use axum::body::Body;
-use axum::extract::{Path as Chemin, Query, RawQuery, Request, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path as Chemin, Query, RawQuery, Request, State};
+use axum::http::request::Parts;
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -29,6 +31,20 @@ struct Partage {
     collecteur: String,
     /// API du planificateur (page Énergie : prévision, plan en ombre).
     planificateur: String,
+}
+
+/// Origine d'une écriture : page (`Referer`), adresse du client et navigateur. Elle devient
+/// l'auteur (`par`) du changement publié. L'extraction n'échoue jamais.
+struct Origine(String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Origine {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let ip = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_string());
+        let texte = |h| parts.headers.get(h).and_then(|v: &HeaderValue| v.to_str().ok());
+        Ok(Origine(socle::origine::decrire(texte(header::REFERER), ip.as_deref(), texte(header::USER_AGENT))))
+    }
 }
 
 async fn demander(e: &Partage, requete: Requete) -> Response {
@@ -160,31 +176,35 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
         .route(
             "/api/lieux",
             get(|State(e): State<Partage>| async move { demander(&e, Requete::Lieux).await })
-                .put(|State(e): State<Partage>, Json(v): Json<Value>| async move { demander(&e, Requete::EcrireLieux(v)).await }),
+                .put(|State(e): State<Partage>, Origine(qui): Origine, Json(v): Json<Value>| async move {
+                    demander(&e, Requete::EcrireLieux { lieux: v, qui }).await
+                }),
         )
         .route(
             "/api/automatismes",
             get(|State(e): State<Partage>| async move { demander(&e, Requete::Liste).await })
-                .post(|State(e): State<Partage>, Json(v): Json<Value>| async move { demander(&e, Requete::Creer(v)).await }),
+                .post(|State(e): State<Partage>, Origine(qui): Origine, Json(v): Json<Value>| async move {
+                    demander(&e, Requete::Creer { contenu: v, qui }).await
+                }),
         )
         .route(
             "/api/automatismes/{id}",
             get(|State(e): State<Partage>, Chemin(id): Chemin<String>| async move { demander(&e, Requete::Lire(id)).await })
-                .put(|State(e): State<Partage>, Chemin(id): Chemin<String>, Json(v): Json<Value>| async move {
+                .put(|State(e): State<Partage>, Chemin(id): Chemin<String>, Origine(qui): Origine, Json(v): Json<Value>| async move {
                     if v.pointer("/santuario/id").and_then(Value::as_str) != Some(id.as_str()) {
                         return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"erreur": "santuario.id différent de l'adresse"})))
                             .into_response();
                     }
-                    demander(&e, Requete::Ecrire { contenu: v, origine: "editeur" }).await
+                    demander(&e, Requete::Ecrire { contenu: v, origine: "editeur", qui }).await
                 })
-                .delete(|State(e): State<Partage>, Chemin(id): Chemin<String>| async move {
-                    demander(&e, Requete::Supprimer(id)).await
+                .delete(|State(e): State<Partage>, Chemin(id): Chemin<String>, Origine(qui): Origine| async move {
+                    demander(&e, Requete::Supprimer { id, qui }).await
                 }),
         )
         .route(
             "/api/automatismes/{id}/etat",
-            post(|State(e): State<Partage>, Chemin(id): Chemin<String>, Json(c): Json<CorpsEtat>| async move {
-                demander(&e, Requete::ChangerEtat { id, etat: c.etat }).await
+            post(|State(e): State<Partage>, Chemin(id): Chemin<String>, Origine(qui): Origine, Json(c): Json<CorpsEtat>| async move {
+                demander(&e, Requete::ChangerEtat { id, etat: c.etat, qui }).await
             }),
         )
         .route(
@@ -211,8 +231,8 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
         )
         .route(
             "/api/automatismes/{id}/restaurer",
-            post(|State(e): State<Partage>, Chemin(id): Chemin<String>, Json(c): Json<CorpsVersion>| async move {
-                demander(&e, Requete::Restaurer { id, version: c.version }).await
+            post(|State(e): State<Partage>, Chemin(id): Chemin<String>, Origine(qui): Origine, Json(c): Json<CorpsVersion>| async move {
+                demander(&e, Requete::Restaurer { id, version: c.version, qui }).await
             }),
         )
         .route(
@@ -274,6 +294,19 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
                 }
                 let injoignable = "prévision et plan indisponibles (santuario-planificateur injoignable)";
                 relayer(&e.planificateur, injoignable, &format!("/api/v1/plan/{nom}"), q).await
+            }),
+        )
+        // Barre de navigation et jetons de conception communs avec daly-bms-server (socle, phase 7).
+        .route(
+            socle::interface::CHEMIN_BARRE,
+            get(|| async {
+                ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], socle::interface::BARRE_JS)
+            }),
+        )
+        .route(
+            socle::interface::CHEMIN_JETONS,
+            get(|| async {
+                ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], socle::interface::JETONS_CSS)
             }),
         )
         .fallback(fichier)

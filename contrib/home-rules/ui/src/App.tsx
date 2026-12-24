@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { FournisseurCatalogue } from './contexte';
 import { Automatismes } from './pages/Automatismes';
+import { Changements } from './pages/Changements';
 import { Editeur } from './pages/Editeur';
 import { Energie } from './pages/Energie';
 import { type OngletAppareils, PageAppareils } from './pages/Appareils';
@@ -17,7 +18,8 @@ export type Route =
   | { page: 'editeur'; id: string }
   | { page: 'appareils'; onglet: OngletAppareils; appareil?: string }
   | { page: 'journal'; automatisme?: string }
-  | { page: 'energie' };
+  | { page: 'energie' }
+  | { page: 'changements' };
 
 function lireRoute(): Route {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
@@ -45,6 +47,8 @@ function lireRoute(): Route {
       return { page: 'journal', automatisme: params.get('automatisme') ?? undefined };
     case 'energie':
       return { page: 'energie' };
+    case 'changements':
+      return { page: 'changements' };
     default:
       return { page: 'automatismes' };
   }
@@ -124,6 +128,7 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
             { key: 'appareils', label: 'Appareils' },
             { key: 'journal', label: 'Journal' },
             { key: 'energie', label: 'Énergie' },
+            { key: 'changements', label: 'Changements' },
           ]}
         />
         <Space size="small" className="hr-entete__droite">
@@ -174,6 +179,7 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
         {route.page === 'appareils' && <PageAppareils onglet={route.onglet} appareil={route.appareil} />}
         {route.page === 'journal' && <Journal automatisme={route.automatisme} />}
         {route.page === 'energie' && <Energie />}
+        {route.page === 'changements' && <Changements />}
       </Layout.Content>
     </Layout>
   );

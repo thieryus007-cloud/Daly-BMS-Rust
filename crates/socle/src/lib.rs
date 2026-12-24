@@ -7,7 +7,9 @@
 //! - [`arbitrage`] : propositions de commande par niveau de priorité et proposition retenue ;
 //! - [`evenement`] : événements communs, dont les alarmes (cycle de vie ISA-18.2) et les
 //!   changements ;
-//! - [`trace`] : chaîne d'une décision, de ses entrées à la relecture de l'appareil.
+//! - [`trace`] : chaîne d'une décision, de ses entrées à la relecture de l'appareil ;
+//! - [`interface`] : jetons de conception et barre de navigation communs (phase 7) ;
+//! - [`origine`] et [`diff`] : auteur et contenu lisibles d'un changement.
 //!
 //! Les types sont la source de vérité. Les schémas JSON de `schemas/` en sont générés
 //! ([`schemas::tous`]) ; les tests vérifient qu'ils sont à jour et que les exemples de
@@ -23,8 +25,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub mod arbitrage;
+pub mod diff;
 pub mod evenement;
 pub mod ident;
+pub mod interface;
+pub mod origine;
 pub mod qualite;
 pub mod registre;
 pub mod schemas;

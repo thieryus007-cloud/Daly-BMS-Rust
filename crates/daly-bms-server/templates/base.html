@@ -116,7 +116,7 @@
     /* ─── Toast system ───────────────────────────────────────── */
     #toast-container {
       position: fixed;
-      top: calc(var(--topbar-h) + 14px);
+      top: calc(var(--topbar-h) + var(--socle-barre-h, 0px) + 14px);
       right: 18px;
       z-index: 9999;
       display: flex;
@@ -845,7 +845,13 @@
       .istrip.c4 .icell:nth-child(2n) { border-right: none; }
       .istrip.c4 .icell:nth-child(n+3) { border-top: 1px solid var(--border); }
     }
+    /* ─── Barre commune du socle (/socle/barre.js) : hauteur réservée en haut ─── */
+    .sidebar { top: var(--socle-barre-h, 0px); height: calc(100vh - var(--socle-barre-h, 0px)); }
+    .topbar  { top: var(--socle-barre-h, 0px); }
+    .layout  { min-height: calc(100vh - var(--socle-barre-h, 0px)); }
   </style>
+  <link rel="stylesheet" href="/socle/design-tokens.css">
+  <script src="/socle/barre.js" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>

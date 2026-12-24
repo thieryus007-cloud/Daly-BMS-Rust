@@ -7,6 +7,7 @@
 
 mod api;
 mod automatisme;
+mod changements;
 mod config;
 mod executeur;
 mod journal;
@@ -181,7 +182,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
         config.socle.historique.clone(),
         config.socle.collecteur.clone(),
         config.socle.planificateur.clone(),
-    )).with_graceful_shutdown(arret()).await?;
+    ).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(arret()).await?;
     // Dernier instantané de l'état des blocs à mémoire des programmes.
     let (reponse, fait) = tokio::sync::oneshot::channel();
     if tx.send(Message::Arret { reponse }).await.is_ok() {

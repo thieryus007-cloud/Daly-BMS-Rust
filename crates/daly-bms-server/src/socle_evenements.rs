@@ -54,66 +54,8 @@ impl<S: Send + Sync> FromRequestParts<S> for Origine {
     }
 }
 
-/// « page /dashboard/toshiba, 192.0.2.10, Firefox (Windows) » ; « API, … » sans page.
-pub fn decrire(referer: Option<&str>, ip: Option<&str>, ua: Option<&str>) -> String {
-    let mut morceaux = vec![match referer.map(chemin).filter(|p| !p.is_empty()) {
-        Some(p) => format!("page {p}"),
-        None => "API".to_string(),
-    }];
-    if let Some(ip) = ip {
-        morceaux.push(ip.to_string());
-    }
-    if let Some(ua) = ua.map(str::trim).filter(|u| !u.is_empty()) {
-        morceaux.push(navigateur(ua));
-    }
-    morceaux.join(", ")
-}
-
-/// Chemin d'une URL, sans hôte, requête ni fragment.
-fn chemin(url: &str) -> String {
-    let reste = url.split_once("://").map_or(url, |(_, r)| r);
-    let chemin = reste.find('/').map_or("/", |i| &reste[i..]);
-    chemin.split(['?', '#']).next().unwrap_or("/").chars().take(120).collect()
-}
-
-/// Navigateur et système, d'après l'en-tête `User-Agent`.
-fn navigateur(ua: &str) -> String {
-    let nav = if ua.contains("Firefox/") {
-        "Firefox"
-    } else if ua.contains("Edg/") {
-        "Edge"
-    } else if ua.contains("OPR/") {
-        "Opera"
-    } else if ua.contains("Chrome/") {
-        "Chrome"
-    } else if ua.contains("Safari/") {
-        "Safari"
-    } else if ua.starts_with("curl/") {
-        "curl"
-    } else if ua.to_ascii_lowercase().contains("python") {
-        "Python"
-    } else {
-        return ua.chars().take(40).collect();
-    };
-    let systeme = if ua.contains("Android") {
-        "Android"
-    } else if ua.contains("iPhone") || ua.contains("iPad") {
-        "iOS"
-    } else if ua.contains("Windows") {
-        "Windows"
-    } else if ua.contains("Mac OS X") {
-        "macOS"
-    } else if ua.contains("Linux") {
-        "Linux"
-    } else {
-        ""
-    };
-    if systeme.is_empty() {
-        nav.to_string()
-    } else {
-        format!("{nav} ({systeme})")
-    }
-}
+/// Description de l'origine d'un appel (page, adresse, navigateur) : commune au socle.
+pub use socle::origine::decrire;
 
 /// État de la règle qui correspond à un mode d'unité.
 pub fn etat_regle(mode: UnitMode) -> EtatRegle {
