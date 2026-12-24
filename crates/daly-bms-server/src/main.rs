@@ -26,6 +26,7 @@ mod shelly;
 mod tasmota;
 mod toshiba;
 mod toshiba_rules;
+mod socle_evenements;
 mod state;
 mod api;
 mod bridges;
@@ -995,7 +996,8 @@ async fn main() -> anyhow::Result<()> {
     });
     let mut graceful_rx = shut_rx.clone();
     let mut deadline_rx = shut_rx;
-    let serve = axum::serve(listener, router).with_graceful_shutdown(async move {
+    // Adresse du client transmise aux handlers (origine des changements, socle_evenements).
+    let serve = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
         let _ = graceful_rx.changed().await;
     });
     tokio::select! {

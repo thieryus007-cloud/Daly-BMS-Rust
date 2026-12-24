@@ -169,7 +169,11 @@ pub async fn publish_retained(host: &str, port: u16, topic: &str, payload: Strin
 
 async fn publish_qos1(host: &str, port: u16, topic: &str, payload: String, retain: bool) -> Result<(), String> {
     use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
-    let id = format!("daly-bms-toshiba-{}", Utc::now().timestamp_millis());
+    // Compteur : deux publications dans la même milliseconde ne prennent pas le même
+    // identifiant (le broker déconnecterait la première session).
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let id = format!("daly-bms-toshiba-{}-{n}", Utc::now().timestamp_millis());
     let mut opts = MqttOptions::new(id, host, port);
     opts.set_keep_alive(Duration::from_secs(10));
     let (client, mut eventloop) = AsyncClient::new(opts, 8);

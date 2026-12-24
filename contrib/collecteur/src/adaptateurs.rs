@@ -80,6 +80,9 @@ pub struct Adaptateur {
     natifs_changements: Vec<Evenement>,
     /// Changements déduits de la configuration, en attente d'un événement natif.
     changements: Vec<Evenement>,
+    /// Décisions natives d'energy-manager récentes (appareil, texte, ts) : l'entrée de son
+    /// journal qui dit la même chose n'est pas enregistrée une seconde fois.
+    decisions_natives: VecDeque<(String, String, i64)>,
     /// Faux jusqu'à la première configuration reçue après une (re)connexion.
     config_vue: bool,
 }
@@ -94,6 +97,7 @@ impl Adaptateur {
             natifs: VecDeque::new(),
             natifs_changements: Vec::new(),
             changements: Vec::new(),
+            decisions_natives: VecDeque::new(),
             config_vue: false,
         }
     }
@@ -190,6 +194,9 @@ impl Adaptateur {
         while self.natifs.front().is_some_and(|e| ts - e.ts > GARDE_NATIFS_MS) {
             self.natifs.pop_front();
         }
+        while self.decisions_natives.front().is_some_and(|(_, _, t)| ts - t > 6 * GARDE_NATIFS_MS) {
+            self.decisions_natives.pop_front();
+        }
         sortie
     }
 
@@ -253,6 +260,11 @@ impl Adaptateur {
                         c.point = e.point.clone();
                     }
                     None => self.natifs.push_back(e.clone()),
+                }
+            }
+            TypeEvenement::Decision if e.source == Service::EnergyManager => {
+                if let Some(a) = &e.appareil {
+                    self.decisions_natives.push_back((a.clone(), e.message.clone(), e.ts));
                 }
             }
             TypeEvenement::Changement => {
@@ -443,6 +455,9 @@ impl Adaptateur {
                     continue;
                 }
                 plus_recent = plus_recent.max(t);
+                if self.decisions_natives.iter().any(|(a, m, tn)| *a == appareil && m == texte && (tn - t).abs() <= 5_000) {
+                    continue; // déjà enregistrée, avec sa trace
+                }
                 let mut e = self.evenement(t, Service::EnergyManager, TypeEvenement::Decision, Severite::Info, Some(appareil), texte.to_string());
                 e.donnees = Some(json!({ "journal": "energy-manager" }));
                 sortie.push(e);
@@ -966,6 +981,24 @@ mod tests {
         let e = a.recevoir("santuario/toshiba_rules/status", &statut("Mode manuel : la règle ne fait rien", "manual", journal), T0 + 20_000);
         assert_eq!(e.len(), 1);
         assert!(e[0].message.contains("Mode manuel"));
+    }
+
+    #[test]
+    fn journal_energy_manager_sans_doublon_de_la_decision_native() {
+        let mut a = Adaptateur::new(BTreeMap::new());
+        let decision = json!({
+            "schema": SCHEMA, "id": "em-1798109793000-1", "ts": 1_798_109_793_000_i64, "source": "energy-manager",
+            "type": "decision", "severite": "info", "appareil": "toshiba:Shorai-31",
+            "message": "Régulation : 12.0 °C < 16 °C → eco", "trace": {"id": "em-1798109793000-0", "etape": "decision"}
+        });
+        assert_eq!(a.recevoir("santuario/socle/evenements/energy-manager", decision.to_string().as_bytes(), T0).len(), 1);
+        let statut = json!({"units": {}, "events": [
+            {"ts": "2026-12-24T10:56:33.000Z", "node": "Shorai-31", "text": "Régulation : 12.0 °C < 16 °C → eco"},
+            {"ts": "2026-12-24T10:56:33.000Z", "node": "Shorai-32", "text": "Correction : consigne 19 °C"}
+        ]});
+        let e = a.recevoir("santuario/toshiba_rules/status", statut.to_string().as_bytes(), T0 + 1000);
+        assert_eq!(e.len(), 1, "seule l'entrée sans décision native : {e:?}");
+        assert_eq!(e[0].appareil.as_deref(), Some("toshiba:Shorai-32"));
     }
 
     #[test]

@@ -1,0 +1,154 @@
+//! Événements natifs du socle pour les commandes des règles Toshiba
+//! (`docs/contrats-socle.md` § 5 et 6), publiés sur `santuario/socle/evenements/energy-manager`.
+//!
+//! Chaque commande de la règle donne deux événements qui partagent une trace créée ici :
+//! - la décision : ce que la règle a décidé (entrée de son journal de ce tick, sinon le
+//!   texte d'état de l'unité) et ses entrées (température de référence et sa source, mode,
+//!   créneau, suspension, délestage, puissance et moyenne de l'unité extérieure, budget) ;
+//! - la commande : la charge publiée sur `santuario/toshiba/<unité>/command`.
+//!
+//! Le collecteur (`contrib/collecteur`) rattache ensuite la relecture de l'unité à la trace.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use chrono::{DateTime, Utc};
+use serde_json::{json, Map, Value};
+use socle::evenement::{Etape, Evenement, RefTrace, Severite, TypeEvenement, SCHEMA};
+use socle::Service;
+
+use super::schedule::{Cmd, Status};
+
+pub const SUJET: &str = "santuario/socle/evenements/energy-manager";
+
+static N: AtomicU64 = AtomicU64::new(0);
+
+fn suivant() -> u64 {
+    N.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Décision et commande d'une commande de la règle, en JSON prêt à publier (événements
+/// conformes au contrat seulement).
+pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>) -> Vec<String> {
+    let ts = now.timestamp_millis();
+    let appareil = format!("toshiba:{}", c.node);
+    let trace = format!("em-{ts}-{}", suivant());
+    let charge: Value = serde_json::from_str(&c.payload).unwrap_or_else(|_| json!({}));
+    let unite = status.units.get(&c.node);
+
+    // Ce que la règle a décidé : son entrée de journal de ce tick, sinon l'état de l'unité.
+    let raison = status
+        .events
+        .iter()
+        .find(|e| e.node == c.node && e.ts == now)
+        .map(|e| e.text.clone())
+        .or_else(|| unite.map(|u| u.text.clone()).filter(|t| !t.is_empty()))
+        .unwrap_or_else(|| "Commande de la règle".to_string());
+    let mut entrees = Map::new();
+    if let Some(Value::Object(u)) = unite.and_then(|u| serde_json::to_value(u).ok()) {
+        entrees.extend(u);
+    }
+    entrees.insert("power_w".into(), json!(status.power_w));
+    entrees.insert("avg15_w".into(), json!(status.avg15_w));
+    entrees.insert("budget_w".into(), json!(status.budget_w));
+    entrees.insert("data_ok".into(), json!(status.data_ok));
+    entrees.insert("season".into(), json!(status.season));
+
+    let point = charge.as_object().filter(|o| o.len() == 1).and_then(|o| o.keys().next()).map(|k| {
+        let k = if k == "power_level" { "pwr_level" } else { k.as_str() };
+        format!("{appareil}/{k}")
+    });
+    let base = |type_evenement, etape, message: String, donnees: Value| Evenement {
+        schema: SCHEMA.into(),
+        id: format!("em-{ts}-{}", suivant()),
+        ts,
+        source: Service::EnergyManager,
+        type_evenement,
+        severite: Severite::Info,
+        appareil: Some(appareil.clone()),
+        point: None,
+        message,
+        trace: Some(RefTrace { id: trace.clone(), etape }),
+        alarme: None,
+        changement: None,
+        donnees: Some(donnees),
+    };
+    let decision = base(TypeEvenement::Decision, Etape::Decision, raison, Value::Object(entrees));
+    let mut commande = base(TypeEvenement::Commande, Etape::Commande, format!("Commande {charge}"), json!({ "charge": charge }));
+    commande.point = point;
+
+    [decision, commande]
+        .into_iter()
+        .filter_map(|e| {
+            let problemes = e.valider();
+            if problemes.is_empty() {
+                serde_json::to_string(&e).ok()
+            } else {
+                tracing::warn!("toshiba_ac : événement {} non publié (contrat) : {problemes:?}", e.id);
+                None
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::schedule::{Event, UnitMode, UnitStatus};
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn status(now: DateTime<Utc>, journal: &str) -> Status {
+        let mut units = BTreeMap::new();
+        units.insert(
+            "Shorai-31".to_string(),
+            UnitStatus {
+                mode: UnitMode::Auto,
+                action: None,
+                until: Some("00:00".into()),
+                suspended: None,
+                shed: false,
+                room_temp_c: Some(12.0),
+                room_src: Some("unité".into()),
+                text: "En marche chauffage ECO 50 % 19 °C".into(),
+            },
+        );
+        Status {
+            ts: now,
+            season: true,
+            budget_w: 900.0,
+            power_w: Some(490.0),
+            avg15_w: Some(480.0),
+            data_ok: true,
+            settle_left_s: 0,
+            units,
+            events: vec![Event { ts: now, node: "Shorai-31".into(), text: journal.into() }],
+            config_error: None,
+        }
+    }
+
+    #[test]
+    fn decision_et_commande_partagent_une_trace() {
+        let now = DateTime::parse_from_rfc3339("2026-12-24T10:56:33Z").unwrap().with_timezone(&Utc);
+        let c = Cmd { node: "Shorai-31".into(), payload: r#"{"preset":"eco"}"#.into() };
+        let evts: Vec<Evenement> = pour_commande(&c, &status(now, "Régulation : 12.0 °C < 16 °C → eco"), now)
+            .iter()
+            .map(|j| serde_json::from_str(j).unwrap())
+            .collect();
+        assert_eq!(evts.len(), 2);
+        let (d, cmd) = (&evts[0], &evts[1]);
+        assert_eq!(d.type_evenement, TypeEvenement::Decision);
+        assert_eq!(d.message, "Régulation : 12.0 °C < 16 °C → eco");
+        assert_eq!(d.donnees.as_ref().unwrap()["room_temp_c"], json!(12.0));
+        assert_eq!(d.donnees.as_ref().unwrap()["avg15_w"], json!(480.0));
+        assert_eq!(cmd.type_evenement, TypeEvenement::Commande);
+        assert_eq!(cmd.point.as_deref(), Some("toshiba:Shorai-31/preset"));
+        assert_eq!(cmd.donnees.as_ref().unwrap()["charge"], json!({"preset": "eco"}));
+        assert_eq!(d.trace.as_ref().unwrap().id, cmd.trace.as_ref().unwrap().id);
+        assert_ne!(d.id, cmd.id);
+        let traces = socle::trace::assembler(&evts, now.timestamp_millis() + 1000);
+        assert_eq!(traces.len(), 1);
+        // Sans entrée de journal à ce tick : le texte d'état de l'unité.
+        let plus_tard = now + chrono::Duration::seconds(10);
+        let e: Evenement = serde_json::from_str(&pour_commande(&c, &status(now, "x"), plus_tard)[0]).unwrap();
+        assert_eq!(e.message, "En marche chauffage ECO 50 % 19 °C");
+    }
+}

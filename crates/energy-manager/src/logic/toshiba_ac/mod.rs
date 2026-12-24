@@ -19,6 +19,7 @@
 //! fait que l'alimenter et publier. Modèle : `logic/deye_command` (tick + MQTT dans un
 //! `select!`).
 
+pub mod evenements;
 pub mod rules;
 pub mod schedule;
 
@@ -148,6 +149,10 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                 status.config_error = rules_cfg_error.clone();
                 for c in cmds {
                     info!("toshiba_ac[{}] règle → commande {}", c.node, c.payload);
+                    // Décision et commande tracées (socle), publiées avant la commande.
+                    for e in evenements::pour_commande(&c, &status, now) {
+                        bus.publish(MqttOutgoing::raw(evenements::SUJET, e, false)).await;
+                    }
                     bus.publish(MqttOutgoing::raw(toshiba_command(&c.node), c.payload, false)).await;
                 }
                 bus.publish(MqttOutgoing::retained(RULES_STATUS_TOPIC, &status)).await;
