@@ -739,7 +739,8 @@ mod tests {
         c
     }
 
-    /// Trois jours synthétiques : ciel clair, PV = 3 × irradiance plein sud 30° par champ,
+    /// Trois jours synthétiques : ciel clair, PV = 5 × irradiance dans le plan de chaque champ
+    /// (orientation de la configuration, sinon plein sud 30°),
     /// consommation 600 W + chauffe-eau 2 kW de 13:00 à 15:00 + Shorai 400 W, SOC 80 %.
     fn remplir(c: &mut Coeur, debut: i64, jours: i64) {
         let o = soleil::Orientation { inclinaison: 30.0, azimut: 0.0 };
@@ -755,9 +756,9 @@ mod tests {
             if i > jours * 96 {
                 continue; // météo prévue seulement
             }
-            let poa = modele::irradiance(&m, o, 45.0, 7.0);
             for ch in &c.cfg.champs {
-                series.entry(ch.id.clone()).or_default().insert(ts, 3.0 * poa);
+                let poa = modele::irradiance(&m, ch.orientation().unwrap_or(o), 45.0, 7.0);
+                series.entry(ch.id.clone()).or_default().insert(ts, 5.0 * poa);
             }
             let h = ((ts - QUART).rem_euclid(86_400)) / 3600; // UTC ; le fuseau des tests est UTC
             let ce = if (13..15).contains(&h) { 2000.0 } else { 0.0 };
@@ -795,7 +796,10 @@ mod tests {
         c.planifier(&tz, maintenant, 50.0).unwrap();
         let r = &c.plan.as_ref().unwrap().resultat;
         assert_eq!(r.lignes.len(), 192);
-        assert_eq!(r.chauffe_manquante, 0);
+        let jour = |l: &Ligne| (l.ts - QUART).rem_euclid(86_400) / 3600;
+        let diag: Vec<(i64, i64, i64, f64)> =
+            r.lignes.iter().step_by(4).map(|l| (l.ts / 86_400 % 10, jour(l), l.pv_w as i64, (l.soc_pct * 10.0).round() / 10.0)).collect();
+        assert_eq!(r.chauffe_manquante, 0, "{:?}\n{diag:?}", r.lignes.iter().map(|l| l.chauffe_w).sum::<f64>());
         let marche: Vec<i64> = r.lignes.iter().filter(|l| l.chauffe_w > 0.0).map(|l| (l.ts - QUART).rem_euclid(86_400) / 3600).collect();
         assert!(marche.iter().all(|h| (8..18).contains(h)), "{marche:?}");
         assert!(c.message_plan().unwrap().contains("\"mode\":\"ombre\""));

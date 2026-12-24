@@ -109,6 +109,16 @@ mod tests {
     }
 
     #[test]
+    fn longitude_positive_vers_l_est() {
+        // 15° E : midi solaire une heure plus tôt qu'à Greenwich ; 15° O : une heure plus tard.
+        let est = position(ts("2026-06-21T11:02:00Z"), 45.0, 15.0);
+        let ouest = position(ts("2026-06-21T13:02:00Z"), 45.0, -15.0);
+        assert!(est.azimut.abs() < 2.0 && ouest.azimut.abs() < 2.0, "{est:?} {ouest:?}");
+        let tot = position(ts("2026-06-21T11:02:00Z"), 45.0, -15.0);
+        assert!(tot.azimut < -20.0, "à 15° O, 11:02 UTC est le matin : {tot:?}");
+    }
+
+    #[test]
     fn matin_a_l_est_soir_a_l_ouest() {
         let matin = position(ts("2026-06-21T06:00:00Z"), 45.0, 0.0);
         let soir = position(ts("2026-06-21T18:00:00Z"), 45.0, 0.0);
