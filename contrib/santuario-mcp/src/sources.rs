@@ -11,6 +11,7 @@ pub struct Sources {
     home_rules: String,
     historique: String,
     collecteur: String,
+    planificateur: String,
 }
 
 impl Sources {
@@ -21,6 +22,7 @@ impl Sources {
             home_rules: c.home_rules.trim_end_matches('/').to_string(),
             historique: c.historique.trim_end_matches('/').to_string(),
             collecteur: c.collecteur.trim_end_matches('/').to_string(),
+            planificateur: c.planificateur.trim_end_matches('/').to_string(),
         })
     }
 
@@ -55,5 +57,10 @@ impl Sources {
     /// santuario-collecteur (événements, traces de décision).
     pub async fn collecteur(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
         self.lire("santuario-collecteur", &self.collecteur, chemin, requete).await
+    }
+
+    /// santuario-planificateur (prévision, plan énergie en ombre, qualité, comptes rendus).
+    pub async fn planificateur(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
+        self.lire("santuario-planificateur", &self.planificateur, chemin, requete).await
     }
 }

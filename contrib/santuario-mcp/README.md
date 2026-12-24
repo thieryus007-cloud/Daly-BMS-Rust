@@ -35,6 +35,10 @@ en HTTP local (GET seulement). Plan : [docs/PLAN-socle-supervision.md](../../doc
 | `regles_alertes` | Règles PromQL et natives : expression, seuils, délai, instances en cours |
 | `etat_systeme` | Santé de home-rules, âge de chaque source, compteurs d'alertes |
 | `lister_lieux` | Étages, zones et lieu de chaque appareil |
+| `expliquer_decision` | État d'un appareil à un instant d'après le journal du collecteur : règle, décisions, commande et relecture, changement de réglage avec son auteur, traces de décision |
+| `evenements` | Chronologie des événements du collecteur, par appareil, période et type |
+| `prevision` | Prévision 48 h de santuario-planificateur : PV P10/P50/P90 par jour et par champ, consommation, qualité des jours passés, modèles PV |
+| `plan_energie` | Plan 48 h en ombre (aucune commande) : créneaux de chauffe-eau, SOC du soir et minimum, périodes, comptes rendus d'ombre |
 
 Heures en heure locale du Pi5 (`AAAA-MM-JJ HH:MM`) ou relatives (`-2h`, `-30min`, `-1j`).
 

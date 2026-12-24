@@ -22,6 +22,8 @@ pub struct Sources {
     pub historique: String,
     /// santuario-collecteur : événements et traces de décision.
     pub collecteur: String,
+    /// santuario-planificateur : prévision PV et consommation, plan énergie en ombre.
+    pub planificateur: String,
 }
 
 impl Default for Sources {
@@ -30,6 +32,7 @@ impl Default for Sources {
             home_rules: "http://127.0.0.1:8092".into(),
             historique: "http://127.0.0.1:8080".into(),
             collecteur: "http://127.0.0.1:8095".into(),
+            planificateur: "http://127.0.0.1:8096".into(),
         }
     }
 }
