@@ -16,10 +16,11 @@ production du Pi5.
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
-> 4-5 et 7 sont en production, la phase 6 en observation pour le chauffe-eau (§ 6, « État de
-> la phase … » ; critères de sortie vérifiables à partir du 31/12 pour la phase 3 et du 08/01
-> pour les phases 4-5) : poursuis la phase 6 (relevé de l'observation du chauffe-eau, puis
-> bascule sur décision de l'utilisateur) ou la phase 8, en t'appuyant sur ces contrats. Les
+> 4-5 et 7 sont en production, la phase 6 en observation pour le chauffe-eau et le lave-linge
+> (§ 6, « État de la phase … » ; critères de sortie vérifiables à partir du 31/12 pour la
+> phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé de l'observation,
+> puis bascule sur décision de l'utilisateur ; ensuite Shorai) ou la phase 8, en t'appuyant
+> sur ces contrats. Les
 > décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
@@ -427,7 +428,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **3. Journal et trace** (en production, critère au 31/12) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** (en production, critère au 08/01) | Service `planificateur` (prévision seule), MQTT et SQLite, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
-| **6. Plan vers automatismes** (chauffe-eau en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
+| **6. Plan vers automatismes** (chauffe-eau et lave-linge en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
@@ -599,11 +600,33 @@ programme enregistrés à 16:30 UTC) :
   (`docs/app-energy-manager.md` § 4.4). Il reçoit déjà la décision (`hr_decision` dans
   `/api/rules-status`).
 
-Suite, sur décision de l'utilisateur après le relevé de l'observation (journal de
-`chauffe-eau-programme` : `decision`, `raison_decision`, `ecart`, `plan_texte`) : programme
-en actif et `pilote = "automatismes"` ; essai de retour (pilote remis à `energy-manager`,
-puis décision coupée) ; 7 jours actifs sans écart inexpliqué. Puis lave-linge, Shorai et
-prises Matter non protégées, un par un (§ 5.5).
+Lave-linge en observation depuis le 24/12 (0dd8173 ; santuario-planificateur et home-rules
+installés à 18:05 UTC, table et programme créés juste après) :
+
+- **Conseil seulement** : la prise du lave-linge n'est pas commandée. Pour la commander, il
+  faudrait savoir si la machine reprend son programme après une coupure de courant.
+- **Plan** : le planificateur publie, retenu, `santuario/plan/lave-linge` (`nature` « depart » :
+  les créneaux sont des fenêtres de départ conseillées). Le cycle de la configuration
+  (`lave_linge_profil_w`, relevé sur la prise : 6 cycles du 14/11 au 21/12, 0,59 à 0,69 kWh,
+  environ 70 min, 2 kW pendant la chauffe de l'eau) est rejoué sur le plan, chauffe-eau
+  compris, à chaque départ possible de 8:00 à 19:00 (fin du cycle). La fenêtre part du départ
+  le moins cher et garde les départs à moins de 1 centime de plus ; meilleur départ, part
+  solaire et écrêtage évité ; une fenêtre par jour local, aussi sur la page Énergie.
+- **Programme** `lave-linge-programme` (version 61) : bloc `Plan`, verrou « cycle en cours »
+  (plus de 50 W ; moins de 3 W pendant 3 min), table `lave-linge-conseil` (version 60, 7 cas de
+  test) : situation journalisée avec le texte du plan (cycle dans ou hors du créneau conseillé,
+  départ conseillé, attente, pas de conseil). Nouveau bloc `Notification` : à l'ouverture du
+  créneau, machine à l'arrêt, « 🧺 Lave-linge : départ conseillé maintenant (créneau …). »,
+  au plus une fois en 12 h ; en observation, notée au journal sans être envoyée.
+
+Suite, sur décision de l'utilisateur après le relevé de l'observation :
+
+- chauffe-eau (journal de `chauffe-eau-programme` : `decision`, `raison_decision`, `ecart`,
+  `plan_texte`) : programme en actif et `pilote = "automatismes"` ; essai de retour (pilote
+  remis à `energy-manager`, puis décision coupée) ; 7 jours actifs sans écart inexpliqué ;
+- lave-linge (journal de `lave-linge-programme` : `situation`, `plan_texte`) : programme en
+  actif, les messages partent sur Telegram ; essai de retour : plan coupé, « pas de conseil » ;
+- puis Shorai et prises Matter non protégées, un par un (§ 5.5).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
