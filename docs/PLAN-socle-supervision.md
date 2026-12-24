@@ -15,9 +15,9 @@ production du Pi5.
 > Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
-> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3
-> et 4-5 sont en production (§ 6, « État de la phase … » ; critères de sortie vérifiables à
-> partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis avec la phase 7,
+> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
+> 4-5 et 7 sont en production (§ 6, « État de la phase … » ; critères de sortie vérifiables à
+> partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis avec la phase 6,
 > en t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
@@ -426,7 +426,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **4. Prévision** (en production, critère au 08/01) | Service `planificateur` (prévision seule), MQTT et SQLite, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
-| **7. Interface et alarmes** | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
+| **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
 **État de la phase 1.** En production depuis le 24/12 (832d143 ; home-rules installé à 07:06 UTC,
@@ -542,6 +542,38 @@ Limite connue : le « meilleur plan » d'un compte rendu ne place que des quarts
 entiers à pleine puissance, sur une grille de SOC de 0,5 %. Une journée réelle à chauffe
 partielle peut donc coûter jusqu'à 0,1 € de moins que lui, ce qui donne un gain maximal
 légèrement négatif.
+
+**État de la phase 7.** En production depuis le 24/12 (87690e1 ; daly-bms-server installé à
+13:51 UTC, home-rules à 13:56 UTC) :
+
+- **Navigation unique.** Barre commune `crates/socle/interface/barre.js` servie par les deux
+  services (`/socle/barre.js`, avec `/socle/design-tokens.css` et `/socle/inter.woff2`) :
+  - groupes par niveau ISA-101 : vue d'ensemble (N1) ; énergie, maison, automatismes,
+    alarmes, changements (N2) ; fiches d'appareil (N3, repérées dans la zone de droite) ;
+    diagnostic (N4) ;
+  - toutes les pages de daly-bms-server (gabarit `base.html`) et de home-rules (interface et
+    éditeur de programmes) l'affichent ; chaque page du menu répond (22 adresses) ;
+  - police Inter, la même que l'interface de daly-bms-server, servie localement ;
+  - pastille du groupe Alarmes : alarmes à traiter, rouge s'il y en a une critique.
+- **Page Changements** (home-rules, `#/changements`) : tous les `changement` du collecteur,
+  filtres période, source, domaine, auteur et texte, diff et retour dépliables, lien vers
+  l'automatisme ou la fiche de l'appareil. home-rules publie ses propres changements
+  (automatismes, lieux ; `docs/contrats-socle.md` § 5.1).
+- **Cycle de vie ISA-18.2** (daly-bms-server, `docs/alertes.md` § 14.11) : onglets « En
+  cours » (état de chaque alarme, acquittement par alarme, mise en sommeil avec durée et
+  motif, réveil, maintenance par étiquettes, masquage par cause racine) et « Indicateurs »
+  (par jour, avalanches, permanentes, battantes, top 10, acquittement) ; événements
+  `alarme_*` publiés pour le collecteur.
+
+Au déploiement : aucune alarme active ; 18 alarmes revenues sans acquittement (9 critiques),
+déclenchées du 05/06 au 16/12, en attente de l'acquittement de l'utilisateur. Sur 30 jours :
+94 déclenchements (3,1 par jour, cible 144), aucune avalanche ni alarme battante ; le top 10
+est mené par `high_current` des trois BMS (environ 21 % chacun).
+
+Critère de sortie : la navigation est vérifiée ; l'acquittement et la mise en sommeil sont
+testés (tests unitaires et API en production) et se confirment au premier usage depuis la
+page « En cours ». Le premier changement natif de home-rules et les premiers événements
+`alarme_*` se vérifient dans le collecteur à leur première occurrence.
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
