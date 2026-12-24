@@ -115,20 +115,21 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
-| `chauffe-eau-programme` (prioritaire) | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global | programme continu | bloc `DecisionTable` → table `chauffe-eau-observation` version 51 : décision de la règle d'`energy-manager` comparée au mode relu (voulu, raison, écart au journal) ; bloc `Decision` : mode voulu publié sur `…/decision/lg:chauffe-eau` ; aucune action |
-| `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 9 cas de test ; donne aussi `mode_voulu` en texte |
+| `chauffe-eau-programme` (prioritaire) | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global ; plan `santuario/plan/chauffe-eau` | programme continu | bloc `Plan` (créneau du planificateur) et bloc `DecisionTable` → table `chauffe-eau-observation` version 58 : règle d'`energy-manager` (voulu, écart avec le mode relu), puis plan (hors créneau, HEAT_PUMP devient VACATION) ; journal : décision, raison, écart, texte du plan ; bloc `Decision` : décision publiée sur `…/decision/lg:chauffe-eau` ; aucune action |
+| `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 14 cas de test (dont 5 avec le plan) ; donne aussi `mode_voulu` (décision publiée) en texte |
 | `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | observation | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | table `shorai-decision` v50 → `DeadbandP` (relance, état repris au redémarrage) → même table : décision (action et réglages comme `energy-manager`), comparaison avec son texte (journal : écart, consigne, décision, délestage) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action |
 | `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 19 cas de test |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (17 fichiers, 91 tests sur 91 avec `home-rules verifier exemples/*.json`) ;
+avec leurs cas de test (17 fichiers, 96 tests sur 96 avec `home-rules verifier exemples/*.json`) ;
 le service en a 17 (5 actifs, 5 en observation, 7 inactifs). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
 Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
 Règles d'`energy-manager` reprises (décision de l'utilisateur du 23/12 : chauffe-eau LG et
 Shorai seulement, règles d'`energy-manager` gardées en secours) : les programmes publient leur
-décision en observation ; `energy-manager` n'est pas modifié et continue de piloter. Boutons et molette en actif : validés par
+décision en observation ; `energy-manager` continue de piloter (interrupteur du chauffe-eau
+sur `energy-manager`, pas encore d'interrupteur pour les Shorai). Boutons et molette en actif : validés par
 l'utilisateur ; une exécution et une commande par geste, évaluation 0,2 à 0,6 ms.
 
 Passages en actif du 18/12, avec l'accord de l'utilisateur, sur le relevé de l'observation
@@ -458,14 +459,15 @@ messages seulement en actif.
    NeoMind), puis l'ajouter à `proprietaire`.
 7. **Règles d'`energy-manager` reprises** (chauffe-eau LG, Shorai ; DEYE, courant de charge et
    ATS restent dans `energy-manager`) — plan : PLAN-decision-et-regulation.md phases 5 et 6.
-   Fait : décisions publiées en observation (§ 3.2, contrat § 5). Ensuite : relevé de parité,
-   3 jours sans écart inexpliqué par appareil (journal des programmes : `ecart` ; un écart de
-   régulation de moins de 20 min vient de la durée minimale entre deux bascules
-   d'`energy-manager`) ; puis, dans `energy-manager` (déploiement avec l'accord de
-   l'utilisateur) : lecture de `…/decision/<appareil>`, interrupteur
-   `energy-manager`/`automatismes` par appareil, décision appliquée seulement si `etat` =
-   `actif` et fraîche, garde-fous gardés, retour automatique à ses règles sinon ; bascule un
-   appareil à la fois (LG, Shorai-33, 31, 32) avec un essai de retour à chaque fois ; règles
+   Fait : décisions publiées en observation (§ 3.2, contrat § 5) ; chauffe-eau : plan du
+   planificateur dans la décision (bloc `Plan`) et interrupteur `water_heater.pilote` dans
+   `energy-manager` (sur `energy-manager` ; décision appliquée seulement si `etat` = `actif`
+   et de moins de 180 s, garde-fous gardés, retour automatique à ses règles sinon ;
+   docs/app-energy-manager.md § 4.4). Ensuite : relevé de parité, 3 jours sans écart
+   inexpliqué par appareil (journal des programmes : `ecart` ; un écart de régulation de
+   moins de 20 min vient de la durée minimale entre deux bascules d'`energy-manager`) ;
+   bascule du chauffe-eau sur décision de l'utilisateur, avec un essai de retour ; puis
+   interrupteur des Shorai et bascule un appareil à la fois (Shorai-33, 31, 32) ; règles
    d'`energy-manager` gardées en secours. Consigne des Shorai : le firmware
    `toshiba-suzumi-rs` relisait un réglage 100 ms après l'avoir écrit, trop tôt pour l'unité
    (pas de réponse) : la consigne publiée restait celle lue au démarrage de la carte.
