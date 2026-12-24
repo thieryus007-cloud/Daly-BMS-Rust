@@ -10,6 +10,7 @@ pub struct Sources {
     client: reqwest::Client,
     home_rules: String,
     historique: String,
+    collecteur: String,
 }
 
 impl Sources {
@@ -19,6 +20,7 @@ impl Sources {
             client,
             home_rules: c.home_rules.trim_end_matches('/').to_string(),
             historique: c.historique.trim_end_matches('/').to_string(),
+            collecteur: c.collecteur.trim_end_matches('/').to_string(),
         })
     }
 
@@ -48,5 +50,10 @@ impl Sources {
     /// daly-bms-server (PromQL, alertes, état).
     pub async fn historique(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
         self.lire("daly-bms-server", &self.historique, chemin, requete).await
+    }
+
+    /// santuario-collecteur (événements, traces de décision).
+    pub async fn collecteur(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
+        self.lire("santuario-collecteur", &self.collecteur, chemin, requete).await
     }
 }

@@ -32,7 +32,10 @@ lister_points les trouve (texte, étiquettes, lieu) ; lire_points donne la valeu
 mesuree, estimee (calcul), perimee (source muette ou trop vieille), absente (jamais reçue). Une valeur \
 périmée ou absente ne se présente jamais comme actuelle. historique donne la courbe d'un point qui a une série.\n\
 Heures : heure locale du Pi5 (Europe/Paris), AAAA-MM-JJ HH:MM ; formes relatives admises (-2h, -30min, -1j).\n\
-Expliquer une décision (« pourquoi Shorai-32 était arrêtée à 03:00 ? ») : historique du point autour de l'instant, \
+Expliquer une décision (« pourquoi Shorai-32 était arrêtée à 03:00 ? ») : expliquer_decision(appareil, instant) d'abord \
+(état de la règle, dernières décision, commande, relecture et changement de réglage avec son auteur à cet instant, traces \
+de décision ; journal du collecteur tenu depuis le 24/12/2026, 30 jours) ; evenements donne la chronologie d'une période. \
+Avant la mise en service du collecteur, ou pour compléter : historique du point autour de l'instant, \
 puis journal de l'automatisme qui suit l'appareil (lister_automatismes ; ex. shorai-32-observation ou shorai-32-programme) \
 sur quelques minutes. Une évaluation périodique (intervalle 300 s) donne l'état toutes les 5 min ; un programme \
 n'écrit qu'à chaque décision. Avec details=true, l'entrée contient les objets par rôle (clim, budget, autre1…) avec \
@@ -182,6 +185,42 @@ fn instant_ou_refus(texte: Option<&str>, defaut: i64) -> Result<i64, String> {
     }
 }
 
+/// Événement du collecteur en clair : heure locale, source, type, message, et selon le cas
+/// la conformité d'une relecture, l'auteur et le diff d'un changement, la trace.
+fn evenement_lisible(e: &Value) -> Value {
+    let mut o = Map::new();
+    if let Some(ts) = e["ts"].as_i64() {
+        o.insert("quand".into(), json!(temps::texte(ts)));
+    }
+    for k in ["source", "type", "message", "point"] {
+        if !e[k].is_null() {
+            o.insert(k.into(), e[k].clone());
+        }
+    }
+    if e["severite"].as_str().is_some_and(|s| s != "info") {
+        o.insert("severite".into(), e["severite"].clone());
+    }
+    if let Some(c) = e["donnees"]["conforme"].as_bool() {
+        o.insert("conforme".into(), json!(c));
+        if let Some(d) = e["donnees"]["delai_ms"].as_i64() {
+            o.insert("delai_ms".into(), json!(d));
+        }
+    }
+    let c = &e["changement"];
+    if c.is_object() {
+        for (k, nom) in [("auteur", "auteur"), ("par", "par"), ("diff", "diff"), ("etat_apres", "regle_apres")] {
+            if !c[k].is_null() {
+                o.insert(nom.into(), c[k].clone());
+            }
+        }
+    }
+    if let Some(t) = e["trace"]["id"].as_str() {
+        o.insert("trace".into(), json!(t));
+        o.insert("etape".into(), e["trace"]["etape"].clone());
+    }
+    Value::Object(o)
+}
+
 // ── Paramètres ──────────────────────────────────────────────────────────────
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -263,6 +302,28 @@ pub struct ParamsAutomatisme {
     pub id: String,
     /// Version précédente à lire ; par défaut la version en service et la liste des versions.
     pub version: Option<i64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ParamsExpliquer {
+    /// Appareil (ex. « toshiba:Shorai-32 »).
+    pub appareil: String,
+    /// Instant à expliquer (ex. « 2026-12-24 03:00 », « -2h », « maintenant »).
+    pub instant: String,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct ParamsEvenements {
+    /// Appareil (ex. « toshiba:Shorai-32 ») ; tous par défaut.
+    pub appareil: Option<String>,
+    /// Début de la période (défaut : il y a 24 h).
+    pub debut: Option<String>,
+    /// Fin exclue de la période (défaut : maintenant).
+    pub fin: Option<String>,
+    /// Types : decision, commande, relecture, changement, note (état de la règle), disponibilite.
+    pub types: Option<Vec<String>>,
+    /// Événements renvoyés, les plus récents d'abord (défaut 100 ; au plus 500).
+    pub limite: Option<u32>,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -890,6 +951,99 @@ impl Outils {
         let sortie = json!({"heure": temps::texte(Local::now().timestamp_millis()), "home_rules": h, "sources": sources, "alertes": alertes});
         Ok(resultat(&sortie, &m))
     }
+
+    #[tool(
+        description = "Explique l'état d'un appareil à un instant (« pourquoi Shorai-32 était arrêtée à 03:00 ? ») d'après le journal du collecteur : état de la règle d'energy-manager à cet instant, dernières décisions (energy-manager, home-rules), dernier changement de réglage avec son auteur et son diff, dernière commande et sa relecture (conforme ou non), disponibilité, et traces de décision dans la fenêtre (30 min avant, 5 min après) avec leurs anomalies.",
+        annotations(read_only_hint = true)
+    )]
+    async fn expliquer_decision(&self, Parameters(p): Parameters<ParamsExpliquer>) -> Sortie {
+        let m = self.masque().await;
+        let instant = match temps::instant(&p.instant, Local::now()) {
+            Ok(t) => t,
+            Err(e) => return Ok(refus(e)),
+        };
+        let appareil = m.reel(&p.appareil);
+        let r = match self.s.collecteur("/api/v1/socle/traces", &[("appareil", appareil), ("instant", instant.to_string())]).await {
+            Ok(r) => r,
+            Err(e) => return Ok(refus(e)),
+        };
+        let mut contexte = Map::new();
+        for (cle, nom) in [
+            ("etat_regle", "etat_de_la_regle"),
+            ("decision_regle", "derniere_decision_energy_manager"),
+            ("decision_home_rules", "derniere_decision_home_rules"),
+            ("changement", "dernier_changement_de_reglage"),
+            ("commande", "derniere_commande"),
+            ("relecture", "derniere_relecture"),
+            ("disponibilite", "disponibilite"),
+        ] {
+            let e = &r["contexte"][cle];
+            contexte.insert(nom.into(), if e.is_object() { evenement_lisible(e) } else { json!("rien avant cet instant") });
+        }
+        let traces: Vec<Value> = r["traces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| {
+                json!({
+                    "debut": t["debut_ts"].as_i64().map(temps::texte),
+                    "anomalies": t["anomalies"],
+                    "evenements": t["evenements"].as_array().into_iter().flatten().map(evenement_lisible).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let mut sortie = json!({
+            "appareil": p.appareil,
+            "instant": temps::texte(instant),
+            "contexte": contexte,
+            "traces": traces,
+        });
+        match r["journal_depuis"].as_i64() {
+            Some(d) => {
+                sortie["journal_depuis"] = json!(temps::texte(d));
+                if instant < d {
+                    sortie["note"] = json!("instant antérieur au journal du collecteur : utiliser historique et journal de home-rules");
+                }
+            }
+            None => sortie["note"] = json!("journal du collecteur vide"),
+        }
+        Ok(resultat(&sortie, &m))
+    }
+
+    #[tool(
+        description = "Chronologie des événements du collecteur (plus récents d'abord) : décisions d'energy-manager et de home-rules, commandes et relectures des appareils, changements de réglage (auteur, origine, diff), états de la règle, disponibilité. Filtrable par appareil, période et type.",
+        annotations(read_only_hint = true)
+    )]
+    async fn evenements(&self, Parameters(p): Parameters<ParamsEvenements>) -> Sortie {
+        let m = self.masque().await;
+        let maintenant = Local::now().timestamp_millis();
+        let debut = match instant_ou_refus(p.debut.as_deref(), maintenant - 86_400_000) {
+            Ok(t) => t,
+            Err(e) => return Ok(refus(e)),
+        };
+        let fin = match instant_ou_refus(p.fin.as_deref(), maintenant + 1) {
+            Ok(t) => t,
+            Err(e) => return Ok(refus(e)),
+        };
+        let mut q = vec![
+            ("debut", debut.to_string()),
+            ("fin", fin.to_string()),
+            ("limite", p.limite.unwrap_or(100).clamp(1, 500).to_string()),
+        ];
+        if let Some(a) = &p.appareil {
+            q.push(("appareil", m.reel(a)));
+        }
+        if let Some(t) = p.types.as_ref().filter(|t| !t.is_empty()) {
+            q.push(("types", t.join(",")));
+        }
+        let r = match self.s.collecteur("/api/v1/socle/evenements", &q).await {
+            Ok(r) => r,
+            Err(e) => return Ok(refus(e)),
+        };
+        let evts: Vec<Value> = r["evenements"].as_array().into_iter().flatten().map(evenement_lisible).collect();
+        let sortie = json!({"debut": temps::texte(debut), "fin": temps::texte(fin), "nombre": evts.len(), "evenements": evts});
+        Ok(resultat(&sortie, &m))
+    }
 }
 
 #[tool_handler]
@@ -904,6 +1058,28 @@ impl ServerHandler for Outils {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evenement_en_clair() {
+        let relecture = json!({"ts": 1_798_045_500_600_i64, "source": "collecteur", "type": "relecture", "severite": "info",
+            "message": "Relue conforme en 0,60 s", "point": "toshiba:Shorai-32/power",
+            "trace": {"id": "em-1798045500000-1", "etape": "relecture"},
+            "donnees": {"conforme": true, "delai_ms": 600, "voulu": {"power": false}}});
+        let r = evenement_lisible(&relecture);
+        assert_eq!(r["conforme"], json!(true));
+        assert_eq!(r["delai_ms"], json!(600));
+        assert_eq!(r["trace"], json!("em-1798045500000-1"));
+        assert!(r.get("severite").is_none() && r.get("donnees").is_none());
+        let changement = json!({"ts": 1_798_045_500_000_i64, "source": "daly-bms-server", "type": "changement",
+            "severite": "avertissement", "message": "Shorai-32 : mode : auto → manual",
+            "changement": {"auteur": "utilisateur", "par": "page /dashboard/toshiba", "diff": "mode : auto → manual",
+                           "etat_apres": "inactif", "version_apres": "x"}});
+        let c = evenement_lisible(&changement);
+        assert_eq!(c["auteur"], json!("utilisateur"));
+        assert_eq!(c["regle_apres"], json!("inactif"));
+        assert_eq!(c["severite"], json!("avertissement"));
+        assert!(c.get("version_apres").is_none());
+    }
 
     #[test]
     fn pas_et_courbe() {
@@ -953,7 +1129,7 @@ mod tests {
     #[test]
     fn outils_annonces() {
         let noms: Vec<String> = Outils::tool_router().list_all().into_iter().map(|t| t.name.to_string()).collect();
-        assert_eq!(noms.len(), 12, "{noms:?}");
+        assert_eq!(noms.len(), 14, "{noms:?}");
         for t in Outils::tool_router().list_all() {
             assert_eq!(t.annotations.and_then(|a| a.read_only_hint), Some(true), "{}", t.name);
         }

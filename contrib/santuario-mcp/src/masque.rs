@@ -2,7 +2,8 @@
 //!
 //! Un objet `ble:<12 hex>` (dérivé de la MAC) devient `ble:<nom-de-l-appareil>`, alias
 //! réversible pour les paramètres des outils. Les MAC, les sujets `tongou_…` et
-//! `shellypro2pm-…` et l'identifiant du portail Venus (`N/<portail>/…`) sont masqués.
+//! `shellypro2pm-…`, l'identifiant du portail Venus (`N/<portail>/…`) et les adresses du
+//! réseau local (origine d'un changement de réglage) sont masqués.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -17,6 +18,7 @@ static MOTIFS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         (r"shellypro2pm-[0-9A-Fa-f]{6,}", "shellypro2pm-<masqué>"),
         (r"N/[0-9A-Fa-f]{12}/", "N/<portail>/"),
         (r"ble:[0-9A-Fa-f]{12}\b", "ble:<masqué>"),
+        (r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b", "<adresse locale>"),
     ]
     .into_iter()
     .map(|(m, r)| (Regex::new(m).expect("motif"), r))
@@ -138,6 +140,12 @@ mod tests {
         assert_eq!(vide.appliquer("N/0123456789ab/battery/274/Soc"), "N/<portail>/battery/274/Soc");
         assert_eq!(vide.appliquer("shellypro2pm-0123456789ab/status"), "shellypro2pm-<masqué>/status");
         assert_eq!(vide.appliquer("ble:0123456789ab"), "ble:<masqué>");
+        assert_eq!(
+            vide.appliquer("page /dashboard/toshiba, 192.168.200.17, Firefox (Windows)"),
+            "page /dashboard/toshiba, <adresse locale>, Firefox (Windows)"
+        );
+        assert_eq!(vide.appliquer("10.0.0.7 et 172.20.1.2"), "<adresse locale> et <adresse locale>");
+        assert_eq!(vide.appliquer("version 1.10.2.3"), "version 1.10.2.3");
         // Identifiants de blocs (UUID) intacts.
         assert_eq!(vide.appliquer("cc320000-0000-4000-8000-000000000003"), "cc320000-0000-4000-8000-000000000003");
     }

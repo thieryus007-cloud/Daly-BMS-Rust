@@ -20,11 +20,17 @@ pub struct Sources {
     pub home_rules: String,
     /// daly-bms-server : historique PromQL et alertes.
     pub historique: String,
+    /// santuario-collecteur : événements et traces de décision.
+    pub collecteur: String,
 }
 
 impl Default for Sources {
     fn default() -> Self {
-        Sources { home_rules: "http://127.0.0.1:8092".into(), historique: "http://127.0.0.1:8080".into() }
+        Sources {
+            home_rules: "http://127.0.0.1:8092".into(),
+            historique: "http://127.0.0.1:8080".into(),
+            collecteur: "http://127.0.0.1:8095".into(),
+        }
     }
 }
 

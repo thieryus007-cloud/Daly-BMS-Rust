@@ -5,6 +5,7 @@
 # Services lus en HTTP local, en GET seulement.
 home_rules = "http://127.0.0.1:8092"   # registre, valeurs, export, automatismes, journal, lieux
 historique = "http://127.0.0.1:8080"   # daly-bms-server : PromQL, alertes
+collecteur = "http://127.0.0.1:8095"   # santuario-collecteur : événements, traces de décision
 
 [http]
 # Réseau local seulement ; jeton porteur obligatoire sur chaque requête.
