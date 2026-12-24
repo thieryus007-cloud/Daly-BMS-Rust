@@ -43,6 +43,12 @@ struct Minutely {
     wind_speed_10m: Vec<Option<f64>>,
 }
 
+/// Erreur HTTP sans son URL : celle d'Open-Meteo contient la position du lieu, qui ne doit
+/// apparaître ni dans le journal ni dans `derniere_erreur` (API, page Énergie, MCP).
+fn sans_url(e: reqwest::Error) -> anyhow::Error {
+    anyhow::Error::new(e.without_url())
+}
+
 impl Sources {
     pub fn new(historique: &str, meteo: &str) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
@@ -67,10 +73,13 @@ impl Sources {
                 ("wind_speed_unit", "ms".into()),
             ])
             .send()
-            .await?
-            .error_for_status()?
+            .await
+            .map_err(sans_url)?
+            .error_for_status()
+            .map_err(sans_url)?
             .json()
-            .await?;
+            .await
+            .map_err(sans_url)?;
         if r.error == Some(true) {
             anyhow::bail!("Open-Meteo : {}", r.reason.unwrap_or_default());
         }
@@ -99,10 +108,13 @@ impl Sources {
             .get(format!("{}/api/v1/query_range", self.historique))
             .query(&[("query", requete.to_string()), ("start", debut.to_string()), ("end", fin.to_string()), ("step", QUART.to_string())])
             .send()
-            .await?
-            .error_for_status()?
+            .await
+            .map_err(sans_url)?
+            .error_for_status()
+            .map_err(sans_url)?
             .json()
-            .await?;
+            .await
+            .map_err(sans_url)?;
         if v["status"] != "success" {
             anyhow::bail!("PromQL {requete} : {}", v["error"]);
         }
@@ -130,10 +142,13 @@ impl Sources {
             .get(format!("{}/api/v1/query", self.historique))
             .query(&[("query", requete)])
             .send()
-            .await?
-            .error_for_status()?
+            .await
+            .map_err(sans_url)?
+            .error_for_status()
+            .map_err(sans_url)?
             .json()
-            .await?;
+            .await
+            .map_err(sans_url)?;
         Ok(v["data"]["result"][0]["value"][1].as_str().and_then(|s| s.parse::<f64>().ok()).filter(|x| x.is_finite()))
     }
 }
@@ -159,6 +174,15 @@ fn depouiller(m: &Minutely) -> Vec<PasMeteo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn erreur_sans_position() {
+        let s = Sources::new("http://127.0.0.1:1", "http://127.0.0.1:1/v1/forecast").unwrap();
+        let e = s.meteo(12.3456, -7.6543, 1, 1).await.unwrap_err().to_string();
+        assert!(!e.contains("12.3456") && !e.contains("7.6543") && !e.contains("127.0.0.1"), "{e}");
+        let e = s.instant("venus_shunt_soc_percent").await.unwrap_err().to_string();
+        assert!(!e.contains("127.0.0.1"), "{e}");
+    }
 
     #[test]
     fn reponse_open_meteo() {
