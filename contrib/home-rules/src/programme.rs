@@ -7,6 +7,8 @@
 //!
 //! Blocs de la bibliothèque `santuario` :
 //! - `Entree` : une valeur du catalogue (objet + clé) et son âge ;
+//! - `Plan` : le plan d'un appareil publié par le planificateur (`santuario/plan/<appareil>`) :
+//!   créneau en cours, prochain créneau, âge ; plan absent ou trop vieux → `valide` faux ;
 //! - `Action` : sur un front de son entrée `declencher`, une action remise au service, qui
 //!   applique les garde-fous et l'état de l'automatisme (en observation, rien n'est envoyé) ;
 //! - `OnDelayP`, `OffDelayP`, `OneShotP` : délais dont l'état (échéances UTC) est gardé hors
@@ -78,7 +80,7 @@ fn admis(lib: &str, nom: &str) -> bool {
 const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
 /// Blocs du service.
 pub const BLOCS_SANTUARIO: &[&str] = &[
-    "Entree", "Action", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
+    "Entree", "Plan", "Action", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
     "DecisionTable",
 ];
 /// Période de publication d'une décision inchangée (bloc `Decision`) : energy-manager la
@@ -137,6 +139,7 @@ static SORTIE: Mutex<Option<mpsc::Sender<Message>>> = Mutex::new(None);
 static ZEN: Mutex<Option<Moteur>> = Mutex::new(None);
 static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
 static SOLEIL: RwLock<Json> = RwLock::new(Json::Null);
+static PLANS: OnceLock<RwLock<HashMap<String, Json>>> = OnceLock::new();
 
 fn verrou<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -160,6 +163,10 @@ fn a_enregistrer() -> &'static Mutex<HashSet<Uuid>> {
 
 fn tables() -> &'static Mutex<HashMap<Uuid, Arc<TableRef>>> {
     TABLES.get_or_init(Default::default)
+}
+
+fn plans() -> &'static RwLock<HashMap<String, Json>> {
+    PLANS.get_or_init(Default::default)
 }
 
 /// Le thread `moteur-zen` qui évalue les tables des blocs `DecisionTable`.
@@ -202,6 +209,21 @@ fn remettre(m: Message) -> Result<(), String> {
 pub fn noter(o: &Objet, vue: Json) {
     let r = Releve { vue, maj_s: o.maj_s };
     catalogue().write().unwrap_or_else(|e| e.into_inner()).insert(o.id.clone(), r);
+}
+
+/// Plan d'un appareil reçu sur `santuario/plan/<appareil>`, lu par les blocs `Plan`. Un
+/// message vide, illisible ou d'un autre schéma efface le plan précédent : l'appareil n'a
+/// plus de plan valide, ses automatismes reviennent à leurs seuils.
+pub fn noter_plan(appareil: &str, charge: &[u8]) {
+    let lu = serde_json::from_slice::<Json>(charge).ok().filter(|v| v.get("schema").and_then(Json::as_str) == Some(SCHEMA_PLAN));
+    if lu.is_none() && !charge.is_empty() {
+        tracing::warn!("plan « {appareil} » illisible ou d'un autre schéma que {SCHEMA_PLAN} : ignoré");
+    }
+    let mut p = plans().write().unwrap_or_else(|e| e.into_inner());
+    match lu {
+        Some(v) => p.insert(appareil.to_string(), v),
+        None => p.remove(appareil),
+    };
 }
 
 /// Appelé par le runtime quand ses déclencheurs sont armés.
@@ -377,6 +399,132 @@ impl Block for Entree {
         });
         self.age_s.set((age as f64).into());
         self.valide.set((!v.is_null() && dispo && (age_max <= 0.0 || age as f64 <= age_max)).into());
+    }
+}
+
+/// Schéma des plans d'appareil du planificateur (`santuario/plan/<appareil>`).
+pub const SCHEMA_PLAN: &str = "santuario.plan.appareil/1";
+/// Âge maximal d'un plan quand `age_max_s` n'est pas fixé (s) : le planificateur en publie un
+/// toutes les 15 min.
+pub const PLAN_AGE_MAX_S: i64 = 3_600;
+
+/// Lecture d'un plan d'appareil à un instant donné.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LecturePlan {
+    /// Plan présent, lisible, assez récent, instant dans son horizon.
+    pub valide: bool,
+    /// Instant dans un créneau du plan.
+    pub marche: bool,
+    /// Puissance du créneau en cours (W), 0 hors créneau.
+    pub puissance_w: f64,
+    /// Secondes jusqu'au prochain créneau (0 dans un créneau, `None` s'il n'y en a plus).
+    pub prochain_s: Option<i64>,
+    /// Âge du plan (s) depuis son émission.
+    pub age_s: Option<i64>,
+    pub texte: String,
+}
+
+/// Lit `plan` (schéma `santuario.plan.appareil/1`) à l'instant `t` (s) : créneaux
+/// `[debut_ts, fin_ts[`, horizon `[debut_ts, fin_ts[`, âge depuis `emis_ts`. `heure` écrit un
+/// instant en heure locale.
+pub fn lire_plan(plan: Option<&Json>, t: i64, age_max_s: i64, heure: &dyn Fn(i64) -> String) -> LecturePlan {
+    let mut l = LecturePlan { valide: false, marche: false, puissance_w: 0.0, prochain_s: None, age_s: None, texte: String::new() };
+    let Some(p) = plan else {
+        l.texte = "plan absent".into();
+        return l;
+    };
+    let champ = |k: &str| p.get(k).and_then(Json::as_i64);
+    let (Some(emis), Some(debut), Some(fin), Some(creneaux)) =
+        (champ("emis_ts"), champ("debut_ts"), champ("fin_ts"), p.get("creneaux").and_then(Json::as_array))
+    else {
+        l.texte = "plan illisible".into();
+        return l;
+    };
+    let age = (t - emis).max(0);
+    l.age_s = Some(age);
+    if age > age_max_s {
+        l.texte = "plan trop vieux".into();
+        return l;
+    }
+    if t < debut || t >= fin {
+        l.texte = "hors de l'horizon du plan".into();
+        return l;
+    }
+    l.valide = true;
+    let mut suivants: Vec<(i64, i64, &Json)> = creneaux
+        .iter()
+        .filter_map(|c| Some((c.get("debut_ts")?.as_i64()?, c.get("fin_ts")?.as_i64()?, c)))
+        .filter(|(_, f, _)| *f > t)
+        .collect();
+    suivants.sort_by_key(|(d, _, _)| *d);
+    match suivants.first() {
+        Some((d, f, c)) if *d <= t => {
+            l.marche = true;
+            l.puissance_w = c.get("puissance_w").and_then(Json::as_f64).unwrap_or(0.0);
+            l.prochain_s = Some(0);
+            l.texte = format!("créneau {}–{}", heure(*d), heure(*f));
+        }
+        Some((d, _, _)) => {
+            l.prochain_s = Some(d - t);
+            l.texte = format!("hors créneau, prochain à {}", heure(*d));
+        }
+        None => l.texte = "hors créneau, aucun autre prévu".into(),
+    }
+    l
+}
+
+fn heure_locale(t: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_opt(t, 0).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
+}
+
+/// Plan d'un appareil publié par le planificateur : `appareil` (nom du sujet
+/// `santuario/plan/<appareil>`, fixe), `age_max_s` (défaut `PLAN_AGE_MAX_S`). `marche` : dans un
+/// créneau ; `valeur` : sa puissance (W, 0 hors créneau) ; `texte` : créneau ou raison de
+/// l'invalidité ; `prochain_s` : secondes jusqu'au prochain créneau (0 dedans, inconnu s'il
+/// n'y en a plus) ; `age_s` : âge du plan ; `valide` : plan présent, récent, instant dans
+/// l'horizon. Hors validité, `marche` est faux et `valide` faux : l'automatisme revient à ses
+/// seuils.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Plan {
+    #[input(kind = "Str")]
+    pub appareil: InputImpl,
+    #[input(kind = "Number")]
+    pub age_max_s: InputImpl,
+    #[output(kind = "Bool")]
+    pub marche: OutputImpl,
+    #[output(kind = "Number")]
+    pub valeur: OutputImpl,
+    #[output(kind = "Str")]
+    pub texte: OutputImpl,
+    #[output(kind = "Number")]
+    pub prochain_s: OutputImpl,
+    #[output(kind = "Number")]
+    pub age_s: OutputImpl,
+    #[output(kind = "Bool")]
+    pub valide: OutputImpl,
+}
+
+impl Block for Plan {
+    async fn execute(&mut self) {
+        self.wait_on_inputs(SCRUTATION_ENTREE).await;
+        let Some(appareil) = chaine(self.appareil.value()) else { return };
+        let age_max = nombre(self.age_max_s.value()).filter(|a| *a > 0.0).map_or(PLAN_AGE_MAX_S, |a| a as i64);
+        let t = (maintenant_ms() / 1000) as i64;
+        let l = {
+            let p = plans().read().unwrap_or_else(|e| e.into_inner());
+            lire_plan(p.get(&appareil), t, age_max, &heure_locale)
+        };
+        let secondes = |s: Option<i64>| s.map_or(Value::Null, |s| Value::from(s as f64));
+        self.marche.set(l.marche.into());
+        self.valeur.set(l.puissance_w.into());
+        self.texte.set(Value::from(l.texte.as_str()));
+        self.prochain_s.set(secondes(l.prochain_s));
+        self.age_s.set(secondes(l.age_s));
+        self.valide.set(l.valide.into());
     }
 }
 
@@ -1346,6 +1494,7 @@ fn enregistrer_blocs() -> Result<(), String> {
     FAIT.get_or_init(|| {
         let e = |n: &str, r: Result<(), _>| r.map_err(|x| format!("bloc {n} : {x:?}"));
         e("Entree", registry::register::<Entree>())?;
+        e("Plan", registry::register::<Plan>())?;
         e("Action", registry::register::<Action>())?;
         e("Decision", registry::register::<Decision>())?;
         e("OnDelayP", registry::register::<OnDelayP>())?;
@@ -1496,6 +1645,18 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
             let id = meta.resoudre(a).ok_or_else(|| format!("bloc « {} » : rôle « {a} » non défini dans « objets »", nom_bloc(b, k)))?;
             if !id.chars().all(|c| c.is_ascii_alphanumeric() || ":_.-".contains(c)) {
                 return Err(format!("bloc « {} » : appareil « {id} » : lettres, chiffres et « :_.- » seulement", nom_bloc(b, k)));
+            }
+        }
+        if lib == "santuario" && nom == "Plan" {
+            if cibles.iter().any(|(t, broche)| t == k && broche == "appareil") {
+                return Err(format!("bloc « {} » : « appareil » doit être fixe, pas relié", nom_bloc(b, k)));
+            }
+            let a = entree_fixe(b, "appareil")
+                .and_then(Json::as_str)
+                .filter(|a| !a.is_empty())
+                .ok_or_else(|| format!("bloc « {} » : « appareil » absent", nom_bloc(b, k)))?;
+            if !a.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
+                return Err(format!("bloc « {} » : appareil « {a} » : lettres, chiffres et « _.- » seulement", nom_bloc(b, k)));
             }
         }
         if lib == "santuario" && nom == "DecisionTable" {
@@ -2196,6 +2357,89 @@ mod tests {
         lm.arreter("dec").await;
     }
 
+    fn plan_essai(emis: i64, debut: i64, fin: i64, creneaux: Json) -> Json {
+        json!({"schema": SCHEMA_PLAN, "appareil": "essai", "emis_ts": emis, "pas_s": 900, "debut_ts": debut, "fin_ts": fin, "creneaux": creneaux})
+    }
+
+    #[test]
+    fn lecture_du_plan() {
+        let h = |t: i64| format!("h{t}");
+        let p = plan_essai(1000, 1000, 10_000, json!([
+            {"debut_ts": 4000, "fin_ts": 5800, "puissance_w": 2000},
+            {"debut_ts": 2000, "fin_ts": 2900, "puissance_w": 500},
+        ]));
+        let l = lire_plan(None, 1500, 3600, &h);
+        assert_eq!((l.valide, l.marche, l.texte.as_str()), (false, false, "plan absent"));
+        let l = lire_plan(Some(&json!({"schema": SCHEMA_PLAN})), 1500, 3600, &h);
+        assert_eq!((l.valide, l.texte.as_str()), (false, "plan illisible"));
+        // Entre deux créneaux (non triés dans le message) : prochain = le plus proche.
+        let l = lire_plan(Some(&p), 1500, 3600, &h);
+        assert_eq!(l, LecturePlan { valide: true, marche: false, puissance_w: 0.0, prochain_s: Some(500), age_s: Some(500), texte: "hors créneau, prochain à h2000".into() });
+        // Début inclus, fin exclue.
+        let l = lire_plan(Some(&p), 2000, 3600, &h);
+        assert_eq!((l.marche, l.puissance_w, l.prochain_s, l.texte.as_str()), (true, 500.0, Some(0), "créneau h2000–h2900"));
+        let l = lire_plan(Some(&p), 2900, 3600, &h);
+        assert_eq!((l.marche, l.prochain_s), (false, Some(1100)));
+        let l = lire_plan(Some(&p), 5799, 7200, &h);
+        assert_eq!((l.marche, l.puissance_w), (true, 2000.0));
+        let l = lire_plan(Some(&p), 6000, 7200, &h);
+        assert_eq!((l.valide, l.marche, l.prochain_s, l.texte.as_str()), (true, false, None, "hors créneau, aucun autre prévu"));
+        // Trop vieux, hors horizon : invalide, jamais en marche.
+        let l = lire_plan(Some(&p), 4700, 3600, &h);
+        assert_eq!((l.valide, l.marche, l.age_s, l.texte.as_str()), (false, false, Some(3700), "plan trop vieux"));
+        let l = lire_plan(Some(&p), 999, 3600, &h);
+        assert_eq!((l.valide, l.texte.as_str()), (false, "hors de l'horizon du plan"));
+        let l = lire_plan(Some(&p), 10_000, 100_000, &h);
+        assert_eq!((l.valide, l.texte.as_str()), (false, "hors de l'horizon du plan"));
+    }
+
+    #[test]
+    fn analyse_plan() {
+        let m = meta();
+        let u = "00000000-0000-4000-8a1b-000000000001";
+        let p = |entrees: Json| json!({"version": 1, "blocks": {u: {"name": "Plan", "lib": "santuario", "inputs": entrees}}, "links": {}});
+        assert!(analyser(&p(json!({"appareil": {"value": "chauffe-eau"}})), &m).is_ok());
+        let e = analyser(&p(json!({})), &m).unwrap_err();
+        assert!(e.contains("« appareil » absent"), "{e}");
+        let e = analyser(&p(json!({"appareil": {"value": "a/b"}})), &m).unwrap_err();
+        assert!(e.contains("lettres, chiffres"), "{e}");
+    }
+
+    /// Bloc `Plan` en service : un créneau en cours → en marche ; plan effacé → invalide.
+    #[tokio::test]
+    async fn plan_dans_un_programme() {
+        let m = meta();
+        let b = "00000000-0000-4000-8a1a-000000000001";
+        let p = json!({"version": 1, "blocks": {b: {"name": "Plan", "lib": "santuario", "inputs": {"appareil": {"value": "essai-plan"}}}}, "links": {}});
+        let t = (maintenant_ms() / 1000) as i64;
+        let plan = plan_essai(t - 60, t - 900, t + 3600, json!([{"debut_ts": t - 300, "fin_ts": t + 600, "puissance_w": 1800}]));
+        noter_plan("essai-plan", plan.to_string().as_bytes());
+        let uuids = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("plan-lm", preparer(&p, &m.objets), uuids, Vec::new(), Vec::new()).await.unwrap();
+        let sortie = |d: &Json, k: &str| d["blocks"][b]["outputs"][k]["value"].clone();
+        // Lecture espacée de plus d'une scrutation : chaque lecture passe par la boîte du bloc.
+        let mut d = Json::Null;
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            d = lm.lire("plan-lm").await.unwrap();
+            if sortie(&d, "valide") == json!(true) {
+                break;
+            }
+        }
+        assert_eq!((sortie(&d, "valide"), sortie(&d, "marche"), sortie(&d, "valeur"), sortie(&d, "prochain_s")), (json!(true), json!(true), json!(1800), json!(0)), "{d}");
+        noter_plan("essai-plan", b"");
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            d = lm.lire("plan-lm").await.unwrap();
+            if sortie(&d, "valide") == json!(false) {
+                break;
+            }
+        }
+        assert_eq!((sortie(&d, "valide"), sortie(&d, "marche"), sortie(&d, "texte")), (json!(false), json!(false), json!("plan absent")), "{d}");
+        lm.arreter("plan-lm").await;
+    }
+
     /// L'exemple livré (A3 en blocs) : sous 1 300 W pas de coupure, au-dessus coupure puis
     /// impulsion de rallumage. Délais raccourcis ; lu par les sorties des blocs.
     #[tokio::test]
@@ -2500,6 +2744,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 9 + 3 * 11 + 19, "cas de test rejoués");
+        assert_eq!(cas, 14 + 3 * 11 + 19, "cas de test rejoués");
     }
 }

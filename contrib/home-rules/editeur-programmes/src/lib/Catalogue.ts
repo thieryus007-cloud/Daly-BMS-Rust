@@ -177,6 +177,7 @@ const BLOCS: Record<string, Fiche> = {
   },
   // Maison et blocs à mémoire du service (description en français côté service)
   'santuario/Entree': { nom: 'Valeur d’un objet' },
+  'santuario/Plan': { nom: 'Plan d’un appareil' },
   'santuario/Action': { nom: 'Commande d’un objet' },
   'santuario/Decision': { nom: 'Décision publiée' },
   'santuario/DecisionTable': { nom: 'Table de décision' },

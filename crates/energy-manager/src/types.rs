@@ -338,6 +338,18 @@ pub struct WaterHeaterRuleStatus {
     pub target_refused_since: Option<DateTime<Utc>>,
     /// Renvois de la consigne depuis le dernier envoi (au-delà du maximum : abandon).
     pub target_resends: u32,
+    /// Pilote configuré (`water_heater.pilote`) : `energy-manager` ou `automatismes`.
+    pub pilote: Option<String>,
+    /// Source de la cible : `energy-manager` (ses règles) ou `automatismes` (décision de
+    /// home-rules, plafonnée par le verrou de décharge).
+    pub source: Option<String>,
+    /// Pilote `automatismes` mais décision non appliquée : raison du retour aux règles.
+    pub fallback: Option<String>,
+    /// Cible et raison des règles d'energy-manager, toujours calculées (comparaison).
+    pub rule_target: Option<String>,
+    pub rule_reason: Option<String>,
+    /// Dernière décision de home-rules reçue : `mode`, `raison`, `automatisme`, `actif`, `ts`.
+    pub hr_decision: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

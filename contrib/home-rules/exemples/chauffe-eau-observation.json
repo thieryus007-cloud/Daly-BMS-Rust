@@ -304,11 +304,70 @@
       }
     },
     {
+      "id": "plan",
+      "type": "expressionNode",
+      "name": "Plan du planificateur",
+      "position": {
+        "x": 410,
+        "y": 285
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "plan1",
+            "key": "plan_valide",
+            "value": "plan.valide == true"
+          },
+          {
+            "id": "plan2",
+            "key": "plan_marche",
+            "value": "plan.marche == true"
+          },
+          {
+            "id": "plan3",
+            "key": "plan_texte",
+            "value": "plan.texte ?? \"plan non relié\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "decision",
+      "type": "expressionNode",
+      "name": "Décision publiée (seuils + plan)",
+      "position": {
+        "x": 755,
+        "y": 45
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "decision1",
+            "key": "decision",
+            "value": "plan_valide and plan_marche == false and voulu == 1 ? 0 : voulu"
+          },
+          {
+            "id": "decision2",
+            "key": "raison_decision",
+            "value": "plan_valide and plan_marche == false and voulu == 1 ? \"hors créneau du plan\" : (plan_valide and plan_marche and voulu == 1 ? \"créneau du plan\" : raison)"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
       "id": "comparaison",
       "type": "expressionNode",
       "name": "Comparaison avec energy-manager",
       "position": {
-        "x": 410,
+        "x": 755,
         "y": 165
       },
       "content": {
@@ -321,12 +380,12 @@
           {
             "id": "comparaison2",
             "key": "note",
-            "value": "(voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel]"
+            "value": "(voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + \" ; plan : \" + plan_texte"
           },
           {
             "id": "mode_voulu",
             "key": "mode_voulu",
-            "value": "[\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu]"
+            "value": "[\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision]"
           }
         ],
         "passThrough": true,
@@ -341,7 +400,7 @@
       "name": "Sortie",
       "position": {
         "x": 755,
-        "y": 165
+        "y": 285
       },
       "content": {}
     }
@@ -369,6 +428,18 @@
       "id": "e4",
       "type": "edge",
       "sourceId": "table",
+      "targetId": "plan"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "plan",
+      "targetId": "decision"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "decision",
       "targetId": "comparaison"
     },
     {
@@ -381,7 +452,7 @@
   "santuario": {
     "id": "chauffe-eau-observation",
     "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
-    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Toutes les 5 min (et à chaque changement de mode relu), calcule le mode que la règle d'energy-manager choisit (VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, le compare au mode relu (écart) et le donne en texte (mode_voulu) pour le bloc Décision du programme. Données manquantes : donnees_ok faux, rien n'est publié.",
+    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu comparé au mode relu (parité avec energy-manager) ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié.",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -780,6 +851,249 @@
           "actions": [],
           "voulu": 1,
           "raison": "données manquantes : mode conservé"
+        }
+      },
+      {
+        "nom": "plan valide hors créneau, conditions OK : VACATION (hors créneau du plan), écart avec energy-manager mesuré sur les seuils",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 12:15"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "decision": 0,
+          "raison_decision": "hors créneau du plan",
+          "mode_voulu": "VACATION",
+          "ecart": false
+        }
+      },
+      {
+        "nom": "plan valide dans un créneau : HEAT_PUMP (créneau du plan)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau 12:15–14:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": 1,
+          "raison_decision": "créneau du plan",
+          "mode_voulu": "HEAT_PUMP"
+        }
+      },
+      {
+        "nom": "plan valide hors créneau, batterie pleine : TURBO gardé",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 97,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, aucun autre prévu"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 2,
+          "decision": 2,
+          "raison_decision": "batterie pleine",
+          "mode_voulu": "TURBO"
+        }
+      },
+      {
+        "nom": "plan trop vieux : seuils (HEAT_PUMP, conditions OK)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": false,
+            "marche": false,
+            "texte": "plan trop vieux"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": 1,
+          "raison_decision": "conditions OK",
+          "mode_voulu": "HEAT_PUMP"
+        }
+      },
+      {
+        "nom": "plan valide hors créneau, irradiance faible : VACATION des seuils (raison gardée)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 150
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 12:15"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": 0,
+          "raison_decision": "irradiance faible",
+          "mode_voulu": "VACATION"
         }
       }
     ],

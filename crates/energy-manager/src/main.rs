@@ -58,6 +58,8 @@ async fn main() -> anyhow::Result<()> {
     );
     // Règles des clim Toshiba (opt-in) : disponibilité, config retenue, Tasmota clim.
     topics.extend(logic::toshiba_ac::rules_subscriptions(&cfg.toshiba_ac));
+    // Décision de home-rules pour le chauffe-eau (appliquée si `water_heater.pilote` = automatismes).
+    topics.push(cfg.water_heater.decision_topic.clone());
 
     // --- Spawn MQTT client ---
     mqtt::client::spawn(&cfg.mqtt, topics, bus.clone(), receivers.mqtt_out_rx).await?;

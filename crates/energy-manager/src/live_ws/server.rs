@@ -128,7 +128,7 @@ async fn wh_set_mode_handler(
 // ---------------------------------------------------------------------------
 
 /// Clés lues une seule fois au démarrage : les modifier exige un redémarrage du service.
-const RESTART_ONLY_KEYS: [&str; 2] = ["keepalive_secs", "vm_url"];
+const RESTART_ONLY_KEYS: [&str; 3] = ["keepalive_secs", "vm_url", "decision_topic"];
 
 #[derive(Deserialize, Default)]
 struct ReloadRequest {

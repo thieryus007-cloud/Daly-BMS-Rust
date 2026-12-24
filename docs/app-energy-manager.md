@@ -612,17 +612,38 @@ LG applique la consigne : un autre client ThinQ (intégration Home Assistant) pe
   batterie (moyenne du cycle, moyenne de la dernière minute rafraîchie toutes les 30 s), verrou
   (mode maximal + échéance), production bridée, tolérance de démarrage (échéance + Wh fournis
   par la batterie), consigne demandée (valeur, mode, depuis quand elle n'est pas appliquée,
-  renvois). La carte « Gestion Chauffe-eau » de `monitor.html` affiche cette décision
+  renvois), pilote et source de la cible (`pilote`, `source`, `fallback`), cible des règles
+(`rule_target`, `rule_reason`) et dernière décision de home-rules reçue (`hr_decision` :
+`mode`, `raison`, `automatisme`, `actif`, `ts`). La carte « Gestion Chauffe-eau » de `monitor.html` affiche cette décision
   telle quelle (elle ne recalcule pas la règle) ; « Temp. cible » est la consigne relue,
   en orange avec un avertissement si elle diffère de la consigne demandée.
 
-**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`
+**Pilote du chauffe-eau** (`pilote`, rechargeable à chaud) :
+- `energy-manager` (défaut) : la cible est celle des règles ci-dessus ;
+- `automatismes` : la cible est la décision de home-rules lue sur `decision_topic`
+  (`santuario/home-rules/decision/lg:chauffe-eau`, retenue, publiée toutes les 60 s par le
+  bloc `Decision` du programme `chauffe-eau-programme` : `{appareil, valeur, raison,
+  automatisme, etat, ts, periode_s}`), appliquée seulement si `valeur` vaut exactement
+  `VACATION`, `HEAT_PUMP` ou `TURBO`, si `etat` = `actif` et si elle a au plus
+  `decision_max_age_secs` (180 s). Sinon **retour automatique** aux règles, signalé une fois
+  dans le journal (`retour aux règles d'energy-manager (raison)`) et dans
+  `water_heater.rule.fallback`. Message vide ou illisible : la décision précédente est oubliée.
+- Garde-fous gardés quelle que soit la source : plafond du verrou de décharge (une décision
+  au-dessus du plafond est ramenée au plafond), `mode_change_min_secs`, tolérance de
+  démarrage et son budget, coupure rapide toutes les 30 s, lecture LG avant décision,
+  évaluation sautée sans données SmartShunt / SOC / `ac_ignore`. Les règles sont toujours
+  évaluées (`rule_target`, `rule_reason`) pour comparaison.
+
+**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`
 
 **Rechargement à chaud** : après modification de `/etc/daly-bms/config.toml`,
 `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"water_heater"}'`
 relit et valide le fichier, remplace la section en mémoire et renvoie les valeurs modifiées
 (`changes`). Appliqué au prochain cycle (≤ 5 min). Config invalide → HTTP 422, config en
-service conservée. `keepalive_secs` et `vm_url` exigent un redémarrage (`restart_required`).
+service conservée. `keepalive_secs`, `vm_url` et `decision_topic` exigent un redémarrage
+(`restart_required`). Bascule du pilote : ajouter `pilote = "automatismes"` sous
+`[energy_manager.water_heater]` puis recharger ; retour : `pilote = "energy-manager"` (ou
+ligne retirée) puis recharger.
 
 ---
 
@@ -920,6 +941,7 @@ santuario/persist/deye_state      (persistance état relais DEYE)
 shellypro2pm-ec62608840a4/events/rpc  (réponses Shelly — hardcodé)
 stat/{tasmota_waterheater_id}/POWER   (Tasmota du chauffe-eau, tongou_B459B8)
 tele/{tasmota_waterheater_id}/SENSOR  (idem)
+{water_heater.decision_topic}         (décision de home-rules, défaut santuario/home-rules/decision/lg:chauffe-eau)
 ```
 
 **ABSENT** du code : `santuario/switch/+/venus` (contrairement à ce que pouvait laisser croire l'ancienne documentation).
@@ -1251,6 +1273,9 @@ full_battery_soc_pct   = 98.0     # Production bridée (MPPT limités) : déchar
 temp_set_delay_secs    = 15       # Délai entre set_mode et set_target_temp
 keepalive_secs         = 25       # Fréquence keepalive MQTT PAC (redémarrage requis)
 vm_url                 = "http://127.0.0.1:8080"  # URL daly-bms-server → metrics-store redb (redémarrage requis)
+pilote                 = "energy-manager"  # ou "automatismes" : décision de home-rules (fraîche, automatisme actif)
+decision_topic         = "santuario/home-rules/decision/lg:chauffe-eau"  # (redémarrage requis)
+decision_max_age_secs  = 180      # Décision plus vieille → retour aux règles d'energy-manager
 
 [energy_manager.charge_current]
 offgrid_max_a          = 70.0    # Courant max en mode hors-réseau (A)

@@ -765,6 +765,11 @@ full_battery_soc_pct  = 98.0          # % — MPPT limités en tension (producti
 #    `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"water_heater"}'`
 #    → appliqué au prochain cycle (≤ 5 min). Redémarrage requis seulement pour keepalive_secs et vm_url.
 vm_url                = "http://127.0.0.1:8080"  # daly-bms-server → metrics-store redb (POST /api/v1/import/prometheus)
+# pilote              = "energy-manager"  # défaut ; "automatismes" : applique la décision de home-rules (phase 6),
+#                                         #     si elle vient d'un automatisme actif et a ≤ decision_max_age_secs,
+#                                         #     sinon retour automatique à ces règles ; garde-fous gardés (rechargeable)
+# decision_topic      = "santuario/home-rules/decision/lg:chauffe-eau"  # (redémarrage requis)
+# decision_max_age_secs = 180             # s — trois périodes de publication de home-rules
 
 # --- Production solaire ---
 [energy_manager.solar]

@@ -1,0 +1,206 @@
+//! Décision de home-rules pour le chauffe-eau (phase 6 du socle de supervision).
+//!
+//! home-rules (programme `chauffe-eau-programme`, bloc `Decision`) publie, retenu, sur
+//! `santuario/home-rules/decision/lg:chauffe-eau` :
+//! `{appareil, valeur, raison, automatisme, etat, ts, periode_s}` — `valeur` = `VACATION`,
+//! `HEAT_PUMP` ou `TURBO`, `etat` = état de l'automatisme (`observation` ou `actif`), `ts` en
+//! ms Unix, republié toutes les `periode_s` (60 s).
+//!
+//! Interrupteur `water_heater.pilote` : `energy-manager` (ses règles, défaut) ou
+//! `automatismes`. En `automatismes`, la décision remplace la cible de la règle seulement si
+//! elle est lisible, d'un automatisme **actif** et âgée d'au plus `decision_max_age_secs` ;
+//! sinon retour automatique aux règles d'energy-manager. Les garde-fous restent appliqués
+//! quelle que soit la source : plafond du verrou de décharge, délai entre deux bascules,
+//! tolérance de démarrage, coupure rapide (toutes les 30 s).
+
+use chrono::{DateTime, TimeZone, Utc};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tokio::sync::{broadcast, RwLock};
+use tracing::{info, warn};
+
+use crate::bus::AppBus;
+use crate::types::WaterHeaterMode;
+
+/// Pilote du chauffe-eau.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Pilote {
+    /// Règles d'energy-manager (comme avant la phase 6).
+    #[default]
+    EnergyManager,
+    /// Décision de home-rules, avec retour automatique aux règles si elle manque.
+    Automatismes,
+}
+
+impl Pilote {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Pilote::EnergyManager => "energy-manager",
+            Pilote::Automatismes => "automatismes",
+        }
+    }
+}
+
+/// Une décision reçue de home-rules.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub mode: WaterHeaterMode,
+    pub raison: Option<String>,
+    pub automatisme: Option<String>,
+    /// Automatisme actif (`etat` = `actif`) ; en observation, la décision n'est jamais appliquée.
+    pub actif: bool,
+    /// Heure de publication (champ `ts`).
+    pub ts: DateTime<Utc>,
+}
+
+/// Décision tirée d'un message. Mode strict : `valeur` doit être exactement `VACATION`,
+/// `HEAT_PUMP` ou `TURBO` (jamais de mode par défaut sur une valeur inconnue).
+pub fn parse(payload: &[u8]) -> Result<Decision, String> {
+    let v: serde_json::Value = serde_json::from_slice(payload).map_err(|e| format!("JSON illisible : {e}"))?;
+    let mode = match v.get("valeur").and_then(|x| x.as_str()) {
+        Some("VACATION") => WaterHeaterMode::Vacation,
+        Some("HEAT_PUMP") => WaterHeaterMode::HeatPump,
+        Some("TURBO") => WaterHeaterMode::Turbo,
+        autre => return Err(format!("valeur inattendue : {autre:?}")),
+    };
+    let ts_ms = v.get("ts").and_then(|x| x.as_i64()).ok_or("ts absent")?;
+    let ts = Utc.timestamp_millis_opt(ts_ms).single().ok_or("ts invalide")?;
+    let texte = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    Ok(Decision {
+        mode,
+        raison: texte("raison"),
+        automatisme: texte("automatisme"),
+        actif: v.get("etat").and_then(|x| x.as_str()) == Some("actif"),
+        ts,
+    })
+}
+
+/// Avance tolérée de l'horodatage d'une décision sur l'horloge locale (même machine).
+const MAX_AVANCE_SECS: i64 = 60;
+
+/// Décision applicable, ou raison du retour aux règles d'energy-manager (None : pilote
+/// `energy-manager`, rien à signaler).
+pub fn choisir(
+    pilote: Pilote,
+    d: Option<&Decision>,
+    now: DateTime<Utc>,
+    max_age_secs: u64,
+) -> Result<&Decision, Option<String>> {
+    if pilote == Pilote::EnergyManager {
+        return Err(None);
+    }
+    let Some(d) = d else { return Err(Some("décision de home-rules absente".into())) };
+    if !d.actif {
+        return Err(Some("automatisme de home-rules pas actif (observation)".into()));
+    }
+    let age = (now - d.ts).num_seconds();
+    if age < -MAX_AVANCE_SECS {
+        return Err(Some(format!("décision datée de {} s dans le futur", -age)));
+    }
+    if age > max_age_secs as i64 {
+        return Err(Some(format!("décision périmée ({age} s > {max_age_secs} s)")));
+    }
+    Ok(d)
+}
+
+/// Dernière décision reçue (None : jamais reçue, effacée ou illisible).
+pub type Dernier = Arc<RwLock<Option<Decision>>>;
+
+/// Lit `topic` sur le bus MQTT et garde la dernière décision. Un message vide ou illisible
+/// efface la précédente : rien d'inconnu n'est appliqué.
+pub async fn task(topic: String, bus: AppBus, dernier: Dernier) {
+    let mut rx = bus.subscribe_mqtt();
+    info!("Water heater: décision de home-rules lue sur {topic}");
+    loop {
+        let msg = match rx.recv().await {
+            Ok(m) => m,
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                warn!("water heater decision subscriber lagged, dropped {n} message(s)");
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        };
+        if msg.topic != topic {
+            continue;
+        }
+        let lu = if msg.payload.is_empty() {
+            None
+        } else {
+            match parse(&msg.payload) {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    warn!("Water heater: décision de home-rules ignorée ({e})");
+                    None
+                }
+            }
+        };
+        *dernier.write().await = lu;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(valeur: &str, etat: &str, ts: DateTime<Utc>) -> Vec<u8> {
+        serde_json::json!({
+            "appareil": "lg:chauffe-eau", "valeur": valeur, "raison": "hors créneau du plan",
+            "automatisme": "chauffe-eau-programme", "etat": etat, "ts": ts.timestamp_millis(), "periode_s": 60,
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn parse_strict() {
+        let t = Utc.timestamp_opt(1_798_100_000, 0).unwrap();
+        let d = parse(&message("HEAT_PUMP", "actif", t)).unwrap();
+        assert_eq!(
+            d,
+            Decision {
+                mode: WaterHeaterMode::HeatPump,
+                raison: Some("hors créneau du plan".into()),
+                automatisme: Some("chauffe-eau-programme".into()),
+                actif: true,
+                ts: t,
+            }
+        );
+        assert!(!parse(&message("TURBO", "observation", t)).unwrap().actif);
+        assert!(parse(&message("heat_pump", "actif", t)).is_err(), "valeur inconnue refusée");
+        assert!(parse(br#"{"valeur": "TURBO"}"#).is_err(), "ts exigé");
+        assert!(parse(b"pas du json").is_err());
+    }
+
+    #[test]
+    fn choisir_et_retour_automatique() {
+        let now = Utc.timestamp_opt(1_798_100_000, 0).unwrap();
+        let s = |n: i64| now - chrono::Duration::seconds(n);
+        let d = |actif: bool, age: i64| Decision { mode: WaterHeaterMode::Turbo, raison: None, automatisme: None, actif, ts: s(age) };
+        // Pilote energy-manager : jamais de décision, rien à signaler.
+        assert_eq!(choisir(Pilote::EnergyManager, Some(&d(true, 10)), now, 180), Err(None));
+        // Automatismes : décision fraîche d'un automatisme actif appliquée.
+        let ok = d(true, 180);
+        assert_eq!(choisir(Pilote::Automatismes, Some(&ok), now, 180), Ok(&ok));
+        // Retours automatiques.
+        let e = |r: Result<&Decision, Option<String>>| r.unwrap_err().unwrap();
+        assert!(e(choisir(Pilote::Automatismes, None, now, 180)).contains("absente"));
+        assert!(e(choisir(Pilote::Automatismes, Some(&d(false, 10)), now, 180)).contains("observation"));
+        assert!(e(choisir(Pilote::Automatismes, Some(&d(true, 181)), now, 180)).contains("périmée"));
+        assert!(e(choisir(Pilote::Automatismes, Some(&d(true, -61)), now, 180)).contains("futur"));
+        assert!(choisir(Pilote::Automatismes, Some(&d(true, -60)), now, 180).is_ok());
+    }
+
+    #[test]
+    fn pilote_en_toml() {
+        #[derive(Deserialize)]
+        struct C {
+            pilote: Pilote,
+        }
+        let c: C = toml::from_str("pilote = \"automatismes\"").unwrap();
+        assert_eq!(c.pilote, Pilote::Automatismes);
+        let c: C = toml::from_str("pilote = \"energy-manager\"").unwrap();
+        assert_eq!(c.pilote, Pilote::EnergyManager);
+        assert!(toml::from_str::<C>("pilote = \"moteur\"").is_err(), "valeur inconnue refusée au chargement");
+    }
+}

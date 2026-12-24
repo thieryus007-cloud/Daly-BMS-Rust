@@ -281,7 +281,8 @@ repartent de zéro au rechargement ; heure réelle pour `Schedule`, `Sun`, `Cale
 les six comparaisons sont exécutées par des équivalents `santuario` de mêmes noms et
 broches, substitués au chargement, dont la sortie reste inconnue tant qu'une entrée est
 inconnue — les blocs d'origine rendent alors vrai pour `>`, `>=` et `!=`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
-`texte`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
+`texte`, `age_s`, `valide`), `Plan` (`appareil` fixe, `age_max_s` → `marche`, `valeur`,
+`texte`, `prochain_s`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
 `objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), affichages `Display`, `Label`,
 `Led`, `Gauge`, `Bar`, `Chart`, `MultiChart` (`in`, `in1`…`in3` → `out`), commandes `Slider`,
 `Input`, `Checkbox`, `Button`, `ComboBox`, `Table` (→ `out` ; consigne de l'éditeur, valeur
@@ -366,9 +367,25 @@ fraîche, `energy-manager` garde ses propres règles. Valeurs : chauffe-eau `VAC
 target_temp, fan}` (réglages absents = non imposés, `free` hors saison ou sans créneau,
 préréglage après relance). Suspension, mode manuel, délestage, démarrages échelonnés, durée
 minimale entre deux bascules de régulation, préparation et garde-fous du chauffe-eau
-(coupure rapide, verrou, grâce au démarrage) restent chez `energy-manager`, qui n'applique
-aujourd'hui aucune décision (phase 5 : interrupteur par appareil, `etat` = `actif` et
-fraîcheur exigés).
+(coupure rapide, verrou, grâce au démarrage) restent chez `energy-manager`. Chauffe-eau :
+`energy-manager` applique la décision si son interrupteur `water_heater.pilote` vaut
+`automatismes`, si `etat` = `actif` et si elle a au plus 180 s ; sinon ses propres règles
+(retour automatique, docs/app-energy-manager.md § 4.4). Shorai : décisions publiées, pas
+encore d'interrupteur.
+
+**Bloc `Plan`** (phase 6 du socle) : lit le plan d'un appareil publié par le planificateur,
+retenu, sur `santuario/plan/<appareil>` (schéma `santuario.plan.appareil/1` :
+`{appareil, emis_ts, pas_s, debut_ts, fin_ts, creneaux: [{debut_ts, fin_ts, puissance_w,
+ecretage_evite_wh}], …}`, secondes Unix, créneaux `[debut_ts, fin_ts[`) ; le service s'abonne
+à `santuario/plan/+` (sauf `prevision` et `energie`), un message vide, illisible ou d'un autre
+schéma efface le plan. Broches : `appareil` (fixe, lettres, chiffres et `_.-`), `age_max_s`
+(défaut 3 600 s) → `marche` (instant dans un créneau), `valeur` (puissance du créneau, 0
+dehors), `texte` (`créneau 12:15–14:00`, `hors créneau, prochain à 15:00`, `hors créneau,
+aucun autre prévu`, `plan absent`, `plan illisible`, `plan trop vieux`, `hors de l'horizon du
+plan` ; heures locales), `prochain_s` (0 dans un créneau, inconnu s'il n'y en a plus),
+`age_s` (depuis `emis_ts`), `valide` (plan présent, assez récent, instant dans l'horizon).
+Hors validité, `marche` et `valide` sont faux : l'automatisme revient à ses seuils. Relu toutes
+les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau`.
 
 **Règle prioritaire** (`santuario.prioritaire: true`, règles d'énergie) : en tête de la liste
 avec l'étiquette « prioritaire » ; confirmation avant tout changement d'état et avant tout

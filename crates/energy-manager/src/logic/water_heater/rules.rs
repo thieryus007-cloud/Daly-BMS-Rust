@@ -59,10 +59,16 @@ pub fn evaluate(i: &Inputs) -> (WaterHeaterMode, &'static str) {
     } else {
         (HeatPump, "conditions OK")
     };
-    match i.ceiling {
-        Some(c) if rank(wanted) > rank(c) => (c, "verrou après coupure pour décharge"),
-        _ => (wanted, why),
+    match capped(wanted, i.ceiling) {
+        Some(c) => (c, "verrou après coupure pour décharge"),
+        None => (wanted, why),
     }
+}
+
+/// Plafond du verrou de décharge appliqué à un mode : `Some(plafond)` si le mode le dépasse.
+/// S'applique aussi à une décision de home-rules (garde-fou gardé par energy-manager).
+pub fn capped(mode: WaterHeaterMode, ceiling: Option<WaterHeaterMode>) -> Option<WaterHeaterMode> {
+    ceiling.filter(|&c| rank(mode) > rank(c))
 }
 
 /// Un cran de consommation en dessous : TURBO → HEAT_PUMP, HEAT_PUMP → VACATION.
@@ -222,6 +228,16 @@ mod tests {
             assert_eq!(evaluate(&d(HeatPump)).0, Vacation);
             assert_eq!(evaluate(&d(Vacation)).0, Vacation); // consommation maison : pas de démarrage
         }
+    }
+
+    #[test]
+    fn capped_only_above_the_ceiling() {
+        use WaterHeaterMode::{HeatPump, Turbo, Vacation};
+        assert_eq!(capped(Turbo, Some(HeatPump)), Some(HeatPump));
+        assert_eq!(capped(HeatPump, Some(HeatPump)), None);
+        assert_eq!(capped(Vacation, Some(Vacation)), None);
+        assert_eq!(capped(HeatPump, Some(Vacation)), Some(Vacation));
+        assert_eq!(capped(Turbo, None), None);
     }
 
     #[test]

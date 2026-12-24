@@ -461,6 +461,19 @@ pub struct WaterHeaterConfig {
     /// endpoint POST /api/v1/import/prometheus). Défaut : http://127.0.0.1:8080
     #[serde(default = "default_wh_vm_url")]
     pub vm_url: String,
+    /// Pilote du chauffe-eau : `energy-manager` (ses règles, défaut) ou `automatismes` (applique
+    /// la décision de home-rules lue sur `decision_topic` si elle vient d'un automatisme actif et
+    /// a au plus `decision_max_age_secs`, sinon retour automatique à ses règles). Garde-fous
+    /// gardés dans les deux cas. Rechargeable à chaud.
+    #[serde(default)]
+    pub pilote: crate::logic::water_heater::decision::Pilote,
+    /// Sujet MQTT de la décision de home-rules (lu au démarrage : abonnement).
+    #[serde(default = "default_wh_decision_topic")]
+    pub decision_topic: String,
+    /// Âge maximal de la décision de home-rules (s) ; au-delà, retour aux règles. Défaut : 180
+    /// (trois périodes de publication de 60 s).
+    #[serde(default = "default_wh_decision_max_age_secs")]
+    pub decision_max_age_secs: u64,
 }
 
 fn default_solar_min_w() -> f64 { 1000.0 }
@@ -483,6 +496,8 @@ fn default_start_grace_secs() -> u64 { 300 }
 fn default_start_grace_max_wh() -> f64 { 40.0 }
 fn default_full_battery_soc_pct() -> f64 { 98.0 }
 fn default_wh_vm_url() -> String { "http://127.0.0.1:8080".into() }
+fn default_wh_decision_topic() -> String { "santuario/home-rules/decision/lg:chauffe-eau".into() }
+fn default_wh_decision_max_age_secs() -> u64 { 180 }
 
 impl Default for WaterHeaterConfig {
     fn default() -> Self {
@@ -507,6 +522,9 @@ impl Default for WaterHeaterConfig {
             start_grace_max_wh: default_start_grace_max_wh(),
             full_battery_soc_pct: default_full_battery_soc_pct(),
             vm_url: default_wh_vm_url(),
+            pilote: Default::default(),
+            decision_topic: default_wh_decision_topic(),
+            decision_max_age_secs: default_wh_decision_max_age_secs(),
         }
     }
 }
@@ -696,6 +714,10 @@ impl EnergyManagerConfig {
         anyhow::ensure!(
             (0.0..=100.0).contains(&self.water_heater.full_battery_soc_pct),
             "config invalide : `water_heater.full_battery_soc_pct` doit être entre 0 et 100 (%)"
+        );
+        anyhow::ensure!(
+            self.water_heater.decision_max_age_secs >= 60,
+            "config invalide : `water_heater.decision_max_age_secs` doit être ≥ 60 (une période de publication)"
         );
         if self.toshiba_ac.enabled {
             anyhow::ensure!(

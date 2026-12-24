@@ -28,6 +28,8 @@ const FENETRE_CASCADE_MS: i64 = 5_000;
 /// sans rien déclencher.
 const ARMEMENT_MS: i64 = 5_000;
 const CLE_MAISON: &str = "__maison__";
+/// Sujets `santuario/plan/…` du planificateur qui ne sont pas des plans d'appareil.
+const PLANS_GLOBAUX: [&str; 2] = ["prevision", "energie"];
 /// Alerte d'un automatisme prioritaire : au plus une par sujet et par automatisme sur ce délai.
 const DELAI_ALERTE_MS: i64 = 30 * 60_000;
 /// Décision d'un programme prioritaire non publiée depuis ce délai (après chargement) : alerte.
@@ -463,6 +465,7 @@ impl Runtime {
                     self.appui(appui).await;
                 }
             }
+            ["santuario", "plan", appareil] if !PLANS_GLOBAUX.contains(appareil) => programme::noter_plan(appareil, charge),
             ["santuario", "ble", id, "state"] => {
                 let oid = format!("ble:{id}");
                 let ancien = self.catalogue.get(&oid).map(|o| o.vue(&self.lieux, maintenant_s));

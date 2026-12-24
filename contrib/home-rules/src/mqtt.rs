@@ -1,5 +1,5 @@
-//! Abonnement MQTT : états et événements des passerelles Matter et BLE, et sujets des objets
-//! décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`). Le service publie son statut
+//! Abonnement MQTT : états et événements des passerelles Matter et BLE, plans d'appareil du
+//! planificateur, et sujets des objets décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`). Le service publie son statut
 //! (`<prefixe>/status`, testament `offline`) et ses compteurs (`<prefixe>/stats`).
 
 use std::time::Duration;
@@ -14,6 +14,8 @@ const SUJETS: &[&str] = &[
     "santuario/matter/node/+/state",
     "santuario/matter/node/+/event",
     "santuario/ble/+/state",
+    // Plans d'appareil du planificateur (bloc `Plan`) ; `prevision` et `energie` ignorés.
+    "santuario/plan/+",
 ];
 
 pub fn demarrer(config: &Config, tx: mpsc::Sender<Message>) -> AsyncClient {

@@ -4,13 +4,13 @@
       "aa000000-0000-4000-8000-000000000001": {
         "inputs": {
           "entrees": {
-            "value": "objets.batterie.soc_pct"
+            "value": "objets.batterie.soc_pct, plan.valide, plan.marche, plan.texte"
           },
           "objets": {
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
           },
           "sorties": {
-            "value": "voulu, raison, ecart, soc, moy_w, note, mode_voulu, donnees_ok"
+            "value": "decision, raison_decision, ecart, voulu, plan_texte, note, mode_voulu, donnees_ok"
           },
           "table": {
             "value": "chauffe-eau-observation"
@@ -19,7 +19,7 @@
             "value": 51
           },
           "journal": {
-            "value": "voulu, raison, ecart"
+            "value": "decision, raison_decision, ecart, plan_texte"
           }
         },
         "label": "Chauffe-eau (table chauffe-eau-observation)",
@@ -48,6 +48,19 @@
             "value": "chauffe_eau"
           }
         }
+      },
+      "aa000000-0000-4000-8000-000000000004": {
+        "inputs": {
+          "appareil": {
+            "value": "chauffe-eau"
+          },
+          "age_max_s": {
+            "value": 3600
+          }
+        },
+        "label": "Plan du chauffe-eau (planificateur)",
+        "lib": "santuario",
+        "name": "Plan"
       }
     },
     "links": {
@@ -78,14 +91,35 @@
         "sourceBlockPinName": "out7",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000003",
         "targetBlockPinName": "valide"
+      },
+      "aa000000-0000-4000-9000-000000000005": {
+        "id": "aa000000-0000-4000-9000-000000000005",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "valide",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in1"
+      },
+      "aa000000-0000-4000-9000-000000000006": {
+        "id": "aa000000-0000-4000-9000-000000000006",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "marche",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in2"
+      },
+      "aa000000-0000-4000-9000-000000000007": {
+        "id": "aa000000-0000-4000-9000-000000000007",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "texte",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in3"
       }
     },
     "version": 1
   },
   "santuario": {
     "id": "chauffe-eau-programme",
-    "nom": "Chauffe-eau LG : décision publiée (règle reprise d'energy-manager)",
-    "description": "Règle du chauffe-eau d'energy-manager en programme : le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager), journalise voulu, raison et écart avec le mode relu, et le bloc Décision publie le mode voulu (VACATION, HEAT_PUMP, TURBO) et sa raison, retenus, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. En observation, energy-manager ne l'applique pas ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance (51 en production) ; à mettre à jour si la table change.",
+    "nom": "Chauffe-eau LG : décision publiée (règle d'energy-manager + plan du planificateur)",
+    "description": "Règle du chauffe-eau d'energy-manager en programme, avec le plan du planificateur : le bloc Plan lit santuario/plan/chauffe-eau (créneau en cours, valide si le plan a moins d'une heure) ; le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager, puis plan : hors créneau, HEAT_PUMP devient VACATION ; TURBO batterie pleine gardé ; plan absent ou trop vieux : seuils seuls), journalise décision, raison, écart avec le mode relu (parité des seuils avec energy-manager) et texte du plan ; le bloc Décision publie la décision (VACATION, HEAT_PUMP, TURBO) et sa raison, retenues, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. energy-manager ne l'applique que si son interrupteur du chauffe-eau est sur « automatismes » et l'automatisme actif ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage, délai entre deux bascules) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance ; à mettre à jour si la table change.",
     "etat": "observation",
     "objets": {
       "batterie": "victron:smartshunt",

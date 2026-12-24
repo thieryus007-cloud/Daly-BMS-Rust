@@ -2,8 +2,9 @@
 //! (phase 5) du socle de supervision.
 //!
 //! Toutes les 15 minutes : quarts d'heure réels lus chez daly-bms-server (PromQL), météo
-//! d'Open-Meteo, prévision 48 h, plan, publication retenue sur `santuario/plan/prevision` et
-//! `santuario/plan/energie`. À 21:00 locale, la prévision et le plan du lendemain sont
+//! d'Open-Meteo, prévision 48 h, plan, publication retenue sur `santuario/plan/prevision`,
+//! `santuario/plan/energie` et `santuario/plan/chauffe-eau` (créneaux de chauffe, lus par le
+//! bloc `Plan` de home-rules). À 21:00 locale, la prévision et le plan du lendemain sont
 //! archivés ; à partir de 01:00, la veille est notée (MAE, biais), rejouée (compte rendu
 //! d'ombre) et les modèles sont recalés. Le service ne commande rien.
 
@@ -150,7 +151,11 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
         Ok(None) => {}
         Err(e) => c.erreur(t, format!("archive : {e}")),
     }
-    let messages = [("santuario/plan/prevision", c.message_prevision()), ("santuario/plan/energie", c.message_plan())];
+    let messages = [
+        ("santuario/plan/prevision", c.message_prevision()),
+        ("santuario/plan/energie", c.message_plan()),
+        ("santuario/plan/chauffe-eau", c.message_plan_chauffe_eau()),
+    ];
     drop(c);
     for (sujet, m) in messages {
         if let Some(m) = m {

@@ -1,5 +1,6 @@
 //crates/energy-manager/src/logic/water_heater/mod.rs
 
+pub mod decision;
 mod rules;
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -25,8 +26,11 @@ pub async fn spawn(
     crate::supervise::spawn_critical(keepalive_task(keepalive_secs, bus.clone(), state.clone()));
     if let Some(lg_client) = lg {
         let window = Arc::new(Mutex::new(PowerWindow::default()));
+        let dernier: decision::Dernier = Arc::new(RwLock::new(None));
+        let topic = wh_cfg.read().await.decision_topic.clone();
+        crate::supervise::spawn_critical(decision::task(topic, bus.clone(), dernier.clone()));
         crate::supervise::spawn_critical(battery_sampler_task(window.clone(), state.clone()));
-        crate::supervise::spawn_critical(control_task(wh_cfg, lg_client, bus, state, window));
+        crate::supervise::spawn_critical(control_task(wh_cfg, lg_client, bus, state, window, dernier));
     } else {
         info!("Water heater auto-control disabled (no LG ThinQ client)");
     }
@@ -159,6 +163,14 @@ fn lock_desc(ceiling: WaterHeaterMode) -> &'static str {
 fn set_lock_status(s: &mut EnergyState, lock: DischargeLock) {
     s.water_heater_rule.lock_ceiling = lock.map(|(m, _)| m.to_lg_str().to_string());
     s.water_heater_rule.lock_until = lock.map(|(_, t)| t);
+}
+
+/// Décision de home-rules en clair pour l'état exposé (`/api/rules-status`).
+fn hr_decision_json(d: &decision::Decision) -> serde_json::Value {
+    json!({
+        "mode": d.mode.to_lg_str(), "raison": d.raison, "automatisme": d.automatisme,
+        "actif": d.actif, "ts": d.ts,
+    })
 }
 
 fn set_decision(s: &mut EnergyState, target: WaterHeaterMode, reason: &str, now: DateTime<Utc>) {
@@ -518,8 +530,11 @@ async fn control_task(
     bus: AppBus,
     state: Arc<RwLock<EnergyState>>,
     window: Arc<Mutex<PowerWindow>>,
+    dernier: decision::Dernier,
 ) {
     let mut last_change: Option<DateTime<Utc>> = None;
+    // Source de la cible au cycle précédent et pilote configuré : changement journalisé.
+    let mut last_source: Option<(decision::Pilote, &'static str)> = None;
     let mut consecutive_fails: u32 = 0;
     let mut ticker = interval(Duration::from_secs(300));
     let mut guard = interval(Duration::from_secs(FAST_GUARD_SECS));
@@ -703,10 +718,42 @@ async fn control_task(
             current: actual_mode,
             ceiling: lock.map(|(m, _)| m),
         };
-        let (target_mode, reason) = rules::evaluate(&inputs);
+        let (rule_target, rule_reason) = rules::evaluate(&inputs);
+        // Pilote `automatismes` : décision de home-rules (fraîche, automatisme actif), plafonnée
+        // par le verrou de décharge ; sinon retour automatique aux règles ci-dessus. Délai entre
+        // deux bascules, tolérance de démarrage et coupure rapide s'appliquent dans les deux cas.
+        let (choix, recue) = {
+            let d = dernier.read().await;
+            (decision::choisir(cfg.pilote, d.as_ref(), now, cfg.decision_max_age_secs).cloned(), d.as_ref().map(hr_decision_json))
+        };
+        let (target_mode, reason, source): (WaterHeaterMode, String, &'static str) = match &choix {
+            Ok(d) => match rules::capped(d.mode, inputs.ceiling) {
+                Some(c) => (c, "verrou après coupure pour décharge".to_string(), "automatismes"),
+                None => (d.mode, d.raison.clone().unwrap_or_else(|| "décision de home-rules".into()), "automatismes"),
+            },
+            Err(_) => (rule_target, rule_reason.to_string(), "energy-manager"),
+        };
+        let fallback = choix.as_ref().err().cloned().flatten();
+        if last_source != Some((cfg.pilote, source)) {
+            match (&choix, &fallback) {
+                (Ok(d), _) => info!(
+                    "Water heater: pilote automatismes — décision de home-rules appliquée ({}, automatisme {})",
+                    d.mode.to_lg_str(), d.automatisme.as_deref().unwrap_or("?")
+                ),
+                (Err(_), Some(why)) => warn!("Water heater: pilote automatismes — retour aux règles d'energy-manager ({why})"),
+                (Err(_), None) => info!("Water heater: pilote energy-manager — règles d'energy-manager"),
+            }
+            last_source = Some((cfg.pilote, source));
+        }
         {
             let mut s = state.write().await;
-            set_decision(&mut s, target_mode, reason, now);
+            set_decision(&mut s, target_mode, &reason, now);
+            s.water_heater_rule.pilote = Some(cfg.pilote.as_str().to_string());
+            s.water_heater_rule.source = Some(source.to_string());
+            s.water_heater_rule.fallback = fallback;
+            s.water_heater_rule.rule_target = Some(rule_target.to_lg_str().to_string());
+            s.water_heater_rule.rule_reason = Some(rule_reason.to_string());
+            s.water_heater_rule.hr_decision = recue;
             s.water_heater_rule.battery_cycle_avg_w = Some(battery_avg_w);
             s.water_heater_rule.production_curtailed = curtailed;
             set_lock_status(&mut s, lock);
@@ -715,7 +762,7 @@ async fn control_task(
         // (toutes les 5 min) → 288 lignes/jour même sans changement. Le SEND réel
         // (changement de mode effectif) reste en info! plus bas.
         debug!(
-            "Water heater: decision → {target_mode:?} ({reason}) — {inputs:?}, battery_avg={:.0}W, \
+            "Water heater: decision → {target_mode:?} ({reason}, source {source}) — {inputs:?}, battery_avg={:.0}W, \
              curtailed={curtailed}, starting={starting}, lock={:?}",
             battery_avg_w, lock
         );
@@ -744,8 +791,8 @@ async fn control_task(
         }
 
         info!(
-            "Water heater: SEND {:?} — {} (actual={:?}, soc={:.1}%, grid={}, irradiance_low={}, battery_avg={:.0}W, production_bridée={}, battery_full={}, lock={:?})",
-            target_mode, reason, actual_mode, soc, grid_connected, irradiance_low, battery_avg_w, curtailed, battery_full, lock
+            "Water heater: SEND {:?} — {} (source={}, actual={:?}, soc={:.1}%, grid={}, irradiance_low={}, battery_avg={:.0}W, production_bridée={}, battery_full={}, lock={:?})",
+            target_mode, reason, source, actual_mode, soc, grid_connected, irradiance_low, battery_avg_w, curtailed, battery_full, lock
         );
 
         if !apply_mode(&lg, &bus, &state, &cfg, &window, target_mode, now).await {

@@ -154,6 +154,31 @@ fn resume(r: &Resultat) -> Value {
     })
 }
 
+/// Schéma du plan d'un appareil (`santuario/plan/<appareil>`).
+pub const SCHEMA_PLAN_APPAREIL: &str = "santuario.plan.appareil/1";
+
+/// Créneaux de chauffe : quarts d'heure consécutifs du plan avec une chauffe, chacun
+/// `[debut_ts, fin_ts[` (secondes), puissance maximale du créneau et énergie solaire qu'il
+/// évite d'écrêter.
+fn creneaux(lignes: &[Ligne]) -> Vec<Value> {
+    let mut v: Vec<Value> = Vec::new();
+    let mut cours: Option<(i64, i64, f64, f64)> = None;
+    for l in lignes {
+        if l.chauffe_w > 0.0 {
+            let c = cours.get_or_insert((l.ts - QUART, l.ts, 0.0, 0.0));
+            c.1 = l.ts;
+            c.2 = c.2.max(l.chauffe_w);
+            c.3 += l.ecretage_evite_w * 0.25;
+        } else if let Some((d, f, w, e)) = cours.take() {
+            v.push(json!({"debut_ts": d, "fin_ts": f, "puissance_w": arrondi(w), "ecretage_evite_wh": arrondi(e)}));
+        }
+    }
+    if let Some((d, f, w, e)) = cours {
+        v.push(json!({"debut_ts": d, "fin_ts": f, "puissance_w": arrondi(w), "ecretage_evite_wh": arrondi(e)}));
+    }
+    v
+}
+
 /// Médiane (au moins une valeur).
 fn mediane(v: &mut [f64]) -> Option<f64> {
     if v.is_empty() {
@@ -720,6 +745,27 @@ impl Coeur {
         Some(v.to_string())
     }
 
+    /// Message MQTT retenu `santuario/plan/chauffe-eau` (schéma `santuario.plan.appareil/1`) :
+    /// créneaux de chauffe du plan courant, lus par le bloc `Plan` de home-rules. Rien tant
+    /// que le plan ne contient pas de chauffe-eau (puissance non apprise ou série absente).
+    pub fn message_plan_chauffe_eau(&self) -> Option<String> {
+        let p = self.plan.as_ref()?;
+        if self.cfg.plan.chauffe_eau.is_empty() || p.parametres.chauffe_w <= 0.0 {
+            return None;
+        }
+        let l = &p.resultat.lignes;
+        let (premier, dernier) = (l.first()?, l.last()?);
+        Some(
+            json!({
+                "schema": SCHEMA_PLAN_APPAREIL, "appareil": "chauffe-eau", "emis_ts": p.emis_ts, "pas_s": QUART,
+                "debut_ts": premier.ts - QUART, "fin_ts": dernier.ts,
+                "chauffe_quarts": p.parametres.chauffe_quarts, "chauffe_faite_quarts": p.chauffe_faite_quarts,
+                "creneaux": creneaux(l),
+            })
+            .to_string(),
+        )
+    }
+
     pub fn purger<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<usize> {
         let avant = maintenant - i64::from(self.cfg.stockage.retention_jours) * 86_400;
         let jour = date_de(tz, avant).format("%Y-%m-%d").to_string();
@@ -804,6 +850,15 @@ mod tests {
         assert!(marche.iter().all(|h| (8..18).contains(h)), "{marche:?}");
         assert!(c.message_plan().unwrap().contains("\"mode\":\"ombre\""));
         assert!(c.message_prevision().unwrap().contains("santuario.prevision/1"));
+        // Plan du chauffe-eau : créneaux = quarts d'heure de chauffe du plan, bornes au quart.
+        let ce: Value = serde_json::from_str(&c.message_plan_chauffe_eau().unwrap()).unwrap();
+        assert_eq!(ce["schema"], SCHEMA_PLAN_APPAREIL);
+        assert_eq!(ce["debut_ts"].as_i64().unwrap(), r.lignes[0].ts - QUART);
+        assert_eq!(ce["fin_ts"].as_i64().unwrap(), r.lignes.last().unwrap().ts);
+        let cr = ce["creneaux"].as_array().unwrap();
+        let quarts: i64 = cr.iter().map(|x| (x["fin_ts"].as_i64().unwrap() - x["debut_ts"].as_i64().unwrap()) / QUART).sum();
+        assert_eq!(quarts as usize, r.lignes.iter().filter(|l| l.chauffe_w > 0.0).count(), "{ce}");
+        assert!(cr.iter().all(|x| x["puissance_w"] == 2000.0 && x["debut_ts"].as_i64().unwrap() % QUART == 0), "{ce}");
         // Archive du lendemain à 21:00, puis note et ombre de ce jour une fois « vécu ».
         let soir = debut + 3 * 86_400 + 21 * 3600 + 60;
         c.prevoir(&tz, soir).unwrap();
