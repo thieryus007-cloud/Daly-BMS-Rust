@@ -17,6 +17,11 @@ import type {
   ResultatTest,
   Sante,
   Version,
+  EtatPlanificateur,
+  NoteQualite,
+  OmbrePlan,
+  PlanEnergie,
+  PrevisionPlan,
 } from './types';
 
 export class ErreurApi extends Error {
@@ -107,6 +112,12 @@ export const api = {
       'GET',
       `/api/v1/socle/traces${requete({ appareil: p.appareil, instant: String(p.instant) })}`,
     ),
+  /** Planificateur (relayé) : état, prévision contre réel, notes, plan en ombre, comptes rendus. */
+  planEtat: () => appel<EtatPlanificateur>('GET', '/api/v1/plan/etat'),
+  planPrevision: (passeH: number) => appel<PrevisionPlan>('GET', `/api/v1/plan/prevision?passe_h=${passeH}`),
+  planQualite: (jours: number) => appel<{ notes: NoteQualite[]; noms: Record<string, string> }>('GET', `/api/v1/plan/qualite?jours=${jours}`),
+  planEnergie: () => appel<PlanEnergie>('GET', '/api/v1/plan/energie'),
+  planOmbre: (jours: number) => appel<OmbrePlan>('GET', `/api/v1/plan/ombre?jours=${jours}`),
   journal: (p: { automatisme?: string; limite?: number; details?: boolean }) => {
     const q = new URLSearchParams();
     if (p.automatisme) q.set('automatisme', p.automatisme);

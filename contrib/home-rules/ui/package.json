@@ -15,6 +15,7 @@
     "@gorules/zen-engine-wasm": "0.23.1",
     "@monaco-editor/react": "4.7.0",
     "antd": "5.21.2",
+    "echarts": "5.5.0",
     "json5": "2.2.3",
     "monaco-editor": "0.52.2",
     "react": "18.3.1",

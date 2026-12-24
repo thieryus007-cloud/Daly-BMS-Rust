@@ -304,3 +304,135 @@ export type ExplicationSocle = {
   traces: TraceSocle[];
   contexte: Record<string, EvenementSocle | null>;
 };
+
+// ── Planificateur (prévision, plan en ombre) ─────────────────────────────────────────────
+
+export interface BandeSerie {
+  p10: (number | null)[];
+  p50: (number | null)[];
+  p90: (number | null)[];
+}
+
+export interface ModelePv {
+  id: string;
+  k: number;
+  inclinaison: number;
+  azimut: number;
+  /** `saisie` (configuration), `estimee` (historique) ou `defaut` (30°, plein sud, en attendant 48 quarts d’heure de jour exploitables). */
+  orientation_source: "saisie" | "estimee" | "defaut";
+  points: number;
+  erreur_relative_pct: number;
+  puissance_max_w: number | null;
+}
+
+export interface EtatPlanificateur {
+  version: string;
+  demarrage_ts: number;
+  derniere_collecte_ts: number | null;
+  derniere_meteo_ts: number | null;
+  derniere_prevision_ts: number | null;
+  dernier_plan_ts: number | null;
+  recale_ts: number;
+  historique_depuis_ts: number | null;
+  jours_prevision_veille: number;
+  modeles: ModelePv[];
+  profils_jours: number | null;
+  dh_moyens: number;
+  chauffe: { puissance_w: number; energie_kwh: number; quarts: number; apprise: boolean };
+  rapport_veille_pv: { p10: number; p50: number; p90: number } | null;
+  derniere_erreur: { ts: number; message: string } | null;
+  noms: Record<string, string>;
+}
+
+export interface PrevisionPlan {
+  pas_s: number;
+  futur: {
+    emise_ts: number;
+    ts: number[];
+    pv: BandeSerie;
+    conso: BandeSerie;
+    talon: BandeSerie;
+    series: Record<string, (number | null)[]>;
+    t2m: (number | null)[];
+    bande_pv: 'veille' | 'modele';
+  } | null;
+  passe: {
+    ts: number[];
+    pv_reel: (number | null)[];
+    conso_reel: (number | null)[];
+    soc: (number | null)[];
+    pv_veille: BandeSerie;
+    conso_veille: BandeSerie;
+  };
+  noms: Record<string, string>;
+}
+
+export interface NoteQualite {
+  jour: string;
+  serie: string;
+  mae_w: number;
+  biais_w: number;
+  quarts: number;
+  prevue_kwh: number;
+  reelle_kwh: number;
+}
+
+export interface ResumePlan {
+  cout_eur: number;
+  ecrete_kwh: number;
+  debit_batterie_kwh: number;
+  soc_min_pct: number;
+  chauffe_kwh: number;
+  chauffe_manquante_quarts: number;
+  sous_reserve: boolean;
+}
+
+export interface PlanEnergie {
+  emis_ts?: number;
+  soc0?: number;
+  chauffe_faite_quarts?: number;
+  parametres?: { capacite_wh: number; reserve_pct: number; cible_soir_pct: number; chauffe_w: number; chauffe_quarts: number; eur_kwh: number; usure_eur_kwh: number };
+  resume?: ResumePlan;
+  ts?: number[];
+  pv_w?: number[];
+  conso_w?: number[];
+  chauffe_w?: number[];
+  batterie_w?: number[];
+  soc_pct?: number[];
+  ecrete_w?: number[];
+  ecretage_evite_w?: number[];
+  etat?: string[];
+  plan?: null;
+}
+
+export interface CompteRenduOmbre {
+  jour: string;
+  quarts: number;
+  reference: ResumePlan;
+  meilleur: ResumePlan;
+  plan_publie: ResumePlan | null;
+  gain_maximal_eur: number;
+  gain_plan_eur: number | null;
+  accord_chauffe_pct: number | null;
+  energie: {
+    pv_reel_kwh: number;
+    pv_potentiel_kwh: number;
+    ecrete_estime_kwh: number;
+    conso_kwh: number;
+    chauffe_kwh: number;
+    equivalent_reseau_eur: number;
+    ecretage_eur: number;
+  };
+}
+
+export interface OmbrePlan {
+  aujourdhui: {
+    jour: string;
+    ts: number[];
+    chauffe_plan_w: (number | null)[];
+    soc_plan: (number | null)[];
+    chauffe_reelle_w: (number | null)[];
+    soc_reel: (number | null)[];
+  };
+  jours: CompteRenduOmbre[];
+}

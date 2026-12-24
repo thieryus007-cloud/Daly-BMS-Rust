@@ -27,6 +27,8 @@ struct Partage {
     historique: String,
     /// API du collecteur d'événements (vue Chronologie).
     collecteur: String,
+    /// API du planificateur (page Énergie : prévision, plan en ombre).
+    planificateur: String,
 }
 
 async fn demander(e: &Partage, requete: Requete) -> Response {
@@ -55,12 +57,20 @@ fn erreur(code: StatusCode, message: impl Into<String>) -> Response {
     (code, Json(json!({"erreur": message.into()}))).into_response()
 }
 
+/// Lectures du planificateur relayées (`/api/v1/plan/<nom>`).
+const ROUTES_PLAN: [&str; 5] = ["etat", "prevision", "qualite", "energie", "ombre"];
+
 /// Relaie une lecture vers le collecteur d'événements (boucle locale, GET seulement) : même
 /// code et même corps JSON ; 503 s'il est injoignable.
 async fn relayer_collecteur(e: &Partage, chemin: &str, requete: Option<String>) -> Response {
+    relayer(&e.collecteur, "journal des événements indisponible (santuario-collecteur injoignable)", chemin, requete).await
+}
+
+/// Relaie une lecture GET vers un service local ; statut et JSON transmis tels quels.
+async fn relayer(base: &str, injoignable: &str, chemin: &str, requete: Option<String>) -> Response {
     let url = match requete.filter(|q| !q.is_empty()) {
-        Some(q) => format!("{}{chemin}?{q}", e.collecteur.trim_end_matches('/')),
-        None => format!("{}{chemin}", e.collecteur.trim_end_matches('/')),
+        Some(q) => format!("{}{chemin}?{q}", base.trim_end_matches('/')),
+        None => format!("{}{chemin}", base.trim_end_matches('/')),
     };
     let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() {
         Ok(c) => c,
@@ -68,14 +78,12 @@ async fn relayer_collecteur(e: &Partage, chemin: &str, requete: Option<String>) 
     };
     let r = match client.get(&url).send().await {
         Ok(r) => r,
-        Err(_) => {
-            return erreur(StatusCode::SERVICE_UNAVAILABLE, "journal des événements indisponible (santuario-collecteur injoignable)")
-        }
+        Err(_) => return erreur(StatusCode::SERVICE_UNAVAILABLE, injoignable.to_string()),
     };
     let code = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     match r.json::<Value>().await {
         Ok(v) => (code, Json(v)).into_response(),
-        Err(x) => erreur(StatusCode::BAD_GATEWAY, format!("réponse du collecteur illisible : {x}")),
+        Err(x) => erreur(StatusCode::BAD_GATEWAY, format!("réponse illisible de {base} : {x}")),
     }
 }
 
@@ -135,8 +143,8 @@ struct CorpsSimulation {
     entree: Option<Value>,
 }
 
-pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, collecteur: String) -> Router {
-    let e = Partage { tx, ui, historique, collecteur };
+pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, collecteur: String, planificateur: String) -> Router {
+    let e = Partage { tx, ui, historique, collecteur, planificateur };
     Router::new()
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
@@ -256,6 +264,16 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
             "/api/v1/socle/traces",
             get(|State(e): State<Partage>, RawQuery(q): RawQuery| async move {
                 relayer_collecteur(&e, "/api/v1/socle/traces", q).await
+            }),
+        )
+        .route(
+            "/api/v1/plan/{nom}",
+            get(|State(e): State<Partage>, Chemin(nom): Chemin<String>, RawQuery(q): RawQuery| async move {
+                if !ROUTES_PLAN.contains(&nom.as_str()) {
+                    return erreur(StatusCode::NOT_FOUND, format!("/api/v1/plan/{nom} inconnu"));
+                }
+                let injoignable = "prévision et plan indisponibles (santuario-planificateur injoignable)";
+                relayer(&e.planificateur, injoignable, &format!("/api/v1/plan/{nom}"), q).await
             }),
         )
         .fallback(fichier)

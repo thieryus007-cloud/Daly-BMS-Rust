@@ -42,11 +42,14 @@ pub struct Socle {
     /// API du collecteur d'événements (santuario-collecteur), relayée pour la vue Chronologie.
     #[serde(default = "collecteur")]
     pub collecteur: String,
+    /// API du planificateur (santuario-planificateur), relayée pour la page Énergie.
+    #[serde(default = "planificateur")]
+    pub planificateur: String,
 }
 
 impl Default for Socle {
     fn default() -> Self {
-        Self { historique: historique(), collecteur: collecteur() }
+        Self { historique: historique(), collecteur: collecteur(), planificateur: planificateur() }
     }
 }
 
@@ -56,6 +59,10 @@ fn historique() -> String {
 
 fn collecteur() -> String {
     "http://127.0.0.1:8095".into()
+}
+
+fn planificateur() -> String {
+    "http://127.0.0.1:8096".into()
 }
 
 /// Objet décrit sujet par sujet : `valeurs` associe une clé de l'objet à un sujet MQTT

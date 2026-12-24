@@ -253,3 +253,4 @@ moyennes = [300]
 # [socle]
 # historique = "http://127.0.0.1:8080"
 # collecteur = "http://127.0.0.1:8095"
+# planificateur = "http://127.0.0.1:8096"   # santuario-planificateur : page Énergie

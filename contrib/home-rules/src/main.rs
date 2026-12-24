@@ -180,6 +180,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
         config.http.ui.clone(),
         config.socle.historique.clone(),
         config.socle.collecteur.clone(),
+        config.socle.planificateur.clone(),
     )).with_graceful_shutdown(arret()).await?;
     // Dernier instantané de l'état des blocs à mémoire des programmes.
     let (reponse, fait) = tokio::sync::oneshot::channel();
