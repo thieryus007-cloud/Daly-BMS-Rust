@@ -16,8 +16,9 @@ production du Pi5.
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1 et 2
-> sont en production, la phase 3 en cours (§ 6, « État de la phase … ») : poursuis-la, en
-> t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
+> et 3 sont en production (§ 6, « État de la phase … » ; critère de sortie de la phase 3
+> vérifiable à partir du 31/12) : poursuis avec les phases 4-5 et 7, en t'appuyant sur ces
+> contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -318,7 +319,8 @@ une modification active.
     (période, extraits de l'entrée et de la sortie) ;
   - `alertes` (en cours d'après l'état des règles, derniers événements), `regles_alertes`,
     `etat_systeme` ;
-  - phase 3 : `expliquer_decision(appareil, instant)` à partir de la trace (§ 4.1) ;
+  - `expliquer_decision(appareil, instant)` (contexte de l'instant et traces, § 4.1) et
+    `evenements` (chronologie d'une période), à partir du journal du collecteur ;
   - phases 4-5 : `plan_energie` et `prevision`.
 - **Outils de brouillon**, ajoutés seulement après le simulateur sur rejeu :
   - `creer_brouillon_automatisme` (JDM ou Logic-Mesh) et `creer_brouillon_alerte` (PromQL) :
@@ -420,7 +422,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **0. Contrats** (fait) | `docs/contrats-socle.md` et crate `crates/socle` : types Rust, schémas JSON générés, exemples tirés de faits réels, tests | Exemples conformes, schémas à jour, écarts détectés (`cargo test -p socle`) | Aucun : aucun service ne l'utilise encore |
 | **1. Registre et export** (en production) | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/socle/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
 | **2. MCP en lecture** (en production) | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
-| **3. Journal et trace** (en cours) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
+| **3. Journal et trace** (en production, critère au 31/12) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** | Service `planificateur` (prévision seule), MQTT et redb, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
@@ -451,7 +453,7 @@ l'incident NVMe, rétention 7 jours) : la première journée complète exportabl
 3.17.0, README), service `santuario-mcp` sur le Pi5 (HTTP « streamable » sur :8094, jeton
 porteur dans `/etc/santuario-mcp/jeton`, en-tête `Host` limité, unité systemd durcie,
 utilisateur dédié), déclaré dans Claude Code (`C:\ncs\v3.4.0\.mcp.json`, jeton lu dans la
-variable d'environnement Windows `SANTUARIO_MCP_JETON`). 12 outils en lecture (§ 5.7 A),
+variable d'environnement Windows `SANTUARIO_MCP_JETON`). 14 outils en lecture (§ 5.7 A),
 aussi en stdio par SSH ; identifiants matériels masqués (vérifié sur les sorties complètes
 de chaque outil). Les 10 questions types reçoivent une réponse juste, données de la
 production : SOC des batteries ; production solaire contre consommation ; production d'une
@@ -462,22 +464,38 @@ températures d'une nuit à l'étage 3 ; chauffe-eau du jour. Le journal de home
 période (`debut`, `fin`) ; face à une version qui l'ignorerait, l'outil filtre lui-même les
 1000 dernières évaluations.
 
-**État de la phase 3.** Conception arrêtée, rien en production :
+**État de la phase 3.** En production depuis le 24/12 (f3809f3 ; collecteur installé à
+11:45 UTC, daly-bms-server et energy-manager à 11:46 UTC, home-rules et santuario-mcp à
+11:52 UTC) :
 
-- service `santuario-collecteur` (`contrib/collecteur`, types et assemblage de `crates/socle`),
-  SQLite sous `/var/lib/santuario-collecteur`, rétention 30 jours, API en lecture sur :8095
-  (`/api/v1/socle/evenements`, `/api/v1/socle/traces?appareil=…&instant=…`) ;
-- événements natifs sur `santuario/socle/evenements/<service>` ; en attendant, adaptateurs
-  des sujets existants, sans toucher à leurs producteurs : configuration des règles Toshiba
-  (chaque changement de mode, de suspension ou de créneau devient un `changement` avec son
-  diff), statut d'energy-manager (`decision` à chaque changement d'action ou de texte, avec
-  les entrées : températures, moyenne du budget), commandes et relectures des Shorai
-  (`commande`, `relecture` avec `donnees.conforme`), décisions de home-rules ;
-- `trace_id` créé par energy-manager pour ses décisions et commandes Toshiba, repris par
-  home-rules dans ses décisions ; relecture rattachée par le collecteur (§ 6 des contrats) ;
-- vue « Chronologie » dans la fiche d'un appareil de home-rules (événements + séries de
-  daly-bms-server, donc les entrées et l'effet mesuré des 7 derniers jours dès la mise en
-  service) et outil MCP `expliquer_decision(appareil, instant)`.
+- service `santuario-collecteur` (`contrib/collecteur`, README) : abonné au broker du Pi5
+  (client `santuario-collecteur`), SQLite `/var/lib/santuario-collecteur/evenements.sqlite`,
+  rétention 30 jours, API en lecture sur 127.0.0.1:8095 (`/api/v1/socle/evenements`,
+  `/api/v1/socle/traces?appareil=…&instant=…`, `/api/v1/socle/collecteur`), relayée par
+  home-rules sur :8092 ;
+- événements natifs (`santuario/socle/evenements/<service>`, `docs/contrats-socle.md` § 5.1) :
+  daly-bms-server pour chaque changement des règles Toshiba fait depuis la page ou l'API,
+  avec son origine (page ou API, adresse du client, navigateur), et pour chaque commande de
+  la page ; energy-manager pour chaque commande Toshiba, une décision et la commande qui
+  partagent la même trace ;
+- adaptateurs des sujets existants, sans toucher à leurs producteurs : commande sans
+  événement natif (« émetteur non signalé »), relecture rattachée par le collecteur
+  (conforme ou non), diff de la configuration des règles fusionné avec le changement natif,
+  journal et état des règles d'energy-manager, décisions de home-rules, disponibilité des
+  Shorai ;
+- fiche d'un appareil (page Appareils de home-rules) : chronologie d'une journée, et
+  « Pourquoi, à un instant donné ? » (état de la règle, dernières décision, commande,
+  relecture et changement, traces de la fenêtre et leurs anomalies) ;
+- outils MCP `expliquer_decision(appareil, instant)` et `evenements` ; les adresses du réseau
+  local sont masquées avant d'être envoyées au modèle.
+
+Le journal commence le 24/12 à 11:45 UTC : le critère de sortie (chaîne complète pour
+Shorai-31, n'importe quelle minute des 7 derniers jours) se vérifie à partir du 31/12 ; avant
+le 24/12, l'explication repose sur l'historique et le journal de home-rules (phase 2). Reste :
+home-rules ne publie pas encore d'événements natifs (ses décisions sont déduites de
+`…/decision/<appareil>`, sans trace commune avec energy-manager) ; les alarmes de
+daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore les séries
+(entrées, effet mesuré) à côté des événements.
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.

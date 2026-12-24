@@ -310,7 +310,8 @@ Technique :
 | Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
 | Capteur de pièce | `santuario/toshiba_rules/room/<node>` (°C, retenu) → redb `toshiba_room_temp_c` ; capteur de régulation par créneau : `reg_sensor` = absent (pièce) / `unit` / `max` |
 | Historique | redb `toshiba_ac_preset_code`, `toshiba_ac_mode_code`, `toshiba_ac_current_temp_c`, `toshiba_ac_target_temp_c`, `toshiba_ac_power` par `zone` ; puissance `tasmota_power_w{id="1"}` |
-| Journal | `journalctl -u energy-manager \| grep 'règle'` |
+| Journal | `journalctl -u energy-manager \| grep 'règle'` ; chaque changement fait depuis la page ou l'API est aussi journalisé par daly-bms-server avec son origine (page ou API, adresse du client, navigateur) |
+| Événements du socle | `santuario/socle/evenements/daly-bms-server` (changements de réglage, commandes de la page) et `…/energy-manager` (décision et commande, même trace) ; journal 30 jours dans `santuario-collecteur`, lu par la fiche de l'appareil (home-rules) et l'outil MCP `expliquer_decision` |
 
 ## 9. Hors périmètre (suites éventuelles)
 

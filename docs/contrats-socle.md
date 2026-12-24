@@ -2,9 +2,10 @@
 
 Phase 0 de `docs/PLAN-socle-supervision.md`. Ce document décrit les formats partagés par les
 services du Pi5 : registre de points, qualité des valeurs, arbitrage des commandes,
-événements (dont alarmes et changements) et trace de décision. **Aucun service ne les
-utilise encore** ; ils seront adoptés phase par phase, sans changer les contrats en
-service (`…/decision/<appareil>`, journaux, alertes).
+événements (dont alarmes et changements) et trace de décision. Ils sont adoptés phase par
+phase, sans changer les contrats en service (`…/decision/<appareil>`, journaux, alertes) :
+registre et valeurs qualifiées (home-rules, phase 1), événements et trace
+(`santuario-collecteur`, daly-bms-server, energy-manager, phase 3).
 
 | Élément | Emplacement |
 |---|---|
@@ -54,8 +55,8 @@ les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars
 | Valeurs qualifiées | `GET /api/v1/socle/valeurs` sur home-rules ; outils MCP `lire_points`, `historique` | 1-2 |
 | Historique | `GET /api/v1/socle/export` sur home-rules (séries de daly-bms-server) | 1 |
 | Arbitrage | `santuario/socle/arbitrage/<appareil>`, retenu, QoS 1 | 1 (affichage), 6 (appliqué) |
-| Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; collecteur en SQLite | 3 |
-| Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…` | 3 |
+| Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; `santuario-collecteur` en SQLite (30 jours) ; `GET /api/v1/socle/evenements` sur le collecteur (127.0.0.1:8095), relayé par home-rules | 3 |
+| Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…&instant=…` (traces de la fenêtre, contexte de l'instant) | 3 |
 
 Le registre est assemblé par home-rules, qui tient le catalogue des appareils, les lieux,
 les noms choisis et la liste des appareils commandables (§ 2.2).
@@ -271,9 +272,25 @@ l'arbitrage est seulement **calculé et affiché**, à côté du comportement r�
 |---|---|
 | `alert_events` de `daly-bms-server` (`event` = `triggered` ou `cleared`, colonne `acknowledged`) | `alarme_declenchee`, `alarme_resolue`, `alarme_acquittee` ; `severity` `warning` → `avertissement`, `critical` → `critique` (`Severite::depuis_alerte`) ; `rule_id` → `alarme.regle`, étiquettes ou adresse BMS → `alarme.instance` |
 | silences du routage des alertes | `alarme_en_sommeil` (fin du silence → `alarme_reveil`) |
-| `events` du statut Toshiba d'`energy-manager` (`ts`, `node`, `text`) | `decision` quand le texte est une correction, `note` sinon ; `node` → `appareil` `toshiba:<node>` |
+| `events` du statut Toshiba d'`energy-manager` (`ts`, `node`, `text`) | `decision` ; `node` → `appareil` `toshiba:<node>` ; écartée si energy-manager a publié la même décision en natif (même appareil, même message, à 5 s près) |
+| état de chaque unité dans ce statut (mode, action, échéance, suspension, délestage, texte) | `note` « État de la règle : … » à chaque changement ; `donnees` : état de l'unité, puissance, moyenne 15 min, budget, saison |
+| configuration des règles Toshiba (`santuario/toshiba_rules/config`) | `changement` par unité (`toshiba:<node>`) ou pour les réglages communs (`toshiba:budget`), diff champ par champ ; fusionné avec le `changement` natif de daly-bms-server arrivé à 3 s près (auteur et origine du natif, diff déduit) |
+| commandes `santuario/toshiba/<node>/command` | `commande` ; déduite (« émetteur non signalé », source `collecteur`) si aucun service ne l'a publiée en natif à 3 s près |
+| état relu `santuario/toshiba/<node>/state` | `relecture` de la commande en cours (§ 6) |
+| décisions de home-rules (`santuario/home-rules/decision/<appareil>`) | `decision` à chaque changement d'état, de raison ou de valeur |
 | journal de home-rules (exécutions, décisions, consignes) | `decision` (bloc `Decision`, table), `commande` (action Matter envoyée), `note` |
 | disponibilité des passerelles (`availability`, `online`) | `disponibilite`, `donnees.disponible` |
+
+Le collecteur applique les lignes Toshiba, les décisions de home-rules et la disponibilité des
+Shorai ; les alarmes de daly-bms-server et le journal de home-rules ne sont pas encore
+collectés.
+
+**Événements natifs.** daly-bms-server publie un `changement` pour chaque modification des
+règles Toshiba faite depuis la page ou l'API (mode, suspension, créneaux, réglages communs ;
+`par` : page ou API, adresse du client, navigateur), y compris la levée automatique d'une
+suspension échue (`auteur: service`), et une `commande` pour chaque commande envoyée depuis
+la page. energy-manager publie, avant chaque commande Toshiba, une `decision` (texte du
+journal de ce cycle, entrées dans `donnees`) et la `commande`, avec le même `trace.id`.
 
 ### 5.2 Cycle de vie d'une alarme (ISA-18.2)
 
@@ -302,8 +319,10 @@ l'ordre : `entrees`, `regle`, `decision`, `arbitrage`, `commande`, `relecture`, 
   (`<service>-<ts>-<n>`). Les suivants le reprennent : contrat de décision (`trace_id`),
   proposition d'arbitrage, événements de commande.
 - La **relecture** d'un appareil qui ne connaît pas les traces (firmware Toshiba, Matter) est
-  rattachée par le propriétaire de l'appareil, qui sait quelle commande il vient d'envoyer.
-  `donnees.conforme` dit si la valeur relue est celle qui était commandée.
+  rattachée par le collecteur, qui voit la commande et l'état relu : `relecture` dès que
+  l'état relu porte toutes les valeurs commandées, sinon à 35 s avec le dernier état relu.
+  `donnees` : `conforme` (la valeur relue est celle qui était commandée), `voulu`, `relu`,
+  `delai_ms`. Une commande plus récente sur les mêmes champs remplace la précédente.
 - **Assemblage** (`trace::assembler`) : regroupement par identifiant, tri par heure puis par
   étape, bornes `debut_ts` et `fin_ts`.
 - **Anomalies** : `relecture_absente` (une commande sans relecture du même point après
