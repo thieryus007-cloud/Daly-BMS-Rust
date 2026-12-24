@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-mcp.conf — utilisateur système du service santuario-mcp
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-mcp - "santuario-mcp (serveur MCP en lecture seule)" - /usr/sbin/nologin

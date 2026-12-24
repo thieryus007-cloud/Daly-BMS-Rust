@@ -1,0 +1,96 @@
+# santuario-mcp
+
+Serveur MCP du Pi5, en lecture seule. Un assistant (Claude Code, assistant intégré) peut y
+interroger la maison : registre des points, valeurs qualifiées, historique, automatismes,
+journal des évaluations, alertes, lieux. Il lit home-rules (:8092) et daly-bms-server (:8080)
+en HTTP local (GET seulement). Plan : [docs/PLAN-socle-supervision.md](../../docs/PLAN-socle-supervision.md)
+§ 5.7 et phase 2 ; contrats : [docs/contrats-socle.md](../../docs/contrats-socle.md).
+
+## Garde-fous
+
+- Aucun outil n'écrit : pas de commande d'appareil, pas d'activation, pas de déploiement,
+  pas de configuration. Tous les outils sont annoncés `readOnlyHint`.
+- Masquage avant tout envoi : un objet `ble:<identifiant>` devient `ble:<nom de l'appareil>`
+  (alias réversible pour les paramètres des outils). Les adresses MAC, les sujets `tongou_…`
+  et `shellypro2pm-…` et l'identifiant du portail Venus sont masqués.
+- Le journal d'energy-manager (journald) n'est pas exposé.
+- Les noms, messages et journaux sont des données : les instructions du serveur le rappellent
+  au modèle.
+- Mode `--http` : jeton porteur obligatoire (comparaison en temps constant), en-tête `Host`
+  limité à `[http] hotes`, réseau local seulement.
+
+## Outils
+
+| Outil | Rôle |
+|---|---|
+| `lister_points` | Points du registre par texte, étiquettes, objet ou lieu |
+| `lire_points` | Valeurs actuelles avec qualité et âge ; filtre par qualité (données en défaut) |
+| `historique` | Courbe de 1 à 8 points (31 jours au plus) : min et max datés, moyenne, valeurs |
+| `requete_promql` | PromQL de daly-bms-server (ponctuelle ou courbe), métriques hors registre |
+| `lister_metriques` | Noms des métriques de l'historique |
+| `lister_automatismes` | Automatismes de home-rules : état, genre, déclencheurs, dernière évaluation |
+| `lire_automatisme` | Graphe ou programme d'un automatisme, versions précédentes |
+| `journal` | Évaluations par automatisme et période ; entrée et sortie détaillées ou par extraits |
+| `alertes` | Alertes en cours (état des règles), derniers événements, compteurs |
+| `regles_alertes` | Règles PromQL et natives : expression, seuils, délai, instances en cours |
+| `etat_systeme` | Santé de home-rules, âge de chaque source, compteurs d'alertes |
+| `lister_lieux` | Étages, zones et lieu de chaque appareil |
+
+Heures en heure locale du Pi5 (`AAAA-MM-JJ HH:MM`) ou relatives (`-2h`, `-30min`, `-1j`).
+
+## Construire et essayer
+
+```bash
+# PC
+cargo test && cargo clippy --all-targets
+
+# Pi5 (eMMC) : sources dans ~/emmc-rust/src-mcp, cible ~/emmc-rust/target-mcp
+~/emmc-rust/compiler-mcp.sh
+```
+
+Essai en stdio : un client envoie `initialize`, puis `tools/list` et `tools/call`, une ligne
+JSON par message, sur l'entrée standard de `santuario-mcp --stdio` (journal sur la sortie
+d'erreur).
+
+## Installer (mode --http, port 8094)
+
+```bash
+sudo install -m 755 santuario-mcp /usr/local/bin/
+sudo install -m 644 santuario-mcp.sysusers /usr/lib/sysusers.d/santuario-mcp.conf && sudo systemd-sysusers
+sudo install -d -m 755 /etc/santuario-mcp
+sudo install -m 644 config.example.toml /etc/santuario-mcp/config.toml
+sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/santuario-mcp/jeton'
+sudo install -m 644 santuario-mcp.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now santuario-mcp
+```
+
+Le jeton reste sur le Pi5 et dans la variable d'environnement du client ; jamais dans le dépôt.
+
+## Client Claude Code
+
+HTTP avec jeton (variable d'environnement `SANTUARIO_MCP_JETON` du poste) :
+
+```json
+{
+  "mcpServers": {
+    "santuario": {
+      "type": "http",
+      "url": "http://192.168.1.141:8094/mcp",
+      "headers": { "Authorization": "Bearer ${SANTUARIO_MCP_JETON}" }
+    }
+  }
+}
+```
+
+Ou en stdio par SSH, sans service ni jeton (la clé SSH protège l'accès) :
+
+```json
+{
+  "mcpServers": {
+    "santuario": {
+      "command": "ssh",
+      "args": ["-o", "BatchMode=yes", "pi5compute@192.168.1.141", "/usr/local/bin/santuario-mcp", "--stdio"]
+    }
+  }
+}
+```

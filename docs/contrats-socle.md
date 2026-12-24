@@ -51,7 +51,7 @@ les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars
 | Contrat | Transport | Phase |
 |---|---|---|
 | Registre | `GET /api/v1/socle/registre` sur home-rules (jamais en entier sur MQTT) | 1 |
-| Valeurs qualifiées | `GET /api/v1/socle/valeurs` sur home-rules ; outil MCP `lire_point` | 1-2 |
+| Valeurs qualifiées | `GET /api/v1/socle/valeurs` sur home-rules ; outils MCP `lire_points`, `historique` | 1-2 |
 | Historique | `GET /api/v1/socle/export` sur home-rules (séries de daly-bms-server) | 1 |
 | Arbitrage | `santuario/socle/arbitrage/<appareil>`, retenu, QoS 1 | 1 (affichage), 6 (appliqué) |
 | Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; collecteur en SQLite | 3 |

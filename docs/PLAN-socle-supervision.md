@@ -15,9 +15,9 @@ production du Pi5.
 > Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
-> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`) et la phase 1 est en
-> cours (§ 6, « État de la phase 1 ») : poursuis-la, en t'appuyant sur ces contrats. Les
-> décisions du § 7 sont prises.
+> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), la phase 1 est en
+> production et la phase 2 en cours (§ 6, « État de la phase 1 » et « État de la phase 2 ») :
+> poursuis-les, en t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -310,12 +310,16 @@ une modification active.
   sur le réseau local, avec un jeton porteur. L'API locale est aujourd'hui sans
   authentification ; ce jeton est donc nécessaire.
 - **Outils en lecture** :
-  - `lister_points` (filtres par étiquette, lieu, type), `lire_point` ;
-  - `historique` : PromQL `query_range` plafonné en durée et en nombre de points ;
-  - `lister_automatismes`, `lire_automatisme` (JDM ou programme, version), `journal` ;
-  - `alertes_actives`, `regles_alertes` ;
-  - `expliquer_decision(appareil, instant)` à partir de la trace (§ 4.1) ;
-  - `plan_energie` et `prevision`.
+  - `lister_points` (texte, étiquettes, objet, lieu), `lire_points` (qualité, âge),
+    `lister_lieux` ;
+  - `historique` (export du registre), `requete_promql` et `lister_metriques`, plafonnés en
+    durée et en nombre de valeurs ;
+  - `lister_automatismes`, `lire_automatisme` (JDM ou programme, version), `journal`
+    (période, extraits de l'entrée et de la sortie) ;
+  - `alertes` (en cours d'après l'état des règles, derniers événements), `regles_alertes`,
+    `etat_systeme` ;
+  - phase 3 : `expliquer_decision(appareil, instant)` à partir de la trace (§ 4.1) ;
+  - phases 4-5 : `plan_energie` et `prevision`.
 - **Outils de brouillon**, ajoutés seulement après le simulateur sur rejeu :
   - `creer_brouillon_automatisme` (JDM ou Logic-Mesh) et `creer_brouillon_alerte` (PromQL) :
     validation de schéma, vérification que les points existent, refus des points
@@ -414,8 +418,8 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
 | **0. Contrats** (fait) | `docs/contrats-socle.md` et crate `crates/socle` : types Rust, schémas JSON générés, exemples tirés de faits réels, tests | Exemples conformes, schémas à jour, écarts détectés (`cargo test -p socle`) | Aucun : aucun service ne l'utilise encore |
-| **1. Registre et export** (en cours) | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/socle/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
-| **2. MCP en lecture** | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
+| **1. Registre et export** (en production) | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/socle/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
+| **2. MCP en lecture** (en cours) | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
 | **3. Journal et trace** | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** | Service `planificateur` (prévision seule), MQTT et redb, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
@@ -444,6 +448,19 @@ Shelly et ATS (§ 3 des contrats). Reste :
 
 L'historique de daly-bms-server commence le 22/12 vers 08:50 (base sur l'eMMC depuis
 l'incident NVMe, rétention 7 jours) : la première journée complète exportable est le 23/12.
+
+**État de la phase 2.** `contrib/santuario-mcp` (SDK `rmcp` 3.17.0, README) : 12 outils en
+lecture (§ 5.7 A), en stdio et en HTTP « streamable » sur :8094 (jeton porteur, en-tête `Host`
+limité, unité systemd durcie), identifiants matériels masqués (vérifié sur les sorties
+complètes de chaque outil). Les 10 questions types reçoivent une réponse juste, données de la
+production : SOC des batteries ; production solaire contre consommation ; production d'une
+journée ; pourquoi Shorai-32 était arrêtée à 03:00 (le 20/12 : règle d'energy-manager en mode
+manuel, « la règle ne fait rien », pendant que la règle d'hiver l'aurait relancée à 13,3 °C) ;
+automatismes actifs ; rôle de `bouilloire-arret` ; alertes en cours ; données périmées ;
+températures d'une nuit à l'étage 3 ; chauffe-eau du jour. Le journal de home-rules filtre par
+période (`debut`, `fin`) dans le dépôt ; tant que la version en place l'ignore, l'outil filtre
+lui-même les 1000 dernières évaluations. Reste : installer le service et déclarer le serveur
+dans Claude Code (README).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.

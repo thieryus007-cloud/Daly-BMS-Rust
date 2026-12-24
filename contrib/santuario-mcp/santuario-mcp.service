@@ -1,0 +1,33 @@
+[Unit]
+Description=santuario-mcp : serveur MCP en lecture seule (registre, valeurs, historique, journal, alertes)
+After=network-online.target home-rules.service daly-bms.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=santuario-mcp
+Group=santuario-mcp
+ExecStart=/usr/local/bin/santuario-mcp --http --config /etc/santuario-mcp/config.toml
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+# Jeton porteur : fichier lisible par root seul, remis au service sous /run/credentials.
+LoadCredential=jeton:/etc/santuario-mcp/jeton
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+OOMScoreAdjust=600
+
+[Install]
+WantedBy=multi-user.target

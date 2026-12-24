@@ -1,0 +1,15 @@
+# santuario-mcp — /etc/santuario-mcp/config.toml (mode --http).
+# En mode --stdio, le fichier est facultatif : les valeurs par défaut visent le Pi5 lui-même.
+
+[sources]
+# Services lus en HTTP local, en GET seulement.
+home_rules = "http://127.0.0.1:8092"   # registre, valeurs, export, automatismes, journal, lieux
+historique = "http://127.0.0.1:8080"   # daly-bms-server : PromQL, alertes
+
+[http]
+# Réseau local seulement ; jeton porteur obligatoire sur chaque requête.
+ecoute = "0.0.0.0:8094"
+# En-têtes Host admis (protection contre le rebinding DNS) : adresse du Pi5 et boucle locale.
+hotes = ["192.168.1.141", "127.0.0.1", "localhost"]
+# Jeton (32 caractères au moins), remis par systemd (LoadCredential=jeton:…).
+jeton_fichier = "/run/credentials/santuario-mcp.service/jeton"

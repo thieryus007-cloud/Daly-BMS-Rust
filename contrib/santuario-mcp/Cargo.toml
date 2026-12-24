@@ -1,0 +1,33 @@
+[package]
+name = "santuario-mcp"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Serveur MCP en lecture seule du Pi5 : registre des points, valeurs, historique, automatismes, journal et alertes"
+publish = false
+rust-version = "1.88"
+
+# Hors du workspace du dépôt, comme home-rules : rmcp et ses dépendances HTTP ne touchent pas
+# au Cargo.lock de daly-bms-server ni d'energy-manager.
+[workspace]
+
+[dependencies]
+rmcp = { version = "=3.17.0", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
+schemars = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "time", "sync"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
