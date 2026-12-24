@@ -392,7 +392,7 @@ programme enregistré, 422 pas une commande ou mauvais type, 409 programme non c
 `GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`
 `{contenu, declencheur?, entree?}` (rien n'est envoyé), `POST /api/relire`,
-`GET /api/journal?automatisme=&limite=&details=`, `GET /api/v1/socle/registre|valeurs|export`
+`GET /api/journal?automatisme=&debut=&fin=&limite=&details=` (période en ms Unix, fin exclue), `GET /api/v1/socle/registre|valeurs|export`
 (registre des points du socle, valeurs qualifiées, historique d'une journée en CSV :
 `docs/contrats-socle.md` § 2.2). Passer en `actif` exige que tous les tests
 réussissent. Variables et minuteries s'appliquent aussi en observation ; commandes et

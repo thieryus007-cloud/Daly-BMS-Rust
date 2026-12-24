@@ -72,7 +72,7 @@ pub enum Requete {
     Simuler { contenu: Value, declencheur: Option<Value>, entree: Option<Value> },
     Tester(Value),
     Relire,
-    Journal { automatisme: Option<String>, limite: u32, details: bool },
+    Journal { automatisme: Option<String>, debut: Option<i64>, fin: Option<i64>, limite: u32, details: bool },
     Versions(String),
     Version { id: String, version: i64 },
     Restaurer { id: String, version: i64 },
@@ -1493,8 +1493,8 @@ impl Runtime {
                     "erreurs": self.erreurs_fichiers.iter().map(|(f, e)| json!({"fichier": format!("{f}.json"), "erreur": e})).collect::<Vec<_>>(),
                 }))
             }
-            Requete::Journal { automatisme, limite, details } => {
-                Ok(Value::Array(self.journal.executions(automatisme.as_deref(), limite.clamp(1, 1000), details)))
+            Requete::Journal { automatisme, debut, fin, limite, details } => {
+                Ok(Value::Array(self.journal.executions(automatisme.as_deref(), (debut, fin), limite.clamp(1, 1000), details)))
             }
             Requete::Versions(id) => Ok(Value::Array(self.journal.versions(&id))),
             Requete::Version { id, version } => {

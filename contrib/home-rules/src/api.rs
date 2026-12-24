@@ -56,6 +56,9 @@ fn erreur(code: StatusCode, message: impl Into<String>) -> Response {
 #[derive(Deserialize)]
 struct ParamsJournal {
     automatisme: Option<String>,
+    /// Période `[debut, fin[` en ms Unix.
+    debut: Option<i64>,
+    fin: Option<i64>,
     limite: Option<u32>,
     details: Option<bool>,
 }
@@ -196,6 +199,8 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String) -> Ro
                     &e,
                     Requete::Journal {
                         automatisme: p.automatisme,
+                        debut: p.debut,
+                        fin: p.fin,
                         limite: p.limite.unwrap_or(100),
                         details: p.details.unwrap_or(false),
                     },

@@ -123,14 +123,16 @@ impl Journal {
         }
     }
 
-    /// Dernières exécutions (les plus récentes d'abord) ; `details` : avec entrée et sortie.
-    pub fn executions(&self, automatisme: Option<&str>, limite: u32, details: bool) -> Vec<Value> {
+    /// Dernières exécutions (les plus récentes d'abord), dans `[debut, fin[` (ms Unix) si donnés ;
+    /// `details` : avec entrée et sortie.
+    pub fn executions(&self, automatisme: Option<&str>, periode: (Option<i64>, Option<i64>), limite: u32, details: bool) -> Vec<Value> {
         let c = self.c();
         let sql = "SELECT id, ts, automatisme, mode, declencheur, entree, sortie, actions, note, duree_us, erreur, trace
-                   FROM executions WHERE (?1 IS NULL OR automatisme = ?1) ORDER BY id DESC LIMIT ?2";
+                   FROM executions WHERE (?1 IS NULL OR automatisme = ?1) AND (?3 IS NULL OR ts >= ?3)
+                   AND (?4 IS NULL OR ts < ?4) ORDER BY id DESC LIMIT ?2";
         let Ok(mut st) = c.prepare(sql) else { return Vec::new() };
         let json_ou_null = |s: Option<String>| s.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
-        let lignes = st.query_map(params![automatisme, limite], |r| {
+        let lignes = st.query_map(params![automatisme, limite, periode.0, periode.1], |r| {
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "ts": r.get::<_, i64>(1)?,
@@ -316,7 +318,11 @@ mod tests {
         j.ecrire_minuteries(&[("a".into(), "t".into(), 5)]);
         assert_eq!(j.minuteries(), vec![("a".to_string(), "t".to_string(), 5)]);
         j.execution("a", "observation", &json!({}), None, None, &json!([]), Some("n"), Some(3), None);
-        assert_eq!(j.executions(Some("a"), 10, false).len(), 1);
+        assert_eq!(j.executions(Some("a"), (None, None), 10, false).len(), 1);
+        let ts = j.executions(None, (None, None), 1, false)[0]["ts"].as_i64().unwrap();
+        assert_eq!(j.executions(None, (Some(ts), Some(ts + 1)), 10, false).len(), 1);
+        assert!(j.executions(None, (Some(ts + 1), None), 10, false).is_empty());
+        assert!(j.executions(None, (None, Some(ts)), 10, false).is_empty());
     }
 
     #[test]
