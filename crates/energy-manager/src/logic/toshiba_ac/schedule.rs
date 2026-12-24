@@ -1538,7 +1538,7 @@ mod tests {
         let t0 = utc("2026-12-12 17:20");
         let mut o = unit(true, "standard", 75, t0);
         o.target_temp = Some(23);
-        let mut run = |e: &mut Engine, o: &mut UnitObs, s: i64| {
+        let run = |e: &mut Engine, o: &mut UnitObs, s: i64| {
             let t = t0 + Duration::seconds(s);
             feed(e, t, 600.0);
             o.updated = Some(t);
