@@ -1,7 +1,9 @@
 //! Plan 48 h en ombre (phase 5) : programmation dynamique à rebours au pas de 15 min sur
 //! l'état de charge (pas de 0,5 %) et le nombre de quarts d'heure de chauffe déjà faits dans
 //! la journée. Une seule décision par quart d'heure : chauffe-eau en marche ou non. Le plan
-//! n'envoie aucune commande ; le même simulateur rejoue un jour passé.
+//! n'envoie aucune commande ; le même simulateur rejoue un jour passé. Une charge lancée à
+//! la main (lave-linge) n'entre pas dans l'optimisation : chaque départ possible est rejoué
+//! sur le plan obtenu, et le moins cher donne la fenêtre de départ conseillée.
 
 use serde::{Deserialize, Serialize};
 
@@ -268,6 +270,71 @@ pub fn simuler(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &
     }
 }
 
+/// Un départ possible d'un cycle lancé à la main.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Depart {
+    /// Premier quart d'heure du cycle (indice dans les pas du plan).
+    pub i: usize,
+    /// Coût ajouté au plan par le cycle (€).
+    pub cout_eur: f64,
+    /// Part de l'énergie du cycle couverte par le PV en surplus du plan (%).
+    pub solaire_pct: f64,
+    /// PV que le cycle évite d'écrêter (Wh).
+    pub ecretage_evite_wh: f64,
+}
+
+/// Rejoue le plan (chauffe `chauffe` comprise) avec un cycle de profil `profil` (W par quart
+/// d'heure depuis le départ) lancé à chacun des `candidats` ; un départ dont le cycle
+/// dépasse l'horizon est écarté.
+pub fn departs(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &[f64], profil: &[f64], candidats: &[usize]) -> Vec<Depart> {
+    let base = simuler(p, pas, soc0, faits0, chauffe);
+    let total: f64 = profil.iter().sum();
+    candidats
+        .iter()
+        .copied()
+        .filter(|&i| !profil.is_empty() && i + profil.len() <= pas.len())
+        .map(|i| {
+            let mut avec = pas.to_vec();
+            let mut couvert = 0.0;
+            for (k, w) in profil.iter().enumerate() {
+                let l = &base.lignes[i + k];
+                couvert += (l.pv_w - l.conso_w - l.chauffe_w).max(0.0).min(*w);
+                avec[i + k].conso_w += w;
+            }
+            let r = simuler(p, &avec, soc0, faits0, chauffe);
+            Depart {
+                i,
+                cout_eur: r.cout_eur - base.cout_eur,
+                solaire_pct: if total > 0.0 { couvert / total * 100.0 } else { 0.0 },
+                ecretage_evite_wh: ((base.ecrete_kwh - r.ecrete_kwh) * 1000.0).max(0.0),
+            }
+        })
+        .collect()
+}
+
+/// Fenêtre de départ conseillée parmi des départs : le moins cher (à égalité de coût, la plus
+/// grande part solaire, puis le plus tôt), étendu aux départs consécutifs voisins dont le coût
+/// ne dépasse pas le sien de plus de `marge_eur`. Indices dans `d` : (premier, meilleur,
+/// dernier).
+pub fn fenetre(d: &[Depart], marge_eur: f64) -> Option<(usize, usize, usize)> {
+    let mut m = 0;
+    for (j, x) in d.iter().enumerate().skip(1) {
+        let b = &d[m];
+        if x.cout_eur < b.cout_eur - 1e-9 || ((x.cout_eur - b.cout_eur).abs() <= 1e-9 && x.solaire_pct > b.solaire_pct + 1e-9) {
+            m = j;
+        }
+    }
+    let seuil = d.get(m)?.cout_eur + marge_eur + 1e-9;
+    let (mut a, mut z) = (m, m);
+    while a > 0 && d[a - 1].i + 1 == d[a].i && d[a - 1].cout_eur <= seuil {
+        a -= 1;
+    }
+    while z + 1 < d.len() && d[z].i + 1 == d[z + 1].i && d[z + 1].cout_eur <= seuil {
+        z += 1;
+    }
+    Some((a, m, z))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +403,54 @@ mod tests {
         // Batterie pleine et PV en excès : la chauffe absorbe ce qui serait écrêté.
         let plein = planifier(&p, &pas, 100.0, 0);
         assert!(plein.lignes.iter().any(|l| l.etat == "Écrêtage évité"), "{:?}", plein.lignes.iter().filter(|l| l.chauffe_w > 0.0).collect::<Vec<_>>());
+    }
+
+    /// Cycle de lave-linge relevé sur la prise (W par quart d'heure depuis le départ).
+    const CYCLE: [f64; 5] = [910.0, 1550.0, 70.0, 80.0, 110.0];
+
+    #[test]
+    fn depart_du_lave_linge() {
+        let p = params();
+        let pas = journee();
+        let r = planifier(&p, &pas, 60.0, 0);
+        let chauffe: Vec<f64> = r.lignes.iter().map(|l| l.chauffe_w).collect();
+        // Départs de 08:00 à 17:45 (indices 32 à 71).
+        let candidats: Vec<usize> = (32..72).collect();
+        let d = departs(&p, &pas, 60.0, 0, &chauffe, &CYCLE, &candidats);
+        assert_eq!(d.len(), 40);
+        let (a, m, z) = fenetre(&d, 0.01).unwrap();
+        assert!(a <= m && m <= z);
+        // Le meilleur départ est couvert par le soleil ; un départ à 16:00, sans soleil, coûte plus.
+        assert!(d[m].solaire_pct > 99.0, "{:?}", d[m]);
+        let tard = d.iter().find(|x| x.i == 64).unwrap();
+        assert!(tard.solaire_pct < 1.0 && tard.cout_eur > d[m].cout_eur + 0.01, "{tard:?} {:?}", d[m]);
+        // Toute la fenêtre est dans la marge et au soleil ; ses voisins immédiats, hors marge.
+        assert!(d[a..=z].iter().all(|x| x.cout_eur <= d[m].cout_eur + 0.01 + 1e-9 && pas[x.i].pv_w > 0.0), "{:?}", &d[a..=z]);
+        if a > 0 {
+            assert!(d[a - 1].cout_eur > d[m].cout_eur + 0.01);
+        }
+        if z + 1 < d.len() {
+            assert!(d[z + 1].cout_eur > d[m].cout_eur + 0.01);
+        }
+        // Batterie pleine, PV écrêté : le cycle en absorbe une partie, coût marginal négatif.
+        let plein = planifier(&p, &pas, 100.0, 4);
+        let ch: Vec<f64> = plein.lignes.iter().map(|l| l.chauffe_w).collect();
+        let d = departs(&p, &pas, 100.0, 4, &ch, &CYCLE, &candidats);
+        let (_, m, _) = fenetre(&d, 0.01).unwrap();
+        assert!(d[m].ecretage_evite_wh > 100.0 && d[m].cout_eur < 0.0, "{:?}", d[m]);
+        // Départs dont le cycle dépasse l'horizon : écartés ; aucun départ : pas de fenêtre.
+        assert_eq!(departs(&p, &pas, 60.0, 0, &chauffe, &CYCLE, &[93, 94]).len(), 0);
+        assert_eq!(fenetre(&[], 0.01), None);
+    }
+
+    #[test]
+    fn fenetre_contigue_et_egalites() {
+        let d = |i: usize, c: f64, s: f64| Depart { i, cout_eur: c, solaire_pct: s, ecretage_evite_wh: 0.0 };
+        // Égalité de coût : la plus grande part solaire ; fenêtre arrêtée au trou d'indices.
+        let v = vec![d(10, 0.05, 50.0), d(11, 0.02, 80.0), d(12, 0.02, 100.0), d(13, 0.025, 100.0), d(15, 0.02, 100.0)];
+        assert_eq!(fenetre(&v, 0.01), Some((1, 2, 3)));
+        assert_eq!(fenetre(&v, 0.0), Some((1, 2, 2)));
+        assert_eq!(fenetre(&v, 1.0), Some((0, 2, 3)));
     }
 
     #[test]

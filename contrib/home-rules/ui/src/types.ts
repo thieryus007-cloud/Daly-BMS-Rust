@@ -402,7 +402,18 @@ export interface PlanEnergie {
   ecrete_w?: number[];
   ecretage_evite_w?: number[];
   etat?: string[];
+  /** Fenêtres de départ conseillées du lave-linge, une par jour local. */
+  lave_linge?: FenetreDepart[];
   plan?: null;
+}
+
+export interface FenetreDepart {
+  debut_ts: number;
+  fin_ts: number;
+  depart_ts: number;
+  cout_eur: number;
+  solaire_pct: number;
+  ecretage_evite_wh: number;
 }
 
 export interface CompteRenduOmbre {

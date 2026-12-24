@@ -11,6 +11,7 @@ import type { CompteRenduOmbre, EtatPlanificateur, NoteQualite, OmbrePlan, PlanE
  *  plan est publié seulement : rien n'est commandé. */
 
 const heure = (ts: number) => new Date(ts * 1000).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const hm = (ts: number) => new Date(ts * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const date = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLocaleString('fr-FR') : '—');
 const kw = (w: number | null | undefined) => (w == null ? '—' : `${(w / 1000).toFixed(2)} kW`);
 const points = (ts: number[], v: (number | null)[] | undefined) => ts.map((t, i) => [t * 1000, v?.[i] ?? null]);
@@ -298,6 +299,15 @@ const OngletPlan: React.FC = () => {
             ? `${par.chauffe_quarts} quarts d'heure par jour à ${kw(par.chauffe_w)} (déjà faits aujourd'hui : ${p.chauffe_faite_quarts ?? 0})`
             : 'non planifié'}
           {r.chauffe_manquante_quarts > 0 && <Tag color="orange">{r.chauffe_manquante_quarts} quart(s) manquant(s)</Tag>}
+        </Descriptions.Item>
+        <Descriptions.Item label="Lave-linge (départ conseillé)">
+          {p.lave_linge && p.lave_linge.length > 0
+            ? p.lave_linge.map((f) => (
+                <div key={f.debut_ts}>
+                  {heure(f.debut_ts)} → {hm(f.fin_ts)} · meilleur {hm(f.depart_ts)} · {Math.round(f.solaire_pct)} % solaire
+                </div>
+              ))
+            : 'pas de conseil'}
         </Descriptions.Item>
         <Descriptions.Item label="PV écrêté prévu">{r.ecrete_kwh} kWh</Descriptions.Item>
         <Descriptions.Item label="Coût du plan">

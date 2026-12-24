@@ -187,11 +187,31 @@ pub struct Plan {
     /// Fenêtre de chauffe permise, heures locales [debut, echeance[.
     pub chauffe_debut_h: u32,
     pub chauffe_echeance_h: u32,
+    /// Lave-linge (cycle lancé à la main) : puissance moyenne (W) de chaque quart d'heure du
+    /// cycle à partir du départ ; vide : pas de départ conseillé.
+    pub lave_linge_profil_w: Vec<f64>,
+    /// Départs conseillés à partir de cette heure locale, cycle fini au plus tard à
+    /// `lave_linge_fin_h`.
+    pub lave_linge_debut_h: u32,
+    pub lave_linge_fin_h: u32,
+    /// Fenêtre conseillée : départs voisins du meilleur dont le coût ne dépasse pas le sien de
+    /// plus de cette marge (€).
+    pub lave_linge_marge_eur: f64,
 }
 
 impl Default for Plan {
     fn default() -> Self {
-        Self { chauffe_eau: String::new(), chauffe_puissance_w: 0.0, chauffe_energie_kwh: 0.0, chauffe_debut_h: 8, chauffe_echeance_h: 18 }
+        Self {
+            chauffe_eau: String::new(),
+            chauffe_puissance_w: 0.0,
+            chauffe_energie_kwh: 0.0,
+            chauffe_debut_h: 8,
+            chauffe_echeance_h: 18,
+            lave_linge_profil_w: Vec::new(),
+            lave_linge_debut_h: 8,
+            lave_linge_fin_h: 19,
+            lave_linge_marge_eur: 0.01,
+        }
     }
 }
 
@@ -252,6 +272,18 @@ impl Config {
         if p.chauffe_debut_h >= p.chauffe_echeance_h || p.chauffe_echeance_h > 24 {
             return Err("[plan] fenêtre de chauffe invalide".into());
         }
+        if p.lave_linge_profil_w.len() > 16 || p.lave_linge_profil_w.iter().any(|w| !w.is_finite() || *w < 0.0) {
+            return Err("[plan] lave_linge_profil_w : 16 quarts d'heure au plus, puissances positives".into());
+        }
+        let quarts = p.lave_linge_profil_w.len() as u32;
+        if !p.lave_linge_profil_w.is_empty()
+            && (p.lave_linge_fin_h > 24 || p.lave_linge_debut_h * 4 + quarts > p.lave_linge_fin_h * 4)
+        {
+            return Err("[plan] fenêtre du lave-linge invalide (le cycle doit y tenir)".into());
+        }
+        if !p.lave_linge_marge_eur.is_finite() || p.lave_linge_marge_eur < 0.0 {
+            return Err("[plan] lave_linge_marge_eur : positive".into());
+        }
         let b = &self.batterie;
         if b.capacite_kwh <= 0.0 || !(0.0..100.0).contains(&b.reserve_pct) || b.heure_soir > 23 {
             return Err("[batterie] capacité, réserve ou heure du soir invalide".into());
@@ -277,6 +309,7 @@ mod tests {
         c.valider().unwrap();
         assert_eq!(c.champs.len(), 5);
         assert_eq!(c.plan.chauffe_eau, "conso:chauffe-eau");
+        assert_eq!(c.plan.lave_linge_profil_w.len(), 5);
         assert_eq!(c.http.ecoute, "127.0.0.1:8096");
     }
 
@@ -287,6 +320,10 @@ mod tests {
         let c: Config = toml::from_str(&base.replace("client_id = \"santuario-planificateur\"", "client_id = \"home-rules\"")).unwrap();
         assert!(c.valider().is_err());
         let c: Config = toml::from_str(&base.replace("chauffe_eau = \"conso:chauffe-eau\"", "chauffe_eau = \"autre\"")).unwrap();
+        assert!(c.valider().is_err());
+        let c: Config = toml::from_str(&base.replace("lave_linge_fin_h = 19", "lave_linge_fin_h = 9")).unwrap();
+        assert!(c.valider().unwrap_err().contains("lave-linge"), "5 quarts d'heure ne tiennent pas de 8:00 à 9:00");
+        let c: Config = toml::from_str(&base.replace("lave_linge_marge_eur = 0.01", "lave_linge_marge_eur = -1.0")).unwrap();
         assert!(c.valider().is_err());
     }
 }

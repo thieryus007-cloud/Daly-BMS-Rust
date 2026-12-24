@@ -46,9 +46,22 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
    - Il valorise l'énergie à 0,40 €/kWh, une usure batterie à 0,03 €/kWh et l'écrêtage.
    - Puissance et énergie quotidienne du chauffe-eau sont apprises sur l'historique, sauf si
      elles sont saisies dans la configuration.
+   - **Lave-linge** (cycle lancé à la main) : hors de l'optimisation. Le cycle de la
+     configuration (`lave_linge_profil_w`, puissance de chaque quart d'heure depuis le départ)
+     est rejoué sur le plan obtenu, chauffe-eau compris, à chaque départ possible de la
+     journée (de `lave_linge_debut_h`, cycle fini à `lave_linge_fin_h`). La fenêtre conseillée
+     part du départ le moins cher et garde les départs voisins à moins de
+     `lave_linge_marge_eur` de plus. Elle donne aussi la part du cycle couverte par le PV en
+     surplus et l'écrêtage évité. Une fenêtre par jour local.
 5. **Publication.** Messages retenus, QoS 1 :
    - `santuario/plan/prevision` (schéma `santuario.prevision/1`) ;
-   - `santuario/plan/energie` (schéma `santuario.plan/1`, `mode = "ombre"`).
+   - `santuario/plan/energie` (schéma `santuario.plan/1`, `mode = "ombre"`) ;
+   - `santuario/plan/chauffe-eau` (schéma `santuario.plan.appareil/1`) : créneaux de chauffe ;
+   - `santuario/plan/lave-linge` (même schéma, `nature = "depart"`) : fenêtres de départ
+     conseillées, avec meilleur départ (`depart_ts`), coût ajouté, part solaire, énergie et
+     durée du cycle.
+
+   Les plans d'appareil sont lus par le bloc `Plan` de home-rules.
 6. **21:00 locale.** La prévision et le plan du lendemain sont archivés. C'est la
    « prévision de la veille », la seule utilisée pour noter la qualité.
 
@@ -82,7 +95,8 @@ avec les outils `prevision` et `plan_energie`.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
   sur `passe_h` heures (336 au plus), réel et prévision de la veille.
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,
-  consommation, chauffe, batterie, SOC, écrêtage, état), résumé et hypothèses.
+  consommation, chauffe, batterie, SOC, écrêtage, état), résumé, hypothèses et fenêtres de
+  départ du lave-linge (`lave_linge`).
 - `GET /api/v1/plan/qualite?jours=` : notes quotidiennes.
 - `GET /api/v1/plan/ombre?jours=` : comptes rendus d'ombre, et plan du jour face à la chauffe
   et au SOC réels.

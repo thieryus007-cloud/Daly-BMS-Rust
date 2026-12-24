@@ -43,6 +43,8 @@ pub enum Message {
     Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
     /// Actions d'un bloc `Action` d'un programme Logic-Mesh (thread `moteur-lm`).
     Programme { id: String, actions: Vec<Value>, declencheur: Value },
+    /// Notification d'un bloc `Notification` d'un programme (thread `moteur-lm`).
+    Notification { id: String, message: String, declencheur: Value },
     /// Décision d'un bloc `Decision` (thread `moteur-lm`), à publier sur MQTT ; `change` :
     /// valeur ou raison différente de la publication précédente (journalisée).
     Decision { id: String, appareil: String, valeur: Value, raison: Option<String>, change: bool },
@@ -418,6 +420,7 @@ impl Runtime {
                     let _ = reponse.send(r);
                 }
                 Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
+                Message::Notification { id, message, declencheur } => self.notification_programme(&id, &message, declencheur).await,
                 Message::Decision { id, appareil, valeur, raison, change } => {
                     self.decision_programme(&id, &appareil, valeur, raison, change).await;
                 }
@@ -781,6 +784,42 @@ impl Runtime {
             }
         }
         self.journal.execution(id, etat.nom(), &declencheur, None, None, &Value::Array(rapport), None, None, None);
+    }
+
+    /// Notification d'un programme : envoyée s'il est actif, notée au journal en
+    /// observation ; comptée dans la limite d'évaluations par minute, comme ses actions.
+    async fn notification_programme(&mut self, id: &str, message: &str, declencheur: Value) {
+        let maintenant = maintenant_ms();
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if aut.a.genre != Genre::Programme || etat == Etat::Inactif || aut.suspendu.is_some() {
+            return;
+        }
+        if !self.arme {
+            tracing::debug!("{id} : notification de programme ignorée (déclencheurs pas encore armés)");
+            return;
+        }
+        let file = self.evaluations.entry(id.to_string()).or_default();
+        file.retain(|t| maintenant - t < 60_000);
+        if file.len() >= self.config.controle.evaluations_par_minute {
+            tracing::warn!("{id} : notification écartée (plus de {} évaluations par minute)", self.config.controle.evaluations_par_minute);
+            return;
+        }
+        file.push_back(maintenant);
+        self.compteurs.evaluations += 1;
+        if let Some(x) = self.auts.get_mut(id) {
+            x.dernier_ms = Some(maintenant);
+            x.evaluations += 1;
+        }
+        let decision = if etat == Etat::Actif {
+            match self.executeur.notifier(message).await {
+                Ok(()) => json!({"notification": message, "decision": "envoyee"}),
+                Err(e) => json!({"notification": message, "decision": "erreur", "raison": e}),
+            }
+        } else {
+            json!({"notification": message, "decision": "observation"})
+        };
+        self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([decision]), None, None, None);
     }
 
     // ── Temps ──────────────────────────────────────────────────────────────────────────

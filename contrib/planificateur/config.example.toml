@@ -97,6 +97,14 @@ chauffe_puissance_w = 0.0     # 0 : apprise
 chauffe_energie_kwh = 0.0     # 0 : médiane des derniers jours
 chauffe_debut_h = 8
 chauffe_echeance_h = 18
+# Lave-linge (cycle lancé à la main, prise Matter) : départ conseillé publié sur
+# santuario/plan/lave-linge. Profil : puissance moyenne de chaque quart d'heure depuis le
+# départ, relevé sur la prise (6 cycles du 14/11 au 21/12 : 0,59 à 0,69 kWh, environ 70 min,
+# 2 kW pendant la chauffe de l'eau au début). Vide : pas de conseil.
+lave_linge_profil_w = [910.0, 1550.0, 70.0, 80.0, 110.0]
+lave_linge_debut_h = 8        # départ à partir de 8:00
+lave_linge_fin_h = 19         # cycle fini au plus tard à 19:00
+lave_linge_marge_eur = 0.01   # départs gardés dans la fenêtre : au plus 1 centime de plus que le meilleur
 
 [valeur]
 eur_kwh = 0.40

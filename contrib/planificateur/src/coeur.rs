@@ -65,6 +65,23 @@ pub struct PlanCourant {
     pub chauffe_faite_quarts: usize,
     pub parametres: Parametres,
     pub resultat: Resultat,
+    /// Fenêtres de départ conseillées du lave-linge, une par jour local de l'horizon.
+    #[serde(default)]
+    pub lave_linge: Vec<Fenetre>,
+}
+
+/// Fenêtre de départ conseillée d'un cycle lancé à la main.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Fenetre {
+    /// Départs conseillés `[debut_ts, fin_ts[` (s).
+    pub debut_ts: i64,
+    pub fin_ts: i64,
+    /// Meilleur départ, son coût ajouté au plan (€), la part du cycle couverte par le PV en
+    /// surplus (%) et le PV qu'il évite d'écrêter (Wh).
+    pub depart_ts: i64,
+    pub cout_eur: f64,
+    pub solaire_pct: f64,
+    pub ecretage_evite_wh: f64,
 }
 
 pub struct Coeur {
@@ -103,6 +120,11 @@ pub fn date_de<Tz: TimeZone>(tz: &Tz, ts: i64) -> NaiveDate {
 
 pub fn heure_locale<Tz: TimeZone>(tz: &Tz, ts: i64) -> u32 {
     tz.timestamp_opt(ts, 0).earliest().map(|d| d.hour()).unwrap_or(0)
+}
+
+/// Date et minute locales de l'instant `ts`.
+fn minute_locale<Tz: TimeZone>(tz: &Tz, ts: i64) -> (NaiveDate, u32) {
+    tz.timestamp_opt(ts, 0).earliest().map(|d| (d.date_naive(), d.hour() * 60 + d.minute())).unwrap_or_default()
 }
 
 fn heure_minute<Tz: TimeZone>(tz: &Tz, ts: i64) -> (u32, u32) {
@@ -426,8 +448,47 @@ impl Coeur {
             0
         };
         let resultat = plan::planifier(&parametres, &pas, soc0, faite);
-        self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat });
+        let lave_linge = self.fenetres_lave_linge(tz, &parametres, &pas, soc0, faite, &resultat);
+        self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat, lave_linge });
         Ok(())
+    }
+
+    /// Fenêtre de départ du lave-linge pour chaque jour local du plan : départs à partir de
+    /// `lave_linge_debut_h`, cycle fini au plus tard à `lave_linge_fin_h`, rejoués sur le plan
+    /// (chauffe-eau compris).
+    fn fenetres_lave_linge<Tz: TimeZone>(&self, tz: &Tz, parametres: &Parametres, pas: &[Pas], soc0: f64, faite: usize, r: &Resultat) -> Vec<Fenetre> {
+        let c = &self.cfg.plan;
+        let profil = &c.lave_linge_profil_w;
+        let n = profil.len();
+        if n == 0 || pas.len() < n {
+            return Vec::new();
+        }
+        let (min_debut, max_fin) = (c.lave_linge_debut_h * 60, c.lave_linge_fin_h * 60);
+        let mut jours: BTreeMap<NaiveDate, Vec<usize>> = BTreeMap::new();
+        for i in 0..=pas.len() - n {
+            let (jour, debut) = minute_locale(tz, pas[i].ts - QUART);
+            let (jour_fin, fin) = minute_locale(tz, pas[i + n - 1].ts);
+            let fin_admise = (jour_fin == jour && fin <= max_fin) || (max_fin == 24 * 60 && jour_fin == jour + Duration::days(1) && fin == 0);
+            if debut >= min_debut && fin_admise {
+                jours.entry(jour).or_default().push(i);
+            }
+        }
+        let chauffe: Vec<f64> = r.lignes.iter().map(|l| l.chauffe_w).collect();
+        jours
+            .values()
+            .filter_map(|candidats| {
+                let d = plan::departs(parametres, pas, soc0, faite, &chauffe, profil, candidats);
+                let (a, m, z) = plan::fenetre(&d, c.lave_linge_marge_eur)?;
+                Some(Fenetre {
+                    debut_ts: pas[d[a].i].ts - QUART,
+                    fin_ts: pas[d[z].i].ts,
+                    depart_ts: pas[d[m].i].ts - QUART,
+                    cout_eur: d[m].cout_eur,
+                    solaire_pct: d[m].solaire_pct,
+                    ecretage_evite_wh: d[m].ecretage_evite_wh,
+                })
+            })
+            .collect()
     }
 
     fn parametres(&self, ch: &Chauffe) -> Parametres {
@@ -666,6 +727,7 @@ impl Coeur {
             "ecrete_w": col(|l| l.ecrete_w),
             "ecretage_evite_w": col(|l| l.ecretage_evite_w),
             "etat": r.lignes.iter().map(|l| l.etat.clone()).collect::<Vec<_>>(),
+            "lave_linge": p.lave_linge,
         })
     }
 
@@ -766,6 +828,41 @@ impl Coeur {
         )
     }
 
+    /// Message MQTT retenu `santuario/plan/lave-linge` (schéma `santuario.plan.appareil/1`,
+    /// `nature` « depart ») : créneaux = fenêtres de départ conseillées (et non de marche), une
+    /// par jour local de l'horizon, avec le meilleur départ ; énergie et durée du cycle. Rien
+    /// sans profil de cycle configuré.
+    pub fn message_plan_lave_linge(&self) -> Option<String> {
+        let p = self.plan.as_ref()?;
+        let profil = &self.cfg.plan.lave_linge_profil_w;
+        if profil.is_empty() {
+            return None;
+        }
+        let l = &p.resultat.lignes;
+        let (premier, dernier) = (l.first()?, l.last()?);
+        let pic = profil.iter().copied().fold(0.0, f64::max);
+        let creneaux: Vec<Value> = p
+            .lave_linge
+            .iter()
+            .map(|f| {
+                json!({
+                    "debut_ts": f.debut_ts, "fin_ts": f.fin_ts, "puissance_w": arrondi(pic), "depart_ts": f.depart_ts,
+                    "cout_eur": (f.cout_eur * 1000.0).round() / 1000.0, "solaire_pct": arrondi(f.solaire_pct),
+                    "ecretage_evite_wh": arrondi(f.ecretage_evite_wh),
+                })
+            })
+            .collect();
+        Some(
+            json!({
+                "schema": SCHEMA_PLAN_APPAREIL, "appareil": "lave-linge", "nature": "depart", "emis_ts": p.emis_ts, "pas_s": QUART,
+                "debut_ts": premier.ts - QUART, "fin_ts": dernier.ts,
+                "cycle_wh": arrondi(profil.iter().sum::<f64>() * 0.25), "cycle_duree_s": profil.len() as i64 * QUART,
+                "creneaux": creneaux,
+            })
+            .to_string(),
+        )
+    }
+
     pub fn purger<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<usize> {
         let avant = maintenant - i64::from(self.cfg.stockage.retention_jours) * 86_400;
         let jour = date_de(tz, avant).format("%Y-%m-%d").to_string();
@@ -859,6 +956,20 @@ mod tests {
         let quarts: i64 = cr.iter().map(|x| (x["fin_ts"].as_i64().unwrap() - x["debut_ts"].as_i64().unwrap()) / QUART).sum();
         assert_eq!(quarts as usize, r.lignes.iter().filter(|l| l.chauffe_w > 0.0).count(), "{ce}");
         assert!(cr.iter().all(|x| x["puissance_w"] == 2000.0 && x["debut_ts"].as_i64().unwrap() % QUART == 0), "{ce}");
+        // Plan du lave-linge : une fenêtre de départ par jour local, départs de 08:00, cycle fini
+        // avant 19:00, meilleur départ au soleil.
+        let ll: Value = serde_json::from_str(&c.message_plan_lave_linge().unwrap()).unwrap();
+        assert_eq!((ll["schema"].as_str(), ll["appareil"].as_str(), ll["nature"].as_str()), (Some(SCHEMA_PLAN_APPAREIL), Some("lave-linge"), Some("depart")));
+        assert_eq!((ll["cycle_wh"].as_f64(), ll["cycle_duree_s"].as_i64()), (Some(680.0), Some(5 * QUART)));
+        let fen = ll["creneaux"].as_array().unwrap();
+        assert!((2..=3).contains(&fen.len()), "{ll}");
+        let h = |t: i64| t.rem_euclid(86_400) as f64 / 3600.0;
+        for f in fen {
+            let (d, z, m) = (f["debut_ts"].as_i64().unwrap(), f["fin_ts"].as_i64().unwrap(), f["depart_ts"].as_i64().unwrap());
+            assert!(d <= m && m < z && h(d) >= 8.0 && h(z - QUART) + 1.25 <= 19.0, "{f}");
+            assert!(f["solaire_pct"].as_f64().unwrap() > 99.0 && f["puissance_w"] == 1550.0, "{f}");
+        }
+        assert_eq!(c.json_plan()["lave_linge"].as_array().unwrap().len(), fen.len());
         // Archive du lendemain à 21:00, puis note et ombre de ce jour une fois « vécu ».
         let soir = debut + 3 * 86_400 + 21 * 3600 + 60;
         c.prevoir(&tz, soir).unwrap();

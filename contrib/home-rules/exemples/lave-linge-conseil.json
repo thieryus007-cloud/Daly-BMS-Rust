@@ -1,0 +1,420 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 35
+      },
+      "content": {}
+    },
+    {
+      "id": "etat",
+      "type": "expressionNode",
+      "name": "Plan et cycle",
+      "position": {
+        "x": 30,
+        "y": 150
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "etat1",
+            "key": "plan_valide",
+            "value": "plan.valide == true"
+          },
+          {
+            "id": "etat2",
+            "key": "plan_marche",
+            "value": "plan.marche == true"
+          },
+          {
+            "id": "etat3",
+            "key": "plan_texte",
+            "value": "plan.texte ?? \"plan non relié\""
+          },
+          {
+            "id": "etat4",
+            "key": "en_cycle",
+            "value": "cycle.en_cours == true"
+          },
+          {
+            "id": "etat5",
+            "key": "puissance_w",
+            "value": "objets.lave_linge.power_w"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "conseil",
+      "type": "decisionTableNode",
+      "name": "Situation",
+      "position": {
+        "x": 410,
+        "y": 45
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "c",
+            "name": "Cycle en cours",
+            "field": "en_cycle"
+          },
+          {
+            "id": "v",
+            "name": "Plan valide",
+            "field": "plan_valide"
+          },
+          {
+            "id": "m",
+            "name": "Dans le créneau",
+            "field": "plan_marche"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "s",
+            "name": "Situation",
+            "field": "situation"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r1",
+            "c": "true",
+            "v": "true",
+            "m": "true",
+            "s": "\"cycle en cours, dans le créneau conseillé\""
+          },
+          {
+            "_id": "r2",
+            "c": "true",
+            "v": "true",
+            "m": "",
+            "s": "\"cycle en cours, hors du créneau conseillé\""
+          },
+          {
+            "_id": "r3",
+            "c": "true",
+            "v": "",
+            "m": "",
+            "s": "\"cycle en cours, sans plan\""
+          },
+          {
+            "_id": "r4",
+            "c": "",
+            "v": "false",
+            "m": "",
+            "s": "\"pas de conseil (\" + plan_texte + \")\""
+          },
+          {
+            "_id": "r5",
+            "c": "",
+            "v": "",
+            "m": "true",
+            "s": "\"départ conseillé maintenant\""
+          },
+          {
+            "_id": "r6",
+            "c": "",
+            "v": "",
+            "m": "",
+            "s": "\"attendre le créneau conseillé\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "message",
+      "type": "expressionNode",
+      "name": "Notification et journal",
+      "position": {
+        "x": 410,
+        "y": 300
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "message1",
+            "key": "fenetre_ouverte",
+            "value": "plan_valide and plan_marche"
+          },
+          {
+            "id": "message2",
+            "key": "message",
+            "value": "plan_valide and plan_marche and en_cycle == false ? \"🧺 Lave-linge : départ conseillé maintenant (\" + plan_texte + \").\" : \"\""
+          },
+          {
+            "id": "message3",
+            "key": "note",
+            "value": "situation + \" ; plan : \" + plan_texte + (puissance_w != null ? \" ; \" + string(puissance_w) + \" W\" : \"\")"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 755,
+        "y": 150
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "etat"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "etat",
+      "targetId": "conseil"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "conseil",
+      "targetId": "message"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "message",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "lave-linge-conseil",
+    "nom": "Lave-linge : départ conseillé (plan du planificateur)",
+    "description": "Table évaluée par le programme lave-linge-programme (bloc DecisionTable), inactive seule. Entrées : plan (valide, marche, texte : bloc Plan, santuario/plan/lave-linge, créneaux = fenêtres de départ conseillées) et cycle.en_cours (verrou du programme : plus de 50 W, puis moins de 3 W pendant 3 min). Sorties : fenetre_ouverte (plan valide et dans le créneau : déclencheur de la notification), message (vide pendant un cycle ou hors créneau), situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil) et note pour le journal. Conseil seulement : la prise n'est pas commandée.",
+    "etat": "inactif",
+    "execution": "file",
+    "objets": {
+      "lave_linge": "matter:3"
+    },
+    "tests": [
+      {
+        "nom": "créneau ouvert, machine à l'arrêt : notification",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.4
+            }
+          },
+          "cycle": {
+            "en_cours": false
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau 11:15–12:30"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": true,
+          "situation": "départ conseillé maintenant",
+          "message": "🧺 Lave-linge : départ conseillé maintenant (créneau 11:15–12:30).",
+          "note": "départ conseillé maintenant ; plan : créneau 11:15–12:30 ; 0.4 W"
+        }
+      },
+      {
+        "nom": "créneau ouvert, cycle en cours : pas de message",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 1550
+            }
+          },
+          "cycle": {
+            "en_cours": true
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau 11:15–12:30"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": true,
+          "situation": "cycle en cours, dans le créneau conseillé",
+          "message": ""
+        }
+      },
+      {
+        "nom": "hors créneau, machine à l'arrêt : attendre",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.4
+            }
+          },
+          "cycle": {
+            "en_cours": false
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 11:15"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": false,
+          "situation": "attendre le créneau conseillé",
+          "message": "",
+          "note": "attendre le créneau conseillé ; plan : hors créneau, prochain à 11:15 ; 0.4 W"
+        }
+      },
+      {
+        "nom": "hors créneau, cycle en cours : noté hors créneau",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 910
+            }
+          },
+          "cycle": {
+            "en_cours": true
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 11:15"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": false,
+          "situation": "cycle en cours, hors du créneau conseillé",
+          "message": ""
+        }
+      },
+      {
+        "nom": "plan trop vieux : pas de conseil",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.4
+            }
+          },
+          "cycle": {
+            "en_cours": false
+          },
+          "plan": {
+            "valide": false,
+            "marche": false,
+            "texte": "plan trop vieux"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": false,
+          "situation": "pas de conseil (plan trop vieux)",
+          "message": ""
+        }
+      },
+      {
+        "nom": "plan trop vieux, cycle en cours",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.4
+            }
+          },
+          "cycle": {
+            "en_cours": true
+          },
+          "plan": {
+            "valide": false,
+            "marche": false,
+            "texte": "plan trop vieux"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": false,
+          "situation": "cycle en cours, sans plan",
+          "message": ""
+        }
+      },
+      {
+        "nom": "plan non relié : pas de conseil",
+        "entree": {
+          "declencheur": {
+            "type": "programme"
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.4
+            }
+          },
+          "cycle": {
+            "en_cours": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "fenetre_ouverte": false,
+          "situation": "pas de conseil (plan non relié)",
+          "message": ""
+        }
+      }
+    ]
+  }
+}

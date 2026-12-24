@@ -80,7 +80,7 @@ fn admis(lib: &str, nom: &str) -> bool {
 const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
 /// Blocs du service.
 pub const BLOCS_SANTUARIO: &[&str] = &[
-    "Entree", "Plan", "Action", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
+    "Entree", "Plan", "Action", "Notification", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
     "DecisionTable",
 ];
 /// Période de publication d'une décision inchangée (bloc `Decision`) : energy-manager la
@@ -260,6 +260,9 @@ enum EtatBloc {
     /// `Action` : dernier état connu de `declencher` (le front qui le suit est envoyé, même
     /// après un redémarrage).
     Front { prev: Option<bool> },
+    /// `Notification` : dernier état connu de `declencher` et heure de la dernière
+    /// notification remise (0 = aucune).
+    Notification { prev: Option<bool>, dernier_ms: u64 },
     /// `IntegratorP` : cumul et dernier état connu de `reset`.
     Integrale { cumul: f64, prev_reset: Option<bool> },
     /// `DeadbandP` : sortie de l'hystérésis.
@@ -614,6 +617,92 @@ impl Block for Action {
                 self.envois.set((self.n as f64).into());
             }
             Err(e) => tracing::warn!("programme {programme} : action non remise au service ({e})"),
+        }
+    }
+}
+
+/// Notification Telegram remise au service sur un front de `declencher` (`front` : `montant`,
+/// par défaut, ou `descendant`) : `message` lu au moment du front (vide ou absent : rien) ;
+/// `intervalle_min_s` (facultatif) : pas de nouvelle notification avant ce délai depuis la
+/// précédente. Le service l'envoie si l'automatisme est actif et la note au journal en
+/// observation, comme les notifications des graphes. `envois` : notifications remises depuis
+/// le chargement. Démarrage et redémarrage comme `Action` : le dernier état de `declencher` et
+/// l'heure de la dernière notification sont enregistrés.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Notification {
+    #[input(kind = "Bool")]
+    pub declencher: InputImpl,
+    #[input(kind = "Str")]
+    pub message: InputImpl,
+    #[input(kind = "Number")]
+    pub intervalle_min_s: InputImpl,
+    #[input(kind = "Str")]
+    pub front: InputImpl,
+    #[output(kind = "Number")]
+    pub envois: OutputImpl,
+    prev: Option<bool>,
+    dernier_ms: u64,
+    debut_ms: u64,
+    n: u64,
+}
+
+/// Attente des autres sorties d'un bloc amont après un front : elles arrivent une à une.
+const STABILISATION: Duration = Duration::from_millis(200);
+
+impl Block for Notification {
+    async fn execute(&mut self) {
+        if self.debut_ms == 0 {
+            self.debut_ms = maintenant_ms();
+            self.envois.set(0.0.into());
+            if let Some(EtatBloc::Notification { prev, dernier_ms }) = lire_etat(self.id()) {
+                self.prev = prev;
+                self.dernier_ms = dernier_ms;
+            }
+        }
+        let fin_demarrage = self.debut_ms + DEMARRAGE_MS.load(Ordering::Relaxed);
+        let reste_ms = fin_demarrage.saturating_sub(maintenant_ms());
+        let attente = if reste_ms > 0 { Duration::from_millis(reste_ms.clamp(50, 5_000)) } else { Duration::from_secs(5) };
+        self.wait_on_inputs(attente).await;
+        if maintenant_ms() < fin_demarrage || !ARME.load(Ordering::Relaxed) {
+            return;
+        }
+        let descendant = chaine(self.front.value()).as_deref() == Some("descendant");
+        let (mut front, _) = front_action(self.prev, booleen(self.declencher.value()), descendant);
+        if front {
+            // Message et déclencheur viennent souvent de la même évaluation d'une table : le
+            // front n'est retenu qu'après l'arrivée des autres sorties (une interruption
+            // pendant l'attente le laisse à la scrutation suivante).
+            self.wait_on_inputs(STABILISATION).await;
+        }
+        let (f, prev) = front_action(self.prev, booleen(self.declencher.value()), descendant);
+        front &= f;
+        let mut changer = prev != self.prev;
+        self.prev = prev;
+        let maintenant = maintenant_ms();
+        let intervalle_ms = nombre(self.intervalle_min_s.value()).filter(|s| *s > 0.0).map_or(0, |s| (s * 1000.0) as u64);
+        let trop_tot = self.dernier_ms > 0 && maintenant.saturating_sub(self.dernier_ms) < intervalle_ms;
+        let message = chaine(self.message.value()).filter(|m| !m.trim().is_empty());
+        let programme = verrou(proprietaires()).get(self.id()).cloned();
+        if let (true, false, Some(message), Some(programme)) = (front, trop_tot, message, programme) {
+            let declencheur = json!({
+                "type": "programme", "bloc": self.id().to_string(),
+                "front": if descendant { "descendant" } else { "montant" },
+            });
+            match remettre(Message::Notification { id: programme.clone(), message, declencheur }) {
+                Ok(()) => {
+                    self.n += 1;
+                    self.dernier_ms = maintenant;
+                    self.envois.set((self.n as f64).into());
+                    changer = true;
+                }
+                Err(e) => tracing::warn!("programme {programme} : notification non remise au service ({e})"),
+            }
+        }
+        if changer {
+            ecrire_etat(self.id(), EtatBloc::Notification { prev: self.prev, dernier_ms: self.dernier_ms });
         }
     }
 }
@@ -1496,6 +1585,7 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("Entree", registry::register::<Entree>())?;
         e("Plan", registry::register::<Plan>())?;
         e("Action", registry::register::<Action>())?;
+        e("Notification", registry::register::<Notification>())?;
         e("Decision", registry::register::<Decision>())?;
         e("OnDelayP", registry::register::<OnDelayP>())?;
         e("OffDelayP", registry::register::<OffDelayP>())?;
@@ -1586,6 +1676,7 @@ const ENTREES_REQUISES: &[(&str, &str, &[&str])] = &[
     ("santuario", "OneShotP", &["in", "width"]),
     ("santuario", "DeadbandP", &["in", "high", "low"]),
     ("santuario", "Action", &["declencher"]),
+    ("santuario", "Notification", &["declencher", "message"]),
     ("santuario", "Decision", &["valeur"]),
 ];
 
@@ -2108,6 +2199,63 @@ mod tests {
         }
     }
 
+    /// Prochaine notification de programme : (programme, message, déclencheur).
+    async fn notification(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, String, Json)> {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            match tokio::time::timeout_at(fin, rx.recv()).await {
+                Ok(Some(Message::Notification { id, message, declencheur })) => return Some((id, message, declencheur)),
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    }
+
+    /// Bloc `Notification` en service : une notification par front montant, message lu au
+    /// front ; pas de deuxième avant `intervalle_min_s` ; dernier envoi enregistré.
+    #[tokio::test]
+    async fn notification_bout_a_bout() {
+        fixer_demarrage_ms(0);
+        armer();
+        let mut rx = canal().lock().await;
+        let m: Meta = serde_json::from_value(json!({"id": "notif-lm", "nom": "N", "objets": {"prise": "matter:93"}})).unwrap();
+        let (e, g, n) = ("00000000-0000-4000-8a1c-000000000001", "00000000-0000-4000-8a1c-000000000002", "00000000-0000-4000-8a1c-000000000003");
+        let lien = |k: u32, s: &str, sp: &str, t: &str, tp: &str| {
+            let id = format!("00000000-0000-4000-9a1c-{k:012}");
+            (id.clone(), json!({"id": id, "sourceBlockUuid": s, "targetBlockUuid": t, "sourceBlockPinName": sp, "targetBlockPinName": tp}))
+        };
+        let liens: serde_json::Map<String, Json> = [lien(1, e, "valeur", g, "in1"), lien(2, g, "out", n, "declencher")].into_iter().collect();
+        let p = json!({"version": 1, "blocks": {
+            e: {"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "prise"}, "cle": {"value": "power_w"}}},
+            g: {"name": "GreaterThan", "lib": "core", "inputs": {"in2": {"value": 50}}},
+            n: {"name": "Notification", "lib": "santuario", "inputs": {"message": {"value": "🧺 essai"}, "intervalle_min_s": {"value": 3600}}},
+        }, "links": liens});
+        let mut actif = m.clone();
+        actif.etat = Etat::Actif;
+        let mut sans_message = p.clone();
+        sans_message["blocks"][n]["inputs"].as_object_mut().unwrap().remove("message");
+        let err = analyser(&sans_message, &actif).unwrap_err();
+        assert!(err.contains("message"), "{err}");
+        objet("matter:93", json!({"on": true, "power_w": 0.4}));
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("notif-lm", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(notification(&mut rx, Duration::from_millis(100)).await.is_none(), "pas de front au chargement");
+        objet("matter:93", json!({"on": true, "power_w": 180.0}));
+        let (id, message, declencheur) = notification(&mut rx, Duration::from_secs(5)).await.expect("notification dans les 5 s");
+        assert_eq!((id.as_str(), message.as_str(), declencheur["front"].as_str()), ("notif-lm", "🧺 essai", Some("montant")));
+        // Retombée puis nouveau front dans l'intervalle : rien.
+        objet("matter:93", json!({"on": true, "power_w": 0.4}));
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        objet("matter:93", json!({"on": true, "power_w": 200.0}));
+        assert!(notification(&mut rx, Duration::from_secs(3)).await.is_none(), "intervalle d'une heure");
+        let d = lm.lire("notif-lm").await.unwrap();
+        assert_eq!(d["blocks"][n]["outputs"]["envois"]["value"], json!(1));
+        assert!(matches!(lire_etat(&Uuid::parse_str(n).unwrap()), Some(EtatBloc::Notification { prev: Some(true), dernier_ms }) if dernier_ms > 0));
+        lm.arreter("notif-lm").await;
+    }
+
     /// Prochaine action de programme (les messages des tables, d'un autre test lancé en
     /// parallèle sur le même service, sont ignorés).
     async fn action(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, Vec<Json>, Json)> {
@@ -2440,6 +2588,67 @@ mod tests {
         lm.arreter("plan-lm").await;
     }
 
+    /// L'exemple livré du lave-linge : créneau qui s'ouvre, machine à l'arrêt → une
+    /// notification avec le texte du plan ; cycle lancé → situation notée dans le créneau.
+    #[tokio::test]
+    async fn exemple_lave_linge_conseil() {
+        fixer_demarrage_ms(0);
+        armer();
+        let zen = Moteur::demarrer().unwrap();
+        brancher_zen(zen);
+        let mut rx = canal().lock().await;
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
+        let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
+        let mut ft = lire("lave-linge-conseil.json");
+        ft["santuario"]["objets"] = json!({"lave_linge": "matter:94"});
+        let a = crate::automatisme::analyser(ft).unwrap();
+        let table = Arc::new(TableRef {
+            id: a.meta.id.clone(), version: 1, nom: a.meta.nom.clone(), etat: a.meta.etat.nom().into(),
+            contenu: Arc::new(a.contenu.clone()), empreinte: a.empreinte,
+        });
+        let mut f = lire("lave-linge-programme.json");
+        f["santuario"]["objets"] = json!({"lave_linge": "matter:94"});
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let mut p = f["programme"].take();
+        let (mut plan, mut dt) = (String::new(), String::new());
+        for (k, b) in p["blocks"].as_object_mut().unwrap() {
+            match b["name"].as_str() {
+                Some("Plan") => {
+                    b["inputs"]["appareil"]["value"] = json!("essai-lave-linge");
+                    plan = k.clone();
+                }
+                Some("DecisionTable") => {
+                    b["inputs"]["version"]["value"] = json!(1);
+                    dt = k.clone();
+                }
+                _ => {}
+            }
+        }
+        assert!(!plan.is_empty() && !dt.is_empty(), "blocs de l'exemple");
+        let t = (maintenant_ms() / 1000) as i64;
+        noter_plan("essai-lave-linge", plan_essai(t - 60, t - 900, t + 86_400, json!([{"debut_ts": t + 3600, "fin_ts": t + 7200, "puissance_w": 1550}])).to_string().as_bytes());
+        objet("matter:94", json!({"on": true, "power_w": 0.4}));
+        let blocs = analyser(&p, &m).unwrap();
+        let tables = vec![(Uuid::parse_str(&dt).unwrap(), table)];
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("lave-linge-lm", preparer(&p, &m.objets), blocs, tables, Vec::new()).await.unwrap();
+        // Hors créneau : la table s'évalue, pas de notification.
+        assert!(notification(&mut rx, Duration::from_millis(3000)).await.is_none(), "hors créneau");
+        // Le créneau s'ouvre (nouveau plan) : une notification avec le texte du plan.
+        noter_plan("essai-lave-linge", plan_essai(t - 30, t - 900, t + 86_400, json!([{"debut_ts": t - 60, "fin_ts": t + 900, "puissance_w": 1550}])).to_string().as_bytes());
+        let (id, message, _) = notification(&mut rx, Duration::from_secs(8)).await.expect("notification à l'ouverture du créneau");
+        let attendu = format!("🧺 Lave-linge : départ conseillé maintenant (créneau {}–{}).", heure_locale(t - 60), heure_locale(t + 900));
+        assert_eq!((id.as_str(), message), ("lave-linge-lm", attendu));
+        // Cycle lancé : situation notée dans le créneau, pas d'autre notification.
+        objet("matter:94", json!({"on": true, "power_w": 1550.0}));
+        assert!(notification(&mut rx, Duration::from_millis(3000)).await.is_none(), "une seule notification");
+        let d = lm.lire("lave-linge-lm").await.unwrap();
+        assert_eq!(d["blocks"][&dt]["outputs"]["out2"]["value"], json!("cycle en cours, dans le créneau conseillé"), "{d}");
+        assert_eq!(d["blocks"][&dt]["outputs"]["out1"]["value"], json!(""));
+        lm.arreter("lave-linge-lm").await;
+        noter_plan("essai-lave-linge", b"");
+    }
+
     /// L'exemple livré (A3 en blocs) : sous 1 300 W pas de coupure, au-dessus coupure puis
     /// impulsion de rallumage. Délais raccourcis ; lu par les sorties des blocs.
     #[tokio::test]
@@ -2669,7 +2878,7 @@ mod tests {
 
     /// Critère de la phase 2 : une table évaluée par un bloc `DecisionTable` donne les mêmes
     /// sorties que le graphe JDM seul, sur tous les cas de test des tables en service
-    /// (chauffe-eau, Shorai 31, 32, 33, décision Shorai). Objets donnés par la copie du catalogue (comme en
+    /// (chauffe-eau, Shorai 31, 32, 33, décision Shorai, lave-linge). Objets donnés par la copie du catalogue (comme en
     /// service), le reste de l'entrée du cas de test par `contexte`.
     #[tokio::test]
     async fn table_comme_le_graphe_seul() {
@@ -2678,7 +2887,7 @@ mod tests {
         let lm = MoteurLm::demarrer().unwrap();
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let mut cas = 0;
-        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json"] {
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json"] {
             let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
             let table = Arc::new(TableRef {
                 id: a.meta.id.clone(),
@@ -2744,6 +2953,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 14 + 3 * 11 + 19, "cas de test rejoués");
+        assert_eq!(cas, 14 + 3 * 11 + 19 + 7, "cas de test rejoués");
     }
 }

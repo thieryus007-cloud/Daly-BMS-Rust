@@ -113,6 +113,8 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC) | bouilloire `matter:21` | programme : `power_w` > 1000 W tenu 5 min (`OnDelayP`) et > 1300 W à ce moment (seuil réglé par le curseur « réglage puissance ») → `off` ; impulsion de 300 s (`OneShotP`) → `on` à sa fin | coupe la prise après 5 min de chauffe, la rallume 5 min plus tard (demande de l'utilisateur du 23/12 : le temps de revenir couper la bouilloire, sans cycle de chauffe inutile) ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
 | `bouilloire-arret` (ancien A3, graphe) | inactif | bouilloire `matter:21` | `power_w` > 1000 pendant 300 s ; minuterie `rallumer` | remplacé par `bouilloire-programme` : son déclencheur tenu garde la valeur du franchissement, son test « > 1300 W » portait donc sur le premier relevé au-dessus de 1000 W (sous 1300 W au début d'une chauffe : pas de coupure) ; gardé pour retour arrière |
 | `lave-linge-fin` (A4) | observation | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
+| `lave-linge-programme` | observation | lave-linge `matter:3` ; plan `santuario/plan/lave-linge` | programme continu | bloc `Plan` (fenêtre de départ conseillée), verrou « cycle en cours » (`FlipFlopP` : plus de 50 W ; moins de 3 W pendant 180 s), table `lave-linge-conseil` : situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil) journalisée avec le texte du plan ; bloc `Notification` : « 🧺 Lave-linge : départ conseillé maintenant (créneau …). » à l'ouverture du créneau, machine à l'arrêt, au plus une fois en 12 h ; conseil seulement, la prise n'est pas commandée |
+| `lave-linge-conseil` | inactif (table de `lave-linge-programme`) | idem | — | 7 cas de test |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
 | `chauffe-eau-programme` (prioritaire) | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global ; plan `santuario/plan/chauffe-eau` | programme continu | bloc `Plan` (créneau du planificateur) et bloc `DecisionTable` → table `chauffe-eau-observation` version 58 : règle d'`energy-manager` (voulu, écart avec le mode relu), puis plan (hors créneau, HEAT_PUMP devient VACATION) ; journal : décision, raison, écart, texte du plan ; bloc `Decision` : décision publiée sur `…/decision/lg:chauffe-eau` ; aucune action |
@@ -122,7 +124,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (17 fichiers, 96 tests sur 96 avec `home-rules verifier exemples/*.json`) ;
+avec leurs cas de test (19 fichiers, 103 tests sur 103 avec `home-rules verifier exemples/*.json`) ;
 le service en a 17 (5 actifs, 5 en observation, 7 inactifs). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
 Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
@@ -226,7 +228,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations, noms choisis des appareils ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Action`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Plan`, `Action`, `Notification` (remise au service : `Message::Notification`), `Decision`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
 | `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries, état des blocs à mémoire (`etats_blocs`) |
@@ -284,7 +286,8 @@ broches, substitués au chargement, dont la sortie reste inconnue tant qu'une en
 inconnue — les blocs d'origine rendent alors vrai pour `>`, `>=` et `!=`) et `santuario` : `Entree` (`objet` rôle fixe, `cle`, `age_max_s` → `valeur`,
 `texte`, `age_s`, `valide`), `Plan` (`appareil` fixe, `age_max_s` → `marche`, `valeur`,
 `texte`, `prochain_s`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
-`objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), affichages `Display`, `Label`,
+`objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `Notification` (`declencher`,
+`front`, `message`, `intervalle_min_s` → `envois`), affichages `Display`, `Label`,
 `Led`, `Gauge`, `Bar`, `Chart`, `MultiChart` (`in`, `in1`…`in3` → `out`), commandes `Slider`,
 `Input`, `Checkbox`, `Button`, `ComboBox`, `Table` (→ `out` ; consigne de l'éditeur, valeur
 de départ dans `editor.widget.config.value`), `OnDelayP`, `OffDelayP`
@@ -297,7 +300,7 @@ des rôles le recharge. Un programme **actif** est refusé à l'enregistrement (
 actif aussi) si une entrée sans laquelle la sortie resterait inconnue n'est ni reliée ni
 fixée : `in1`/`in2` des comparaisons, de `And`, `Or`, `Xor` ; `in` de `Not` ; `in` et
 `delay`/`width` d'`OnDelayP`, `OffDelayP`, `OneShotP` ; `in`, `high`, `low` de `DeadbandP` ;
-`declencher` d'`Action`. Un brouillon en observation ou inactif s'enregistre. Un bloc (UUID) n'appartient qu'à un programme. Exemples :
+`declencher` d'`Action` ; `declencher` et `message` de `Notification`. Un brouillon en observation ou inactif s'enregistre. Un bloc (UUID) n'appartient qu'à un programme. Exemples :
 `exemples/bouilloire-programme.json` (A3 en blocs, avec sa condition « plus de 1300 W » ;
 écart connu dans sa description) et `exemples/chauffe-eau-programme.json` (table du
 chauffe-eau dans un bloc `DecisionTable` ; `version` = identifiant de version de
@@ -310,7 +313,8 @@ sous le seuil bas, tenue jusqu'au seuil haut, état enregistré) → même table
 remplace la variable `relance` de `shorai-32-observation` par l'état du bloc.
 
 **État des blocs à mémoire** (`OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`,
-`FlipFlopP`, et le dernier état de `declencher` d'`Action`) : enregistré dans `home-rules.db`
+`FlipFlopP`, le dernier état de `declencher` d'`Action`, et celui de `Notification` avec l'heure
+de sa dernière notification) : enregistré dans `home-rules.db`
 (table `etats_blocs`, une ligne par bloc avec l'empreinte du programme) dans la seconde qui
 suit chaque changement, une fois par minute pour une intégrale, et en entier à l'arrêt du
 service ; rendu au chargement suivant du programme s'il a la même empreinte. Les horodatages
@@ -345,7 +349,7 @@ Entrée de la table : celle d'un graphe (`declencheur` `{type: programme}`, `mai
 `soleil`, `objets`), avec `variables` et `maison` vides et `automatisme` = la table
 elle-même. Évaluation à chaque changement des entrées (heure et âges exclus) et toutes les
 10 s. Les effets de la table (actions, minuteries, variables, notifications) sont ignorés :
-seuls les blocs `Action` agissent. Journal : une entrée quand les valeurs suivies
+seuls les blocs `Action` et `Notification` agissent. Journal : une entrée quand les valeurs suivies
 (`journal`) ou l'erreur changent, au plus une par minute et par bloc (un changement plus
 rapproché est écrit à l'évaluation suivante, avec les valeurs de ce moment), déclencheur
 `{type: table, bloc, table, version}`, avec l'entrée, la sortie, la trace (nœuds dans
@@ -386,7 +390,18 @@ aucun autre prévu`, `plan absent`, `plan illisible`, `plan trop vieux`, `hors d
 plan` ; heures locales), `prochain_s` (0 dans un créneau, inconnu s'il n'y en a plus),
 `age_s` (depuis `emis_ts`), `valide` (plan présent, assez récent, instant dans l'horizon).
 Hors validité, `marche` et `valide` sont faux : l'automatisme revient à ses seuils. Relu toutes
-les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau`.
+les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau` (créneaux de chauffe)
+et `santuario/plan/lave-linge` (`nature = "depart"` : les créneaux sont des fenêtres de départ
+conseillées, `marche` = bon moment pour lancer un cycle).
+
+**Bloc `Notification`** : sur un front de `declencher` (`front` `montant` par défaut ou
+`descendant` ; un passage d'« inconnu » n'est pas un front), remet `message` au service, lu
+après 200 ms au plus (les autres sorties d'une table arrivent une à une) ; message vide ou
+absent : rien ; `intervalle_min_s` : pas de nouvelle notification avant ce délai. Le service
+l'envoie sur Telegram si le programme est actif ; en observation, le journal la note
+(`{notification, decision: observation}`), déclencheur `{type: programme, bloc, front}` ;
+comptée dans la limite d'évaluations par minute. Dernier état de `declencher` et heure du
+dernier envoi repris au redémarrage : pas de renvoi.
 
 **Règle prioritaire** (`santuario.prioritaire: true`, règles d'énergie) : en tête de la liste
 avec l'étiquette « prioritaire » ; confirmation avant tout changement d'état et avant tout
