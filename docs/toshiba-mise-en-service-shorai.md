@@ -288,8 +288,14 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   créneau, puis la règle reprend (*Reprendre la règle* l'annule). Quel que soit le mode,
   la consommation de l'unité reste comptée dans le budget ; le délestage ne vise que des
   unités en Automatique, et une unité en Observation ne bloque pas le démarrage des
-  autres. Une commande envoyée depuis une card à une unité en Automatique demande
-  d'abord de la passer en Manuel (sinon la règle l'annulerait en quelques secondes).
+  autres. Une commande envoyée depuis une card à une unité en Automatique propose
+  d'abord de **suspendre la règle jusqu'au prochain créneau** (heure affichée) : la
+  commande tient jusque-là, puis la règle reprend seule. Seul le sélecteur de mode passe
+  une unité en Manuel, sans limite de durée.
+- **Garde-fous** : daly-bms-server lève chaque minute les suspensions « prochain
+  créneau » échues (la configuration publiée reste exacte pour home-rules, la page et
+  santuario-mcp) ; en hiver, le bilan Telegram de 21:00 rappelle toute unité en mode
+  Manuel ou Observation (« la règle ne pilote pas cette unité »).
 - **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et seuils,
   priorités et créneaux de chaque unité (*Enregistrer* ne change ni les modes ni les
   suspensions).

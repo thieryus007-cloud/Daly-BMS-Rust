@@ -6,6 +6,9 @@
 //! GET  /api/v1/toshiba/rules           → configuration + statut des règles (energy-manager)
 //! PUT  /api/v1/toshiba/rules           → nouvelle configuration (validée, publiée retenue)
 //! POST /api/v1/toshiba/rules/{node}/suspend → {"mode":"next_slot"|"manual"|"none"}
+//! POST /api/v1/toshiba/rules/{node}/mode    → {"mode":"auto"|"observe"|"manual"}
+//!
+//! Tâche de fond : [`run_suspension_expiry`] lève les suspensions « prochain créneau » échues.
 
 use axum::{
     extract::{Path, State},
@@ -216,6 +219,26 @@ pub async fn suspend_rule(
     tracing::info!("[Toshiba] règle {node} : suspension {}", req.mode);
     publish_rules(&state, &cfg).await
 }
+
+/// Toutes les 60 s : lève les suspensions « jusqu'au prochain créneau » échues et
+/// republie la configuration (voir [`RulesConfig::expire_suspensions`]). Ne se termine
+/// jamais.
+pub async fn run_suspension_expiry(state: AppState) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let Ok(mut cfg) = current_rules(&state).await else { continue };
+        let expired = cfg.expire_suspensions(chrono::Local::now().naive_local());
+        if expired.is_empty() {
+            continue;
+        }
+        tracing::info!("[Toshiba] suspension échue levée : {} (la règle a repris)", expired.join(", "));
+        let r = publish_rules(&state, &cfg).await;
+        if !r.status().is_success() {
+            tracing::warn!("[Toshiba] levée de suspension non publiée (HTTP {})", r.status());
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct ModeRequest {
     /// `auto` (commandes envoyées), `observe` (rien d'envoyé), `manual` (règle inactive).

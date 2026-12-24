@@ -527,6 +527,12 @@ async fn main() -> anyhow::Result<()> {
         _ => info!("Bilan quotidien Telegram désactivé (heure vide ou Telegram non configuré)"),
     }
 
+    // ── Règles Toshiba : levée des suspensions « prochain créneau » échues ─────
+    tokio::spawn({
+        let s = state.clone();
+        async move { crate::api::toshiba::run_suspension_expiry(s).await }
+    });
+
     // ── Venus OS MQTT subscriber (données D-Bus) ───────────────────────────────
     if config.mqtt.enabled {
         info!("Démarrage Venus OS MQTT subscriber");

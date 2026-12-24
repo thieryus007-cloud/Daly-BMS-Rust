@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -311,6 +311,64 @@ impl RulesConfig {
         u.suspended = kind.map(|kind| Suspension { kind, since: local_now.format("%Y-%m-%dT%H:%M:%S").to_string() });
         Ok(())
     }
+
+    /// Lève les suspensions « jusqu'au prochain créneau » échues et renvoie les unités
+    /// concernées. Même règle qu'energy-manager (`schedule.rs`) : une telle suspension ne
+    /// vaut que si elle a été posée pendant le créneau en cours. energy-manager ne les
+    /// applique déjà plus ; les lever rend la configuration exacte pour ses autres
+    /// lecteurs (home-rules, la page, santuario-mcp), qui lisent `suspended` tel quel.
+    pub fn expire_suspensions(&mut self, local_now: NaiveDateTime) -> Vec<String> {
+        let mut expired = Vec::new();
+        for (node, u) in self.units.iter_mut() {
+            let Some(sp) = &u.suspended else { continue };
+            if sp.kind != SuspendKind::NextSlot {
+                continue;
+            }
+            let since = NaiveDateTime::parse_from_str(&sp.since, "%Y-%m-%dT%H:%M:%S").ok();
+            let active = matches!((since, current_slot_start(&u.slots, local_now)), (Some(s), Some(b)) if s >= b);
+            if !active {
+                u.suspended = None;
+                expired.push(node.clone());
+            }
+        }
+        expired
+    }
+
+    /// Période d'hiver (`winter_start`..=`winter_end`, à cheval sur l'année possible).
+    pub fn in_winter(&self, date: NaiveDate) -> bool {
+        let md = |s: &str| -> Option<(u32, u32)> {
+            let (m, d) = s.split_once('-')?;
+            Some((m.parse().ok()?, d.parse().ok()?))
+        };
+        let (Some(s), Some(e)) = (md(&self.winter_start), md(&self.winter_end)) else { return false };
+        let d = (date.month(), date.day());
+        if s <= e { s <= d && d <= e } else { d >= s || d <= e }
+    }
+
+    /// En hiver, unités dont la règle ne pilote pas : `(unité, mode)` pour les modes
+    /// Manuel et Observation (rappel du bilan quotidien).
+    pub fn not_driven(&self, date: NaiveDate) -> Vec<(String, UnitMode)> {
+        if !self.in_winter(date) {
+            return Vec::new();
+        }
+        self.units
+            .iter()
+            .map(|(n, u)| (n.clone(), self.unit_mode(u)))
+            .filter(|(_, m)| *m != UnitMode::Auto)
+            .collect()
+    }
+}
+
+/// Début du créneau en cours à `local` : dernier créneau commencé aujourd'hui, sinon le
+/// dernier de la veille (même calcul qu'energy-manager `current_slot`).
+fn current_slot_start(slots: &[Slot], local: NaiveDateTime) -> Option<NaiveDateTime> {
+    let mut times: Vec<NaiveTime> = slots.iter().filter_map(|s| hhmm(&s.at)).collect();
+    times.sort();
+    let last = *times.last()?;
+    Some(match times.iter().rev().find(|t| **t <= local.time()) {
+        Some(t) => local.date().and_time(*t),
+        None => (local.date() - chrono::Duration::days(1)).and_time(last),
+    })
 }
 
 #[cfg(test)]
@@ -405,6 +463,53 @@ mod tests {
         assert!(json.contains("\"mode\":\"auto\""));
         let back: RulesConfig = serde_json::from_str(&json).unwrap();
         back.validate().unwrap();
+    }
+
+    fn local(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
+    }
+
+    #[test]
+    fn next_slot_suspension_expires_at_the_next_slot() {
+        // 18/12 : créneau unique « 00:00 marche », commande depuis la page à 13:05.
+        let s = CFG.replace(r#""slots":[{"at":"00:00","action":"off"}]"#, r#""slots":[{"at":"00:00","action":"off"}],"mode":"auto""#);
+        let mut c: RulesConfig = serde_json::from_str(&s).unwrap();
+        c.set_suspension("Shorai-33", Some(SuspendKind::NextSlot), local("2026-12-18 13:05:00")).unwrap();
+        assert!(c.expire_suspensions(local("2026-12-18 23:59:59")).is_empty(), "toujours dans le créneau");
+        assert_eq!(c.expire_suspensions(local("2026-12-19 00:00:30")), vec!["Shorai-33".to_string()]);
+        assert!(c.units["Shorai-33"].suspended.is_none());
+        c.validate().unwrap();
+
+        // Plusieurs créneaux (09:00, 17:00, 23:00) : posée à 13:05 → levée à 17:00.
+        c.set_suspension("Shorai-31", Some(SuspendKind::NextSlot), local("2026-12-18 13:05:00")).unwrap();
+        assert!(c.expire_suspensions(local("2026-12-18 16:59:00")).is_empty());
+        assert_eq!(c.expire_suspensions(local("2026-12-18 17:00:00")), vec!["Shorai-31".to_string()]);
+        // Posée à 08:00 (créneau de la veille 23:00 en cours) → levée à 09:00.
+        c.set_suspension("Shorai-31", Some(SuspendKind::NextSlot), local("2026-12-19 08:00:00")).unwrap();
+        assert!(c.expire_suspensions(local("2026-12-19 08:59:00")).is_empty());
+        assert_eq!(c.expire_suspensions(local("2026-12-19 09:00:00")).len(), 1);
+
+        // « Jusqu'à réactivation » n'expire jamais ; date illisible = sans effet → levée.
+        c.set_suspension("Shorai-31", Some(SuspendKind::Manual), local("2026-12-19 08:00:00")).unwrap();
+        assert!(c.expire_suspensions(local("2026-12-25 12:00:00")).is_empty());
+        c.units.get_mut("Shorai-33").unwrap().suspended =
+            Some(Suspension { kind: SuspendKind::NextSlot, since: "hier".into() });
+        assert_eq!(c.expire_suspensions(local("2026-12-19 10:00:00")), vec!["Shorai-33".to_string()]);
+    }
+
+    #[test]
+    fn winter_units_not_driven_by_their_rule() {
+        let mut c: RulesConfig = serde_json::from_str(CFG).unwrap();
+        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
+        c.set_mode("Shorai-33", UnitMode::Manual).unwrap();
+        let d = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+        assert_eq!(c.not_driven(d(12, 18)), vec![("Shorai-33".to_string(), UnitMode::Manual)]);
+        assert!(c.not_driven(d(6, 15)).is_empty(), "hors saison : rien à signaler");
+        assert!(c.in_winter(d(11, 1)) && c.in_winter(d(3, 31)) && !c.in_winter(d(4, 1)));
+        c.set_mode("Shorai-33", UnitMode::Observe).unwrap();
+        assert_eq!(c.not_driven(d(1, 5)), vec![("Shorai-33".to_string(), UnitMode::Observe)]);
+        c.set_mode("Shorai-33", UnitMode::Auto).unwrap();
+        assert!(c.not_driven(d(1, 5)).is_empty());
     }
 
     #[test]

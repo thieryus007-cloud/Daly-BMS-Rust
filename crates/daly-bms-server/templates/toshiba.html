@@ -374,7 +374,8 @@
   }
 
   async function post(url, body) {
-    // Unité en mode Automatique : proposer le passage en Manuel (sinon la règle annule la commande).
+    // Unité en mode Automatique : proposer de suspendre la règle jusqu'au prochain créneau
+    // (sinon elle annule la commande).
     const m = /^\/api\/v1\/toshiba\/([^/]+)\/command$/.exec(url);
     if (m && window.tsGuardCommand) await window.tsGuardCommand(decodeURIComponent(m[1]));
     const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
@@ -565,14 +566,20 @@
     return u.mode || (c.dry_run ? 'observe' : 'auto');
   }
 
+  // Commande depuis une card à une unité en Automatique : la règle est suspendue jusqu'au
+  // prochain créneau (elle reprend seule), jamais passée en Manuel sans limite de durée.
   window.tsGuardCommand = async function (node) {
     if (modeOf(node) !== 'auto') return;
-    if (!confirm(`${node} est en mode Automatique : sa règle annulerait cette commande en quelques secondes.\n\nPasser ${node} en mode Manuel et envoyer la commande ?`)) {
+    const st = rules && rules.status && rules.status.units ? rules.status.units[node] : null;
+    const p = pendingSusp[node] && Date.now() < pendingSusp[node].until ? pendingSusp[node] : null;
+    if (p ? p.mode !== 'none' : (st && st.suspended)) return;   // règle déjà suspendue
+    const until = st && st.until ? st.until : null;
+    const jusqua = until ? `jusqu’à ${until}` : 'jusqu’au prochain créneau';
+    if (!confirm(`${node} est en mode Automatique : sa règle annulerait cette commande en quelques secondes.\n\nSuspendre la règle ${jusqua} et envoyer la commande ?\nLa règle reprendra seule ${until ? 'à ' + until : 'au prochain créneau'}.`)) {
       throw new Error('commande non envoyée (unité en mode Automatique)');
     }
-    await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/mode`, { mode: 'manual' });
-    pendingMode[node] = { mode: 'manual', until: Date.now() + 15000 };
-    delete pendingSusp[node];
+    await req('POST', `/api/v1/toshiba/rules/${encodeURIComponent(node)}/suspend`, { mode: 'next_slot' });
+    pendingSusp[node] = { mode: 'next_slot', until: Date.now() + 15000 };
     loadRules();
   };
 

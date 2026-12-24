@@ -11,7 +11,9 @@
 //! - consommation : `house_power_w` (charges AC des deux réseaux, la « Maison » de la page
 //!   Visualisation) ; pic = max ; énergie ≈ intégration par trapèzes, trous de plus de 60 s
 //!   exclus (Victron ne fournit pas de compteur journalier) ;
-//! - batterie : `venus_shunt_soc_percent` (SOC système, SmartShunt) : dernière valeur, min, max.
+//! - batterie : `venus_shunt_soc_percent` (SOC système, SmartShunt) : dernière valeur, min, max ;
+//! - climatisation (seulement s'il y a lieu) : en hiver, climatiseurs que leur règle ne pilote
+//!   pas (mode Manuel ou Observation), lus dans la configuration retenue des règles Toshiba.
 //!
 //! Un redémarrage du service pendant la minute d'envoi peut faire manquer le bilan du jour.
 
@@ -22,6 +24,7 @@ use tracing::{info, warn};
 
 use crate::config::AlertsConfig;
 use crate::state::AppState;
+use crate::toshiba_rules::{RulesConfig, UnitMode};
 
 /// Écart maximal entre deux points pour intégrer l'énergie (au-delà : trou de données).
 const MAX_GAP_MS: i64 = 60_000;
@@ -88,6 +91,8 @@ pub struct ReportData {
     pub solar_yield: SeriesStats,
     pub house:       SeriesStats,
     pub soc:         SeriesStats,
+    /// Climatiseurs que leur règle ne pilote pas (hiver, mode Manuel ou Observation).
+    pub clim_not_driven: Vec<(String, UnitMode)>,
 }
 
 fn hm(ts_ms: i64) -> String {
@@ -174,6 +179,24 @@ pub fn format_report(d: &ReportData) -> String {
         )),
         _ => out.push_str("🔋 Batterie : données indisponibles\n"),
     }
+
+    if !d.clim_not_driven.is_empty() {
+        let units: Vec<String> = d
+            .clim_not_driven
+            .iter()
+            .map(|(n, m)| match m {
+                UnitMode::Manual => format!("{n} en mode Manuel"),
+                UnitMode::Observe => format!("{n} en Observation"),
+                UnitMode::Auto => format!("{n} en Automatique"),
+            })
+            .collect();
+        out.push_str(&format!(
+            "\n⚠️ Climatisation : {} — la règle ne pilote pas {} (page Toshiba pour {} remettre en Automatique)\n",
+            units.join(", "),
+            if units.len() > 1 { "ces unités" } else { "cette unité" },
+            if units.len() > 1 { "les" } else { "la" },
+        ));
+    }
     out
 }
 
@@ -225,6 +248,7 @@ fn gather(
         solar_yield: load("solar_yield_kwh")?,
         house:       load("house_power_w")?,
         soc:         load("venus_shunt_soc_percent")?,
+        clim_not_driven: Vec::new(),
     })
 }
 
@@ -234,7 +258,12 @@ pub async fn build_report(state: &AppState, to: DateTime<Local>) -> anyhow::Resu
         .metrics_store()
         .ok_or_else(|| anyhow::anyhow!("metrics-store pas encore ouvert"))?;
     let from = start_of_day(to);
-    let data = tokio::task::spawn_blocking(move || gather(&store, from, to)).await??;
+    let mut data = tokio::task::spawn_blocking(move || gather(&store, from, to)).await??;
+    // Règles des climatiseurs (configuration retenue d'energy-manager) ; illisible = rien.
+    let rules = state.toshiba_rules.read().await.config.clone();
+    if let Some(cfg) = rules.and_then(|v| serde_json::from_value::<RulesConfig>(v).ok()) {
+        data.clim_not_driven = cfg.not_driven(to.date_naive());
+    }
     Ok(format_report(&data))
 }
 
@@ -354,6 +383,7 @@ mod tests {
                 last: Some(p(21, 0, 85.0)),
                 ..Default::default()
             },
+            clim_not_driven: vec![],
         };
         let text = format_report(&data).replace(['\u{00A0}', '\u{202F}'], " ");
         assert_eq!(
@@ -363,6 +393,27 @@ mod tests {
              🏠 Consommation : ≈ 7,8 kWh · pic 4 820 W à 19:32\n\
              🔋 Batterie : 85 % à 21:00 · min 62 % à 06:15 · max 98 % à 14:30\n"
         );
+    }
+
+    #[test]
+    fn report_reminds_units_not_driven_by_their_rule() {
+        let mut data = ReportData {
+            from: at(0, 0),
+            to: at(21, 0),
+            solar: SeriesStats::default(),
+            solar_yield: SeriesStats::default(),
+            house: SeriesStats::default(),
+            soc: SeriesStats::default(),
+            clim_not_driven: vec![("Shorai-32".into(), UnitMode::Manual)],
+        };
+        let text = format_report(&data);
+        assert!(
+            text.ends_with("\n⚠️ Climatisation : Shorai-32 en mode Manuel — la règle ne pilote pas cette unité (page Toshiba pour la remettre en Automatique)\n"),
+            "{text}"
+        );
+        data.clim_not_driven.push(("Shorai-33".into(), UnitMode::Observe));
+        let text = format_report(&data);
+        assert!(text.contains("Shorai-32 en mode Manuel, Shorai-33 en Observation — la règle ne pilote pas ces unités (page Toshiba pour les remettre"), "{text}");
     }
 
     #[test]
@@ -379,6 +430,7 @@ mod tests {
                 ..Default::default()
             },
             soc: SeriesStats::default(),
+            clim_not_driven: vec![],
         };
         let text = format_report(&data).replace(['\u{00A0}', '\u{202F}'], " ");
         assert!(text.contains("☀️ Production : données indisponibles"), "{text}");
