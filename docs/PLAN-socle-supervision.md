@@ -15,10 +15,10 @@ production du Pi5.
 > Lis entièrement `docs/PLAN-socle-supervision.md` du dépôt Daly-BMS-Rust (worktree
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
-> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1 et 2
-> et 3 sont en production (§ 6, « État de la phase … » ; critère de sortie de la phase 3
-> vérifiable à partir du 31/12) : poursuis avec les phases 4-5 et 7, en t'appuyant sur ces
-> contrats. Les décisions du § 7 sont prises.
+> La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3
+> et 4-5 sont en production (§ 6, « État de la phase … » ; critères de sortie vérifiables à
+> partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis avec la phase 7,
+> en t'appuyant sur ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -423,8 +423,8 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **1. Registre et export** (en production) | Registre généré à partir des catalogues existants (lecture seule) ; badges de qualité dans les deux interfaces ; `GET /api/v1/socle/export` | Chaque point affiché a un identifiant, une unité, un lieu et une fraîcheur ; export CSV d'une journée vérifié | Faible : lecture seule |
 | **2. MCP en lecture** (en production) | `santuario-mcp` avec les outils en lecture (§ 5.7 A), jeton, utilisable depuis Claude Code | 10 questions types répondues correctement (dont « pourquoi Shorai-32 était arrêtée à 03:00 ? ») | Faible : lecture seule, jeton |
 | **3. Journal et trace** (en production, critère au 31/12) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
-| **4. Prévision** | Service `planificateur` (prévision seule), MQTT et redb, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
-| **5. Plan en ombre** | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
+| **4. Prévision** (en production, critère au 08/01) | Service `planificateur` (prévision seule), MQTT et SQLite, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
+| **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
@@ -497,6 +497,52 @@ home-rules ne publie pas encore d'événements natifs (ses décisions sont dédu
 daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore les séries
 (entrées, effet mesuré) à côté des événements.
 
+**État des phases 4 et 5.** En production depuis le 24/12 (4f2bbb3 ; planificateur installé à
+12:55 UTC, home-rules à 12:57 UTC, santuario-mcp à 12:58 UTC) :
+
+- service `santuario-planificateur` (`contrib/planificateur`, README ; crate hors de l'espace
+  de travail) :
+  - utilisateur dédié, unité systemd durcie ;
+  - SQLite `/var/lib/santuario-planificateur/planificateur.sqlite`, rétention 90 jours ;
+  - API en lecture sur 127.0.0.1:8096, relayée par home-rules sous `/api/v1/plan/{nom}` ;
+  - configuration `/etc/santuario-planificateur/config.toml` en 640 : la position du lieu
+    y est reportée depuis `[energy_manager.open_meteo]` et n'est jamais dans le dépôt ;
+- sources :
+  - séries de daly-bms-server au quart d'heure (5 MPPT, consommation AC-1 + AC-2 + DEYE,
+    chauffe-eau `tasmota id=6`, Shorai `tasmota id=1`, SOC du SmartShunt) ;
+  - Open-Meteo `minutely_15` (rayonnement global, direct et diffus, température, vent) ;
+  - la MPPT 289 (150/35 sans panneaux) et le PV du DEYE (rien de raccordé) sont exclus de
+    la production ;
+- champs PV aux orientations relevées sur place, azimut = boussole − 180° :
+  - 273 (250/100) : 18°, boussole 106°, soit −74° ;
+  - 288 (150/70) : 33° plein sud ;
+  - 290 à 292 (150/35) : 10° plein sud ;
+- publication retenue `santuario/plan/prevision` et `santuario/plan/energie`, plan en
+  **ombre** : aucune commande ;
+- page **Énergie** de home-rules (ECharts 5.5.0) : prévision contre réel et prévision de la
+  veille, qualité, modèles ; plan 48 h et frise ; ombre et gains ;
+- outils MCP `prevision` et `plan_energie` (16 outils).
+
+Premières mesures (24/12, sur 2,5 jours d'historique) :
+- **Erreur au quart d'heure.** Le PV des 150/35 suit le capteur PRALRAN du site à 7 %
+  près, sans décalage : la chaîne de mesure est alignée. Le rayonnement d'Open-Meteo
+  s'écarte de ce capteur de 25 % environ. Cet écart fixe le plancher actuel de l'erreur du
+  PV au quart d'heure (29 à 50 % selon le champ, avec les orientations réelles).
+- **Énergie du jour et biais.** Ce sont les grandeurs utiles au plan. Elles se mesurent à
+  partir du 26/12 dans les notes de chaque nuit (prévision de la veille contre réel).
+- **Ressources.** Un cycle complet (reprise, recalage, prévision, plan) prend 73 ms de CPU.
+  Le service occupe 11,5 Mo de mémoire.
+
+Critères de sortie :
+- **Phase 4.** 14 notes quotidiennes (du 25/12 au 07/01), vérifiables le 08/01.
+- **Phase 5.** 14 comptes rendus d'ombre avec le plan publié la veille, réserve jamais
+  franchie dans le plan.
+
+Limite connue : le « meilleur plan » d'un compte rendu ne place que des quarts d'heure
+entiers à pleine puissance, sur une grille de SOC de 0,5 %. Une journée réelle à chauffe
+partielle peut donc coûter jusqu'à 0,1 € de moins que lui, ce qui donne un gain maximal
+légèrement négatif.
+
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
 
@@ -520,9 +566,10 @@ moment :
 4. **Valeur du kWh** : 0,40 €/kWh. **Usure de la batterie** : 0,03 € par kWh traversant par
    défaut. C'est un ordre de grandeur pour du LiFePO4 (environ 150 à 200 € par kWh de
    capacité, environ 6 000 cycles), à remplacer par le prix réel des packs.
-5. **Orientation des champs PV** : estimée en phase 4 à partir de l'historique de chaque
-   MPPT (forme de la courbe d'une journée claire) ; une valeur saisie par l'utilisateur la
-   remplace.
+5. **Orientation des champs PV** : relevée sur place par l'utilisateur (§ 6, état des phases
+   4 et 5) et saisie dans la configuration. Sans valeur saisie, le service part de 30° plein
+   sud, puis l'estime sur l'historique quand elle réduit l'écart de plus de 10 %. Une
+   orientation estimée compense aussi les écarts d'Open-Meteo : elle n'est pas une mesure.
 6. **Source d'appoint** : aucune n'est supposée. Le planificateur ne modélise que le PV et la
    batterie ; une entrée « source d'appoint » s'ajoutera si l'installation en a une.
 7. **Serveur MCP** : réseau local seulement, avec un jeton.
@@ -567,16 +614,16 @@ moment :
 
 - Versions et API exactes des crates `rmcp` (SDK MCP officiel en Rust) et `good_lp` (avec un
   back-end pur Rust) : à vérifier sur crates.io au moment de la phase 2 ou 5.
-- Paramètres Open-Meteo `minutely_15` et `global_tilted_irradiance` avec `tilt` et `azimuth`
-  par champ : à valider par un appel réel avant la phase 4, ainsi que les limites d'usage
-  gratuit.
-- Coût CPU et mémoire du planificateur DP sur le CM5 : estimé très faible
-  (192 pas × ~200 états × quelques actions), à mesurer.
+- Limites d'usage gratuit d'Open-Meteo. Le service fait 96 appels par jour. `minutely_15`
+  (global, direct, diffus) est validé par un appel réel. La transposition sur le plan de
+  chaque champ est calculée par le service, sans `global_tilted_irradiance`.
 - Noms des bêtas Anthropic citées (`server-side-fallback-2026-07-01`,
   `mcp-client-2025-11-20`) : relevés le 23/12/2026 dans la référence de l'API, à revérifier
   au moment de coder.
-- Les valeurs de MAE de prévision atteignables ici ne sont pas connues : elles seront
-  mesurées en phase 4, sans objectif chiffré fixé à l'avance.
+- Erreur de prévision sur l'énergie du jour : mesurée à partir du 26/12. Il n'y a pas
+  d'objectif chiffré.
+- Léger retard d'Open-Meteo sur le capteur du site, de 0 à 15 min selon l'ajustement :
+  à confirmer sur les 14 jours de notes avant toute correction.
 
 ---
 

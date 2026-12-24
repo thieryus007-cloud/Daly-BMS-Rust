@@ -94,9 +94,9 @@ Partir de `config.example.toml`. La latitude et la longitude du lieu sont celles
 le Pi5, jamais dans le dépôt. Le fichier installé est lisible par le seul groupe du service
 (mode 640).
 
-Les séries non listées ne sont pas prévues : la MPPT 289, qui ne produit pas, et le PV du
-DEYE (`pvinv_power_w`), coupé. Le DEYE reste compté dans la consommation, car sa production
-sert des charges.
+Les séries non listées ne sont pas prévues : la MPPT 289 (150/35 sans panneaux) et le PV du
+DEYE (`pvinv_power_w`), où rien n'est raccordé. Le DEYE reste compté dans la consommation,
+pour quelques watts, en prévision du jour où des panneaux y seront branchés.
 
 ## Installation (Pi5)
 

@@ -57,6 +57,8 @@ les commiter avec le changement. Dépendances : `serde`, `serde_json`, `schemars
 | Arbitrage | `santuario/socle/arbitrage/<appareil>`, retenu, QoS 1 | 1 (affichage), 6 (appliqué) |
 | Événements | `santuario/socle/evenements/<service>`, non retenus, QoS 1 ; `santuario-collecteur` en SQLite (30 jours) ; `GET /api/v1/socle/evenements` sur le collecteur (127.0.0.1:8095), relayé par home-rules | 3 |
 | Trace | assemblée par le collecteur ; `GET /api/v1/socle/traces?appareil=…&instant=…` (traces de la fenêtre, contexte de l'instant) | 3 |
+| Prévision | `santuario/plan/prevision`, retenu, QoS 1, schéma `santuario.prevision/1` (48 h au pas de 15 min, P10/P50/P90 du PV et de la consommation) ; `GET /api/v1/plan/{etat,prevision,qualite}` sur `santuario-planificateur` (127.0.0.1:8096), relayé par home-rules ; outil MCP `prevision` | 4 |
+| Plan | `santuario/plan/energie`, retenu, QoS 1, schéma `santuario.plan/1`, `mode = "ombre"` (aucune commande) ; `GET /api/v1/plan/{energie,ombre}` sur le planificateur, relayé par home-rules ; outil MCP `plan_energie` | 5 (ombre), 6 (entrée des automatismes) |
 
 Le registre est assemblé par home-rules, qui tient le catalogue des appareils, les lieux,
 les noms choisis et la liste des appareils commandables (§ 2.2).

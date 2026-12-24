@@ -27,8 +27,8 @@ ecoute = "127.0.0.1:8096"
 # Champs PV. Orientation (inclinaison, azimut depuis le sud, positif vers l'ouest : azimut =
 # relevé de boussole − 180°) facultative :
 # absente, 30° plein sud jusqu'à 48 quarts d'heure de jour exploitables, puis estimée sur l'historique
-# quand elle réduit l'écart de plus de 10 %. La MPPT 289 (sans production) et le DEYE
-# (pvinv_power_w, coupé) ne sont pas listés.
+# quand elle réduit l'écart de plus de 10 %. La MPPT 289 (150/35 sans panneaux) et le DEYE
+# (pvinv_power_w, rien de raccordé) ne sont pas listés.
 [[champs]]
 id = "pv:mppt-273"
 nom = "MPPT 273 (250/100)"
@@ -65,8 +65,8 @@ inclinaison = 10.0
 azimut = 0.0
 
 [consommation]
-# Sorties des onduleurs AC-1 (MultiPlus) et AC-2 (Inverter RS), plus le PV AC du DEYE
-# (couplé en sortie : sa production sert des charges).
+# Sorties des onduleurs AC-1 (MultiPlus) et AC-2 (Inverter RS), plus le DEYE : rien n'y est
+# raccordé (quelques watts), compté pour le jour où des panneaux y seront branchés.
 totale = ["venus_inverter_ac_output_power_w", 'venus_inverter_rs_ac_output_power_w{instance="0"}', "pvinv_power_w"]
 
 [[consommation.pilotees]]
