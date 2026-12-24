@@ -1,6 +1,6 @@
 [Unit]
 Description=santuario-collecteur : journal des événements du socle et traces de décision (lecture seule)
-After=network-online.target mosquitto.service
+After=network-online.target mosquitto-broker.service
 Wants=network-online.target
 
 [Service]
