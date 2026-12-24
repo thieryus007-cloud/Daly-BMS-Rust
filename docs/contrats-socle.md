@@ -123,12 +123,13 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
 - **Âge réel des points de daly-bms-server** : il republie chaque seconde son dernier relevé,
   frais ou non, si bien que l'âge MQTT reste proche de zéro. Pour ses points ayant une série,
   la route `valeurs` lit `source_last_update_age_seconds` (`bms_0x01`, `et112_0x08`,
-  `tasmota_7`, `ats`, `irradiance`) et retient le plus grand des deux âges, puis requalifie.
+  `tasmota_7`, `shelly`, `ats`, `irradiance`) et retient le plus grand des deux âges, puis requalifie.
   Sans réponse de daly-bms-server, l'âge MQTT est gardé.
 - **Source** : service déduit du sujet MQTT (`N/…` venus, `santuario/em/` et
   `santuario/toshiba_rules/` energy-manager, `santuario/toshiba/` toshiba-suzumi-rs,
   `santuario/bms/`, `santuario/grid/`, `santuario/pvinverter/`, `santuario/et112/`,
-  `santuario/tasmota/`, `santuario/ats/`, `santuario/irradiance/` daly-bms-server ; inconnu :
+  `santuario/tasmota/`, `santuario/shelly/`, `santuario/ats/`, `santuario/irradiance/`
+  daly-bms-server ; inconnu :
   home-rules, qui lit le sujet). Les agrégats MPPT et les moyennes : home-rules, nature
   `calcul`.
 - **Série** (historique de daly-bms-server), déduite du sujet : SmartShunt (`Soc`,
@@ -141,7 +142,11 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
   (l'indice du sujet est pris pour l'adresse Modbus, ce qui est vrai dans cette
   installation), énergies `et112_energy_import_wh{…} / 1000` en kWh ; bilan
   `santuario/em/solar#/…` → `house_power_w`, `solar_total_w`, `pvinv_power_w`,
-  `dc_pv_power_w`, `solar_yield_kwh` ; sans pointeur, `santuario/ats/mode` → `ats_sw_mode`
+  `dc_pv_power_w`, `solar_yield_kwh` ; sans pointeur, `santuario/ats/mode` → `ats_sw_mode`,
+  Shelly `santuario/shelly/<id>/power|voltage` → `shelly_power_w|shelly_voltage_v{id}` et
+  `santuario/shelly/<id>/ch<n>/power|current|state|energy` →
+  `shelly_channel_power_w|shelly_current_a|shelly_output{id,channel}`,
+  `shelly_energy_wh{id,channel} / 1000`
   (`santuario/ats/source` n'a pas de série : 0 aucune, 1 source 1, 2 source 2, codage
   différent de `ats_active_source`). Le fichier
   `series.json` du dossier de données en ajoute ou en retire : `{"objet/cle": "série"}`,

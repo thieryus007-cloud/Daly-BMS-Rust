@@ -435,7 +435,9 @@ car il republie chaque seconde son dernier relevé). Son tableau de bord donne l
 sources au pied du menu et un badge mesurée / périmée sur les cartes BMS, ET112, Tasmota,
 Shelly et ATS (§ 3 des contrats). Reste :
 
-- Shelly : aucun sujet MQTT `santuario/…`, donc hors registre ;
+- Shelly : il ne publie sur le broker du Cerbo GX (relayé vers le Pi) qu'au changement ;
+  dans le dépôt, daly-bms-server republie son dernier relevé sous `santuario/shelly/1/…`
+  et l'objet `shelly:1` le décrit : à déployer ;
 - lieux à choisir pour 8 appareils (3 capteurs BLE, Matter 20, 22, 23, 24, 26) et pour les
   16 objets de daly-bms-server, dans la fiche de l'appareil ; les grandeurs sans dimension
   (comptes, états 0/1) n'ont pas d'unité.

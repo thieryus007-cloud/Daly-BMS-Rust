@@ -416,7 +416,7 @@ power_w = [60]
     fn exemple_de_configuration() {
         let c: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
         c.verifier().unwrap();
-        assert!(c.objets_mqtt.len() == 12 && c.mppt.is_some(), "12 objets décrits et le MPPT global");
+        assert!(c.objets_mqtt.len() == 13 && c.mppt.is_some(), "13 objets décrits et le MPPT global");
         let s = c.sujets_objets();
         assert!(s.iter().any(|x| x == "N/+/solarcharger/+/State"));
         assert!(s.iter().any(|x| x == "santuario/toshiba_rules/status"), "pointeur retiré du sujet");

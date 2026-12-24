@@ -1229,7 +1229,6 @@ impl AppState {
         self.shelly_latest.read().await.get(&id).cloned()
     }
     /// Retourne tous les derniers snapshots Shelly.
-    #[allow(dead_code)]
     pub async fn shelly_latest_all(&self) -> Vec<ShellyEmSnapshot> {
         self.shelly_latest.read().await.values().cloned().collect()
     }

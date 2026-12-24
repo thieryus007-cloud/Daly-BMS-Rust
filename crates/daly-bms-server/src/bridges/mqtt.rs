@@ -18,6 +18,7 @@ use crate::config::MqttConfig;
 use crate::console::{ConsoleEvent, EventDevice};
 use crate::et112::Et112Snapshot;
 use crate::state::{AppState, VenusHeatpump, VenusMppt, VenusSmartShunt, VenusTemperature};
+use crate::shelly::ShellyEmSnapshot;
 use crate::tasmota::TasmotaSnapshot;
 use chrono::Utc;
 use daly_bms_core::types::BmsSnapshot;
@@ -197,6 +198,11 @@ pub async fn run_mqtt_bridge(state: AppState, cfg: MqttConfig, addr_map: HashMap
                 }
             }
         }
+
+        // ── Shelly Pro 2PM → topics scalaires (le Shelly ne publie qu'au changement) ──
+        for snap in &state.shelly_latest_all().await {
+            publish_shelly_scalars(&client, &cfg, snap).await;
+        }
     }
 }
 
@@ -263,6 +269,21 @@ async fn publish_tasmota_scalars(client: &AsyncClient, cfg: &MqttConfig, snap: &
     pub_scalar(client, format!("{base}/tasmota/{id}/voltage"),      format!("{:.1}", snap.voltage_v)).await;
     pub_scalar(client, format!("{base}/tasmota/{id}/current"),      format!("{:.2}", snap.current_a)).await;
     pub_scalar(client, format!("{base}/tasmota/{id}/energy_today"), format!("{:.3}", snap.energy_today_kwh)).await;
+}
+
+/// Shelly Pro 2PM → `{base}/shelly/{id}/{power|voltage}` et, par canal,
+/// `{base}/shelly/{id}/ch{0|1}/{power|current|state|energy}` (relais 0/1, énergie en kWh).
+async fn publish_shelly_scalars(client: &AsyncClient, cfg: &MqttConfig, snap: &ShellyEmSnapshot) {
+    let base = scalar_base(cfg);
+    let id = snap.id;
+    pub_scalar(client, format!("{base}/shelly/{id}/power"),   format!("{:.1}", snap.total_power_w)).await;
+    pub_scalar(client, format!("{base}/shelly/{id}/voltage"), format!("{:.1}", snap.channel_0.voltage_v)).await;
+    for (n, ch) in [(0, &snap.channel_0), (1, &snap.channel_1)] {
+        pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/power"),   format!("{:.1}", ch.power_w)).await;
+        pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/current"), format!("{:.2}", ch.current_a)).await;
+        pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/state"),   (if ch.output { 1 } else { 0 }).to_string()).await;
+        pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/energy"),  format!("{:.3}", ch.energy_wh / 1000.0)).await;
+    }
 }
 
 /// ATS CHINT → `{base}/ats/{source|mode}` (source active 0/1/2, mode auto=1/manuel=0).

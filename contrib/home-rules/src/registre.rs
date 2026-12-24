@@ -165,6 +165,20 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
         ("energie", "mppt_w") => m("Chargeurs MPPT", N, Some(Watt), &["sensor", "power", "pv", "charger"]),
         ("energie", "rendement_jour_kwh") => m("Production solaire du jour", N, Some(KilowattHeure), &["sensor", "energy", "pv"]),
 
+        // Shelly Pro 2PM : deux canaux, numérotés 1 et 2 comme dans le tableau de bord.
+        ("shelly", "canal1_power_w") => m("Puissance du canal 1", N, Some(Watt), &["sensor", "power", "elec"]),
+        ("shelly", "canal2_power_w") => m("Puissance du canal 2", N, Some(Watt), &["sensor", "power", "elec"]),
+        ("shelly", "canal1_current_a") => m("Courant du canal 1", N, Some(Ampere), &["sensor", "current", "elec"]),
+        ("shelly", "canal2_current_a") => m("Courant du canal 2", N, Some(Ampere), &["sensor", "current", "elec"]),
+        ("shelly", "canal1_relais") => m("Relais du canal 1", N, None, &["sensor", "elec"]),
+        ("shelly", "canal2_relais") => m("Relais du canal 2", N, None, &["sensor", "elec"]),
+        ("shelly", "canal1_energie_kwh") => {
+            m("Énergie cumulée du canal 1", N, Some(KilowattHeure), &["sensor", "energy", "elec", "meter"])
+        }
+        ("shelly", "canal2_energie_kwh") => {
+            m("Énergie cumulée du canal 2", N, Some(KilowattHeure), &["sensor", "energy", "elec", "meter"])
+        }
+
         ("capteur", "irradiance_wm2") => {
             m("Irradiance", N, Some(WattParM2), &["sensor", "irradiance", "weather", "outside"])
         }
@@ -251,7 +265,7 @@ fn service_du_sujet(s: &str) -> Service {
         Service::EnergyManager
     } else if s.starts_with("santuario/toshiba/") {
         Service::ToshibaSuzumiRs
-    } else if ["santuario/tasmota/", "santuario/irradiance/", "santuario/bms/", "santuario/et112/", "santuario/grid/", "santuario/pvinverter/", "santuario/ats/"]
+    } else if ["santuario/tasmota/", "santuario/shelly/", "santuario/irradiance/", "santuario/bms/", "santuario/et112/", "santuario/grid/", "santuario/pvinverter/", "santuario/ats/"]
         .iter()
         .any(|p| s.starts_with(p))
     {
@@ -288,6 +302,26 @@ fn serie_du_sujet(sujet: &str, pointeur: Option<&str>, cle: &str) -> Option<Stri
         ["santuario", "em", "water_heater", "target"] => "wh_target_temp_c",
         ["santuario", "em", "water_heater", "mode"] => "wh_mode",
         ["santuario", "ats", "mode"] => "ats_sw_mode",
+        ["santuario", "shelly", id, champ] => {
+            let nom = match *champ {
+                "power" => "shelly_power_w",
+                "voltage" => "shelly_voltage_v",
+                _ => return None,
+            };
+            return Some(format!("{nom}{{id=\"{}\"}}", etiquette_promql(id)));
+        }
+        ["santuario", "shelly", id, canal, champ] => {
+            let canal = canal.strip_prefix("ch")?;
+            let (nom, kwh) = match *champ {
+                "power" => ("shelly_channel_power_w", false),
+                "current" => ("shelly_current_a", false),
+                "state" => ("shelly_output", false),
+                "energy" => ("shelly_energy_wh", true),
+                _ => return None,
+            };
+            let s = format!("{nom}{{id=\"{}\",channel=\"{}\"}}", etiquette_promql(id), etiquette_promql(canal));
+            return Some(if kwh { format!("{s} / 1000") } else { s });
+        }
         ["santuario", "toshiba_rules", "room", zone] => {
             return Some(format!("toshiba_room_temp_c{{zone=\"{}\"}}", etiquette_promql(zone)))
         }
@@ -379,6 +413,8 @@ pub fn source_fraicheur(serie: &str) -> Option<String> {
         etiquette("id").map(|i| format!("tasmota_{i}"))
     } else if nom.starts_with("ats_") {
         Some("ats".into())
+    } else if nom.starts_with("shelly_") {
+        Some("shelly".into())
     } else if nom == "irradiance_wm2" {
         Some("irradiance".into())
     } else {
@@ -799,6 +835,15 @@ power_w = "santuario/grid/8/venus#/Ac/Power"
 energie_import_kwh = "santuario/grid/8/venus#/Ac/Energy/Forward"
 
 [[objets_mqtt]]
+id = "shelly:1"
+nom = "Shelly"
+genre = "prise"
+[objets_mqtt.valeurs]
+power_w = "santuario/shelly/1/power"
+canal2_power_w = "santuario/shelly/1/ch1/power"
+canal2_energie_kwh = "santuario/shelly/1/ch1/energy"
+
+[[objets_mqtt]]
 id = "energie:bilan"
 nom = "Bilan"
 genre = "energie"
@@ -847,6 +892,7 @@ instances = [273, 288]
             objet("bms:1", "mqtt", "batterie", true, json!({"soc_pct": 93.4, "cellule_max_v": 3.322, "alarmes": {"LowSoc": 0}})),
             objet("et112:8", "mqtt", "energie", true, json!({"power_w": 573.4, "energie_import_kwh": 6299.2})),
             objet("energie:bilan", "mqtt", "energie", true, json!({"maison_w": 615.2, "rendement_jour_kwh": 24.59})),
+            objet("shelly:1", "mqtt", "prise", true, json!({"power_w": 0.0, "canal2_power_w": 0.0, "canal2_energie_kwh": 30.65})),
         ] {
             c.insert(o.id.clone(), o);
         }
@@ -946,6 +992,11 @@ instances = [273, 288]
         assert_eq!(serie("et112:8/power_w"), "et112_power_w{address=\"0x08\"}");
         assert_eq!(serie("et112:8/energie_import_kwh"), "et112_energy_import_wh{address=\"0x08\"} / 1000");
         assert_eq!(serie("energie:bilan/rendement_jour_kwh"), "solar_yield_kwh");
+        assert_eq!(serie("shelly:1/power_w"), "shelly_power_w{id=\"1\"}");
+        assert_eq!(serie("shelly:1/canal2_power_w"), "shelly_channel_power_w{id=\"1\",channel=\"1\"}");
+        assert_eq!(serie("shelly:1/canal2_energie_kwh"), "shelly_energy_wh{id=\"1\",channel=\"1\"} / 1000");
+        let canal = r.point("shelly:1/canal2_power_w").expect("canal 2");
+        assert_eq!((canal.nom.as_str(), canal.unite, canal.source.service), ("shelly:1 · Puissance du canal 2", Some(Unite::Watt), Service::DalyBmsServer));
         let alarmes = r.point("bms:1/alarmes").expect("alarmes");
         assert_eq!((alarmes.type_valeur, alarmes.source.serie.as_deref()), (TypeValeur::Objet, None));
         let soc = r.point("bms:1/soc_pct").expect("soc");
@@ -960,6 +1011,7 @@ instances = [273, 288]
         assert_eq!(source_fraicheur("et112_energy_import_wh{address=\"0x0A\"} / 1000").as_deref(), Some("et112_0x0a"));
         assert_eq!(source_fraicheur("tasmota_power_w{id=\"6\"}").as_deref(), Some("tasmota_6"));
         assert_eq!(source_fraicheur("ats_sw_mode").as_deref(), Some("ats"));
+        assert_eq!(source_fraicheur("shelly_energy_wh{id=\"1\",channel=\"0\"} / 1000").as_deref(), Some("shelly"));
         assert_eq!(source_fraicheur("sum(venus_mppt_power_w{instance=~\"273\"})"), None);
 
         let mut s = BTreeMap::new();

@@ -144,6 +144,24 @@ energie_export_kwh = "santuario/grid/8/venus#/Ac/Energy/Reverse"
 # energie_jour_kwh = "santuario/tasmota/<tasmota_id>/energy_today"
 # relais = "santuario/tasmota/<tasmota_id>/state"
 
+# Shelly Pro 2PM : il ne publie qu'au changement ; daly-bms-server l'interroge toutes les 30 s
+# et republie son dernier relevé sous santuario/shelly/<id de [[shelly.devices]]>/.
+[[objets_mqtt]]
+id = "shelly:1"
+nom = "DEYE — Shelly Pro 2PM"
+genre = "prise"
+[objets_mqtt.valeurs]
+power_w = "santuario/shelly/1/power"
+voltage_v = "santuario/shelly/1/voltage"
+canal1_power_w = "santuario/shelly/1/ch0/power"
+canal2_power_w = "santuario/shelly/1/ch1/power"
+canal1_current_a = "santuario/shelly/1/ch0/current"
+canal2_current_a = "santuario/shelly/1/ch1/current"
+canal1_relais = "santuario/shelly/1/ch0/state"
+canal2_relais = "santuario/shelly/1/ch1/state"
+canal1_energie_kwh = "santuario/shelly/1/ch0/energy"
+canal2_energie_kwh = "santuario/shelly/1/ch1/energy"
+
 [[objets_mqtt]]
 id = "ats:chint"
 nom = "Commutateur de sources (ATS)"
