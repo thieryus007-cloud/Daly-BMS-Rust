@@ -2014,6 +2014,15 @@ remettre `db_path = "/mnt/nvme/daly-bms/metrics.redb"` et `raw_retention_days = 
 `/mnt/nvme/grafana` après `setup-grafana.sh --nvme`) ne démarre pas sans NVMe ; repli :
 chemins sous `/var/lib/grafana` et `/var/log/grafana`, puis `sudo bash scripts/fix-grafana.sh`.
 
+**Compiler et déployer sans NVMe** : `~/Daly-BMS-Rust/target` est un lien vers le NVMe, donc
+`scripts/deploy-pi5.sh` ne peut pas compiler. Repli sur l'eMMC, dans `~/emmc-rust` (chaîne Rust
+1.94.1 à part, scripts propres au Pi) : sources `git archive <commit de main>` (`Cargo.toml`,
+`Cargo.lock`, `crates`) dans `~/emmc-rust/src-dbs` ; `compiler-dbs.sh` (release, `RUSTFLAGS`
+de `make build-arm`, dossier `target-dbs`) ; `installer-dbs.sh` (sauvegarde
+`/usr/local/bin/daly-bms-server.bak-<date>-<motif>`, installation, `systemctl restart
+daly-bms` ; energy-manager, `PartOf=daly-bms`, redémarre avec lui). energy-manager seul :
+`compiler-em.sh` et `installer-em.sh` ; home-rules : `compiler.sh` et `installer-prod.sh`.
+
 ---
 
 ## 11. Journal systemd (journald) qui grossit — diagnostic et plafond
