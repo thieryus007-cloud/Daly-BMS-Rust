@@ -3,7 +3,9 @@
 //! la journée. Une seule décision par quart d'heure : chauffe-eau en marche ou non. Le plan
 //! n'envoie aucune commande ; le même simulateur rejoue un jour passé. Une charge lancée à
 //! la main (lave-linge) n'entre pas dans l'optimisation : chaque départ possible est rejoué
-//! sur le plan obtenu, et le moins cher donne la fenêtre de départ conseillée.
+//! sur le plan obtenu, et le moins cher donne la fenêtre de départ conseillée. Le préchauffage
+//! des Shorai est rejoué de même : le plus tard des préchauffages couverts par le PV en surplus
+//! et sans coût pour le plan.
 
 use serde::{Deserialize, Serialize};
 
@@ -335,6 +337,13 @@ pub fn fenetre(d: &[Depart], marge_eur: f64) -> Option<(usize, usize, usize)> {
     Some((a, m, z))
 }
 
+/// Préchauffage : le départ retenu le plus tard parmi `d` (dans l'ordre des quarts d'heure),
+/// couvert au moins à `solaire_min_pct` % par le PV en surplus du plan et n'ajoutant pas plus de
+/// `cout_max_eur` au plan. Indice dans `d`.
+pub fn plus_tard(d: &[Depart], solaire_min_pct: f64, cout_max_eur: f64) -> Option<usize> {
+    d.iter().rposition(|x| x.solaire_pct + 1e-9 >= solaire_min_pct && x.cout_eur <= cout_max_eur + 1e-9)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,6 +460,17 @@ mod tests {
         assert_eq!(fenetre(&v, 0.01), Some((1, 2, 3)));
         assert_eq!(fenetre(&v, 0.0), Some((1, 2, 2)));
         assert_eq!(fenetre(&v, 1.0), Some((0, 2, 3)));
+    }
+
+    #[test]
+    fn prechauffage_le_plus_tard_retenu() {
+        let d = |i: usize, c: f64, s: f64| Depart { i, cout_eur: c, solaire_pct: s, ecretage_evite_wh: 0.0 };
+        let v = vec![d(40, -0.2, 100.0), d(41, -0.1, 100.0), d(42, 0.0, 95.0), d(43, -0.05, 80.0), d(44, 0.02, 100.0)];
+        assert_eq!(plus_tard(&v, 90.0, 0.0), Some(2), "43 : trop peu de solaire ; 44 : coûte au plan");
+        assert_eq!(plus_tard(&v, 90.0, 0.05), Some(4));
+        assert_eq!(plus_tard(&v, 99.0, -0.15), Some(0));
+        assert_eq!(plus_tard(&v, 100.0, -0.3), None);
+        assert_eq!(plus_tard(&[], 0.0, 1.0), None);
     }
 
     #[test]

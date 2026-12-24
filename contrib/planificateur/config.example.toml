@@ -105,6 +105,18 @@ lave_linge_profil_w = [910.0, 1550.0, 70.0, 80.0, 110.0]
 lave_linge_debut_h = 8        # départ à partir de 8:00
 lave_linge_fin_h = 19         # cycle fini au plus tard à 19:00
 lave_linge_marge_eur = 0.01   # départs gardés dans la fenêtre : au plus 1 centime de plus que le meilleur
+# Shorai (unité extérieure) : préchauffage avant la fin du soleil, publié sur santuario/plan/shorai.
+# En ECO, les deux chambres tiennent un palier bas (≈ 255 W) ou haut (≈ 490 W) selon la consigne
+# (relevés du 15 au 17/12) : le préchauffage ajoute la différence, sans sortir du budget de 900 W.
+# Retenu s'il est couvert au moins à 90 % par le PV en surplus du plan et ne coûte rien au plan
+# (PV sinon écrêté, ou surplus dont la batterie n'a pas besoin pour le SOC visé du soir) ; le plus
+# tard de la journée. 0 W : pas de plan.
+shorai_prechauffage_w = 250.0
+shorai_prechauffage_quarts = 12   # 3 h
+shorai_debut_h = 10           # préchauffage commencé à partir de 10:00
+shorai_fin_h = 17             # et fini au plus tard à 17:00
+shorai_solaire_min_pct = 90.0
+shorai_cout_max_eur = 0.0
 
 [valeur]
 eur_kwh = 0.40

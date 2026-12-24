@@ -543,6 +543,48 @@
             "id": "reglages-r_fan",
             "key": "r_fan",
             "value": "(action == \"on\" or action == \"eco50\") ? creneau.fan : null"
+          },
+          {
+            "id": "reglages-consigne_prechauffage",
+            "key": "consigne_prechauffage",
+            "value": "22"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "plan",
+      "type": "expressionNode",
+      "name": "Plan du planificateur (préchauffage)",
+      "position": {
+        "x": 740,
+        "y": 150
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "plan-plan_valide",
+            "key": "plan_valide",
+            "value": "plan.valide == true"
+          },
+          {
+            "id": "plan-plan_marche",
+            "key": "plan_marche",
+            "value": "plan.marche == true"
+          },
+          {
+            "id": "plan-plan_texte",
+            "key": "plan_texte",
+            "value": "plan.texte ?? \"plan non relié\""
+          },
+          {
+            "id": "plan-prechauffe",
+            "key": "prechauffe",
+            "value": "plan.valide == true and plan.marche == true and marche_voulue and r_temp != null and r_temp < consigne_prechauffage"
           }
         ],
         "passThrough": true,
@@ -557,7 +599,7 @@
       "type": "expressionNode",
       "position": {
         "x": 740,
-        "y": 150
+        "y": 260
       },
       "content": {
         "expressions": [
@@ -584,7 +626,7 @@
           {
             "id": "decision-decision.target_temp",
             "key": "decision.target_temp",
-            "value": "r_temp"
+            "value": "prechauffe ? consigne_prechauffage : r_temp"
           },
           {
             "id": "decision-decision.fan",
@@ -609,7 +651,12 @@
           {
             "id": "decision-raison_decision",
             "key": "raison_decision",
-            "value": "action == null ? (saison ? \"aucun créneau : unité libre\" : \"hors saison : unité libre\") : \"créneau \" + creneau.at + \" \" + action + (regule ? (relance ? \" en relance (sous \" + string(creneau.temp_low) + \" °C, jusqu’à \" + string(creneau.temp_high) + \" °C)\" : \" sans relance\") : \"\")"
+            "value": "(action == null ? (saison ? \"aucun créneau : unité libre\" : \"hors saison : unité libre\") : \"créneau \" + creneau.at + \" \" + action + (regule ? (relance ? \" en relance (sous \" + string(creneau.temp_low) + \" °C, jusqu’à \" + string(creneau.temp_high) + \" °C)\" : \" sans relance\") : \"\")) + (prechauffe ? \" ; préchauffage du plan : consigne \" + string(consigne_prechauffage) + \" °C\" : \"\")"
+          },
+          {
+            "id": "decision-t_em",
+            "key": "t_em",
+            "value": "objets.clim.regle.source == \"automatismes\" and prechauffe ? consigne_prechauffage : r_temp"
           }
         ],
         "passThrough": true,
@@ -624,14 +671,19 @@
       "type": "expressionNode",
       "position": {
         "x": 740,
-        "y": 260
+        "y": 370
       },
       "content": {
         "expressions": [
           {
             "id": "libelle-libelle",
             "key": "libelle",
-            "value": "(r_mode == \"heat\" ? \"chauffage\" : (r_mode == \"cool\" ? \"froid\" : (r_mode == \"heat_cool\" ? \"auto\" : (r_mode == \"dry\" ? \"déshumidification\" : (r_mode == \"fan_only\" ? \"ventilation\" : (r_mode ?? \"\")))))) + (r_preset == null ? \"\" : \" \" + (r_preset == \"eco\" ? \"ECO\" : (r_preset == \"hi_power\" ? \"Hi POWER\" : (len(m_preset) == 2 ? m_preset[0] + \" \" + m_preset[1] : r_preset)))) + (r_niveau == null ? \"\" : \" \" + string(r_niveau) + \" %\") + (r_temp == null ? \"\" : \" \" + string(r_temp) + \" °C\") + (r_fan == null ? \"\" : \" ventil. \" + (len(m_fan) == 2 ? m_fan[0] + \" \" + m_fan[1] : r_fan))"
+            "value": "(r_mode == \"heat\" ? \"chauffage\" : (r_mode == \"cool\" ? \"froid\" : (r_mode == \"heat_cool\" ? \"auto\" : (r_mode == \"dry\" ? \"déshumidification\" : (r_mode == \"fan_only\" ? \"ventilation\" : (r_mode ?? \"\")))))) + (r_preset == null ? \"\" : \" \" + (r_preset == \"eco\" ? \"ECO\" : (r_preset == \"hi_power\" ? \"Hi POWER\" : (len(m_preset) == 2 ? m_preset[0] + \" \" + m_preset[1] : r_preset)))) + (r_niveau == null ? \"\" : \" \" + string(r_niveau) + \" %\") + (t_em == null ? \"\" : \" \" + string(t_em) + \" °C\") + (r_fan == null ? \"\" : \" ventil. \" + (len(m_fan) == 2 ? m_fan[0] + \" \" + m_fan[1] : r_fan))"
+          },
+          {
+            "id": "libelle-libelle_publie",
+            "key": "libelle_publie",
+            "value": "(r_mode == \"heat\" ? \"chauffage\" : (r_mode == \"cool\" ? \"froid\" : (r_mode == \"heat_cool\" ? \"auto\" : (r_mode == \"dry\" ? \"déshumidification\" : (r_mode == \"fan_only\" ? \"ventilation\" : (r_mode ?? \"\")))))) + (r_preset == null ? \"\" : \" \" + (r_preset == \"eco\" ? \"ECO\" : (r_preset == \"hi_power\" ? \"Hi POWER\" : (len(m_preset) == 2 ? m_preset[0] + \" \" + m_preset[1] : r_preset)))) + (r_niveau == null ? \"\" : \" \" + string(r_niveau) + \" %\") + (decision.target_temp == null ? \"\" : \" \" + string(decision.target_temp) + \" °C\") + (r_fan == null ? \"\" : \" ventil. \" + (len(m_fan) == 2 ? m_fan[0] + \" \" + m_fan[1] : r_fan))"
           },
           {
             "id": "libelle-em_texte",
@@ -656,14 +708,14 @@
       "type": "expressionNode",
       "position": {
         "x": 740,
-        "y": 370
+        "y": 480
       },
       "content": {
         "expressions": [
           {
             "id": "comparaison-texte_decision",
             "key": "texte_decision",
-            "value": "decision.action == \"on\" ? \"marche \" + libelle : (decision.action == \"off\" ? \"arrêt\" : \"libre\")"
+            "value": "decision.action == \"on\" ? \"marche \" + libelle_publie : (decision.action == \"off\" ? \"arrêt\" : \"libre\")"
           },
           {
             "id": "comparaison-reglages_visibles",
@@ -688,7 +740,7 @@
       "type": "expressionNode",
       "position": {
         "x": 740,
-        "y": 480
+        "y": 590
       },
       "content": {
         "expressions": [
@@ -700,7 +752,7 @@
           {
             "id": "ecart-note",
             "key": "note",
-            "value": "(not comparable ? \"non comparable : \" : (comparable and (ecart_action or ecart_reglages) ? \"écart : \" : \"identique : \")) + \"décision \" + texte_decision + \" (\" + raison_decision + \") ; energy-manager « \" + em_texte + \" »\" + (delester ? \" ; à délester (moyenne \" + string(round(moy15_w)) + \" W)\" : \"\")"
+            "value": "((not comparable ? \"non comparable : \" : (comparable and (ecart_action or ecart_reglages) ? \"écart : \" : \"identique : \")) + \"décision \" + texte_decision + \" (\" + raison_decision + \") ; energy-manager « \" + em_texte + \" »\" + (delester ? \" ; à délester (moyenne \" + string(round(moy15_w)) + \" W)\" : \"\")) + \" ; plan : \" + plan_texte"
           }
         ],
         "passThrough": true,
@@ -715,7 +767,7 @@
       "name": "Sortie",
       "position": {
         "x": 1080,
-        "y": 260
+        "y": 315
       },
       "content": {}
     }
@@ -794,12 +846,6 @@
       "type": "edge"
     },
     {
-      "id": "e13",
-      "sourceId": "reglages",
-      "targetId": "decision",
-      "type": "edge"
-    },
-    {
       "id": "e14",
       "sourceId": "decision",
       "targetId": "libelle",
@@ -822,12 +868,24 @@
       "sourceId": "ecart",
       "targetId": "sortie",
       "type": "edge"
+    },
+    {
+      "id": "reglages-plan",
+      "sourceId": "reglages",
+      "targetId": "plan",
+      "type": "edge"
+    },
+    {
+      "id": "plan-decision",
+      "sourceId": "plan",
+      "targetId": "decision",
+      "type": "edge"
     }
   ],
   "santuario": {
     "id": "shorai-decision",
     "nom": "Shorai : décision d’une unité (table des programmes shorai-31, 32, 33)",
-    "description": "Table évaluée par les programmes shorai-31-programme, shorai-32-programme et shorai-33-programme (rôle « clim » = l’unité, « autre1 », « autre2 » = les deux autres, « budget »), inactive seule. Même calcul qu’energy-manager : créneau de la page Toshiba, saison d’hiver, régulation (relance donnée par le bloc d’hystérésis du programme, entrée « relance »). Sortie « decision » : action (on, off, free hors saison ou sans créneau) et réglages imposés (mode, préréglage après relance, puissance, consigne, ventilation ; absents = non imposés), publiée par le bloc Décision. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent des garde-fous d’energy-manager. Comparaison : action du créneau, et réglages par le libellé d’energy-manager (« En marche … jusqu’à », « Correction : … », « (…) ») ; non comparable en mode manuel, suspendue ou hors ligne. Un écart de régulation de moins de 20 min vient de la durée minimale entre deux bascules d’energy-manager.",
+    "description": "Table évaluée par les programmes shorai-31-programme, shorai-32-programme et shorai-33-programme (rôle « clim » = l’unité, « autre1 », « autre2 » = les deux autres, « budget »), inactive seule. Même calcul qu’energy-manager : créneau de la page Toshiba, saison d’hiver, régulation (relance donnée par le bloc d’hystérésis du programme, entrée « relance »). Sortie « decision » : action (on, off, free hors saison ou sans créneau) et réglages imposés (mode, préréglage après relance, puissance, consigne, ventilation ; absents = non imposés), publiée par le bloc Décision. Préchauffage (entrées « plan.valide », « plan.marche », « plan.texte » du bloc Plan, plan « shorai » du planificateur) : pendant un créneau d’un plan valide, une unité en créneau de marche dont la consigne imposée est sous 22 °C reçoit 22 °C (ECO gardé : reste dans le budget de 900 W) ; sans plan valide ou hors créneau, la consigne du créneau. Libellé de comparaison : celui des règles d’energy-manager, ou la décision quand energy-manager l’applique (statut « source » = automatismes) ; libellé publié et note avec le texte du plan. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent des garde-fous d’energy-manager. Comparaison : action du créneau, et réglages par le libellé d’energy-manager (« En marche … jusqu’à », « Correction : … », « (…) ») ; non comparable en mode manuel, suspendue ou hors ligne. Un écart de régulation de moins de 20 min vient de la durée minimale entre deux bascules d’energy-manager.",
     "etat": "inactif",
     "execution": "file",
     "objets": {
@@ -3346,6 +3404,805 @@
         "attendu": {
           "actions": [],
           "valide": false
+        }
+      },
+      {
+        "nom": "14:00, créneau du plan : préchauffage, consigne 22 °C publiée ; energy-manager à ses règles (20 °C) : identique",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 22
+          },
+          "raison_decision": "créneau 00:00 on ; préchauffage du plan : consigne 22 °C",
+          "texte_decision": "marche chauffage ECO 50 % 22 °C",
+          "libelle": "chauffage ECO 50 % 20 °C",
+          "ecart": false,
+          "plan_texte": "créneau en cours jusqu'à 16:00"
+        }
+      },
+      {
+        "nom": "14:00, energy-manager applique la décision (source automatismes) à 22 °C : identique",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "source": "automatismes",
+                "text": "En marche chauffage ECO 50 % 22 °C jusqu'à 00:00 · décision de home-rules"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 22
+          },
+          "libelle": "chauffage ECO 50 % 22 °C",
+          "ecart": false
+        }
+      },
+      {
+        "nom": "11:00, plan valide hors créneau : consigne du créneau",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 11,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 13:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 20
+          },
+          "raison_decision": "créneau 00:00 on",
+          "texte_decision": "marche chauffage ECO 50 % 20 °C",
+          "ecart": false,
+          "plan_texte": "hors créneau, prochain à 13:00"
+        }
+      },
+      {
+        "nom": "14:00, plan absent ou trop vieux : consigne du créneau (retour automatique)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": false,
+            "marche": false,
+            "texte": "plan absent"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 20
+          },
+          "raison_decision": "créneau 00:00 on",
+          "plan_texte": "plan absent"
+        }
+      },
+      {
+        "nom": "14:00, créneau du plan mais créneau « off » : pas de préchauffage",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": "Arrêtée jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "off",
+            "mode": null,
+            "preset": null,
+            "power_level": null,
+            "target_temp": null,
+            "fan": null
+          },
+          "raison_decision": "créneau 00:00 off",
+          "texte_decision": "arrêt"
+        }
+      },
+      {
+        "nom": "14:00, créneau du plan, consigne libre dans le créneau : pas de préchauffage (rien ne la rétablirait)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": null
+          },
+          "raison_decision": "créneau 00:00 on",
+          "texte_decision": "marche chauffage ECO 50 %"
         }
       }
     ],

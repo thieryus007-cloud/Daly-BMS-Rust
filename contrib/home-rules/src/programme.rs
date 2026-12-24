@@ -2953,6 +2953,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 14 + 3 * 11 + 19 + 7, "cas de test rejoués");
+        assert_eq!(cas, 14 + 3 * 11 + 25 + 7, "cas de test rejoués");
     }
 }

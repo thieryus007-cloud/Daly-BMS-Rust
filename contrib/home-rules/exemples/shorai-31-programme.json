@@ -10,7 +10,7 @@
       "autre2": "toshiba:Shorai-33",
       "budget": "toshiba:budget"
     },
-    "description": "Règle d'hiver d'energy-manager pour Shorai-31 en programme : 1) table shorai-decision : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : décision (action on, off ou free, et réglages imposés), comparaison avec energy-manager, journalisées à chaque changement ; 4) bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:Shorai-31 à chaque changement et toutes les 60 s. En observation, energy-manager ne l'applique pas. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent chez energy-manager. « version » = identifiant de version de shorai-decision sur l'instance (50 en production)."
+    "description": "Règle d'hiver d'energy-manager pour Shorai-31 en programme : 1) table shorai-decision : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : décision (action on, off ou free, et réglages imposés), comparaison avec energy-manager, journalisées à chaque changement ; 4) bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:Shorai-31 à chaque changement et toutes les 60 s. Bloc Plan (plan « shorai » du planificateur, 1 h au plus) relié à la table : pendant un créneau de préchauffage, consigne 22 °C dans un créneau de marche à consigne plus basse ; plan absent ou trop vieux → consigne du créneau. En observation, energy-manager ne l'applique pas. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent chez energy-manager. « version » = identifiant de version de shorai-decision sur l'instance (50 en production)."
   },
   "programme": {
     "version": 1,
@@ -59,7 +59,7 @@
             "value": "clim, autre1, autre2, budget"
           },
           "entrees": {
-            "value": "relance"
+            "value": "relance, plan.valide, plan.marche, plan.texte"
           },
           "sorties": {
             "value": "decision, raison_decision, valide, ecart, consigne, texte_decision, delester, note"
@@ -76,6 +76,19 @@
         "inputs": {
           "appareil": {
             "value": "clim"
+          }
+        }
+      },
+      "cc310000-0000-4000-8000-000000000005": {
+        "name": "Plan",
+        "lib": "santuario",
+        "label": "Plan des Shorai (préchauffage, planificateur)",
+        "inputs": {
+          "appareil": {
+            "value": "shorai"
+          },
+          "age_max_s": {
+            "value": 3600
           }
         }
       }
@@ -129,6 +142,27 @@
         "sourceBlockPinName": "out2",
         "targetBlockUuid": "cc310000-0000-4000-8000-000000000004",
         "targetBlockPinName": "valide"
+      },
+      "cc310000-0000-4000-9000-000000000008": {
+        "id": "cc310000-0000-4000-9000-000000000008",
+        "sourceBlockUuid": "cc310000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "valide",
+        "targetBlockUuid": "cc310000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in1"
+      },
+      "cc310000-0000-4000-9000-000000000009": {
+        "id": "cc310000-0000-4000-9000-000000000009",
+        "sourceBlockUuid": "cc310000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "marche",
+        "targetBlockUuid": "cc310000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in2"
+      },
+      "cc310000-0000-4000-9000-00000000000a": {
+        "id": "cc310000-0000-4000-9000-00000000000a",
+        "sourceBlockUuid": "cc310000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "texte",
+        "targetBlockUuid": "cc310000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in3"
       }
     }
   }

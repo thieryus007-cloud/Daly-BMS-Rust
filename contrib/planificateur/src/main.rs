@@ -3,9 +3,10 @@
 //!
 //! Toutes les 15 minutes : quarts d'heure réels lus chez daly-bms-server (PromQL), météo
 //! d'Open-Meteo, prévision 48 h, plan, publication retenue sur `santuario/plan/prevision`,
-//! `santuario/plan/energie`, `santuario/plan/chauffe-eau` (créneaux de chauffe) et
-//! `santuario/plan/lave-linge` (fenêtres de départ conseillées), ces deux derniers lus par le
-//! bloc `Plan` de home-rules. À 21:00 locale, la prévision et le plan du lendemain sont
+//! `santuario/plan/energie`, `santuario/plan/chauffe-eau` (créneaux de chauffe),
+//! `santuario/plan/lave-linge` (fenêtres de départ conseillées) et `santuario/plan/shorai`
+//! (préchauffage avant la fin du soleil), ces trois derniers lus par le bloc `Plan` de
+//! home-rules. À 21:00 locale, la prévision et le plan du lendemain sont
 //! archivés ; à partir de 01:00, la veille est notée (MAE, biais), rejouée (compte rendu
 //! d'ombre) et les modèles sont recalés. Le service ne commande rien.
 
@@ -157,6 +158,7 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
         ("santuario/plan/energie", c.message_plan()),
         ("santuario/plan/chauffe-eau", c.message_plan_chauffe_eau()),
         ("santuario/plan/lave-linge", c.message_plan_lave_linge()),
+        ("santuario/plan/shorai", c.message_plan_shorai()),
     ];
     drop(c);
     for (sujet, m) in messages {

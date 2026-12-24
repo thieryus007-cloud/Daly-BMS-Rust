@@ -25,7 +25,7 @@ use tokio::sync::{broadcast, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
-use crate::config::WaterHeaterConfig;
+use crate::config::{ToshibaAcConfig, WaterHeaterConfig};
 use crate::http_clients::lg_thinq::LgThinqClient;
 use crate::types::{EnergyState, LiveEvent, WaterHeaterMode, WaterHeaterRuleStatus};
 use chrono::{DateTime, Utc};
@@ -36,6 +36,7 @@ struct ServerState {
     state:       Arc<RwLock<EnergyState>>,
     lg:          Option<Arc<LgThinqClient>>,
     wh_cfg:      Arc<RwLock<WaterHeaterConfig>>,
+    ta_cfg:      Arc<RwLock<ToshibaAcConfig>>,
 }
 
 pub async fn serve(
@@ -44,8 +45,9 @@ pub async fn serve(
     state: Arc<RwLock<EnergyState>>,
     lg: Option<Arc<LgThinqClient>>,
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
+    ta_cfg: Arc<RwLock<ToshibaAcConfig>>,
 ) {
-    let srv = ServerState { tx: live_tx, state, lg, wh_cfg };
+    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg };
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -129,6 +131,9 @@ async fn wh_set_mode_handler(
 
 /// Clés lues une seule fois au démarrage : les modifier exige un redémarrage du service.
 const RESTART_ONLY_KEYS: [&str; 3] = ["keepalive_secs", "vm_url", "decision_topic"];
+/// Seules clés de `[energy_manager.toshiba_ac]` rechargées à chaud (interrupteur de la phase 6) ;
+/// les autres exigent un redémarrage.
+const TOSHIBA_HOT_KEYS: [&str; 2] = ["pilotes", "decision_max_age_secs"];
 
 #[derive(Deserialize, Default)]
 struct ReloadRequest {
@@ -148,9 +153,11 @@ fn config_changes(old: &serde_json::Value, new: &serde_json::Value) -> Vec<Strin
 }
 
 /// POST /api/v1/em/rules/reload — relit et valide le fichier de config, puis remplace
-/// la section `[energy_manager.water_heater]` en mémoire. Le control_task en prend un
-/// clone à chaque tick → appliqué au prochain cycle (≤ 5 min). Config invalide → 422,
-/// la config en service est conservée.
+/// la section `[energy_manager.water_heater]` en mémoire (`{"name":"water_heater"}`, défaut).
+/// Le control_task en prend un clone à chaque tick → appliqué au prochain cycle (≤ 5 min).
+/// `{"name":"toshiba_ac"}` : seulement `pilotes` et `decision_max_age_secs` de
+/// `[energy_manager.toshiba_ac]`, lus à chaque évaluation des règles Toshiba (≤ 10 s).
+/// Config invalide → 422, la config en service est conservée.
 async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::Bytes) -> Response {
     let req: ReloadRequest = if body.iter().all(|b| b.is_ascii_whitespace()) {
         ReloadRequest::default()
@@ -161,10 +168,10 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
         }
     };
     let name = req.name.as_deref().unwrap_or("water_heater");
-    if name != "water_heater" {
+    if name != "water_heater" && name != "toshiba_ac" {
         return (
             StatusCode::BAD_REQUEST,
-            format!("rechargement non supporté pour « {name} » (disponible : water_heater)"),
+            format!("rechargement non supporté pour « {name} » (disponible : water_heater, toshiba_ac)"),
         )
             .into_response();
     }
@@ -177,6 +184,29 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
         }
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("lecture config : {e}")).into_response(),
     };
+    if name == "toshiba_ac" {
+        let new = loaded.toshiba_ac;
+        let mut cur = srv.ta_cfg.write().await;
+        let as_json = |c: &ToshibaAcConfig| serde_json::to_value(c).unwrap_or(serde_json::Value::Null);
+        let changes = config_changes(&as_json(&cur), &as_json(&new));
+        let restart_required: Vec<String> = changes
+            .iter()
+            .filter_map(|c| c.split(':').next())
+            .filter(|k| !TOSHIBA_HOT_KEYS.contains(k))
+            .map(str::to_string)
+            .collect();
+        cur.pilotes = new.pilotes;
+        cur.decision_max_age_secs = new.decision_max_age_secs;
+        info!("Rules reload toshiba_ac : {} changement(s) {:?}", changes.len(), changes);
+        return Json(serde_json::json!({
+            "status": "ok",
+            "name": "toshiba_ac",
+            "changes": changes,
+            "applied": "pilotes et decision_max_age_secs à la prochaine évaluation des règles (≤ 10 s)",
+            "restart_required": restart_required,
+        }))
+        .into_response();
+    }
     let new = loaded.water_heater;
     let old = srv.wh_cfg.read().await.clone();
     let as_json = |c: &WaterHeaterConfig| serde_json::to_value(c).unwrap_or(serde_json::Value::Null);

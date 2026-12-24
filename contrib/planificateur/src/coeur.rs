@@ -68,6 +68,9 @@ pub struct PlanCourant {
     /// Fenêtres de départ conseillées du lave-linge, une par jour local de l'horizon.
     #[serde(default)]
     pub lave_linge: Vec<Fenetre>,
+    /// Préchauffages des Shorai, au plus un par jour local de l'horizon (`depart_ts` = début).
+    #[serde(default)]
+    pub shorai: Vec<Fenetre>,
 }
 
 /// Fenêtre de départ conseillée d'un cycle lancé à la main.
@@ -449,22 +452,19 @@ impl Coeur {
         };
         let resultat = plan::planifier(&parametres, &pas, soc0, faite);
         let lave_linge = self.fenetres_lave_linge(tz, &parametres, &pas, soc0, faite, &resultat);
-        self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat, lave_linge });
+        let shorai = self.prechauffages_shorai(tz, &parametres, &pas, soc0, faite, &resultat);
+        self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat, lave_linge, shorai });
         Ok(())
     }
 
-    /// Fenêtre de départ du lave-linge pour chaque jour local du plan : départs à partir de
-    /// `lave_linge_debut_h`, cycle fini au plus tard à `lave_linge_fin_h`, rejoués sur le plan
-    /// (chauffe-eau compris).
-    fn fenetres_lave_linge<Tz: TimeZone>(&self, tz: &Tz, parametres: &Parametres, pas: &[Pas], soc0: f64, faite: usize, r: &Resultat) -> Vec<Fenetre> {
-        let c = &self.cfg.plan;
-        let profil = &c.lave_linge_profil_w;
-        let n = profil.len();
-        if n == 0 || pas.len() < n {
-            return Vec::new();
-        }
-        let (min_debut, max_fin) = (c.lave_linge_debut_h * 60, c.lave_linge_fin_h * 60);
+    /// Départs possibles d'une charge de `n` quarts d'heure par jour local : commencée à partir
+    /// de `debut_h`, finie au plus tard à `fin_h` (24 : minuit), indices croissants.
+    fn candidats_par_jour<Tz: TimeZone>(tz: &Tz, pas: &[Pas], n: usize, debut_h: u32, fin_h: u32) -> BTreeMap<NaiveDate, Vec<usize>> {
         let mut jours: BTreeMap<NaiveDate, Vec<usize>> = BTreeMap::new();
+        if n == 0 || pas.len() < n {
+            return jours;
+        }
+        let (min_debut, max_fin) = (debut_h * 60, fin_h * 60);
         for i in 0..=pas.len() - n {
             let (jour, debut) = minute_locale(tz, pas[i].ts - QUART);
             let (jour_fin, fin) = minute_locale(tz, pas[i + n - 1].ts);
@@ -473,8 +473,47 @@ impl Coeur {
                 jours.entry(jour).or_default().push(i);
             }
         }
-        let chauffe: Vec<f64> = r.lignes.iter().map(|l| l.chauffe_w).collect();
         jours
+    }
+
+    /// Préchauffage des Shorai pour chaque jour local du plan : `shorai_prechauffage_w` ajoutés
+    /// pendant `shorai_prechauffage_quarts`, entre `shorai_debut_h` et `shorai_fin_h`, rejoués
+    /// sur le plan (chauffe-eau compris) ; le plus tard des préchauffages couverts par le PV en
+    /// surplus (`shorai_solaire_min_pct`) et sans coût pour le plan (`shorai_cout_max_eur`).
+    fn prechauffages_shorai<Tz: TimeZone>(&self, tz: &Tz, parametres: &Parametres, pas: &[Pas], soc0: f64, faite: usize, r: &Resultat) -> Vec<Fenetre> {
+        let c = &self.cfg.plan;
+        if c.shorai_prechauffage_w <= 0.0 {
+            return Vec::new();
+        }
+        let n = c.shorai_prechauffage_quarts as usize;
+        let profil = vec![c.shorai_prechauffage_w; n];
+        let chauffe: Vec<f64> = r.lignes.iter().map(|l| l.chauffe_w).collect();
+        Self::candidats_par_jour(tz, pas, n, c.shorai_debut_h, c.shorai_fin_h)
+            .values()
+            .filter_map(|candidats| {
+                let d = plan::departs(parametres, pas, soc0, faite, &chauffe, &profil, candidats);
+                let k = plan::plus_tard(&d, c.shorai_solaire_min_pct, c.shorai_cout_max_eur)?;
+                let debut = pas[d[k].i].ts - QUART;
+                Some(Fenetre {
+                    debut_ts: debut,
+                    fin_ts: pas[d[k].i + n - 1].ts,
+                    depart_ts: debut,
+                    cout_eur: d[k].cout_eur,
+                    solaire_pct: d[k].solaire_pct,
+                    ecretage_evite_wh: d[k].ecretage_evite_wh,
+                })
+            })
+            .collect()
+    }
+
+    /// Fenêtre de départ du lave-linge pour chaque jour local du plan : départs à partir de
+    /// `lave_linge_debut_h`, cycle fini au plus tard à `lave_linge_fin_h`, rejoués sur le plan
+    /// (chauffe-eau compris).
+    fn fenetres_lave_linge<Tz: TimeZone>(&self, tz: &Tz, parametres: &Parametres, pas: &[Pas], soc0: f64, faite: usize, r: &Resultat) -> Vec<Fenetre> {
+        let c = &self.cfg.plan;
+        let profil = &c.lave_linge_profil_w;
+        let chauffe: Vec<f64> = r.lignes.iter().map(|l| l.chauffe_w).collect();
+        Self::candidats_par_jour(tz, pas, profil.len(), c.lave_linge_debut_h, c.lave_linge_fin_h)
             .values()
             .filter_map(|candidats| {
                 let d = plan::departs(parametres, pas, soc0, faite, &chauffe, profil, candidats);
@@ -728,6 +767,7 @@ impl Coeur {
             "ecretage_evite_w": col(|l| l.ecretage_evite_w),
             "etat": r.lignes.iter().map(|l| l.etat.clone()).collect::<Vec<_>>(),
             "lave_linge": p.lave_linge,
+            "shorai": p.shorai,
         })
     }
 
@@ -863,6 +903,41 @@ impl Coeur {
         )
     }
 
+    /// Message MQTT retenu `santuario/plan/shorai` (schéma `santuario.plan.appareil/1`, `nature`
+    /// « prechauffage ») : créneaux de préchauffage des Shorai, au plus un par jour local de
+    /// l'horizon, avec la puissance ajoutée, le coût pour le plan, la part solaire et le PV
+    /// qu'ils évitent d'écrêter. Publié même sans créneau (plan valide, pas de préchauffage) ;
+    /// rien sans puissance de préchauffage configurée.
+    pub fn message_plan_shorai(&self) -> Option<String> {
+        let p = self.plan.as_ref()?;
+        let c = &self.cfg.plan;
+        if c.shorai_prechauffage_w <= 0.0 {
+            return None;
+        }
+        let l = &p.resultat.lignes;
+        let (premier, dernier) = (l.first()?, l.last()?);
+        let creneaux: Vec<Value> = p
+            .shorai
+            .iter()
+            .map(|f| {
+                json!({
+                    "debut_ts": f.debut_ts, "fin_ts": f.fin_ts, "puissance_w": arrondi(c.shorai_prechauffage_w),
+                    "cout_eur": (f.cout_eur * 1000.0).round() / 1000.0, "solaire_pct": arrondi(f.solaire_pct),
+                    "ecretage_evite_wh": arrondi(f.ecretage_evite_wh),
+                })
+            })
+            .collect();
+        Some(
+            json!({
+                "schema": SCHEMA_PLAN_APPAREIL, "appareil": "shorai", "nature": "prechauffage", "emis_ts": p.emis_ts, "pas_s": QUART,
+                "debut_ts": premier.ts - QUART, "fin_ts": dernier.ts,
+                "duree_s": i64::from(c.shorai_prechauffage_quarts) * QUART,
+                "creneaux": creneaux,
+            })
+            .to_string(),
+        )
+    }
+
     pub fn purger<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<usize> {
         let avant = maintenant - i64::from(self.cfg.stockage.retention_jours) * 86_400;
         let jour = date_de(tz, avant).format("%Y-%m-%d").to_string();
@@ -970,6 +1045,18 @@ mod tests {
             assert!(f["solaire_pct"].as_f64().unwrap() > 99.0 && f["puissance_w"] == 1550.0, "{f}");
         }
         assert_eq!(c.json_plan()["lave_linge"].as_array().unwrap().len(), fen.len());
+        // Préchauffage des Shorai : au plus un par jour, 3 h entre 10:00 et 17:00, couvert par
+        // le PV en surplus et sans coût pour le plan ; le plus tard possible.
+        let sh: Value = serde_json::from_str(&c.message_plan_shorai().unwrap()).unwrap();
+        assert_eq!((sh["appareil"].as_str(), sh["nature"].as_str(), sh["duree_s"].as_i64()), (Some("shorai"), Some("prechauffage"), Some(12 * QUART)));
+        let pre = sh["creneaux"].as_array().unwrap();
+        assert!((1..=2).contains(&pre.len()), "{sh}");
+        for f in pre {
+            let (d, z) = (f["debut_ts"].as_i64().unwrap(), f["fin_ts"].as_i64().unwrap());
+            assert!(z - d == 12 * QUART && h(d) >= 10.0 && h(z - QUART) + 0.25 <= 17.0, "{f}");
+            assert!(f["solaire_pct"].as_f64().unwrap() >= 90.0 && f["cout_eur"].as_f64().unwrap() <= 0.0 && f["puissance_w"] == 250.0, "{f}");
+        }
+        assert_eq!(c.json_plan()["shorai"].as_array().unwrap().len(), pre.len());
         // Archive du lendemain à 21:00, puis note et ombre de ce jour une fois « vécu ».
         let soir = debut + 3 * 86_400 + 21 * 3600 + 60;
         c.prevoir(&tz, soir).unwrap();

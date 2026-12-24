@@ -299,6 +299,24 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
 - **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et seuils,
   priorités et créneaux de chaque unité (*Enregistrer* ne change ni les modes ni les
   suspensions).
+- **Pilote par unité** (`[energy_manager.toshiba_ac] pilotes`, toutes les unités sur
+  `energy-manager` par défaut) : une unité en `automatismes` suit la décision de home-rules
+  (programme `shorai-3x-programme`, `santuario/home-rules/decision/toshiba:<unité>` :
+  action `on`, `off` ou `free` et réglages imposés) à la place de son créneau, si cette
+  décision vient d'un automatisme **actif**, a au plus `decision_max_age_secs` (180 s) et
+  n'a que des valeurs acceptées par la règle. Sinon, **retour automatique** au créneau,
+  signalé une fois dans le journal (`retour aux règles d'energy-manager (raison)`) et dans le
+  statut. Les garde-fous restent ceux de la règle : mode Manuel, suspension, hors saison,
+  unité hors ligne, budget (délestage, démarrages échelonnés), préparation avant la mise en
+  marche, réglages refusés, et au moins 20 min entre deux changements de préréglage en
+  marche. Statut de l'unité : `pilote`, `source` (`automatismes` ou `energy-manager`),
+  `retour` (raison du retour au créneau), `decision` (raison et programme) ; texte suivi de
+  « · décision de home-rules » ou « · retour aux règles d'energy-manager (…) ». Bascule :
+  `pilotes = { Shorai-33 = "automatismes" }` sous `[energy_manager.toshiba_ac]` dans
+  `/etc/daly-bms/config.toml`, puis
+  `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"toshiba_ac"}'`
+  (pris en compte en 10 s au plus) ; retour : unité retirée de `pilotes`, puis même commande.
+  Seules les unités de `zones` sont acceptées.
 
 Technique :
 
@@ -311,6 +329,7 @@ Technique :
 | Capteur de pièce | `santuario/toshiba_rules/room/<node>` (°C, retenu) → redb `toshiba_room_temp_c` ; capteur de régulation par créneau : `reg_sensor` = absent (pièce) / `unit` / `max` |
 | Historique | redb `toshiba_ac_preset_code`, `toshiba_ac_mode_code`, `toshiba_ac_current_temp_c`, `toshiba_ac_target_temp_c`, `toshiba_ac_power` par `zone` ; puissance `tasmota_power_w{id="1"}` |
 | Journal | `journalctl -u energy-manager \| grep 'règle'` ; chaque changement fait depuis la page ou l'API est aussi journalisé par daly-bms-server avec son origine (page ou API, adresse du client, navigateur) |
+| Pilote (phase 6) | `pilotes` (par unité : `energy-manager` ou `automatismes`) et `decision_max_age_secs` (180 s), rechargeables (`POST /api/v1/em/rules/reload` `{"name":"toshiba_ac"}`) ; `decision_prefix` (`santuario/home-rules/decision/toshiba:`, redémarrage requis) |
 | Événements du socle | `santuario/socle/evenements/daly-bms-server` (changements de réglage, commandes de la page) et `…/energy-manager` (décision et commande, même trace) ; journal 30 jours dans `santuario-collecteur`, lu par la fiche de l'appareil (home-rules) et l'outil MCP `expliquer_decision` |
 
 ## 9. Hors périmètre (suites éventuelles)

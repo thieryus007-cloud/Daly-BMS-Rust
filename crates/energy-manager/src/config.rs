@@ -578,7 +578,7 @@ fn default_true() -> bool { true }
 // Toshiba climatiseurs (télémétrie lecture seule ; contrôle opt-in futur)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ToshibaAcConfig {
     /// Active le module (souscription `santuario/toshiba/+/state`).
     #[serde(default)]
@@ -607,12 +607,57 @@ pub struct ToshibaAcConfig {
     /// Tasmota mesurant l'unité extérieure (budget de puissance des règles).
     #[serde(default = "default_toshiba_tasmota_id")]
     pub tasmota_id: String,
+    /// Pilote de chaque unité (phase 6 du socle) : absente = `energy-manager` (ses règles) ;
+    /// `automatismes` = applique la décision de home-rules lue sur `decision_prefix` + unité
+    /// si elle vient d'un automatisme actif et a au plus `decision_max_age_secs`, sinon retour
+    /// automatique aux règles. Garde-fous gardés dans les deux cas. Rechargeable à chaud.
+    #[serde(default)]
+    pub pilotes: std::collections::BTreeMap<String, crate::logic::water_heater::decision::Pilote>,
+    /// Préfixe du sujet MQTT de la décision d'une unité (lu au démarrage : abonnement aux
+    /// unités de `zones` et de `pilotes`).
+    #[serde(default = "default_toshiba_decision_prefix")]
+    pub decision_prefix: String,
+    /// Âge maximal de la décision (s) ; au-delà, retour aux règles. Défaut : 180 (trois
+    /// périodes de publication de 60 s). Rechargeable à chaud.
+    #[serde(default = "default_toshiba_decision_max_age_secs")]
+    pub decision_max_age_secs: u64,
+}
+
+impl ToshibaAcConfig {
+    /// Interrupteur des unités (phase 6) : unités connues, sujet sans joker, âge ≥ 60 s.
+    pub fn validate_pilotage(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.decision_max_age_secs >= 60,
+            "config invalide : `toshiba_ac.decision_max_age_secs` doit être ≥ 60 (une période de publication)"
+        );
+        anyhow::ensure!(
+            !self.decision_prefix.is_empty() && !self.decision_prefix.contains(['+', '#']),
+            "config invalide : `toshiba_ac.decision_prefix` doit être un préfixe de sujet sans joker"
+        );
+        for unite in self.pilotes.keys() {
+            anyhow::ensure!(
+                self.zones.contains(unite),
+                "config invalide : `toshiba_ac.pilotes` : unité « {unite} » absente de `zones`"
+            );
+        }
+        Ok(())
+    }
+
+    /// Sujets des décisions de home-rules : une par unité de `zones` et de `pilotes`.
+    pub fn decision_topics(&self) -> Vec<String> {
+        let mut unites: Vec<&String> = self.zones.iter().chain(self.pilotes.keys()).collect();
+        unites.sort();
+        unites.dedup();
+        unites.into_iter().map(|u| format!("{}{u}", self.decision_prefix)).collect()
+    }
 }
 
 fn default_toshiba_stale_secs() -> u64 { 300 }
 fn default_eco_after_secs() -> u64 { 0 }
 fn default_off_after_secs() -> u64 { 300 }
 fn default_toshiba_tasmota_id() -> String { "tongou_3BC764".into() }
+fn default_toshiba_decision_prefix() -> String { "santuario/home-rules/decision/toshiba:".into() }
+fn default_toshiba_decision_max_age_secs() -> u64 { 180 }
 
 impl Default for ToshibaAcConfig {
     fn default() -> Self {
@@ -625,6 +670,9 @@ impl Default for ToshibaAcConfig {
             off_after_secs: default_off_after_secs(),
             rules_enabled: false,
             tasmota_id: default_toshiba_tasmota_id(),
+            pilotes: Default::default(),
+            decision_prefix: default_toshiba_decision_prefix(),
+            decision_max_age_secs: default_toshiba_decision_max_age_secs(),
         }
     }
 }
@@ -731,6 +779,7 @@ impl EnergyManagerConfig {
                 );
             }
         }
+        self.toshiba_ac.validate_pilotage()?;
         Ok(())
     }
 }
@@ -764,5 +813,37 @@ mod mppt_list_tests {
     #[test]
     fn uses_mppt_instances_deduplicated_in_order() {
         assert_eq!(parse("mppt_instances = [289, 273, 289, 290]").mppt_list(), vec![289, 273, 290]);
+    }
+}
+
+#[cfg(test)]
+mod toshiba_pilotage_tests {
+    use super::ToshibaAcConfig;
+    use crate::logic::water_heater::decision::Pilote;
+
+    fn parse(extra: &str) -> ToshibaAcConfig {
+        toml::from_str(&format!("enabled = true\nzones = [\"Shorai-31\", \"Shorai-32\"]\n{extra}")).unwrap()
+    }
+
+    #[test]
+    fn pilotes_par_unite() {
+        let c = parse("");
+        assert!(c.pilotes.is_empty(), "défaut : règles d'energy-manager pour toutes les unités");
+        assert_eq!(c.decision_max_age_secs, 180);
+        assert_eq!(
+            c.decision_topics(),
+            vec![
+                "santuario/home-rules/decision/toshiba:Shorai-31".to_string(),
+                "santuario/home-rules/decision/toshiba:Shorai-32".to_string(),
+            ]
+        );
+        c.validate_pilotage().unwrap();
+        let c = parse("pilotes = { Shorai-32 = \"automatismes\" }");
+        assert_eq!(c.pilotes.get("Shorai-32"), Some(&Pilote::Automatismes));
+        c.validate_pilotage().unwrap();
+        assert!(parse("pilotes = { Shorai-33 = \"automatismes\" }").validate_pilotage().is_err(), "unité hors zones");
+        assert!(parse("decision_max_age_secs = 30").validate_pilotage().is_err());
+        assert!(parse("decision_prefix = \"santuario/+/toshiba:\"").validate_pilotage().is_err());
+        assert!(toml::from_str::<ToshibaAcConfig>("pilotes = { Shorai-32 = \"auto\" }").is_err(), "valeur inconnue refusée");
     }
 }

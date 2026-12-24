@@ -14,11 +14,16 @@
 //!   `santuario/toshiba/presence/<zone>` (pont `bridge/aqara-fp2-mqtt`) et, au tick 1 Hz,
 //!   émet une commande `santuario/toshiba/<zone>/command` **uniquement sur changement**
 //!   d'action (ECO dès absence, OFF après N min, rallumage au retour — cf. plan §18).
+//! - **Décision de home-rules** (phase 6 du socle, [`decision`]) : lue sur
+//!   `santuario/home-rules/decision/toshiba:<unité>` ; appliquée à la place du créneau pour
+//!   les unités au pilote `automatismes` (`toshiba_ac.pilotes`, rechargeable à chaud), si elle
+//!   est fraîche et vient d'un automatisme actif, sinon retour automatique aux règles.
 //!
 //! La logique est **pure et testée** dans [`rules`] et [`schedule`] ; cette boucle ne
 //! fait que l'alimenter et publier. Modèle : `logic/deye_command` (tick + MQTT dans un
 //! `select!`).
 
+pub mod decision;
 pub mod evenements;
 pub mod rules;
 pub mod schedule;
@@ -38,7 +43,7 @@ use rules::{
     parse_presence_zone, parse_zone, presence_command_json, snapshot_from_payload,
     PresenceControl, PresencePayload, ToshibaStatePayload,
 };
-use schedule::{Engine, RulesConfig, UnitObs};
+use schedule::{Engine, Pilotage, RulesConfig, UnitObs};
 
 /// Configuration des règles (retenue, écrite par la page /dashboard/toshiba).
 pub const RULES_CONFIG_TOPIC: &str = "santuario/toshiba_rules/config";
@@ -65,10 +70,19 @@ pub fn rules_subscriptions(cfg: &ToshibaAcConfig) -> Vec<String> {
     if !cfg.tasmota_id.is_empty() {
         v.push(format!("tele/{}/SENSOR", cfg.tasmota_id));
     }
+    // Décisions de home-rules (appliquées aux unités au pilote `automatismes`).
+    v.extend(cfg.decision_topics());
     v
 }
 
-pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
+/// `partage` : la même section, rechargeable à chaud (`pilotes`, `decision_max_age_secs`),
+/// lue à chaque évaluation des règles.
+pub async fn spawn(
+    cfg: ToshibaAcConfig,
+    partage: Arc<RwLock<ToshibaAcConfig>>,
+    bus: AppBus,
+    state: Arc<RwLock<EnergyState>>,
+) {
     if !cfg.enabled {
         debug!("toshiba_ac désactivé (energy_manager.toshiba_ac.enabled=false)");
         return;
@@ -81,9 +95,10 @@ pub async fn spawn(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergySt
         eco_after_secs = cfg.eco_after_secs,
         off_after_secs = cfg.off_after_secs,
         stale_after_secs = cfg.stale_after_secs,
+        pilotes = ?cfg.pilotes,
         "toshiba_ac activé"
     );
-    crate::supervise::spawn_critical(run(cfg, bus, state));
+    crate::supervise::spawn_critical(run(cfg, partage, bus, state));
 }
 
 /// Température de pièce : `15.3`, `"15.3"` ou `{"temperature": 15.3}` ; plage -20..50 °C.
@@ -103,7 +118,26 @@ fn tasmota_power(payload: &serde_json::Value) -> Option<f64> {
     payload.get("ENERGY")?.get("Power")?.as_f64()
 }
 
-async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
+/// Pilotage de chaque unité au pilote `automatismes` : décision applicable ou retour aux
+/// règles ; les unités au pilote `energy-manager` n'y figurent pas.
+fn pilotage(
+    cfg: &ToshibaAcConfig,
+    decisions: &BTreeMap<String, decision::Decision>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> BTreeMap<String, Pilotage> {
+    cfg.pilotes
+        .iter()
+        .filter_map(|(unite, pilote)| {
+            match decision::choisir(*pilote, decisions.get(unite), now, cfg.decision_max_age_secs) {
+                Ok(d) => Some((unite.clone(), Pilotage::Decision(d.applied()))),
+                Err(Some(why)) => Some((unite.clone(), Pilotage::Retour(why))),
+                Err(None) => None,
+            }
+        })
+        .collect()
+}
+
+async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
     let mut rx = bus.subscribe_mqtt();
     let mut control = PresenceControl::default();
     // Pilote 1 Hz : ré-évalue la présence et émet les commandes changées. La branche
@@ -118,6 +152,12 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
     let mut rules_cfg_error: Option<String> = None;
     let mut bootstrapped = false;
     let mut obs: BTreeMap<String, UnitObs> = BTreeMap::new();
+    // Dernière décision de home-rules par unité, et sujets lus (unités de `zones` et de `pilotes`).
+    let mut decisions: BTreeMap<String, decision::Decision> = BTreeMap::new();
+    let decision_topics = cfg.decision_topics();
+    let mut refusees: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    // Source de chaque unité au pilote `automatismes` au tick précédent : changement journalisé.
+    let mut sources: BTreeMap<String, &'static str> = BTreeMap::new();
 
     loop {
         tokio::select! {
@@ -145,7 +185,32 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                 let Some(rc) = rules_cfg.as_ref() else { continue };
                 let now = chrono::Utc::now();
                 let local = chrono::Local::now().naive_local();
-                let (cmds, mut status) = engine.tick(rc, &obs, now, local);
+                let pil = pilotage(&*partage.read().await, &decisions, now);
+                for unite in pil.keys().chain(sources.keys()).cloned().collect::<std::collections::BTreeSet<_>>() {
+                    let source = match pil.get(&unite) {
+                        Some(Pilotage::Decision(_)) => "automatismes",
+                        Some(Pilotage::Retour(_)) => "retour",
+                        None => "energy-manager",
+                    };
+                    if sources.get(&unite).copied().unwrap_or("energy-manager") != source {
+                        match pil.get(&unite) {
+                            Some(Pilotage::Decision(a)) => info!(
+                                "toshiba_ac[{unite}] pilote automatismes — décision de home-rules appliquée (automatisme {})",
+                                a.automatisme.as_deref().unwrap_or("?")
+                            ),
+                            Some(Pilotage::Retour(why)) => {
+                                warn!("toshiba_ac[{unite}] pilote automatismes — retour aux règles d'energy-manager ({why})")
+                            }
+                            None => info!("toshiba_ac[{unite}] pilote energy-manager — règles d'energy-manager"),
+                        }
+                    }
+                    if source == "energy-manager" {
+                        sources.remove(&unite);
+                    } else {
+                        sources.insert(unite, source);
+                    }
+                }
+                let (cmds, mut status) = engine.tick_pilote(rc, &obs, &pil, now, local);
                 status.config_error = rules_cfg_error.clone();
                 for c in cmds {
                     info!("toshiba_ac[{}] règle → commande {}", c.node, c.payload);
@@ -198,6 +263,29 @@ async fn run(cfg: ToshibaAcConfig, bus: AppBus, state: Arc<RwLock<EnergyState>>)
                 }
 
                 if cfg.rules_enabled {
+                    // 1b) Décision de home-rules : un message vide ou illisible efface la
+                    //     précédente (rien d'inconnu n'est appliqué).
+                    if decision_topics.contains(&msg.topic) {
+                        let unite = msg.topic[cfg.decision_prefix.len()..].to_string();
+                        if msg.payload.is_empty() {
+                            decisions.remove(&unite);
+                        } else {
+                            match decision::parse(&msg.payload) {
+                                Ok(d) => {
+                                    refusees.remove(&unite);
+                                    decisions.insert(unite, d);
+                                }
+                                Err(e) => {
+                                    decisions.remove(&unite);
+                                    // Une fois par unité jusqu'à la prochaine décision lisible.
+                                    if refusees.insert(unite.clone()) {
+                                        warn!("toshiba_ac[{unite}] décision de home-rules ignorée ({e})");
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // 2) Disponibilité (LWT) d'une unité.
                     if let Some(zone) = msg
                         .topic

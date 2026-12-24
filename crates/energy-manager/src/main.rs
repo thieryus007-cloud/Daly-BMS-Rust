@@ -71,6 +71,9 @@ async fn main() -> anyhow::Result<()> {
     // /api/rules-status, et le poller LG y lit `temp_max_c` pour ancrer le chrono
     // « cuve à température cible ». Modifier les seuils nécessite un redémarrage.
     let wh_cfg = Arc::new(RwLock::new(cfg.water_heater.clone()));
+    // Section Toshiba partagée : `pilotes` et `decision_max_age_secs` rechargeables à chaud
+    // (POST /api/v1/em/rules/reload {"name":"toshiba_ac"}).
+    let ta_cfg = Arc::new(RwLock::new(cfg.toshiba_ac.clone()));
 
     // --- LG ThinQ client ---
     let lg_client = http_clients::lg_thinq::spawn_poller(
@@ -96,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
     logic::smartshunt::spawn(vic.clone(), bus.clone(), state.clone()).await;
     logic::irradiance::spawn(bus.clone(), state.clone(), cfg.solar.bms_server_url.clone()).await;
     logic::tasmota::spawn(vic.clone(), bus.clone(), state.clone()).await;
-    logic::toshiba_ac::spawn(cfg.toshiba_ac.clone(), bus.clone(), state.clone()).await;
+    logic::toshiba_ac::spawn(cfg.toshiba_ac.clone(), ta_cfg.clone(), bus.clone(), state.clone()).await;
     logic::switch_ats::spawn(bus.clone(), state.clone()).await;
     logic::platform::spawn(cfg.platform.clone(), bus.clone()).await;
     logic::charge_current::spawn(vic.clone(), cfg.charge_current.clone(), bus.clone(), state.clone()).await;
@@ -112,8 +115,9 @@ async fn main() -> anyhow::Result<()> {
     let srv_state    = state.clone();
     let srv_lg       = lg_arc.clone();
     let srv_wh_cfg   = wh_cfg.clone();
+    let srv_ta_cfg   = ta_cfg.clone();
     supervise::spawn_critical(async move {
-        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg).await;
+        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg).await;
     });
 
     // --- Module monitoring Pi5 (métriques système + tokio).

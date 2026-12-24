@@ -53,13 +53,23 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      part du départ le moins cher et garde les départs voisins à moins de
      `lave_linge_marge_eur` de plus. Elle donne aussi la part du cycle couverte par le PV en
      surplus et l'écrêtage évité. Une fenêtre par jour local.
+   - **Shorai** (préchauffage avant la fin du soleil) : hors de l'optimisation. La puissance
+     ajoutée par le préchauffage (`shorai_prechauffage_w`, pendant
+     `shorai_prechauffage_quarts`) est rejouée de même, du début possible
+     (`shorai_debut_h`) à la fin au plus tard (`shorai_fin_h`). Est retenu le plus tard des
+     préchauffages couverts au moins à `shorai_solaire_min_pct` par le PV en surplus et
+     n'ajoutant pas plus de `shorai_cout_max_eur` au plan (0 : PV sinon écrêté, ou surplus
+     dont la batterie n'a pas besoin pour le SOC visé du soir). Au plus un par jour local.
 5. **Publication.** Messages retenus, QoS 1 :
    - `santuario/plan/prevision` (schéma `santuario.prevision/1`) ;
    - `santuario/plan/energie` (schéma `santuario.plan/1`, `mode = "ombre"`) ;
    - `santuario/plan/chauffe-eau` (schéma `santuario.plan.appareil/1`) : créneaux de chauffe ;
    - `santuario/plan/lave-linge` (même schéma, `nature = "depart"`) : fenêtres de départ
      conseillées, avec meilleur départ (`depart_ts`), coût ajouté, part solaire, énergie et
-     durée du cycle.
+     durée du cycle ;
+   - `santuario/plan/shorai` (même schéma, `nature = "prechauffage"`) : créneaux de
+     préchauffage, avec puissance ajoutée, coût, part solaire, écrêtage évité et durée
+     (`duree_s`) ; publié aussi sans créneau.
 
    Les plans d'appareil sont lus par le bloc `Plan` de home-rules.
 6. **21:00 locale.** La prévision et le plan du lendemain sont archivés. C'est la
@@ -95,8 +105,8 @@ avec les outils `prevision` et `plan_energie`.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
   sur `passe_h` heures (336 au plus), réel et prévision de la veille.
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,
-  consommation, chauffe, batterie, SOC, écrêtage, état), résumé, hypothèses et fenêtres de
-  départ du lave-linge (`lave_linge`).
+  consommation, chauffe, batterie, SOC, écrêtage, état), résumé, hypothèses, fenêtres de
+  départ du lave-linge (`lave_linge`) et préchauffages des Shorai (`shorai`).
 - `GET /api/v1/plan/qualite?jours=` : notes quotidiennes.
 - `GET /api/v1/plan/ombre?jours=` : comptes rendus d'ombre, et plan du jour face à la chauffe
   et au SOC réels.

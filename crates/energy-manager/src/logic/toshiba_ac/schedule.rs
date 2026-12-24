@@ -619,6 +619,10 @@ struct UnitRt {
     fix_tries: BTreeMap<String, FixTry>,
     /// Réglages refusés déjà signalés dans les événements.
     refused_logged: Vec<String>,
+    /// Préréglage visé en marche et heure de son dernier changement (garde-fou des
+    /// bascules de préréglage d'une décision de home-rules).
+    preset_cible: Option<String>,
+    preset_cible_at: Option<DateTime<Utc>>,
 }
 
 /// Envois d'un même réglage restés sans effet. Oublié dès que le réglage est relu, que la
@@ -673,6 +677,41 @@ pub struct UnitStatus {
     pub room_src: Option<String>,
     /// Ce que fait la règle, en clair.
     pub text: String,
+    /// Pilote `automatismes` (`toshiba_ac.pilotes`) : absent pour une unité pilotée par les
+    /// règles d'energy-manager.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pilote: Option<String>,
+    /// Source de l'action et des réglages : `automatismes` (décision de home-rules) ou
+    /// `energy-manager` (retour aux règles) ; absent sans pilote `automatismes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Raison du retour aux règles (pilote `automatismes`, décision non applicable).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retour: Option<String>,
+    /// Raison de la décision appliquée et automatisme qui l'a publiée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
+}
+
+/// Décision d'un automatisme appliquée à une unité à la place de son créneau (pilote
+/// `automatismes`, décision fraîche d'un automatisme actif : cf. [`super::decision`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    /// `On`, `Off` ou `Free`.
+    pub action: SlotAction,
+    /// Réglages imposés d'une action `On` (préréglage de relance déjà choisi par home-rules).
+    pub settings: RunSettings,
+    pub raison: String,
+    pub automatisme: Option<String>,
+}
+
+/// Pilotage d'une unité au tick ; une unité absente de la table suit les règles.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pilotage {
+    /// Décision applicable : remplace l'action et les réglages du créneau.
+    Decision(Applied),
+    /// Pilote `automatismes` sans décision applicable : retour aux règles (raison).
+    Retour(String),
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -761,11 +800,26 @@ impl Engine {
             .is_none_or(|t| (now - t).num_seconds() >= CMD_GAP_S)
     }
 
-    /// Évalue toutes les règles. `local` = heure locale (Europe/Paris sur le Pi5).
+    /// Évalue toutes les règles, toutes les unités suivant leurs créneaux. `local` = heure
+    /// locale (Europe/Paris sur le Pi5).
+    #[cfg(test)]
     pub fn tick(
         &mut self,
         cfg: &RulesConfig,
         obs: &BTreeMap<String, UnitObs>,
+        now: DateTime<Utc>,
+        local: NaiveDateTime,
+    ) -> (Vec<Cmd>, Status) {
+        self.tick_pilote(cfg, obs, &BTreeMap::new(), now, local)
+    }
+
+    /// Évalue toutes les règles. `pilotage` : unités au pilote `automatismes` (décision
+    /// applicable ou retour aux règles) ; les autres suivent leurs créneaux.
+    pub fn tick_pilote(
+        &mut self,
+        cfg: &RulesConfig,
+        obs: &BTreeMap<String, UnitObs>,
+        pilotage: &BTreeMap<String, Pilotage>,
         now: DateTime<Utc>,
         local: NaiveDateTime,
     ) -> (Vec<Cmd>, Status) {
@@ -804,7 +858,35 @@ impl Engine {
                 room_temp_c: ref_t,
                 room_src: Some(ref_src.to_string()),
                 text: String::new(),
+                pilote: None,
+                source: None,
+                retour: None,
+                decision: None,
             };
+            // Pilote `automatismes` : décision de home-rules ou retour aux règles.
+            let applied = match pilotage.get(node) {
+                Some(Pilotage::Decision(a)) => Some(a),
+                _ => None,
+            };
+            let pil_note = match pilotage.get(node) {
+                Some(Pilotage::Decision(a)) => {
+                    st.source = Some("automatismes".into());
+                    st.decision = Some(match &a.automatisme {
+                        Some(n) => format!("{} ({n})", a.raison),
+                        None => a.raison.clone(),
+                    });
+                    " · décision de home-rules".to_string()
+                }
+                Some(Pilotage::Retour(why)) => {
+                    st.source = Some("energy-manager".into());
+                    st.retour = Some(why.clone());
+                    format!(" · retour aux règles d'energy-manager ({why})")
+                }
+                None => String::new(),
+            };
+            if pilotage.contains_key(node) {
+                st.pilote = Some("automatismes".into());
+            }
             if mode == UnitMode::Manual {
                 st.text = "Mode manuel : la règle ne fait rien".into();
                 self.release(node);
@@ -822,7 +904,7 @@ impl Engine {
                 status.insert(node.clone(), st);
                 continue;
             };
-            let action = slot.action;
+            let action = applied.map_or(slot.action, |a| a.action);
             st.action = Some(action);
             st.until = Some(next.format("%H:%M").to_string());
 
@@ -856,7 +938,7 @@ impl Engine {
             match action {
                 SlotAction::Free => {
                     self.release(node);
-                    st.text = format!("Libre jusqu'à {}", next.format("%H:%M"));
+                    st.text = format!("Libre jusqu'à {}{pil_note}", next.format("%H:%M"));
                 }
                 SlotAction::Off => {
                     self.release(node);
@@ -865,16 +947,40 @@ impl Engine {
                         if self.can_cmd(node, now) {
                             cmds.push(Cmd { node: node.clone(), payload: CMD_OFF.into() });
                             self.units.entry(node.clone()).or_default().last_cmd_at = Some(now);
-                            self.event(now, node, format!("Arrêt (créneau arrêt jusqu'à {}){tag}", next.format("%H:%M")));
+                            let why = match applied {
+                                Some(a) => format!("décision de home-rules : {}", a.raison),
+                                None => format!("créneau arrêt jusqu'à {}", next.format("%H:%M")),
+                            };
+                            self.event(now, node, format!("Arrêt ({why}){tag}"));
                         }
                     } else {
-                        st.text = format!("Arrêtée jusqu'à {}", next.format("%H:%M"));
+                        st.text = format!("Arrêtée jusqu'à {}{pil_note}", next.format("%H:%M"));
                     }
                 }
                 SlotAction::Eco50 | SlotAction::On => {
-                    let mut rs = slot.run_settings().unwrap_or_default();
+                    let mut rs = match applied {
+                        Some(a) => a.settings.clone(),
+                        None => slot.run_settings().unwrap_or_default(),
+                    };
                     let mut reg_note = String::new();
-                    if let Some(reg) = slot.regulation() {
+                    // Décision de home-rules : le préréglage (relance comprise) vient de
+                    // l'automatisme ; energy-manager garde au moins REG_MIN_DWELL_S entre deux
+                    // bascules de préréglage en marche (chaque bascule arrête le compresseur).
+                    if applied.is_some() {
+                        let rt = self.units.entry(node.clone()).or_default();
+                        if let (Some(want), Some(prev), Some(at)) = (rs.preset.clone(), rt.preset_cible.clone(), rt.preset_cible_at) {
+                            let left = REG_MIN_DWELL_S - (now - at).num_seconds();
+                            if on && want != prev && left > 0 {
+                                rs.preset = Some(prev);
+                                reg_note = format!(
+                                    " · préréglage {want} de la décision dans {} min (au moins {} min entre deux bascules)",
+                                    (left + 59) / 60,
+                                    REG_MIN_DWELL_S / 60
+                                );
+                            }
+                        }
+                    }
+                    if let Some(reg) = slot.regulation().filter(|_| applied.is_none()) {
                         let (ref_t, ref_src) = o.reg_temp(now, &reg.sensor);
                         st.room_temp_c = ref_t;
                         st.room_src = Some(ref_src.clone());
@@ -911,6 +1017,13 @@ impl Engine {
                             ref_t.map_or("indisponible".into(), |t| format!("{t:.1} °C")),
                             if rt.reg_boost { " (relance)" } else { "" }
                         );
+                    }
+                    {
+                        let rt = self.units.entry(node.clone()).or_default();
+                        if rs.preset != rt.preset_cible {
+                            rt.preset_cible_at = rt.preset_cible.as_ref().map(|_| now);
+                            rt.preset_cible = rs.preset.clone();
+                        }
                     }
                     let label = rs.label();
                     if on {
@@ -987,7 +1100,7 @@ impl Engine {
                                 }
                             }
                         } else {
-                            st.text = format!("En marche {label} jusqu'à {}{reg_note}", next.format("%H:%M"));
+                            st.text = format!("En marche {label} jusqu'à {}{reg_note}{pil_note}", next.format("%H:%M"));
                             // (« Correction : … » reste tel quel : home-rules le compare.)
                             if let Some(left) = refused.iter().map(|(_, l)| *l).min() {
                                 st.text.push_str(&format!(
@@ -1528,6 +1641,124 @@ mod tests {
         o.updated = Some(t2);
         let (cmds, _) = e.tick(&c, &BTreeMap::from([("Shorai-32".to_string(), o)]), t2, local("2026-12-12 17:21"));
         assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"target_temp":20}"#.into() }]);
+    }
+
+    fn decision(action: SlotAction, preset: Option<&str>, temp: Option<u8>) -> Pilotage {
+        Pilotage::Decision(Applied {
+            action,
+            settings: RunSettings {
+                mode: "heat".into(),
+                preset: preset.map(str::to_string),
+                power_level: preset.map(|_| 50),
+                target_temp: temp,
+                fan: None,
+            },
+            raison: "préchauffage du plan".into(),
+            automatisme: Some("shorai-32-programme".into()),
+        })
+    }
+
+    #[test]
+    fn decision_replaces_the_slot_and_keeps_the_guards() {
+        let c = active(RulesConfig::default());
+        let t0 = utc("2026-12-24 12:00");
+        let midi = local("2026-12-24 12:00");
+        let obs = BTreeMap::from([("Shorai-32".to_string(), unit(false, "eco", 50, t0))]);
+        let marche = BTreeMap::from([("Shorai-32".to_string(), decision(SlotAction::On, Some("eco"), Some(22)))]);
+        // Créneau arrêt (09:00-17:00), décision de marche : préparation puis mise en marche.
+        let mut e = Engine::default();
+        feed(&mut e, t0, 13.0);
+        let (cmds, st) = e.tick_pilote(&c, &obs, &marche, t0, midi);
+        // (préréglage et puissance déjà relus : seule la consigne de la décision est préparée)
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"target_temp":22}"#.into() }]);
+        let u = &st.units["Shorai-32"];
+        assert_eq!(u.text, "Préparation des réglages avant mise en marche (chauffage ECO 50 % 22 °C)");
+        assert_eq!(u.action, Some(SlotAction::On));
+        assert_eq!((u.pilote.as_deref(), u.source.as_deref()), (Some("automatismes"), Some("automatismes")));
+        assert_eq!(u.decision.as_deref(), Some("préchauffage du plan (shorai-32-programme)"));
+        assert_eq!(u.retour, None);
+        let json = serde_json::to_value(&st.units["Shorai-31"]).unwrap();
+        assert!(json.get("pilote").is_none() && json.get("source").is_none(), "unité aux règles : statut inchangé");
+        // Sans pilote automatismes : le créneau (unité arrêtée, rien à envoyer).
+        let mut e = Engine::default();
+        feed(&mut e, t0, 13.0);
+        let (cmds, st) = e.tick(&c, &obs, t0, midi);
+        assert!(cmds.is_empty());
+        assert_eq!(st.units["Shorai-32"].text, "Arrêtée jusqu'à 17:00");
+        // Retour aux règles : le créneau, et la raison dans le statut.
+        let retour = BTreeMap::from([("Shorai-32".to_string(), Pilotage::Retour("décision périmée (200 s > 180 s)".into()))]);
+        let mut e = Engine::default();
+        feed(&mut e, t0, 13.0);
+        let (cmds, st) = e.tick_pilote(&c, &obs, &retour, t0, midi);
+        assert!(cmds.is_empty());
+        let u = &st.units["Shorai-32"];
+        assert_eq!(u.text, "Arrêtée jusqu'à 17:00 · retour aux règles d'energy-manager (décision périmée (200 s > 180 s))");
+        assert_eq!((u.source.as_deref(), u.retour.as_deref()), (Some("energy-manager"), Some("décision périmée (200 s > 180 s)")));
+        // Garde-fous gardés : mode manuel, suspension, hors saison, unité hors ligne.
+        let mut manuel = c.clone();
+        manuel.units.get_mut("Shorai-32").unwrap().mode = Some(UnitMode::Manual);
+        let mut suspendue = c.clone();
+        suspendue.units.get_mut("Shorai-32").unwrap().suspended =
+            Some(Suspension { kind: SuspendKind::Manual, since: "2026-12-24T11:00:00".into() });
+        for cfg in [&manuel, &suspendue] {
+            let mut e = Engine::default();
+            feed(&mut e, t0, 13.0);
+            assert!(e.tick_pilote(cfg, &obs, &marche, t0, midi).0.is_empty());
+        }
+        let mut e = Engine::default();
+        let juillet = utc("2026-07-01 12:00");
+        feed(&mut e, juillet, 13.0);
+        let ete = BTreeMap::from([("Shorai-32".to_string(), unit(false, "eco", 50, juillet))]);
+        assert!(e.tick_pilote(&c, &ete, &marche, juillet, local("2026-07-01 12:00")).0.is_empty());
+        let mut e = Engine::default();
+        feed(&mut e, t0, 13.0);
+        let muette = BTreeMap::from([("Shorai-32".to_string(), unit(false, "eco", 50, t0 - Duration::minutes(10)))]);
+        assert!(e.tick_pilote(&c, &muette, &marche, t0, midi).0.is_empty());
+        // Décision d'arrêt, unité en marche dans un créneau de marche : arrêt envoyé.
+        let soir = utc("2026-12-24 18:00");
+        let mut e = Engine::default();
+        feed(&mut e, soir, 300.0);
+        let en_marche = BTreeMap::from([("Shorai-32".to_string(), unit(true, "eco", 50, soir))]);
+        let arret = BTreeMap::from([("Shorai-32".to_string(), decision(SlotAction::Off, None, None))]);
+        let (cmds, st) = e.tick_pilote(&c, &en_marche, &arret, soir, local("2026-12-24 18:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: CMD_OFF.into() }]);
+        assert!(st.events.iter().any(|e| e.text == "Arrêt (décision de home-rules : préchauffage du plan)"));
+        // Budget : délestage de l'unité la moins prioritaire, décision ou non.
+        let mut e = Engine::default();
+        feed(&mut e, soir, 1200.0);
+        let deux = BTreeMap::from([
+            ("Shorai-32".to_string(), unit(true, "eco", 50, soir)),
+            ("Shorai-31".to_string(), unit(true, "eco", 50, soir)),
+        ]);
+        let p31 = BTreeMap::from([("Shorai-31".to_string(), decision(SlotAction::On, Some("eco"), None))]);
+        let (cmds, st) = e.tick_pilote(&c, &deux, &p31, soir, local("2026-12-24 18:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-31".into(), payload: CMD_OFF.into() }]);
+        assert!(st.units["Shorai-31"].shed);
+    }
+
+    #[test]
+    fn decision_preset_switch_keeps_the_dwell() {
+        let c = active(RulesConfig::default());
+        let mut e = Engine::default();
+        let at = |m: i64| utc("2026-12-24 18:00") + Duration::minutes(m);
+        let loc = |m: i64| local("2026-12-24 18:00") + Duration::minutes(m);
+        let obs = |m: i64, preset: &str| BTreeMap::from([("Shorai-32".to_string(), unit(true, preset, 50, at(m)))]);
+        let p = |preset: &str| BTreeMap::from([("Shorai-32".to_string(), decision(SlotAction::On, Some(preset), None))]);
+        feed(&mut e, at(0), 300.0);
+        assert!(e.tick_pilote(&c, &obs(0, "eco"), &p("eco"), at(0), loc(0)).0.is_empty());
+        // Relance décidée par home-rules : envoyée.
+        feed(&mut e, at(5), 300.0);
+        let (cmds, _) = e.tick_pilote(&c, &obs(5, "eco"), &p("standard"), at(5), loc(5));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"preset":"standard"}"#.into() }]);
+        // Retour ECO 5 min après : retenu jusqu'à 20 min après la bascule précédente.
+        feed(&mut e, at(10), 1200.0);
+        let (cmds, st) = e.tick_pilote(&c, &obs(10, "standard"), &p("eco"), at(10), loc(10));
+        assert!(cmds.is_empty());
+        assert!(st.units["Shorai-32"].text.contains("préréglage eco de la décision dans 15 min"), "{}", st.units["Shorai-32"].text);
+        assert!(st.units["Shorai-32"].text.ends_with(" · décision de home-rules"));
+        feed(&mut e, at(25), 1200.0);
+        let (cmds, _) = e.tick_pilote(&c, &obs(25, "standard"), &p("eco"), at(25), loc(25));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: r#"{"preset":"eco"}"#.into() }]);
     }
 
     #[test]

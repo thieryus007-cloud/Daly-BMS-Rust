@@ -404,6 +404,8 @@ export interface PlanEnergie {
   etat?: string[];
   /** Fenêtres de départ conseillées du lave-linge, une par jour local. */
   lave_linge?: FenetreDepart[];
+  /** Préchauffages des Shorai, au plus un par jour local (`depart_ts` = début). */
+  shorai?: FenetreDepart[];
   plan?: null;
 }
 

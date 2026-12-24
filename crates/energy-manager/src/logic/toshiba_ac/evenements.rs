@@ -109,6 +109,10 @@ mod tests {
                 room_temp_c: Some(12.0),
                 room_src: Some("unité".into()),
                 text: "En marche chauffage ECO 50 % 19 °C".into(),
+                pilote: None,
+                source: None,
+                retour: None,
+                decision: None,
             },
         );
         Status {

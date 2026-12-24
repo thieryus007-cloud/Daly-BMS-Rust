@@ -309,6 +309,16 @@ const OngletPlan: React.FC = () => {
               ))
             : 'pas de conseil'}
         </Descriptions.Item>
+        <Descriptions.Item label="Shorai (préchauffage)">
+          {p.shorai && p.shorai.length > 0
+            ? p.shorai.map((f) => (
+                <div key={f.debut_ts}>
+                  {heure(f.debut_ts)} → {hm(f.fin_ts)} · {Math.round(f.solaire_pct)} % solaire
+                  {f.ecretage_evite_wh > 0 ? ` · ${(f.ecretage_evite_wh / 1000).toFixed(2)} kWh d'écrêtage évité` : ''}
+                </div>
+              ))
+            : 'pas de préchauffage'}
+        </Descriptions.Item>
         <Descriptions.Item label="PV écrêté prévu">{r.ecrete_kwh} kWh</Descriptions.Item>
         <Descriptions.Item label="Coût du plan">
           <Tooltip title={`PV écrêté à ${par?.eur_kwh} €/kWh, usure ${par?.usure_eur_kwh} €/kWh traversant, pénalités (réserve, cible du soir, chauffe manquante)`}>

@@ -197,6 +197,18 @@ pub struct Plan {
     /// Fenêtre conseillée : départs voisins du meilleur dont le coût ne dépasse pas le sien de
     /// plus de cette marge (€).
     pub lave_linge_marge_eur: f64,
+    /// Shorai (préchauffage avant la fin du soleil) : puissance ajoutée par le préchauffage (W)
+    /// pendant `shorai_prechauffage_quarts` quarts d'heure ; 0 : pas de plan.
+    pub shorai_prechauffage_w: f64,
+    pub shorai_prechauffage_quarts: u32,
+    /// Préchauffage commencé à partir de cette heure locale, fini au plus tard à `shorai_fin_h`.
+    pub shorai_debut_h: u32,
+    pub shorai_fin_h: u32,
+    /// Préchauffage retenu seulement si le PV en surplus du plan en couvre au moins cette part
+    /// (%) et s'il n'ajoute pas plus de `shorai_cout_max_eur` au plan (€) ; le plus tard des
+    /// préchauffages retenus de la journée.
+    pub shorai_solaire_min_pct: f64,
+    pub shorai_cout_max_eur: f64,
 }
 
 impl Default for Plan {
@@ -211,6 +223,12 @@ impl Default for Plan {
             lave_linge_debut_h: 8,
             lave_linge_fin_h: 19,
             lave_linge_marge_eur: 0.01,
+            shorai_prechauffage_w: 0.0,
+            shorai_prechauffage_quarts: 12,
+            shorai_debut_h: 10,
+            shorai_fin_h: 17,
+            shorai_solaire_min_pct: 90.0,
+            shorai_cout_max_eur: 0.0,
         }
     }
 }
@@ -284,6 +302,19 @@ impl Config {
         if !p.lave_linge_marge_eur.is_finite() || p.lave_linge_marge_eur < 0.0 {
             return Err("[plan] lave_linge_marge_eur : positive".into());
         }
+        if !p.shorai_prechauffage_w.is_finite() || p.shorai_prechauffage_w < 0.0 {
+            return Err("[plan] shorai_prechauffage_w : positive".into());
+        }
+        if p.shorai_prechauffage_w > 0.0
+            && (!(1..=32).contains(&p.shorai_prechauffage_quarts)
+                || p.shorai_fin_h > 24
+                || p.shorai_debut_h * 4 + p.shorai_prechauffage_quarts > p.shorai_fin_h * 4)
+        {
+            return Err("[plan] préchauffage des Shorai invalide (1 à 32 quarts d'heure, tenant dans la fenêtre)".into());
+        }
+        if !(0.0..=100.0).contains(&p.shorai_solaire_min_pct) || !p.shorai_cout_max_eur.is_finite() {
+            return Err("[plan] shorai_solaire_min_pct (0 à 100) ou shorai_cout_max_eur invalide".into());
+        }
         let b = &self.batterie;
         if b.capacite_kwh <= 0.0 || !(0.0..100.0).contains(&b.reserve_pct) || b.heure_soir > 23 {
             return Err("[batterie] capacité, réserve ou heure du soir invalide".into());
@@ -310,6 +341,7 @@ mod tests {
         assert_eq!(c.champs.len(), 5);
         assert_eq!(c.plan.chauffe_eau, "conso:chauffe-eau");
         assert_eq!(c.plan.lave_linge_profil_w.len(), 5);
+        assert_eq!((c.plan.shorai_prechauffage_w, c.plan.shorai_prechauffage_quarts), (250.0, 12));
         assert_eq!(c.http.ecoute, "127.0.0.1:8096");
     }
 
@@ -324,6 +356,10 @@ mod tests {
         let c: Config = toml::from_str(&base.replace("lave_linge_fin_h = 19", "lave_linge_fin_h = 9")).unwrap();
         assert!(c.valider().unwrap_err().contains("lave-linge"), "5 quarts d'heure ne tiennent pas de 8:00 à 9:00");
         let c: Config = toml::from_str(&base.replace("lave_linge_marge_eur = 0.01", "lave_linge_marge_eur = -1.0")).unwrap();
+        assert!(c.valider().is_err());
+        let c: Config = toml::from_str(&base.replace("shorai_fin_h = 17", "shorai_fin_h = 12")).unwrap();
+        assert!(c.valider().unwrap_err().contains("Shorai"), "3 h ne tiennent pas de 10:00 à 12:00");
+        let c: Config = toml::from_str(&base.replace("shorai_solaire_min_pct = 90.0", "shorai_solaire_min_pct = 120.0")).unwrap();
         assert!(c.valider().is_err());
     }
 }
