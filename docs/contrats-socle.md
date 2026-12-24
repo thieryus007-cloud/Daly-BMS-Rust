@@ -305,9 +305,11 @@ daly-bms-server publie aussi les événements d'alarme : `alarme_declenchee` et
 home-rules publie un `changement` (`santuario/socle/evenements/home-rules`) pour chaque
 création, enregistrement, changement d'état, restauration ou suppression d'un automatisme
 (`domaine: automatisme`, versions `v<n>` du journal des versions, `etat_apres`, diff par
-feuille JSON, retour : version à restaurer) et pour chaque modification des lieux
-(`domaine: lieux`) ; `par` : page, adresse et navigateur ; rien n'est publié quand le contenu
-ne change pas.
+feuille JSON, retour : version à restaurer), pour chaque consigne donnée à un bloc de
+commande d'un programme en service (curseur, case, liste, champ, table, bouton ; `domaine:
+automatisme`, `version_apres` `hr-<ts>-<bloc>`, diff « libellé : avant → après », retour : la
+valeur à remettre) et pour chaque modification des lieux (`domaine: lieux`) ; `par` : page,
+adresse et navigateur ; rien n'est publié quand le contenu ne change pas.
 
 ### 5.2 Cycle de vie d'une alarme (ISA-18.2)
 

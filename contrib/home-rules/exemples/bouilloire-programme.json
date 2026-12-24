@@ -2,7 +2,7 @@
   "santuario": {
     "id": "bouilloire-programme",
     "nom": "Bouilloire (programme Logic-Mesh) : coupure après 5 min au-dessus de 1000 W si plus de 1300 W, rallumage 5 min après",
-    "description": "A3 en blocs (remplace le graphe bouilloire-arret). Puissance → plus de 1000 W → délai 5 min, et plus de 1300 W à ce moment → coupure ; impulsion de 300 s → rallumage à sa fin (front descendant) : 5 min laissées à la personne qui a mis l'eau à chauffer pour revenir couper la bouilloire, sans cycle de chauffe inutile. Coupe aussi si la puissance passe 1300 W plus tard sans être redescendue sous 1000 W. Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr.",
+    "description": "A3 en blocs (remplace le graphe bouilloire-arret, inactif). Puissance → plus de 1000 W → délai 5 min, et plus de 1300 W à ce moment → coupure ; impulsion de 300 s → rallumage à sa fin (front descendant) : 5 min laissées à la personne qui a mis l'eau à chauffer pour revenir couper la bouilloire, sans cycle de chauffe inutile. Coupe aussi si la puissance passe 1300 W plus tard sans être redescendue sous 1000 W. Seuil de 1300 W réglé par le curseur « réglage puissance ». Pas de porte de fraîcheur : la prise ne publie que sur changement et couper est le sens sûr. Réglages ajoutés (valeurs de départ = celles d'origine) : seuil de chauffe 1000 W, délai avant coupure 5 min, attente avant rallumage 5 min ; affichages : courbe et valeur de la puissance, en chauffe, coupure demandée, attente du rallumage.",
     "etat": "observation",
     "objets": {
       "bouilloire": "matter:21"
@@ -12,63 +12,14 @@
     "version": 1,
     "name": "Bouilloire (programme)",
     "blocks": {
-      "b56d9a70-247d-473f-ae9d-7ea9c45165ed": {
-        "name": "Entree",
-        "lib": "santuario",
-        "label": "Puissance bouilloire",
-        "inputs": {
-          "objet": {
-            "value": "bouilloire"
-          },
-          "cle": {
-            "value": "power_w"
-          },
-          "age_max_s": {
-            "value": 0
-          }
-        }
-      },
-      "fc87e1d3-b8e2-42a5-8287-f99ced01c530": {
+      "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13": {
         "name": "GreaterThan",
         "lib": "core",
-        "label": "Plus de 1000 W",
-        "inputs": {
-          "in2": {
-            "value": 1000
-          }
-        }
-      },
-      "e2a12779-e55f-4080-9c94-72b3eed99c12": {
-        "name": "OnDelayP",
-        "lib": "santuario",
-        "label": "Depuis 5 min",
-        "inputs": {
-          "delay": {
-            "value": 300000
-          }
-        }
-      },
-      "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3": {
-        "name": "Action",
-        "lib": "santuario",
-        "label": "Coupure",
-        "inputs": {
-          "objet": {
-            "value": "bouilloire"
-          },
-          "action": {
-            "value": "off"
-          }
-        }
-      },
-      "75c61f64-489e-48b0-aaa3-c5be3f299974": {
-        "name": "OneShotP",
-        "lib": "santuario",
-        "label": "Attente 5 min",
-        "inputs": {
-          "width": {
-            "value": 300000
-          }
+        "label": "Plus de 1300 W",
+        "inputs": {},
+        "position": {
+          "x": 281,
+          "y": 0
         }
       },
       "6dd6d102-2e42-4c37-96ec-173c6be96fb2": {
@@ -76,41 +27,316 @@
         "lib": "santuario",
         "label": "Rallumage",
         "inputs": {
-          "objet": {
-            "value": "bouilloire"
-          },
           "action": {
             "value": "on"
           },
           "front": {
             "value": "descendant"
+          },
+          "objet": {
+            "value": "bouilloire"
           }
+        },
+        "position": {
+          "x": 1348,
+          "y": 0
         }
       },
-      "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13": {
-        "name": "GreaterThan",
-        "lib": "core",
-        "label": "Plus de 1300 W",
-        "inputs": {
-          "in2": {
-            "value": 1300
-          }
+      "75c61f64-489e-48b0-aaa3-c5be3f299974": {
+        "name": "OneShotP",
+        "lib": "santuario",
+        "label": "Attente 5 min",
+        "inputs": {},
+        "position": {
+          "x": 1094,
+          "y": 0
         }
       },
       "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024": {
         "name": "And",
         "lib": "core",
         "label": "5 min au-dessus de 1000 W et plus de 1300 W",
-        "inputs": {}
+        "inputs": {},
+        "position": {
+          "x": 822,
+          "y": 0
+        }
+      },
+      "ae56bad1-0a27-4525-b9d8-816fd7b5b0ad": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "réglage puissance",
+        "editor": {
+          "widget": {
+            "config": {
+              "max": 1300,
+              "min": 1000,
+              "step": 10,
+              "unit": " w",
+              "value": 1300
+            },
+            "kind": "Slider"
+          }
+        },
+        "position": {
+          "x": -6,
+          "y": -201
+        }
+      },
+      "b56d9a70-247d-473f-ae9d-7ea9c45165ed": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Puissance bouilloire",
+        "inputs": {
+          "age_max_s": {
+            "value": 0
+          },
+          "cle": {
+            "value": "power_w"
+          },
+          "objet": {
+            "value": "bouilloire"
+          }
+        },
+        "position": {
+          "x": -83,
+          "y": 76
+        }
+      },
+      "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3": {
+        "name": "Action",
+        "lib": "santuario",
+        "label": "Coupure",
+        "inputs": {
+          "action": {
+            "value": "off"
+          },
+          "objet": {
+            "value": "bouilloire"
+          }
+        },
+        "position": {
+          "x": 1094,
+          "y": 127
+        }
+      },
+      "e2a12779-e55f-4080-9c94-72b3eed99c12": {
+        "name": "OnDelayP",
+        "lib": "santuario",
+        "label": "Depuis 5 min",
+        "inputs": {},
+        "position": {
+          "x": 532,
+          "y": 0
+        }
+      },
+      "fc87e1d3-b8e2-42a5-8287-f99ced01c530": {
+        "name": "GreaterThan",
+        "lib": "core",
+        "label": "Plus de 1000 W",
+        "inputs": {},
+        "position": {
+          "x": 281,
+          "y": 127
+        }
+      },
+      "b0000000-0000-4000-8000-000000000010": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Seuil de chauffe",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 1000,
+              "min": 500,
+              "max": 1300,
+              "step": 10,
+              "unit": " W"
+            }
+          }
+        },
+        "position": {
+          "x": -330,
+          "y": -201
+        }
+      },
+      "b0000000-0000-4000-8000-000000000011": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "minutes → ms (délai)",
+        "inputs": {
+          "in1": {
+            "value": 60000
+          }
+        },
+        "position": {
+          "x": 532,
+          "y": -201
+        }
+      },
+      "b0000000-0000-4000-8000-000000000012": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Délai avant coupure",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 5,
+              "min": 1,
+              "max": 15,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        },
+        "position": {
+          "x": 281,
+          "y": -420
+        }
+      },
+      "b0000000-0000-4000-8000-000000000013": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "minutes → ms (attente)",
+        "inputs": {
+          "in1": {
+            "value": 60000
+          }
+        },
+        "position": {
+          "x": 1094,
+          "y": -201
+        }
+      },
+      "b0000000-0000-4000-8000-000000000014": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Attente avant rallumage",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 5,
+              "min": 1,
+              "max": 15,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        },
+        "position": {
+          "x": 822,
+          "y": -420
+        }
+      },
+      "b0000000-0000-4000-8000-000000000015": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Puissance de la bouilloire",
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 0,
+              "max": "",
+              "duree_h": 6
+            }
+          }
+        },
+        "position": {
+          "x": -83,
+          "y": 330
+        }
+      },
+      "b0000000-0000-4000-8000-000000000016": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Puissance",
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "Puissance",
+              "unit": " W"
+            }
+          }
+        },
+        "position": {
+          "x": 281,
+          "y": 330
+        }
+      },
+      "b0000000-0000-4000-8000-000000000017": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "En chauffe",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "plus que le seuil de chauffe",
+              "color": "#f2994a"
+            }
+          }
+        },
+        "position": {
+          "x": 532,
+          "y": 330
+        }
+      },
+      "b0000000-0000-4000-8000-000000000018": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Coupure demandée",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "coupure demandée",
+              "color": "#eb5757"
+            }
+          }
+        },
+        "position": {
+          "x": 822,
+          "y": 330
+        }
+      },
+      "b0000000-0000-4000-8000-000000000019": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Attente du rallumage",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "attente du rallumage",
+              "color": "#2f80ed"
+            }
+          }
+        },
+        "position": {
+          "x": 1094,
+          "y": 330
+        }
       }
     },
     "links": {
-      "92783de3-8832-4d33-a6fd-c434f1701446": {
-        "id": "92783de3-8832-4d33-a6fd-c434f1701446",
-        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
-        "sourceBlockPinName": "valeur",
-        "targetBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
-        "targetBlockPinName": "in1"
+      "32a95d44-98ec-48e3-a724-2ea6d6656560": {
+        "id": "32a95d44-98ec-48e3-a724-2ea6d6656560",
+        "sourceBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "targetBlockPinName": "in"
+      },
+      "61c9d008-5173-4528-a31b-355fb4055d4d": {
+        "id": "61c9d008-5173-4528-a31b-355fb4055d4d",
+        "sourceBlockUuid": "ae56bad1-0a27-4525-b9d8-816fd7b5b0ad",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13",
+        "targetBlockPinName": "in2"
       },
       "7bef3b2f-f994-4dd2-aca0-7ff5a4727612": {
         "id": "7bef3b2f-f994-4dd2-aca0-7ff5a4727612",
@@ -119,26 +345,12 @@
         "targetBlockUuid": "cdcdbcd3-c3b4-45c3-83bf-a81e3ec427e3",
         "targetBlockPinName": "declencher"
       },
-      "32a95d44-98ec-48e3-a724-2ea6d6656560": {
-        "id": "32a95d44-98ec-48e3-a724-2ea6d6656560",
-        "sourceBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
-        "sourceBlockPinName": "out",
-        "targetBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
-        "targetBlockPinName": "in"
-      },
-      "e1613ea1-71bc-4c86-9cd8-9185b012fce4": {
-        "id": "e1613ea1-71bc-4c86-9cd8-9185b012fce4",
-        "sourceBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
-        "sourceBlockPinName": "out",
-        "targetBlockUuid": "6dd6d102-2e42-4c37-96ec-173c6be96fb2",
-        "targetBlockPinName": "declencher"
-      },
-      "b2d154d4-0a6e-4ae7-b583-8f6c9532538d": {
-        "id": "b2d154d4-0a6e-4ae7-b583-8f6c9532538d",
-        "sourceBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
-        "sourceBlockPinName": "out",
-        "targetBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
-        "targetBlockPinName": "in"
+      "92783de3-8832-4d33-a6fd-c434f1701446": {
+        "id": "92783de3-8832-4d33-a6fd-c434f1701446",
+        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "targetBlockPinName": "in1"
       },
       "b0011100-0000-4000-8000-000000000001": {
         "id": "b0011100-0000-4000-8000-000000000001",
@@ -160,6 +372,90 @@
         "sourceBlockPinName": "out",
         "targetBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
         "targetBlockPinName": "in2"
+      },
+      "b2d154d4-0a6e-4ae7-b583-8f6c9532538d": {
+        "id": "b2d154d4-0a6e-4ae7-b583-8f6c9532538d",
+        "sourceBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "targetBlockPinName": "in"
+      },
+      "e1613ea1-71bc-4c86-9cd8-9185b012fce4": {
+        "id": "e1613ea1-71bc-4c86-9cd8-9185b012fce4",
+        "sourceBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "6dd6d102-2e42-4c37-96ec-173c6be96fb2",
+        "targetBlockPinName": "declencher"
+      },
+      "b0000000-0000-4000-9000-000000000010": {
+        "id": "b0000000-0000-4000-9000-000000000010",
+        "sourceBlockUuid": "b0000000-0000-4000-8000-000000000010",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "targetBlockPinName": "in2"
+      },
+      "b0000000-0000-4000-9000-000000000011": {
+        "id": "b0000000-0000-4000-9000-000000000011",
+        "sourceBlockUuid": "b0000000-0000-4000-8000-000000000012",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000011",
+        "targetBlockPinName": "in0"
+      },
+      "b0000000-0000-4000-9000-000000000012": {
+        "id": "b0000000-0000-4000-9000-000000000012",
+        "sourceBlockUuid": "b0000000-0000-4000-8000-000000000011",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2a12779-e55f-4080-9c94-72b3eed99c12",
+        "targetBlockPinName": "delay"
+      },
+      "b0000000-0000-4000-9000-000000000013": {
+        "id": "b0000000-0000-4000-9000-000000000013",
+        "sourceBlockUuid": "b0000000-0000-4000-8000-000000000014",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000013",
+        "targetBlockPinName": "in0"
+      },
+      "b0000000-0000-4000-9000-000000000014": {
+        "id": "b0000000-0000-4000-9000-000000000014",
+        "sourceBlockUuid": "b0000000-0000-4000-8000-000000000013",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "targetBlockPinName": "width"
+      },
+      "b0000000-0000-4000-9000-000000000015": {
+        "id": "b0000000-0000-4000-9000-000000000015",
+        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000015",
+        "targetBlockPinName": "in"
+      },
+      "b0000000-0000-4000-9000-000000000016": {
+        "id": "b0000000-0000-4000-9000-000000000016",
+        "sourceBlockUuid": "b56d9a70-247d-473f-ae9d-7ea9c45165ed",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000016",
+        "targetBlockPinName": "in"
+      },
+      "b0000000-0000-4000-9000-000000000017": {
+        "id": "b0000000-0000-4000-9000-000000000017",
+        "sourceBlockUuid": "fc87e1d3-b8e2-42a5-8287-f99ced01c530",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000017",
+        "targetBlockPinName": "in"
+      },
+      "b0000000-0000-4000-9000-000000000018": {
+        "id": "b0000000-0000-4000-9000-000000000018",
+        "sourceBlockUuid": "8e4b2d61-0f3a-4c79-b5d2-7a19c6e3f024",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000018",
+        "targetBlockPinName": "in"
+      },
+      "b0000000-0000-4000-9000-000000000019": {
+        "id": "b0000000-0000-4000-9000-000000000019",
+        "sourceBlockUuid": "75c61f64-489e-48b0-aaa3-c5be3f299974",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "b0000000-0000-4000-8000-000000000019",
+        "targetBlockPinName": "in"
       }
     }
   }

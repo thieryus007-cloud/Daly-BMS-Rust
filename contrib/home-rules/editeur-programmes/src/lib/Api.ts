@@ -48,6 +48,11 @@ export const api = {
       `/api/automatismes/${encodeURIComponent(id)}/consignes/${encodeURIComponent(bloc)}`,
       { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valeur }) },
     ),
+  /** Courbe gardée par le service (24 h au plus) : points [ms, in, in1, in2, in3]. */
+  courbe: (id: string, bloc: string) =>
+    requete<{ bloc: string; points: (number | null)[][] }>(
+      `/api/automatismes/${encodeURIComponent(id)}/courbes/${encodeURIComponent(bloc)}`,
+    ),
   /** Nouvel automatisme ; refusé (409) si l'identifiant existe. */
   creer: (a: Automatisme) =>
     requete<{ version: number | null; erreur_chargement: string | null }>('/api/automatismes', {

@@ -118,13 +118,13 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
 | `chauffe-eau-programme` (prioritaire) | observation | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global ; plan `santuario/plan/chauffe-eau` | programme continu | bloc `Plan` (créneau du planificateur) et bloc `DecisionTable` → table `chauffe-eau-observation` version 58 : règle d'`energy-manager` (voulu, écart avec le mode relu), puis plan (hors créneau, HEAT_PUMP devient VACATION) ; journal : décision, raison, écart, texte du plan ; bloc `Decision` : décision publiée sur `…/decision/lg:chauffe-eau` ; aucune action |
-| `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 14 cas de test (dont 5 avec le plan) ; donne aussi `mode_voulu` (décision publiée) en texte |
+| `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 16 cas de test (dont 5 avec le plan, 2 avec les réglages) ; réglages des curseurs du programme (entrée `reglage`), sinon ceux d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %) ; un réglage différent est noté au journal ; donne aussi `mode_voulu` (décision publiée) en texte |
 | `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | observation | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | table `shorai-decision` v62 → `DeadbandP` (relance, état repris au redémarrage) → même table, avec le bloc `Plan` (plan `santuario/plan/shorai`) : décision (action et réglages comme `energy-manager` ; pendant un créneau de préchauffage, consigne 22 °C dans un créneau de marche à consigne plus basse), comparaison avec son texte (journal : écart, consigne, décision, délestage ; note avec le texte du plan) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action |
-| `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 25 cas de test (dont 6 avec le plan) |
+| `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 28 cas de test (dont 8 avec le plan) ; consigne de préchauffage et préchauffage suivi des curseurs du programme (entrée `reglage`), sinon 22 °C et oui ; sorties `t_regulee`, `seuil_bas`, `seuil_haut` pour les affichages |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (19 fichiers, 109 tests sur 109 avec `home-rules verifier exemples/*.json`) ;
+avec leurs cas de test (19 fichiers, 114 tests sur 114 avec `home-rules verifier exemples/*.json`) ;
 le service en a 19 (5 actifs, 6 en observation, 8 inactifs). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
 Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
@@ -288,10 +288,13 @@ inconnue — les blocs d'origine rendent alors vrai pour `>`, `>=` et `!=`) et `
 `texte`, `prochain_s`, `age_s`, `valide`), `Action` (`declencher`, `front` `montant`/`descendant`,
 `objet` rôle fixe, `action`, `valeur`, `forcer` → `envois`), `Notification` (`declencher`,
 `front`, `message`, `intervalle_min_s` → `envois`), affichages `Display`, `Label`,
-`Led`, `Gauge`, `Bar`, `Chart`, `MultiChart` (`in`, `in1`…`in3` → `out`), commandes `Slider`,
+`Led`, `Gauge`, `Bar`, `Chart`, `MultiChart` (`in`, `in1`…`in3` → `out` ; `Chart` et
+`MultiChart` gardent 24 h de points en mémoire, un par changement, au plus un toutes les 10 s,
+perdus au redémarrage du service), commandes `Slider`,
 `Input`, `Checkbox`, `Button`, `ComboBox`, `Table` (→ `out` ; consigne de l'éditeur, valeur
 de départ dans `editor.widget.config.value`), `OnDelayP`, `OffDelayP`
-(`delay` ms), `OneShotP` (`width` ms), `IntegratorP` (`in`, `reset` → `out`, unité de `in` ×
+(`delay` ms), `OneShotP` (`width` ms) (durée inconnue, par exemple reliée à un curseur pas
+encore lu : jamais écoulée, l'impulsion en cours continue), `IntegratorP` (`in`, `reset` → `out`, unité de `in` ×
 s), `DeadbandP` (`in`, `high`, `low` → `out`), `FlipFlopP` (`set`, `reset` → `out`). Une action de
 programme suit le même chemin qu'une action de graphe (garde-fous, observation, journal ;
 déclencheur `{type: programme, bloc, front}`) ; un passage d'« inconnu » à « vrai » n'est pas
@@ -422,8 +425,10 @@ API :8092 : `GET /api/sante`, `/api/objets`, `/api/lieux` (+ `PUT`), `/api/autom
 corbeille), `POST /api/automatismes/{id}/etat`, `GET /api/automatismes/{id}/direct`
 (programme tel qu'il tourne, valeurs des broches ; 409 s'il n'est pas chargé),
 `PUT /api/automatismes/{id}/consignes/{bloc}` `{valeur}` (consigne d'un bloc de commande du
-programme en service, gardée au redémarrage, journal `{type: consigne}` ; 404 bloc absent du
-programme enregistré, 422 pas une commande ou mauvais type, 409 programme non chargé),
+programme en service, gardée au redémarrage, journal `{type: consigne}` avec l'auteur,
+`changement` du socle ; 404 bloc absent du programme enregistré, 422 pas une commande ou
+mauvais type, 409 programme non chargé), `GET /api/automatismes/{id}/courbes/{bloc}` (points
+gardés d'un bloc `Chart` ou `MultiChart` : `[ms, in, in1, in2, in3]`),
 `GET /api/programmes/blocs` (palette de l'éditeur),
 `GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`

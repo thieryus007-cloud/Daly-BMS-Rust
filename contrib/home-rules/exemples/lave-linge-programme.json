@@ -34,31 +34,19 @@
         "name": "GreaterThan",
         "lib": "core",
         "label": "Plus de 50 W : cycle lancé",
-        "inputs": {
-          "in2": {
-            "value": 50
-          }
-        }
+        "inputs": {}
       },
       "bb000000-0000-4000-8000-000000000004": {
         "name": "LessThan",
         "lib": "core",
         "label": "Moins de 3 W",
-        "inputs": {
-          "in2": {
-            "value": 3
-          }
-        }
+        "inputs": {}
       },
       "bb000000-0000-4000-8000-000000000005": {
         "name": "OnDelayP",
         "lib": "santuario",
         "label": "Depuis 3 min : cycle fini",
-        "inputs": {
-          "delay": {
-            "value": 180000
-          }
-        }
+        "inputs": {}
       },
       "bb000000-0000-4000-8000-000000000006": {
         "name": "FlipFlopP",
@@ -95,9 +83,186 @@
         "name": "Notification",
         "lib": "santuario",
         "label": "Départ conseillé (Telegram)",
+        "inputs": {}
+      },
+      "bb000000-0000-4000-8000-000000000010": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Cycle lancé au-dessus de",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 50,
+              "min": 10,
+              "max": 300,
+              "step": 5,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000011": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Cycle fini sous",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 3,
+              "min": 0.5,
+              "max": 20,
+              "step": 0.5,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000012": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "minutes → ms",
         "inputs": {
-          "intervalle_min_s": {
-            "value": 43200
+          "in1": {
+            "value": 60000
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000013": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Cycle fini après (sous le seuil)",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 3,
+              "min": 1,
+              "max": 15,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000014": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "heures → s",
+        "inputs": {
+          "in1": {
+            "value": 3600
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000015": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Au plus un message toutes les",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 12,
+              "min": 1,
+              "max": 48,
+              "step": 1,
+              "unit": " h"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000016": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Puissance du lave-linge",
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 0,
+              "max": "",
+              "duree_h": 6
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000017": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Puissance",
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "Puissance",
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000018": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Cycle en cours",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "cycle en cours",
+              "color": "#2f80ed"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-000000000019": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Créneau conseillé ouvert",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "créneau conseillé ouvert",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-00000000001a": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Départ conseillé maintenant",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "départ conseillé maintenant",
+              "color": "#3ecf6b"
+            }
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-00000000001b": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Situation",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "bb000000-0000-4000-8000-00000000001c": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Plan",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
           }
         }
       }
@@ -179,6 +344,97 @@
         "sourceBlockPinName": "out1",
         "targetBlockUuid": "bb000000-0000-4000-8000-000000000008",
         "targetBlockPinName": "message"
+      },
+      "bb000000-0000-4000-9000-000000000010": {
+        "id": "bb000000-0000-4000-9000-000000000010",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000010",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in2"
+      },
+      "bb000000-0000-4000-9000-000000000011": {
+        "id": "bb000000-0000-4000-9000-000000000011",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000011",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000004",
+        "targetBlockPinName": "in2"
+      },
+      "bb000000-0000-4000-9000-000000000012": {
+        "id": "bb000000-0000-4000-9000-000000000012",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000013",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000012",
+        "targetBlockPinName": "in0"
+      },
+      "bb000000-0000-4000-9000-000000000013": {
+        "id": "bb000000-0000-4000-9000-000000000013",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000012",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000005",
+        "targetBlockPinName": "delay"
+      },
+      "bb000000-0000-4000-9000-000000000014": {
+        "id": "bb000000-0000-4000-9000-000000000014",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000015",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000014",
+        "targetBlockPinName": "in0"
+      },
+      "bb000000-0000-4000-9000-000000000015": {
+        "id": "bb000000-0000-4000-9000-000000000015",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000014",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000008",
+        "targetBlockPinName": "intervalle_min_s"
+      },
+      "bb000000-0000-4000-9000-000000000016": {
+        "id": "bb000000-0000-4000-9000-000000000016",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000016",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-000000000017": {
+        "id": "bb000000-0000-4000-9000-000000000017",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000017",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-000000000018": {
+        "id": "bb000000-0000-4000-9000-000000000018",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000006",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000018",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-000000000019": {
+        "id": "bb000000-0000-4000-9000-000000000019",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "marche",
+        "targetBlockUuid": "bb000000-0000-4000-8000-000000000019",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-00000000001a": {
+        "id": "bb000000-0000-4000-9000-00000000001a",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out0",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001a",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-00000000001b": {
+        "id": "bb000000-0000-4000-9000-00000000001b",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out2",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001b",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-00000000001c": {
+        "id": "bb000000-0000-4000-9000-00000000001c",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "texte",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001c",
+        "targetBlockPinName": "in"
       }
     },
     "version": 1
@@ -186,7 +442,7 @@
   "santuario": {
     "id": "lave-linge-programme",
     "nom": "Lave-linge : départ conseillé (plan du planificateur)",
-    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (comme lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change.",
+    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (comme lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change. Réglages (curseurs, valeurs de départ = celles d'origine) : cycle lancé au-dessus de 50 W, fini sous 3 W depuis 3 min, au plus un message toutes les 12 h ; affichages : courbe et valeur de la puissance, cycle en cours, créneau ouvert, départ conseillé, situation, plan.",
     "etat": "observation",
     "objets": {
       "lave_linge": "matter:3"

@@ -241,6 +241,21 @@
             "id": "bande3",
             "key": "bande_bas",
             "value": "regule ? 0 - creneau.temp_high : -999"
+          },
+          {
+            "id": "bande4",
+            "key": "t_regulee",
+            "value": "t_reg"
+          },
+          {
+            "id": "bande5",
+            "key": "seuil_bas",
+            "value": "regule ? creneau.temp_low : null"
+          },
+          {
+            "id": "bande6",
+            "key": "seuil_haut",
+            "value": "regule ? creneau.temp_high : null"
           }
         ],
         "passThrough": true,
@@ -547,7 +562,7 @@
           {
             "id": "reglages-consigne_prechauffage",
             "key": "consigne_prechauffage",
-            "value": "22"
+            "value": "reglage.prechauffage_c ?? 22"
           }
         ],
         "passThrough": true,
@@ -584,7 +599,7 @@
           {
             "id": "plan-prechauffe",
             "key": "prechauffe",
-            "value": "plan.valide == true and plan.marche == true and marche_voulue and r_temp != null and r_temp < consigne_prechauffage"
+            "value": "reglage.prechauffage != false and plan.valide == true and plan.marche == true and marche_voulue and r_temp != null and r_temp < consigne_prechauffage"
           }
         ],
         "passThrough": true,
@@ -885,7 +900,7 @@
   "santuario": {
     "id": "shorai-decision",
     "nom": "Shorai : décision d’une unité (table des programmes shorai-31, 32, 33)",
-    "description": "Table évaluée par les programmes shorai-31-programme, shorai-32-programme et shorai-33-programme (rôle « clim » = l’unité, « autre1 », « autre2 » = les deux autres, « budget »), inactive seule. Même calcul qu’energy-manager : créneau de la page Toshiba, saison d’hiver, régulation (relance donnée par le bloc d’hystérésis du programme, entrée « relance »). Sortie « decision » : action (on, off, free hors saison ou sans créneau) et réglages imposés (mode, préréglage après relance, puissance, consigne, ventilation ; absents = non imposés), publiée par le bloc Décision. Préchauffage (entrées « plan.valide », « plan.marche », « plan.texte » du bloc Plan, plan « shorai » du planificateur) : pendant un créneau d’un plan valide, une unité en créneau de marche dont la consigne imposée est sous 22 °C reçoit 22 °C (ECO gardé : reste dans le budget de 900 W) ; sans plan valide ou hors créneau, la consigne du créneau. Libellé de comparaison : celui des règles d’energy-manager, ou la décision quand energy-manager l’applique (statut « source » = automatismes) ; libellé publié et note avec le texte du plan. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent des garde-fous d’energy-manager. Comparaison : action du créneau, et réglages par le libellé d’energy-manager (« En marche … jusqu’à », « Correction : … », « (…) ») ; non comparable en mode manuel, suspendue ou hors ligne. Un écart de régulation de moins de 20 min vient de la durée minimale entre deux bascules d’energy-manager.",
+    "description": "Table évaluée par les programmes shorai-31-programme, shorai-32-programme et shorai-33-programme (rôle « clim » = l’unité, « autre1 », « autre2 » = les deux autres, « budget »), inactive seule. Même calcul qu’energy-manager : créneau de la page Toshiba, saison d’hiver, régulation (relance donnée par le bloc d’hystérésis du programme, entrée « relance »). Sortie « decision » : action (on, off, free hors saison ou sans créneau) et réglages imposés (mode, préréglage après relance, puissance, consigne, ventilation ; absents = non imposés), publiée par le bloc Décision. Préchauffage (entrées « plan.valide », « plan.marche », « plan.texte » du bloc Plan, plan « shorai » du planificateur) : pendant un créneau d’un plan valide, une unité en créneau de marche dont la consigne imposée est sous 22 °C reçoit 22 °C (ECO gardé : reste dans le budget de 900 W) ; sans plan valide ou hors créneau, la consigne du créneau. Libellé de comparaison : celui des règles d’energy-manager, ou la décision quand energy-manager l’applique (statut « source » = automatismes) ; libellé publié et note avec le texte du plan. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent des garde-fous d’energy-manager. Comparaison : action du créneau, et réglages par le libellé d’energy-manager (« En marche … jusqu’à », « Correction : … », « (…) ») ; non comparable en mode manuel, suspendue ou hors ligne. Un écart de régulation de moins de 20 min vient de la durée minimale entre deux bascules d’energy-manager. Réglages des curseurs du programme (entrée reglage : prechauffage_c, prechauffage) ; absents : 22 °C, préchauffage suivi. Sorties pour les affichages : t_regulee, seuil_bas, seuil_haut.",
     "etat": "inactif",
     "execution": "file",
     "objets": {
@@ -4203,6 +4218,408 @@
           },
           "raison_decision": "créneau 00:00 on",
           "texte_decision": "marche chauffage ECO 50 %"
+        }
+      },
+      {
+        "nom": "14:00, créneau du plan, curseur de préchauffage à 21,5 °C : consigne 21,5 °C publiée",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          },
+          "reglage": {
+            "prechauffage_c": 21.5,
+            "prechauffage": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 21.5
+          },
+          "raison_decision": "créneau 00:00 on ; préchauffage du plan : consigne 21.5 °C"
+        }
+      },
+      {
+        "nom": "14:00, créneau du plan, case « préchauffage du plan » décochée : consigne du créneau",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0,
+            "date": "2026-12-24"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 00:00"
+              },
+              "temp_piece_c": 15.5
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": true,
+            "texte": "créneau en cours jusqu'à 16:00"
+          },
+          "reglage": {
+            "prechauffage_c": 22,
+            "prechauffage": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "decision": {
+            "action": "on",
+            "mode": "heat",
+            "preset": "eco",
+            "power_level": 50,
+            "fan": null,
+            "target_temp": 20
+          },
+          "raison_decision": "créneau 00:00 on"
+        }
+      },
+      {
+        "nom": "température régulée et seuils pour la courbe : 14,8 °C, seuils 15 et 16 °C",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 18,
+            "minute": 30,
+            "date": "2026-12-18"
+          },
+          "objets": {
+            "clim": {
+              "disponible": true,
+              "power": true,
+              "current_temp": 13,
+              "reglage": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "on",
+                "shed": false,
+                "text": "En marche chauffage ECO 50 % 20 °C jusqu'à 09:00 · régulation 15-16 °C, plus chaud (pièce 14.8 / unité 13) : 14.8 °C"
+              },
+              "temp_piece_c": 14.8
+            },
+            "autre1": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "autre2": {
+              "disponible": true,
+              "power": false,
+              "current_temp": 14,
+              "reglage": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "09:00",
+                    "action": "off"
+                  },
+                  {
+                    "at": "17:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "standard",
+                    "temp_low": 15,
+                    "temp_high": 16,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "regle": {
+                "action": "off",
+                "shed": false,
+                "text": ""
+              }
+            },
+            "budget": {
+              "disponible": true,
+              "budget_w": 900,
+              "hiver_debut": "11-01",
+              "hiver_fin": "04-30",
+              "power_w_moy_900s": 400
+            }
+          },
+          "relance": true
+        },
+        "attendu": {
+          "actions": [],
+          "t_regulee": 14.8,
+          "seuil_bas": 15,
+          "seuil_haut": 16
         }
       }
     ],

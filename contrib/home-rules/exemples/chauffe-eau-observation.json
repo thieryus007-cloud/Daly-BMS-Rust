@@ -68,9 +68,9 @@
       }
     },
     {
-      "id": "conditions",
+      "id": "reglages",
       "type": "expressionNode",
-      "name": "Conditions (seuils d'energy-manager)",
+      "name": "Réglages (curseurs du programme, sinon energy-manager)",
       "position": {
         "x": 30,
         "y": 280
@@ -78,19 +78,66 @@
       "content": {
         "expressions": [
           {
+            "id": "reg1",
+            "key": "soc_min",
+            "value": "reglage.soc_min ?? 90"
+          },
+          {
+            "id": "reg2",
+            "key": "irr_min",
+            "value": "reglage.irradiance_min ?? 200"
+          },
+          {
+            "id": "reg3",
+            "key": "cuve_max",
+            "value": "reglage.cuve_max ?? 60"
+          },
+          {
+            "id": "reg4",
+            "key": "turbo_entree",
+            "value": "reglage.turbo_entree ?? 95"
+          },
+          {
+            "id": "reg5",
+            "key": "turbo_maintien",
+            "value": "reglage.turbo_maintien ?? 92"
+          },
+          {
+            "id": "reg6",
+            "key": "suivre_plan",
+            "value": "reglage.suivre_plan != false"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "conditions",
+      "type": "expressionNode",
+      "name": "Conditions (seuils d'energy-manager)",
+      "position": {
+        "x": 30,
+        "y": 410
+      },
+      "content": {
+        "expressions": [
+          {
             "id": "conditions1",
             "key": "soc_bas",
-            "value": "(soc ?? 0) < 90"
+            "value": "(soc ?? 0) < soc_min"
           },
           {
             "id": "conditions2",
             "key": "irr_faible",
-            "value": "(irr ?? 0) < 200"
+            "value": "(irr ?? 0) < irr_min"
           },
           {
             "id": "conditions3",
             "key": "cuve_chaude",
-            "value": "(temp ?? 0) >= 60"
+            "value": "(temp ?? 0) >= cuve_max"
           },
           {
             "id": "conditions4",
@@ -105,7 +152,17 @@
           {
             "id": "conditions6",
             "key": "pleine",
-            "value": "(soc ?? 0) > 95 or (mode_actuel == 2 and (soc ?? 0) >= 92)"
+            "value": "(soc ?? 0) > turbo_entree or (mode_actuel == 2 and (soc ?? 0) >= turbo_maintien)"
+          },
+          {
+            "id": "cond7",
+            "key": "reglages_em",
+            "value": "soc_min == 90 and irr_min == 200 and cuve_max == 60 and turbo_entree == 95 and turbo_maintien == 92"
+          },
+          {
+            "id": "cond8",
+            "key": "reglages_texte",
+            "value": "\"SOC \" + string(soc_min) + \" %, irradiance \" + string(irr_min) + \" W/m², cuve \" + string(cuve_max) + \" °C, TURBO \" + string(turbo_entree) + \" / \" + string(turbo_maintien) + \" %\""
           }
         ],
         "passThrough": true,
@@ -316,7 +373,7 @@
           {
             "id": "plan1",
             "key": "plan_valide",
-            "value": "plan.valide == true"
+            "value": "plan.valide == true and suivre_plan"
           },
           {
             "id": "plan2",
@@ -380,7 +437,7 @@
           {
             "id": "comparaison2",
             "key": "note",
-            "value": "(voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + \" ; plan : \" + plan_texte"
+            "value": "(reglages_em ? \"\" : \"réglages du programme (\" + reglages_texte + \") ; \") + (voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + \" ; plan : \" + plan_texte"
           },
           {
             "id": "mode_voulu",
@@ -416,6 +473,12 @@
       "id": "e2",
       "type": "edge",
       "sourceId": "mesures",
+      "targetId": "reglages"
+    },
+    {
+      "id": "e_reglages",
+      "type": "edge",
+      "sourceId": "reglages",
       "targetId": "conditions"
     },
     {
@@ -452,7 +515,7 @@
   "santuario": {
     "id": "chauffe-eau-observation",
     "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
-    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu comparé au mode relu (parité avec energy-manager) ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié.",
+    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu comparé au mode relu (parité avec energy-manager) ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié. Réglages (entrée reglage : soc_min, irradiance_min, cuve_max, turbo_entree, turbo_maintien, suivre_plan, des curseurs du programme) ; absents : valeurs d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %, plan suivi). Un réglage différent d'energy-manager est noté au journal (« réglages du programme (…) »).",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -1094,6 +1157,117 @@
           "decision": 0,
           "raison_decision": "irradiance faible",
           "mode_voulu": "VACATION"
+        }
+      },
+      {
+        "nom": "curseur SOC minimum à 95 % : SOC 93 % → VACATION (SOC bas), réglages notés",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "reglage": {
+            "soc_min": 95,
+            "irradiance_min": 200,
+            "cuve_max": 60,
+            "turbo_entree": 95,
+            "turbo_maintien": 92,
+            "suivre_plan": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 0,
+          "raison": "SOC bas",
+          "mode_voulu": "VACATION",
+          "reglages_em": false,
+          "reglages_texte": "SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %"
+        }
+      },
+      {
+        "nom": "case « suivre le plan » décochée : plan valide hors créneau ignoré, HEAT_PUMP des seuils",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 12:15"
+          },
+          "reglage": {
+            "soc_min": 90,
+            "irradiance_min": 200,
+            "cuve_max": 60,
+            "turbo_entree": 95,
+            "turbo_maintien": 92,
+            "suivre_plan": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "decision": 1,
+          "raison_decision": "conditions OK",
+          "mode_voulu": "HEAT_PUMP",
+          "reglages_em": true
         }
       }
     ],

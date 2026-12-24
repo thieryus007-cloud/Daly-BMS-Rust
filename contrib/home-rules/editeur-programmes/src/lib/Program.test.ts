@@ -87,13 +87,15 @@ describe('modifications', () => {
     const p = lire('bouilloire-programme');
     const pal = palette(p);
     const { nodes, edges, blocs } = ouvrir(p, pal);
-    // Le lien vers l'entrée in1 du « Plus de 1300 W » disparaît : l'entrée n'est plus reliée
-    // et sa valeur en direct n'est pas enregistrée.
+    // Les liens vers les entrées in1 et in2 du « Plus de 1300 W » disparaissent (in2 venait
+    // du curseur « réglage puissance ») : les entrées ne sont plus reliées et leur valeur en
+    // direct n'est pas enregistrée.
     const g2 = '3c1f7a52-6d0e-4b8a-9f21-5a7e2b9c1d13';
-    const reste = edges.filter((e) => !(e.target === g2 && e.targetHandle === 'in1'));
-    expect(reste.length).toBe(edges.length - 1);
+    const reste = edges.filter((e) => !(e.target === g2 && (e.targetHandle === 'in1' || e.targetHandle === 'in2')));
+    expect(reste.length).toBe(edges.length - 2);
     recalculerConnexions(blocs.values(), reste);
     expect(blocs.get(g2)!.value.inputs.in1.isConnected).toBe(false);
+    expect(blocs.get(g2)!.value.inputs.in2.isConnected).toBe(false);
     // Nouvelle valeur fixe, libellé effacé, bloc déplacé.
     blocs.get(g2)!.value.inputs.in2.value = 1400;
     blocs.get(g2)!.value.label = '';
@@ -114,7 +116,7 @@ describe('modifications', () => {
     expect(s.links['lien-neuf']).toEqual({
       id: 'lien-neuf', sourceBlockPinName: 'out', sourceBlockUuid: g2, targetBlockPinName: 'in', targetBlockUuid: 'neuf',
     });
-    expect(Object.keys(s.links).length).toBe(Object.keys(p.links).length);
+    expect(Object.keys(s.links).length).toBe(Object.keys(p.links).length - 1);
     expect(Object.values(s.blocks).every((b) => !b.outputs)).toBe(true);
   });
 });

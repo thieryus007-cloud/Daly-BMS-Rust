@@ -17,7 +17,10 @@ commit 508178f, licence BSD-3 : `LICENSE-logic-mesh`). Différences :
   sont des blocs du service, dessinés par `src/components/blocks/Widget.svelte` (réglages par
   défaut et champs : `src/lib/Widgets.ts`, enregistrés dans `editor.widget` du bloc) ; une
   commande envoie sa consigne au programme en service
-  (`PUT /api/automatismes/{id}/consignes/{bloc}`) ;
+  (`PUT /api/automatismes/{id}/consignes/{bloc}`, changement publié avec l'auteur) ; une
+  courbe (`Chart`, `MultiChart`) part de l'historique gardé par le service (24 h,
+  `GET /api/automatismes/{id}/courbes/{bloc}`), puis ajoute les valeurs relues ; durée
+  affichée réglable (6 h par défaut) ;
 - barre d'outils (`src/components/ToolBar.svelte`) : choix et création d'un programme, pause
   des valeurs en direct, copier/coller, versions ;
 - panneau « Objets » (`src/components/PanneauObjets.svelte`) : rôles du programme et

@@ -4,7 +4,7 @@
       "aa000000-0000-4000-8000-000000000001": {
         "inputs": {
           "entrees": {
-            "value": "objets.batterie.soc_pct, plan.valide, plan.marche, plan.texte"
+            "value": "objets.batterie.soc_pct, plan.valide, plan.marche, plan.texte, reglage.soc_min, reglage.irradiance_min, reglage.cuve_max, reglage.turbo_entree, reglage.turbo_maintien, reglage.suivre_plan"
           },
           "objets": {
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
@@ -61,6 +61,274 @@
         "label": "Plan du chauffe-eau (planificateur)",
         "lib": "santuario",
         "name": "Plan"
+      },
+      "aa000000-0000-4000-8000-000000000010": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "SOC minimum pour chauffer",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 90,
+              "min": 50,
+              "max": 100,
+              "step": 1,
+              "unit": " %"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000011": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Irradiance minimale",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 200,
+              "min": 0,
+              "max": 600,
+              "step": 10,
+              "unit": " W/m²"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000012": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Cuve chaude à partir de",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 60,
+              "min": 40,
+              "max": 70,
+              "step": 1,
+              "unit": " °C"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000013": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "TURBO au-dessus de (SOC)",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 95,
+              "min": 80,
+              "max": 100,
+              "step": 1,
+              "unit": " %"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000014": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "TURBO tenu jusqu'à (SOC)",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 92,
+              "min": 80,
+              "max": 100,
+              "step": 1,
+              "unit": " %"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000015": {
+        "name": "Checkbox",
+        "lib": "santuario",
+        "label": "Suivre le plan",
+        "editor": {
+          "widget": {
+            "kind": "Checkbox",
+            "config": {
+              "value": true,
+              "label": "suivre le plan du planificateur"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000016": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Température de la cuve",
+        "inputs": {
+          "objet": {
+            "value": "chauffe_eau"
+          },
+          "cle": {
+            "value": "temp_c"
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000017": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Irradiance",
+        "inputs": {
+          "objet": {
+            "value": "irradiance"
+          },
+          "cle": {
+            "value": "irradiance_wm2"
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000018": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "SOC",
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 0,
+              "max": 100,
+              "unit": " %"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000019": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "Cuve",
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 20,
+              "max": 70,
+              "unit": " °C"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001a": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Irradiance",
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "Irradiance",
+              "unit": " W/m²"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001b": {
+        "name": "MultiChart",
+        "lib": "santuario",
+        "label": "SOC et cuve",
+        "editor": {
+          "widget": {
+            "kind": "MultiChart",
+            "config": {
+              "series": [
+                "SOC (%)",
+                "Cuve (°C)",
+                "",
+                ""
+              ],
+              "min": "",
+              "max": "",
+              "duree_h": 12
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001c": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Créneau du plan",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "créneau du plan en cours",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001d": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Plan valide",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "plan valide",
+              "color": "#3ecf6b"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001e": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Mode publié",
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "Mode publié",
+              "unit": ""
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-00000000001f": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Raison de la décision",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000020": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Écart avec energy-manager",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "écart avec energy-manager",
+              "color": "#eb5757"
+            }
+          }
+        }
+      },
+      "aa000000-0000-4000-8000-000000000021": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Note du journal",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
       }
     },
     "links": {
@@ -112,6 +380,125 @@
         "sourceBlockPinName": "texte",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
         "targetBlockPinName": "in3"
+      },
+      "aa000000-0000-4000-9000-000000000010": {
+        "id": "aa000000-0000-4000-9000-000000000010",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000010",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in4"
+      },
+      "aa000000-0000-4000-9000-000000000011": {
+        "id": "aa000000-0000-4000-9000-000000000011",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000011",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in5"
+      },
+      "aa000000-0000-4000-9000-000000000012": {
+        "id": "aa000000-0000-4000-9000-000000000012",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000012",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in6"
+      },
+      "aa000000-0000-4000-9000-000000000013": {
+        "id": "aa000000-0000-4000-9000-000000000013",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000013",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in7"
+      },
+      "aa000000-0000-4000-9000-000000000014": {
+        "id": "aa000000-0000-4000-9000-000000000014",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000014",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in8"
+      },
+      "aa000000-0000-4000-9000-000000000015": {
+        "id": "aa000000-0000-4000-9000-000000000015",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000015",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in9"
+      },
+      "aa000000-0000-4000-9000-000000000016": {
+        "id": "aa000000-0000-4000-9000-000000000016",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000018",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-000000000017": {
+        "id": "aa000000-0000-4000-9000-000000000017",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000016",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000019",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-000000000018": {
+        "id": "aa000000-0000-4000-9000-000000000018",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000017",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001a",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-000000000019": {
+        "id": "aa000000-0000-4000-9000-000000000019",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001b",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-00000000001a": {
+        "id": "aa000000-0000-4000-9000-00000000001a",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000016",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001b",
+        "targetBlockPinName": "in1"
+      },
+      "aa000000-0000-4000-9000-00000000001b": {
+        "id": "aa000000-0000-4000-9000-00000000001b",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "marche",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001c",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-00000000001c": {
+        "id": "aa000000-0000-4000-9000-00000000001c",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "valide",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001d",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-00000000001d": {
+        "id": "aa000000-0000-4000-9000-00000000001d",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out6",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001e",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-00000000001e": {
+        "id": "aa000000-0000-4000-9000-00000000001e",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out1",
+        "targetBlockUuid": "aa000000-0000-4000-8000-00000000001f",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-00000000001f": {
+        "id": "aa000000-0000-4000-9000-00000000001f",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out2",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000020",
+        "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-000000000020": {
+        "id": "aa000000-0000-4000-9000-000000000020",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out5",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000021",
+        "targetBlockPinName": "in"
       }
     },
     "version": 1
@@ -119,7 +506,7 @@
   "santuario": {
     "id": "chauffe-eau-programme",
     "nom": "Chauffe-eau LG : décision publiée (règle d'energy-manager + plan du planificateur)",
-    "description": "Règle du chauffe-eau d'energy-manager en programme, avec le plan du planificateur : le bloc Plan lit santuario/plan/chauffe-eau (créneau en cours, valide si le plan a moins d'une heure) ; le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager, puis plan : hors créneau, HEAT_PUMP devient VACATION ; TURBO batterie pleine gardé ; plan absent ou trop vieux : seuils seuls), journalise décision, raison, écart avec le mode relu (parité des seuils avec energy-manager) et texte du plan ; le bloc Décision publie la décision (VACATION, HEAT_PUMP, TURBO) et sa raison, retenues, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. energy-manager ne l'applique que si son interrupteur du chauffe-eau est sur « automatismes » et l'automatisme actif ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage, délai entre deux bascules) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance ; à mettre à jour si la table change.",
+    "description": "Règle du chauffe-eau d'energy-manager en programme, avec le plan du planificateur : le bloc Plan lit santuario/plan/chauffe-eau (créneau en cours, valide si le plan a moins d'une heure) ; le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager, puis plan : hors créneau, HEAT_PUMP devient VACATION ; TURBO batterie pleine gardé ; plan absent ou trop vieux : seuils seuls), journalise décision, raison, écart avec le mode relu (parité des seuils avec energy-manager) et texte du plan ; le bloc Décision publie la décision (VACATION, HEAT_PUMP, TURBO) et sa raison, retenues, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. energy-manager ne l'applique que si son interrupteur du chauffe-eau est sur « automatismes » et l'automatisme actif ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage, délai entre deux bascules) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance ; à mettre à jour si la table change. Réglages (curseurs et case, valeurs de départ = energy-manager) : SOC minimum, irradiance minimale, cuve chaude, TURBO au-dessus de et tenu jusqu'à, suivre le plan ; affichages : SOC, cuve, irradiance, courbe SOC et cuve, plan, mode publié, raison, écart, note.",
     "etat": "observation",
     "objets": {
       "batterie": "victron:smartshunt",

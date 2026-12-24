@@ -214,10 +214,19 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
         .route(
             "/api/automatismes/{id}/consignes/{bloc}",
             axum::routing::put(
-                |State(e): State<Partage>, Chemin((id, bloc)): Chemin<(String, String)>, Json(c): Json<CorpsConsigne>| async move {
-                    demander(&e, Requete::Consigne { id, bloc, valeur: c.valeur }).await
+                |State(e): State<Partage>,
+                 Chemin((id, bloc)): Chemin<(String, String)>,
+                 Origine(qui): Origine,
+                 Json(c): Json<CorpsConsigne>| async move {
+                    demander(&e, Requete::Consigne { id, bloc, valeur: c.valeur, qui }).await
                 },
             ),
+        )
+        .route(
+            "/api/automatismes/{id}/courbes/{bloc}",
+            get(|State(e): State<Partage>, Chemin((id, bloc)): Chemin<(String, String)>| async move {
+                demander(&e, Requete::Courbe { id, bloc }).await
+            }),
         )
         .route(
             "/api/automatismes/{id}/versions",

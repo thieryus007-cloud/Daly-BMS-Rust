@@ -1,7 +1,9 @@
 <script lang="ts" module>
-  /** Historique des courbes, par bloc et par série : gardé tant que la page est ouverte. */
+  /** Historique des courbes, par bloc et par série : celui du service (24 h, chargé une fois),
+   *  puis les valeurs relues tant que la page est ouverte. */
   const historiques = new Map<string, { t: number; v: number }[][]>();
-  const DUREE_MS = 30 * 60_000;
+  const charges = new Set<string>();
+  const GARDE_MS = 24 * 3_600_000;
 </script>
 
 <script lang="ts">
@@ -50,11 +52,38 @@
     return Math.min(1, Math.max(0, (n - min) / (max - min)));
   });
 
-  // Courbes : un point à chaque valeur reçue (relue toutes les 2 s).
+  // Courbes : l'historique du service (24 h), puis un point à chaque valeur reçue (relue
+  // toutes les 2 s) ; la durée affichée est un réglage (6 h par défaut).
   let maintenant = $state(Date.now());
   const minuterie = setInterval(() => (maintenant = Date.now()), 2000);
   onDestroy(() => clearInterval(minuterie));
   let points = $state<{ t: number; v: number }[][]>([[], [], [], []]);
+  const dureeMs = $derived(Math.min(24, Math.max(0.25, nombreConf('duree_h', 6))) * 3_600_000);
+  $effect(() => {
+    if (genre !== 'Chart' && genre !== 'MultiChart') return;
+    const id = idDuProgramme();
+    if (!id || charges.has(block.id)) return;
+    charges.add(block.id);
+    api
+      .courbe(id, block.id)
+      .then((r) => {
+        const h: { t: number; v: number }[][] = [[], [], [], []];
+        for (const p of r.points) {
+          for (let i = 0; i < 4; i++) {
+            const v = p[i + 1];
+            if (typeof v === 'number') h[i].push({ t: p[0] as number, v });
+          }
+        }
+        const vivant = historiques.get(block.id) ?? [[], [], [], []];
+        h.forEach((s, i) => {
+          const fin = s.length ? s[s.length - 1].t : 0;
+          s.push(...vivant[i].filter((x) => x.t > fin));
+        });
+        historiques.set(block.id, h);
+        points = h.map((s) => [...s]);
+      })
+      .catch(() => charges.delete(block.id));
+  });
   $effect(() => {
     if (genre !== 'Chart' && genre !== 'MultiChart') return;
     const t = Date.now();
@@ -64,16 +93,25 @@
       if (n == null) return;
       const s = h[i];
       if (!s.length || s[s.length - 1].v !== n || t - s[s.length - 1].t > 10_000) s.push({ t, v: n });
-      while (s.length && s[0].t < t - DUREE_MS) s.shift();
+      while (s.length && s[0].t < t - GARDE_MS) s.shift();
     });
     historiques.set(block.id, h);
     points = h.map((s) => [...s]);
+  });
+  // Points de la durée affichée ; la valeur d'avant le début est reprise au début.
+  const visibles = $derived.by(() => {
+    const debut = maintenant - dureeMs;
+    return points.map((s) => {
+      const i = s.findIndex((p) => p.t >= debut);
+      if (i < 0) return s.length ? [{ t: debut, v: s[s.length - 1].v }] : [];
+      return i > 0 ? [{ t: debut, v: s[i - 1].v }, ...s.slice(i)] : s;
+    });
   });
 
   const COULEURS = ['#2f80ed', '#eb5757', '#27ae60', '#f2994a'];
   const L = 220, H = 90;
   const echelle = $derived.by(() => {
-    const tous = points.flat();
+    const tous = visibles.flat();
     if (!tous.length) return null;
     let min = nombreDe(config.min) ?? Math.min(...tous.map((p) => p.v));
     let max = nombreDe(config.max) ?? Math.max(...tous.map((p) => p.v));
@@ -221,7 +259,7 @@
   {:else if genre === 'Chart' || genre === 'MultiChart'}
     <svg viewBox={`0 0 ${L} ${H}`} class="widget-courbe" preserveAspectRatio="none">
       <rect x="0" y="0" width={L} height={H} class="courbe-fond" />
-      {#each points as s, i (i)}
+      {#each visibles as s, i (i)}
         {#if s.length}
           <polyline points={trace(s)} fill="none" stroke={COULEURS[i]} stroke-width="1.5" />
         {/if}

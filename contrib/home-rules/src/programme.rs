@@ -27,7 +27,7 @@
 //! l'état à zéro ; seule une valeur explicite le fait. Règle de `Action` : un passage
 //! d'« inconnu » à « vrai » n'est pas un front (rien n'est rejoué au chargement).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -140,6 +140,7 @@ static ZEN: Mutex<Option<Moteur>> = Mutex::new(None);
 static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
 static SOLEIL: RwLock<Json> = RwLock::new(Json::Null);
 static PLANS: OnceLock<RwLock<HashMap<String, Json>>> = OnceLock::new();
+static COURBES: OnceLock<Mutex<HashMap<Uuid, VecDeque<PointCourbe>>>> = OnceLock::new();
 
 fn verrou<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -286,6 +287,54 @@ fn ecrire_etat(id: &Uuid, e: EtatBloc) {
     }
 }
 
+/// Consigne en service d'un bloc de commande (donnée dans l'éditeur), `None` s'il n'en a pas.
+pub fn consigne_courante(bloc: &Uuid) -> Option<Json> {
+    match lire_etat(bloc) {
+        Some(EtatBloc::Consigne { valeur }) => Some(valeur),
+        _ => None,
+    }
+}
+
+// ── Courbes (blocs `Chart` et `MultiChart`) ────────────────────────────────────────────
+
+/// Durée gardée par courbe (en mémoire : perdue au redémarrage du service).
+const DUREE_COURBE_MS: u64 = 24 * 3_600_000;
+/// Écart minimal entre deux points : un changement plus proche remplace le dernier point.
+const PAS_COURBE_MS: u64 = 10_000;
+/// Points gardés au plus par courbe.
+const POINTS_COURBE_MAX: usize = 10_000;
+
+/// Un point d'une courbe : heure (ms Unix UTC) et valeurs des séries `in`, `in1`…`in3`.
+pub type PointCourbe = (u64, [Option<f64>; 4]);
+
+fn courbes() -> &'static Mutex<HashMap<Uuid, VecDeque<PointCourbe>>> {
+    COURBES.get_or_init(Default::default)
+}
+
+/// Ajoute un point à la courbe du bloc `id` quand une série a changé ; garde 24 h.
+fn noter_courbe(id: &Uuid, valeurs: [Option<f64>; 4], maintenant: u64) {
+    let mut c = verrou(courbes());
+    let h = c.entry(*id).or_default();
+    let n = h.len();
+    match h.back().copied() {
+        Some((_, v)) if v == valeurs => return,
+        Some((t, _)) if n > 1 && maintenant.saturating_sub(t) < PAS_COURBE_MS => {
+            if let Some(d) = h.back_mut() {
+                *d = (maintenant, valeurs);
+            }
+        }
+        _ => h.push_back((maintenant, valeurs)),
+    }
+    while h.len() > POINTS_COURBE_MAX || h.front().is_some_and(|p| maintenant.saturating_sub(p.0) > DUREE_COURBE_MS) {
+        h.pop_front();
+    }
+}
+
+/// Points de la courbe du bloc `id` (24 h au plus, depuis le démarrage du service).
+pub fn courbe(id: &Uuid) -> Vec<PointCourbe> {
+    verrou(courbes()).get(id).map(|h| h.iter().copied().collect()).unwrap_or_default()
+}
+
 /// États à enregistrer : (programme, bloc, état). `tout` : tous les états des programmes
 /// chargés (arrêt du service) ; sinon ceux qui ont changé depuis l'appel précédent.
 pub fn etats_a_enregistrer(tout: bool) -> Vec<(String, Uuid, Json)> {
@@ -315,6 +364,12 @@ fn nombre(v: Option<&Value>) -> Option<f64> {
         Some(Value::Bool(b)) => Some(if b.value { 1.0 } else { 0.0 }),
         _ => None,
     }
+}
+
+/// Durée en ms d'une entrée de minuterie ; `None` tant qu'elle est inconnue (entrée reliée
+/// dont la source n'a pas encore de valeur) : la minuterie attend, elle ne la prend pas pour 0.
+fn duree_ms(v: Option<&Value>) -> Option<u64> {
+    nombre(v).map(|d| d.max(0.0) as u64)
 }
 
 fn booleen(v: Option<&Value>) -> Option<bool> {
@@ -778,7 +833,7 @@ impl Block for Decision {
 }
 
 /// Délai à l'enclenchement (`delay` en ms) : `out` passe à vrai quand `in` est vrai depuis
-/// `delay`.
+/// `delay`. Délai inconnu (entrée reliée pas encore connue) : jamais écoulé, `out` reste faux.
 #[block]
 #[derive(BlockProps, Debug)]
 #[library = "santuario"]
@@ -803,7 +858,7 @@ impl Block for OnDelayP {
             }
         }
         self.wait_on_inputs(SCRUTATION).await;
-        let delai_ms = nombre(self.delay.value()).unwrap_or(0.0).max(0.0) as u64;
+        let delai_ms = duree_ms(self.delay.value());
         let avant = self.depuis_ms;
         let maintenant = maintenant_ms();
         match booleen(self.input.value()) {
@@ -815,7 +870,8 @@ impl Block for OnDelayP {
                 if self.depuis_ms == 0 {
                     self.depuis_ms = maintenant;
                 }
-                self.out.set((maintenant.saturating_sub(self.depuis_ms) >= delai_ms).into());
+                let ecoule = delai_ms.is_some_and(|d| maintenant.saturating_sub(self.depuis_ms) >= d);
+                self.out.set(ecoule.into());
             }
             None => {}
         }
@@ -826,7 +882,7 @@ impl Block for OnDelayP {
 }
 
 /// Délai au déclenchement (`delay` en ms) : `out` suit `in` à vrai et reste vrai `delay`
-/// après le retour de `in` à faux.
+/// après le retour de `in` à faux. Délai inconnu : jamais écoulé, `out` reste vrai.
 #[block]
 #[derive(BlockProps, Debug)]
 #[library = "santuario"]
@@ -853,7 +909,7 @@ impl Block for OffDelayP {
             }
         }
         self.wait_on_inputs(SCRUTATION).await;
-        let delai_ms = nombre(self.delay.value()).unwrap_or(0.0).max(0.0) as u64;
+        let delai_ms = duree_ms(self.delay.value());
         let avant = (self.sortie, self.depuis_ms);
         let maintenant = maintenant_ms();
         match booleen(self.input.value()) {
@@ -865,7 +921,7 @@ impl Block for OffDelayP {
                 if self.depuis_ms == 0 {
                     self.depuis_ms = maintenant;
                 }
-                if maintenant.saturating_sub(self.depuis_ms) >= delai_ms {
+                if delai_ms.is_some_and(|d| maintenant.saturating_sub(self.depuis_ms) >= d) {
                     self.sortie = false;
                     self.depuis_ms = 0;
                 }
@@ -881,7 +937,8 @@ impl Block for OffDelayP {
 }
 
 /// Impulsion (`width` en ms) sur un front montant de `in` ; un front pendant l'impulsion est
-/// ignoré. L'impulsion en cours continue après un redémarrage.
+/// ignoré. L'impulsion en cours continue après un redémarrage. Largeur inconnue : l'impulsion
+/// en cours ne finit pas.
 #[block]
 #[derive(BlockProps, Debug)]
 #[library = "santuario"]
@@ -908,7 +965,7 @@ impl Block for OneShotP {
             }
         }
         self.wait_on_inputs(SCRUTATION).await;
-        let largeur_ms = nombre(self.width.value()).unwrap_or(0.0).max(0.0) as u64;
+        let largeur_ms = duree_ms(self.width.value());
         let avant = (self.debut_ms, self.prev);
         let maintenant = maintenant_ms();
         let courant = booleen(self.input.value());
@@ -918,7 +975,7 @@ impl Block for OneShotP {
         if courant.is_some() {
             self.prev = courant;
         }
-        if self.debut_ms > 0 && maintenant.saturating_sub(self.debut_ms) >= largeur_ms {
+        if self.debut_ms > 0 && largeur_ms.is_some_and(|l| maintenant.saturating_sub(self.debut_ms) >= l) {
             self.debut_ms = 0;
         }
         self.out.set((self.debut_ms > 0).into());
@@ -1074,7 +1131,8 @@ impl Block for FlipFlopP {
 /// Blocs d'affichage : entrée `in` (et `in1`…`in3` pour `MultiChart`), recopiée sur `out`,
 /// sans autre effet. L'éditeur montre la valeur de l'entrée lue dans le programme en service ; le
 /// réglage de l'affichage (unité, bornes, couleur) est dans `editor.widget.config` du bloc,
-/// hors empreinte.
+/// hors empreinte. `Chart` et `MultiChart` gardent en plus 24 h de points en mémoire
+/// (`courbe`, `GET …/courbes/{bloc}`).
 pub const AFFICHAGES: &[&str] = &["Display", "Label", "Led", "Gauge", "Bar", "Chart", "MultiChart"];
 
 /// Blocs de commande : sortie `out` = la consigne donnée dans l'éditeur
@@ -1116,7 +1174,26 @@ mod ui {
     affichage!(Led);
     affichage!(Gauge);
     affichage!(Bar);
-    affichage!(Chart);
+
+    /// Courbe : comme un affichage, et chaque valeur notée dans son historique (24 h).
+    #[block]
+    #[derive(BlockProps, Debug)]
+    #[library = "santuario"]
+    #[category = "ui"]
+    pub struct Chart {
+        #[input(name = "in", kind = "Null")]
+        pub input: InputImpl,
+        #[output(kind = "Null")]
+        pub out: OutputImpl,
+    }
+
+    impl Block for Chart {
+        async fn execute(&mut self) {
+            self.read_inputs_until_ready().await;
+            noter_courbe(self.id(), [nombre(self.input.value()), None, None, None], maintenant_ms());
+            recopier(self.input.value(), &mut self.out);
+        }
+    }
 
     #[block]
     #[derive(BlockProps, Debug)]
@@ -1138,6 +1215,8 @@ mod ui {
     impl Block for MultiChart {
         async fn execute(&mut self) {
             self.read_inputs_until_ready().await;
+            let v = [self.input.value(), self.in1.value(), self.in2.value(), self.in3.value()].map(nombre);
+            noter_courbe(self.id(), v, maintenant_ms());
             recopier(self.input.value(), &mut self.out);
         }
     }
@@ -2090,6 +2169,23 @@ async fn arreter(mut c: Charge) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn courbe_points_sur_changement_et_24_h() {
+        let u = Uuid::new_v4();
+        let t0 = 1_798_000_000_000u64;
+        let v = |x: f64| [Some(x), None, None, None];
+        noter_courbe(&u, v(1.0), t0);
+        noter_courbe(&u, v(1.0), t0 + 60_000);
+        assert_eq!(courbe(&u), vec![(t0, v(1.0))], "même valeur : pas de point");
+        noter_courbe(&u, v(2.0), t0 + 61_000);
+        noter_courbe(&u, v(3.0), t0 + 65_000);
+        assert_eq!(courbe(&u), vec![(t0, v(1.0)), (t0 + 65_000, v(3.0))], "moins de 10 s : le dernier point est remplacé");
+        noter_courbe(&u, v(4.0), t0 + 80_000);
+        noter_courbe(&u, v(5.0), t0 + 24 * 3_600_000 + 70_000);
+        assert_eq!(courbe(&u), vec![(t0 + 80_000, v(4.0)), (t0 + 24 * 3_600_000 + 70_000, v(5.0))], "plus de 24 h : retirés");
+        assert!(courbe(&Uuid::new_v4()).is_empty());
+    }
+
     fn meta() -> Meta {
         serde_json::from_value(json!({"id": "bouilloire-lm", "nom": "Bouilloire", "objets": {"prise": "matter:23"}})).unwrap()
     }
@@ -2322,6 +2418,51 @@ mod tests {
         blocs.insert(i.clone(), json!({"name": "IntegratorP", "lib": "santuario", "inputs": {}}));
         blocs.insert(b.clone(), json!({"name": "DeadbandP", "lib": "santuario", "inputs": {"high": {"value": 1500}, "low": {"value": 500}}}));
         (json!({"version": 1, "blocks": blocs, "links": liens}), [d, f, b, i])
+    }
+
+    /// Minuteries dont la durée vient d'un lien encore inconnu (curseur pas encore lu) : le
+    /// délai n'est jamais pris pour 0 ; le temps est compté dès le départ.
+    #[tokio::test]
+    async fn duree_inconnue_jamais_ecoulee() {
+        objet("test:dur", json!({"w": 0.0}));
+        let m: Meta = serde_json::from_value(json!({"id": "dur", "nom": "Durée", "objets": {"m": "test:dur"}})).unwrap();
+        let u = |k: u32| format!("00000000-0000-4000-8500-{k:012}");
+        let (e, g, dd, d, o) = (u(1), u(2), u(3), u(4), u(5));
+        let l = |k: u32, s: &str, sp: &str, t: &str, tp: &str| {
+            let id = format!("00000000-0000-4000-9500-{k:012}");
+            (id.clone(), json!({"id": id, "sourceBlockUuid": s, "targetBlockUuid": t, "sourceBlockPinName": sp, "targetBlockPinName": tp}))
+        };
+        let liens: serde_json::Map<String, Json> = [
+            l(1, &e, "valeur", &g, "in1"),
+            l(2, &g, "out", &d, "in"),
+            l(3, &g, "out", &o, "in"),
+            l(4, &dd, "valeur", &d, "delay"),
+            l(5, &dd, "valeur", &o, "width"),
+        ]
+        .into_iter()
+        .collect();
+        let mut blocs = serde_json::Map::new();
+        blocs.insert(e.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "m"}, "cle": {"value": "w"}}}));
+        blocs.insert(g.clone(), json!({"name": "GreaterThan", "lib": "core", "inputs": {"in2": {"value": 1000}}}));
+        blocs.insert(dd.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "m"}, "cle": {"value": "d"}}}));
+        blocs.insert(d.clone(), json!({"name": "OnDelayP", "lib": "santuario", "inputs": {}}));
+        blocs.insert(o.clone(), json!({"name": "OneShotP", "lib": "santuario", "inputs": {}}));
+        let p = json!({"version": 1, "blocks": blocs, "links": liens});
+        let lm = MoteurLm::demarrer().unwrap();
+        let sortie = |v: &Json, bloc: &str| v["blocks"][bloc]["outputs"]["out"]["value"].clone();
+        lm.charger("dur", preparer(&p, &m.objets), analyser(&p, &m).unwrap(), Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        objet("test:dur", json!({"w": 2000.0}));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let v = lm.lire("dur").await.unwrap();
+        assert_eq!(sortie(&v, &d), json!(false), "délai inconnu : pas écoulé");
+        assert_eq!(sortie(&v, &o), json!(true), "largeur inconnue : impulsion maintenue");
+        objet("test:dur", json!({"w": 2000.0, "d": 500.0}));
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let v = lm.lire("dur").await.unwrap();
+        assert_eq!(sortie(&v, &d), json!(true), "délai connu, déjà écoulé depuis le départ");
+        assert_eq!(sortie(&v, &o), json!(false), "impulsion finie");
+        lm.arreter("dur").await;
     }
 
     /// Critère de la phase 3 : redémarrage pendant un délai et pendant un verrou → reprise à
@@ -2661,16 +2802,13 @@ mod tests {
         let mut p = f["programme"].take();
         let (mut delai, mut et, mut impulsion) = (String::new(), String::new(), String::new());
         for (k, b) in p["blocks"].as_object_mut().unwrap() {
-            match b["name"].as_str() {
-                Some("OnDelayP") => {
-                    b["inputs"]["delay"]["value"] = json!(1000);
-                    delai = k.clone();
-                }
-                Some("OneShotP") => {
-                    b["inputs"]["width"]["value"] = json!(3000);
-                    impulsion = k.clone();
-                }
-                Some("And") => et = k.clone(),
+            // Délai et attente viennent des curseurs (minutes × 60 000) : 1 s et 3 s pour l'essai.
+            match (b["name"].as_str(), b["label"].as_str()) {
+                (Some("Slider"), Some("Délai avant coupure")) => b["editor"]["widget"]["config"]["value"] = json!(1000.0 / 60_000.0),
+                (Some("Slider"), Some("Attente avant rallumage")) => b["editor"]["widget"]["config"]["value"] = json!(0.05),
+                (Some("OnDelayP"), _) => delai = k.clone(),
+                (Some("OneShotP"), _) => impulsion = k.clone(),
+                (Some("And"), _) => et = k.clone(),
                 _ => {}
             }
         }
@@ -2953,6 +3091,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 14 + 3 * 11 + 25 + 7, "cas de test rejoués");
+        assert_eq!(cas, 16 + 3 * 11 + 28 + 7, "cas de test rejoués");
     }
 }

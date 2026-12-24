@@ -84,8 +84,11 @@ pub enum Requete {
     Restaurer { id: String, version: i64, qui: String },
     /// Programme Logic-Mesh tel qu'il tourne (valeurs des broches).
     Direct(String),
-    /// Consigne d'un bloc de commande (`Slider`, `Checkbox`, `Button`…) d'un programme chargé.
-    Consigne { id: String, bloc: String, valeur: Value },
+    /// Consigne d'un bloc de commande (`Slider`, `Checkbox`, `Button`…) d'un programme chargé ;
+    /// `qui` : auteur du changement publié.
+    Consigne { id: String, bloc: String, valeur: Value, qui: String },
+    /// Points gardés de la courbe d'un bloc `Chart` ou `MultiChart` d'un programme.
+    Courbe { id: String, bloc: String },
     /// Registre du socle (filtré) et, si demandé, valeurs qualifiées :
     /// `{"registre": …, "valeurs": …}`, sinon le registre seul.
     Socle { filtre: registre::Filtre, valeurs: bool },
@@ -1623,7 +1626,25 @@ impl Runtime {
                 }
                 self.lm.lire(&id).await.map_err(|e| ErreurApi::new(409, e))
             }
-            Requete::Consigne { id, bloc, valeur } => {
+            Requete::Courbe { id, bloc } => {
+                let x = self.auts.get(&id).ok_or_else(|| introuvable(&id))?;
+                let nom = x
+                    .a
+                    .contenu
+                    .pointer(&format!("/programme/blocks/{bloc}/name"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| ErreurApi::new(404, format!("bloc « {bloc} » absent du programme")))?;
+                if nom != "Chart" && nom != "MultiChart" {
+                    return Err(ErreurApi::new(422, format!("bloc « {bloc} » : {nom} n'est pas une courbe")));
+                }
+                let u = logic_mesh::Uuid::parse_str(&bloc).map_err(|_| ErreurApi::new(422, "identifiant de bloc invalide"))?;
+                let points: Vec<Value> = programme::courbe(&u)
+                    .into_iter()
+                    .map(|(t, v)| json!([t, v[0], v[1], v[2], v[3]]))
+                    .collect();
+                Ok(json!({"bloc": bloc, "points": points}))
+            }
+            Requete::Consigne { id, bloc, valeur, qui } => {
                 let x = self.auts.get(&id).ok_or_else(|| introuvable(&id))?;
                 let b = x
                     .a
@@ -1643,9 +1664,29 @@ impl Runtime {
                     return Err(ErreurApi::new(409, "programme arrêté (inactif ou suspendu) : consigne non appliquée"));
                 }
                 let u = logic_mesh::Uuid::parse_str(&bloc).map_err(|_| ErreurApi::new(422, "identifiant de bloc invalide"))?;
+                let avant = programme::consigne_courante(&u)
+                    .or_else(|| b.pointer("/editor/widget/config/value").cloned())
+                    .filter(|_| nom != "Button");
                 programme::ecrire_consigne(&u, nom, valeur.clone());
                 let libelle = b.get("label").and_then(Value::as_str).unwrap_or(nom);
-                let note = format!("consigne « {libelle} » : {valeur}");
+                if avant.as_ref() != Some(&valeur) {
+                    let e = changements::consigne(
+                        &changements::Consigne {
+                            id: &id,
+                            nom: &x.a.meta.nom,
+                            bloc: &bloc,
+                            libelle,
+                            genre: nom,
+                            avant: avant.as_ref(),
+                            apres: &valeur,
+                        },
+                        x.a.meta.etat,
+                        &qui,
+                        maintenant_ms(),
+                    );
+                    self.publier_changement(e);
+                }
+                let note = format!("consigne « {libelle} » : {valeur} — {qui}");
                 self.journal.execution(
                     &id,
                     x.a.meta.etat.nom(),

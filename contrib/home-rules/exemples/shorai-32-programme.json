@@ -10,7 +10,7 @@
       "autre2": "toshiba:Shorai-33",
       "budget": "toshiba:budget"
     },
-    "description": "Règle d'hiver d'energy-manager pour Shorai-32 en programme : 1) table shorai-decision : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : décision (action on, off ou free, et réglages imposés), comparaison avec energy-manager, journalisées à chaque changement ; 4) bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:Shorai-32 à chaque changement et toutes les 60 s. Bloc Plan (plan « shorai » du planificateur, 1 h au plus) relié à la table : pendant un créneau de préchauffage, consigne 22 °C dans un créneau de marche à consigne plus basse ; plan absent ou trop vieux → consigne du créneau. En observation, energy-manager ne l'applique pas. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent chez energy-manager. « version » = identifiant de version de shorai-decision sur l'instance (62 en production)."
+    "description": "Règle d'hiver d'energy-manager pour Shorai-32 en programme : 1) table shorai-decision : bande d'hystérésis du créneau en cours ; 2) bloc DeadbandP (état enregistré, repris après un redémarrage) : relance sous le seuil bas, tenue jusqu'au seuil haut, à faux hors régulation ; 3) même table avec la relance : décision (action on, off ou free, et réglages imposés), comparaison avec energy-manager, journalisées à chaque changement ; 4) bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:Shorai-32 à chaque changement et toutes les 60 s. Bloc Plan (plan « shorai » du planificateur, 1 h au plus) relié à la table : pendant un créneau de préchauffage, consigne 22 °C dans un créneau de marche à consigne plus basse ; plan absent ou trop vieux → consigne du créneau. En observation, energy-manager ne l'applique pas. Suspension, mode manuel, délestage, démarrages échelonnés, durée minimale entre deux bascules de régulation et préparation restent chez energy-manager. « version » = identifiant de version de shorai-decision sur l'instance (62 en production). Réglages (valeurs de départ = celles d'origine) : consigne de préchauffage (22 °C), préchauffage du plan (case) ; seuils et créneaux restent ceux de la page Toshiba (energy-manager). Affichages : température de régulation et seuils (jauge, courbe), relance, créneau de préchauffage, plan, ce que fait la règle, décision, écart, délestage, puissance des Shorai sur 15 min (jauge, courbe)."
   },
   "programme": {
     "version": 1,
@@ -31,7 +31,7 @@
             "value": "clim, autre1, autre2, budget"
           },
           "sorties": {
-            "value": "bande_entree, bande_haut, bande_bas"
+            "value": "bande_entree, bande_haut, bande_bas, t_regulee, seuil_bas, seuil_haut"
           },
           "journal": {
             "value": "regule, action"
@@ -59,7 +59,7 @@
             "value": "clim, autre1, autre2, budget"
           },
           "entrees": {
-            "value": "relance, plan.valide, plan.marche, plan.texte"
+            "value": "relance, plan.valide, plan.marche, plan.texte, reglage.prechauffage_c, reglage.prechauffage"
           },
           "sorties": {
             "value": "decision, raison_decision, valide, ecart, consigne, texte_decision, delester, note"
@@ -89,6 +89,205 @@
           },
           "age_max_s": {
             "value": 3600
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000010": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Consigne de préchauffage",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 22,
+              "min": 18,
+              "max": 24,
+              "step": 0.5,
+              "unit": " °C"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000011": {
+        "name": "Checkbox",
+        "lib": "santuario",
+        "label": "Préchauffage du plan",
+        "editor": {
+          "widget": {
+            "kind": "Checkbox",
+            "config": {
+              "value": true,
+              "label": "préchauffer pendant les créneaux du plan"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000012": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Puissance des Shorai (moyenne 15 min)",
+        "inputs": {
+          "objet": {
+            "value": "budget"
+          },
+          "cle": {
+            "value": "power_w_moy_900s"
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000013": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "Température de régulation",
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 5,
+              "max": 25,
+              "unit": " °C"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000014": {
+        "name": "MultiChart",
+        "lib": "santuario",
+        "label": "Température et seuils",
+        "editor": {
+          "widget": {
+            "kind": "MultiChart",
+            "config": {
+              "series": [
+                "Température",
+                "Seuil bas",
+                "Seuil haut",
+                ""
+              ],
+              "min": "",
+              "max": "",
+              "duree_h": 12
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000015": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Relance",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "relance (sous le seuil bas)",
+              "color": "#f2994a"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000016": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Créneau de préchauffage",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "créneau de préchauffage du plan",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000017": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Plan",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000018": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Ce que fait la règle",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-000000000019": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Décision",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-00000000001a": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Écart avec energy-manager",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "écart avec energy-manager",
+              "color": "#eb5757"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-00000000001b": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "À délester",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "à délester (budget dépassé)",
+              "color": "#eb5757"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-00000000001c": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "Puissance des Shorai (15 min)",
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 0,
+              "max": 1200,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "cc320000-0000-4000-8000-00000000001d": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Puissance des Shorai",
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 0,
+              "max": "",
+              "duree_h": 12
+            }
           }
         }
       }
@@ -163,6 +362,111 @@
         "sourceBlockPinName": "texte",
         "targetBlockUuid": "cc320000-0000-4000-8000-000000000003",
         "targetBlockPinName": "in3"
+      },
+      "cc320000-0000-4000-9000-000000000010": {
+        "id": "cc320000-0000-4000-9000-000000000010",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000010",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in4"
+      },
+      "cc320000-0000-4000-9000-000000000011": {
+        "id": "cc320000-0000-4000-9000-000000000011",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000011",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in5"
+      },
+      "cc320000-0000-4000-9000-000000000012": {
+        "id": "cc320000-0000-4000-9000-000000000012",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out3",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000013",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000013": {
+        "id": "cc320000-0000-4000-9000-000000000013",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out3",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000014",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000014": {
+        "id": "cc320000-0000-4000-9000-000000000014",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out4",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000014",
+        "targetBlockPinName": "in1"
+      },
+      "cc320000-0000-4000-9000-000000000015": {
+        "id": "cc320000-0000-4000-9000-000000000015",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out5",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000014",
+        "targetBlockPinName": "in2"
+      },
+      "cc320000-0000-4000-9000-000000000016": {
+        "id": "cc320000-0000-4000-9000-000000000016",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000015",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000017": {
+        "id": "cc320000-0000-4000-9000-000000000017",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "marche",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000016",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000018": {
+        "id": "cc320000-0000-4000-9000-000000000018",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "texte",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000017",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-000000000019": {
+        "id": "cc320000-0000-4000-9000-000000000019",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out4",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000018",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-00000000001a": {
+        "id": "cc320000-0000-4000-9000-00000000001a",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out5",
+        "targetBlockUuid": "cc320000-0000-4000-8000-000000000019",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-00000000001b": {
+        "id": "cc320000-0000-4000-9000-00000000001b",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out3",
+        "targetBlockUuid": "cc320000-0000-4000-8000-00000000001a",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-00000000001c": {
+        "id": "cc320000-0000-4000-9000-00000000001c",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out6",
+        "targetBlockUuid": "cc320000-0000-4000-8000-00000000001b",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-00000000001d": {
+        "id": "cc320000-0000-4000-9000-00000000001d",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000012",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "cc320000-0000-4000-8000-00000000001c",
+        "targetBlockPinName": "in"
+      },
+      "cc320000-0000-4000-9000-00000000001e": {
+        "id": "cc320000-0000-4000-9000-00000000001e",
+        "sourceBlockUuid": "cc320000-0000-4000-8000-000000000012",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "cc320000-0000-4000-8000-00000000001d",
+        "targetBlockPinName": "in"
       }
     }
   }

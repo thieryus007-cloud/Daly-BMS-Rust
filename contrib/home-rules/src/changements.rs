@@ -1,9 +1,10 @@
 //! Changements faits par home-rules, publiés comme événements natifs du socle sur
 //! `santuario/socle/evenements/home-rules` (`docs/contrats-socle.md` § 5 et § 7) :
 //! enregistrement, création, changement d'état, restauration et suppression d'un
-//! automatisme, et modification des lieux. Chaque événement porte l'auteur (page, adresse,
-//! navigateur), les versions, l'état après, un diff lisible et la façon de revenir en
-//! arrière. Le collecteur les enregistre ; la page Changements les affiche.
+//! automatisme, consigne d'un bloc de commande d'un programme, et modification des lieux.
+//! Chaque événement porte l'auteur (page, adresse, navigateur), les versions, l'état après,
+//! un diff lisible et la façon de revenir en arrière. Le collecteur les enregistre ; la page
+//! Changements les affiche.
 //!
 //! Un événement qui ne respecte pas le contrat n'est pas publié ; une publication manquée
 //! ne fait jamais échouer l'écriture.
@@ -163,6 +164,56 @@ pub fn lieux(avant: &Value, apres: &Value, qui: &str, ts: i64) -> Option<Eveneme
     ))
 }
 
+/// Consigne donnée à un bloc de commande d'un programme en service (curseur, case, liste,
+/// champ, table, bouton). `avant` : consigne en service avant le changement (sinon la valeur
+/// de départ enregistrée), `None` pour un bouton.
+pub struct Consigne<'a> {
+    pub id: &'a str,
+    pub nom: &'a str,
+    pub bloc: &'a str,
+    pub libelle: &'a str,
+    pub genre: &'a str,
+    pub avant: Option<&'a Value>,
+    pub apres: &'a Value,
+}
+
+/// Changement de consigne d'un programme (pas de nouvelle version : l'état du bloc, repris
+/// après un redémarrage, porte la consigne).
+pub fn consigne(c: &Consigne, etat: Etat, qui: &str, ts: i64) -> Evenement {
+    let qui_nomme = format!("{} ({})", c.nom, c.id);
+    let (resume, diff, retour) = if c.genre == "Button" {
+        (format!("{qui_nomme} : bouton « {} » appuyé", c.libelle), None, None)
+    } else {
+        let avant = c.avant.map_or_else(|| "—".to_string(), Value::to_string);
+        let cle = |v: Option<&Value>| serde_json::json!({ c.libelle: v.cloned().unwrap_or(Value::Null) });
+        (
+            format!("{qui_nomme} : « {} » {avant} → {}", c.libelle, c.apres),
+            Some(socle::diff::diff_json(&cle(c.avant), &cle(Some(c.apres)), LIGNES_DIFF)).filter(|d| !d.is_empty()),
+            Some(match c.avant {
+                Some(v) => format!("Programmes › {} › « {} » : remettre {v}", c.id, c.libelle),
+                None => format!("Programmes › {} › « {} » : remettre la valeur de départ", c.id, c.libelle),
+            }),
+        )
+    };
+    evenement(
+        ts,
+        Severite::Info,
+        format!("{resume} — {qui}"),
+        Changement {
+            domaine: DomaineChangement::Automatisme,
+            cible: c.id.to_string(),
+            auteur: Auteur::Utilisateur,
+            par: Some(qui.to_string()),
+            version_avant: None,
+            version_apres: format!("hr-{ts}-{}", c.bloc),
+            resume,
+            etat_apres: Some(etat_regle(etat)),
+            diff,
+            retour,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +256,28 @@ mod tests {
         assert!(l.valider().is_empty(), "{:?}", l.valider());
         assert_eq!(l.changement.as_ref().unwrap().resume, "Lieux : 1 modification(s)");
         assert!(lieux(&json!({"a": 1}), &json!({"a": 1}), qui, 4).is_none());
+
+        let (avant, apres) = (json!(22), json!(21.5));
+        let mut c = Consigne {
+            id: "shorai-31-programme",
+            nom: "Shorai-31",
+            bloc: "cc310000-0000-4000-8000-000000000010",
+            libelle: "Consigne de préchauffage",
+            genre: "Slider",
+            avant: Some(&avant),
+            apres: &apres,
+        };
+        let e = consigne(&c, Etat::Observation, qui, 5);
+        assert!(e.valider().is_empty(), "{:?}", e.valider());
+        let ch = e.changement.as_ref().unwrap();
+        assert_eq!(ch.resume, "Shorai-31 (shorai-31-programme) : « Consigne de préchauffage » 22 → 21.5");
+        assert_eq!(ch.diff.as_deref(), Some("/Consigne de préchauffage : 22 → 21.5"));
+        assert_eq!(ch.retour.as_deref(), Some("Programmes › shorai-31-programme › « Consigne de préchauffage » : remettre 22"));
+        assert_eq!(ch.etat_apres, Some(EtatRegle::Observation));
+        c.genre = "Button";
+        c.avant = None;
+        let b = consigne(&c, Etat::Actif, qui, 6);
+        assert!(b.valider().is_empty(), "{:?}", b.valider());
+        assert_eq!(b.changement.as_ref().unwrap().resume, "Shorai-31 (shorai-31-programme) : bouton « Consigne de préchauffage » appuyé");
     }
 }
