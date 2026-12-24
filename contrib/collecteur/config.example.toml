@@ -1,0 +1,15 @@
+# santuario-collecteur — /etc/santuario-collecteur/config.toml
+# Chaque valeur a un défaut identique : le fichier peut être absent.
+
+[mqtt]
+hote = "127.0.0.1"
+port = 1883
+client_id = "santuario-collecteur"   # propre au collecteur, jamais "home-rules"
+
+[stockage]
+fichier = "/var/lib/santuario-collecteur/evenements.sqlite"
+retention_jours = 30
+
+[http]
+# API en lecture seule, boucle locale : home-rules et santuario-mcp la lisent sur le Pi.
+ecoute = "127.0.0.1:8095"

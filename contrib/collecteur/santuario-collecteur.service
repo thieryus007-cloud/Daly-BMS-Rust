@@ -1,0 +1,34 @@
+[Unit]
+Description=santuario-collecteur : journal des événements du socle et traces de décision (lecture seule)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=santuario-collecteur
+Group=santuario-collecteur
+ExecStart=/usr/local/bin/santuario-collecteur --config /etc/santuario-collecteur/config.toml
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+# Base SQLite : /var/lib/santuario-collecteur, créé par systemd pour l'utilisateur du service.
+StateDirectory=santuario-collecteur
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+OOMScoreAdjust=600
+
+[Install]
+WantedBy=multi-user.target

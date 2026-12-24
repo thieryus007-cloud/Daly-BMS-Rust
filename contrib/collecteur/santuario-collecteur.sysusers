@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-collecteur.conf — utilisateur système du collecteur
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-collecteur - "santuario-collecteur (journal des événements du socle)" - /usr/sbin/nologin

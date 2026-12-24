@@ -1,0 +1,32 @@
+[package]
+name = "santuario-collecteur"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Collecteur d'événements du socle (phase 3) : journal SQLite, traces de décision, API en lecture"
+publish = false
+rust-version = "1.88"
+
+# Hors du workspace du dépôt, comme home-rules et santuario-mcp : rusqlite et rumqttc ne
+# touchent pas au Cargo.lock de daly-bms-server ni d'energy-manager.
+[workspace]
+
+[dependencies]
+socle = { path = "../../crates/socle" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+rumqttc = { version = "0.25", default-features = false }
+rusqlite = { version = "0.31", features = ["bundled"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
