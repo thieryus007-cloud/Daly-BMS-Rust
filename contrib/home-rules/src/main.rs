@@ -175,7 +175,12 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
         config.controle.proprietaire.len(),
         config.controle.proteges.len()
     );
-    axum::serve(ecoute, api::routeur(tx.clone(), config.http.ui.clone(), config.socle.historique.clone())).with_graceful_shutdown(arret()).await?;
+    axum::serve(ecoute, api::routeur(
+        tx.clone(),
+        config.http.ui.clone(),
+        config.socle.historique.clone(),
+        config.socle.collecteur.clone(),
+    )).with_graceful_shutdown(arret()).await?;
     // Dernier instantané de l'état des blocs à mémoire des programmes.
     let (reponse, fait) = tokio::sync::oneshot::channel();
     if tx.send(Message::Arret { reponse }).await.is_ok() {

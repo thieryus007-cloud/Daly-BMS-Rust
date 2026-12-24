@@ -248,5 +248,8 @@ moyennes = [300]
 # Socle de supervision : registre des points (/api/v1/socle/registre), valeurs qualifiées et
 # export de l'historique, lu sur l'API PromQL de daly-bms-server. Séries en plus ou en moins :
 # fichier series.json du dossier de données ({"objet/cle": "série PromQL"}, null pour retirer).
+# Événements et traces de décision (vue Chronologie d'un appareil) : relayés depuis le
+# collecteur santuario-collecteur (contrib/collecteur), en lecture seule.
 # [socle]
 # historique = "http://127.0.0.1:8080"
+# collecteur = "http://127.0.0.1:8095"

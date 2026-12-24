@@ -39,16 +39,23 @@ pub struct Socle {
     /// API PromQL de daly-bms-server, source de l'historique exporté.
     #[serde(default = "historique")]
     pub historique: String,
+    /// API du collecteur d'événements (santuario-collecteur), relayée pour la vue Chronologie.
+    #[serde(default = "collecteur")]
+    pub collecteur: String,
 }
 
 impl Default for Socle {
     fn default() -> Self {
-        Self { historique: historique() }
+        Self { historique: historique(), collecteur: collecteur() }
     }
 }
 
 fn historique() -> String {
     "http://127.0.0.1:8080".into()
+}
+
+fn collecteur() -> String {
+    "http://127.0.0.1:8095".into()
 }
 
 /// Objet décrit sujet par sujet : `valeurs` associe une clé de l'objet à un sujet MQTT

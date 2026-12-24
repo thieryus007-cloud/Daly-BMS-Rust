@@ -243,3 +243,64 @@ export type ValeurSocle = {
 };
 
 export type ReleveSocle = { schema: string; ts: number; valeurs: ValeurSocle[] };
+
+// ── Événements et traces de décision (santuario-collecteur, relayé par le service) ──
+
+export type TypeEvenement =
+  | 'decision'
+  | 'commande'
+  | 'relecture'
+  | 'changement'
+  | 'disponibilite'
+  | 'note'
+  | 'alarme_declenchee'
+  | 'alarme_resolue'
+  | 'alarme_acquittee'
+  | 'alarme_en_sommeil'
+  | 'alarme_reveil';
+
+export type ChangementSocle = {
+  domaine: string;
+  cible: string;
+  auteur: 'utilisateur' | 'ia' | 'deploiement' | 'service';
+  par?: string;
+  version_avant?: string;
+  version_apres: string;
+  resume: string;
+  etat_apres?: 'inactif' | 'observation' | 'actif';
+  diff?: string;
+  retour?: string;
+};
+
+export type EvenementSocle = {
+  schema: string;
+  id: string;
+  ts: number;
+  source: string;
+  type: TypeEvenement;
+  severite: 'info' | 'avertissement' | 'alarme' | 'critique';
+  appareil?: string;
+  point?: string;
+  message: string;
+  trace?: { id: string; etape: string };
+  changement?: ChangementSocle;
+  donnees?: Record<string, any>;
+};
+
+export type TraceSocle = {
+  id: string;
+  appareil?: string;
+  debut_ts: number;
+  fin_ts: number;
+  evenements: EvenementSocle[];
+  anomalies?: string[];
+};
+
+export type ExplicationSocle = {
+  appareil: string;
+  instant: number;
+  fenetre: { debut: number; fin: number };
+  journal_depuis?: number | null;
+  traces: TraceSocle[];
+  contexte: Record<string, EvenementSocle | null>;
+};

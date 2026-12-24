@@ -3,7 +3,9 @@
 import type {
   Contenu,
   EtatAut,
+  EvenementSocle,
   Execution,
+  ExplicationSocle,
   Lieux,
   ListeAut,
   Objet,
@@ -88,6 +90,23 @@ export const api = {
   relire: () => appel<{ automatismes: number; erreurs: { fichier: string; erreur: string }[] }>('POST', '/api/relire'),
   socleRegistre: (f: FiltreSocle = {}) => appel<RegistreSocle>('GET', `/api/v1/socle/registre${requete(f)}`),
   socleValeurs: (f: FiltreSocle = {}) => appel<ReleveSocle>('GET', `/api/v1/socle/valeurs${requete(f)}`),
+  /** Événements d'un appareil sur `[debut, fin[` (ms Unix), du plus récent au plus ancien. */
+  socleEvenements: (p: { appareil: string; debut: number; fin: number; limite?: number }) =>
+    appel<{ evenements: EvenementSocle[] }>(
+      'GET',
+      `/api/v1/socle/evenements${requete({
+        appareil: p.appareil,
+        debut: String(p.debut),
+        fin: String(p.fin),
+        limite: String(p.limite ?? 2000),
+      })}`,
+    ),
+  /** Traces de décision d'un appareil autour d'un instant, et contexte à cet instant. */
+  socleTraces: (p: { appareil: string; instant: number }) =>
+    appel<ExplicationSocle>(
+      'GET',
+      `/api/v1/socle/traces${requete({ appareil: p.appareil, instant: String(p.instant) })}`,
+    ),
   journal: (p: { automatisme?: string; limite?: number; details?: boolean }) => {
     const q = new URLSearchParams();
     if (p.automatisme) q.set('automatisme', p.automatisme);

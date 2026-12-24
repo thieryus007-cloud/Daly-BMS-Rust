@@ -23,6 +23,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { aller } from '../App';
 import { api } from '../api';
+import { Chronologie } from '../composants/Chronologie';
 import { BlocJson } from '../composants/JournalTable';
 import { BadgeQualite, libelle, texteValeurPoint } from '../composants/Qualite';
 import { SelecteurLieu } from '../composants/SelecteurLieu';
@@ -86,7 +87,8 @@ function usePoints(o: Objet) {
   return r;
 }
 
-/** Fiche d'un appareil : nom et lieu (avec création d'une pièce sur place), composants, automatismes. */
+/** Fiche d'un appareil : nom et lieu (avec création d'une pièce sur place), composants, automatismes,
+ * chronologie (événements et traces de décision du collecteur). */
 const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
   const { lieux, enregistrerLieux } = useCatalogue();
   const source = o.nom_source ?? o.nom;
@@ -314,6 +316,8 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
       ) : (
         <Typography.Text type="secondary">aucun</Typography.Text>
       )}
+
+      <Chronologie appareil={o.id} />
 
       <details>
         <summary className="hr-petit">État brut (tel que le lisent graphes et programmes)</summary>
