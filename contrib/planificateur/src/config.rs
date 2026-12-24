@@ -1,0 +1,292 @@
+//! Configuration TOML (`/etc/santuario-planificateur/config.toml`). Les séries sont des
+//! expressions PromQL lues chez daly-bms-server ; la position du lieu n'a pas de défaut (le
+//! dépôt est public : elle n'est écrite que dans la configuration du Pi5).
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::soleil::Orientation;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub lieu: Lieu,
+    #[serde(default)]
+    pub sources: Sources,
+    #[serde(default)]
+    pub mqtt: Mqtt,
+    #[serde(default)]
+    pub stockage: Stockage,
+    #[serde(default)]
+    pub http: Http,
+    /// Champs PV, un par chargeur (MPPT) ou onduleur PV.
+    pub champs: Vec<Champ>,
+    pub consommation: Consommation,
+    #[serde(default)]
+    pub batterie: Batterie,
+    #[serde(default)]
+    pub plan: Plan,
+    #[serde(default)]
+    pub valeur: Valeur,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lieu {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Sources {
+    /// API PromQL de daly-bms-server.
+    pub historique: String,
+    /// API de prévision d'Open-Meteo.
+    pub meteo: String,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self { historique: "http://127.0.0.1:8080".into(), meteo: "https://api.open-meteo.com/v1/forecast".into() }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Mqtt {
+    pub hote: String,
+    pub port: u16,
+    /// Propre au planificateur : jamais `home-rules` ni l'identifiant d'un autre service.
+    pub client_id: String,
+}
+
+impl Default for Mqtt {
+    fn default() -> Self {
+        Self { hote: "127.0.0.1".into(), port: 1883, client_id: "santuario-planificateur".into() }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Stockage {
+    pub fichier: PathBuf,
+    /// Durée de conservation des quarts d'heure réels, de la météo et des prévisions.
+    pub retention_jours: u32,
+}
+
+impl Default for Stockage {
+    fn default() -> Self {
+        Self { fichier: "/var/lib/santuario-planificateur/planificateur.sqlite".into(), retention_jours: 90 }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Http {
+    pub ecoute: String,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self { ecoute: "127.0.0.1:8096".into() }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Champ {
+    /// Identifiant de la série (`pv:mppt-273`).
+    pub id: String,
+    pub nom: String,
+    /// Puissance produite (W), PromQL.
+    pub requete: String,
+    /// Orientation connue ; absente : estimée sur l'historique.
+    #[serde(default)]
+    pub inclinaison: Option<f64>,
+    #[serde(default)]
+    pub azimut: Option<f64>,
+    /// Puissance maximale du chargeur (W) ; absente : pas d'écrêtage modélisé.
+    #[serde(default)]
+    pub puissance_max_w: Option<f64>,
+}
+
+impl Champ {
+    pub fn orientation(&self) -> Option<Orientation> {
+        Some(Orientation { inclinaison: self.inclinaison?, azimut: self.azimut? })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Consommation {
+    /// Consommation totale (W) : somme de ces expressions PromQL (sorties des onduleurs…).
+    pub totale: Vec<String>,
+    /// Charges pilotées, retirées du talon et prévues à part.
+    #[serde(default)]
+    pub pilotees: Vec<Pilotee>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pilotee {
+    /// Identifiant de la série (`conso:chauffe-eau`).
+    pub id: String,
+    pub nom: String,
+    pub requete: String,
+    /// Chauffage : le profil est corrigé par les degrés-heures prévus (base 18 °C).
+    #[serde(default)]
+    pub climat: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Batterie {
+    /// État de charge (%), PromQL.
+    pub soc: String,
+    pub capacite_kwh: f64,
+    /// Réserve de sûreté : le plan ne descend jamais dessous sans le signaler.
+    pub reserve_pct: f64,
+    /// SOC visé à `heure_soir` (pénalité douce en dessous).
+    pub cible_soir_pct: f64,
+    pub heure_soir: u32,
+    pub charge_max_w: f64,
+    pub rendement_charge: f64,
+    pub rendement_decharge: f64,
+    /// Au-dessus de ce SOC, les chargeurs peuvent être bridés : ces quarts d'heure ne servent
+    /// ni au recalage du modèle PV ni à sa note.
+    pub soc_bridage_pct: f64,
+}
+
+impl Default for Batterie {
+    fn default() -> Self {
+        Self {
+            soc: "venus_shunt_soc_percent".into(),
+            capacite_kwh: 66.5,
+            reserve_pct: 20.0,
+            cible_soir_pct: 70.0,
+            heure_soir: 21,
+            charge_max_w: 25_000.0,
+            rendement_charge: 0.96,
+            rendement_decharge: 0.96,
+            soc_bridage_pct: 95.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Plan {
+    /// Charge pilotée différable (identifiant d'une `pilotee`) ; vide : plan sans charge différable.
+    pub chauffe_eau: String,
+    /// Puissance de chauffe (W) ; 0 : apprise sur l'historique.
+    pub chauffe_puissance_w: f64,
+    /// Énergie de chauffe par jour (kWh) ; 0 : médiane des derniers jours.
+    pub chauffe_energie_kwh: f64,
+    /// Fenêtre de chauffe permise, heures locales [debut, echeance[.
+    pub chauffe_debut_h: u32,
+    pub chauffe_echeance_h: u32,
+}
+
+impl Default for Plan {
+    fn default() -> Self {
+        Self { chauffe_eau: String::new(), chauffe_puissance_w: 0.0, chauffe_energie_kwh: 0.0, chauffe_debut_h: 8, chauffe_echeance_h: 18 }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Valeur {
+    /// Valeur de référence du kWh hors réseau (€).
+    pub eur_kwh: f64,
+    /// Usure de la batterie par kWh traversant (€).
+    pub usure_eur_kwh: f64,
+}
+
+impl Default for Valeur {
+    fn default() -> Self {
+        Self { eur_kwh: 0.40, usure_eur_kwh: 0.03 }
+    }
+}
+
+impl Config {
+    pub fn lire(chemin: &Path) -> anyhow::Result<Self> {
+        let texte = std::fs::read_to_string(chemin).map_err(|e| anyhow::anyhow!("{} : {e}", chemin.display()))?;
+        let c: Self = toml::from_str(&texte).map_err(|e| anyhow::anyhow!("{} : {e}", chemin.display()))?;
+        c.valider().map_err(|e| anyhow::anyhow!("{} : {e}", chemin.display()))?;
+        Ok(c)
+    }
+
+    pub fn valider(&self) -> Result<(), String> {
+        let l = &self.lieu;
+        if !(-90.0..=90.0).contains(&l.latitude) || !(-180.0..=180.0).contains(&l.longitude) || (l.latitude == 0.0 && l.longitude == 0.0) {
+            return Err("[lieu] latitude et longitude à renseigner".into());
+        }
+        if self.mqtt.client_id.trim().is_empty() || self.mqtt.client_id == "home-rules" {
+            return Err("[mqtt] client_id doit être propre au planificateur".into());
+        }
+        if self.champs.is_empty() {
+            return Err("au moins un [[champs]]".into());
+        }
+        if self.consommation.totale.is_empty() {
+            return Err("[consommation] totale vide".into());
+        }
+        let mut ids: Vec<&str> = self.champs.iter().map(|c| c.id.as_str()).collect();
+        ids.extend(self.consommation.pilotees.iter().map(|p| p.id.as_str()));
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() != n || ids.iter().any(|i| i.is_empty() || ["pv", "conso", "talon", "soc"].contains(i)) {
+            return Err("identifiants de séries vides, réservés ou en double".into());
+        }
+        for c in &self.champs {
+            if c.inclinaison.is_some() != c.azimut.is_some() {
+                return Err(format!("champ {} : inclinaison et azimut vont ensemble", c.id));
+            }
+        }
+        let p = &self.plan;
+        if !p.chauffe_eau.is_empty() && !self.consommation.pilotees.iter().any(|x| x.id == p.chauffe_eau) {
+            return Err(format!("[plan] chauffe_eau « {} » n'est pas une charge pilotée", p.chauffe_eau));
+        }
+        if p.chauffe_debut_h >= p.chauffe_echeance_h || p.chauffe_echeance_h > 24 {
+            return Err("[plan] fenêtre de chauffe invalide".into());
+        }
+        let b = &self.batterie;
+        if b.capacite_kwh <= 0.0 || !(0.0..100.0).contains(&b.reserve_pct) || b.heure_soir > 23 {
+            return Err("[batterie] capacité, réserve ou heure du soir invalide".into());
+        }
+        if self.stockage.retention_jours < 30 {
+            return Err("[stockage] retention_jours : au moins 30 (recalage sur 14 jours, talon sur 28)".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exemple_valide_hors_lieu() {
+        let texte = include_str!("../config.example.toml");
+        let c: Config = toml::from_str(texte).unwrap();
+        // L'exemple du dépôt n'a pas de position : la validation le refuse.
+        assert!(c.valider().unwrap_err().contains("[lieu]"));
+        let c: Config = toml::from_str(&texte.replace("latitude = 0.0", "latitude = 45.0")).unwrap();
+        c.valider().unwrap();
+        assert_eq!(c.champs.len(), 5);
+        assert_eq!(c.plan.chauffe_eau, "conso:chauffe-eau");
+        assert_eq!(c.http.ecoute, "127.0.0.1:8096");
+    }
+
+    #[test]
+    fn refus() {
+        let base = include_str!("../config.example.toml").replace("latitude = 0.0", "latitude = 45.0");
+        assert!(toml::from_str::<Config>(&format!("{base}\ninconnu = 1\n")).is_err());
+        let c: Config = toml::from_str(&base.replace("client_id = \"santuario-planificateur\"", "client_id = \"home-rules\"")).unwrap();
+        assert!(c.valider().is_err());
+        let c: Config = toml::from_str(&base.replace("chauffe_eau = \"conso:chauffe-eau\"", "chauffe_eau = \"autre\"")).unwrap();
+        assert!(c.valider().is_err());
+    }
+}

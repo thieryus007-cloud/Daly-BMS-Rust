@@ -1,0 +1,270 @@
+//! santuario-planificateur : prévision PV et consommation (phase 4) et plan 48 h en ombre
+//! (phase 5) du socle de supervision.
+//!
+//! Toutes les 15 minutes : quarts d'heure réels lus chez daly-bms-server (PromQL), météo
+//! d'Open-Meteo, prévision 48 h, plan, publication retenue sur `santuario/plan/prevision` et
+//! `santuario/plan/energie`. À 21:00 locale, la prévision et le plan du lendemain sont
+//! archivés ; à partir de 01:00, la veille est notée (MAE, biais), rejouée (compte rendu
+//! d'ombre) et les modèles sont recalés. Le service ne commande rien.
+
+mod coeur;
+mod config;
+mod http;
+mod modele;
+mod plan;
+mod soleil;
+mod sources;
+mod stockage;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::Local;
+use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+
+use crate::coeur::{date_de, fin_de_quart, heure_locale, Coeur};
+use crate::http::Partage;
+use crate::sources::{Sources, QUART};
+
+const AIDE: &str = "santuario-planificateur --config FICHIER\n\
+  --config FICHIER   configuration TOML (obligatoire : position du lieu, séries)\n\
+  --version          version";
+
+/// Délai après la fin d'un quart d'heure avant de le lire (relevés arrivés dans redb).
+const DECALAGE_S: i64 = 75;
+
+fn arguments() -> Result<PathBuf, String> {
+    let mut config = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--config" => config = Some(PathBuf::from(args.next().ok_or("--config sans fichier")?)),
+            "--version" => {
+                println!("santuario-planificateur {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "-h" | "--help" | "--aide" => {
+                println!("{AIDE}");
+                std::process::exit(0);
+            }
+            autre => return Err(format!("argument inconnu : {autre}")),
+        }
+    }
+    config.ok_or_else(|| "--config manquant".into())
+}
+
+fn maintenant() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+async fn arret() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// Un cycle : collecte, météo, (recalage), prévision, plan, archive, publication.
+async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premier: bool) {
+    let t = maintenant();
+    let fin = fin_de_quart(t - DECALAGE_S);
+    // Lectures sans tenir le verrou.
+    let (a_lire, lat, lon, passe, expr_soc) = match partage.lock() {
+        Ok(c) => (
+            c.a_collecter(t),
+            c.cfg.lieu.latitude,
+            c.cfg.lieu.longitude,
+            if premier || c.derniere_meteo_ts.is_none() { 7 } else { 1 },
+            c.cfg.batterie.soc.clone(),
+        ),
+        Err(_) => return,
+    };
+    let mut lus = Vec::new();
+    let mut erreurs = Vec::new();
+    for (id, expr, depuis) in a_lire {
+        if depuis >= fin {
+            continue;
+        }
+        match sources.quarts(&expr, depuis + QUART, fin).await {
+            Ok(v) => lus.push((id, v)),
+            Err(e) => erreurs.push(format!("{id} : {e}")),
+        }
+    }
+    let meteo = sources.meteo(lat, lon, passe, 3).await;
+    let soc = sources.instant(&expr_soc).await;
+
+    let Ok(mut c) = partage.lock() else { return };
+    let tz = Local;
+    for (id, v) in &lus {
+        if let Err(e) = c.stocker_reels(id, v) {
+            erreurs.push(format!("{id} : {e}"));
+        }
+    }
+    c.derniere_collecte_ts = Some(t);
+    match meteo {
+        Ok(m) => {
+            if let Err(e) = c.stocker_meteo(&m, t) {
+                erreurs.push(format!("météo : {e}"));
+            }
+        }
+        Err(e) => erreurs.push(format!("Open-Meteo : {e}")),
+    }
+    for e in erreurs {
+        c.erreur(t, e);
+    }
+    if premier || c.appris.modeles.is_empty() {
+        match c.recaler(&tz, t) {
+            Ok(()) => tracing::info!(
+                "recalage : {} modèle(s) PV, profils sur {} jour(s), chauffe {:?}",
+                c.appris.modeles.len(),
+                c.appris.talon.as_ref().map_or(0, |p| p.jours),
+                c.appris.chauffe
+            ),
+            Err(e) => c.erreur(t, format!("recalage : {e}")),
+        }
+    }
+    if let Err(e) = c.prevoir(&tz, t) {
+        c.erreur(t, e);
+        return;
+    }
+    match soc {
+        Ok(Some(s)) => {
+            if let Err(e) = c.planifier(&tz, t, s) {
+                c.erreur(t, format!("plan : {e}"));
+            }
+        }
+        Ok(None) => c.erreur(t, "plan : SOC absent"),
+        Err(e) => c.erreur(t, format!("plan : SOC : {e}")),
+    }
+    match c.archiver_lendemain(&tz, t) {
+        Ok(Some(j)) => tracing::info!("prévision et plan du {j} archivés"),
+        Ok(None) => {}
+        Err(e) => c.erreur(t, format!("archive : {e}")),
+    }
+    let messages = [("santuario/plan/prevision", c.message_prevision()), ("santuario/plan/energie", c.message_plan())];
+    drop(c);
+    for (sujet, m) in messages {
+        if let Some(m) = m {
+            if let Err(e) = client.try_publish(sujet, QoS::AtLeastOnce, true, m) {
+                tracing::warn!("publication {sujet} : {e}");
+            }
+        }
+    }
+}
+
+/// Travail de la nuit (une fois par jour à partir de 01:00 locale) : note et ombre d'hier,
+/// recalage, rétention.
+fn nuit(partage: &Partage) {
+    let t = maintenant();
+    let tz = Local;
+    let Ok(mut c) = partage.lock() else { return };
+    let hier = date_de(&tz, t) - chrono::Duration::days(1);
+    let cle = hier.format("%Y-%m-%d").to_string();
+    match c.noter(&tz, hier) {
+        Ok(n) => tracing::info!(
+            "note du {cle} : {}",
+            n.iter().map(|q| format!("{} MAE {:.0} W biais {:.0} W", q.serie, q.mae_w, q.biais_w)).collect::<Vec<_>>().join(", ")
+        ),
+        Err(e) => c.erreur(t, format!("note : {e}")),
+    }
+    match c.ombre(&tz, hier) {
+        Ok(Some(o)) => tracing::info!("ombre du {cle} : gain maximal {} €, gain du plan publié {} €", o["gain_maximal_eur"], o["gain_plan_eur"]),
+        Ok(None) => tracing::info!("ombre du {cle} : données incomplètes"),
+        Err(e) => c.erreur(t, format!("ombre : {e}")),
+    }
+    if let Err(e) = c.recaler(&tz, t) {
+        c.erreur(t, format!("recalage : {e}"));
+    }
+    match c.purger(&tz, t) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("rétention : {n} ligne(s) supprimée(s)"),
+        Err(e) => c.erreur(t, format!("rétention : {e}")),
+    }
+    if let Err(e) = c.stockage.ecrire_etat("nuit", &cle) {
+        c.erreur(t, format!("état : {e}"));
+    }
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let chemin = match arguments() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}\n{AIDE}");
+            std::process::exit(2);
+        }
+    };
+    tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    let config = config::Config::lire(&chemin)?;
+    let stockage = stockage::Stockage::ouvrir(&config.stockage.fichier)?;
+    let sources = Sources::new(&config.sources.historique, &config.sources.meteo)?;
+    let ecoute = config.http.ecoute.clone();
+    let (client_id, hote, port) = (config.mqtt.client_id.clone(), config.mqtt.hote.clone(), config.mqtt.port);
+    let partage: Partage = Arc::new(Mutex::new(Coeur::new(config, stockage, maintenant())));
+
+    let ecouteur = tokio::net::TcpListener::bind(&ecoute).await?;
+    tracing::info!("API en lecture sur http://{ecoute}");
+    let serveur = axum::serve(ecouteur, http::routeur(partage.clone()));
+    tokio::spawn(async move {
+        if let Err(e) = serveur.await {
+            tracing::error!("API : {e}");
+        }
+    });
+
+    let mut opts = MqttOptions::new(client_id, hote.clone(), port);
+    opts.set_keep_alive(Duration::from_secs(30));
+    opts.set_max_packet_size(1 << 20, 1 << 20);
+    let (client, mut boucle) = AsyncClient::new(opts, 64);
+    // La boucle MQTT tourne à part : le client publie seulement (aucun abonnement).
+    tokio::spawn(async move {
+        loop {
+            match boucle.poll().await {
+                Ok(Event::Incoming(Packet::ConnAck(_))) => tracing::info!("connecté au broker {hote}:{port}"),
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!("MQTT : {e}");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            }
+        }
+    });
+
+    let fin = arret();
+    tokio::pin!(fin);
+    let mut premier = true;
+    loop {
+        cycle(&partage, &sources, &client, premier).await;
+        premier = false;
+        // Travail de nuit : une fois par jour local, à partir de 01:00.
+        let t = maintenant();
+        let tz = Local;
+        let deja = partage.lock().ok().and_then(|c| c.stockage.etat("nuit").ok().flatten());
+        let hier = (date_de(&tz, t) - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        if heure_locale(&tz, t) >= 1 && deja.as_deref() != Some(hier.as_str()) {
+            nuit(&partage);
+        }
+        // Prochain cycle : DECALAGE_S après la fin du prochain quart d'heure.
+        let prochain = fin_de_quart(t) + QUART + DECALAGE_S;
+        let attente = Duration::from_secs((prochain - maintenant()).clamp(5, QUART + DECALAGE_S) as u64);
+        tokio::select! {
+            _ = tokio::time::sleep(attente) => {}
+            _ = &mut fin => {
+                tracing::info!("arrêt");
+                break;
+            }
+        }
+    }
+    Ok(())
+}

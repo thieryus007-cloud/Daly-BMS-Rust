@@ -1,0 +1,822 @@
+//! Cœur du planificateur : collecte, recalage, prévision 48 h, plan en ombre, note de la
+//! veille et compte rendu d'ombre. Les fonctions qui dépendent de l'heure locale prennent un
+//! fuseau (`chrono::Local` en service, fuseau fixe dans les tests).
+
+use std::collections::BTreeMap;
+
+use chrono::{Duration, NaiveDate, TimeZone, Timelike};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::config::Config;
+use crate::modele::{self, Bande, ModeleChamp, PointPv, Profil};
+use crate::plan::{self, Ligne, Parametres, Pas, Resultat};
+use crate::sources::{PasMeteo, QUART};
+use crate::stockage::{Qualite, Stockage};
+
+pub const HORIZON: i64 = 48 * 3600;
+const JOURS_RECALAGE: i64 = 14;
+const JOURS_PROFIL: i64 = 28;
+/// Jours repris de daly-bms-server au premier démarrage (sa rétention est de 7 jours).
+pub const JOURS_REPRISE: i64 = 8;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Chauffe {
+    pub puissance_w: f64,
+    pub energie_kwh: f64,
+    pub quarts: usize,
+    /// Puissance ou énergie apprise sur l'historique (sinon : configuration).
+    pub apprise: bool,
+}
+
+/// Ce que le recalage produit ; gardé dans l'état pour survivre à un redémarrage.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Apprentissage {
+    pub modeles: Vec<ModeleChamp>,
+    pub talon: Option<Profil>,
+    pub pilotees: BTreeMap<String, Profil>,
+    /// Degrés-heures moyens par jour sur la période des profils (chauffages).
+    pub dh_moyens: f64,
+    pub chauffe: Chauffe,
+    /// Quantiles du rapport réel / prévision de la veille pour le PV total (au moins 40 quarts).
+    pub rapport_veille_pv: Option<Bande>,
+    pub recale_ts: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Prevision {
+    pub emise_ts: i64,
+    pub ts: Vec<i64>,
+    pub pv: Vec<Bande>,
+    pub conso: Vec<Bande>,
+    pub talon: Vec<Bande>,
+    /// P50 de chaque champ et de chaque charge pilotée.
+    pub series: BTreeMap<String, Vec<f64>>,
+    pub t2m: Vec<f64>,
+    /// `veille` : bande du PV tirée des erreurs de la prévision de la veille ; `modele` : des
+    /// écarts du modèle avec la météo observée (plus étroite).
+    pub bande_pv: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanCourant {
+    pub emis_ts: i64,
+    pub soc0: f64,
+    pub chauffe_faite_quarts: usize,
+    pub parametres: Parametres,
+    pub resultat: Resultat,
+}
+
+pub struct Coeur {
+    pub cfg: Config,
+    pub stockage: Stockage,
+    pub appris: Apprentissage,
+    pub prevision: Option<Prevision>,
+    pub plan: Option<PlanCourant>,
+    pub demarrage_ts: i64,
+    pub derniere_collecte_ts: Option<i64>,
+    pub derniere_meteo_ts: Option<i64>,
+    pub derniere_erreur: Option<(i64, String)>,
+}
+
+pub fn fin_de_quart(ts: i64) -> i64 {
+    ts - ts.rem_euclid(QUART)
+}
+
+/// Bornes ]début, fin] (secondes) d'une journée locale.
+pub fn bornes_jour<Tz: TimeZone>(tz: &Tz, d: NaiveDate) -> (i64, i64) {
+    let minuit = |d: NaiveDate| {
+        tz.from_local_datetime(&d.and_hms_opt(0, 0, 0).expect("minuit")).earliest().map(|x| x.timestamp()).unwrap_or(0)
+    };
+    (minuit(d), minuit(d + Duration::days(1)))
+}
+
+/// Date locale du quart d'heure qui finit à `ts`.
+pub fn date_locale<Tz: TimeZone>(tz: &Tz, ts: i64) -> NaiveDate {
+    tz.timestamp_opt(ts - QUART, 0).earliest().map(|d| d.date_naive()).unwrap_or_default()
+}
+
+/// Date locale de l'instant `ts`.
+pub fn date_de<Tz: TimeZone>(tz: &Tz, ts: i64) -> NaiveDate {
+    tz.timestamp_opt(ts, 0).earliest().map(|d| d.date_naive()).unwrap_or_default()
+}
+
+pub fn heure_locale<Tz: TimeZone>(tz: &Tz, ts: i64) -> u32 {
+    tz.timestamp_opt(ts, 0).earliest().map(|d| d.hour()).unwrap_or(0)
+}
+
+fn heure_minute<Tz: TimeZone>(tz: &Tz, ts: i64) -> (u32, u32) {
+    tz.timestamp_opt(ts - QUART, 0).earliest().map(|d| (d.hour(), d.minute())).unwrap_or((0, 0))
+}
+
+/// Quarts d'heure du plan : PV et consommation non différable prévus, fenêtre de chauffe.
+pub fn pas_du_plan<Tz: TimeZone>(tz: &Tz, cfg: &Config, ts: &[i64], pv: &[f64], conso: &[f64]) -> Vec<Pas> {
+    let p = &cfg.plan;
+    let soir = if cfg.batterie.heure_soir == 0 { (23, 45) } else { (cfg.batterie.heure_soir - 1, 45) };
+    ts.iter()
+        .enumerate()
+        .map(|(i, &t)| {
+            let (h, m) = heure_minute(tz, t);
+            Pas {
+                ts: t,
+                pv_w: pv[i].max(0.0),
+                conso_w: conso[i].max(0.0),
+                chauffe_permise: (p.chauffe_debut_h..p.chauffe_echeance_h).contains(&h),
+                echeance: (h, m) == (p.chauffe_echeance_h - 1, 45),
+                minuit: (h, m) == (23, 45),
+                soir: (h, m) == soir,
+            }
+        })
+        .collect()
+}
+
+fn arrondi(x: f64) -> Value {
+    if x.is_finite() {
+        json!((x * 10.0).round() / 10.0)
+    } else {
+        Value::Null
+    }
+}
+
+fn bandes(v: &[Bande]) -> Value {
+    json!({
+        "p10": v.iter().map(|b| arrondi(b.p10)).collect::<Vec<_>>(),
+        "p50": v.iter().map(|b| arrondi(b.p50)).collect::<Vec<_>>(),
+        "p90": v.iter().map(|b| arrondi(b.p90)).collect::<Vec<_>>(),
+    })
+}
+
+fn resume(r: &Resultat) -> Value {
+    json!({
+        "cout_eur": arrondi(r.cout_eur), "ecrete_kwh": arrondi(r.ecrete_kwh), "debit_batterie_kwh": arrondi(r.debit_batterie_kwh),
+        "soc_min_pct": arrondi(r.soc_min_pct), "chauffe_kwh": arrondi(r.chauffe_kwh), "chauffe_manquante_quarts": r.chauffe_manquante,
+        "sous_reserve": r.sous_reserve,
+    })
+}
+
+/// Médiane (au moins une valeur).
+fn mediane(v: &mut [f64]) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    Some(v[v.len() / 2])
+}
+
+impl Coeur {
+    pub fn new(cfg: Config, stockage: Stockage, maintenant: i64) -> Self {
+        let appris = stockage.etat("appris").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Self {
+            cfg,
+            stockage,
+            appris,
+            prevision: None,
+            plan: None,
+            demarrage_ts: maintenant,
+            derniere_collecte_ts: None,
+            derniere_meteo_ts: None,
+            derniere_erreur: None,
+        }
+    }
+
+    pub fn erreur(&mut self, ts: i64, e: impl std::fmt::Display) {
+        tracing::warn!("{e}");
+        self.derniere_erreur = Some((ts, e.to_string()));
+    }
+
+    /// Séries à collecter : identifiant, expressions sommées, dernier quart d'heure connu.
+    pub fn a_collecter(&self, maintenant: i64) -> Vec<(String, Vec<String>, i64)> {
+        let mut v: Vec<(String, Vec<String>)> = self.cfg.champs.iter().map(|c| (c.id.clone(), vec![c.requete.clone()])).collect();
+        v.push(("conso".into(), self.cfg.consommation.totale.clone()));
+        v.extend(self.cfg.consommation.pilotees.iter().map(|p| (p.id.clone(), vec![p.requete.clone()])));
+        v.push(("soc".into(), vec![self.cfg.batterie.soc.clone()]));
+        let defaut = fin_de_quart(maintenant) - JOURS_REPRISE * 86_400;
+        v.into_iter()
+            .map(|(id, e)| {
+                let depuis = self.stockage.dernier_reel(&id).ok().flatten().unwrap_or(defaut).max(defaut);
+                (id, e, depuis)
+            })
+            .collect()
+    }
+
+    pub fn stocker_reels(&mut self, serie: &str, v: &BTreeMap<i64, f64>) -> anyhow::Result<()> {
+        self.stockage.ecrire_reels(serie, v)
+    }
+
+    pub fn stocker_meteo(&mut self, m: &[PasMeteo], maintenant: i64) -> anyhow::Result<()> {
+        self.stockage.ecrire_meteo(m, maintenant)?;
+        self.derniere_meteo_ts = Some(maintenant);
+        Ok(())
+    }
+
+    fn pv_total(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
+        let mut somme: BTreeMap<i64, (f64, usize)> = BTreeMap::new();
+        for c in &self.cfg.champs {
+            for (ts, v) in self.stockage.reels(&c.id, debut, fin)? {
+                let s = somme.entry(ts).or_insert((0.0, 0));
+                s.0 += v;
+                s.1 += 1;
+            }
+        }
+        let n = self.cfg.champs.len();
+        Ok(somme.into_iter().filter(|(_, (_, k))| *k == n).map(|(t, (v, _))| (t, v)).collect())
+    }
+
+    fn talon(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
+        let mut t = self.stockage.reels("conso", debut, fin)?;
+        for p in &self.cfg.consommation.pilotees {
+            let r = self.stockage.reels(&p.id, debut, fin)?;
+            t = t.into_iter().filter_map(|(ts, v)| r.get(&ts).map(|x| (ts, (v - x).max(0.0)))).collect();
+        }
+        Ok(t)
+    }
+
+    /// Recalage (au démarrage et chaque nuit) : modèles PV, profils, chauffe, bande du PV.
+    pub fn recaler<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<()> {
+        let fin = fin_de_quart(maintenant);
+        let debut = fin - JOURS_RECALAGE * 86_400;
+        let (lat, lon) = (self.cfg.lieu.latitude, self.cfg.lieu.longitude);
+        let meteo = self.stockage.meteo(debut, fin)?;
+        let soc = self.stockage.reels("soc", debut, fin)?;
+        let bridage = self.cfg.batterie.soc_bridage_pct;
+        let mut modeles = Vec::new();
+        for c in &self.cfg.champs {
+            let reel = self.stockage.reels(&c.id, debut, fin)?;
+            let points: Vec<PointPv> = reel
+                .iter()
+                .filter(|(ts, _)| soc.get(ts).is_some_and(|s| *s < bridage))
+                .filter_map(|(ts, v)| Some(PointPv { meteo: *meteo.get(ts)?, reel: *v }))
+                .collect();
+            match modele::recaler(&c.id, &points, lat, lon, c.orientation(), c.puissance_max_w, maintenant) {
+                Some(m) => modeles.push(m),
+                None => {
+                    let garde = self.appris.modeles.iter().find(|m| m.id == c.id).cloned();
+                    tracing::info!("{} : recalage impossible ({} points), modèle précédent gardé : {}", c.id, points.len(), garde.is_some());
+                    modeles.extend(garde);
+                }
+            }
+        }
+        // Profils de consommation sur 28 jours.
+        let debut_p = fin - JOURS_PROFIL * 86_400;
+        let talon = self.talon(debut_p, fin)?;
+        let talon = (!talon.is_empty()).then(|| Profil::apprendre(tz, &talon));
+        let mut pilotees = BTreeMap::new();
+        for p in &self.cfg.consommation.pilotees {
+            let r = self.stockage.reels(&p.id, debut_p, fin)?;
+            if !r.is_empty() {
+                pilotees.insert(p.id.clone(), Profil::apprendre(tz, &r));
+            }
+        }
+        let mut par_jour: BTreeMap<NaiveDate, Vec<f64>> = BTreeMap::new();
+        for (ts, m) in self.stockage.meteo(debut_p, fin)? {
+            par_jour.entry(date_locale(tz, ts)).or_default().push(m.t2m);
+        }
+        let complets: Vec<f64> = par_jour.values().filter(|t| t.len() >= 92).map(|t| modele::degres_heures(t.iter())).collect();
+        let dh_moyens = if complets.is_empty() { 0.0 } else { complets.iter().sum::<f64>() / complets.len() as f64 };
+        let chauffe = self.apprendre_chauffe(tz, debut, fin)?;
+        let rapport_veille_pv = self.rapport_veille(debut, fin, &soc)?;
+        self.appris = Apprentissage { modeles, talon, pilotees, dh_moyens, chauffe, rapport_veille_pv, recale_ts: maintenant };
+        self.stockage.ecrire_etat("appris", &serde_json::to_string(&self.appris)?)?;
+        Ok(())
+    }
+
+    fn apprendre_chauffe<Tz: TimeZone>(&self, tz: &Tz, debut: i64, fin: i64) -> anyhow::Result<Chauffe> {
+        let p = &self.cfg.plan;
+        if p.chauffe_eau.is_empty() {
+            return Ok(Chauffe::default());
+        }
+        let r = self.stockage.reels(&p.chauffe_eau, debut, fin)?;
+        let puissance = if p.chauffe_puissance_w > 0.0 {
+            Some(p.chauffe_puissance_w)
+        } else {
+            mediane(&mut r.values().copied().filter(|v| *v > 500.0).collect::<Vec<_>>())
+        };
+        let mut jours: BTreeMap<NaiveDate, (f64, usize)> = BTreeMap::new();
+        for (ts, v) in &r {
+            let e = jours.entry(date_locale(tz, *ts)).or_default();
+            e.0 += v * 0.25 / 1000.0;
+            e.1 += 1;
+        }
+        let energie = if p.chauffe_energie_kwh > 0.0 {
+            Some(p.chauffe_energie_kwh)
+        } else {
+            mediane(&mut jours.values().filter(|(_, n)| *n >= 92).map(|(e, _)| *e).collect::<Vec<_>>())
+        };
+        let (Some(puissance), Some(energie)) = (puissance, energie) else { return Ok(Chauffe::default()) };
+        let quarts = (energie * 1000.0 / (puissance * 0.25)).round().clamp(0.0, 40.0) as usize;
+        Ok(Chauffe {
+            puissance_w: puissance,
+            energie_kwh: energie,
+            quarts,
+            apprise: p.chauffe_puissance_w <= 0.0 || p.chauffe_energie_kwh <= 0.0,
+        })
+    }
+
+    fn rapport_veille(&self, debut: i64, fin: i64, soc: &BTreeMap<i64, f64>) -> anyhow::Result<Option<Bande>> {
+        let veille = self.stockage.veille("pv", debut, fin)?;
+        let reel = self.pv_total(debut, fin)?;
+        let bridage = self.cfg.batterie.soc_bridage_pct;
+        let r: Vec<f64> = veille
+            .iter()
+            .filter(|(ts, b)| b.p50 > 200.0 && soc.get(ts).is_some_and(|s| *s < bridage))
+            .filter_map(|(ts, b)| reel.get(ts).map(|x| x / b.p50))
+            .collect();
+        Ok(if r.len() >= 40 { modele::quantiles(&r) } else { None })
+    }
+
+    /// Prévision des 48 heures qui suivent le quart d'heure en cours.
+    pub fn prevoir<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<()> {
+        let fin = fin_de_quart(maintenant);
+        let meteo = self.stockage.meteo(fin, fin + HORIZON)?;
+        if meteo.len() < 96 || self.appris.modeles.is_empty() {
+            anyhow::bail!("prévision impossible : {} quarts de météo, {} modèle(s) PV", meteo.len(), self.appris.modeles.len());
+        }
+        let Some(talon) = self.appris.talon.clone() else { anyhow::bail!("prévision impossible : pas de profil de consommation") };
+        let (lat, lon) = (self.cfg.lieu.latitude, self.cfg.lieu.longitude);
+        // Degrés-heures de chaque jour local (météo passée et prévue du même jour), ramenés à 96 quarts.
+        let mut dh: BTreeMap<NaiveDate, Vec<f64>> = BTreeMap::new();
+        let (d0, _) = bornes_jour(tz, date_locale(tz, fin));
+        for (ts, m) in self.stockage.meteo(d0, fin + HORIZON + 86_400)? {
+            dh.entry(date_locale(tz, ts)).or_default().push(m.t2m);
+        }
+        let mut p = Prevision {
+            emise_ts: maintenant,
+            ts: Vec::new(),
+            pv: Vec::new(),
+            conso: Vec::new(),
+            talon: Vec::new(),
+            series: BTreeMap::new(),
+            t2m: Vec::new(),
+            bande_pv: if self.appris.rapport_veille_pv.is_some() { "veille" } else { "modele" }.into(),
+        };
+        for (ts, m) in &meteo {
+            let mut pv = Bande::default();
+            for mo in &self.appris.modeles {
+                let x = mo.puissance(m, lat, lon);
+                pv = pv.plus(mo.bande(x, mo.rapport));
+                p.series.entry(mo.id.clone()).or_default().push(x);
+            }
+            if let Some(r) = self.appris.rapport_veille_pv {
+                pv = Bande { p10: pv.p50 * r.p10, p50: pv.p50, p90: (pv.p50 * r.p90).max(pv.p50) };
+            }
+            let t = talon.prevoir(tz, *ts).unwrap_or_default();
+            let mut conso = t;
+            for pil in &self.cfg.consommation.pilotees {
+                let mut b = self.appris.pilotees.get(&pil.id).and_then(|x| x.prevoir(tz, *ts)).unwrap_or_default();
+                if pil.climat {
+                    let jour = dh
+                        .get(&date_locale(tz, *ts))
+                        .map(|v| modele::degres_heures(v.iter()) * 96.0 / v.len().max(1) as f64)
+                        .unwrap_or(0.0);
+                    let f = modele::facteur_climat(jour, self.appris.dh_moyens);
+                    b = Bande { p10: b.p10 * f, p50: b.p50 * f, p90: b.p90 * f };
+                }
+                p.series.entry(pil.id.clone()).or_default().push(b.p50);
+                conso = conso.plus(b);
+            }
+            p.ts.push(*ts);
+            p.pv.push(pv);
+            p.conso.push(conso);
+            p.talon.push(t);
+            p.t2m.push(m.t2m);
+        }
+        self.prevision = Some(p);
+        Ok(())
+    }
+
+    /// Plan 48 h à partir du SOC actuel.
+    pub fn planifier<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64, soc0: f64) -> anyhow::Result<()> {
+        let Some(prev) = &self.prevision else { anyhow::bail!("pas de prévision") };
+        let ch = self.appris.chauffe.clone();
+        let id_ce = self.cfg.plan.chauffe_eau.clone();
+        let ce: Vec<f64> = prev.series.get(&id_ce).cloned().unwrap_or_else(|| vec![0.0; prev.ts.len()]);
+        let pv: Vec<f64> = prev.pv.iter().map(|b| b.p50).collect();
+        let conso: Vec<f64> = prev.conso.iter().zip(&ce).map(|(b, c)| (b.p50 - c).max(0.0)).collect();
+        let pas = pas_du_plan(tz, &self.cfg, &prev.ts, &pv, &conso);
+        let parametres = self.parametres(&ch);
+        let (d0, _) = bornes_jour(tz, date_locale(tz, fin_de_quart(maintenant) + QUART));
+        let faite = if ch.puissance_w > 0.0 && !id_ce.is_empty() {
+            self.stockage.reels(&id_ce, d0, maintenant)?.values().filter(|v| **v >= 0.5 * ch.puissance_w).count()
+        } else {
+            0
+        };
+        let resultat = plan::planifier(&parametres, &pas, soc0, faite);
+        self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat });
+        Ok(())
+    }
+
+    fn parametres(&self, ch: &Chauffe) -> Parametres {
+        let b = &self.cfg.batterie;
+        Parametres {
+            capacite_wh: b.capacite_kwh * 1000.0,
+            reserve_pct: b.reserve_pct,
+            cible_soir_pct: b.cible_soir_pct,
+            charge_max_w: b.charge_max_w,
+            rendement_charge: b.rendement_charge,
+            rendement_decharge: b.rendement_decharge,
+            eur_kwh: self.cfg.valeur.eur_kwh,
+            usure_eur_kwh: self.cfg.valeur.usure_eur_kwh,
+            chauffe_w: ch.puissance_w,
+            chauffe_quarts: ch.quarts,
+        }
+    }
+
+    /// À partir de 21:00 locale, archive la prévision et le plan du lendemain (une fois).
+    pub fn archiver_lendemain<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<Option<String>> {
+        if heure_locale(tz, maintenant) < 21 {
+            return Ok(None);
+        }
+        let jour = date_de(tz, maintenant) + Duration::days(1);
+        let cle = jour.format("%Y-%m-%d").to_string();
+        if self.stockage.a_veille(&cle)? {
+            return Ok(None);
+        }
+        let Some(prev) = self.prevision.clone() else { return Ok(None) };
+        let (debut, fin) = bornes_jour(tz, jour);
+        let idx: Vec<usize> = (0..prev.ts.len()).filter(|&i| prev.ts[i] > debut && prev.ts[i] <= fin).collect();
+        if idx.len() < 90 {
+            return Ok(None);
+        }
+        let mut series: Vec<(String, Vec<(i64, Bande)>)> = vec![
+            ("pv".into(), idx.iter().map(|&i| (prev.ts[i], prev.pv[i])).collect()),
+            ("conso".into(), idx.iter().map(|&i| (prev.ts[i], prev.conso[i])).collect()),
+            ("talon".into(), idx.iter().map(|&i| (prev.ts[i], prev.talon[i])).collect()),
+        ];
+        for (id, v) in &prev.series {
+            series.push((id.clone(), idx.iter().map(|&i| (prev.ts[i], Bande { p10: v[i], p50: v[i], p90: v[i] })).collect()));
+        }
+        for (id, v) in &series {
+            self.stockage.archiver_veille(&cle, id, v)?;
+        }
+        if let Some(pl) = &self.plan {
+            let lignes: Vec<&Ligne> = pl.resultat.lignes.iter().filter(|l| l.ts > debut && l.ts <= fin).collect();
+            self.stockage.ecrire_etat(&format!("plan_veille:{cle}"), &serde_json::to_string(&lignes)?)?;
+        }
+        Ok(Some(cle))
+    }
+
+    /// Note du jour `jour` : prévision de la veille contre réel, PV (total et par champ,
+    /// quarts d'heure de jour sans bridage) et consommation.
+    pub fn noter<Tz: TimeZone>(&mut self, tz: &Tz, jour: NaiveDate) -> anyhow::Result<Vec<Qualite>> {
+        let (debut, fin) = bornes_jour(tz, jour);
+        let cle = jour.format("%Y-%m-%d").to_string();
+        let soc = self.stockage.reels("soc", debut, fin)?;
+        let bridage = self.cfg.batterie.soc_bridage_pct;
+        let mut reels: Vec<(String, BTreeMap<i64, f64>, bool)> =
+            vec![("pv".into(), self.pv_total(debut, fin)?, true), ("conso".into(), self.stockage.reels("conso", debut, fin)?, false)];
+        for c in &self.cfg.champs {
+            reels.push((c.id.clone(), self.stockage.reels(&c.id, debut, fin)?, true));
+        }
+        let mut notes = Vec::new();
+        for (serie, reel, solaire) in reels {
+            let veille = self.stockage.veille(&serie, debut, fin)?;
+            let ecarts: Vec<(f64, f64)> = veille
+                .iter()
+                .filter_map(|(ts, b)| reel.get(ts).map(|r| (*ts, b.p50, *r)))
+                .filter(|(ts, p, r)| !solaire || ((*p > 20.0 || *r > 20.0) && soc.get(ts).is_some_and(|s| *s < bridage)))
+                .map(|(_, p, r)| (p, r))
+                .collect();
+            if ecarts.len() < 4 {
+                continue;
+            }
+            let n = ecarts.len() as f64;
+            notes.push(Qualite {
+                jour: cle.clone(),
+                serie,
+                mae_w: ecarts.iter().map(|(p, r)| (p - r).abs()).sum::<f64>() / n,
+                biais_w: ecarts.iter().map(|(p, r)| p - r).sum::<f64>() / n,
+                quarts: ecarts.len(),
+                prevue_kwh: ecarts.iter().map(|(p, _)| p).sum::<f64>() * 0.25 / 1000.0,
+                reelle_kwh: ecarts.iter().map(|(_, r)| r).sum::<f64>() * 0.25 / 1000.0,
+            });
+        }
+        self.stockage.ecrire_qualite(&notes)?;
+        Ok(notes)
+    }
+
+    /// Compte rendu d'ombre du jour `jour`, sur données rejouées : ce qui s'est passé (chauffe
+    /// réelle), le plan publié la veille et le meilleur plan possible (connaissance parfaite du
+    /// jour), avec le même modèle de batterie. PV potentiel : réel, ou modèle avec la météo
+    /// observée quand les chargeurs pouvaient être bridés.
+    pub fn ombre<Tz: TimeZone>(&mut self, tz: &Tz, jour: NaiveDate) -> anyhow::Result<Option<Value>> {
+        let (debut, fin) = bornes_jour(tz, jour);
+        let cle = jour.format("%Y-%m-%d").to_string();
+        let pv = self.pv_total(debut, fin)?;
+        let conso = self.stockage.reels("conso", debut, fin)?;
+        let soc = self.stockage.reels("soc", debut, fin)?;
+        let id_ce = self.cfg.plan.chauffe_eau.clone();
+        let ce = if id_ce.is_empty() { BTreeMap::new() } else { self.stockage.reels(&id_ce, debut, fin)? };
+        let meteo = self.stockage.meteo(debut, fin)?;
+        let ts: Vec<i64> = conso
+            .keys()
+            .copied()
+            .filter(|t| pv.contains_key(t) && soc.contains_key(t) && (id_ce.is_empty() || ce.contains_key(t)))
+            .collect();
+        if ts.len() < 90 {
+            return Ok(None);
+        }
+        let (lat, lon) = (self.cfg.lieu.latitude, self.cfg.lieu.longitude);
+        let bridage = self.cfg.batterie.soc_bridage_pct;
+        let mut potentiel = Vec::new();
+        let mut ecrete_estime = 0.0;
+        for t in &ts {
+            let reel = pv[t];
+            let modele: f64 = meteo.get(t).map(|m| self.appris.modeles.iter().map(|mo| mo.puissance(m, lat, lon)).sum()).unwrap_or(reel);
+            let x = if soc[t] >= bridage { reel.max(modele) } else { reel };
+            ecrete_estime += (x - reel) * 0.25 / 1000.0;
+            potentiel.push(x);
+        }
+        let chauffe_reelle: Vec<f64> = ts.iter().map(|t| ce.get(t).copied().unwrap_or(0.0)).collect();
+        let non_diff: Vec<f64> = ts.iter().zip(&chauffe_reelle).map(|(t, c)| (conso[t] - c).max(0.0)).collect();
+        let pas = pas_du_plan(tz, &self.cfg, &ts, &potentiel, &non_diff);
+        let mut ch = self.appris.chauffe.clone();
+        let energie_reelle: f64 = chauffe_reelle.iter().sum::<f64>() * 0.25 / 1000.0;
+        if ch.puissance_w > 0.0 {
+            ch.quarts = (energie_reelle * 1000.0 / (ch.puissance_w * 0.25)).round() as usize;
+        }
+        let par = self.parametres(&ch);
+        let soc0 = soc[&ts[0]];
+        let reference = plan::simuler(&par, &pas, soc0, 0, &chauffe_reelle);
+        let meilleur = plan::planifier(&par, &pas, soc0, 0);
+        let publie: Option<Resultat> = self
+            .stockage
+            .etat(&format!("plan_veille:{cle}"))?
+            .and_then(|s| serde_json::from_str::<Vec<Ligne>>(&s).ok())
+            .map(|lignes| {
+                let par_ts: BTreeMap<i64, f64> = lignes.iter().map(|l| (l.ts, l.chauffe_w)).collect();
+                let c: Vec<f64> = ts.iter().map(|t| par_ts.get(t).copied().unwrap_or(0.0)).collect();
+                plan::simuler(&par, &pas, soc0, 0, &c)
+            });
+        let seuil = 0.5 * ch.puissance_w.max(1.0);
+        let accord = publie.as_ref().map(|p| {
+            let ok = p.lignes.iter().zip(&chauffe_reelle).filter(|(l, r)| (l.chauffe_w > 0.0) == (**r >= seuil)).count();
+            ok as f64 / ts.len() as f64 * 100.0
+        });
+        let eur = self.cfg.valeur.eur_kwh;
+        let conso_kwh: f64 = ts.iter().map(|t| conso[t]).sum::<f64>() * 0.25 / 1000.0;
+        let pv_kwh: f64 = ts.iter().map(|t| pv[t]).sum::<f64>() * 0.25 / 1000.0;
+        let v = json!({
+            "jour": cle,
+            "quarts": ts.len(),
+            "reference": resume(&reference),
+            "meilleur": resume(&meilleur),
+            "plan_publie": publie.as_ref().map(resume),
+            "gain_maximal_eur": arrondi(reference.cout_eur - meilleur.cout_eur),
+            "gain_plan_eur": publie.as_ref().map(|p| arrondi(reference.cout_eur - p.cout_eur)),
+            "accord_chauffe_pct": accord.map(arrondi),
+            "energie": {
+                "pv_reel_kwh": arrondi(pv_kwh),
+                "pv_potentiel_kwh": arrondi(potentiel.iter().sum::<f64>() * 0.25 / 1000.0),
+                "ecrete_estime_kwh": arrondi(ecrete_estime),
+                "conso_kwh": arrondi(conso_kwh),
+                "chauffe_kwh": arrondi(energie_reelle),
+                "equivalent_reseau_eur": arrondi(conso_kwh * eur),
+                "ecretage_eur": arrondi(ecrete_estime * eur),
+            },
+            "ts": ts,
+            "soc_reel": ts.iter().map(|t| arrondi(soc[t])).collect::<Vec<_>>(),
+            "chauffe_reelle_w": chauffe_reelle.iter().map(|x| arrondi(*x)).collect::<Vec<_>>(),
+            "chauffe_meilleure_w": meilleur.lignes.iter().map(|l| arrondi(l.chauffe_w)).collect::<Vec<_>>(),
+            "chauffe_publiee_w": publie.as_ref().map(|p| p.lignes.iter().map(|l| arrondi(l.chauffe_w)).collect::<Vec<_>>()),
+        });
+        self.stockage.ecrire_ombre(&cle, &v)?;
+        Ok(Some(v))
+    }
+
+    // ── Sorties (API et MQTT) ───────────────────────────────────────────────────────────
+
+    pub fn json_prevision(&self, passe_h: i64, maintenant: i64) -> anyhow::Result<Value> {
+        let fin = fin_de_quart(maintenant);
+        let debut = fin - passe_h.clamp(0, 14 * 24) * 3600;
+        let pv = self.pv_total(debut, fin)?;
+        let conso = self.stockage.reels("conso", debut, fin)?;
+        let soc = self.stockage.reels("soc", debut, fin)?;
+        let vpv = self.stockage.veille("pv", debut, fin)?;
+        let vco = self.stockage.veille("conso", debut, fin)?;
+        let ts: Vec<i64> = (1..=((fin - debut) / QUART)).map(|i| debut + i * QUART).collect();
+        let val = |m: &BTreeMap<i64, f64>| ts.iter().map(|t| m.get(t).map_or(Value::Null, |x| arrondi(*x))).collect::<Vec<_>>();
+        let ban = |m: &BTreeMap<i64, Bande>| {
+            let v: Vec<Option<Bande>> = ts.iter().map(|t| m.get(t).copied()).collect();
+            let f = |g: fn(&Bande) -> f64| v.iter().map(|b| b.as_ref().map_or(Value::Null, |b| arrondi(g(b)))).collect::<Vec<_>>();
+            json!({"p10": f(|b| b.p10), "p50": f(|b| b.p50), "p90": f(|b| b.p90)})
+        };
+        let futur = self.prevision.as_ref().map(|p| {
+            json!({
+                "emise_ts": p.emise_ts, "ts": p.ts, "pv": bandes(&p.pv), "conso": bandes(&p.conso), "talon": bandes(&p.talon),
+                "series": p.series.iter().map(|(k, v)| (k.clone(), v.iter().map(|x| arrondi(*x)).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>(),
+                "t2m": p.t2m.iter().map(|x| arrondi(*x)).collect::<Vec<_>>(), "bande_pv": p.bande_pv,
+            })
+        });
+        Ok(json!({
+            "pas_s": QUART,
+            "futur": futur,
+            "passe": {"ts": ts, "pv_reel": val(&pv), "conso_reel": val(&conso), "soc": val(&soc), "pv_veille": ban(&vpv), "conso_veille": ban(&vco)},
+            "noms": self.noms(),
+        }))
+    }
+
+    fn noms(&self) -> BTreeMap<String, String> {
+        let mut n: BTreeMap<String, String> = self.cfg.champs.iter().map(|c| (c.id.clone(), c.nom.clone())).collect();
+        n.extend(self.cfg.consommation.pilotees.iter().map(|p| (p.id.clone(), p.nom.clone())));
+        n
+    }
+
+    pub fn json_plan(&self) -> Value {
+        let Some(p) = &self.plan else { return json!({"plan": null}) };
+        let r = &p.resultat;
+        let col = |f: fn(&Ligne) -> f64| r.lignes.iter().map(|l| arrondi(f(l))).collect::<Vec<_>>();
+        json!({
+            "emis_ts": p.emis_ts,
+            "soc0": arrondi(p.soc0),
+            "chauffe_faite_quarts": p.chauffe_faite_quarts,
+            "parametres": p.parametres,
+            "heure_soir": self.cfg.batterie.heure_soir,
+            "resume": resume(r),
+            "ts": r.lignes.iter().map(|l| l.ts).collect::<Vec<_>>(),
+            "pv_w": col(|l| l.pv_w),
+            "conso_w": col(|l| l.conso_w),
+            "chauffe_w": col(|l| l.chauffe_w),
+            "batterie_w": col(|l| l.batterie_w),
+            "soc_pct": col(|l| l.soc_pct),
+            "ecrete_w": col(|l| l.ecrete_w),
+            "ecretage_evite_w": col(|l| l.ecretage_evite_w),
+            "etat": r.lignes.iter().map(|l| l.etat.clone()).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Plan du jour (publié la veille) à côté de la chauffe et du SOC réels, et comptes rendus.
+    pub fn json_ombre<Tz: TimeZone>(&self, tz: &Tz, jours: usize, maintenant: i64) -> anyhow::Result<Value> {
+        let aujourd_hui = date_de(tz, maintenant);
+        let (debut, _) = bornes_jour(tz, aujourd_hui);
+        let cle = aujourd_hui.format("%Y-%m-%d").to_string();
+        let lignes: Vec<Ligne> =
+            self.stockage.etat(&format!("plan_veille:{cle}"))?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let soc = self.stockage.reels("soc", debut, maintenant)?;
+        let ce = if self.cfg.plan.chauffe_eau.is_empty() {
+            BTreeMap::new()
+        } else {
+            self.stockage.reels(&self.cfg.plan.chauffe_eau, debut, maintenant)?
+        };
+        Ok(json!({
+            "aujourdhui": {
+                "jour": cle,
+                "ts": lignes.iter().map(|l| l.ts).collect::<Vec<_>>(),
+                "chauffe_plan_w": lignes.iter().map(|l| arrondi(l.chauffe_w)).collect::<Vec<_>>(),
+                "soc_plan": lignes.iter().map(|l| arrondi(l.soc_pct)).collect::<Vec<_>>(),
+                "chauffe_reelle_w": lignes.iter().map(|l| ce.get(&l.ts).map_or(Value::Null, |x| arrondi(*x))).collect::<Vec<_>>(),
+                "soc_reel": lignes.iter().map(|l| soc.get(&l.ts).map_or(Value::Null, |x| arrondi(*x))).collect::<Vec<_>>(),
+            },
+            "jours": self.stockage.ombres(jours.clamp(1, 60))?,
+        }))
+    }
+
+    pub fn json_qualite(&self, jours: usize) -> anyhow::Result<Value> {
+        Ok(json!({"notes": self.stockage.qualite(jours.clamp(1, 90))?, "noms": self.noms()}))
+    }
+
+    pub fn json_etat(&self) -> anyhow::Result<Value> {
+        let a = &self.appris;
+        Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "demarrage_ts": self.demarrage_ts,
+            "derniere_collecte_ts": self.derniere_collecte_ts,
+            "derniere_meteo_ts": self.derniere_meteo_ts,
+            "derniere_prevision_ts": self.prevision.as_ref().map(|p| p.emise_ts),
+            "dernier_plan_ts": self.plan.as_ref().map(|p| p.emis_ts),
+            "recale_ts": a.recale_ts,
+            "historique_depuis_ts": self.stockage.premier_reel()?,
+            "jours_prevision_veille": self.stockage.jours_veille()?,
+            "modeles": a.modeles.iter().map(|m| json!({
+                "id": m.id, "k": arrondi(m.k), "inclinaison": m.orientation.inclinaison, "azimut": m.orientation.azimut,
+                "orientation_source": m.orientation_source, "points": m.points, "erreur_relative_pct": arrondi(m.erreur_relative * 100.0),
+                "rapport": m.rapport, "puissance_max_w": m.puissance_max_w,
+            })).collect::<Vec<_>>(),
+            "profils_jours": a.talon.as_ref().map(|p| p.jours),
+            "dh_moyens": arrondi(a.dh_moyens),
+            "chauffe": a.chauffe,
+            "rapport_veille_pv": a.rapport_veille_pv,
+            "derniere_erreur": self.derniere_erreur.as_ref().map(|(t, e)| json!({"ts": t, "message": e})),
+            "noms": self.noms(),
+        }))
+    }
+
+    /// Message MQTT retenu `santuario/plan/prevision` : 48 h, P50 et bandes du PV et de la
+    /// consommation, en tableaux.
+    pub fn message_prevision(&self) -> Option<String> {
+        let p = self.prevision.as_ref()?;
+        Some(
+            json!({"schema": "santuario.prevision/1", "emise_ts": p.emise_ts, "debut_ts": p.ts.first(), "pas_s": QUART,
+                   "pv": bandes(&p.pv), "conso": bandes(&p.conso), "bande_pv": p.bande_pv})
+            .to_string(),
+        )
+    }
+
+    /// Message MQTT retenu `santuario/plan/energie` : plan en ombre (aucune commande).
+    pub fn message_plan(&self) -> Option<String> {
+        self.plan.as_ref()?;
+        let mut v = self.json_plan();
+        v["schema"] = json!("santuario.plan/1");
+        v["mode"] = json!("ombre");
+        Some(v.to_string())
+    }
+
+    pub fn purger<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64) -> anyhow::Result<usize> {
+        let avant = maintenant - i64::from(self.cfg.stockage.retention_jours) * 86_400;
+        let jour = date_de(tz, avant).format("%Y-%m-%d").to_string();
+        self.stockage.purger(avant, &jour)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::soleil;
+
+    fn config() -> Config {
+        let texte = include_str!("../config.example.toml").replace("latitude = 0.0", "latitude = 45.0").replace("longitude = 0.0", "longitude = 7.0");
+        let c: Config = toml::from_str(&texte).unwrap();
+        c.valider().unwrap();
+        c
+    }
+
+    /// Trois jours synthétiques : ciel clair, PV = 3 × irradiance plein sud 30° par champ,
+    /// consommation 600 W + chauffe-eau 2 kW de 13:00 à 15:00 + Shorai 400 W, SOC 80 %.
+    fn remplir(c: &mut Coeur, debut: i64, jours: i64) {
+        let o = soleil::Orientation { inclinaison: 30.0, azimut: 0.0 };
+        let mut meteo = Vec::new();
+        let mut series: BTreeMap<String, BTreeMap<i64, f64>> = BTreeMap::new();
+        for i in 1..=(jours * 96 + 2 * 96) {
+            let ts = debut + i * QUART;
+            let p = soleil::position((ts - QUART / 2) as f64, 45.0, 7.0);
+            let cz = p.zenith.to_radians().cos().max(0.0);
+            let dni = if cz > 0.05 { 800.0 * cz.powf(0.3) } else { 0.0 };
+            let m = PasMeteo { ts, ghi: dni * cz + 80.0 * cz, dni, dhi: 80.0 * cz, t2m: 8.0, vent: 1.0 };
+            meteo.push(m);
+            if i > jours * 96 {
+                continue; // météo prévue seulement
+            }
+            let poa = modele::irradiance(&m, o, 45.0, 7.0);
+            for ch in &c.cfg.champs {
+                series.entry(ch.id.clone()).or_default().insert(ts, 3.0 * poa);
+            }
+            let h = ((ts - QUART).rem_euclid(86_400)) / 3600; // UTC ; le fuseau des tests est UTC
+            let ce = if (13..15).contains(&h) { 2000.0 } else { 0.0 };
+            series.entry("conso:chauffe-eau".into()).or_default().insert(ts, ce);
+            series.entry("conso:shorai".into()).or_default().insert(ts, 400.0);
+            series.entry("conso".into()).or_default().insert(ts, 600.0 + ce + 400.0);
+            series.entry("soc".into()).or_default().insert(ts, 80.0);
+        }
+        for (id, v) in &series {
+            c.stocker_reels(id, v).unwrap();
+        }
+        c.stocker_meteo(&meteo, debut).unwrap();
+    }
+
+    #[test]
+    fn chaine_complete_sur_donnees_synthetiques() {
+        let tz = chrono::Utc;
+        let debut = 1_797_984_000 - 3 * 86_400; // 20/12 00:00 UTC
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        let maintenant = debut + 3 * 86_400 + 60;
+        c.recaler(&tz, maintenant).unwrap();
+        assert_eq!(c.appris.modeles.len(), 5);
+        let m = &c.appris.modeles[0];
+        assert!(m.erreur_relative < 0.05, "{m:?}");
+        assert_eq!(c.appris.chauffe.puissance_w, 2000.0);
+        assert_eq!(c.appris.chauffe.quarts, 8, "{:?}", c.appris.chauffe);
+        c.prevoir(&tz, maintenant).unwrap();
+        let p = c.prevision.as_ref().unwrap();
+        assert_eq!(p.ts.len(), 192);
+        // Consommation prévue : talon 600 + Shorai 400 la nuit.
+        assert!((p.conso[0].p50 - 1000.0).abs() < 1.0, "{:?}", p.conso[0]);
+        let midi = p.ts.iter().position(|t| t.rem_euclid(86_400) == 12 * 3600).unwrap();
+        assert!(p.pv[midi].p50 > 5000.0, "{:?}", p.pv[midi]);
+        c.planifier(&tz, maintenant, 50.0).unwrap();
+        let r = &c.plan.as_ref().unwrap().resultat;
+        assert_eq!(r.lignes.len(), 192);
+        assert_eq!(r.chauffe_manquante, 0);
+        let marche: Vec<i64> = r.lignes.iter().filter(|l| l.chauffe_w > 0.0).map(|l| (l.ts - QUART).rem_euclid(86_400) / 3600).collect();
+        assert!(marche.iter().all(|h| (8..18).contains(h)), "{marche:?}");
+        assert!(c.message_plan().unwrap().contains("\"mode\":\"ombre\""));
+        assert!(c.message_prevision().unwrap().contains("santuario.prevision/1"));
+        // Archive du lendemain à 21:00, puis note et ombre de ce jour une fois « vécu ».
+        let soir = debut + 3 * 86_400 + 21 * 3600 + 60;
+        c.prevoir(&tz, soir).unwrap();
+        c.planifier(&tz, soir, 60.0).unwrap();
+        let jour = c.archiver_lendemain(&tz, soir).unwrap().unwrap();
+        assert_eq!(c.archiver_lendemain(&tz, soir).unwrap(), None, "une seule archive par jour");
+        let d = NaiveDate::parse_from_str(&jour, "%Y-%m-%d").unwrap();
+        remplir(&mut c, debut + 4 * 86_400, 1);
+        let notes = c.noter(&tz, d).unwrap();
+        let pv = notes.iter().find(|q| q.serie == "pv").unwrap();
+        assert!(pv.mae_w / (pv.reelle_kwh * 1000.0 / 0.25 / pv.quarts as f64) < 0.1, "{pv:?}");
+        let conso = notes.iter().find(|q| q.serie == "conso").unwrap();
+        assert!(conso.biais_w.abs() < 300.0, "{conso:?}");
+        let o = c.ombre(&tz, d).unwrap().unwrap();
+        assert!(o["plan_publie"].is_object() && o["gain_maximal_eur"].as_f64().unwrap() >= -0.01, "{o}");
+        assert_eq!(c.json_ombre(&tz, 7, soir).unwrap()["jours"].as_array().unwrap().len(), 1);
+        assert!(c.json_etat().unwrap()["modeles"].as_array().unwrap().len() == 5);
+        assert!(c.json_prevision(24, maintenant).unwrap()["passe"]["pv_reel"].as_array().unwrap().len() == 96);
+    }
+}

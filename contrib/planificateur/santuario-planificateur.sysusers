@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-planificateur.conf — utilisateur système du planificateur
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-planificateur - "santuario-planificateur (prévision et plan énergie)" - /usr/sbin/nologin

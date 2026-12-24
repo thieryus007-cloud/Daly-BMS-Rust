@@ -1,0 +1,361 @@
+//! Plan 48 h en ombre (phase 5) : programmation dynamique à rebours au pas de 15 min sur
+//! l'état de charge (pas de 0,5 %) et le nombre de quarts d'heure de chauffe déjà faits dans
+//! la journée. Une seule décision par quart d'heure : chauffe-eau en marche ou non. Le plan
+//! n'envoie aucune commande ; le même simulateur rejoue un jour passé.
+
+use serde::{Deserialize, Serialize};
+
+/// Coût d'un kWh tiré sous la réserve de sûreté (€) : le plan l'évite à tout prix.
+const PENALITE_RESERVE: f64 = 5.0;
+/// Coût d'un kWh de consommation non servie, batterie vide (€).
+const PENALITE_NON_SERVI: f64 = 10.0;
+/// Coût d'un quart d'heure de chauffe manquant à l'échéance, en multiple de sa valeur.
+const PENALITE_CHAUFFE: f64 = 2.0;
+const PAS_SOC: f64 = 0.5;
+const NB_SOC: usize = 201;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Parametres {
+    pub capacite_wh: f64,
+    pub reserve_pct: f64,
+    pub cible_soir_pct: f64,
+    pub charge_max_w: f64,
+    pub rendement_charge: f64,
+    pub rendement_decharge: f64,
+    pub eur_kwh: f64,
+    pub usure_eur_kwh: f64,
+    /// Puissance du chauffe-eau (W) ; 0 : pas de charge différable.
+    pub chauffe_w: f64,
+    /// Quarts d'heure de chauffe à faire par jour.
+    pub chauffe_quarts: usize,
+}
+
+/// Un quart d'heure du plan (fin du quart : `ts`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pas {
+    pub ts: i64,
+    pub pv_w: f64,
+    /// Consommation non différable (talon et autres charges pilotées).
+    pub conso_w: f64,
+    /// Chauffe permise sur ce quart d'heure (fenêtre de la journée).
+    pub chauffe_permise: bool,
+    /// Dernier quart d'heure de la fenêtre de chauffe : la chauffe due est comptée après lui.
+    pub echeance: bool,
+    /// Dernier quart d'heure de la journée locale : le compte de chauffe repart de zéro.
+    pub minuit: bool,
+    /// Le SOC visé du soir s'applique à la fin de ce quart d'heure.
+    pub soir: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Ligne {
+    pub ts: i64,
+    pub pv_w: f64,
+    pub conso_w: f64,
+    pub chauffe_w: f64,
+    /// Positif : charge ; négatif : décharge (côté bus AC/DC, avant rendement).
+    pub batterie_w: f64,
+    pub soc_pct: f64,
+    pub ecrete_w: f64,
+    /// PV qui aurait été écrêté sans la chauffe de ce quart d'heure.
+    pub ecretage_evite_w: f64,
+    pub etat: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Resultat {
+    pub lignes: Vec<Ligne>,
+    pub cout_eur: f64,
+    pub ecrete_kwh: f64,
+    pub debit_batterie_kwh: f64,
+    pub soc_min_pct: f64,
+    pub chauffe_kwh: f64,
+    /// Quarts d'heure de chauffe manquants aux échéances.
+    pub chauffe_manquante: usize,
+    pub sous_reserve: bool,
+}
+
+struct Effet {
+    soc: f64,
+    cout: f64,
+    ecrete_wh: f64,
+    batterie_w: f64,
+    debit_wh: f64,
+}
+
+fn effet(p: &Parametres, pas: &Pas, soc: f64, chauffe_w: f64) -> Effet {
+    let cap = p.capacite_wh;
+    let e = (pas.pv_w - pas.conso_w - chauffe_w) * 0.25;
+    let mut non_servi = 0.0;
+    let (soc_fin, ecrete, debit, batterie) = if e >= 0.0 {
+        let place = ((100.0 - soc) / 100.0 * cap / p.rendement_charge).max(0.0);
+        let accepte = e.min(p.charge_max_w * 0.25).min(place);
+        (soc + accepte * p.rendement_charge / cap * 100.0, e - accepte, accepte, accepte * 4.0)
+    } else {
+        let dispo = (soc / 100.0 * cap).max(0.0);
+        let mut tire = -e / p.rendement_decharge;
+        if tire > dispo {
+            non_servi = (tire - dispo) * p.rendement_decharge;
+            tire = dispo;
+        }
+        (soc - tire / cap * 100.0, 0.0, tire, -tire * p.rendement_decharge * 4.0)
+    };
+    let mut cout = ecrete / 1000.0 * p.eur_kwh + debit / 1000.0 * p.usure_eur_kwh + non_servi / 1000.0 * PENALITE_NON_SERVI;
+    // Énergie tirée sous la réserve pendant ce quart d'heure (pas de « remboursement » à la recharge).
+    let sous = (soc.min(p.reserve_pct) - soc_fin).max(0.0);
+    cout += sous / 100.0 * cap / 1000.0 * PENALITE_RESERVE;
+    if pas.soir && soc_fin < p.cible_soir_pct {
+        cout += (p.cible_soir_pct - soc_fin) / 100.0 * cap / 1000.0 * p.eur_kwh;
+    }
+    Effet { soc: soc_fin.clamp(0.0, 100.0), cout, ecrete_wh: ecrete, batterie_w: batterie, debit_wh: debit }
+}
+
+fn penalite_echeance(p: &Parametres, faits: usize) -> f64 {
+    p.chauffe_quarts.saturating_sub(faits) as f64 * p.chauffe_w * 0.25 / 1000.0 * p.eur_kwh * PENALITE_CHAUFFE
+}
+
+/// Compte de chauffe après un quart d'heure (échéance : verrouillé ; minuit : remis à zéro).
+fn compte_suivant(p: &Parametres, pas: &Pas, faits: usize) -> usize {
+    if pas.minuit {
+        0
+    } else if pas.echeance {
+        p.chauffe_quarts
+    } else {
+        faits
+    }
+}
+
+fn terminal(p: &Parametres, soc: f64) -> f64 {
+    (p.cible_soir_pct - soc).max(0.0) / 100.0 * p.capacite_wh / 1000.0 * p.eur_kwh
+}
+
+fn interpoler(v: &[f64], soc: f64) -> f64 {
+    let x = (soc / PAS_SOC).clamp(0.0, (NB_SOC - 1) as f64);
+    let i = x.floor() as usize;
+    let j = (i + 1).min(NB_SOC - 1);
+    v[i] + (v[j] - v[i]) * (x - i as f64)
+}
+
+/// Plan optimal à partir de `soc0` (%) et de `faits0` quarts d'heure de chauffe déjà faits
+/// aujourd'hui.
+pub fn planifier(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize) -> Resultat {
+    let q = p.chauffe_quarts;
+    let actif = p.chauffe_w > 0.0 && q > 0;
+    let nq = if actif { q + 1 } else { 1 };
+    let n = pas.len();
+    // valeur[i][f][s] : coût minimal de la fin du plan à partir du pas i.
+    let mut valeur = vec![vec![vec![0.0; NB_SOC]; nq]; n + 1];
+    for ligne in valeur[n].iter_mut() {
+        for (s, v) in ligne.iter_mut().enumerate() {
+            *v = terminal(p, s as f64 * PAS_SOC);
+        }
+    }
+    for i in (0..n).rev() {
+        let (avant, apres) = valeur.split_at_mut(i + 1);
+        let suivante = &apres[0];
+        for (f, ligne) in avant[i].iter_mut().enumerate() {
+            for (s, v) in ligne.iter_mut().enumerate() {
+                *v = meilleure_action(p, &pas[i], s as f64 * PAS_SOC, f, actif, suivante).1;
+            }
+        }
+    }
+    let mut chauffe = Vec::with_capacity(n);
+    let (mut soc, mut f) = (soc0.clamp(0.0, 100.0), if actif { faits0.min(q) } else { 0 });
+    for (i, x) in pas.iter().enumerate() {
+        let (marche, _) = meilleure_action(p, x, soc, f, actif, &valeur[i + 1]);
+        let e = effet(p, x, soc, if marche { p.chauffe_w } else { 0.0 });
+        soc = e.soc;
+        f = compte_suivant(p, x, f + usize::from(marche));
+        chauffe.push(if marche { p.chauffe_w } else { 0.0 });
+    }
+    simuler(p, pas, soc0, faits0, &chauffe)
+}
+
+fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, actif: bool, suivante: &[Vec<f64>]) -> (bool, f64) {
+    let mut meilleur = (false, f64::INFINITY);
+    let possible = actif && x.chauffe_permise && f < p.chauffe_quarts;
+    for marche in [false, true] {
+        if marche && !possible {
+            continue;
+        }
+        let e = effet(p, x, soc, if marche { p.chauffe_w } else { 0.0 });
+        let faits = f + usize::from(marche);
+        let mut cout = e.cout;
+        if actif && x.echeance {
+            cout += penalite_echeance(p, faits);
+        }
+        let g = if actif { compte_suivant(p, x, faits) } else { 0 };
+        cout += interpoler(&suivante[g.min(suivante.len() - 1)], e.soc);
+        if cout < meilleur.1 - 1e-9 {
+            meilleur = (marche, cout);
+        }
+    }
+    meilleur
+}
+
+/// Rejoue une suite de quarts d'heure avec une charge différable donnée (W par quart d'heure).
+pub fn simuler(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &[f64]) -> Resultat {
+    let mut lignes = Vec::with_capacity(pas.len());
+    // Quarts d'heure de chauffe de la journée, comptés à l'énergie fournie (une chauffe à
+    // puissance partielle compte au prorata de la puissance nominale).
+    let (mut soc, mut f) = (soc0.clamp(0.0, 100.0), faits0 as f64);
+    let (mut cout, mut ecrete, mut debit, mut chauffe_wh) = (0.0, 0.0, 0.0, 0.0);
+    let (mut soc_min, mut manquante, mut sous_reserve) = (soc, 0, false);
+    let actif = p.chauffe_w > 0.0 && p.chauffe_quarts > 0;
+    for (i, x) in pas.iter().enumerate() {
+        let c = chauffe.get(i).copied().unwrap_or(0.0).max(0.0);
+        let sans = effet(p, x, soc, 0.0);
+        let e = effet(p, x, soc, c);
+        cout += e.cout;
+        ecrete += e.ecrete_wh;
+        debit += e.debit_wh;
+        chauffe_wh += c * 0.25;
+        if actif {
+            f += c / p.chauffe_w;
+            if x.echeance {
+                let faits = f.round().max(0.0) as usize;
+                cout += penalite_echeance(p, faits);
+                manquante += p.chauffe_quarts.saturating_sub(faits);
+            }
+            if x.minuit {
+                f = 0.0;
+            } else if x.echeance {
+                f = p.chauffe_quarts as f64;
+            }
+        }
+        soc_min = soc_min.min(e.soc);
+        sous_reserve |= e.soc < p.reserve_pct;
+        let evite = (sans.ecrete_wh - e.ecrete_wh).max(0.0) * 4.0;
+        let etat = if c > 0.0 && evite > 1.0 {
+            "Écrêtage évité"
+        } else if c > 0.0 {
+            "Chauffe-eau"
+        } else if e.ecrete_wh > 0.25 {
+            "Écrêtage"
+        } else if e.batterie_w >= 0.0 {
+            "Solaire"
+        } else if e.soc <= p.reserve_pct {
+            "Réserve"
+        } else {
+            "Batterie"
+        };
+        lignes.push(Ligne {
+            ts: x.ts,
+            pv_w: x.pv_w,
+            conso_w: x.conso_w,
+            chauffe_w: c,
+            batterie_w: e.batterie_w,
+            soc_pct: e.soc,
+            ecrete_w: e.ecrete_wh * 4.0,
+            ecretage_evite_w: evite,
+            etat: etat.into(),
+        });
+        soc = e.soc;
+    }
+    if let Some(d) = pas.last() {
+        let _ = d;
+        cout += terminal(p, soc);
+    }
+    Resultat {
+        lignes,
+        cout_eur: cout,
+        ecrete_kwh: ecrete / 1000.0,
+        debit_batterie_kwh: debit / 1000.0,
+        soc_min_pct: soc_min,
+        chauffe_kwh: chauffe_wh / 1000.0,
+        chauffe_manquante: manquante,
+        sous_reserve,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params() -> Parametres {
+        Parametres {
+            capacite_wh: 10_000.0,
+            reserve_pct: 20.0,
+            cible_soir_pct: 50.0,
+            charge_max_w: 10_000.0,
+            rendement_charge: 1.0,
+            rendement_decharge: 1.0,
+            eur_kwh: 0.40,
+            usure_eur_kwh: 0.03,
+            chauffe_w: 2000.0,
+            chauffe_quarts: 4,
+        }
+    }
+
+    /// Une journée : PV en cloche de 08:00 à 16:00 (pic 6 kW), talon 500 W, chauffe permise
+    /// de 08:00 à 18:00, soir à 21:00.
+    fn journee() -> Vec<Pas> {
+        (1..=96)
+            .map(|i| {
+                let h = (i - 1) as f64 / 4.0;
+                let pv = if (8.0..16.0).contains(&h) { 6000.0 * ((h - 8.0) / 8.0 * std::f64::consts::PI).sin() } else { 0.0 };
+                Pas {
+                    ts: i * 900,
+                    pv_w: pv,
+                    conso_w: 500.0,
+                    chauffe_permise: (32..72).contains(&(i - 1)),
+                    echeance: i - 1 == 71,
+                    minuit: i == 96,
+                    soir: i == 84,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn la_chauffe_va_sur_le_pic_quand_la_batterie_est_pleine() {
+        let p = params();
+        let pas = journee();
+        let r = planifier(&p, &pas, 90.0, 0);
+        let marche: Vec<usize> = r.lignes.iter().enumerate().filter(|(_, l)| l.chauffe_w > 0.0).map(|(i, _)| i).collect();
+        assert_eq!(marche.len(), 4, "{marche:?}");
+        // Sur la plage où le PV dépasse talon + chauffe et où la batterie serait pleine.
+        assert!(marche.iter().all(|&i| r.lignes[i].pv_w >= 2000.0), "{marche:?}");
+        assert_eq!(r.chauffe_manquante, 0);
+        assert!(!r.sous_reserve);
+        // Mieux (ou aussi bien) que la chauffe à 08:00, au début de la fenêtre.
+        let mut tot = vec![0.0; pas.len()];
+        for c in tot.iter_mut().skip(32).take(4) {
+            *c = 2000.0;
+        }
+        let matin = simuler(&p, &pas, 90.0, 0, &tot);
+        assert!(r.cout_eur <= matin.cout_eur + 1e-6, "{} {}", r.cout_eur, matin.cout_eur);
+        // Chauffe de 16:00 à 17:00, sans soleil : prise sur la batterie, strictement plus chère.
+        let mut soir = vec![0.0; pas.len()];
+        for c in soir.iter_mut().skip(64).take(4) {
+            *c = 2000.0;
+        }
+        let tard = simuler(&p, &pas, 90.0, 0, &soir);
+        assert!(r.cout_eur < tard.cout_eur - 0.01, "{} {}", r.cout_eur, tard.cout_eur);
+        assert!(r.lignes[83].soc_pct > tard.lignes[83].soc_pct + 15.0);
+        // Batterie pleine et PV en excès : la chauffe absorbe ce qui serait écrêté.
+        let plein = planifier(&p, &pas, 100.0, 0);
+        assert!(plein.lignes.iter().any(|l| l.etat == "Écrêtage évité"), "{:?}", plein.lignes.iter().filter(|l| l.chauffe_w > 0.0).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn chauffe_deja_faite_et_reserve() {
+        let p = params();
+        let pas = journee();
+        let r = planifier(&p, &pas, 90.0, 4);
+        assert!(r.lignes.iter().all(|l| l.chauffe_w == 0.0));
+        // Sans soleil et batterie basse : jamais de chauffe qui ferait passer sous la réserve
+        // si l'échéance peut être manquée à moindre coût.
+        let nuit: Vec<Pas> = pas.iter().cloned().map(|mut x| { x.pv_w = 0.0; x }).collect();
+        let r = planifier(&p, &nuit, 25.0, 0);
+        assert!(r.sous_reserve, "le talon seul vide la batterie");
+        assert!(r.lignes.iter().all(|l| l.chauffe_w == 0.0));
+        assert_eq!(r.chauffe_manquante, 4);
+        // Chauffe réelle à puissance partielle : 6 quarts à 1 400 W = 4,2 quarts nominaux → 4, rien ne manque.
+        let mut partielle = vec![0.0; pas.len()];
+        for c in partielle.iter_mut().skip(40).take(6) {
+            *c = 1400.0;
+        }
+        assert_eq!(simuler(&p, &pas, 90.0, 0, &partielle).chauffe_manquante, 0);
+    }
+}

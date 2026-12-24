@@ -1,0 +1,120 @@
+# santuario-planificateur
+
+Prévision solaire et de consommation, puis plan énergie sur 48 h. Ce service correspond aux
+phases 4 et 5 du plan `docs/PLAN-socle-supervision.md`.
+
+Le plan tourne **en ombre** : il est calculé et publié, mais aucune commande n'est envoyée
+et aucun appareil n'est piloté. Le service lit l'historique de daly-bms-server et la météo
+d'Open-Meteo. Il publie sur le broker du Pi5 et sert une API locale en lecture seule.
+
+## Cycle
+
+Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
+
+1. **Collecte.** Il lit les quarts d'heure écoulés depuis daly-bms-server (PromQL
+   `avg_over_time(…[15m])`) :
+   - production de chaque champ PV ;
+   - consommation totale ;
+   - charges pilotées (chauffe-eau, Shorai) ;
+   - SOC.
+
+   Au premier démarrage, il reprend jusqu'à 8 jours d'historique.
+2. **Météo.** Il demande à Open-Meteo les quarts d'heure de rayonnement global, direct et
+   diffus, de température et de vent, sur 7 jours passés au démarrage puis sur 1 jour, et sur
+   3 jours à venir.
+3. **Prévision 48 h.** Il calcule pour chaque série les quantiles P10, P50 et P90 :
+   - **PV, par champ.** Le soleil est placé avec l'algorithme NOAA. Le rayonnement est
+     transposé sur le plan du champ (modèle Hay-Davies, albédo 0,2), puis corrigé en
+     température de cellule (α 0,004/°C). Un coefficient `k` est recalé par moindres carrés
+     robustes, sur les quarts d'heure où le SOC est sous 95 %, car au-dessus les chargeurs
+     peuvent brider.
+     - L'orientation est d'abord 30° plein sud.
+     - À partir de 48 quarts d'heure de jour exploitables, elle est estimée sur une grille si elle
+       réduit l'écart de plus de 10 %.
+     - Elle peut aussi être saisie dans la configuration.
+   - **Consommation.**
+     - Le talon non pilotable suit un profil par quart d'heure local, distinct selon le jour
+       de la semaine quand l'historique le permet.
+     - Les charges pilotées suivent leur propre profil.
+     - Celui du Shorai est corrigé par les degrés-heures prévus.
+   - **Bandes.** Elles viennent des écarts passés entre la prévision de la veille et le réel
+     quand il y en a assez. Sinon, elles viennent des écarts du modèle sur l'historique.
+4. **Plan 48 h.** C'est une programmation dynamique sur le SOC (pas de 0,5 %) et sur les
+   quarts de chauffe déjà faits.
+   - Il place la chauffe du chauffe-eau dans sa fenêtre de la journée.
+   - Il respecte la réserve et vise un SOC du soir.
+   - Il valorise l'énergie à 0,40 €/kWh, une usure batterie à 0,03 €/kWh et l'écrêtage.
+   - Puissance et énergie quotidienne du chauffe-eau sont apprises sur l'historique, sauf si
+     elles sont saisies dans la configuration.
+5. **Publication.** Messages retenus, QoS 1 :
+   - `santuario/plan/prevision` (schéma `santuario.prevision/1`) ;
+   - `santuario/plan/energie` (schéma `santuario.plan/1`, `mode = "ombre"`).
+6. **21:00 locale.** La prévision et le plan du lendemain sont archivés. C'est la
+   « prévision de la veille », la seule utilisée pour noter la qualité.
+
+**Travail de nuit** (une fois par jour, à partir de 01:00 locale) :
+- note de la veille : erreur absolue moyenne et biais, en W, pour le PV total, chaque champ
+  et la consommation ;
+- compte rendu d'ombre ;
+- recalage des modèles et des profils ;
+- purge au-delà de la rétention.
+
+Le compte rendu d'ombre rejoue la journée écoulée avec le même modèle de batterie et compare
+trois coûts :
+- le réel, avec la chauffe effectivement faite ;
+- le plan publié la veille ;
+- le meilleur plan possible, connaissant la journée.
+
+Le PV potentiel est le réel. Quand le SOC dépassait le seuil de bridage, c'est le modèle
+appliqué à la météo observée.
+
+## API (boucle locale, `127.0.0.1:8096`)
+
+home-rules la relaie sous `/api/v1/plan/{nom}` pour la page Énergie, et santuario-mcp la lit
+avec les outils `prevision` et `plan_energie`.
+
+- `GET /api/v1/plan/etat` :
+  - version et heures de collecte, de météo, de prévision, de plan et de recalage ;
+  - modèles PV (`k`, orientation et sa source, points, erreur relative) ;
+  - chauffe-eau appris ;
+  - nombre de jours de prévision de la veille ;
+  - dernière erreur.
+- `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
+  sur `passe_h` heures (336 au plus), réel et prévision de la veille.
+- `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,
+  consommation, chauffe, batterie, SOC, écrêtage, état), résumé et hypothèses.
+- `GET /api/v1/plan/qualite?jours=` : notes quotidiennes.
+- `GET /api/v1/plan/ombre?jours=` : comptes rendus d'ombre, et plan du jour face à la chauffe
+  et au SOC réels.
+
+## Configuration
+
+Partir de `config.example.toml`. La latitude et la longitude du lieu sont celles de
+`[energy_manager.open_meteo]` dans `/etc/daly-bms/config.toml`. Elles ne s'écrivent que sur
+le Pi5, jamais dans le dépôt. Le fichier installé est lisible par le seul groupe du service
+(mode 640).
+
+Les séries non listées ne sont pas prévues : la MPPT 289, qui ne produit pas, et le PV du
+DEYE (`pvinv_power_w`), coupé. Le DEYE reste compté dans la consommation, car sa production
+sert des charges.
+
+## Installation (Pi5)
+
+```sh
+cargo build --release            # binaire target/release/santuario-planificateur
+sudo install -m 755 target/release/santuario-planificateur /usr/local/bin/
+sudo install -m 644 santuario-planificateur.sysusers /usr/lib/sysusers.d/santuario-planificateur.conf
+sudo systemd-sysusers
+sudo install -d -m 755 /etc/santuario-planificateur
+# config.example.toml complété de la position du lieu :
+sudo install -m 640 -g santuario-planificateur config.toml /etc/santuario-planificateur/config.toml
+sudo install -m 644 santuario-planificateur.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now santuario-planificateur
+```
+
+Pour revenir en arrière : `sudo systemctl disable --now santuario-planificateur`. Aucun
+service n'en dépend pour fonctionner. La page Énergie et les outils MCP indiquent alors que
+le planificateur est injoignable.
+
+Le `client_id` MQTT est propre au planificateur. Une instance d'essai en prend un autre, et
+la faire pointer sur un port fermé l'empêche de publier sur le broker de production.

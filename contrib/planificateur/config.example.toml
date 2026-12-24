@@ -1,0 +1,92 @@
+# santuario-planificateur — /etc/santuario-planificateur/config.toml
+# Prévision PV et consommation, plan 48 h en ombre. Séries : PromQL de daly-bms-server.
+
+[lieu]
+# À renseigner sur le Pi5 (même position que [energy_manager.open_meteo] de daly-bms) ;
+# jamais dans le dépôt.
+latitude = 0.0
+longitude = 0.0
+
+[sources]
+historique = "http://127.0.0.1:8080"
+meteo = "https://api.open-meteo.com/v1/forecast"
+
+[mqtt]
+hote = "127.0.0.1"
+port = 1883
+client_id = "santuario-planificateur"   # propre au planificateur, jamais "home-rules"
+
+[stockage]
+fichier = "/var/lib/santuario-planificateur/planificateur.sqlite"
+retention_jours = 90
+
+[http]
+# API en lecture seule, boucle locale : home-rules (page Énergie) et santuario-mcp la lisent.
+ecoute = "127.0.0.1:8096"
+
+# Champs PV. Orientation (inclinaison, azimut depuis le sud, positif vers l'ouest) facultative :
+# absente, 30° plein sud jusqu'à 48 quarts d'heure de jour exploitables, puis estimée sur l'historique
+# quand elle réduit l'écart de plus de 10 %. La MPPT 289 (sans production) et le DEYE
+# (pvinv_power_w, coupé) ne sont pas listés.
+[[champs]]
+id = "pv:mppt-273"
+nom = "MPPT 273"
+requete = 'venus_mppt_power_w{instance="273"}'
+
+[[champs]]
+id = "pv:mppt-288"
+nom = "MPPT 288"
+requete = 'venus_mppt_power_w{instance="288"}'
+
+[[champs]]
+id = "pv:mppt-290"
+nom = "MPPT 290"
+requete = 'venus_mppt_power_w{instance="290"}'
+
+[[champs]]
+id = "pv:mppt-291"
+nom = "MPPT 291"
+requete = 'venus_mppt_power_w{instance="291"}'
+
+[[champs]]
+id = "pv:mppt-292"
+nom = "MPPT 292"
+requete = 'venus_mppt_power_w{instance="292"}'
+
+[consommation]
+# Sorties des onduleurs AC-1 (MultiPlus) et AC-2 (Inverter RS), plus le PV AC du DEYE
+# (couplé en sortie : sa production sert des charges).
+totale = ["venus_inverter_ac_output_power_w", 'venus_inverter_rs_ac_output_power_w{instance="0"}', "pvinv_power_w"]
+
+[[consommation.pilotees]]
+id = "conso:chauffe-eau"
+nom = "Chauffe-eau LG"
+requete = 'tasmota_power_w{id="6"}'
+
+[[consommation.pilotees]]
+id = "conso:shorai"
+nom = "Shorai (unité extérieure)"
+requete = 'tasmota_power_w{id="1"}'
+climat = true
+
+[batterie]
+soc = "venus_shunt_soc_percent"
+capacite_kwh = 66.5          # 3 packs, 1 300 Ah × 51,2 V
+reserve_pct = 20.0
+cible_soir_pct = 70.0
+heure_soir = 21
+charge_max_w = 25000.0
+rendement_charge = 0.96
+rendement_decharge = 0.96
+soc_bridage_pct = 95.0
+
+[plan]
+chauffe_eau = "conso:chauffe-eau"
+chauffe_puissance_w = 0.0     # 0 : apprise
+chauffe_energie_kwh = 0.0     # 0 : médiane des derniers jours
+chauffe_debut_h = 8
+chauffe_echeance_h = 18
+
+[valeur]
+eur_kwh = 0.40
+usure_eur_kwh = 0.03

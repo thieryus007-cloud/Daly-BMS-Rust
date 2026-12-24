@@ -1,0 +1,36 @@
+[Unit]
+Description=santuario-planificateur : prévision PV et consommation, plan énergie 48 h en ombre (aucune commande)
+After=network-online.target mosquitto-broker.service daly-bms.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=santuario-planificateur
+Group=santuario-planificateur
+ExecStart=/usr/local/bin/santuario-planificateur --config /etc/santuario-planificateur/config.toml
+Restart=on-failure
+RestartSec=10
+Environment=RUST_LOG=info
+# Base SQLite : /var/lib/santuario-planificateur, créé par systemd pour l'utilisateur du service.
+StateDirectory=santuario-planificateur
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+# Boucle locale (daly-bms-server, broker) et HTTPS sortant vers Open-Meteo.
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+Nice=10
+OOMScoreAdjust=700
+
+[Install]
+WantedBy=multi-user.target
