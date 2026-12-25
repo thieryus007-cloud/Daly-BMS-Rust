@@ -77,6 +77,30 @@ pub struct RuleCfg {
     /// Délai minimal entre deux notifications de déclenchement d'une même instance.
     #[serde(default = "default_cooldown")]
     pub cooldown_secs: u64,
+    /// Observation : journal et série `alerts_firing` comme les autres, jamais de
+    /// notification. Un brouillon de l'IA est toujours en observation ; seul
+    /// l'utilisateur l'en sort, depuis la page Alertes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub observation: bool,
+    /// Brouillon rédigé par l'IA (traçabilité : demande et explication).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brouillon: Option<Brouillon>,
+}
+
+/// Origine d'une règle rédigée par l'IA, gardée avec la règle et ses versions.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Brouillon {
+    /// `ia`.
+    pub auteur: String,
+    /// Demande de l'utilisateur à l'origine du brouillon.
+    pub demande: String,
+    /// Explication de la règle par le modèle.
+    #[serde(default)]
+    pub explication: String,
+    /// Création (ms Unix).
+    #[serde(default)]
+    pub cree_ms: i64,
 }
 
 impl RuleCfg {
@@ -386,6 +410,8 @@ mod tests {
             for_secs,
             severity: "warning".into(),
             cooldown_secs: 300,
+            observation: false,
+            brouillon: None,
         }
     }
 

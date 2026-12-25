@@ -95,6 +95,7 @@
       threshold: cmp === 'above' ? String(r.above) : cmp === 'below' ? String(r.below) : '',
       clear: r.clear != null ? String(r.clear) : '',
       for_secs: String(r.for_secs || 0), severity: r.severity, cooldown_secs: String(r.cooldown_secs),
+      observation: !!r.observation, brouillon: r.brouillon || null,
     };
   }
   function newRule(existing) {
@@ -105,6 +106,7 @@
     return {
       uid: 'new:' + newSeq, origId: null, id: 'pq_nouvelle_' + n, description: 'Nouvelle règle', expr: buildExpr(b),
       raw: false, b, cmp: 'below', threshold: '20', clear: '', for_secs: '0', severity: 'warning', cooldown_secs: '900',
+      observation: false, brouillon: null,
     };
   }
   // Règle du brouillon → règle de l'API ; erreurs de saisie dans `errors`.
@@ -129,6 +131,9 @@
     else err('seuil', 'durée minimale : nombre entier de secondes, 7 jours au plus');
     const cd = intOf(r.cooldown_secs);
     if (Number.isFinite(cd)) out.cooldown_secs = cd; else err('alerte', 'délai entre notifications : nombre entier de secondes');
+    // Observation et brouillon de l'IA : gardés tels quels (seule la case les change).
+    if (r.observation) out.observation = true;
+    if (r.brouillon) out.brouillon = r.brouillon;
     return out;
   }
   function toPayload(d) {
@@ -335,6 +340,60 @@
   }
   function mono(text) { return h('span', { className: 'al-mono' }, text); }
 
+  // Brouillon rédigé par l'IA : demande et explication, gardées avec la règle.
+  function brouillonIa(r) {
+    if (!r.brouillon) return null;
+    const b = r.brouillon;
+    return h('div', { className: 'al-summary' },
+      h('strong', null, 'Brouillon rédigé par l\'IA' + (b.cree_ms ? ' le ' + fmtMs(b.cree_ms) : '')),
+      h('div', null, 'Demande : ', b.demande),
+      b.explication ? h('div', null, 'Explication : ', b.explication) : null,
+      h('div', { className: 'al-fhint' }, r.observation
+        ? 'En observation : journal seulement, jamais de notification. Pour l\'activer : simuler, relire, décocher « Observation » puis enregistrer.'
+        : 'Activé par l\'utilisateur.'));
+  }
+
+  // Simulation de la règle sur les derniers jours (machine d'état du moteur, rien n'est envoyé).
+  function SimulationRegle(props) {
+    const [res, setRes] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [jours, setJours] = useState('7');
+    const lancer = async () => {
+      setBusy(true);
+      const errors = [];
+      const rule = ruleOut(props.rule, errors);
+      if (errors.length) { setRes({ ok: false, errors: errors.map(e => e.msg) }); setBusy(false); return; }
+      const r = await postJson('/api/v1/alerts/rules/simulate', { rule, jours: Number(jours) || 7 });
+      setRes(r.ok ? r.d : { ok: false, errors: r.d.errors || ['HTTP ' + r.status] });
+      setBusy(false);
+    };
+    let corps = null;
+    if (res && !res.ok) corps = h('div', { className: 'al-valid bad' }, (res.errors || []).join(' ; '));
+    else if (res) {
+      const n = res.notifications;
+      corps = h('div', null,
+        dl([
+          ['Période', res.periode.texte + ' (pas ' + fmtSecs(res.pas_s) + ')'],
+          ['Séries', String(res.series)],
+          ['Déclenchements', res.declenchements + ' (' + n.moyenne_par_jour + ' par jour, ' + n.max_par_jour + ' au plus un même jour)'],
+          ['Notifications', n.dues + ' dues, ' + n.retenues_par_cooldown + ' retenues par le délai ; ' + n.parties_avec_le_mode_actuel + ' parties avec les réglages actuels'],
+          ['Temps en alerte', res.episodes.duree_totale_h + ' h sur ' + res.episodes.total + ' épisode(s)'],
+          ['En cours à la fin', res.en_cours_a_la_fin.length ? String(res.en_cours_a_la_fin.length) : 'aucune'],
+        ]),
+        res.episodes.liste.length ? h('ul', { className: 'al-small' }, res.episodes.liste.slice(0, 8).map((e, i) =>
+          h('li', { key: i }, e.debut + ' → ' + (e.fin || 'en cours') + ' · ' + e.duree_min + ' min · ' + fmtNum(e.valeur_au_declenchement)
+            + (Object.keys(e.instance).length ? ' · ' + Object.entries(e.instance).map(x => x[0] + '=' + x[1]).join(', ') : '')))) : null,
+        res.avertissements.map((a, i) => h('div', { key: 'a' + i, className: 'al-fhint' }, '⚠ ' + a)));
+    }
+    return h('div', { className: 'al-field' },
+      h('label', { htmlFor: 'al-sim-j' }, 'Simulation sur les derniers jours'),
+      h('div', { className: 'al-inline' },
+        h('input', { id: 'al-sim-j', className: 'al-input small', inputMode: 'numeric', value: jours, onChange: e => setJours(e.target.value) }), ' jours ',
+        h('button', { type: 'button', className: 'al-btn', disabled: busy, onClick: lancer }, busy ? 'Simulation…' : 'Simuler')),
+      h('div', { className: 'al-fhint' }, 'Rejoue la règle sur l\'historique avec la machine d\'état du moteur (durée minimale, seuil de retour, délai) ; rien n\'est envoyé.'),
+      corps);
+  }
+
   // Propriétés modifiables d'une règle PromQL, pour le nœud choisi.
   function editForm(r, nodeKey, upd, ctx) {
     const errs = ctx.errs;
@@ -390,7 +449,10 @@
           field('al-f-id', 'Identifiant', input('al-f-id', r.id, v => upd({ id: v }), { mono: true, invalid: bad('alerte') && !ID_RE.test(r.id.trim()) }), 'Minuscules, chiffres et _. Changer l\'identifiant repart d\'un état neuf pour cette règle.'),
           field('al-f-desc', 'Description', input('al-f-desc', r.description, v => upd({ description: v })), 'Texte du journal et des notifications.'),
           field('al-f-sev', 'Gravité', select('al-f-sev', r.severity, v => upd({ severity: v }), [['warning', 'avertissement'], ['critical', 'critique']])),
-          field('al-f-cd', 'Délai entre notifications (s)', input('al-f-cd', r.cooldown_secs, v => upd({ cooldown_secs: v }), { inputMode: 'numeric', invalid: !Number.isFinite(intOf(r.cooldown_secs)) }), 'Par instance : pas de nouvelle notification de déclenchement avant ce délai.'));
+          field('al-f-cd', 'Délai entre notifications (s)', input('al-f-cd', r.cooldown_secs, v => upd({ cooldown_secs: v }), { inputMode: 'numeric', invalid: !Number.isFinite(intOf(r.cooldown_secs)) }), 'Par instance : pas de nouvelle notification de déclenchement avant ce délai.'),
+          checkbox('al-f-obs', !!r.observation, v => upd({ observation: v }), 'Observation : journal seulement, jamais de notification'),
+          brouillonIa(r),
+          h(SimulationRegle, { key: 'sim-' + r.uid, rule: r }));
       default:
         return dl([
           ['Journal', 'chaque déclenchement et chaque retour (origine promql)'],
@@ -428,7 +490,11 @@
           ? dl([['Condition', r.cmp === 'above' ? 'au-dessus du seuil' : 'en dessous du seuil'], ['Seuil', withUnit(num(r.threshold), unit)], ['Seuil de retour', r.clear !== '' ? withUnit(num(r.clear), unit) : 'aucun (retour dès que la condition cesse)'], ['Durée minimale', fmtFor(intOf(r.for_secs))]])
           : dl([['Condition', 'toute série renvoyée par l\'expression'], ['Durée minimale', fmtFor(intOf(r.for_secs))]]);
       case 'alerte':
-        return dl([['Identifiant', mono(r.id)], ['Description', r.description], ['Gravité', sevText(r.severity)], ['Délai entre notifications', fmtSecs(intOf(r.cooldown_secs)) + ' (par instance)']]);
+        return h('div', null,
+          dl([['Identifiant', mono(r.id)], ['Description', r.description], ['Gravité', sevText(r.severity)], ['Délai entre notifications', fmtSecs(intOf(r.cooldown_secs)) + ' (par instance)'],
+            ['Notifications', r.observation ? 'aucune : règle en observation' : 'selon le routage']]),
+          brouillonIa(r),
+          h(SimulationRegle, { key: 'sim-' + r.uid, rule: r }));
       default:
         return dl([['Journal', 'chaque déclenchement et chaque retour (origine promql)'], ['Série', mono('alerts_firing')], ['Notifications', tg + ' (entrée « routage » de la liste)']]);
     }
@@ -628,7 +694,8 @@
         if (errByUid.has(r.uid)) badge = ['erreur', 'chip-err'];
         else if (changes && changes.badge.get(r.uid) === 'neu') badge = ['nouvelle', 'chip-pq'];
         else if (changes && changes.badge.get(r.uid) === 'mod') badge = ['modifiée', 'chip-pend'];
-        return { key: 'pq/' + r.uid, group: 'pq', id: r.id, desc: r.description, severity: r.severity, state: st, badge };
+        const extra = r.brouillon && r.observation ? ['brouillon IA', 'chip-pend'] : r.observation ? ['observation', 'chip-pend'] : r.brouillon ? ['IA', 'chip-pq'] : null;
+        return { key: 'pq/' + r.uid, group: 'pq', id: r.id, desc: r.description, severity: r.severity, state: st, badge, extra };
       });
       for (const n of natives) {
         list.push({ key: 'bms/' + n.id, group: 'bms', id: n.id, desc: n.description, severity: n.severity, state: n.firing.length ? 'fire' : 'ok', badge: null });

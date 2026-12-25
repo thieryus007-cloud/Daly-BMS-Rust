@@ -136,7 +136,7 @@ async fn promql_cycle(engine: &Arc<AlertEngine>, store: Arc<metrics_store::Metri
                         labels,
                         value:       t.value,
                         since_ms:    if t.kind == EventKind::Fired { now_ms } else { 0 },
-                        send:        t.notify && file.notify,
+                        send:        t.notify && file.notify && !rule.observation,
                     });
                 }
                 ops.push(match ch.state {

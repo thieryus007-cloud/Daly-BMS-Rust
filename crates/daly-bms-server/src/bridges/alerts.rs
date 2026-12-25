@@ -2136,6 +2136,8 @@ mod tests {
             for_secs: 60,
             severity: "critical".into(),
             cooldown_secs: 300,
+            observation: false,
+            brouillon: None,
         });
         let v2 = e.save_promql_rules(f.clone(), "seuil 18").unwrap();
         assert_eq!((v2.id, v2.origin.as_str(), v2.rules, v2.note.as_str()), (2, VERSION_FROM_EDITOR, 2, "seuil 18"));

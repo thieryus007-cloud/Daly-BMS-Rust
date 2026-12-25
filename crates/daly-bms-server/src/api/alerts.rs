@@ -255,6 +255,149 @@ pub async fn validate_rules(Json(body): Json<serde_json::Value>) -> Json<Validat
     })
 }
 
+/// Brouillon de règle rédigé par l'IA (santuario-mcp) : la règle, la demande de
+/// l'utilisateur et l'explication du modèle.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DraftRequest {
+    rule:        RuleCfg,
+    demande:     String,
+    #[serde(default)]
+    explication: String,
+}
+
+/// Brouillons en observation au plus.
+const MAX_BROUILLONS: usize = 20;
+
+/// Ajoute (ou remplace) un brouillon de règle rédigé par l'IA : toujours en
+/// observation (jamais de notification), avec sa demande et son explication ;
+/// nouvelle version des règles, appliquée. Refusé si l'identifiant est celui d'une
+/// règle qui n'est pas un brouillon encore en observation. Seul l'utilisateur sort un
+/// brouillon de l'observation, depuis la page Alertes.
+///
+/// `POST /api/v1/alerts/rules/drafts`
+pub async fn save_draft_rule(State(state): State<AppState>, Json(body): Json<serde_json::Value>) -> RulesResult {
+    let req: DraftRequest = serde_json::from_value(body)
+        .map_err(|e| rules_error(StatusCode::UNPROCESSABLE_ENTITY, vec![format!("requête : {e}")]))?;
+    let demande = req.demande.trim().to_string();
+    if demande.is_empty() || demande.len() > 2000 || req.explication.len() > 4000 {
+        return Err(rules_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            vec!["« demande » obligatoire (2000 caractères au plus), « explication » 4000 au plus".into()],
+        ));
+    }
+    let mut rule = req.rule;
+    rule.observation = true;
+    rule.brouillon = Some(crate::bridges::alert_rules::Brouillon {
+        auteur:      "ia".into(),
+        demande,
+        explication: req.explication.trim().to_string(),
+        cree_ms:     chrono::Utc::now().timestamp_millis(),
+    });
+    version_op(&state, move |e| {
+        let actuel = e.promql.lock().unwrap().file.clone()
+            .ok_or_else(|| vec!["règles PromQL désactivées".to_string()])?;
+        let mut file = (*actuel).clone();
+        match file.rules.iter().position(|r| r.id == rule.id) {
+            Some(i) if file.rules[i].brouillon.is_some() && file.rules[i].observation => file.rules[i] = rule.clone(),
+            Some(_) => {
+                return Err(vec![format!(
+                    "« {} » est une règle en service, pas un brouillon : choisir un autre identifiant",
+                    rule.id
+                )])
+            }
+            None => {
+                let n = file.rules.iter().filter(|r| r.brouillon.is_some() && r.observation).count();
+                if n >= MAX_BROUILLONS {
+                    return Err(vec![format!("{n} brouillons déjà en observation : en supprimer ou en valider avant d'en ajouter")]);
+                }
+                file.rules.push(rule.clone());
+            }
+        }
+        e.save_promql_rules(file, &format!("brouillon IA : {}", rule.id))
+    })
+    .await
+}
+
+/// Simulation d'une règle : sur les `jours` derniers jours (7 par défaut, 14 au plus)
+/// ou sur `[debut, fin]` en ms Unix ; `pas_secs` : pas d'évaluation (défaut :
+/// l'intervalle du moteur, relevé si la période l'exige).
+#[derive(Deserialize)]
+pub struct SimulationRequest {
+    rule:     RuleCfg,
+    jours:    Option<f64>,
+    debut:    Option<i64>,
+    fin:      Option<i64>,
+    pas_secs: Option<u64>,
+}
+
+/// Une simulation à la fois (elle lit toute la période dans la base redb).
+static SIMULATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+type SimulationResult = Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)>;
+
+fn simulation_error(code: StatusCode, errors: Vec<String>) -> (StatusCode, Json<serde_json::Value>) {
+    (code, Json(serde_json::json!({"ok": false, "errors": errors})))
+}
+
+/// Simule une règle PromQL (validée comme une règle enregistrée) sur une période
+/// passée, avec la machine d'état du moteur : épisodes, notifications qui seraient
+/// parties, nombre par jour. Rien n'est enregistré ni envoyé.
+///
+/// `POST /api/v1/alerts/rules/simulate`
+pub async fn simulate_rule(State(state): State<AppState>, Json(body): Json<serde_json::Value>) -> SimulationResult {
+    use crate::bridges::{alert_rules, alert_simulation as sim};
+    let req: SimulationRequest = serde_json::from_value(body)
+        .map_err(|e| simulation_error(StatusCode::UNPROCESSABLE_ENTITY, vec![format!("requête : {e}")]))?;
+    let (interval, notify, en_service) = match state.alert_engine.as_ref() {
+        Some(e) => {
+            let p = e.promql.lock().unwrap();
+            let f = p.file.as_ref();
+            (
+                f.map_or(alert_rules::DEFAULT_INTERVAL_SECS, |f| f.interval_secs),
+                f.is_some_and(|f| f.notify),
+                f.is_some_and(|f| f.rules.iter().any(|r| r.id == req.rule.id)),
+            )
+        }
+        None => (alert_rules::DEFAULT_INTERVAL_SECS, false, false),
+    };
+    let file = RulesFile { interval_secs: interval, notify: false, rules: vec![req.rule.clone()], routing: RoutingCfg::default() };
+    alert_rules::validate(&file, &crate::bridges::alerts::NATIVE_RULE_IDS)
+        .map_err(|e| simulation_error(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    let store = state.metrics_store()
+        .ok_or_else(|| simulation_error(StatusCode::SERVICE_UNAVAILABLE, vec!["base redb pas encore ouverte".into()]))?;
+    let fin = req.fin.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+    let jours = req.jours.unwrap_or(7.0);
+    let debut = req.debut.unwrap_or(fin - (jours * 86_400_000.0) as i64);
+    if !(jours > 0.0) || fin <= debut || fin - debut > sim::MAX_JOURS * 86_400_000 {
+        return Err(simulation_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            vec![format!("période vide ou de plus de {} jours", sim::MAX_JOURS)],
+        ));
+    }
+    let pas = sim::pas_effectif(debut, fin, (req.pas_secs.unwrap_or(interval).max(1) as i64).saturating_mul(1000));
+    let rule = req.rule;
+    let res = spawn_blocking(move || {
+        let Ok(_seul) = SIMULATION.try_lock() else {
+            return Err((StatusCode::TOO_MANY_REQUESTS, vec!["une simulation est déjà en cours : réessayer dans un moment".to_string()]));
+        };
+        use metrics_store::promql::{parse_and_validate, Evaluator};
+        let reader = store.reader();
+        let series = parse_and_validate(&rule.expr)
+            .map_err(|e| e.message())
+            .and_then(|expr| Evaluator::new(&reader).eval_range(&expr, debut, fin, pas).map_err(|e| e.message()))
+            .map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, vec![format!("expression : {m}")]))?;
+        Ok(sim::simuler(&rule, &series, debut, fin, pas, notify))
+    })
+    .await
+    .map_err(|e| simulation_error(StatusCode::INTERNAL_SERVER_ERROR, vec![e.to_string()]))?;
+    let mut v = res.map_err(|(c, e)| simulation_error(c, e))?;
+    v["ok"] = serde_json::json!(true);
+    v["intervalle_moteur_s"] = serde_json::json!(interval);
+    v["meme_id_en_service"] = serde_json::json!(en_service);
+    Ok(Json(v))
+}
+
 #[derive(Deserialize)]
 pub struct VersionsQuery {
     limit: Option<i64>,

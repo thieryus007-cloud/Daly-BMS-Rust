@@ -178,6 +178,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/alerts/rules",             get(alerts::list_rules).post(alerts::save_rules))
         .route("/api/v1/alerts/rules/reload",      post(alerts::reload_rules))
         .route("/api/v1/alerts/rules/validate",    post(alerts::validate_rules))
+        .route("/api/v1/alerts/rules/simulate",    post(alerts::simulate_rule))
+        .route("/api/v1/alerts/rules/drafts",      post(alerts::save_draft_rule))
         .route("/api/v1/alerts/rules/versions",    get(alerts::list_rule_versions))
         .route("/api/v1/alerts/rules/versions/{id}",         get(alerts::get_rule_version))
         .route("/api/v1/alerts/rules/versions/{id}/restore", post(alerts::restore_rule_version))
