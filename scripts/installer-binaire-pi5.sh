@@ -76,7 +76,10 @@ test -x "$CONSTRUIT" || { echo "binaire absent : $CONSTRUIT"; exit 3; }
 test -f "$SRC" || { echo "SOURCE-COMMIT absent : $SRC"; exit 3; }
 test "$(cat "$SRC")" = "$R" || { echo "SOURCE-COMMIT = $(cat "$SRC"), attendu $R"; exit 3; }
 test "$CONSTRUIT" -nt "$SRC" || { echo "binaire plus ancien que SOURCE-COMMIT : construction à refaire"; exit 3; }
-for f in "$BIN.$B" "$U.$B" /var/lib/home-rules/home-rules.db.$B; do
+ECRITES="$BIN.$B"
+[ "$SERVICE" = home-rules ] && ECRITES="$ECRITES /var/lib/home-rules/lieux.json.$B /var/lib/home-rules/home-rules.db.$B"
+[ $UI = 1 ] && ECRITES="$ECRITES $U.$B"
+for f in $ECRITES; do
   test ! -e "$f" || { echo "sauvegarde déjà présente : $f (changer le suffixe)"; exit 3; }
 done
 if [ $UI = 1 ]; then
