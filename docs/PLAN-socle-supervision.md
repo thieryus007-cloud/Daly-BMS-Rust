@@ -627,14 +627,16 @@ installés le 24/12 à 18:05 UTC, table et programme créés juste après ; obse
   compris, à chaque départ possible de 8:00 à 19:00 (fin du cycle). La fenêtre part du départ
   le moins cher et garde les départs à moins de 1 centime de plus ; meilleur départ, part
   solaire et écrêtage évité ; une fenêtre par jour local, aussi sur la page Énergie.
-- **Programme** `lave-linge-programme` (actif, version 92) : bloc `Plan`, verrou « cycle en cours »
+- **Programme** `lave-linge-programme` (actif, version 105) : bloc `Plan`, verrou « cycle en cours »
   (plus de 50 W ; moins de 3 W pendant 3 min), table `lave-linge-conseil` (version 60, 7 cas de
   test) : situation journalisée avec le texte du plan (cycle dans ou hors du créneau conseillé,
   départ conseillé, attente, pas de conseil). Nouveau bloc `Notification` : à l'ouverture du
   créneau, machine à l'arrêt, « 🧺 Lave-linge : départ conseillé maintenant (créneau …). »,
   au plus une fois en 12 h ; envoyée sur Telegram (notée au journal). Le front et l'heure du
   dernier message sont gardés au changement d'état et au redémarrage : la bascule n'envoie rien
-  si le créneau est déjà ouvert.
+  si le créneau est déjà ouvert. Une modification du programme le recharge sans état : aucun
+  front au chargement, intervalle remis à zéro. Voyant « Départ conseillé maintenant » : créneau
+  ouvert et machine à l'arrêt (blocs `Not` et `And`).
 - **Essai de retour** (25/12, créneau du jour ouvert, notification du jour déjà notée à 08:30
   en observation) : programme inactif, puis de nouveau actif ; aucune notification, compteur
   `envois` à 0, situation « départ conseillé maintenant » retrouvée, aucun service redémarré.
