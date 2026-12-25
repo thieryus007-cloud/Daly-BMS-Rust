@@ -528,9 +528,12 @@ daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore le
     environ 3,8 kW ;
   - 290 à 292 (150/35) : 10° plein sud ; 3 × LONGi LR7-54HVH-490M chacun, 1 470 Wc ;
     35 A, soit environ 1,9 kW ;
-  - en tout 13 710 Wc ; `puissance_max_w` (écrêtage) n'est renseigné pour aucun champ ;
+  - en tout 13 710 Wc ; `puissance_max_w` = 5 130 W (273), 3 780 W (288), 1 890 W
+    (150/35) depuis le 25/12 15:46 UTC (retour :
+    `/etc/santuario-planificateur/config.toml.bak-20261225-avant-ecretage` puis redémarrage) :
+    prévision plafonnée et points écrêtés écartés du recalage ;
   - coefficient `k` recalé (W par W/m²) rapporté à la puissance crête (k × 1000 / Wc), le
-    25/12 sur 71 à 83 quarts d'heure : 0,99 (273), 0,75 (288), 0,68 (150/35) ;
+    25/12 15:46 UTC sur 98 à 106 quarts d'heure : 0,88 (273), 0,73 (288), 0,68 (150/35) ;
 - publication retenue `santuario/plan/prevision` et `santuario/plan/energie`, plan en
   **ombre** : aucune commande ;
 - page **Énergie** de home-rules (ECharts 5.5.0) : prévision contre réel et prévision de la

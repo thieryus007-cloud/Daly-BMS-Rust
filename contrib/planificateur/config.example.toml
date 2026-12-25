@@ -39,6 +39,7 @@ nom = "MPPT 273 (250/100)"
 requete = 'venus_mppt_power_w{instance="273"}'
 inclinaison = 18.0
 azimut = -74.0          # boussole 106° (est-sud-est)
+puissance_max_w = 5130  # 95 A × 54 V
 
 [[champs]]
 id = "pv:mppt-288"
@@ -46,6 +47,7 @@ nom = "MPPT 288 (150/70)"
 requete = 'venus_mppt_power_w{instance="288"}'
 inclinaison = 33.0
 azimut = 0.0            # boussole 180° (sud)
+puissance_max_w = 3780  # 70 A × 54 V
 
 [[champs]]
 id = "pv:mppt-290"
@@ -53,6 +55,7 @@ nom = "MPPT 290 (150/35)"
 requete = 'venus_mppt_power_w{instance="290"}'
 inclinaison = 10.0
 azimut = 0.0
+puissance_max_w = 1890  # 35 A × 54 V
 
 [[champs]]
 id = "pv:mppt-291"
@@ -60,6 +63,7 @@ nom = "MPPT 291 (150/35)"
 requete = 'venus_mppt_power_w{instance="291"}'
 inclinaison = 10.0
 azimut = 0.0
+puissance_max_w = 1890  # 35 A × 54 V
 
 [[champs]]
 id = "pv:mppt-292"
@@ -67,6 +71,7 @@ nom = "MPPT 292 (150/35)"
 requete = 'venus_mppt_power_w{instance="292"}'
 inclinaison = 10.0
 azimut = 0.0
+puissance_max_w = 1890  # 35 A × 54 V
 
 [consommation]
 # Sorties des onduleurs AC-1 (MultiPlus) et AC-2 (Inverter RS), plus le DEYE : rien n'y est
