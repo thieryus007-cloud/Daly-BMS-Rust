@@ -113,8 +113,8 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `bouton-chambre` | **actif** | BILRESA `matter:5` → `matter:2` | appui | bouton 1 marche/arrêt ; bouton 2 éteint les lampes de la pièce de la lampe (`zone = {{ objets.lampe.lieu }}`) |
 | `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC ; version 73) | bouilloire `matter:21` | programme : `power_w` au-dessus du curseur « Seuil de chauffe » (1000 W) tenu pendant le curseur « Délai avant coupure » (5 min, `OnDelayP`) et au-dessus du curseur « réglage puissance » (1300 W) à ce moment → `off` ; impulsion du curseur « Attente avant rallumage » (5 min, `OneShotP`) → `on` à sa fin ; affichages : graphe et valeur de la puissance, voyants « En chauffe », « Coupure demandée », « Attente du rallumage » | coupe la prise après 5 min de chauffe, la rallume 5 min plus tard (demande de l'utilisateur du 23/12 : le temps de revenir couper la bouilloire, sans cycle de chauffe inutile) ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
 | `bouilloire-arret` (ancien A3, graphe) | inactif | bouilloire `matter:21` | `power_w` > 1000 pendant 300 s ; minuterie `rallumer` | remplacé par `bouilloire-programme` : son déclencheur tenu garde la valeur du franchissement, son test « > 1300 W » portait donc sur le premier relevé au-dessus de 1000 W (sous 1300 W au début d'une chauffe : pas de coupure) ; gardé pour retour arrière |
-| `lave-linge-fin` (A4) | **actif** depuis le 25/12 19:19 UTC (version 108) | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | Telegram « 🧺 Lave-linge : cycle terminé. » (variable `en_cycle`) |
-| `lave-linge-programme` | **actif** depuis le 25/12 09:49 UTC (version 105) | lave-linge `matter:3` ; plan `santuario/plan/lave-linge` | programme continu | bloc `Plan` (fenêtre de départ conseillée), verrou « cycle en cours » (`FlipFlopP` : plus de 50 W ; moins de 3 W pendant 3 min, trois curseurs), table `lave-linge-conseil` version 60 : situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil) journalisée avec le texte du plan ; bloc `Notification` : « 🧺 Lave-linge : départ conseillé maintenant (créneau …). » à l'ouverture du créneau, machine à l'arrêt, au plus une fois par intervalle du curseur (12 h) ; affichages : graphe et valeur de la puissance, voyants « Cycle en cours », « Créneau conseillé ouvert », « Départ conseillé maintenant » (créneau ouvert et machine à l'arrêt : blocs `Not` et `And`), situation, texte du plan ; conseil seulement, la prise n'est pas commandée |
+| `lave-linge-fin` (A4, graphe) | inactif (version 110) | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | message de fin repris par `lave-linge-programme` ; gardé pour retour arrière |
+| `lave-linge-programme` | **actif** (version 109) | lave-linge `matter:3` ; plan `santuario/plan/lave-linge` | programme continu | bloc `Plan` (fenêtre de départ conseillée), verrou « cycle en cours » (`FlipFlopP` : plus de 50 W ; moins de 3 W pendant 3 min, trois curseurs), table `lave-linge-conseil` version 60 : situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil) journalisée avec le texte du plan ; bloc `Notification` : « 🧺 Lave-linge : départ conseillé maintenant (créneau …). » à l'ouverture du créneau, machine à l'arrêt, au plus une fois par intervalle du curseur (12 h) ; bloc `Notification` « Fin de cycle » : « 🧺 Lave-linge : cycle terminé. » à la retombée du verrou (front descendant : 3 min sous 3 W après plus de 50 W) ; affichages : graphe et valeur de la puissance, voyants « Cycle en cours », « Créneau conseillé ouvert », « Départ conseillé maintenant » (créneau ouvert et machine à l'arrêt : blocs `Not` et `And`), situation, texte du plan ; conseil seulement, la prise n'est pas commandée |
 | `lave-linge-conseil` | inactif (table de `lave-linge-programme`) | idem | — | 7 cas de test |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
@@ -132,10 +132,11 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
 avec leurs cas de test (32 fichiers dont 13 modèles, 151 tests sur 151 avec `home-rules verifier exemples/*.json`) ;
-le service en a 25 (11 actifs, 6 en observation : les brouillons de l'IA, 8 inactifs ;
+le service en a 25 (10 actifs, 6 en observation : les brouillons de l'IA, 9 inactifs ;
 les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
-fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
-Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
+fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau, les trois
+Shorai et le lave-linge, le programme est gardé, le graphe passé inactif (table du programme
+ou retour arrière).
 Règles d'`energy-manager` reprises (décision de l'utilisateur du 23/12 : chauffe-eau LG et
 Shorai seulement, règles d'`energy-manager` gardées en secours) : les programmes publient leur
 décision ; `energy-manager` l'applique avec ses garde-fous (interrupteurs du chauffe-eau et des
@@ -146,9 +147,10 @@ Passages en actif du 18/12, avec l'accord de l'utilisateur, sur le relevé de l'
 (journal et historique de `daly-bms-server`) : A6 (aucun faux positif possible : Frigo 3
 jamais sous 4,6 W, P3 jamais sous 1,9 W), A3 (`off` décidé 2 min après chacune des 2
 chauffes), A5 (délai porté de 600 à 900 s : trous de détection de 586 et 716 s entre deux
-présences). A4, actif le 25/12 sur demande de l'utilisateur : premier cycle relevé le 25/12,
-« cycle terminé » noté une seule fois, 3 min après la vraie fin (creux du programme de lavage à
-7-8 W, au-dessus des 3 W ; un seuil plus haut annoncerait la fin pendant ces creux).
+présences). Message de fin du lave-linge (A4, repris par `lave-linge-programme`, mêmes
+seuils) : premier cycle relevé le 25/12, « cycle terminé » noté une seule fois, 3 min après la
+vraie fin (creux du programme de lavage à 7-8 W, au-dessus des 3 W ; un seuil plus haut
+annoncerait la fin pendant ces creux).
 
 ### 3.3 Lieux
 
@@ -456,7 +458,15 @@ données par rôle, avertissements), `POST /api/brouillons` `{contenu, demande, 
 `santuario.brouillon` `{auteur: "ia", demande, explication, cree_ms}` gardé avec la version
 d'origine `ia` ; 422 objet inconnu ou protégé, cas de test en échec ; 409 identifiant d'un
 automatisme qui n'est pas un brouillon en attente, ou 20 brouillons en attente ; un
-brouillon passe en `actif` seulement depuis une page : 403 sinon), `GET /api/v1/socle/registre|valeurs|export`
+brouillon passe en `actif` seulement depuis une page : 403 sinon ; la fiche d'un brouillon en
+observation porte `observation` `{verdict, raison, evaluations, derniere_ms}` sur le journal
+depuis sa création, 14 jours au plus : `pret` = évalué sans erreur, sans commande refusée ni
+objet indisponible, `a_observer` = jamais évalué, `a_revoir` sinon ; affiché sur la page et
+dans la fenêtre d'activation), `GET /api/bilan?debut=&fin=` (ms Unix, depuis minuit par
+défaut, 422 si `debut` ≥ `fin` : par automatisme évaluations, décisions publiées,
+comparaisons et écarts, commandes par décision, messages, erreurs, alertes ; verdict des
+brouillons ; `texte` = section « 🤖 Automatismes » du rapport de 21:00 de daly-bms-server,
+HTML de Telegram), `GET /api/v1/socle/registre|valeurs|export`
 (registre des points du socle, valeurs qualifiées, historique d'une journée en CSV :
 `docs/contrats-socle.md` § 2.2). Passer en `actif` exige que tous les tests
 réussissent. Variables et minuteries s'appliquent aussi en observation ; commandes et
@@ -466,8 +476,8 @@ messages seulement en actif.
 
 1. **Relevé des automatismes actifs** (A3 = `bouilloire-programme`, A5, A6) : chaque `off`
    envoyé au bon moment, aucun refus inattendu ; pour A3, chaque coupure suivie d'un `on` 300 s
-   après, y compris une chauffe dont le premier relevé est sous 1300 W. A4 : premier cycle relevé (25/12), message noté à la vraie
-   fin seulement ; actif depuis le 25/12 19:19 UTC.
+   après, y compris une chauffe dont le premier relevé est sous 1300 W. Lave-linge : un seul
+   « cycle terminé » par cycle, envoyé par `lave-linge-programme` (bloc « Fin de cycle »).
 2. **Chauffe-eau en parallèle** : après 3 à 7 jours, part d'« identique » et écarts expliqués
    par les simplifications (PROPOSITION § 2) ; un écart inexpliqué = graphe à corriger ou
    comportement d'`energy-manager` à éclaircir.

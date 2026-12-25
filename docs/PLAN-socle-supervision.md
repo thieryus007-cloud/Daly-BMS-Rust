@@ -766,6 +766,14 @@ observation, auteur `ia`, demande de l'utilisateur gardée avec la version :
 | `chauffe_eau_froid` | `max_over_time(wh_current_temp_c[15m])` < 30 pendant 3 h (levée > 35) | 2 épisodes : 22/12 11:51 → 23/12 15:01, et depuis le 25/12 06:13 |
 | `pi5_disque` | `pi5_disk_percent` > 85 pendant 10 min (levée < 80) | 0 (66 % le 25/12) |
 
+Bilan de l'observation (72ba934) : chaque brouillon d'automatisme porte un verdict calculé sur
+son journal depuis sa création (« prêt à activer », « pas encore déclenché », « à revoir »
+avec la raison : erreur, commande refusée, objet indisponible), affiché à côté du badge et
+dans la fenêtre d'activation ; `GET /api/bilan` en fait aussi la section « 🤖 Automatismes »
+du rapport de 21:00 de daly-bms-server (a1c93f8, `alerts.daily_report_home_rules_url`,
+alertes.md § 7.4) : automatismes actifs et en observation, décisions publiées et écarts des
+programmes prioritaires, commandes par décision, messages, erreurs, verdict des brouillons.
+
 Le moteur d'alertes PromQL est en observation (`notify = false`) : une règle activée par
 l'utilisateur ne notifie qu'une fois cette case cochée. Reste : l'activation des brouillons
 par l'utilisateur, depuis les pages Automatismes et Alertes (critère de sortie) ; rejeu des
