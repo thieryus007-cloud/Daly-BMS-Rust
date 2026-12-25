@@ -519,10 +519,18 @@ daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore le
   - Open-Meteo `minutely_15` (rayonnement global, direct et diffus, température, vent) ;
   - la MPPT 289 (150/35 sans panneaux) et le PV du DEYE (rien de raccordé) sont exclus de
     la production ;
-- champs PV aux orientations relevées sur place, azimut = boussole − 180° :
-  - 273 (250/100) : 18°, boussole 106°, soit −74° ;
-  - 288 (150/70) : 33° plein sud ;
-  - 290 à 292 (150/35) : 10° plein sud ;
+- champs PV aux orientations relevées sur place, azimut = boussole − 180° ; panneaux
+  donnés par l'utilisateur (25/12) ; sortie maximale du chargeur = courant maximal réglé
+  (inverter-rs-reglages.md) × tension de la batterie, soit environ 54 V :
+  - 273 (250/100) : 18°, boussole 106°, soit −74° ; 9 × JA Solar JAM66D45-620/LB,
+    5 580 Wc ; 95 A, soit environ 5,1 kW : écrêtage possible par beau temps ;
+  - 288 (150/70) : 33° plein sud ; 6 × JA Solar JAM66D45-620/LB, 3 720 Wc ; 70 A, soit
+    environ 3,8 kW ;
+  - 290 à 292 (150/35) : 10° plein sud ; 3 × LONGi LR7-54HVH-490M chacun, 1 470 Wc ;
+    35 A, soit environ 1,9 kW ;
+  - en tout 13 710 Wc ; `puissance_max_w` (écrêtage) n'est renseigné pour aucun champ ;
+  - coefficient `k` recalé (W par W/m²) rapporté à la puissance crête (k × 1000 / Wc), le
+    25/12 sur 71 à 83 quarts d'heure : 0,99 (273), 0,75 (288), 0,68 (150/35) ;
 - publication retenue `santuario/plan/prevision` et `santuario/plan/energie`, plan en
   **ombre** : aucune commande ;
 - page **Énergie** de home-rules (ECharts 5.5.0) : prévision contre réel et prévision de la

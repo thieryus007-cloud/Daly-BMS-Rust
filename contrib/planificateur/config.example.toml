@@ -29,6 +29,10 @@ ecoute = "127.0.0.1:8096"
 # absente, 30° plein sud jusqu'à 48 quarts d'heure de jour exploitables, puis estimée sur l'historique
 # quand elle réduit l'écart de plus de 10 %. La MPPT 289 (150/35 sans panneaux) et le DEYE
 # (pvinv_power_w, rien de raccordé) ne sont pas listés.
+# Panneaux : 273 = 9 × JA Solar JAM66D45-620/LB (5 580 Wc), 288 = 6 × JA Solar
+# JAM66D45-620/LB (3 720 Wc), 290 à 292 = 3 × LONGi LR7-54HVH-490M chacun (1 470 Wc).
+# puissance_max_w (facultatif) : sortie maximale du chargeur, courant maximal réglé × tension
+# de la batterie (273 : 95 A, 288 : 70 A, 150/35 : 35 A).
 [[champs]]
 id = "pv:mppt-273"
 nom = "MPPT 273 (250/100)"
