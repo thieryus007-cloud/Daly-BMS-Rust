@@ -766,7 +766,7 @@ observation, auteur `ia`, demande de l'utilisateur gardée avec la version :
 | `chauffe_eau_froid` | `max_over_time(wh_current_temp_c[15m])` < 30 pendant 3 h (levée > 35) | 2 épisodes : 22/12 11:51 → 23/12 15:01, et depuis le 25/12 06:13 |
 | `pi5_disque` | `pi5_disk_percent` > 85 pendant 10 min (levée < 80) | 0 (66 % le 25/12) |
 
-Bilan de l'observation (72ba934) : chaque brouillon d'automatisme porte un verdict calculé sur
+Bilan de l'observation (home-rules eb6c67d et daly-bms-server a1c93f8, installés le 25/12 à 20:31 et 20:32 UTC ; retour `*.bak-20261225-avant-bilan`) : chaque brouillon d'automatisme porte un verdict calculé sur
 son journal depuis sa création (« prêt à activer », « pas encore déclenché », « à revoir »
 avec la raison : erreur, commande refusée, objet indisponible), affiché à côté du badge et
 dans la fenêtre d'activation ; `GET /api/bilan` en fait aussi la section « 🤖 Automatismes »
