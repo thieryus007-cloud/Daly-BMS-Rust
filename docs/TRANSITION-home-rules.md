@@ -410,7 +410,8 @@ Hors validité, `marche` et `valide` sont faux : l'automatisme revient à ses se
 les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau` (créneaux de chauffe),
 `santuario/plan/lave-linge` (`nature = "depart"` : les créneaux sont des fenêtres de départ
 conseillées, `marche` = bon moment pour lancer un cycle) et `santuario/plan/shorai`
-(`nature = "prechauffage"` : créneaux de préchauffage des Shorai, au plus un par jour).
+(`nature = "prechauffage"` : créneaux de préchauffage des Shorai, au plus un par jour ; un
+préchauffage commencé reste dans le plan jusqu'à sa fin, PLAN-socle-supervision.md § Shorai).
 
 **Bloc `Notification`** : sur un front de `declencher` (`front` `montant` par défaut ou
 `descendant` ; un passage d'« inconnu » n'est pas un front), remet `message` au service, lu

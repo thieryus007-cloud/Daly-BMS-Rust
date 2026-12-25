@@ -508,6 +508,9 @@ daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore le
 
 - service `santuario-planificateur` (`contrib/planificateur`, README ; crate hors de l'espace
   de travail) :
+  - binaire `/usr/local/bin/santuario-planificateur` = fadd838 (empreinte
+    `284a0ca98a4f63d7…`, installé le 25/12 à 18:27 UTC ; retour :
+    `/usr/local/bin/santuario-planificateur.bak-20261225-avant-prechauffage`) ;
   - utilisateur dédié, unité systemd durcie ;
   - SQLite `/var/lib/santuario-planificateur/planificateur.sqlite`, rétention 90 jours ;
   - API en lecture sur 127.0.0.1:8096, relayée par home-rules sous `/api/v1/plan/{nom}` ;
@@ -663,7 +666,10 @@ Shorai actifs depuis le 25/12 (5d7c003 installé le 24/12 à 19:12 UTC ; observa
   `docs/toshiba-mise-en-service-shorai.md` § 8.1) est rejoué sur le plan à chaque départ
   possible de 10:00 à 17:00 (fin). Le départ retenu est le plus tard de ceux qui sont couverts
   à 90 % au moins par le PV et ne coûtent rien au plan ; un par jour local, aussi sur la page
-  Énergie. Sans départ admissible, le message part sans créneau.
+  Énergie. Sans départ admissible, le message part sans créneau. Un préchauffage commencé est
+  gardé tel quel jusqu'à sa fin, même si plus aucun départ n'est admissible aux quarts
+  suivants ; il est mémorisé dans la table `etat` (clé `shorai_prechauffage_commence`) et
+  tient après un redémarrage du planificateur.
 - **Table** `shorai-decision` (version 67, 28 cas de test dont 8 avec le plan) : pendant un
   créneau du plan valide, dans un créneau de marche à consigne plus basse, consigne publiée
   22 °C (curseur du programme), préréglage ECO gardé. C'est le seul levier qui tient dans le
