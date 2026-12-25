@@ -57,7 +57,7 @@ l'unité acceptait bien la consigne et que c'était la relecture qui était faus
 | Brique | Où | Rôle | Éditeur et vue |
 |---|---|---|---|
 | Règles critiques | `crates/energy-manager` (Rust, 117 tests) | DVCC, inverseur de source, DEYE, courant de charge, ATS ; pilote du chauffe-eau LG et des Shorai (relecture, renvois, gardes de sûreté) | `config.toml`, page `/dashboard/toshiba` |
-| Automatismes | `contrib/home-rules` (axum :8092, SQLite) | Graphes JDM (zen-engine) et programmes Logic-Mesh (blocs `Entree`, `Action`, délais, `Decision`, `DecisionTable`), catalogue d'objets Matter, BLE et MQTT, garde-fous, observation, simulateur, versions, journal avec trace | React + antd + `@gorules/jdm-editor` ; éditeur Logic-Mesh en Svelte 5 + `@xyflow/svelte` ; pages Automatismes, Appareils, Éditeur, Journal, Lieux |
+| Automatismes | `contrib/home-rules` (axum :8092, SQLite) | Graphes JDM (zen-engine) et programmes Logic-Mesh (blocs `Entree`, `Action`, délais, `Decision`, `DecisionTable`, `Plan`, `Notification`, curseurs, cases, jauges, voyants et graphes), catalogue d'objets Matter, BLE et MQTT, garde-fous, observation, simulateur, versions, journal avec trace | React + antd + `@gorules/jdm-editor` ; éditeur Logic-Mesh en Svelte 5 + `@xyflow/svelte` ; pages Automatismes, Appareils, Éditeur, Journal, Lieux |
 | Alertes | `crates/daly-bms-server/src/bridges/alert*.rs` | Règles TOML, AlertEngine v2 PromQL (en observation), routage, Telegram, rapport du soir à 21:00 | `/dashboard/alerts` : éditeur de nœuds React + ReactFlow 11 (fichiers fournis dans le dépôt), versions SQLite |
 | Historique | `crates/metrics-store` (redb) | Séries temporelles, API PromQL `/api/v1/query` et `query_range` | Grafana (`contrib/grafana`) et graphiques ECharts |
 | Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | 13 pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
@@ -588,8 +588,8 @@ programme enregistrés à 16:30 UTC) :
   du plan courant, horizon, heure d'émission, toutes les 15 min.
 - **Bloc `Plan`** (home-rules, `docs/TRANSITION-home-rules.md` § 5) : créneau en cours,
   prochain créneau, âge ; plan absent, de plus d'une heure ou hors horizon → `valide` faux.
-- **Chauffe-eau** : `chauffe-eau-programme` (version 59) relie le bloc `Plan` à la table
-  `chauffe-eau-observation` (version 58, 14 cas de test). Plan valide et hors créneau :
+- **Chauffe-eau** : `chauffe-eau-programme` (version 68) relie le bloc `Plan` à la table
+  `chauffe-eau-observation` (version 66, 16 cas de test). Plan valide et hors créneau :
   HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres
   cas restent ceux des seuils ; sans plan valide, seuils seuls. L'écart avec le mode relu
   reste mesuré sur les seuils (parité avec energy-manager) ; la note du journal donne la
@@ -613,7 +613,7 @@ installés à 18:05 UTC, table et programme créés juste après) :
   compris, à chaque départ possible de 8:00 à 19:00 (fin du cycle). La fenêtre part du départ
   le moins cher et garde les départs à moins de 1 centime de plus ; meilleur départ, part
   solaire et écrêtage évité ; une fenêtre par jour local, aussi sur la page Énergie.
-- **Programme** `lave-linge-programme` (version 61) : bloc `Plan`, verrou « cycle en cours »
+- **Programme** `lave-linge-programme` (version 69) : bloc `Plan`, verrou « cycle en cours »
   (plus de 50 W ; moins de 3 W pendant 3 min), table `lave-linge-conseil` (version 60, 7 cas de
   test) : situation journalisée avec le texte du plan (cycle dans ou hors du créneau conseillé,
   départ conseillé, attente, pas de conseil). Nouveau bloc `Notification` : à l'ouverture du
@@ -629,14 +629,14 @@ energy-manager installés à 19:12 UTC, table et programmes enregistrés à 19:5
   possible de 10:00 à 17:00 (fin). Le départ retenu est le plus tard de ceux qui sont couverts
   à 90 % au moins par le PV et ne coûtent rien au plan ; un par jour local, aussi sur la page
   Énergie. Sans départ admissible, le message part sans créneau.
-- **Table** `shorai-decision` (version 62, 25 cas de test dont 6 avec le plan) : pendant un
+- **Table** `shorai-decision` (version 67, 28 cas de test dont 8 avec le plan) : pendant un
   créneau du plan valide, dans un créneau de marche à consigne plus basse, consigne publiée
-  22 °C, préréglage ECO gardé. C'est le seul levier qui tient dans le budget de 900 W : le
-  préréglage standard tire 1 140 à 1 600 W. Hors créneau, sans plan valide ou unité à l'arrêt :
-  consigne du créneau. L'écart est mesuré sur ce qu'energy-manager applique (consigne du
-  créneau tant que l'unité suit ses règles).
+  22 °C (curseur du programme), préréglage ECO gardé. C'est le seul levier qui tient dans le
+  budget de 900 W : le préréglage standard tire 1 140 à 1 600 W. Hors créneau, sans plan
+  valide ou unité à l'arrêt : consigne du créneau. L'écart est mesuré sur ce
+  qu'energy-manager applique (consigne du créneau tant que l'unité suit ses règles).
 - **Programmes** `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme`
-  (versions 63, 64, 65) : bloc `Plan` relié à la table ; décisions publiées en observation sur
+  (versions 74, 75, 76) : bloc `Plan` relié à la table ; décisions publiées en observation sur
   `santuario/home-rules/decision/toshiba:Shorai-3x` ; la note du journal donne le texte du
   plan.
 - **energy-manager** : interrupteur par unité `toshiba_ac.pilotes`, vide (toutes les unités sur
@@ -648,6 +648,22 @@ energy-manager installés à 19:12 UTC, table et programmes enregistrés à 19:5
 - **À surveiller au premier essai actif** : à réglages ECO égaux, deux paliers ont été mesurés
   (environ 255 W et environ 490 W, § 8.1) ; le palier haut est apparu après un passage à 21 °C
   et peut persister après le retour à 20 °C.
+
+Réglages et affichages dans les programmes (ef4116d ; home-rules installé le 25/12 à
+06:20 UTC, tables et programmes enregistrés juste après) :
+
+- **Curseurs et cases** : seuils de chaque programme réglables dans l'éditeur, valeurs de
+  départ égales à celles en service (chauffe-eau : SOC minimum, irradiance minimale, cuve
+  chaude, entrée et maintien du TURBO, suivi du plan ; lave-linge : seuils de début et de fin
+  de cycle, durée sous le seuil, intervalle entre deux messages ; Shorai : consigne et suivi
+  du préchauffage ; bouilloire : seuil de chauffe, délai avant coupure, attente avant
+  rallumage). Un réglage du chauffe-eau différent d'energy-manager est noté au journal.
+- **Affichages** : jauges, voyants, valeurs et graphes (24 h gardées en mémoire de
+  home-rules, perdues au redémarrage) des mesures et des sorties des tables.
+- **Traçabilité** : un changement de curseur est noté au journal du programme et publié comme
+  changement (page Changements, `docs/contrats-socle.md`), avec son auteur.
+- Les seuils et créneaux des Shorai restent ceux de la page Toshiba d'energy-manager : les
+  programmes les affichent sans les régler.
 
 Suite, sur décision de l'utilisateur après le relevé de l'observation :
 
