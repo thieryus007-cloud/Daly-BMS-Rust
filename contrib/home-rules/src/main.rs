@@ -14,6 +14,7 @@ mod executeur;
 mod historique;
 mod journal;
 mod lieux;
+mod modeles;
 mod moteur;
 mod mqtt;
 mod objets;

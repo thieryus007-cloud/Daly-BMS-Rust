@@ -1,0 +1,453 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Présence et durée",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "capteurs",
+            "value": "filter(keys(objets), startsWith(#, \"capteur\"))"
+          },
+          {
+            "id": "calcul-2",
+            "key": "occupe",
+            "value": "len(filter($.capteurs, objets[#].occupied == true)) > 0"
+          },
+          {
+            "id": "calcul-3",
+            "key": "vide_s",
+            "value": "maintenant.ts - (variables.derniere_presence ?? maintenant.ts)"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Présence, début du compte ou maison vide ?",
+      "position": {
+        "x": 520,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "presence",
+            "condition": "declencheur.type == \"etat\" or occupe",
+            "isDefault": false
+          },
+          {
+            "id": "debut",
+            "condition": "variables.derniere_presence == null",
+            "isDefault": false
+          },
+          {
+            "id": "prevenir",
+            "condition": "vide_s >= 7200 and variables.prevenu != true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "retenir",
+      "type": "expressionNode",
+      "name": "Retenir la présence",
+      "position": {
+        "x": 780,
+        "y": 40
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "retenir-1",
+            "key": "variables.derniere_presence",
+            "value": "maintenant.ts"
+          },
+          {
+            "id": "retenir-2",
+            "key": "variables.prevenu",
+            "value": "false"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "commencer",
+      "type": "expressionNode",
+      "name": "Commencer le compte",
+      "position": {
+        "x": 780,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "commencer-1",
+            "key": "variables.derniere_presence",
+            "value": "maintenant.ts"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "prevenir",
+      "type": "expressionNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 780,
+        "y": 280
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "prevenir-1",
+            "key": "notifications",
+            "value": "[\"🏠 Maison vide depuis \" + string(floor(vide_s / 3600)) + \" h (aucune présence sur \" + string(len(capteurs)) + \" détecteurs).\"]"
+          },
+          {
+            "id": "prevenir-2",
+            "key": "variables.prevenu",
+            "value": "true"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1040,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "retenir",
+      "sourceHandle": "presence"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "commencer",
+      "sourceHandle": "debut"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "prevenir",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "retenir",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "commencer",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e8",
+      "type": "edge",
+      "sourceId": "prevenir",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-maison-vide",
+    "nom": "Maison vide → message",
+    "description": "Retient l'heure de la dernière présence vue par les détecteurs ; toutes les 15 min, aucune présence depuis 2 h : un message Telegram, une seule fois jusqu'à la présence suivante. Surveillance seule, aucune commande (le mode éco reste à choisir).",
+    "etat": "observation",
+    "objets": {
+      "capteur1": "matter:9",
+      "capteur2": "matter:16"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "occupied",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "occupied",
+        "egal": true
+      },
+      {
+        "type": "intervalle",
+        "secondes": 900
+      }
+    ],
+    "tests": [
+      {
+        "nom": "présence : retenue",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": true
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [],
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": false
+          }
+        }
+      },
+      {
+        "nom": "premier passage sans présence connue : le compte commence",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "ts": 1798300000,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": false
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [],
+          "variables": {
+            "derniere_presence": 1798300000
+          }
+        }
+      },
+      {
+        "nom": "vide depuis 1 h : rien",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "ts": 1798303600,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": false
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": false
+            }
+          },
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "vide depuis 2 h : message",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "ts": 1798307200,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": false
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": false
+            }
+          },
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🏠 Maison vide depuis 2 h (aucune présence sur 2 détecteurs)."
+          ],
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": true
+          }
+        }
+      },
+      {
+        "nom": "déjà prévenu : rien",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "ts": 1798310800,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": false
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": false
+            }
+          },
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "quelqu'un présent au passage : le compte repart",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "ts": 1798310800,
+            "date": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Présence-chambre2",
+              "disponible": true,
+              "occupied": false
+            },
+            "capteur2": {
+              "nom": "Présence-sdb-3",
+              "disponible": true,
+              "occupied": true
+            }
+          },
+          "variables": {
+            "derniere_presence": 1798300000,
+            "prevenu": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [],
+          "variables": {
+            "derniere_presence": 1798310800,
+            "prevenu": false
+          }
+        }
+      }
+    ]
+  }
+}

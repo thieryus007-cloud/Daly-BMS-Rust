@@ -42,6 +42,8 @@ jamais une activation, une commande ou une configuration. Plan : [docs/PLAN-socl
 | `evenements` | Chronologie des événements du collecteur, par appareil, période et type |
 | `prevision` | Prévision 48 h de santuario-planificateur : PV P10/P50/P90 par jour et par champ, consommation, qualité des jours passés, modèles PV |
 | `plan_energie` | Plan 48 h en ombre (aucune commande) : créneaux de chauffe-eau, SOC du soir et minimum, périodes, comptes rendus d'ombre |
+| `lister_besoins` | Pré-listes calculées à l'instant : automatismes possibles (home-rules `GET /api/besoins` : état, modèle et objets par rôle, déclencheurs) et règles d'alerte possibles (daly-bms-server `GET /api/v1/alerts/besoins`) |
+| `lire_modele` | Modèle d'un besoin (home-rules `GET /api/modeles/{id}`, sans id : la liste) : fichier complet avec ses cas de test, point de départ d'un brouillon |
 | `simuler_brouillon` | Rejeu d'un graphe (contenu ou automatisme enregistré) sur 7 à 14 jours : déclenchements, actions et leur décision par les garde-fous, par heure et par jour ; ou simulation d'une règle d'alerte : épisodes et notifications. N'écrit rien |
 | `creer_brouillon_automatisme` | Brouillon d'automatisme home-rules, toujours en observation ; refusé si un objet est inconnu ou protégé, un cas de test en échec, ou l'identifiant celui d'un automatisme en service. Activation par l'utilisateur, page Automatismes |
 | `creer_brouillon_alerte` | Brouillon de règle d'alerte PromQL, toujours en observation (jamais de notification). Activation par l'utilisateur, page Alertes |

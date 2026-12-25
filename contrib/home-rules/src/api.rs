@@ -241,6 +241,16 @@ pub fn routeur(
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
         .route("/api/besoins", get(|State(e): State<Partage>| async move { demander(&e, Requete::Besoins).await }))
+        .route("/api/modeles", get(|| async { Json(crate::modeles::liste()) }))
+        .route(
+            "/api/modeles/{id}",
+            get(|Chemin(id): Chemin<String>| async move {
+                match crate::modeles::contenu(&id) {
+                    Some(c) => Json(c).into_response(),
+                    None => erreur(StatusCode::NOT_FOUND, format!("modèle « {id} » inconnu")),
+                }
+            }),
+        )
         .route(
             "/api/programmes/blocs",
             get(|| async {

@@ -739,7 +739,8 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
   service, 20 brouillons en attente) ; activation seulement depuis une page (403 sinon) ;
   badge « brouillon IA » dans les deux pages ;
 - santuario-mcp : `simuler_brouillon`, `creer_brouillon_automatisme`, `creer_brouillon_alerte`
-  (20 brouillons par jour ; aucune activation).
+  (20 brouillons par jour ; aucune activation) ; `lister_besoins` et `lire_modele` (pré-listes
+  et modèle d'un besoin, point de départ d'un brouillon), commités, à installer.
 
 Brouillons rédigés à la demande de l'utilisateur (proposition validée le 25/12), tous en
 observation, auteur `ia`, demande de l'utilisateur gardée avec la version :

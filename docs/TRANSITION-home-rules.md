@@ -131,7 +131,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (31 fichiers dont 12 modèles, 145 tests sur 145 avec `home-rules verifier exemples/*.json`) ;
+avec leurs cas de test (32 fichiers dont 13 modèles, 151 tests sur 151 avec `home-rules verifier exemples/*.json`) ;
 le service en a 25 (10 actifs, 7 en observation dont les 6 brouillons de l'IA, 8 inactifs ;
 les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
@@ -553,6 +553,13 @@ messages seulement en actif.
    - Besoin « maison vide » : couvert seulement par un automatisme qui suit au moins la moitié
      des détecteurs, et au moins trois ; une pièce ou un passage à deux détecteurs
      (`presence-sdb2`, escalier) ne le couvre pas.
+   - Modèle **Maison vide** (`exemples/modele-maison-vide.json`, rôles `capteur1…N`) : heure
+     de la dernière présence retenue ; toutes les 15 min, aucune présence depuis 2 h : un
+     message, une seule fois jusqu'à la présence suivante ; aucune commande. Proposé depuis le
+     besoin « maison vide » (tous les détecteurs, déclencheurs compris). Modèles servis par
+     `GET /api/modeles` et `/api/modeles/{id}` (fichiers embarqués ; bouton → lampe et
+     molette → lampe renvoient à `bouton-chambre` et `molette-b1-canal1`) pour les outils MCP
+     `lister_besoins` et `lire_modele`. Commités, à installer.
    - Modèle **Passage** (`exemples/modele-passage.json` ; rôles `detecteur1`, `detecteur2`,
      `lampe1`, `lampe2`) : dès qu'un des deux détecteurs voit quelqu'un et qu'il fait sombre,
      les deux lampes s'allument, en montant comme en descendant ; plus personne des deux côtés

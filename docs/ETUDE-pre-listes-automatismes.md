@@ -5,7 +5,7 @@ tables de décision. Analyser les besoins possibles à partir de l'ensemble des 
 et dans l'onglet Automatismes, faire les deux pré-listes et proposer, en plus de la création d'un
 nouvel automatisme ou d'une table de décision, la possibilité de choisir parmi ces pré-listes. »
 
-Statut : décisions de l'utilisateur prises le 25/12 (§ 6) ; réalisé (39a1221), en production depuis le 25/12 13:38 UTC (§ 5). Ensuite : outil MCP `lister_besoins`, réveil progressif, maison vide et veille (modèles à écrire), portes à la fin de l'essai des capteurs.
+Statut : décisions de l'utilisateur prises le 25/12 (§ 6) ; réalisé (39a1221), en production depuis le 25/12 13:38 UTC (§ 5). Ensuite : réveil progressif, veille (modèles à écrire), portes à la fin de l'essai des capteurs ; modèles Passage et Maison vide et outils MCP `lister_besoins` et `lire_modele` faits.
 
 ## 1. Ce qui est en place
 

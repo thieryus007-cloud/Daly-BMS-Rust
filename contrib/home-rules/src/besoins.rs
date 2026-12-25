@@ -676,7 +676,16 @@ impl<'a> Calcul<'a> {
             format!("{} détecteurs de présence.", det.len()),
             "a_preciser",
         );
-        b.detail = Some("durée et effet (message, mode éco) à choisir".into());
+        b.detail = Some("message après 2 h sans présence (durée à changer dans le graphe) ; mode éco à choisir".into());
+        b.modele = Some("maison-vide");
+        let mut decl = Vec::new();
+        for (n, o) in det.iter().enumerate() {
+            let role = format!("capteur{}", n + 1);
+            decl.push(json!({"type": "etat", "objet": role, "cle": "occupied", "egal": true}));
+            b.objets.insert(role, o.id.clone());
+        }
+        decl.push(json!({"type": "intervalle", "secondes": 900}));
+        b.declencheurs = Some(decl);
         b.appareils = det.iter().map(|o| o.id.clone()).collect();
         b.couvrants = couvrants;
         self.ajouter(b);
@@ -917,7 +926,13 @@ mod tests {
             let v: Vec<AutVue> = auts.iter().map(|a| AutVue { meta: &a.meta, genre: a.genre, contenu: &a.contenu }).collect();
             calculer(&c, &lieux, &controle, &v)
         };
-        assert!(trouver(&vues(&[&piece]), "maison-vide").is_some());
+        let b = vues(&[&piece]);
+        let x = trouver(&b, "maison-vide").expect("maison vide");
+        assert_eq!(x["modele"], "maison-vide");
+        // Un rôle par détecteur (5), un déclencheur de présence chacun, plus l'intervalle.
+        assert_eq!(x["objets"].as_object().unwrap().len(), 5);
+        assert_eq!(x["declencheurs"].as_array().unwrap().len(), 6);
+        assert_eq!(x["declencheurs"][5], json!({"type": "intervalle", "secondes": 900}));
         assert!(trouver(&vues(&[&piece, &maison]), "maison-vide").is_none());
     }
 
@@ -958,6 +973,7 @@ mod tests {
         for b in calcul(&[], &lieux) {
             if let Some(m) = b["modele"].as_str() {
                 assert!(noms.iter().any(|n| n == m), "modèle inconnu : {m}");
+                assert!(crate::modeles::contenu(m).is_some(), "modèle non servi par /api/modeles : {m}");
             }
         }
     }

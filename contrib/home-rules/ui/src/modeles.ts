@@ -7,6 +7,7 @@ import finCycle from '../../exemples/modele-fin-cycle.json';
 import froidNuit from '../../exemples/modele-froid-nuit.json';
 import humidite from '../../exemples/modele-humidite.json';
 import injoignable from '../../exemples/modele-injoignable.json';
+import maisonVide from '../../exemples/modele-maison-vide.json';
 import muet from '../../exemples/modele-muet.json';
 import passage from '../../exemples/modele-passage.json';
 import pileFaible from '../../exemples/modele-pile-faible.json';
@@ -421,6 +422,7 @@ export const MODELES: Modele[] = [
   { id: 'injoignable', nom: 'Appareils injoignables → message', description: descr(injoignable), roles: [], liste: true, creer: depuisExemple(injoignable) },
   { id: 'pile-faible', nom: 'Pile faible → message', description: descr(pileFaible), roles: [], liste: true, creer: depuisExemple(pileFaible) },
   { id: 'muet', nom: 'Capteurs muets → message', description: descr(muet), roles: [], liste: true, creer: depuisExemple(muet) },
+  { id: 'maison-vide', nom: 'Maison vide → message', description: descr(maisonVide), roles: [], liste: true, creer: depuisExemple(maisonVide) },
   {
     id: 'delestage',
     nom: 'Délestage la nuit',
