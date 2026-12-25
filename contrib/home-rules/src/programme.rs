@@ -2838,6 +2838,69 @@ mod tests {
         lm.arreter("exemple-a3").await;
     }
 
+    /// Modèle « présence → lampe » proposé à la création (exemples/modele-presence-lampe.json) :
+    /// en plein jour la présence n'allume pas ; dans le noir elle allume une fois ; sans
+    /// présence pendant le délai du curseur, la lampe est éteinte.
+    #[tokio::test]
+    async fn modele_presence_lampe() {
+        /// Prochaine action du programme du test (les autres programmes sont ignorés).
+        async fn suivante(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, String)> {
+            let fin = tokio::time::Instant::now() + delai;
+            loop {
+                let reste = fin.saturating_duration_since(tokio::time::Instant::now());
+                match action(rx, reste).await {
+                    Some((id, actions, _)) if id == "modele-presence" => {
+                        let a = &actions[0];
+                        return Some((a["objet"].as_str().unwrap_or("").into(), a["action"].as_str().unwrap_or("").into()));
+                    }
+                    Some(_) => continue,
+                    None => return None,
+                }
+            }
+        }
+        fixer_demarrage_ms(0);
+        armer();
+        let mut rx = canal().lock().await;
+        let mut f: Json = serde_json::from_str(include_str!("../exemples/modele-presence-lampe.json")).unwrap();
+        f["santuario"]["objets"] = json!({"presence": "matter:94", "lampe": "matter:95"});
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let mut p = f["programme"].take();
+        let mut trouve = false;
+        for b in p["blocks"].as_object_mut().unwrap().values_mut() {
+            if b["name"] == "Slider" && b["label"] == "Éteindre après" {
+                b["editor"]["widget"]["config"]["value"] = json!(1500.0 / 60_000.0); // 1,5 s pour l'essai
+                trouve = true;
+            }
+        }
+        assert!(trouve, "curseur « Éteindre après » de l'exemple");
+        objet("matter:94", json!({"occupied": false, "illuminance_lx": 200.0}));
+        objet("matter:95", json!({"on": false}));
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("modele-presence", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(suivante(&mut rx, Duration::from_millis(100)).await, None, "rien au chargement");
+
+        objet("matter:94", json!({"occupied": true, "illuminance_lx": 200.0}));
+        assert_eq!(suivante(&mut rx, Duration::from_millis(2500)).await, None, "présence en plein jour : rien");
+
+        objet("matter:94", json!({"occupied": false, "illuminance_lx": 200.0}));
+        let off = || Some(("lampe".to_string(), "off".to_string()));
+        assert_eq!(suivante(&mut rx, Duration::from_secs(6)).await, off(), "départ : extinction après le délai");
+
+        objet("matter:94", json!({"occupied": true, "illuminance_lx": 5.0}));
+        let on = Some(("lampe".to_string(), "on".to_string()));
+        assert_eq!(suivante(&mut rx, Duration::from_secs(5)).await, on, "présence dans le noir : allumage");
+
+        objet("matter:94", json!({"occupied": true, "illuminance_lx": 250.0}));
+        objet("matter:95", json!({"on": true}));
+        assert_eq!(suivante(&mut rx, Duration::from_millis(2500)).await, None, "lampe allumée, plus sombre : rien");
+
+        objet("matter:94", json!({"occupied": false, "illuminance_lx": 250.0}));
+        assert_eq!(suivante(&mut rx, Duration::from_secs(6)).await, off(), "départ : extinction");
+        lm.arreter("modele-presence").await;
+    }
+
     #[test]
     fn palette_de_l_editeur() {
         let p = descripteurs_blocs().unwrap();

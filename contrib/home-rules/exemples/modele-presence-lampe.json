@@ -1,0 +1,368 @@
+{
+  "santuario": {
+    "id": "modele-presence-lampe",
+    "nom": "Modèle : présence → lampe",
+    "description": "Modèle proposé à la création d'un programme (« Nouveau programme », modèle « Présence → lampe ») : rôles « presence » (détecteur) et « lampe » (lampe ou prise) choisis à la création. Présence détectée et allumage permis (luminosité sous le curseur « Allumer sous », ou case « Seulement s'il fait sombre » décochée) : allumer, une fois, au front montant. Plus de présence pendant le curseur « Éteindre après » : éteindre. Une lampe éteinte à la main pendant la présence n'est pas rallumée avant la présence suivante. Voyants : présence, lampe allumée, allumage permis, présence tenue ; valeur : luminosité.",
+    "etat": "observation",
+    "objets": {
+      "presence": "matter:11",
+      "lampe": "matter:7"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "blocks": {
+      "e0000000-0000-4000-8000-000000000001": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Présence",
+        "inputs": {
+          "objet": {
+            "value": "presence"
+          },
+          "cle": {
+            "value": "occupied"
+          },
+          "age_max_s": {
+            "value": 0
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000002": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Luminosité",
+        "inputs": {
+          "objet": {
+            "value": "presence"
+          },
+          "cle": {
+            "value": "illuminance_lx"
+          },
+          "age_max_s": {
+            "value": 0
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000003": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Lampe allumée",
+        "inputs": {
+          "objet": {
+            "value": "lampe"
+          },
+          "cle": {
+            "value": "on"
+          },
+          "age_max_s": {
+            "value": 0
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000004": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Allumer sous",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 30,
+              "min": 0,
+              "max": 300,
+              "step": 5,
+              "unit": " lx"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000005": {
+        "name": "Checkbox",
+        "lib": "santuario",
+        "label": "Seulement s'il fait sombre",
+        "editor": {
+          "widget": {
+            "kind": "Checkbox",
+            "config": {
+              "value": true,
+              "label": "seulement sous le seuil de luminosité"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000006": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Éteindre après",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 15,
+              "min": 1,
+              "max": 60,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000007": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "minutes → ms",
+        "inputs": {
+          "in1": {
+            "value": 60000
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000008": {
+        "name": "LessThan",
+        "lib": "core",
+        "label": "Sombre"
+      },
+      "e0000000-0000-4000-8000-000000000009": {
+        "name": "Not",
+        "lib": "core",
+        "label": "Toujours (case décochée)"
+      },
+      "e0000000-0000-4000-8000-00000000000a": {
+        "name": "Or",
+        "lib": "core",
+        "label": "Allumage permis"
+      },
+      "e0000000-0000-4000-8000-00000000000b": {
+        "name": "And",
+        "lib": "core",
+        "label": "Présence et allumage permis"
+      },
+      "e0000000-0000-4000-8000-00000000000c": {
+        "name": "OffDelayP",
+        "lib": "santuario",
+        "label": "Présence tenue"
+      },
+      "e0000000-0000-4000-8000-00000000000d": {
+        "name": "Action",
+        "lib": "santuario",
+        "label": "Allumer",
+        "inputs": {
+          "objet": {
+            "value": "lampe"
+          },
+          "action": {
+            "value": "on"
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-00000000000e": {
+        "name": "Action",
+        "lib": "santuario",
+        "label": "Éteindre",
+        "inputs": {
+          "objet": {
+            "value": "lampe"
+          },
+          "action": {
+            "value": "off"
+          },
+          "front": {
+            "value": "descendant"
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-00000000000f": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Présence",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "présence détectée",
+              "color": "#27ae60"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000010": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Luminosité",
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "Luminosité",
+              "unit": " lx"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000011": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Lampe allumée",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "lampe allumée",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000012": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Allumage permis",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "allumage permis (sombre ou case décochée)",
+              "color": "#2f80ed"
+            }
+          }
+        }
+      },
+      "e0000000-0000-4000-8000-000000000013": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Présence tenue",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "présence ou délai d'extinction en cours",
+              "color": "#9b51e0"
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "e0000000-0000-4000-9000-000000000001": {
+        "id": "e0000000-0000-4000-9000-000000000001",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000006",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000007",
+        "targetBlockPinName": "in2"
+      },
+      "e0000000-0000-4000-9000-000000000002": {
+        "id": "e0000000-0000-4000-9000-000000000002",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000c",
+        "targetBlockPinName": "delay"
+      },
+      "e0000000-0000-4000-9000-000000000003": {
+        "id": "e0000000-0000-4000-9000-000000000003",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000008",
+        "targetBlockPinName": "in1"
+      },
+      "e0000000-0000-4000-9000-000000000004": {
+        "id": "e0000000-0000-4000-9000-000000000004",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000008",
+        "targetBlockPinName": "in2"
+      },
+      "e0000000-0000-4000-9000-000000000005": {
+        "id": "e0000000-0000-4000-9000-000000000005",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000009",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-000000000006": {
+        "id": "e0000000-0000-4000-9000-000000000006",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000008",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000a",
+        "targetBlockPinName": "in1"
+      },
+      "e0000000-0000-4000-9000-000000000007": {
+        "id": "e0000000-0000-4000-9000-000000000007",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000009",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000a",
+        "targetBlockPinName": "in2"
+      },
+      "e0000000-0000-4000-9000-000000000008": {
+        "id": "e0000000-0000-4000-9000-000000000008",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000b",
+        "targetBlockPinName": "in1"
+      },
+      "e0000000-0000-4000-9000-000000000009": {
+        "id": "e0000000-0000-4000-9000-000000000009",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-00000000000a",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000b",
+        "targetBlockPinName": "in2"
+      },
+      "e0000000-0000-4000-9000-00000000000a": {
+        "id": "e0000000-0000-4000-9000-00000000000a",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-00000000000b",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000d",
+        "targetBlockPinName": "declencher"
+      },
+      "e0000000-0000-4000-9000-00000000000b": {
+        "id": "e0000000-0000-4000-9000-00000000000b",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000c",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-00000000000c": {
+        "id": "e0000000-0000-4000-9000-00000000000c",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-00000000000c",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000e",
+        "targetBlockPinName": "declencher"
+      },
+      "e0000000-0000-4000-9000-00000000000d": {
+        "id": "e0000000-0000-4000-9000-00000000000d",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-00000000000f",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-00000000000e": {
+        "id": "e0000000-0000-4000-9000-00000000000e",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000010",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-00000000000f": {
+        "id": "e0000000-0000-4000-9000-00000000000f",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "valeur",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000011",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-000000000010": {
+        "id": "e0000000-0000-4000-9000-000000000010",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-00000000000a",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000012",
+        "targetBlockPinName": "in"
+      },
+      "e0000000-0000-4000-9000-000000000011": {
+        "id": "e0000000-0000-4000-9000-000000000011",
+        "sourceBlockUuid": "e0000000-0000-4000-8000-00000000000c",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e0000000-0000-4000-8000-000000000013",
+        "targetBlockPinName": "in"
+      }
+    }
+  }
+}

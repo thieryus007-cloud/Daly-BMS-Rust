@@ -23,7 +23,7 @@ import { aller, type OngletAut } from '../App';
 import { api, ErreurApi } from '../api';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
-import { MODELES } from '../modeles';
+import { MODELES, MODELES_PROGRAMMES } from '../modeles';
 import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
 import type { Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatTest } from '../types';
 
@@ -135,7 +135,8 @@ const Creation: React.FC<{
   const [idTouche, setIdTouche] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const modeleId = Form.useWatch('modele', form) ?? 'vide';
-  const modele = MODELES.find((m) => m.id === modeleId) ?? MODELES[0];
+  const liste = programme ? MODELES_PROGRAMMES : MODELES;
+  const modele = liste.find((m) => m.id === modeleId) ?? liste[0];
 
   // La liste est relue toutes les 10 s : `existants` change alors d'identité. Le formulaire
   // n'est remis à zéro qu'à l'ouverture, jamais pendant la saisie.
@@ -160,15 +161,10 @@ const Creation: React.FC<{
         contenu = JSON.parse(JSON.stringify(source));
         contenu.santuario = { ...contenu.santuario, id: v.id, nom: v.nom, etat: 'observation' };
         if (contenu.programme) contenu.programme = renouvelerUuids(contenu.programme);
-      } else if (programme) {
-        contenu = {
-          santuario: { id: v.id, nom: v.nom, etat: 'observation', objets: {} },
-          programme: { version: 1, name: v.nom, blocks: {}, links: {} },
-        } as unknown as Contenu;
       } else {
         const objets: Record<string, string> = {};
         for (const r of modele.roles) objets[r.role] = v[`role_${r.role}`];
-        contenu = modele.creer({ id: v.id, nom: v.nom, objets, canal: v.canal });
+        contenu = modele.creer({ id: v.id, nom: v.nom, objets, canal: v.canal, touche: v.touche || undefined });
       }
       const r = await api.creer(contenu);
       const echecs = r.tests.filter((t) => !t.ok).length;
@@ -199,7 +195,7 @@ const Creation: React.FC<{
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ modele: 'vide', canal: 1 }}
+        initialValues={{ modele: 'vide', canal: 1, touche: 0 }}
         onValuesChange={(c) => {
           if ('nom' in c && !idTouche) form.setFieldsValue({ id: idLibre(slug(c.nom ?? ''), existants) });
           if ('id' in c) setIdTouche(true);
@@ -223,12 +219,12 @@ const Creation: React.FC<{
         >
           <Input />
         </Form.Item>
-        {!source && !programme && (
+        {!source && (
           <>
             <Form.Item name="modele" label="Modèle">
               <Radio.Group>
                 <Space direction="vertical">
-                  {MODELES.map((m) => (
+                  {liste.map((m) => (
                     <Radio key={m.id} value={m.id}>
                       <b>{m.nom}</b>{' '}
                       <Typography.Text type="secondary" className="hr-petit">
@@ -252,6 +248,17 @@ const Creation: React.FC<{
             {modele.canal && (
               <Form.Item name="canal" label="Canal de la molette">
                 <Select options={[1, 2, 3].map((c) => ({ value: c, label: `Canal ${c}` }))} style={{ width: 140 }} />
+              </Form.Item>
+            )}
+            {modele.touche && (
+              <Form.Item name="touche" label="Touche du bouton">
+                <Select
+                  options={[
+                    { value: 0, label: 'Toutes les touches' },
+                    ...[1, 2, 3, 4, 5].map((t) => ({ value: t, label: `Touche ${t}` })),
+                  ]}
+                  style={{ width: 200 }}
+                />
               </Form.Item>
             )}
           </>
