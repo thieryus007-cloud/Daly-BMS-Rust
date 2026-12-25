@@ -1630,7 +1630,7 @@ mod tests {
     #[test]
     fn outils_annonces() {
         let noms: Vec<String> = Outils::tool_router().list_all().into_iter().map(|t| t.name.to_string()).collect();
-        assert_eq!(noms.len(), 19, "{noms:?}");
+        assert_eq!(noms.len(), 21, "{noms:?}");
         for t in Outils::tool_router().list_all() {
             let ecrit = t.name.starts_with("creer_brouillon_");
             assert_eq!(t.annotations.and_then(|a| a.read_only_hint), Some(!ecrit), "{}", t.name);
