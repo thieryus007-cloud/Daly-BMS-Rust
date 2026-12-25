@@ -163,10 +163,18 @@ pub struct Donnees {
     pub dossier: PathBuf,
     #[serde(default = "jours_journal")]
     pub jours_journal: u32,
+    /// Conservation de l'historique des états Matter et BLE et des appuis (`historique.db`),
+    /// lu par le rejeu des automatismes.
+    #[serde(default = "jours_historique")]
+    pub jours_historique: u32,
 }
 
 fn jours_journal() -> u32 {
     30
+}
+
+fn jours_historique() -> u32 {
+    14
 }
 
 #[derive(Debug, Clone, Deserialize)]

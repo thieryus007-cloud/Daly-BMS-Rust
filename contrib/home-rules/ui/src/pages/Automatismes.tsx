@@ -11,6 +11,7 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Table,
   Tabs,
   Tag,
@@ -25,7 +26,7 @@ import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { MODELES, MODELES_PROGRAMMES } from '../modeles';
 import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
-import type { Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatTest } from '../types';
+import type { Brouillon, Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatRejeu, ResultatTest } from '../types';
 
 /** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
 type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string; onglet?: OngletAut };
@@ -76,12 +77,101 @@ const EFFET_PRIORITAIRE: Record<EtatAut, string> = {
     'Elle ne tourne plus et ne publie plus de décision : energy-manager reprend ses propres règles une fois la dernière décision périmée.',
 };
 
+/** Rejeu d'un graphe enregistré sur les derniers jours : ce qu'il aurait fait (rien n'est envoyé). */
+export const ApercuRejeu: React.FC<{ id: string; jours?: number }> = ({ id, jours = 7 }) => {
+  const [r, setR] = useState<ResultatRejeu | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    api.rejeu({ id, jours }).then(
+      (x) => vivant && setR(x),
+      (e) => vivant && setErr((e as Error).message),
+    );
+    return () => {
+      vivant = false;
+    };
+  }, [id, jours]);
+  if (err) return <Alert type="warning" showIcon message={`Rejeu impossible : ${err}`} />;
+  if (!r)
+    return (
+      <Spin tip={`Rejeu des ${jours} derniers jours…`}>
+        <div style={{ height: 64 }} />
+      </Spin>
+    );
+  const a = r.actions;
+  const decl = Object.entries(r.declenchements)
+    .map(([k, n]) => `${n} ${k}`)
+    .join(', ');
+  return (
+    <Space direction="vertical" size={6} style={{ width: '100%' }}>
+      <Typography.Text>
+        Rejeu {r.periode.texte} : {r.evaluations} évaluation(s){decl ? ` (${decl})` : ''}.
+      </Typography.Text>
+      <Typography.Text strong>
+        {a.envoyees} commande(s) auraient été envoyées
+        {a.refusees ? `, ${a.refusees} refusée(s) par un garde-fou` : ''}
+        {a.max_par_heure ? ` ; au plus ${a.max_par_heure.actions} dans l'heure (${a.max_par_heure.heure})` : ''}.
+      </Typography.Text>
+      {a.par_jour.length > 0 && (
+        <Typography.Text type="secondary" className="hr-petit">
+          Par jour : {a.par_jour.map((j) => `${j.jour.slice(8, 10)}/${j.jour.slice(5, 7)} ${j.actions}`).join(' · ')}
+        </Typography.Text>
+      )}
+      {a.liste.length > 0 && (
+        <ul className="hr-liste hr-petit">
+          {a.liste.slice(0, 8).map((x, i) => (
+            <li key={i}>
+              {x.quand} — {x.objet} : {x.action} ({x.decision})
+            </li>
+          ))}
+          {a.total > 8 && <li>… {a.total - 8} de plus</li>}
+        </ul>
+      )}
+      {r.notifications.total > 0 && <Typography.Text>{r.notifications.total} notification(s).</Typography.Text>}
+      {r.suspension && <Alert type="error" showIcon message={`${r.suspension.quand} : ${r.suspension.raison}`} />}
+      {r.erreurs.total > 0 && <Alert type="error" showIcon message={`${r.erreurs.total} erreur(s) d'évaluation : ${r.erreurs.premieres[0]}`} />}
+      {r.objets_partages.map((o) => (
+        <Alert
+          key={o.id}
+          type="info"
+          showIcon
+          message={`Objets aussi utilisés par « ${o.nom} » (${o.etat}${o.prioritaire ? ', prioritaire' : ''}) : ${o.objets.join(', ')}`}
+        />
+      ))}
+      <Typography.Text type="secondary" className="hr-petit">
+        Données : {r.couverture.map((c) => `${c.role} — ${c.source}${c.remarque ? ` (${c.remarque})` : ''}`).join(' ; ')}
+      </Typography.Text>
+      {r.avertissements.map((w, i) => (
+        <Typography.Text key={i} type="secondary" className="hr-petit">
+          ⚠ {w}
+        </Typography.Text>
+      ))}
+    </Space>
+  );
+};
+
+/** Demande et explication d'un brouillon de l'IA. */
+const TexteBrouillon: React.FC<{ b: Brouillon }> = ({ b }) => (
+  <Space direction="vertical" size={2}>
+    <span>
+      <b>Demande :</b> {b.demande}
+    </span>
+    {b.explication && (
+      <span>
+        <b>Explication :</b> {b.explication}
+      </span>
+    )}
+    {b.cree_ms > 0 && <span className="hr-petit">Rédigé par l’IA le {date(b.cree_ms)}</span>}
+  </Space>
+);
+
 /** Bascule d'état, avec confirmation avant « actif » (les commandes partent pour de vrai) et
- *  avant tout changement d'une règle prioritaire. */
+ *  avant tout changement d'une règle prioritaire. Un brouillon de l'IA ne s'active qu'ici,
+ *  après lecture de sa demande et de son rejeu. */
 export function useChangerEtat(apres: () => void) {
   const { message, modal } = App.useApp();
   return useCallback(
-    (a: { id: string; nom: string; prioritaire?: boolean }, etat: EtatAut) => {
+    (a: { id: string; nom: string; prioritaire?: boolean; brouillon?: Brouillon | null; genre?: string }, etat: EtatAut) => {
       const faire = async () => {
         try {
           await api.changerEtat(a.id, etat);
@@ -96,7 +186,26 @@ export function useChangerEtat(apres: () => void) {
         }
         apres();
       };
-      if (a.prioritaire) {
+      if (a.brouillon && etat === 'actif') {
+        modal.confirm({
+          title: `Activer le brouillon de l’IA « ${a.nom} » ?`,
+          width: 720,
+          content: (
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+              <TexteBrouillon b={a.brouillon} />
+              {a.genre === 'programme' ? (
+                <Alert type="info" showIcon message="Programme Logic-Mesh : pas encore de rejeu ; relire son journal en observation avant de l’activer." />
+              ) : (
+                <ApercuRejeu id={a.id} />
+              )}
+              <Typography.Text>Ses commandes seront réellement envoyées aux appareils ; les garde-fous restent appliqués.</Typography.Text>
+            </Space>
+          ),
+          okText: 'Activer le brouillon',
+          cancelText: 'Annuler',
+          onOk: faire,
+        });
+      } else if (a.prioritaire) {
         modal.confirm({
           title: `Règle prioritaire : passer « ${a.nom} » en ${etat} ?`,
           content: EFFET_PRIORITAIRE[etat],
@@ -371,6 +480,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
   }, [lire]);
 
   const changerEtat = useChangerEtat(lire);
+  const [rejeu, setRejeu] = useState<FicheAut | null>(null);
 
   const relire = async () => {
     try {
@@ -548,6 +658,18 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                       </Tag>
                     </Tooltip>
                   )}
+                  {a.brouillon && (
+                    <Tooltip title={<TexteBrouillon b={a.brouillon} />}>
+                      <Tag color="purple" style={{ marginLeft: 8 }}>
+                        brouillon IA
+                      </Tag>
+                    </Tooltip>
+                  )}
+                  {a.genre !== 'programme' && (
+                    <Button size="small" type="link" onClick={() => setRejeu(a)} style={{ paddingInline: 4 }}>
+                      rejouer
+                    </Button>
+                  )}
                   {a.genre === 'programme' && (
                     <Tooltip title={a.charge ? 'Chargé sur le moteur Logic-Mesh' : 'Non chargé sur le moteur Logic-Mesh'}>
                       <Tag color={a.charge ? 'geekblue' : 'default'} style={{ marginLeft: 8 }}>
@@ -681,6 +803,16 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
         source={source}
         programme={programmes}
       />
+      <Modal
+        open={!!rejeu}
+        title={rejeu ? `Rejeu de « ${rejeu.nom} » sur 7 jours` : ''}
+        onCancel={() => setRejeu(null)}
+        footer={null}
+        width={720}
+        destroyOnClose
+      >
+        {rejeu && <ApercuRejeu id={rejeu.id} />}
+      </Modal>
     </div>
   );
 };

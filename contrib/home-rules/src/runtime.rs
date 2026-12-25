@@ -14,12 +14,14 @@ use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, Genre,
 use crate::changements;
 use crate::config::Config;
 use crate::executeur::Executeur;
+use crate::historique::{self, AppuiNote, Historique, Ligne};
 use crate::journal::{maintenant_ms, Journal};
 use crate::lieux::Lieux;
 use crate::moteur::{Evaluation, Moteur};
 use crate::objets::{self, Appui, Catalogue, Objet};
 use crate::programme::{self, MoteurLm};
 use crate::registre;
+use crate::rejeu;
 use crate::sources::Sources;
 
 /// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
@@ -60,6 +62,15 @@ pub enum Message {
     },
     /// Arrêt du service : dernier instantané de l'état des blocs à mémoire, puis réponse.
     Arret { reponse: oneshot::Sender<()> },
+    /// Ce qu'il faut pour rejouer un graphe (`contenu`, ou l'automatisme `id`) sur
+    /// `[debut, fin[` ; le rejeu lui-même tourne hors de cette tâche (`rejeu.rs`).
+    PreparerRejeu {
+        contenu: Option<Value>,
+        id: Option<String>,
+        debut: i64,
+        fin: i64,
+        reponse: oneshot::Sender<Result<rejeu::Preparation, ErreurApi>>,
+    },
 }
 
 pub enum Requete {
@@ -74,6 +85,9 @@ pub enum Requete {
     /// Comme `Ecrire`, mais refusé (409) si l'identifiant existe déjà.
     Creer { contenu: Value, qui: String },
     ChangerEtat { id: String, etat: Etat, qui: String },
+    /// Brouillon rédigé par l'IA : créé (ou remplacé) en observation, objets existants et
+    /// non protégés, tests réussis ; `demande` et `explication` gardées avec la version.
+    Brouillon { contenu: Value, demande: String, explication: String, qui: String },
     Supprimer { id: String, qui: String },
     Simuler { contenu: Value, declencheur: Option<Value>, entree: Option<Value> },
     Tester(Value),
@@ -92,6 +106,8 @@ pub enum Requete {
     /// Registre du socle (filtré) et, si demandé, valeurs qualifiées :
     /// `{"registre": …, "valeurs": …}`, sinon le registre seul.
     Socle { filtre: registre::Filtre, valeurs: bool },
+    /// Historique des états d'un objet Matter ou BLE (`historique.db`), du plus récent au plus ancien.
+    Historique { objet: String, cle: Option<String>, debut: i64, fin: i64, limite: u32 },
 }
 
 #[derive(Debug)]
@@ -327,6 +343,12 @@ pub struct Runtime {
     /// (automatisme, sujet) → instant de la dernière alerte.
     alertes: HashMap<(String, String), i64>,
     derniere_surveillance_ms: i64,
+    /// Historique des états Matter et BLE et des appuis (rejeu) ; `None` si le fichier n'a pas
+    /// pu être ouvert (le service tourne sans).
+    historique: Option<Arc<Historique>>,
+    filtre_historique: historique::Filtre,
+    tampon_etats: Vec<Ligne>,
+    tampon_appuis: Vec<AppuiNote>,
 }
 
 impl Runtime {
@@ -374,7 +396,15 @@ impl Runtime {
             decisions_muettes: HashSet::new(),
             alertes: HashMap::new(),
             derniere_surveillance_ms: 0,
+            historique: None,
+            filtre_historique: historique::Filtre::default(),
+            tampon_etats: Vec::new(),
+            tampon_appuis: Vec::new(),
         };
+        match Historique::ouvrir(&r.config.donnees.dossier.join("historique.db")) {
+            Ok(h) => r.historique = Some(Arc::new(h)),
+            Err(e) => tracing::warn!("historique des états non ouvert (rejeu sans les objets Matter et BLE) : {e}"),
+        }
         r.variables = r.journal.variables().into_iter().collect();
         for (a, id, e) in r.journal.minuteries() {
             r.minuteries.insert((a, id), e);
@@ -422,6 +452,10 @@ impl Runtime {
                     let r = self.api(requete).await;
                     let _ = reponse.send(r);
                 }
+                Message::PreparerRejeu { contenu, id, debut, fin, reponse } => {
+                    let r = self.preparer_rejeu(contenu, id, debut, fin).await;
+                    let _ = reponse.send(r);
+                }
                 Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
                 Message::Notification { id, message, declencheur } => self.notification_programme(&id, &message, declencheur).await,
                 Message::Decision { id, appareil, valeur, raison, change } => {
@@ -455,6 +489,7 @@ impl Runtime {
                         let nouveau = o.vue(&self.lieux, maintenant_s);
                         let oid = o.id.clone();
                         self.inserer(o);
+                        self.noter_historique(&oid, &nouveau);
                         if self.arme {
                             self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
                         }
@@ -478,6 +513,7 @@ impl Runtime {
                 if let Some(o) = objets::depuis_ble(id, charge, maintenant_s) {
                     let nouveau = o.vue(&self.lieux, maintenant_s);
                     self.inserer(o);
+                    self.noter_historique(&oid, &nouveau);
                     if self.arme {
                         self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
                     }
@@ -497,7 +533,17 @@ impl Runtime {
         }
     }
 
+    /// Changements d'un objet Matter ou BLE gardés pour le rejeu (écrits chaque seconde).
+    fn noter_historique(&mut self, oid: &str, vue: &Value) {
+        if self.historique.is_some() {
+            self.filtre_historique.noter(oid, vue, maintenant_ms(), &mut self.tampon_etats);
+        }
+    }
+
     async fn appui(&mut self, appui: Appui) {
+        if self.historique.is_some() {
+            self.tampon_appuis.push(AppuiNote { ts: maintenant_ms(), objet: appui.objet.clone(), appui: appui.json() });
+        }
         let mut cibles = Vec::new();
         for (id, aut) in &self.auts {
             for d in &aut.a.meta.declencheurs {
@@ -835,6 +881,11 @@ impl Runtime {
             tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
         }
         self.enregistrer_etats_blocs(false);
+        if let Some(h) = &self.historique {
+            if !self.tampon_etats.is_empty() || !self.tampon_appuis.is_empty() {
+                h.ecrire(&std::mem::take(&mut self.tampon_etats), &std::mem::take(&mut self.tampon_appuis));
+            }
+        }
         if maintenant - self.derniere_surveillance_ms >= 30_000 {
             self.derniere_surveillance_ms = maintenant;
             self.surveiller_decisions().await;
@@ -842,6 +893,9 @@ impl Runtime {
         if maintenant - self.derniere_purge_ms > 3_600_000 {
             self.derniere_purge_ms = maintenant;
             self.journal.purger(self.config.donnees.jours_journal);
+            if let Some(h) = &self.historique {
+                h.purger(self.config.donnees.jours_historique);
+            }
         }
         if maintenant - self.derniere_stat_ms >= 60_000 {
             self.derniere_stat_ms = maintenant;
@@ -1379,12 +1433,166 @@ impl Runtime {
         Ok((a, tests))
     }
 
+    /// Données du rejeu d'un graphe : l'automatisme, la vue et les séries des objets de ses
+    /// rôles, les garde-fous, ses variables, le soleil de chaque jour, les automatismes qui
+    /// partagent ses objets. Rapide : le rejeu tourne ensuite hors de cette tâche.
+    async fn preparer_rejeu(&mut self, contenu: Option<Value>, id: Option<String>, debut: i64, fin: i64) -> Result<rejeu::Preparation, ErreurApi> {
+        let a = match (contenu, id) {
+            (Some(c), _) => {
+                let a = automatisme::analyser(c).map_err(|e| ErreurApi::new(422, e))?;
+                if a.genre == Genre::Graphe {
+                    self.moteur.valider(Arc::new(a.contenu.clone())).await.map_err(|e| ErreurApi::new(422, e))?;
+                }
+                a
+            }
+            (None, Some(id)) => self.auts.get(&id).map(|x| x.a.clone()).ok_or_else(|| ErreurApi::new(404, format!("automatisme « {id} » inconnu")))?,
+            (None, None) => return Err(ErreurApi::new(422, "« contenu » ou « id » attendu")),
+        };
+        let series = registre::lire_series(&self.config.donnees.dossier).map_err(|e| ErreurApi::new(500, e))?;
+        let maintenant = maintenant_ms();
+        let reg = registre::registre(&self.catalogue, &self.lieux, &self.config, &series, maintenant);
+        let c = &self.config.controle;
+        let objets = a
+            .meta
+            .objets
+            .iter()
+            .map(|(role, id)| rejeu::ObjetRejeu {
+                role: role.clone(),
+                id: id.clone(),
+                vue: self
+                    .catalogue
+                    .get(id)
+                    .map_or_else(|| json!({"id": id, "disponible": false, "inconnu": true}), |o| o.vue(&self.lieux, maintenant / 1000)),
+                series: reg.points.iter().filter(|p| &p.objet == id).filter_map(|p| p.source.serie.clone().map(|s| (p.cle.clone(), s))).collect(),
+                historise: id.starts_with("matter:") || id.starts_with("ble:"),
+                commandable: c.proprietaire.contains(id),
+                protege: c.proteges.contains(id),
+            })
+            .collect();
+        let ids: HashSet<&String> = a.meta.objets.values().collect();
+        let autres = self
+            .auts
+            .values()
+            .filter(|x| x.a.meta.id != a.meta.id && x.a.meta.etat != Etat::Inactif)
+            .filter_map(|x| {
+                let communs: Vec<String> =
+                    x.a.meta.objets.iter().filter(|(_, o)| ids.contains(o)).map(|(r, o)| format!("{r} = {o}")).collect();
+                (!communs.is_empty()).then(|| {
+                    json!({"id": x.a.meta.id, "nom": x.a.meta.nom, "etat": x.a.meta.etat.nom(), "prioritaire": x.a.meta.prioritaire, "objets": communs})
+                })
+            })
+            .collect();
+        let mut soleil = BTreeMap::new();
+        if let (Some(lieu), Some(d0), Some(d1)) =
+            (self.config.lieu, Local.timestamp_millis_opt(debut).single(), Local.timestamp_millis_opt(fin).single())
+        {
+            for j in d0.date_naive().iter_days().take_while(|d| *d <= d1.date_naive()) {
+                if let Some(s) = crate::soleil::lever_coucher(j, lieu.latitude, lieu.longitude) {
+                    soleil.insert(j, s);
+                }
+            }
+        }
+        Ok(rejeu::Preparation {
+            variables: self.variables.get(&a.meta.id).cloned().unwrap_or_else(|| json!({})),
+            maison: self.variables.get(CLE_MAISON).cloned().unwrap_or_else(|| json!({})),
+            a,
+            objets,
+            soleil,
+            autres,
+            evaluations_par_minute: c.evaluations_par_minute,
+            historique: self.historique.clone(),
+        })
+    }
+
+    /// Brouillon rédigé par l'IA, contrôlé ici, indépendamment du modèle : toujours en
+    /// observation et non prioritaire, objets des rôles connus et non protégés, cas de test
+    /// réussis, identifiant libre ou déjà un brouillon pas encore activé, 20 brouillons au plus.
+    async fn brouillon(&mut self, mut contenu: Value, demande: String, explication: String, qui: &str) -> Result<Value, ErreurApi> {
+        const MAX_BROUILLONS: usize = 20;
+        let demande = demande.trim().to_string();
+        if demande.is_empty() || demande.chars().count() > 2000 || explication.chars().count() > 4000 {
+            return Err(ErreurApi::new(422, "« demande » obligatoire (2000 caractères au plus), « explication » 4000 au plus"));
+        }
+        let Some(s) = contenu.get_mut("santuario").and_then(Value::as_object_mut) else {
+            return Err(ErreurApi::new(422, "« santuario » attendu (id, nom, objets…)"));
+        };
+        s.insert("etat".into(), json!(Etat::Observation.nom()));
+        s.remove("prioritaire");
+        s.insert(
+            "brouillon".into(),
+            json!({"auteur": "ia", "demande": demande, "explication": explication.trim(), "cree_ms": maintenant_ms()}),
+        );
+        let a = automatisme::analyser(contenu.clone()).map_err(|e| ErreurApi::new(422, e))?;
+        match self.auts.get(&a.meta.id) {
+            Some(x) if x.a.meta.brouillon.is_none() || x.a.meta.etat == Etat::Actif => {
+                return Err(ErreurApi::new(
+                    409,
+                    format!("« {} » est un automatisme en service, pas un brouillon : choisir un autre identifiant", a.meta.id),
+                ));
+            }
+            Some(_) => {}
+            None => {
+                let n = self.auts.values().filter(|x| x.a.meta.brouillon.is_some() && x.a.meta.etat != Etat::Actif).count();
+                if n >= MAX_BROUILLONS {
+                    return Err(ErreurApi::new(409, format!("{n} brouillons en attente : en supprimer ou en activer avant d'en créer")));
+                }
+            }
+        }
+        let c = &self.config.controle;
+        let mut refus = Vec::new();
+        for (role, id) in &a.meta.objets {
+            if !self.catalogue.contains_key(id) {
+                refus.push(format!("rôle « {role} » : objet « {id} » inconnu"));
+            } else if c.proteges.contains(id) {
+                refus.push(format!("rôle « {role} » : objet « {id} » protégé, interdit à un brouillon de l'IA"));
+            }
+        }
+        if !refus.is_empty() {
+            return Err(ErreurApi { statut: 422, message: refus.join(" ; "), details: json!({"refus": refus}) });
+        }
+        let (_, tests) = self.verifier(contenu.clone()).await?;
+        if Self::echecs(&tests) > 0 {
+            return Err(ErreurApi {
+                statut: 422,
+                message: format!("{} cas de test en échec : brouillon refusé", Self::echecs(&tests)),
+                details: json!({"tests": tests}),
+            });
+        }
+        let mut avertissements = Vec::new();
+        if a.meta.tests.is_empty() {
+            avertissements.push("aucun cas de test : en ajouter avant l'activation".to_string());
+        }
+        let ids: HashSet<&String> = a.meta.objets.values().collect();
+        for x in self.auts.values().filter(|x| x.a.meta.id != a.meta.id && x.a.meta.etat == Etat::Actif) {
+            let communs: Vec<&String> = x.a.meta.objets.values().filter(|o| ids.contains(o)).collect();
+            if !communs.is_empty() {
+                avertissements.push(format!(
+                    "objets aussi pilotés par « {} » (actif{}) : {}",
+                    x.a.meta.id,
+                    if x.a.meta.prioritaire { ", prioritaire" } else { "" },
+                    communs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+        }
+        let mut r = self.enregistrer(contenu, "ia", qui, None).await?;
+        r["brouillon"] = json!(true);
+        r["tests"] = json!(tests);
+        r["avertissements"] = json!(avertissements);
+        Ok(r)
+    }
+
     fn echecs(tests: &[Value]) -> usize {
         tests.iter().filter(|t| t["ok"] != json!(true)).count()
     }
 
     async fn enregistrer(&mut self, contenu: Value, origine: &'static str, qui: &str, restaure: Option<i64>) -> Result<Value, ErreurApi> {
         let (a, tests) = self.verifier(contenu).await?;
+        // Un brouillon de l'IA n'est activé que par l'utilisateur, depuis la page.
+        let avant = self.auts.get(&a.meta.id).map(|x| (x.a.meta.brouillon.is_some(), x.a.meta.etat));
+        let brouillon = a.meta.brouillon.is_some() || avant.is_some_and(|(b, _)| b);
+        if brouillon && a.meta.etat == Etat::Actif && avant.map(|(_, e)| e) != Some(Etat::Actif) && !qui.starts_with("page ") {
+            return Err(ErreurApi::new(403, "brouillon rédigé par l'IA : seul l'utilisateur l'active, depuis la page Automatismes"));
+        }
         if a.meta.etat == Etat::Actif && Self::echecs(&tests) > 0 {
             return Err(ErreurApi {
                 statut: 422,
@@ -1463,7 +1671,7 @@ impl Runtime {
             "id": m.id, "nom": m.nom, "description": m.description, "etat": m.etat.nom(),
             "genre": x.a.genre.nom(), "charge": self.programmes.contains_key(&m.id), "prioritaire": m.prioritaire,
             "execution": m.execution, "objets": m.objets, "declencheurs": m.declencheurs,
-            "tests": m.tests.len(), "suspendu": x.suspendu, "dernier_ms": x.dernier_ms,
+            "tests": m.tests.len(), "suspendu": x.suspendu, "dernier_ms": x.dernier_ms, "brouillon": m.brouillon,
             "derniere_erreur": x.derniere_erreur, "evaluations": x.evaluations,
             "minuteries": self.minuteries.iter().filter(|((a, _), _)| a == &m.id).map(|((_, t), e)| json!({"id": t, "echeance_ms": e})).collect::<Vec<_>>(),
         })
@@ -1496,6 +1704,15 @@ impl Runtime {
                 }
             }
             Requete::Lieux => serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string())),
+            Requete::Historique { objet, cle, debut, fin, limite } => {
+                let h = self.historique.as_ref().ok_or_else(|| ErreurApi::new(503, "historique des états indisponible"))?;
+                Ok(json!({
+                    "objet": objet,
+                    "depuis": h.depuis(),
+                    "jours_gardes": self.config.donnees.jours_historique,
+                    "valeurs": h.lire(&objet, cle.as_deref(), debut, fin, limite.clamp(1, 10_000)),
+                }))
+            }
             Requete::EcrireLieux { lieux: v, qui } => {
                 let l: Lieux = serde_json::from_value(v).map_err(|e| ErreurApi::new(422, format!("lieux : {e}")))?;
                 l.valider().map_err(|e| ErreurApi::new(422, e))?;
@@ -1526,6 +1743,7 @@ impl Runtime {
                 }
                 self.enregistrer(contenu, "editeur", &qui, None).await
             }
+            Requete::Brouillon { contenu, demande, explication, qui } => self.brouillon(contenu, demande, explication, &qui).await,
             Requete::ChangerEtat { id, etat, qui } => {
                 let mut contenu = self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id))?;
                 contenu["santuario"]["etat"] = json!(etat.nom());

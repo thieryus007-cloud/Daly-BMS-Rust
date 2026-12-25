@@ -11,8 +11,9 @@ ecoute = "0.0.0.0:8092"               # API et éditeur, réseau local, sans aut
 ui = "/usr/local/share/home-rules/ui"  # fichiers construits de l'éditeur (contrib/home-rules/ui)
 
 [donnees]
-dossier = "/var/lib/home-rules"        # automatismes/*.json, lieux.json, home-rules.db
+dossier = "/var/lib/home-rules"        # automatismes/*.json, lieux.json, home-rules.db, historique.db
 jours_journal = 30
+jours_historique = 14                  # états Matter et BLE et appuis gardés pour le rejeu
 
 [matter]
 passerelle = "http://127.0.0.1:8091"   # API locale de matter-gateway

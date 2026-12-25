@@ -135,6 +135,26 @@ pub struct Meta {
     /// Telegram quand elle tombe en erreur, est suspendue ou ne publie plus sa décision.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prioritaire: bool,
+    /// Brouillon rédigé par l'IA (santuario-mcp) : demande et explication, gardées avec
+    /// chaque version. Créé en observation ; seul l'utilisateur l'active, depuis la page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brouillon: Option<Brouillon>,
+}
+
+/// Origine d'un automatisme rédigé par l'IA.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Brouillon {
+    /// `ia`.
+    pub auteur: String,
+    /// Demande de l'utilisateur à l'origine du brouillon.
+    pub demande: String,
+    /// Explication du modèle.
+    #[serde(default)]
+    pub explication: String,
+    /// Création (ms Unix).
+    #[serde(default)]
+    pub cree_ms: i64,
 }
 
 impl Meta {
@@ -433,6 +453,22 @@ mod tests {
         assert!(analyser(f).is_err());
         let mut f = fichier();
         f["santuario"]["declencheurs"] = json!([{"type": "heure", "a": "25:00"}]);
+        assert!(analyser(f).is_err());
+    }
+
+    /// Brouillon de l'IA : gardé dans les métadonnées ; champ inconnu refusé.
+    #[test]
+    fn brouillon_ia() {
+        let mut f = json!({
+            "santuario": {"id": "essai-ia", "nom": "Essai", "objets": {"lampe": "matter:2"},
+                "declencheurs": [{"type": "heure", "a": "07:00"}],
+                "brouillon": {"auteur": "ia", "demande": "allumer la lampe à 7 h", "explication": "heure fixe", "cree_ms": 1}},
+            "nodes": [{"id": "e", "type": "inputNode", "name": "Entrée", "position": {"x": 0, "y": 0}, "content": {}}],
+            "edges": [],
+        });
+        let a = analyser(f.clone()).unwrap();
+        assert_eq!(a.meta.brouillon.as_ref().map(|b| b.demande.as_str()), Some("allumer la lampe à 7 h"));
+        f["santuario"]["brouillon"]["modele"] = json!("x");
         assert!(analyser(f).is_err());
     }
 

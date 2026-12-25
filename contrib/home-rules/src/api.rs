@@ -18,7 +18,9 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::Etat;
+use crate::moteur::Moteur;
 use crate::registre;
+use crate::rejeu;
 use crate::runtime::{ErreurApi, Message, Requete};
 
 #[derive(Clone)]
@@ -31,6 +33,10 @@ struct Partage {
     collecteur: String,
     /// API du planificateur (page Énergie : prévision, plan en ombre).
     planificateur: String,
+    /// Moteur des graphes, partagé avec le runtime : un rejeu y évalue le graphe rejoué.
+    moteur: Moteur,
+    /// Un rejeu à la fois.
+    rejeu: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 /// Origine d'une écriture : page (`Referer`), adresse du client et navigateur. Elle devient
@@ -152,6 +158,68 @@ struct CorpsVersion {
     version: i64,
 }
 
+/// Brouillon rédigé par l'IA : l'automatisme, la demande de l'utilisateur, l'explication.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorpsBrouillon {
+    contenu: Value,
+    demande: String,
+    #[serde(default)]
+    explication: String,
+}
+
+/// Rejeu d'un graphe : `contenu` (brouillon) ou `id` (automatisme enregistré), sur les
+/// `jours` derniers jours (7 par défaut) ou sur `[debut, fin[` en ms Unix.
+#[derive(Deserialize)]
+struct CorpsRejeu {
+    contenu: Option<Value>,
+    id: Option<String>,
+    jours: Option<f64>,
+    debut: Option<i64>,
+    fin: Option<i64>,
+    pas_s: Option<u32>,
+}
+
+/// Historique des états d'un objet Matter ou BLE ; période `[debut, fin[` en ms Unix
+/// (24 dernières heures par défaut).
+#[derive(Deserialize)]
+struct ParamsHistorique {
+    objet: String,
+    cle: Option<String>,
+    debut: Option<i64>,
+    fin: Option<i64>,
+    limite: Option<u32>,
+}
+
+async fn rejeu(e: Partage, c: CorpsRejeu) -> Response {
+    let fin = c.fin.unwrap_or_else(crate::journal::maintenant_ms);
+    let jours = c.jours.unwrap_or(7.0);
+    if !(jours > 0.0 && jours <= rejeu::JOURS_MAX as f64) {
+        return erreur(StatusCode::UNPROCESSABLE_ENTITY, format!("« jours » : de 0 à {} jours", rejeu::JOURS_MAX));
+    }
+    let debut = c.debut.unwrap_or(fin - (jours * 86_400_000.0) as i64);
+    let Ok(_jeton) = e.rejeu.clone().try_acquire_owned() else {
+        return erreur(StatusCode::TOO_MANY_REQUESTS, "un rejeu est déjà en cours : réessayer dans un moment");
+    };
+    let (reponse, rx) = oneshot::channel();
+    if e.tx.send(Message::PreparerRejeu { contenu: c.contenu, id: c.id, debut, fin, reponse }).await.is_err() {
+        return erreur(StatusCode::SERVICE_UNAVAILABLE, "service arrêté");
+    }
+    let preparation = match rx.await {
+        Ok(Ok(p)) => p,
+        Ok(Err(ErreurApi { statut, message, details })) => {
+            let code = StatusCode::from_u16(statut).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            return (code, Json(json!({"erreur": message, "details": details}))).into_response();
+        }
+        Err(_) => return erreur(StatusCode::SERVICE_UNAVAILABLE, "service arrêté"),
+    };
+    let periode = rejeu::Periode { debut, fin, pas_s: c.pas_s.unwrap_or(60) };
+    match rejeu::rejouer(preparation, &e.moteur, &e.historique, periode).await {
+        Ok(v) => Json(v).into_response(),
+        Err(m) => erreur(StatusCode::UNPROCESSABLE_ENTITY, m),
+    }
+}
+
 #[derive(Deserialize)]
 struct CorpsSimulation {
     contenu: Value,
@@ -159,8 +227,16 @@ struct CorpsSimulation {
     entree: Option<Value>,
 }
 
-pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, collecteur: String, planificateur: String) -> Router {
-    let e = Partage { tx, ui, historique, collecteur, planificateur };
+pub fn routeur(
+    tx: mpsc::Sender<Message>,
+    moteur: Moteur,
+    ui: PathBuf,
+    historique: String,
+    collecteur: String,
+    planificateur: String,
+) -> Router {
+    let un_rejeu = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let e = Partage { tx, ui, historique, collecteur, planificateur, moteur, rejeu: un_rejeu };
     Router::new()
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
@@ -255,6 +331,21 @@ pub fn routeur(tx: mpsc::Sender<Message>, ui: PathBuf, historique: String, colle
             }),
         )
         .route("/api/relire", post(|State(e): State<Partage>| async move { demander(&e, Requete::Relire).await }))
+        .route(
+            "/api/brouillons",
+            post(|State(e): State<Partage>, Origine(qui): Origine, Json(c): Json<CorpsBrouillon>| async move {
+                demander(&e, Requete::Brouillon { contenu: c.contenu, demande: c.demande, explication: c.explication, qui }).await
+            }),
+        )
+        .route("/api/rejeu", post(|State(e): State<Partage>, Json(c): Json<CorpsRejeu>| async move { rejeu(e, c).await }))
+        .route(
+            "/api/historique",
+            get(|State(e): State<Partage>, Query(p): Query<ParamsHistorique>| async move {
+                let fin = p.fin.unwrap_or_else(crate::journal::maintenant_ms);
+                let debut = p.debut.unwrap_or(fin - 86_400_000);
+                demander(&e, Requete::Historique { objet: p.objet, cle: p.cle, debut, fin, limite: p.limite.unwrap_or(1000) }).await
+            }),
+        )
         .route(
             "/api/journal",
             get(|State(e): State<Partage>, Query(p): Query<ParamsJournal>| async move {

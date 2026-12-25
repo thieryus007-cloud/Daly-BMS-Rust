@@ -13,6 +13,7 @@ import type {
   RegistreSocle,
   ReleveSocle,
   ResultatEcriture,
+  ResultatRejeu,
   ResultatSimulation,
   ResultatTest,
   Sante,
@@ -92,6 +93,8 @@ export const api = {
   tester: (c: Contenu) => appel<{ tests: ResultatTest[]; echecs: number }>('POST', '/api/tester', c),
   simuler: (contenu: Contenu, declencheur?: unknown, entree?: unknown) =>
     appel<ResultatSimulation>('POST', '/api/simuler', { contenu, declencheur, entree }),
+  /** Rejeu d'un graphe (enregistré : `id` ; sinon `contenu`) sur les `jours` derniers jours. */
+  rejeu: (p: { id?: string; contenu?: Contenu; jours?: number }) => appel<ResultatRejeu>('POST', '/api/rejeu', p),
   relire: () => appel<{ automatismes: number; erreurs: { fichier: string; erreur: string }[] }>('POST', '/api/relire'),
   socleRegistre: (f: FiltreSocle = {}) => appel<RegistreSocle>('GET', `/api/v1/socle/registre${requete(f)}`),
   socleValeurs: (f: FiltreSocle = {}) => appel<ReleveSocle>('GET', `/api/v1/socle/valeurs${requete(f)}`),

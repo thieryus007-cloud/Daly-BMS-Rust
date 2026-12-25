@@ -10,6 +10,7 @@ mod automatisme;
 mod changements;
 mod config;
 mod executeur;
+mod historique;
 mod journal;
 mod lieux;
 mod moteur;
@@ -17,6 +18,7 @@ mod mqtt;
 mod objets;
 mod programme;
 mod registre;
+mod rejeu;
 mod runtime;
 mod soleil;
 mod sources;
@@ -155,6 +157,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
     programme::brancher(tx.clone());
     programme::brancher_zen(moteur.clone());
     let client = mqtt::demarrer(&config, tx.clone());
+    let moteur_api = moteur.clone();
     let runtime = Runtime::new(config.clone(), moteur, lm, journal, executeur, Some(client.clone()))?;
     tokio::spawn(runtime.executer(rx));
     let t = tx.clone();
@@ -178,6 +181,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
     );
     axum::serve(ecoute, api::routeur(
         tx.clone(),
+        moteur_api,
         config.http.ui.clone(),
         config.socle.historique.clone(),
         config.socle.collecteur.clone(),

@@ -31,6 +31,36 @@ export type Meta = {
   tests?: CasTest[];
   /** Règle d'énergie importante : confirmation avant tout changement, alertes Telegram. */
   prioritaire?: boolean;
+  /** Brouillon rédigé par l'IA (santuario-mcp). */
+  brouillon?: Brouillon;
+};
+
+/** Origine d'un automatisme rédigé par l'IA : gardée avec chaque version. */
+export type Brouillon = { auteur: string; demande: string; explication: string; cree_ms: number };
+
+/** Rejeu d'un graphe sur les derniers jours (`POST /api/rejeu`). */
+export type ResultatRejeu = {
+  automatisme: { id: string; nom: string };
+  periode: { debut: number; fin: number; texte: string; jours: number };
+  pas_s: number;
+  evaluations: number;
+  declenchements: Record<string, number>;
+  erreurs: { total: number; premieres: string[] };
+  actions: {
+    total: number;
+    envoyees: number;
+    refusees: number;
+    par_objet: Record<string, Record<string, number>>;
+    max_par_heure: { heure: string; actions: number } | null;
+    par_jour: { jour: string; actions: number; evaluations: number }[];
+    liste: { quand: string; objet: string; objet_id: string; action: string; decision: string; declencheur: string }[];
+    liste_tronquee: boolean;
+  };
+  notifications: { total: number; exemples: string[] };
+  suspension: { quand: string; raison: string } | null;
+  couverture: { role: string; objet: string; source: string; changements: number; remarque?: string }[];
+  objets_partages: { id: string; nom: string; etat: string; prioritaire: boolean; objets: string[] }[];
+  avertissements: string[];
 };
 
 export type Noeud = {
@@ -109,6 +139,7 @@ export type FicheAut = {
   /** Programme : chargé sur le moteur Logic-Mesh. */
   charge?: boolean;
   prioritaire?: boolean;
+  brouillon?: Brouillon | null;
 };
 
 export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; erreur: string }[] };
