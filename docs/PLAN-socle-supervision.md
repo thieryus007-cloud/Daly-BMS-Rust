@@ -709,8 +709,9 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
   consommation, palier compris ;
 - puis prises Matter non protégées, une par une (§ 5.5) : appareils branchés et seuils à
   fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`, d'autres prises à
-  venir). En attendant, modèles à copier dans la page Automatismes : bouton → marche/arrêt
-  (toutes les touches ou une touche), présence → lampe (graphe, ou programme avec curseurs).
+  venir). Pré-listes de la page Automatismes (fenêtre « Nouveau » : modèle, reprendre un
+  automatisme en place, besoin proposé calculé en direct ; TRANSITION-home-rules.md § 6 item 8)
+  et de la page Alertes (alertes.md § 14.7).
 
 **État de la phase 8.** Outils de brouillon et de simulation en production depuis le 25/12
 (9c42a5d ; home-rules, daly-bms-server et santuario-mcp installés à 11:00 UTC) :

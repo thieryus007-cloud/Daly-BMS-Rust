@@ -5,7 +5,7 @@ tables de décision. Analyser les besoins possibles à partir de l'ensemble des 
 et dans l'onglet Automatismes, faire les deux pré-listes et proposer, en plus de la création d'un
 nouvel automatisme ou d'une table de décision, la possibilité de choisir parmi ces pré-listes. »
 
-Statut : décisions de l'utilisateur prises le 25/12 (§ 6) ; réalisation en cours (§ 5).
+Statut : décisions de l'utilisateur prises le 25/12 (§ 6) ; réalisé (39a1221), en production depuis le 25/12 13:38 UTC (§ 5). Ensuite : outil MCP `lister_besoins`, réveil progressif, maison vide et veille (modèles à écrire), portes à la fin de l'essai des capteurs.
 
 ## 1. Ce qui est en place
 
@@ -139,7 +139,7 @@ Réalisation :
 1. Pré-liste des besoins **calculée en direct** à partir des appareils.
 2. Portes : « ouverte » déduite de l'orientation, **plus tard** : les capteurs sont encore en
    essai.
-3. P1, P2, P4 : **non essentielles** (appareils branchés non précisés).
+3. P1, P2, P4 : **non essentielles** (appareils branchés non précisés) ; cochées le 25/12.
 4. Boutons : **B2 vert → Éclairage SDB2**, **B3 rouge → Lumière Viviana** (brouillons
    `molette-b2-canal1` et `molette-b3-canal1`).
 5. **Alertes incluses** dans les pré-listes.

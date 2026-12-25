@@ -1239,10 +1239,18 @@ API (sans authentification : réseau local uniquement) :
 | `POST /api/v1/alerts/rules` | Corps : `{"interval_secs": 15, "notify": false, "rules": [...], "routing": {…}, "note": "…"}`, règles au format de `promql` ci-dessus (sans `error` ni `instances`), `routing` au format de la section `[routing]` (§14.8 ; absent : routage par défaut) ; champ inconnu refusé. Valide, enregistre une version et l'applique → même réponse que `reload` ; règles invalides → 422 et rien n'est enregistré |
 | `POST /api/v1/alerts/rules/validate` | Même corps. N'enregistre rien. `200 {"ok": true, "errors": [], "toml": "…"}` (texte qui serait enregistré) ou `{"ok": false, "errors": [...], "toml": ""}` |
 | `POST /api/v1/alerts/rules/simulate` | `{"rule": {…}, "jours": 7}` (ou `debut`, `fin` en ms ; 14 jours au plus ; `pas_secs`, défaut l'intervalle du moteur, relevé pour rester sous 10 000 pas). Règle validée comme à l'enregistrement, évaluée sur la période (`eval_range`), puis la machine d'état du moteur avance pas à pas : `declenchements`, `effacements`, `notifications` (`dues`, `retenues_par_cooldown`, `parties_avec_le_mode_actuel`, `max_par_jour`), `par_jour`, `episodes` (début, fin, durée, valeurs), `en_cours_a_la_fin`, `avertissements`. N'enregistre et n'envoie rien ; 429 si une simulation est en cours |
+| `GET /api/v1/alerts/besoins` | Pré-liste des besoins d'alerte : règles proposées (`rule`, toujours `observation = true`) d'après les métriques présentes dans la base et les règles PromQL en place ; une règle en service qui lit la métrique principale retire le besoin, une règle en observation le marque `en_observation`. Champs : `id`, `famille`, `titre`, `raison`, `etat` (`possible`, `a_preciser`, `en_observation`), `detail`, `rule`, `couvert_par` |
 | `POST /api/v1/alerts/rules/drafts` | `{"rule": {…}, "demande": "…", "explication": "…"}` : brouillon de l'IA (santuario-mcp), ajouté ou remplacé avec `observation = true` et `brouillon = {auteur: "ia", demande, explication, cree_ms}` → nouvelle version (note « brouillon IA : <id> »), même réponse que `reload`. 422 si l'identifiant est celui d'une règle qui n'est pas un brouillon en observation, ou s'il y a déjà 20 brouillons |
 | `GET /api/v1/alerts/rules/versions?limit=50` | `{"versions": [{id, saved_at_ms, origin, note, rules}, …]}`, de la plus récente à la plus ancienne (`limit` de 1 à 200) |
 | `GET /api/v1/alerts/rules/versions/{id}` | `{"version": {…}, "toml": "…"}` ; 404 si la version n'existe pas |
 | `POST /api/v1/alerts/rules/versions/{id}/restore` | Recopie la version comme nouvelle version et l'applique → même réponse que `reload` ; version absente → 422 |
+
+En édition, « + Depuis les pré-listes… » (liste des règles) ouvre deux pré-listes : **Besoin
+proposé** (route ci-dessus : ATS au neutre, défaut ou bascule de l'ATS, MultiPlus à l'arrêt,
+alarme, code d'erreur ou déconnexion de l'Inverter RS, pack hors ligne ou qui bloque la charge
+ou la décharge, batterie froide, température, mémoire, services et port série du Pi5,
+consommation élevée) et **Reprendre une règle en place** (copie). La règle ajoutée part en
+observation ; rien n'est appliqué avant « Enregistrer et appliquer ».
 
 Les erreurs de validation ont la forme `règle « id » : message`, `routage : message`,
 `route « nom » : message` (`route n°N : message` si le nom est invalide) ou

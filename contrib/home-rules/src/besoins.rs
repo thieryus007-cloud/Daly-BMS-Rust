@@ -619,7 +619,10 @@ impl<'a> Calcul<'a> {
         if det.len() < 2 {
             return;
         }
-        let couvrants = self.indices(|i| det.iter().filter(|o| self.surveille(i, &o.id, &["occupied"])).count() >= 2);
+        // Un automatisme « maison vide » suit la plupart des détecteurs (pas une pièce à deux
+        // détecteurs comme presence-sdb2).
+        let minimum = det.len().div_ceil(2).max(3);
+        let couvrants = self.indices(|i| det.iter().filter(|o| self.surveille(i, &o.id, &["occupied"])).count() >= minimum);
         let mut b = Besoin::new(
             "maison-vide".into(),
             "Présence",
@@ -813,6 +816,27 @@ mod tests {
         let inj = trouver(&b, "injoignables").unwrap();
         assert!(inj["appareils"].as_array().unwrap().iter().all(|v| v != "matter:8"), "prise protégée exclue");
         assert_eq!(trouver(&b, "ble-muets").unwrap()["objets"], json!({"capteur1": "ble:essai-porte"}));
+    }
+
+    #[test]
+    fn maison_vide_pas_couverte_par_une_piece() {
+        let (mut c, lieux, controle) = maison();
+        for n in [40, 41, 42] {
+            let id = format!("matter:{n}");
+            c.insert(id.clone(), objet(&id, "Présence", "presence", "matter", json!({"occupied": false})));
+        }
+        // 5 détecteurs : une pièce qui en suit 2 ne couvre pas, un automatisme qui en suit 3 couvre.
+        let piece = aut("actif", json!({"a": "matter:9", "b": "matter:16"}),
+            json!([{"type": "etat", "objet": "a", "cle": "occupied", "egal": true}, {"type": "etat", "objet": "b", "cle": "occupied", "egal": true}]));
+        let maison = aut("actif", json!({"a": "matter:40", "b": "matter:41", "c": "matter:42"}),
+            json!([{"type": "etat", "objet": "a", "cle": "occupied", "egal": false}, {"type": "etat", "objet": "b", "cle": "occupied", "egal": false},
+                   {"type": "etat", "objet": "c", "cle": "occupied", "egal": false}]));
+        let vues = |auts: &[&crate::automatisme::Automatisme]| -> Vec<Value> {
+            let v: Vec<AutVue> = auts.iter().map(|a| AutVue { meta: &a.meta, genre: a.genre, contenu: &a.contenu }).collect();
+            calculer(&c, &lieux, &controle, &v)
+        };
+        assert!(trouver(&vues(&[&piece]), "maison-vide").is_some());
+        assert!(trouver(&vues(&[&piece, &maison]), "maison-vide").is_none());
     }
 
     #[test]
