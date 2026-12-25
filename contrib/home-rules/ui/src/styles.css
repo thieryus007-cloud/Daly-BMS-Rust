@@ -424,3 +424,22 @@ html[data-theme='sombre'] .grl-dg__graph {
   border: 1px solid var(--hr-bord);
   border-radius: 6px;
 }
+
+/* Pré-liste des besoins (fenêtre « Nouveau ») */
+.hr-besoins {
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hr-besoins__famille {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hr-besoins__raison {
+  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+  white-space: normal;
+}

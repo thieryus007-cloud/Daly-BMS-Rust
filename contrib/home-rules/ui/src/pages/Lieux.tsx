@@ -58,6 +58,7 @@ export function identifiants(l: Lieux, tous: boolean): { lieux: Lieux; changes: 
       zones: l.zones.map((z) => ({ ...z, id: r(z.id)!, etage: r(z.etage) })),
       affectations: Object.fromEntries(Object.entries(l.affectations).map(([o, z]) => [o, r(z)!])),
       noms: l.noms,
+      ...(l.non_essentiels ? { non_essentiels: l.non_essentiels } : {}),
     },
     changes,
   };

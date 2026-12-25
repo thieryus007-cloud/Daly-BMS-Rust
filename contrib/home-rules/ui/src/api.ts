@@ -1,6 +1,7 @@
 // Client de l'API du service (même origine : la page est servie par le service).
 
 import type {
+  Besoin,
   Contenu,
   EtatAut,
   EvenementSocle,
@@ -75,6 +76,7 @@ const requete = (q: Record<string, string | undefined>) => {
 export const api = {
   sante: () => appel<Sante>('GET', '/api/sante'),
   objets: () => appel<Objet[]>('GET', '/api/objets'),
+  besoins: () => appel<Besoin[]>('GET', '/api/besoins'),
   lieux: () => appel<Lieux>('GET', '/api/lieux'),
   ecrireLieux: (l: Lieux) => appel<Lieux>('PUT', '/api/lieux', l),
   automatismes: () => appel<ListeAut>('GET', '/api/automatismes'),

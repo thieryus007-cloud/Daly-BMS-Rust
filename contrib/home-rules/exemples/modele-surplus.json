@@ -1,0 +1,397 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Prises, SOC, surplus",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "prises",
+            "value": "filter(keys(objets), startsWith(#, \"prise\"))"
+          },
+          {
+            "id": "calcul-2",
+            "key": "soc",
+            "value": "objets.batterie.soc_pct ?? 0"
+          },
+          {
+            "id": "calcul-3",
+            "key": "bridees",
+            "value": "objets.mppt.bridees ?? 0"
+          },
+          {
+            "id": "calcul-4",
+            "key": "decharge",
+            "value": "(objets.batterie.power_w_moy_300s ?? 0) < -150"
+          },
+          {
+            "id": "calcul-5",
+            "key": "allumees",
+            "value": "variables.surplus_allumees ?? []"
+          },
+          {
+            "id": "calcul-6",
+            "key": "libres",
+            "value": "filter($.prises, objets[#].disponible == true and objets[#].on != true and not (# in $.allumees))"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Arrêter ou allumer ?",
+      "position": {
+        "x": 520,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "arreter",
+            "condition": "len(allumees) > 0 and (soc < 90 or decharge)",
+            "isDefault": false
+          },
+          {
+            "id": "allumer",
+            "condition": "soc >= 95 and bridees > 0 and len(libres) > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "arreter",
+      "type": "expressionNode",
+      "name": "Arrêter les prises allumées",
+      "position": {
+        "x": 780,
+        "y": 60
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "arreter-1",
+            "key": "actions",
+            "value": "map(allumees, {objet: #, action: \"off\"})"
+          },
+          {
+            "id": "arreter-2",
+            "key": "variables.surplus_allumees",
+            "value": "[]"
+          },
+          {
+            "id": "arreter-3",
+            "key": "note",
+            "value": "\"Fin du surplus (SOC \" + string(soc) + \" %) : \" + string(len(allumees)) + \" prise(s) arrêtée(s)\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "allumer",
+      "type": "expressionNode",
+      "name": "Allumer une prise de plus",
+      "position": {
+        "x": 780,
+        "y": 260
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "allumer-1",
+            "key": "une",
+            "value": "libres[0]"
+          },
+          {
+            "id": "allumer-2",
+            "key": "actions",
+            "value": "[{objet: libres[0], action: \"on\"}]"
+          },
+          {
+            "id": "allumer-3",
+            "key": "variables.surplus_allumees",
+            "value": "filter(prises, # in allumees or # == libres[0])"
+          },
+          {
+            "id": "allumer-4",
+            "key": "note",
+            "value": "\"Surplus (SOC \" + string(soc) + \" %, \" + string(bridees) + \" chargeur(s) bridé(s)) : \" + objets[libres[0]].nom + \" allumée\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1040,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "arreter",
+      "sourceHandle": "arreter"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "allumer",
+      "sourceHandle": "allumer"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "arreter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "allumer",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-surplus",
+    "nom": "Marche sur surplus solaire",
+    "description": "Toutes les 5 min : batterie à 95 % ou plus et chargeurs solaires bridés (énergie perdue) : allumer une prise non essentielle de plus ; SOC sous 90 % ou batterie qui se vide : arrêter les prises allumées ainsi. Le chauffe-eau d'energy-manager reste prioritaire : les chargeurs ne sont bridés que si sa chauffe n'absorbe pas tout.",
+    "etat": "observation",
+    "objets": {
+      "prise1": "matter:22",
+      "prise2": "matter:23",
+      "prise3": "matter:24",
+      "batterie": "victron:smartshunt",
+      "mppt": "victron:mppt"
+    },
+    "declencheurs": [
+      {
+        "type": "intervalle",
+        "secondes": 300
+      }
+    ],
+    "tests": [
+      {
+        "nom": "SOC 97 %, chargeurs bridés : allumer la première prise libre",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 97,
+              "power_w_moy_300s": 40
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 2
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": false
+            },
+            "prise2": {
+              "nom": "P2",
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "prise1",
+              "action": "on"
+            }
+          ],
+          "variables": {
+            "surplus_allumees": [
+              "prise1"
+            ]
+          },
+          "note": "Surplus (SOC 97 %, 2 chargeur(s) bridé(s)) : P1 allumée"
+        }
+      },
+      {
+        "nom": "toujours bridé 5 min après : allumer la suivante",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "variables": {
+            "surplus_allumees": [
+              "prise1"
+            ]
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 96,
+              "power_w_moy_300s": 10
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 1
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": true
+            },
+            "prise2": {
+              "nom": "P2",
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "prise2",
+              "action": "on"
+            }
+          ],
+          "variables": {
+            "surplus_allumees": [
+              "prise1",
+              "prise2"
+            ]
+          }
+        }
+      },
+      {
+        "nom": "batterie qui se vide : arrêter les prises allumées",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "variables": {
+            "surplus_allumees": [
+              "prise1",
+              "prise2"
+            ]
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 94,
+              "power_w_moy_300s": -400
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": true
+            },
+            "prise2": {
+              "nom": "P2",
+              "disponible": true,
+              "on": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "prise1",
+              "action": "off"
+            },
+            {
+              "objet": "prise2",
+              "action": "off"
+            }
+          ],
+          "variables": {
+            "surplus_allumees": []
+          }
+        }
+      },
+      {
+        "nom": "prise allumée à la main : jamais touchée",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 97,
+              "power_w_moy_300s": 40
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 2
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

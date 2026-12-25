@@ -1,0 +1,187 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "deja",
+      "type": "switchNode",
+      "name": "Pas encore prévenu aujourd'hui ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "prevenir",
+            "condition": "variables[\"pile_\" + declencheur.objet] != maintenant.date",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "type": "customNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 540,
+        "y": 140
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "🔋 {{ objets[declencheur.objet].nom }} : pile faible ({{ objets[declencheur.objet].battery_pct ?? objets[declencheur.objet].battery }} %)."
+        }
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Noter le jour",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "pile_{{ declencheur.objet }}",
+          "valeur": "{{ maintenant.date }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1060,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "deja"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "deja",
+      "targetId": "message",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "message",
+      "targetId": "noter"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-pile-faible",
+    "nom": "Pile faible → message",
+    "description": "Message Telegram quand un capteur passe sous 15 % de batterie (ou signale une pile faible) ; au plus un message par capteur et par jour. Surveillance seule, aucune commande.",
+    "etat": "observation",
+    "objets": {
+      "capteur1": "matter:27",
+      "capteur2": "matter:30"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "battery_pct",
+        "en_dessous": 15
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "battery_pct",
+        "en_dessous": 15
+      }
+    ],
+    "tests": [
+      {
+        "nom": "sous 15 % : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "battery_pct",
+            "valeur": 14
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "B1",
+              "disponible": true,
+              "battery_pct": 14
+            }
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 9
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🔋 B1 : pile faible (14 %)."
+          ],
+          "variables": {
+            "pile_capteur1": "2026-12-26"
+          }
+        }
+      },
+      {
+        "nom": "déjà prévenu aujourd'hui : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "battery_pct",
+            "valeur": 13
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "B1",
+              "disponible": true,
+              "battery_pct": 13
+            }
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 18
+          },
+          "variables": {
+            "pile_capteur1": "2026-12-26"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

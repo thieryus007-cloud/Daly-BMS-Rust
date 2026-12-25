@@ -21,6 +21,10 @@ pub struct Lieux {
     /// Objet → nom choisi, à la place de celui de sa passerelle (Matter, configuration).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub noms: BTreeMap<String, String>,
+    /// Prises non essentielles (`matter:22`…) : délestage et marche sur surplus solaire
+    /// (pré-liste des besoins). Case « Non essentielle » de la fiche d'une prise.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub non_essentiels: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -92,6 +96,9 @@ impl Lieux {
                 return Err(format!("objet « {objet} » : zone inconnue « {zone} »"));
             }
         }
+        if let Some(o) = self.non_essentiels.iter().find(|o| o.is_empty() || o.len() > 128 || o.trim() != o.as_str()) {
+            return Err(format!("prise non essentielle « {o} » : identifiant invalide"));
+        }
         for (objet, nom) in &self.noms {
             let n = nom.trim();
             if n.is_empty() || n.chars().count() > 80 || n != nom {
@@ -99,6 +106,10 @@ impl Lieux {
             }
         }
         Ok(())
+    }
+
+    pub fn non_essentiel(&self, objet: &str) -> bool {
+        self.non_essentiels.contains(objet)
     }
 
     /// Nom choisi pour un appareil, s'il y en a un.

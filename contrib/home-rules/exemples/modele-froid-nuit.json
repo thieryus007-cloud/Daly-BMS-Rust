@@ -1,0 +1,213 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "froid",
+      "type": "switchNode",
+      "name": "Nuit, sous 12 °C, pas prévenu depuis 12 h ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "prevenir",
+            "condition": "(objets.sonde.temperature_c ?? 99) < 12 and (maintenant.heure >= 22 or maintenant.heure < 7) and maintenant.ts - (variables.dernier_message_ts ?? 0) > 43200",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "type": "customNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 540,
+        "y": 140
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "🥶 {{ objets.sonde.nom }} : {{ objets.sonde.temperature_c }} °C (seuil 12 °C)."
+        }
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Noter l'heure",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "dernier_message_ts",
+          "valeur": "{{ maintenant.ts }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1060,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "froid"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "froid",
+      "targetId": "message",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "message",
+      "targetId": "noter"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-froid-nuit",
+    "nom": "Trop froid la nuit → message",
+    "description": "Message Telegram si la sonde passe sous 12 °C entre 22:00 et 07:00, ou y est déjà à 22:00 ; au plus un message en 12 h. Surveillance seule.",
+    "etat": "observation",
+    "objets": {
+      "sonde": "matter:31"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "sonde",
+        "cle": "temperature_c",
+        "en_dessous": 12
+      },
+      {
+        "type": "heure",
+        "a": "22:00"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "23:10, 11,5 °C : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "sonde",
+            "cle": "temperature_c",
+            "valeur": 11.5
+          },
+          "objets": {
+            "sonde": {
+              "nom": "Temperature-31",
+              "disponible": true,
+              "temperature_c": 11.5
+            }
+          },
+          "maintenant": {
+            "heure": 23,
+            "minute": 10,
+            "ts": 1766700600
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🥶 Temperature-31 : 11.5 °C (seuil 12 °C)."
+          ],
+          "variables": {
+            "dernier_message_ts": 1766700600
+          }
+        }
+      },
+      {
+        "nom": "18:00, 11,5 °C : rien (hors nuit)",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "sonde",
+            "cle": "temperature_c",
+            "valeur": 11.5
+          },
+          "objets": {
+            "sonde": {
+              "nom": "Temperature-31",
+              "disponible": true,
+              "temperature_c": 11.5
+            }
+          },
+          "maintenant": {
+            "heure": 18,
+            "minute": 0,
+            "ts": 1766682000
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "02:00, déjà prévenu à 23:10 : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "sonde",
+            "cle": "temperature_c",
+            "valeur": 11.2
+          },
+          "objets": {
+            "sonde": {
+              "nom": "Temperature-31",
+              "disponible": true,
+              "temperature_c": 11.2
+            }
+          },
+          "maintenant": {
+            "heure": 2,
+            "minute": 0,
+            "ts": 1766710800
+          },
+          "variables": {
+            "dernier_message_ts": 1766700600
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

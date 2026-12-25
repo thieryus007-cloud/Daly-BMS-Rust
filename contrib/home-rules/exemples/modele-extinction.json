@@ -1,0 +1,88 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "eteindre",
+      "type": "customNode",
+      "name": "Éteindre les lampes",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "zone": "etage-3",
+          "genre": "lampe",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 520,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "eteindre"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "eteindre",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-extinction",
+    "nom": "Extinction des lampes à 23:30",
+    "description": "À 23:30 : éteindre toutes les lampes commandables de l'étage ou de la pièce choisi.",
+    "etat": "observation",
+    "objets": {},
+    "declencheurs": [
+      {
+        "type": "heure",
+        "a": "23:30"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "23:30 : éteindre les lampes de l'étage",
+        "entree": {
+          "declencheur": {
+            "type": "heure",
+            "a": "23:30"
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "zone": "etage-3",
+              "genre": "lampe",
+              "action": "off"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

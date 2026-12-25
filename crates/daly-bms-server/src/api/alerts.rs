@@ -345,6 +345,22 @@ fn simulation_error(code: StatusCode, errors: Vec<String>) -> (StatusCode, Json<
 /// parties, nombre par jour. Rien n'est enregistré ni envoyé.
 ///
 /// `POST /api/v1/alerts/rules/simulate`
+/// Pré-liste des besoins d'alerte : règles proposées d'après les métriques présentes dans la
+/// base et les règles PromQL en place (bridges::alert_besoins).
+pub async fn besoins_regles(State(state): State<AppState>) -> Result<Json<Vec<serde_json::Value>>, (StatusCode, String)> {
+    let store = state.metrics_store()
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "base redb pas encore ouverte".to_string()))?;
+    let series = spawn_blocking(move || store.reader().list_series())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let metriques: std::collections::BTreeSet<String> = series.into_iter().map(|(_, m)| m.metric).collect();
+    let regles: Vec<RuleCfg> = state.alert_engine.as_ref()
+        .and_then(|e| e.promql.lock().unwrap().file.as_ref().map(|f| f.rules.clone()))
+        .unwrap_or_default();
+    Ok(Json(crate::bridges::alert_besoins::calculer(&metriques, &regles)))
+}
+
 pub async fn simulate_rule(State(state): State<AppState>, Json(body): Json<serde_json::Value>) -> SimulationResult {
     use crate::bridges::{alert_rules, alert_simulation as sim};
     let req: SimulationRequest = serde_json::from_value(body)

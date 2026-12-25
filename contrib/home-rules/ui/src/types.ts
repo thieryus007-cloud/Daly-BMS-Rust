@@ -161,7 +161,33 @@ export type Objet = {
 export type Etage = { id: string; nom: string; niveau: number; icone?: string };
 export type Zone = { id: string; nom: string; genre: 'piece' | 'exterieur'; etage?: string; icone?: string };
 /** `noms` : nom choisi pour un appareil (objet → nom), à la place de celui de sa passerelle. */
-export type Lieux = { etages: Etage[]; zones: Zone[]; affectations: Record<string, string>; noms?: Record<string, string> };
+export type Lieux = {
+  etages: Etage[];
+  zones: Zone[];
+  affectations: Record<string, string>;
+  noms?: Record<string, string>;
+  /** Prises non essentielles (délestage, marche sur surplus solaire). */
+  non_essentiels?: string[];
+};
+
+/** Besoin de la pré-liste (GET /api/besoins), calculé en direct par le service. */
+export type EtatBesoin = 'possible' | 'a_preciser' | 'en_observation' | 'en_essai' | 'bloque';
+export type Besoin = {
+  id: string;
+  famille: string;
+  titre: string;
+  raison: string;
+  etat: EtatBesoin;
+  detail?: string;
+  /** Modèle de la page Automatismes (MODELES), absent si rien n'est encore à créer. */
+  modele?: string;
+  objets?: Record<string, string>;
+  declencheurs?: Declencheur[];
+  reglages?: { canal?: number; zone?: string };
+  lieu?: string;
+  appareils: string[];
+  couvert_par: { id: string; nom: string; etat: EtatAut; brouillon: boolean }[];
+};
 
 export type Sante = {
   version: string;

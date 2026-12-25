@@ -1,9 +1,19 @@
 // Modèles proposés à la création d'un automatisme. Les liaisons (rôle → objet) sont choisies
 // dans la fenêtre de création : rien n'est figé ici (décision de l'utilisateur du 17/12).
 
+import delestage from '../../exemples/modele-delestage.json';
+import extinction from '../../exemples/modele-extinction.json';
+import finCycle from '../../exemples/modele-fin-cycle.json';
+import froidNuit from '../../exemples/modele-froid-nuit.json';
+import humidite from '../../exemples/modele-humidite.json';
+import injoignable from '../../exemples/modele-injoignable.json';
+import muet from '../../exemples/modele-muet.json';
+import pileFaible from '../../exemples/modele-pile-faible.json';
 import presenceLampe from '../../exemples/modele-presence-lampe.json';
+import surplus from '../../exemples/modele-surplus.json';
+import veilleuse from '../../exemples/modele-veilleuse.json';
 import { renouvelerUuids } from './outils';
-import type { Contenu, ProgrammeLm } from './types';
+import type { Contenu, Declencheur, ProgrammeLm } from './types';
 
 export type RoleModele = { role: string; libelle: string; genre: string; molette?: boolean };
 
@@ -16,8 +26,55 @@ export type Modele = {
   canal?: boolean;
   /** Touche du bouton demandée à la création (0 : toutes les touches). */
   touche?: boolean;
-  creer: (p: { id: string; nom: string; objets: Record<string, string>; canal?: number; touche?: number }) => Contenu;
+  /** Étage ou pièce demandé à la création (commande de groupe). */
+  zone?: boolean;
+  /** Plusieurs objets (rôles capteur1…N ou prise1…N) : proposé seulement depuis un besoin de
+   *  la pré-liste, qui donne les objets et leurs déclencheurs. */
+  liste?: boolean;
+  creer: (p: ParamsModele) => Contenu;
 };
+
+export type ParamsModele = {
+  id: string;
+  nom: string;
+  objets: Record<string, string>;
+  canal?: number;
+  touche?: number;
+  zone?: string;
+  declencheurs?: Declencheur[];
+};
+
+/** Remplace, partout dans le contenu, la zone d'exemple d'une commande de groupe. */
+function remplacerZone(x: unknown, avant: string, apres: string): void {
+  if (Array.isArray(x)) x.forEach((v) => remplacerZone(v, avant, apres));
+  else if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>;
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'zone' && v === avant) o[k] = apres;
+      else remplacerZone(v, avant, apres);
+    }
+  }
+}
+
+/** Modèle tiré d'un exemple du dépôt (exemples/modele-*.json), vérifié par les tests du
+ *  service : rôles reliés aux objets choisis, état observation. */
+function depuisExemple(ex: unknown, zoneExemple?: string): Modele['creer'] {
+  return (p) => {
+    const c = JSON.parse(JSON.stringify(ex)) as Contenu;
+    if (zoneExemple && p.zone) remplacerZone(c, zoneExemple, p.zone);
+    c.santuario = {
+      ...c.santuario,
+      id: p.id,
+      nom: p.nom,
+      etat: 'observation',
+      objets: p.objets,
+      ...(p.declencheurs ? { declencheurs: p.declencheurs } : {}),
+    };
+    return c;
+  };
+}
+
+const descr = (ex: { santuario: { description?: string } }) => ex.santuario.description ?? '';
 
 const entree = (x: number, y: number) => ({ id: 'entree', type: 'inputNode', name: 'Entrée', position: { x, y }, content: {} });
 const sortie = (x: number, y: number) => ({ id: 'sortie', type: 'outputNode', name: 'Sortie', position: { x, y }, content: {} });
@@ -312,7 +369,68 @@ export const MODELES: Modele[] = [
       };
     },
   },
+  {
+    id: 'veilleuse',
+    nom: 'Veilleuse',
+    description: descr(veilleuse),
+    roles: [{ role: 'lampe', libelle: 'Lampe', genre: 'lampe' }],
+    creer: depuisExemple(veilleuse),
+  },
+  {
+    id: 'extinction',
+    nom: 'Extinction à heure fixe',
+    description: descr(extinction),
+    roles: [],
+    zone: true,
+    creer: depuisExemple(extinction, 'etage-3'),
+  },
+  {
+    id: 'fin-cycle',
+    nom: 'Fin de cycle → message',
+    description: descr(finCycle),
+    roles: [{ role: 'prise', libelle: 'Prise avec mesure de puissance', genre: 'prise' }],
+    creer: depuisExemple(finCycle),
+  },
+  {
+    id: 'froid-nuit',
+    nom: 'Trop froid la nuit → message',
+    description: descr(froidNuit),
+    roles: [{ role: 'sonde', libelle: 'Sonde de température', genre: 'climat' }],
+    creer: depuisExemple(froidNuit),
+  },
+  {
+    id: 'humidite',
+    nom: 'Humidité élevée → « aérer »',
+    description: descr(humidite),
+    roles: [{ role: 'sonde', libelle: 'Sonde d’humidité', genre: 'climat' }],
+    creer: depuisExemple(humidite),
+  },
+  { id: 'injoignable', nom: 'Appareils injoignables → message', description: descr(injoignable), roles: [], liste: true, creer: depuisExemple(injoignable) },
+  { id: 'pile-faible', nom: 'Pile faible → message', description: descr(pileFaible), roles: [], liste: true, creer: depuisExemple(pileFaible) },
+  { id: 'muet', nom: 'Capteurs muets → message', description: descr(muet), roles: [], liste: true, creer: depuisExemple(muet) },
+  {
+    id: 'delestage',
+    nom: 'Délestage la nuit',
+    description: descr(delestage),
+    roles: [{ role: 'batterie', libelle: 'Batterie (SOC)', genre: 'batterie' }],
+    liste: true,
+    creer: depuisExemple(delestage),
+  },
+  {
+    id: 'surplus',
+    nom: 'Marche sur surplus solaire',
+    description: descr(surplus),
+    roles: [
+      { role: 'batterie', libelle: 'Batterie (SOC)', genre: 'batterie' },
+      { role: 'mppt', libelle: 'Chargeurs solaires', genre: 'solaire' },
+    ],
+    liste: true,
+    creer: depuisExemple(surplus),
+  },
 ];
+
+/** Rôle d'une liste d'objets (capteur1…N, prise1…N) d'un modèle à plusieurs objets. */
+export const ROLE_LISTE = /^(capteur|prise)\d+$/;
 
 /** Modèles proposés à la création d'un programme Logic-Mesh (curseurs, cases et voyants
  *  compris). Le programme d'un modèle vient d'un exemple du dépôt vérifié par les tests du

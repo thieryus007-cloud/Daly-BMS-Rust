@@ -1,0 +1,370 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Prises, SOC, nuit",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "prises",
+            "value": "filter(keys(objets), startsWith(#, \"prise\"))"
+          },
+          {
+            "id": "calcul-2",
+            "key": "soc",
+            "value": "objets.batterie.soc_pct ?? 100"
+          },
+          {
+            "id": "calcul-3",
+            "key": "nuit",
+            "value": "maintenant.heure >= 21 or maintenant.heure < 7"
+          },
+          {
+            "id": "calcul-4",
+            "key": "coupees",
+            "value": "variables.delestees ?? []"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Couper ou remettre ?",
+      "position": {
+        "x": 520,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "couper",
+            "condition": "declencheur.type == \"intervalle\" and nuit and soc < 40 and len(coupees) == 0",
+            "isDefault": false
+          },
+          {
+            "id": "remettre",
+            "condition": "declencheur.type == \"heure\" and len(coupees) > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "couper",
+      "type": "expressionNode",
+      "name": "Couper les prises en marche",
+      "position": {
+        "x": 780,
+        "y": 60
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "couper-1",
+            "key": "a_couper",
+            "value": "filter(prises, objets[#].on == true and objets[#].disponible == true)"
+          },
+          {
+            "id": "couper-2",
+            "key": "actions",
+            "value": "map($.a_couper, {objet: #, action: \"off\"})"
+          },
+          {
+            "id": "couper-3",
+            "key": "variables.delestees",
+            "value": "$.a_couper"
+          },
+          {
+            "id": "couper-4",
+            "key": "notifications",
+            "value": "map($.a_couper, \"🔌 Délestage (SOC \" + string(soc) + \" %) : \" + objets[#].nom + \" coupée.\")"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "remettre",
+      "type": "expressionNode",
+      "name": "Remettre les prises coupées",
+      "position": {
+        "x": 780,
+        "y": 260
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "remettre-1",
+            "key": "actions",
+            "value": "map(coupees, {objet: #, action: \"on\"})"
+          },
+          {
+            "id": "remettre-2",
+            "key": "variables.delestees",
+            "value": "[]"
+          },
+          {
+            "id": "remettre-3",
+            "key": "notifications",
+            "value": "map(coupees, \"🔌 Fin du délestage : \" + (objets[#].nom ?? #) + \" remise en marche.\")"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1040,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "couper",
+      "sourceHandle": "couper"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "remettre",
+      "sourceHandle": "remettre"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "couper",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "remettre",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-delestage",
+    "nom": "Délestage la nuit sous 40 % de SOC",
+    "description": "Toutes les 5 min entre 21:00 et 07:00 : si le SOC de la batterie est sous 40 %, couper les prises non essentielles en marche (message Telegram) ; à 08:00, les remettre en marche. Ne touche jamais une prise qui était arrêtée.",
+    "etat": "observation",
+    "objets": {
+      "prise1": "matter:22",
+      "prise2": "matter:23",
+      "prise3": "matter:24",
+      "batterie": "victron:smartshunt"
+    },
+    "declencheurs": [
+      {
+        "type": "intervalle",
+        "secondes": 300
+      },
+      {
+        "type": "heure",
+        "a": "08:00"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "02:00, SOC 35 % : couper les prises en marche",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 2,
+            "minute": 0
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 35
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": true,
+              "power_w": 40
+            },
+            "prise2": {
+              "nom": "P2",
+              "disponible": true,
+              "on": false,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "prise1",
+              "action": "off"
+            }
+          ],
+          "notifications": [
+            "🔌 Délestage (SOC 35 %) : P1 coupée."
+          ],
+          "variables": {
+            "delestees": [
+              "prise1"
+            ]
+          }
+        }
+      },
+      {
+        "nom": "02:05, déjà délesté : rien",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 2,
+            "minute": 5
+          },
+          "variables": {
+            "delestees": [
+              "prise1"
+            ]
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 34
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": false,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "14:00, SOC 35 % : rien (jour)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "maintenant": {
+            "heure": 14,
+            "minute": 0
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 35
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": true,
+              "power_w": 40
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "08:00 : remettre les prises coupées",
+        "entree": {
+          "declencheur": {
+            "type": "heure",
+            "a": "08:00"
+          },
+          "maintenant": {
+            "heure": 8,
+            "minute": 0
+          },
+          "variables": {
+            "delestees": [
+              "prise1"
+            ]
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 52
+            },
+            "prise1": {
+              "nom": "P1",
+              "disponible": true,
+              "on": false,
+              "power_w": 0
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "prise1",
+              "action": "on"
+            }
+          ],
+          "notifications": [
+            "🔌 Fin du délestage : P1 remise en marche."
+          ],
+          "variables": {
+            "delestees": []
+          }
+        }
+      }
+    ]
+  }
+}

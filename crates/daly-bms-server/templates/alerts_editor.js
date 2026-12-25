@@ -540,6 +540,56 @@
     ? window.AlRoutingFactory({ h, React, FlowView, field, input, select, checkbox, dl, mono, fmtMs, fmtSecs, fmtNum, intOf, postJson, sevText })
     : null;
 
+  // ── Pré-listes (mode édition) ───────────────────────────────────────────────
+  // Besoins proposés d'après les métriques présentes et les règles en place
+  // (GET /api/v1/alerts/besoins), et reprise d'une règle en place. Une règle ajoutée
+  // ainsi part en observation ; rien n'est appliqué avant « Enregistrer et appliquer ».
+  const ETAT_BESOIN = {
+    possible: ['possible', 'chip-ok'], a_preciser: ['à préciser', 'chip-warn'],
+    en_observation: ['en observation', 'chip-pq'], bloque: ['bloqué', 'chip-bms'],
+  };
+  function PreListes(props) {
+    const [besoins, setBesoins] = useState(null);
+    const [err, setErr] = useState(null);
+    useEffect(() => {
+      let fini = false;
+      fetch('/api/v1/alerts/besoins', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : r.text().then(t => { throw new Error(t || ('HTTP ' + r.status)); })))
+        .then(b => { if (!fini) setBesoins(b); })
+        .catch(e => { if (!fini) setErr(String(e.message || e)); });
+      return () => { fini = true; };
+    }, []);
+    const familles = [];
+    for (const b of besoins || []) {
+      let g = familles.find(x => x[0] === b.famille);
+      if (!g) familles.push(g = [b.famille, []]);
+      g[1].push(b);
+    }
+    const creable = b => b.etat === 'possible' || b.etat === 'a_preciser';
+    const pq = props.rules.filter(r => r.origId != null);
+    return h('div', { className: 'al-prelistes' },
+      h('div', { className: 'al-group' }, 'Besoin proposé'),
+      err ? h('div', { className: 'al-hint' }, 'Besoins illisibles : ' + err)
+        : !besoins ? h('div', { className: 'al-hint' }, 'Calcul des besoins…')
+        : !besoins.length ? h('div', { className: 'al-hint' }, 'Aucun besoin : tout est couvert.')
+        : familles.map(([f, bs]) => h('div', { key: f, className: 'al-prel-famille' },
+            h('div', { className: 'al-small' }, f),
+            bs.map(b => h('button', {
+              type: 'button', key: b.id, className: 'al-row al-prel', disabled: !creable(b),
+              title: b.raison + (b.detail ? ' — ' + b.detail : '') + (b.couvert_par.length ? ' — en place : ' + b.couvert_par.map(c => c.id).join(', ') : ''),
+              onClick: () => props.onBesoin(b),
+            },
+              h('span', { className: 'al-prel-titre' }, b.titre),
+              h('span', { className: 'al-chip ' + (ETAT_BESOIN[b.etat] || ETAT_BESOIN.bloque)[1] }, (ETAT_BESOIN[b.etat] || [b.etat])[0]))))),
+      h('div', { className: 'al-group' }, 'Reprendre une règle en place'),
+      h('select', {
+        className: 'al-input', value: '', 'aria-label': 'Règle à reprendre',
+        onChange: e => { const r = pq.find(x => x.uid === e.target.value); if (r) props.onReprendre(r); },
+      },
+        h('option', { value: '' }, 'Choisir une règle PromQL…'),
+        pq.map(r => h('option', { key: r.uid, value: r.uid }, r.id + (r.description ? ' — ' + r.description : '')))));
+  }
+
   // ── Composant principal ─────────────────────────────────────────────────────
   function Editor() {
     const [status, setStatus] = useState(null);
@@ -564,6 +614,7 @@
     const [shown, setShown] = useState(0);
     const [rstatus, setRstatus] = useState(null);
     const [rstatusErr, setRstatusErr] = useState(null);
+    const [pre, setPre] = useState(false);
     const rowSeq = useRef(0);
 
     // État du routage : alertes déclenchées et leur chemin, silences actifs, décisions.
@@ -879,15 +930,28 @@
       setNode('data');
       setQuery('');
     }
-    function dupRule(r) {
+    function dupRule(r, observation) {
       const base = r.id.trim() + '_copie';
       let id = base, n = 2;
       while (draft.rules.some(x => x.id.trim() === id)) id = base + '_' + n++;
       newSeq++;
-      const c = Object.assign({}, r, { uid: 'new:' + newSeq, origId: null, id, b: Object.assign({}, r.b) });
+      const c = Object.assign({}, r, { uid: 'new:' + newSeq, origId: null, id, b: Object.assign({}, r.b) },
+        observation ? { observation: true, brouillon: null } : {});
       setDraft(d => Object.assign({}, d, { rules: d.rules.concat([c]) }));
       setSel('pq/' + c.uid);
       setNode('alerte');
+    }
+    // Besoin de la pré-liste → nouvelle règle du brouillon, en observation.
+    function addFromBesoin(b) {
+      const c = toDraft(b.rule);
+      let id = c.id, n = 2;
+      while (draft.rules.some(x => x.id.trim() === id)) id = b.rule.id + '_' + n++;
+      newSeq++;
+      Object.assign(c, { uid: 'new:' + newSeq, origId: null, id, observation: true, brouillon: null });
+      setDraft(d => Object.assign({}, d, { rules: d.rules.concat([c]) }));
+      setSel('pq/' + c.uid);
+      setNode('alerte');
+      setQuery('');
     }
     function delRule(r) {
       if (!window.confirm('Retirer la règle « ' + r.id + ' » du brouillon ? Rien n\'est appliqué avant « Enregistrer et appliquer ».')) return;
@@ -1052,6 +1116,8 @@
       h('label', { htmlFor: 'al-search', className: 'al-small' }, 'Rechercher une règle'),
       h('input', { id: 'al-search', type: 'search', className: 'al-input', value: query, placeholder: 'identifiant ou description', autoComplete: 'off', onChange: e => setQuery(e.target.value) }),
       edit ? h('button', { type: 'button', className: 'al-btn full', onClick: addRule }, '+ Nouvelle règle PromQL') : null,
+      edit ? h('button', { type: 'button', className: 'al-btn full', 'aria-expanded': pre, onClick: () => setPre(p => !p) }, pre ? '− Fermer les pré-listes' : '+ Depuis les pré-listes…') : null,
+      edit && pre ? h(PreListes, { rules: draft.rules, onBesoin: addFromBesoin, onReprendre: r => dupRule(r, true) }) : null,
       group('Notifications', shownItems.filter(x => x.group === 'rt'), true),
       group('Règles PromQL', shownItems.filter(x => x.group === 'pq')),
       group('Règles natives Rust', shownItems.filter(x => x.group === 'bms')),

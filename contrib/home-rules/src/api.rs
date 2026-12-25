@@ -240,6 +240,7 @@ pub fn routeur(
     Router::new()
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
+        .route("/api/besoins", get(|State(e): State<Partage>| async move { demander(&e, Requete::Besoins).await }))
         .route(
             "/api/programmes/blocs",
             get(|| async {

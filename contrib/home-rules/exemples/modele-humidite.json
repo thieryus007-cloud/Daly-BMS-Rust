@@ -1,0 +1,183 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "humide",
+      "type": "switchNode",
+      "name": "Pas prévenu depuis 12 h ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "prevenir",
+            "condition": "maintenant.ts - (variables.dernier_message_ts ?? 0) > 43200",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "type": "customNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 540,
+        "y": 140
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "💧 {{ objets.sonde.nom }} : {{ objets.sonde.humidity_pct }} % d'humidité depuis 30 min, aérer."
+        }
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Noter l'heure",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "dernier_message_ts",
+          "valeur": "{{ maintenant.ts }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1060,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "humide"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "humide",
+      "targetId": "message",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "message",
+      "targetId": "noter"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-humidite",
+    "nom": "Humidité élevée → « aérer »",
+    "description": "Message Telegram si l'humidité reste au-dessus de 70 % pendant 30 min ; au plus un message en 12 h. Surveillance seule.",
+    "etat": "observation",
+    "objets": {
+      "sonde": "matter:31"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "sonde",
+        "cle": "humidity_pct",
+        "au_dessus": 70,
+        "pendant_s": 1800
+      }
+    ],
+    "tests": [
+      {
+        "nom": "72 % depuis 30 min : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "sonde",
+            "cle": "humidity_pct",
+            "valeur": 72
+          },
+          "objets": {
+            "sonde": {
+              "nom": "Temperature-31",
+              "disponible": true,
+              "humidity_pct": 72
+            }
+          },
+          "maintenant": {
+            "heure": 8,
+            "minute": 0,
+            "ts": 1766732400
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "💧 Temperature-31 : 72 % d'humidité depuis 30 min, aérer."
+          ],
+          "variables": {
+            "dernier_message_ts": 1766732400
+          }
+        }
+      },
+      {
+        "nom": "déjà prévenu il y a 4 h : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "sonde",
+            "cle": "humidity_pct",
+            "valeur": 75
+          },
+          "objets": {
+            "sonde": {
+              "nom": "Temperature-31",
+              "disponible": true,
+              "humidity_pct": 75
+            }
+          },
+          "maintenant": {
+            "heure": 12,
+            "minute": 0,
+            "ts": 1766746800
+          },
+          "variables": {
+            "dernier_message_ts": 1766732400
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

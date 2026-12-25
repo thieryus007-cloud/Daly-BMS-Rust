@@ -1,0 +1,187 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "deja",
+      "type": "switchNode",
+      "name": "Pas encore prévenu aujourd'hui ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "prevenir",
+            "condition": "variables[\"injoignable_\" + declencheur.objet] != maintenant.date",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "type": "customNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 540,
+        "y": 140
+      },
+      "content": {
+        "kind": "notification",
+        "config": {
+          "message": "⚠️ {{ objets[declencheur.objet].nom }} injoignable depuis 30 min."
+        }
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Noter le jour",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "injoignable_{{ declencheur.objet }}",
+          "valeur": "{{ maintenant.date }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1060,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "deja"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "deja",
+      "targetId": "message",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "message",
+      "targetId": "noter"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-injoignable",
+    "nom": "Appareils injoignables → message",
+    "description": "Message Telegram quand un appareil est injoignable depuis 30 min ; au plus un message par appareil et par jour. Surveillance seule, aucune commande.",
+    "etat": "observation",
+    "objets": {
+      "capteur1": "matter:18",
+      "capteur2": "matter:7"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "disponible",
+        "egal": false,
+        "pendant_s": 1800
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "disponible",
+        "egal": false,
+        "pendant_s": 1800
+      }
+    ],
+    "tests": [
+      {
+        "nom": "injoignable depuis 30 min : message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "disponible",
+            "valeur": false
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Lumière SDB3",
+              "disponible": false
+            }
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 9
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "⚠️ Lumière SDB3 injoignable depuis 30 min."
+          ],
+          "variables": {
+            "injoignable_capteur1": "2026-12-26"
+          }
+        }
+      },
+      {
+        "nom": "déjà prévenu aujourd'hui : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "disponible",
+            "valeur": false
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Lumière SDB3",
+              "disponible": false
+            }
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 15
+          },
+          "variables": {
+            "injoignable_capteur1": "2026-12-26"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "moment",
+      "type": "switchNode",
+      "name": "Coucher du soleil ou heure du soir ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "soir",
+            "condition": "declencheur.type == \"soleil\"",
+            "isDefault": false
+          },
+          {
+            "id": "nuit",
+            "condition": "declencheur.type == \"heure\"",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "allumer",
+      "type": "customNode",
+      "name": "Allumer à 30 %",
+      "position": {
+        "x": 540,
+        "y": 60
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe",
+          "action": "brightness",
+          "valeur": 30
+        }
+      }
+    },
+    {
+      "id": "eteindre",
+      "type": "customNode",
+      "name": "Éteindre",
+      "position": {
+        "x": 540,
+        "y": 220
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "moment"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "moment",
+      "targetId": "allumer",
+      "sourceHandle": "soir"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "moment",
+      "targetId": "eteindre",
+      "sourceHandle": "nuit"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "allumer",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "eteindre",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-veilleuse",
+    "nom": "Veilleuse : coucher du soleil → 23:30",
+    "description": "Au coucher du soleil : allumer la lampe à 30 %. À 23:30 : l'éteindre.",
+    "etat": "observation",
+    "objets": {
+      "lampe": "matter:26"
+    },
+    "declencheurs": [
+      {
+        "type": "soleil",
+        "evenement": "coucher",
+        "decalage_min": 0
+      },
+      {
+        "type": "heure",
+        "a": "23:30"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "coucher du soleil : allumer à 30 %",
+        "entree": {
+          "declencheur": {
+            "type": "soleil",
+            "evenement": "coucher",
+            "decalage_min": 0
+          },
+          "objets": {
+            "lampe": {
+              "disponible": true,
+              "on": false,
+              "brightness_pct": 45
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe",
+              "action": "brightness",
+              "valeur": 30
+            }
+          ]
+        }
+      },
+      {
+        "nom": "23:30 : éteindre",
+        "entree": {
+          "declencheur": {
+            "type": "heure",
+            "a": "23:30"
+          },
+          "objets": {
+            "lampe": {
+              "disponible": true,
+              "on": true,
+              "brightness_pct": 30
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe",
+              "action": "off"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

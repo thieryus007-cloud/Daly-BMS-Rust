@@ -1,0 +1,257 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Capteurs muets",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "capteurs",
+            "value": "filter(keys(objets), startsWith(#, \"capteur\"))"
+          },
+          {
+            "id": "calcul-2",
+            "key": "deja",
+            "value": "variables.muets_jour == maintenant.date ? (variables.muets ?? []) : []"
+          },
+          {
+            "id": "calcul-3",
+            "key": "nouveaux",
+            "value": "filter($.capteurs, (objets[#].age_s ?? 0) > 3600 and not (# in $.deja))"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Nouveau capteur muet ?",
+      "position": {
+        "x": 520,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "prevenir",
+            "condition": "len(nouveaux) > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "prevenir",
+      "type": "expressionNode",
+      "name": "Prévenir",
+      "position": {
+        "x": 780,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "prevenir-1",
+            "key": "notifications",
+            "value": "map(nouveaux, \"📡 \" + objets[#].nom + \" : aucune nouvelle depuis \" + string(floor(objets[#].age_s / 60)) + \" min.\")"
+          },
+          {
+            "id": "prevenir-2",
+            "key": "variables.muets",
+            "value": "filter(capteurs, # in deja or # in nouveaux)"
+          },
+          {
+            "id": "prevenir-3",
+            "key": "variables.muets_jour",
+            "value": "maintenant.date"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1040,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "prevenir",
+      "sourceHandle": "prevenir"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "prevenir",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-muet",
+    "nom": "Capteurs muets → message",
+    "description": "Toutes les 15 min : message Telegram pour chaque capteur sans nouvelle depuis plus d'une heure ; au plus un message par capteur et par jour. Surveillance seule.",
+    "etat": "observation",
+    "objets": {
+      "capteur1": "matter:31",
+      "capteur2": "matter:30"
+    },
+    "declencheurs": [
+      {
+        "type": "intervalle",
+        "secondes": 900
+      }
+    ],
+    "tests": [
+      {
+        "nom": "capteur muet depuis 2 h : message",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 9
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Capteur de porte",
+              "disponible": true,
+              "age_s": 7260
+            },
+            "capteur2": {
+              "nom": "Temperature-32",
+              "disponible": true,
+              "age_s": 120
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "📡 Capteur de porte : aucune nouvelle depuis 121 min."
+          ],
+          "variables": {
+            "muets": [
+              "capteur1"
+            ],
+            "muets_jour": "2026-12-26"
+          }
+        }
+      },
+      {
+        "nom": "déjà signalé aujourd'hui : rien",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "date": "2026-12-26",
+            "heure": 10
+          },
+          "variables": {
+            "muets": [
+              "capteur1"
+            ],
+            "muets_jour": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Capteur de porte",
+              "disponible": true,
+              "age_s": 10860
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "le lendemain, toujours muet : nouveau message",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 900
+          },
+          "maintenant": {
+            "date": "2026-12-27",
+            "heure": 9
+          },
+          "variables": {
+            "muets": [
+              "capteur1"
+            ],
+            "muets_jour": "2026-12-26"
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Capteur de porte",
+              "disponible": true,
+              "age_s": 93660
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "📡 Capteur de porte : aucune nouvelle depuis 1561 min."
+          ],
+          "variables": {
+            "muets": [
+              "capteur1"
+            ],
+            "muets_jour": "2026-12-27"
+          }
+        }
+      }
+    ]
+  }
+}

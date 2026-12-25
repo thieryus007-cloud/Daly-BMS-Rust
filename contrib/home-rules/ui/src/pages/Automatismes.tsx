@@ -3,6 +3,7 @@ import {
   Alert,
   App,
   Button,
+  Checkbox,
   Form,
   Input,
   Modal,
@@ -22,11 +23,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { aller, type OngletAut } from '../App';
 import { api, ErreurApi } from '../api';
+import { SelecteurLieu } from '../composants/SelecteurLieu';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
-import { MODELES, MODELES_PROGRAMMES } from '../modeles';
-import { date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
-import type { Brouillon, Contenu, EtatAut, FicheAut, ListeAut, Objet, ResultatRejeu, ResultatTest } from '../types';
+import { type Modele, MODELES, MODELES_PROGRAMMES, ROLE_LISTE } from '../modeles';
+import { COULEUR_ETAT, date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
+import type { Besoin, Brouillon, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ResultatRejeu, ResultatTest } from '../types';
 
 /** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
 type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string; onglet?: OngletAut };
@@ -231,49 +233,163 @@ export function useChangerEtat(apres: () => void) {
   );
 }
 
+type Depart = 'modele' | 'reprendre' | 'besoin';
+
+const ETAT_BESOIN: Record<EtatBesoin, { texte: string; couleur: string }> = {
+  possible: { texte: 'possible', couleur: 'green' },
+  a_preciser: { texte: 'à préciser', couleur: 'gold' },
+  en_observation: { texte: 'en observation', couleur: 'blue' },
+  en_essai: { texte: 'en essai', couleur: 'purple' },
+  bloque: { texte: 'bloqué', couleur: 'default' },
+};
+
+/** Un besoin se crée s'il a un modèle et n'attend ni un essai, ni une information, ni un
+ *  brouillon déjà en observation. */
+const creable = (b: Besoin) => !!b.modele && (b.etat === 'possible' || b.etat === 'a_preciser');
+
 const Creation: React.FC<{
   ouvert: boolean;
   fermer: () => void;
   existants: string[];
+  /** Automatismes en place (pré-liste « Reprendre un automatisme en place »). */
+  auts: FicheAut[];
+  /** Automatisme à reprendre (bouton « dupliquer » d'une ligne). */
   source?: Contenu | null;
-  /** Nouveau programme Logic-Mesh vide (sinon : graphe, d'après un modèle). */
+  /** Nouveau programme Logic-Mesh (sinon : graphe ou table de décision). */
   programme?: boolean;
-}> = ({ ouvert, fermer, existants, source, programme }) => {
+}> = ({ ouvert, fermer, existants, auts, source, programme }) => {
   const { message } = App.useApp();
+  const { parId, lieux } = useCatalogue();
   const [form] = Form.useForm();
   const [idTouche, setIdTouche] = useState(false);
   const [enCours, setEnCours] = useState(false);
+  const [depart, setDepart] = useState<Depart>('modele');
+  const [srcContenu, setSrcContenu] = useState<Contenu | null>(null);
+  const [srcCharge, setSrcCharge] = useState(false);
+  const [besoins, setBesoins] = useState<Besoin[] | null>(null);
+  const [erreurBesoins, setErreurBesoins] = useState<string | null>(null);
+  const [besoinId, setBesoinId] = useState<string | undefined>();
+  const [exclus, setExclus] = useState<string[]>([]);
+
   const modeleId = Form.useWatch('modele', form) ?? 'vide';
   const liste = programme ? MODELES_PROGRAMMES : MODELES;
-  const modele = liste.find((m) => m.id === modeleId) ?? liste[0];
+  const proposes = liste.filter((m) => !m.liste);
+  const besoin = besoins?.find((b) => b.id === besoinId);
+  const modele =
+    depart === 'besoin'
+      ? MODELES.find((m) => m.id === besoin?.modele)
+      : depart === 'modele'
+        ? (proposes.find((m) => m.id === modeleId) ?? proposes[0])
+        : undefined;
+  const candidats = useMemo(
+    () =>
+      auts
+        .filter((a) => (programme ? a.genre === 'programme' : a.genre !== 'programme'))
+        .sort((a, b) => a.nom.localeCompare(b.nom, 'fr')),
+    [auts, programme],
+  );
 
   // La liste est relue toutes les 10 s : `existants` change alors d'identité. Le formulaire
   // n'est remis à zéro qu'à l'ouverture, jamais pendant la saisie.
   const existantsRef = useRef(existants);
   existantsRef.current = existants;
+  const proposerNom = useCallback(
+    (nom: string, base?: string) => form.setFieldsValue({ nom, id: idLibre(slug(base ?? nom), existantsRef.current) }),
+    [form],
+  );
+
+  const appliquerSource = useCallback(
+    (c: Contenu) => {
+      setSrcContenu(c);
+      const v: Record<string, string> = {};
+      for (const [r, id] of Object.entries(c.santuario.objets ?? {})) v[`lien_${r}`] = id;
+      form.setFieldsValue(v);
+      proposerNom(`${c.santuario.nom} (copie)`, c.santuario.id);
+      setIdTouche(false);
+    },
+    [form, proposerNom],
+  );
+
   useEffect(() => {
     if (!ouvert) return;
     setIdTouche(false);
     form.resetFields();
+    setBesoinId(undefined);
+    setExclus([]);
     if (source) {
-      const nom = `${source.santuario.nom} (copie)`;
-      form.setFieldsValue({ nom, id: idLibre(slug(source.santuario.id), existantsRef.current) });
+      setDepart('reprendre');
+      appliquerSource(source);
+    } else {
+      setDepart('modele');
+      setSrcContenu(null);
     }
-  }, [ouvert, source, form]);
+  }, [ouvert, source, form, appliquerSource]);
+
+  useEffect(() => {
+    if (!ouvert || depart !== 'besoin') return;
+    setBesoins(null);
+    setErreurBesoins(null);
+    api
+      .besoins()
+      .then(setBesoins)
+      .catch((e) => setErreurBesoins((e as Error).message));
+  }, [ouvert, depart]);
+
+  const choisirSource = async (id: string) => {
+    setSrcCharge(true);
+    try {
+      appliquerSource(await api.lire(id));
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSrcCharge(false);
+    }
+  };
+
+  const choisirBesoin = (b: Besoin) => {
+    setBesoinId(b.id);
+    setExclus([]);
+    const v: Record<string, unknown> = { canal: b.reglages?.canal ?? 1, zone: b.reglages?.zone };
+    for (const [r, id] of Object.entries(b.objets ?? {})) if (!ROLE_LISTE.test(r)) v[`role_${r}`] = id;
+    form.setFieldsValue(v);
+    proposerNom(b.titre);
+    setIdTouche(false);
+  };
 
   const creer = async () => {
     const v = await form.validateFields();
     setEnCours(true);
     try {
       let contenu: Contenu;
-      if (source) {
-        contenu = JSON.parse(JSON.stringify(source));
-        contenu.santuario = { ...contenu.santuario, id: v.id, nom: v.nom, etat: 'observation' };
+      if (depart === 'reprendre') {
+        if (!srcContenu) throw new Error('choisir l’automatisme à reprendre');
+        contenu = JSON.parse(JSON.stringify(srcContenu));
+        const objets: Record<string, string> = {};
+        for (const r of Object.keys(srcContenu.santuario.objets ?? {})) objets[r] = v[`lien_${r}`];
+        const { brouillon: _brouillon, ...meta } = contenu.santuario;
+        contenu.santuario = { ...meta, id: v.id, nom: v.nom, etat: 'observation', objets };
         if (contenu.programme) contenu.programme = renouvelerUuids(contenu.programme);
       } else {
+        if (!modele) throw new Error(depart === 'besoin' ? 'choisir un besoin' : 'choisir un modèle');
         const objets: Record<string, string> = {};
+        let declencheurs = undefined as Besoin['declencheurs'];
+        if (depart === 'besoin' && besoin) {
+          for (const [r, id] of Object.entries(besoin.objets ?? {})) {
+            if (ROLE_LISTE.test(r) && !exclus.includes(r)) objets[r] = id;
+          }
+          if (modele.liste && !Object.keys(objets).length) throw new Error('aucun appareil choisi');
+          declencheurs = besoin.declencheurs?.filter((d) => !('objet' in d) || !exclus.includes(d.objet));
+        }
         for (const r of modele.roles) objets[r.role] = v[`role_${r.role}`];
-        contenu = modele.creer({ id: v.id, nom: v.nom, objets, canal: v.canal, touche: v.touche || undefined });
+        contenu = modele.creer({
+          id: v.id,
+          nom: v.nom,
+          objets,
+          canal: v.canal,
+          touche: v.touche || undefined,
+          zone: v.zone,
+          declencheurs,
+        });
       }
       const r = await api.creer(contenu);
       const echecs = r.tests.filter((t) => !t.ok).length;
@@ -287,6 +403,50 @@ const Creation: React.FC<{
     }
   };
 
+  const groupes = useMemo(() => {
+    const m = new Map<string, Besoin[]>();
+    for (const b of besoins ?? []) m.set(b.famille, [...(m.get(b.famille) ?? []), b]);
+    return [...m.entries()];
+  }, [besoins]);
+
+  const rolesListe = Object.entries(besoin?.objets ?? {}).filter(([r]) => ROLE_LISTE.test(r));
+
+  const champsRoles = (m: Modele) => (
+    <>
+      {m.roles.map((r) => (
+        <Form.Item
+          key={`${m.id}-${r.role}`}
+          name={`role_${r.role}`}
+          label={`${r.libelle} (rôle « ${r.role} »)`}
+          rules={[{ required: true, message: 'Choisir un objet' }]}
+        >
+          <SelecteurObjet genres={r.genre.split('|')} molette={r.molette} />
+        </Form.Item>
+      ))}
+      {m.canal && (
+        <Form.Item name="canal" label="Canal de la molette">
+          <Select options={[1, 2, 3].map((c) => ({ value: c, label: `Canal ${c}` }))} style={{ width: 140 }} />
+        </Form.Item>
+      )}
+      {m.touche && (
+        <Form.Item name="touche" label="Touche du bouton">
+          <Select
+            options={[
+              { value: 0, label: 'Toutes les touches' },
+              ...[1, 2, 3, 4, 5].map((t) => ({ value: t, label: `Touche ${t}` })),
+            ]}
+            style={{ width: 200 }}
+          />
+        </Form.Item>
+      )}
+      {m.zone && (
+        <Form.Item name="zone" label="Étage ou pièce" rules={[{ required: true, message: 'Choisir un lieu' }]}>
+          <SelecteurLieu lieux={lieux} etages style={{ width: 260 }} />
+        </Form.Item>
+      )}
+    </>
+  );
+
   return (
     <Modal
       open={ouvert}
@@ -295,10 +455,9 @@ const Creation: React.FC<{
       confirmLoading={enCours}
       okText="Créer"
       cancelText="Annuler"
-      title={
-        source ? `Dupliquer « ${source.santuario.nom} »` : programme ? 'Nouveau programme Logic-Mesh' : 'Nouveau graphe de décision'
-      }
-      width={620}
+      okButtonProps={{ disabled: (depart === 'besoin' && !modele) || (depart === 'reprendre' && !srcContenu) }}
+      title={programme ? 'Nouveau programme Logic-Mesh' : 'Nouveau graphe ou table de décision'}
+      width={720}
       destroyOnClose
     >
       <Form
@@ -310,6 +469,107 @@ const Creation: React.FC<{
           if ('id' in c) setIdTouche(true);
         }}
       >
+        <Form.Item label="Départ">
+          <Segmented
+            value={depart}
+            onChange={(d) => setDepart(d as Depart)}
+            options={[
+              { value: 'modele', label: 'Modèle' },
+              { value: 'reprendre', label: 'Reprendre un automatisme en place' },
+              ...(programme ? [] : [{ value: 'besoin', label: 'Besoin proposé' }]),
+            ]}
+          />
+        </Form.Item>
+
+        {depart === 'besoin' && (
+          <Form.Item
+            label="Besoins d’après les appareils et les automatismes en place (calculés à l’instant)"
+            extra="Grisé : un essai, une information ou un brouillon en observation est attendu."
+          >
+            {erreurBesoins ? (
+              <Alert type="error" showIcon message={erreurBesoins} />
+            ) : !besoins ? (
+              <Spin />
+            ) : !besoins.length ? (
+              <Typography.Text type="secondary">Aucun besoin : tout est couvert.</Typography.Text>
+            ) : (
+              <div className="hr-besoins">
+                {groupes.map(([famille, bs]) => (
+                  <div key={famille} className="hr-besoins__famille">
+                    <Typography.Text strong>{famille}</Typography.Text>
+                    <Radio.Group
+                      value={besoinId}
+                      onChange={(e) => {
+                        const b = bs.find((x) => x.id === e.target.value);
+                        if (b) choisirBesoin(b);
+                      }}
+                    >
+                      <Space direction="vertical" size={2}>
+                        {bs.map((b) => (
+                          <Radio key={b.id} value={b.id} disabled={!creable(b)}>
+                            <b>{b.titre}</b> <Tag color={ETAT_BESOIN[b.etat].couleur}>{ETAT_BESOIN[b.etat].texte}</Tag>
+                            <div className="hr-petit hr-besoins__raison">
+                              {b.raison}
+                              {b.detail && <> — {b.detail}</>}
+                              {b.couvert_par.length > 0 && (
+                                <> — en place : {b.couvert_par.map((c) => `${c.nom} (${c.etat})`).join(', ')}</>
+                              )}
+                            </div>
+                          </Radio>
+                        ))}
+                      </Space>
+                    </Radio.Group>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Form.Item>
+        )}
+
+        {depart === 'reprendre' && (
+          <>
+            <Form.Item label="Automatisme à reprendre (ses cas de test parlent des rôles : ils restent valables)">
+              <Select
+                showSearch
+                loading={srcCharge}
+                value={srcContenu?.santuario.id}
+                onChange={(id) => choisirSource(id)}
+                placeholder="Choisir un automatisme ou une table en place"
+                optionFilterProp="recherche"
+                options={candidats.map((a) => ({
+                  value: a.id,
+                  recherche: `${a.nom} ${a.id}`.toLowerCase(),
+                  label: (
+                    <span>
+                      {a.nom}{' '}
+                      <Typography.Text type="secondary" className="hr-petit">
+                        {a.id}
+                      </Typography.Text>{' '}
+                      <Tag color={COULEUR_ETAT[a.etat]}>{a.etat}</Tag>
+                      {a.brouillon && <Tag color="purple">brouillon IA</Tag>}
+                    </span>
+                  ),
+                }))}
+                style={{ width: '100%' }}
+              />
+            </Form.Item>
+            {srcContenu &&
+              Object.entries(srcContenu.santuario.objets ?? {}).map(([r, id]) => {
+                const g = parId[id]?.genre;
+                return (
+                  <Form.Item
+                    key={`lien-${srcContenu.santuario.id}-${r}`}
+                    name={`lien_${r}`}
+                    label={`Rôle « ${r} »${g ? ` (${GENRES[g]?.nom ?? g})` : ''}`}
+                    rules={[{ required: true, message: 'Choisir un objet' }]}
+                  >
+                    <SelecteurObjet genres={g ? [g] : undefined} />
+                  </Form.Item>
+                );
+              })}
+          </>
+        )}
+
         <Form.Item name="nom" label="Nom" rules={[{ required: true, message: 'Nom obligatoire' }]}>
           <Input placeholder="Molette B2, canal 1 → cuisine" autoFocus />
         </Form.Item>
@@ -328,12 +588,13 @@ const Creation: React.FC<{
         >
           <Input />
         </Form.Item>
-        {!source && (
+
+        {depart === 'modele' && (
           <>
             <Form.Item name="modele" label="Modèle">
               <Radio.Group>
                 <Space direction="vertical">
-                  {liste.map((m) => (
+                  {proposes.map((m) => (
                     <Radio key={m.id} value={m.id}>
                       <b>{m.nom}</b>{' '}
                       <Typography.Text type="secondary" className="hr-petit">
@@ -344,37 +605,35 @@ const Creation: React.FC<{
                 </Space>
               </Radio.Group>
             </Form.Item>
-            {modele.roles.map((r) => (
-              <Form.Item
-                key={`${modele.id}-${r.role}`}
-                name={`role_${r.role}`}
-                label={`${r.libelle} (rôle « ${r.role} »)`}
-                rules={[{ required: true, message: 'Choisir un objet' }]}
-              >
-                <SelecteurObjet genres={r.genre.split('|')} molette={r.molette} />
-              </Form.Item>
-            ))}
-            {modele.canal && (
-              <Form.Item name="canal" label="Canal de la molette">
-                <Select options={[1, 2, 3].map((c) => ({ value: c, label: `Canal ${c}` }))} style={{ width: 140 }} />
-              </Form.Item>
-            )}
-            {modele.touche && (
-              <Form.Item name="touche" label="Touche du bouton">
-                <Select
-                  options={[
-                    { value: 0, label: 'Toutes les touches' },
-                    ...[1, 2, 3, 4, 5].map((t) => ({ value: t, label: `Touche ${t}` })),
-                  ]}
-                  style={{ width: 200 }}
-                />
-              </Form.Item>
-            )}
+            {modele && champsRoles(modele)}
           </>
         )}
+
+        {depart === 'besoin' && modele && besoin && (
+          <>
+            {rolesListe.length > 0 && (
+              <Form.Item label="Appareils (décocher ceux à laisser de côté)">
+                <Checkbox.Group
+                  value={rolesListe.map(([r]) => r).filter((r) => !exclus.includes(r))}
+                  onChange={(v) => setExclus(rolesListe.map(([r]) => r).filter((r) => !v.includes(r)))}
+                >
+                  <Space wrap>
+                    {rolesListe.map(([r, id]) => (
+                      <Checkbox key={r} value={r}>
+                        {libelleObjet(parId[id], id)}
+                      </Checkbox>
+                    ))}
+                  </Space>
+                </Checkbox.Group>
+              </Form.Item>
+            )}
+            {champsRoles(modele)}
+          </>
+        )}
+
         <Typography.Text type="secondary">
           L’automatisme est créé <b>en observation</b> : il tourne et journalise, sans rien envoyer.
-          {programme && !source && ' L’éditeur de blocs s’ouvre ensuite.'}
+          {programme && depart === 'modele' && ' L’éditeur de blocs s’ouvre ensuite.'}
         </Typography.Text>
       </Form>
     </Modal>
@@ -800,6 +1059,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
         ouvert={creation}
         fermer={() => setCreation(false)}
         existants={liste.automatismes.map((a) => a.id)}
+        auts={liste.automatismes}
         source={source}
         programme={programmes}
       />

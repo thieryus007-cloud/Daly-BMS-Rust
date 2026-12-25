@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, Genre, EVENEMENTS_PAR_DEFAUT};
+use crate::besoins;
 use crate::changements;
 use crate::config::Config;
 use crate::executeur::Executeur;
@@ -77,6 +78,8 @@ pub enum Requete {
     Sante,
     Objets,
     Lieux,
+    /// Pré-liste des besoins, calculée en direct (catalogue, lieux, automatismes en place).
+    Besoins,
     /// `qui` : origine de l'appel (page, adresse, navigateur), auteur du changement publié.
     EcrireLieux { lieux: Value, qui: String },
     Liste,
@@ -1704,6 +1707,11 @@ impl Runtime {
                 }
             }
             Requete::Lieux => serde_json::to_value(&self.lieux).map_err(|e| ErreurApi::new(500, e.to_string())),
+            Requete::Besoins => {
+                let vues: Vec<besoins::AutVue> =
+                    self.auts.values().map(|x| besoins::AutVue { meta: &x.a.meta, genre: x.a.genre, contenu: &x.a.contenu }).collect();
+                Ok(Value::Array(besoins::calculer(&self.catalogue, &self.lieux, &self.config.controle, &vues)))
+            }
             Requete::Historique { objet, cle, debut, fin, limite } => {
                 let h = self.historique.as_ref().ok_or_else(|| ErreurApi::new(503, "historique des états indisponible"))?;
                 Ok(json!({

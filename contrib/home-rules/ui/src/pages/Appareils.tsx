@@ -7,6 +7,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Descriptions,
   Drawer,
   Input,
@@ -97,10 +98,17 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
   const [nouvelle, setNouvelle] = useState<{ nom: string; genre: 'piece' | 'exterieur'; etage?: string } | null>(null);
   const [enCours, setEnCours] = useState(false);
   const points = usePoints(o);
+  // Prise que home-rules peut couper : délestage et marche sur surplus solaire (pré-liste).
+  const prisePilotable = o.genre === 'prise' && o.commandable && !o.protege;
+  const nonEssAvant = !!lieux.non_essentiels?.includes(o.id);
+  const [nonEss, setNonEss] = useState(nonEssAvant);
 
   const nomPropre = nom.trim();
   const modifie =
-    nomPropre !== (lieux.noms?.[o.id] ?? '') || (zone ?? '') !== (lieux.affectations[o.id] ?? '') || !!nouvelle;
+    nomPropre !== (lieux.noms?.[o.id] ?? '') ||
+    (zone ?? '') !== (lieux.affectations[o.id] ?? '') ||
+    !!nouvelle ||
+    nonEss !== nonEssAvant;
   const etagesTries = useMemo(() => [...lieux.etages].sort((a, b) => b.niveau - a.niveau), [lieux.etages]);
 
   const enregistrer = async () => {
@@ -124,8 +132,12 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
     }
     if (cible) affectations[o.id] = cible;
     else delete affectations[o.id];
+    const ne = new Set(lieux.non_essentiels ?? []);
+    if (nonEss) ne.add(o.id);
+    else ne.delete(o.id);
+    const non_essentiels = [...ne].sort();
     setEnCours(true);
-    const ok = await enregistrerLieux(definitif({ ...lieux, zones, affectations, noms }), 'Appareil enregistré');
+    const ok = await enregistrerLieux(definitif({ ...lieux, zones, affectations, noms, non_essentiels }), 'Appareil enregistré');
     setEnCours(false);
     if (ok) setNouvelle(null);
   };
@@ -201,6 +213,18 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
           </Space>
         )}
       </div>
+      {prisePilotable && (
+        <div className="hr-fiche-ligne">
+          <span className="hr-fiche-ligne__etiquette">Usage</span>
+          <Checkbox checked={nonEss} onChange={(e) => setNonEss(e.target.checked)}>
+            Non essentielle{' '}
+            <Typography.Text type="secondary" className="hr-petit">
+              (proposée au délestage de nuit et à la marche sur surplus solaire, page Automatismes › Nouveau ›
+              Besoin proposé)
+            </Typography.Text>
+          </Checkbox>
+        </div>
+      )}
       <Space>
         <Button
           type="primary"
@@ -216,6 +240,7 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
             setNom(lieux.noms?.[o.id] ?? '');
             setZone(lieux.affectations[o.id]);
             setNouvelle(null);
+            setNonEss(nonEssAvant);
           }}
         >
           Annuler les modifications
