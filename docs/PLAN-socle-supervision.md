@@ -557,6 +557,10 @@ légèrement négatif.
     diagnostic (N4) ;
   - toutes les pages de daly-bms-server (gabarit `base.html`) et de home-rules (interface et
     éditeur de programmes) l'affichent ; chaque page du menu répond (22 adresses) ;
+  - une icône devant chaque page des menus ; c'est la seule navigation : daly-bms-server n'a
+    plus de barre latérale (0b321ab, installé le 25/12 à 09:37 UTC, sauvegarde
+    `daly-bms-server.bak-20261225-avant-barre-icones`), l'état du flux temps réel et la qualité
+    des sources sont dans la barre du haut de ses pages ;
   - police Inter, la même que l'interface de daly-bms-server, servie localement ;
   - pastille du groupe Alarmes : alarmes à traiter, rouge s'il y en a une critique.
 - **Page Changements** (home-rules, `#/changements`) : tous les `changement` du collecteur,
