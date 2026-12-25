@@ -265,6 +265,18 @@
             "config": {}
           }
         }
+      },
+      "bb000000-0000-4000-8000-00000000001d": {
+        "name": "Not",
+        "lib": "core",
+        "label": "Pas de cycle en cours",
+        "inputs": {}
+      },
+      "bb000000-0000-4000-8000-00000000001e": {
+        "name": "And",
+        "lib": "core",
+        "label": "Créneau ouvert et machine à l'arrêt",
+        "inputs": {}
       }
     },
     "links": {
@@ -417,8 +429,8 @@
       },
       "bb000000-0000-4000-9000-00000000001a": {
         "id": "bb000000-0000-4000-9000-00000000001a",
-        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000007",
-        "sourceBlockPinName": "out0",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-00000000001e",
+        "sourceBlockPinName": "out",
         "targetBlockUuid": "bb000000-0000-4000-8000-00000000001a",
         "targetBlockPinName": "in"
       },
@@ -435,6 +447,27 @@
         "sourceBlockPinName": "texte",
         "targetBlockUuid": "bb000000-0000-4000-8000-00000000001c",
         "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-00000000001d": {
+        "id": "bb000000-0000-4000-9000-00000000001d",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000006",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001d",
+        "targetBlockPinName": "in"
+      },
+      "bb000000-0000-4000-9000-00000000001e": {
+        "id": "bb000000-0000-4000-9000-00000000001e",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out0",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001e",
+        "targetBlockPinName": "in1"
+      },
+      "bb000000-0000-4000-9000-00000000001f": {
+        "id": "bb000000-0000-4000-9000-00000000001f",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-00000000001d",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001e",
+        "targetBlockPinName": "in2"
       }
     },
     "version": 1
@@ -442,7 +475,7 @@
   "santuario": {
     "id": "lave-linge-programme",
     "nom": "Lave-linge : départ conseillé (plan du planificateur)",
-    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (comme lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change. Réglages (curseurs, valeurs de départ = celles d'origine) : cycle lancé au-dessus de 50 W, fini sous 3 W depuis 3 min, au plus un message toutes les 12 h ; affichages : courbe et valeur de la puissance, cycle en cours, créneau ouvert, départ conseillé, situation, plan.",
+    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (comme lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change. Réglages (curseurs, valeurs de départ = celles d'origine) : cycle lancé au-dessus de 50 W, fini sous 3 W depuis 3 min, au plus un message toutes les 12 h ; affichages : courbe et valeur de la puissance, cycle en cours, créneau ouvert, départ conseillé (créneau ouvert et machine à l'arrêt), situation, plan.",
     "etat": "observation",
     "objets": {
       "lave_linge": "matter:3"

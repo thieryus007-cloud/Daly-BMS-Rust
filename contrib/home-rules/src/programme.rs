@@ -2751,7 +2751,7 @@ mod tests {
         f["santuario"]["objets"] = json!({"lave_linge": "matter:94"});
         let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
         let mut p = f["programme"].take();
-        let (mut plan, mut dt) = (String::new(), String::new());
+        let (mut plan, mut dt, mut depart) = (String::new(), String::new(), String::new());
         for (k, b) in p["blocks"].as_object_mut().unwrap() {
             match b["name"].as_str() {
                 Some("Plan") => {
@@ -2762,10 +2762,11 @@ mod tests {
                     b["inputs"]["version"]["value"] = json!(1);
                     dt = k.clone();
                 }
+                Some("Led") if b["label"] == "Départ conseillé maintenant" => depart = k.clone(),
                 _ => {}
             }
         }
-        assert!(!plan.is_empty() && !dt.is_empty(), "blocs de l'exemple");
+        assert!(!plan.is_empty() && !dt.is_empty() && !depart.is_empty(), "blocs de l'exemple");
         let t = (maintenant_ms() / 1000) as i64;
         noter_plan("essai-lave-linge", plan_essai(t - 60, t - 900, t + 86_400, json!([{"debut_ts": t + 3600, "fin_ts": t + 7200, "puissance_w": 1550}])).to_string().as_bytes());
         objet("matter:94", json!({"on": true, "power_w": 0.4}));
@@ -2780,12 +2781,18 @@ mod tests {
         let (id, message, _) = notification(&mut rx, Duration::from_secs(8)).await.expect("notification à l'ouverture du créneau");
         let attendu = format!("🧺 Lave-linge : départ conseillé maintenant (créneau {}–{}).", heure_locale(t - 60), heure_locale(t + 900));
         assert_eq!((id.as_str(), message), ("lave-linge-lm", attendu));
-        // Cycle lancé : situation notée dans le créneau, pas d'autre notification.
+        // Voyant « Départ conseillé maintenant » : créneau ouvert, machine à l'arrêt.
+        let d = lm.lire("lave-linge-lm").await.unwrap();
+        assert_eq!(d["blocks"][&depart]["outputs"]["out"]["value"], json!(true), "{d}");
+        // Cycle lancé : situation notée dans le créneau, pas d'autre notification, voyant
+        // éteint (le créneau reste ouvert).
         objet("matter:94", json!({"on": true, "power_w": 1550.0}));
         assert!(notification(&mut rx, Duration::from_millis(3000)).await.is_none(), "une seule notification");
         let d = lm.lire("lave-linge-lm").await.unwrap();
         assert_eq!(d["blocks"][&dt]["outputs"]["out2"]["value"], json!("cycle en cours, dans le créneau conseillé"), "{d}");
         assert_eq!(d["blocks"][&dt]["outputs"]["out1"]["value"], json!(""));
+        assert_eq!(d["blocks"][&dt]["outputs"]["out0"]["value"], json!(true), "créneau ouvert");
+        assert_eq!(d["blocks"][&depart]["outputs"]["out"]["value"], json!(false), "voyant pendant le cycle {d}");
         lm.arreter("lave-linge-lm").await;
         noter_plan("essai-lave-linge", b"");
     }
