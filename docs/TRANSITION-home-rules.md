@@ -99,8 +99,9 @@ Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, 
 120/min au total ; cascade 3. 40 objets connus (Matter, BLE, 8 objets MQTT et le MPPT global,
 § 3.5 ; aucun objet MQTT commandable), `/api/sante` → `telegram: true`, `mqtt: true`,
 `arme: true`. Décisions publiées (retenues) sur `santuario/home-rules/decision/lg:chauffe-eau`
-et `…/toshiba:Shorai-31`, `-32`, `-33` (§ 5), en observation : `energy-manager` les lit, ses
-interrupteurs (`water_heater.pilote`, `toshiba_ac.pilotes`) sur `energy-manager`.
+et `…/toshiba:Shorai-31`, `-32`, `-33` (§ 5) : `energy-manager` applique celles des trois
+Shorai (`toshiba_ac.pilotes` : les trois unités en `automatismes`, programmes actifs) et lit
+seulement celle du chauffe-eau (`water_heater.pilote` sur `energy-manager`).
 
 Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autre n'en dépend).
 
@@ -119,7 +120,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `surveillance-froid` (A6) | **actif** | Frigo 3 `matter:8`, P3 `matter:25` | `disponible` = false pendant 1800 s ; `power_w` < 1 pendant 7200 s | Telegram, jamais de commande |
 | `chauffe-eau-programme` (prioritaire) | observation (version 68) | SmartShunt, MultiPlus, irradiance, chauffe-eau LG, MPPT global ; plan `santuario/plan/chauffe-eau` | programme continu | bloc `Plan` (créneau du planificateur) et bloc `DecisionTable` → table `chauffe-eau-observation` version 66 : règle d'`energy-manager` (voulu, écart avec le mode relu), puis plan (hors créneau, HEAT_PUMP devient VACATION) ; journal : décision, raison, écart, texte du plan ; bloc `Decision` : décision publiée sur `…/decision/lg:chauffe-eau` ; aucune action ; curseurs SOC minimum, irradiance minimale, cuve chaude, entrée et maintien du TURBO, case « Suivre le plan » ; affichages : jauges SOC et cuve, irradiance, graphe SOC et cuve, voyants du plan et de l'écart, mode publié, raison, note |
 | `chauffe-eau-observation` (prioritaire) | inactif (table de `chauffe-eau-programme`) | idem | toutes les 300 s ; changement de `mode` du chauffe-eau | 16 cas de test (dont 5 avec le plan, 2 avec les réglages) ; réglages des curseurs du programme (entrée `reglage`), sinon ceux d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %) ; un réglage différent est noté au journal ; donne aussi `mode_voulu` (décision publiée) en texte |
-| `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | observation | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | versions 74, 75, 76 ; table `shorai-decision` v67 → `DeadbandP` (relance, état repris au redémarrage) → même table, avec le bloc `Plan` (plan `santuario/plan/shorai`) : décision (action et réglages comme `energy-manager` ; pendant un créneau de préchauffage, consigne du curseur, 22 °C, dans un créneau de marche à consigne plus basse ; case « Préchauffage du plan »), comparaison avec son texte (journal : écart, consigne, décision, délestage ; note avec le texte du plan) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action ; affichages : jauge et graphe de la température de régulation avec les seuils du créneau, voyants relance, préchauffage, écart, délestage, décision, puissance des trois Shorai sur 15 min (jauge et graphe) ; seuils et créneaux réglés sur la page Toshiba |
+| `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | **actif** (depuis le 25/12 : Shorai-33 08:26, Shorai-31 08:32, Shorai-32 08:36 UTC ; décision appliquée par `energy-manager`, garde-fous de sa règle gardés) | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | versions 74, 75, 76 ; table `shorai-decision` v67 → `DeadbandP` (relance, état repris au redémarrage) → même table, avec le bloc `Plan` (plan `santuario/plan/shorai`) : décision (action et réglages comme `energy-manager` ; pendant un créneau de préchauffage, consigne du curseur, 22 °C, dans un créneau de marche à consigne plus basse ; case « Préchauffage du plan »), comparaison avec son texte (journal : écart, consigne, décision, délestage ; note avec le texte du plan) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action ; affichages : jauge et graphe de la température de régulation avec les seuils du créneau, voyants relance, préchauffage, écart, délestage, décision, puissance des trois Shorai sur 15 min (jauge et graphe) ; seuils et créneaux réglés sur la page Toshiba |
 | `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 28 cas de test (dont 8 avec le plan) ; consigne de préchauffage et préchauffage suivi des curseurs du programme (entrée `reglage`), sinon 22 °C et oui ; sorties `t_regulee`, `seuil_bas`, `seuil_haut` pour les affichages |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 
@@ -463,8 +464,9 @@ messages seulement en actif.
    phases 1 (socle, § 5 « Programmes Logic-Mesh »), 2 (bloc `DecisionTable`, § 5) et 3
    (état des blocs à mémoire, § 5) validées et installées en production le 22/12 (§ 3.1).
    **Phase 4** : les programmes remplacent les graphes (§ 3.2) — `bouilloire-programme`
-   actif, `chauffe-eau-programme` et `shorai-31/32/33-programme` en observation à côté
-   d'`energy-manager`, qui pilote (décisions publiées : point 7). Reste : relevés des écarts avec `energy-manager`, les
+   et `shorai-31/32/33-programme` actifs (`energy-manager` applique la décision des Shorai
+   avec ses garde-fous), `chauffe-eau-programme` en observation à côté d'`energy-manager`,
+   qui pilote le chauffe-eau (décisions publiées : point 7). Reste : relevés des écarts avec `energy-manager`, les
    métriques vers Grafana (quand le nouvel ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
    `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
@@ -487,14 +489,14 @@ messages seulement en actif.
    `energy-manager` (sur `energy-manager` ; décision appliquée seulement si `etat` = `actif`
    et de moins de 180 s, garde-fous gardés, retour automatique à ses règles sinon ;
    docs/app-energy-manager.md § 4.4) ; Shorai : plan de préchauffage dans la décision (bloc
-   `Plan`) et interrupteur par unité `toshiba_ac.pilotes` (toutes sur `energy-manager` ;
-   mêmes conditions, garde-fous de la règle gardés ; toshiba-mise-en-service-shorai.md
-   § 8.2). Ensuite : relevé de parité, 3 jours sans écart
-   inexpliqué par appareil (journal des programmes : `ecart` ; un écart de régulation de
-   moins de 20 min vient de la durée minimale entre deux bascules d'`energy-manager`) ;
-   bascule du chauffe-eau sur décision de l'utilisateur, avec un essai de retour ; puis
-   bascule des Shorai un appareil à la fois (Shorai-33, 31, 32) ; règles
-   d'`energy-manager` gardées en secours. Consigne des Shorai : le firmware
+   `Plan`) et interrupteur par unité `toshiba_ac.pilotes` (les trois unités en
+   `automatismes` depuis le 25/12, essai de retour réussi pour chacune ; mêmes conditions,
+   garde-fous de la règle gardés ; toshiba-mise-en-service-shorai.md § 8.2). Ensuite :
+   relevé de parité, 3 jours sans écart inexpliqué par appareil (journal des programmes :
+   `ecart` ; un écart de régulation de moins de 20 min vient de la durée minimale entre deux
+   bascules d'`energy-manager`) ; bascule du chauffe-eau sur décision de l'utilisateur, avec
+   un essai de retour ; Shorai : 7 jours actifs sans écart inexpliqué, consommation suivie
+   (palier compris) ; règles d'`energy-manager` gardées en secours. Consigne des Shorai : le firmware
    `toshiba-suzumi-rs` relisait un réglage 100 ms après l'avoir écrit, trop tôt pour l'unité
    (pas de réponse) : la consigne publiée restait celle lue au démarrage de la carte.
    Correctif 1b42166 (relecture 500 ms après l'écriture, réglages relus toutes les 30 s)

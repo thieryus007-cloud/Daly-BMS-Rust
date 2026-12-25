@@ -315,8 +315,11 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   `pilotes = { Shorai-33 = "automatismes" }` sous `[energy_manager.toshiba_ac]` dans
   `/etc/daly-bms/config.toml`, puis
   `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"toshiba_ac"}'`
-  (pris en compte en 10 s au plus) ; retour : unité retirée de `pilotes`, puis même commande.
-  Seules les unités de `zones` sont acceptées.
+  (pris en compte en 10 s au plus) ; retour : unité retirée de `pilotes` (ou mise sur
+  `energy-manager`), puis même commande. Seules les unités de `zones` sont acceptées.
+  **En service** : `pilotes = { Shorai-31 = "automatismes", Shorai-32 = "automatismes",
+  Shorai-33 = "automatismes" }` depuis le 25/12 (programmes actifs) ; retour à la
+  configuration d'avant : `/etc/daly-bms/config.toml.bak-20261225-avant-pilote-33`.
 
 Technique :
 

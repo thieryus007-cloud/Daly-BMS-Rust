@@ -16,8 +16,8 @@ production du Pi5.
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
-> 4-5 et 7 sont en production, la phase 6 en observation pour le chauffe-eau, le lave-linge et
-> les Shorai
+> 4-5 et 7 sont en production, la phase 6 active pour les Shorai et en observation pour le
+> chauffe-eau et le lave-linge
 > (§ 6, « État de la phase … » ; critères de sortie vérifiables à partir du 31/12 pour la
 > phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé de l'observation,
 > puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la phase 8, en t'appuyant
@@ -429,7 +429,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **3. Journal et trace** (en production, critère au 31/12) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** (en production, critère au 08/01) | Service `planificateur` (prévision seule), MQTT et SQLite, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
-| **6. Plan vers automatismes** (chauffe-eau, lave-linge et Shorai en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
+| **6. Plan vers automatismes** (Shorai actifs ; chauffe-eau et lave-linge en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
@@ -620,8 +620,9 @@ installés à 18:05 UTC, table et programme créés juste après) :
   créneau, machine à l'arrêt, « 🧺 Lave-linge : départ conseillé maintenant (créneau …). »,
   au plus une fois en 12 h ; en observation, notée au journal sans être envoyée.
 
-Shorai en observation depuis le 24/12 (5d7c003 ; santuario-planificateur, home-rules et
-energy-manager installés à 19:12 UTC, table et programmes enregistrés à 19:50 UTC) :
+Shorai actifs depuis le 25/12 (5d7c003 installé le 24/12 à 19:12 UTC ; observation du 24/12
+19:50 UTC au 25/12 ; bascule une unité à la fois le 25/12 : Shorai-33 à 08:26, Shorai-31 à
+08:32, Shorai-32 à 08:36 UTC) :
 
 - **Plan** : le planificateur publie, retenu, `santuario/plan/shorai` (`nature`
   « prechauffage »). Un préchauffage de 3 h à 250 W de plus (le palier ECO bas mesuré,
@@ -636,18 +637,27 @@ energy-manager installés à 19:12 UTC, table et programmes enregistrés à 19:5
   valide ou unité à l'arrêt : consigne du créneau. L'écart est mesuré sur ce
   qu'energy-manager applique (consigne du créneau tant que l'unité suit ses règles).
 - **Programmes** `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme`
-  (versions 74, 75, 76) : bloc `Plan` relié à la table ; décisions publiées en observation sur
-  `santuario/home-rules/decision/toshiba:Shorai-3x` ; la note du journal donne le texte du
-  plan.
-- **energy-manager** : interrupteur par unité `toshiba_ac.pilotes`, vide (toutes les unités sur
-  ses règles). Une unité en `automatismes` suivrait la décision d'un automatisme actif de moins
-  de 180 s (action, mode, préréglage, puissance, consigne, ventilation), avec retour automatique
-  aux créneaux sinon. Budget de 900 W, délestage, relecture et 20 min au moins entre deux
-  bascules de préréglage restent appliqués dans tous les cas. Bascule à chaud par
-  `POST /api/rules/reload` avec `toshiba_ac` (`docs/toshiba-mise-en-service-shorai.md` § 8.2).
-- **À surveiller au premier essai actif** : à réglages ECO égaux, deux paliers ont été mesurés
-  (environ 255 W et environ 490 W, § 8.1) ; le palier haut est apparu après un passage à 21 °C
-  et peut persister après le retour à 20 °C.
+  (contenu des versions 74, 75, 76), actifs : bloc `Plan` relié à la table ; décisions
+  publiées sur `santuario/home-rules/decision/toshiba:Shorai-3x` ; la note du journal donne
+  le texte du plan.
+- **energy-manager** : `toshiba_ac.pilotes = { Shorai-31 = "automatismes", Shorai-32 =
+  "automatismes", Shorai-33 = "automatismes" }`. Chaque unité suit la décision de son
+  programme actif si elle a moins de 180 s (action, mode, préréglage, puissance, consigne,
+  ventilation), avec retour automatique aux créneaux sinon. Budget de 900 W, délestage,
+  relecture et 20 min au moins entre deux bascules de préréglage restent appliqués dans tous
+  les cas. Bascule à chaud par `POST /api/v1/em/rules/reload` avec `toshiba_ac`
+  (`docs/toshiba-mise-en-service-shorai.md` § 8.2) ; configuration d'avant :
+  `/etc/daly-bms/config.toml.bak-20261225-avant-pilote-33`.
+- **Essai de retour** (réussi pour chaque unité, sans commande envoyée ni redémarrage) : unité
+  remise sur `energy-manager` → statut des règles en 10 s ; de nouveau sur `automatismes` →
+  « décision de home-rules » en 5 s ; programme inactif (plus de publication) → retour aux
+  créneaux « décision périmée (183 à 189 s > 180 s) » ; programme de nouveau actif →
+  décision reprise en 10 s.
+- **À surveiller** : pendant un créneau de préchauffage du plan, les deux unités en marche
+  reçoivent la consigne de 22 °C. À réglages ECO égaux, deux paliers ont été mesurés (environ
+  255 W et environ 490 W, § 8.1) ; le palier haut est apparu après un passage à 21 °C et peut
+  persister après le retour à 20 °C ; au-delà de 900 W de moyenne, le budget déleste
+  Shorai-31.
 
 Réglages et affichages dans les programmes (ef4116d ; home-rules installé le 25/12 à
 06:20 UTC, tables et programmes enregistrés juste après) :
@@ -672,12 +682,11 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
   remis à `energy-manager`, puis décision coupée) ; 7 jours actifs sans écart inexpliqué ;
 - lave-linge (journal de `lave-linge-programme` : `situation`, `plan_texte`) : programme en
   actif, les messages partent sur Telegram ; essai de retour : plan coupé, « pas de conseil » ;
-- Shorai (journal des programmes : `decision`, `raison_decision`, `note` avec le texte du
-  plan), une unité à la fois : Shorai-33 (à l'arrêt), puis Shorai-31, puis Shorai-32
-  (priorité) ; programme en actif et `pilotes = { Shorai-3x = "automatismes" }` ; essai de
-  retour (unité remise sur `energy-manager`, puis décision coupée) ; consommation suivie sur la
-  vue de consommation, palier compris ;
-- puis prises Matter non protégées, une par une (§ 5.5).
+- Shorai (actifs ; journal des programmes : `decision`, `raison_decision`, `note` avec le
+  texte du plan) : 7 jours actifs sans écart inexpliqué, consommation suivie sur la vue de
+  consommation, palier compris ;
+- puis prises Matter non protégées, une par une (§ 5.5) : appareils branchés et seuils à
+  fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
