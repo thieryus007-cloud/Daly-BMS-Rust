@@ -17,10 +17,11 @@ production du Pi5.
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
 > 4-5 et 7 sont en production, la phase 6 active pour les Shorai, le chauffe-eau et le
-> lave-linge
+> lave-linge, les outils de brouillon et de simulation de la phase 8 en production
 > (§ 6, « État de la phase … » ; critères de sortie vérifiables à partir du 31/12 pour la
 > phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé de l'observation,
-> puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la phase 8, en t'appuyant
+> puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la phase 8 (brouillons
+> rédigés à la demande de l'utilisateur ; rejeu des programmes ; assistant intégré), en t'appuyant
 > sur ces contrats. Les
 > décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
@@ -431,7 +432,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** (Shorai, chauffe-eau et lave-linge actifs) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
-| **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+| **8. Brouillons IA** (outils en production) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
 **État de la phase 1.** En production depuis le 24/12 (832d143 ; home-rules installé à 07:06 UTC,
 daly-bms-server à 07:16 UTC) : registre de 56 objets (401 points conformes au contrat, dont 121
@@ -707,6 +708,28 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
   fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`, d'autres prises à
   venir). En attendant, modèles à copier dans la page Automatismes : bouton → marche/arrêt
   (toutes les touches ou une touche), présence → lampe (graphe, ou programme avec curseurs).
+
+**État de la phase 8.** Outils de brouillon et de simulation en production depuis le 25/12
+(9c42a5d ; home-rules, daly-bms-server et santuario-mcp installés à 11:00 UTC) :
+- historique des états des objets Matter et BLE et des appuis dans home-rules
+  (`historique.db`, 14 jours ; tenu depuis le 25/12 11:00 UTC) ;
+- rejeu d'un graphe (`POST /api/rejeu`, 14 jours au plus, moteur en service, hors de la tâche
+  du runtime) : actions et décision des garde-fous, par heure et par jour, objets partagés,
+  couverture des données ; bouton « rejouer » de la page Automatismes ;
+- simulation d'une règle d'alerte (`POST /api/v1/alerts/rules/simulate`) avec la machine
+  d'état du moteur ; bouton « Simuler » de la page Alertes ;
+- brouillons (`POST /api/brouillons`, `POST /api/v1/alerts/rules/drafts`) : toujours en
+  observation, demande et explication gardées avec la version ; refus côté serveur (objet
+  inconnu ou protégé, cas de test en échec, identifiant d'un automatisme ou d'une règle en
+  service, 20 brouillons en attente) ; activation seulement depuis une page (403 sinon) ;
+  badge « brouillon IA » dans les deux pages ;
+- santuario-mcp : `simuler_brouillon`, `creer_brouillon_automatisme`, `creer_brouillon_alerte`
+  (20 brouillons par jour ; aucune activation).
+
+Le moteur d'alertes PromQL est en observation (`notify = false`) : une règle activée par
+l'utilisateur ne notifie qu'une fois cette case cochée. Reste : les 5 automatismes et
+5 alertes rédigés à la demande de l'utilisateur, simulés et activés par lui (critère de
+sortie) ; rejeu des programmes Logic-Mesh ; assistant intégré (§ 5.7 B, crédit Anthropic).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
