@@ -1078,6 +1078,11 @@ enregistrement. Une règle en observation ne notifie jamais, même avec `notify 
   instantanée lit le dernier point des 5 dernières minutes. Une règle PromQL réagit donc jusqu'à
   « intervalle d'écriture + `interval_secs` » après la règle native correspondante, et ne voit
   pas un dépassement plus court que l'intervalle d'écriture.
+- **Séries lentes** : une série écrite toutes les 5 min environ (sources d'`energy-manager`,
+  comme `wh_current_temp_c`) manque parfois une minute ; la série absente efface l'instance et
+  relance `for_secs`. Pour une durée longue, lisser sur une fenêtre plus longue que ces trous :
+  `max_over_time(…[15m])` pour une règle `below`, `min_over_time(…[15m])` pour une règle
+  `above` (la condition doit tenir sur toute la fenêtre).
 - **Journal et état** : chaque transition est journalisée (`origin = 'promql'`, étiquettes dans
   `labels`) et l'état persiste dans `alert_state` (§6.1 bis).
 

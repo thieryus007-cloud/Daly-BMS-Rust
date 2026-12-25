@@ -123,10 +123,16 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `shorai-31-programme`, `shorai-32-programme`, `shorai-33-programme` (prioritaires) | **actif** (depuis le 25/12 : Shorai-33 08:26, Shorai-31 08:32, Shorai-32 08:36 UTC ; décision appliquée par `energy-manager`, garde-fous de sa règle gardés) | `clim` = l'unité, `autre1`/`autre2` = les deux autres, `budget` = `toshiba:budget` | programme continu | versions 74, 75, 76 ; table `shorai-decision` v67 → `DeadbandP` (relance, état repris au redémarrage) → même table, avec le bloc `Plan` (plan `santuario/plan/shorai`) : décision (action et réglages comme `energy-manager` ; pendant un créneau de préchauffage, consigne du curseur, 22 °C, dans un créneau de marche à consigne plus basse ; case « Préchauffage du plan »), comparaison avec son texte (journal : écart, consigne, décision, délestage ; note avec le texte du plan) ; bloc `Decision` : publiée sur `…/decision/toshiba:Shorai-3x` ; aucune action ; affichages : jauge et graphe de la température de régulation avec les seuils du créneau, voyants relance, préchauffage, écart, délestage, décision, puissance des trois Shorai sur 15 min (jauge et graphe) ; seuils et créneaux réglés sur la page Toshiba |
 | `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 28 cas de test (dont 8 avec le plan) ; consigne de préchauffage et préchauffage suivi des curseurs du programme (entrée `reglage`), sinon 22 °C et oui ; sorties `t_regulee`, `seuil_bas`, `seuil_haut` pour les affichages |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
+| `presence-sdb3` (brouillon IA) | observation | Présence-sdb-3 `matter:16`, Lumière SDB3 `matter:18` | `occupied` = true ; `occupied` = false pendant 300 s | allume si `illuminance_lx` < 50, éteint |
+| `molette-b2-canal1` (brouillon IA) | observation | molette B2 vert `matter:28` canal 1 → Lumière Viviana `matter:6` | appui de bouton, canal 1 | comme `molette-b1-canal1` |
+| `veilleuse-nanoleaf` (brouillon IA) | observation | Nanoleaf L1 `matter:26` | coucher du soleil ; 23:30 | `brightness` 30 ; `off` |
+| `piles-faibles` (brouillon IA) | observation | 10 détecteurs de présence (`matter:4`, `9` à `17`), 3 capteurs BLE | `battery_pct` < 15 ; `battery_low` = 1 | Telegram, au plus un par capteur et par jour (variable `pile_<rôle>`) |
+| `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
 avec leurs cas de test (20 fichiers, 114 tests sur 114 avec `home-rules verifier exemples/*.json`) ;
-le service en a 19 (10 actifs, 1 en observation, 8 inactifs). Une seule règle en service par
+le service en a 24 (10 actifs, 6 en observation dont les 5 brouillons de l'IA, 8 inactifs ;
+les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
 Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
 Règles d'`energy-manager` reprises (décision de l'utilisateur du 23/12 : chauffe-eau LG et
@@ -484,8 +490,9 @@ messages seulement en actif.
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
    affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) en production
    depuis le 23/12 08:32 UTC.
-4. Liaisons des autres boutons (B1 canaux 2-3, B2 `matter:28`, B3 `matter:29`) : choix de
-   l'utilisateur, dans l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe).
+4. Liaisons des autres boutons (B1 canaux 2-3, B3 `matter:29`) : choix de l'utilisateur, dans
+   l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe) ; B2 `matter:28` canal 1 :
+   brouillon `molette-b2-canal1` en observation (§ 3.2).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
    reste à fixer avec l'utilisateur les prises non essentielles (P1 `matter:22`, P2
    `matter:23`, P4 `matter:24`) et les seuils (délestage la nuit sous un SOC, marche sur
@@ -521,6 +528,12 @@ messages seulement en actif.
    toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
    « identique ». Retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
    `sudo systemctl restart energy-manager`.
+8. **Pré-listes d'automatismes et de tables de décision** (demande de l'utilisateur du 25/12) :
+   analyser les automatismes et les tables de décision en place ; analyser les besoins
+   possibles à partir de l'ensemble des appareils en place et de l'onglet Automatismes ; en
+   tirer deux pré-listes (ce qui est en place, réutilisable ; besoins possibles) ; dans
+   l'onglet Automatismes, proposer en plus de la création d'un automatisme ou d'une table de
+   décision le choix dans ces pré-listes (les « modèles à copier » existants en sont une base).
 
 ## 7. Opérations courantes
 
