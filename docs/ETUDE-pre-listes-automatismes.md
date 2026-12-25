@@ -5,7 +5,7 @@ tables de décision. Analyser les besoins possibles à partir de l'ensemble des 
 et dans l'onglet Automatismes, faire les deux pré-listes et proposer, en plus de la création d'un
 nouvel automatisme ou d'une table de décision, la possibilité de choisir parmi ces pré-listes. »
 
-Statut : analyse ; rien n'est implémenté. Décisions attendues au § 6.
+Statut : décisions de l'utilisateur prises le 25/12 (§ 6) ; réalisation en cours (§ 5).
 
 ## 1. Ce qui est en place
 
@@ -79,16 +79,16 @@ situation, message ; pour M10) et `shorai-decision` (rôles `clim`, `autre1`, `a
 | Éclairage | Présence → lampe, salle de bain étage 3 | `matter:16` → Lumière SDB3 | M3 | brouillon `presence-sdb3` |
 | Éclairage | Extinction générale à heure fixe (un étage ou toute la maison) | lampes (action de groupe `genre`) | nouveau (heure + groupe) | possible |
 | Éclairage | Réveil progressif dans une chambre | Lumière Thiery, Lumière Viviana | nouveau (heure + paliers par minuterie) | à préciser (heures, paliers) |
-| Boutons | B2 vert → Éclairage SDB2 (même pièce) | `matter:28` → `matter:7` | M2 | possible ; le brouillon `molette-b2-canal1` relie B2 à Lumière Viviana (autre étage) |
-| Boutons | B3 rouge → Lumière Viviana (même pièce) | `matter:29` → `matter:6` | M2 | possible |
+| Boutons | B2 vert → Éclairage SDB2 (même pièce) | `matter:28` → `matter:7` | M2 | brouillon `molette-b2-canal1` |
+| Boutons | B3 rouge → Lumière Viviana (même pièce) | `matter:29` → `matter:6` | M2 | brouillon `molette-b3-canal1` |
 | Boutons | B1 canaux 2 et 3, autres touches du BILRESA : scènes (éteindre l'étage, mode nuit) | `matter:27`, `matter:5` | M1, M2 | à préciser (scènes voulues) |
 | Confort | Trop froid la nuit, chambre 1 | Temperature-31 | M9 | possible |
 | Confort | Humidité élevée → « aérer » | Temperature-31, Temperature-32 (`humidity_pct`) | M9 (variante humidité) | à préciser (seuil) |
-| Confort | Porte ouverte pendant le chauffage, chambres 1 et 2 étage 3 | capteur de porte + Shorai de la pièce | nouveau | à préciser (porte ouverte à déduire de l'orientation : angle de référence porte fermée) |
-| Appareils | Fin de cycle des appareils sur P1, P2, P4 | `matter:22`, `23`, `24` | M5 | bloqué (appareils branchés inconnus) |
-| Appareils | Délestage la nuit sous un SOC | P1, P2, P4 | nouveau | bloqué (prises non essentielles à désigner) |
-| Appareils | Marche sur surplus solaire | P1, P2, P4 | nouveau (le chauffe-eau d'`energy-manager` reste prioritaire) | bloqué (idem) |
-| Appareils | Veille anormale ou coupure de veille | P1, P2, P4 | nouveau | bloqué (idem) |
+| Confort | Porte ouverte pendant le chauffage, chambres 1 et 2 étage 3 | capteur de porte + Shorai de la pièce | nouveau | en essai (porte ouverte déduite de l'orientation, angle porte fermée de chaque porte ; capteurs encore en essai) |
+| Appareils | Fin de cycle des appareils sur P1, P2, P4 | `matter:22`, `23`, `24` | M5 | à préciser (appareil branché) |
+| Appareils | Délestage la nuit sous un SOC | prises non essentielles (P1, P2, P4) | nouveau | possible |
+| Appareils | Marche sur surplus solaire | prises non essentielles (P1, P2, P4) | nouveau (le chauffe-eau d'`energy-manager` reste prioritaire) | possible |
+| Appareils | Veille anormale ou coupure de veille | prises non essentielles (P1, P2, P4) | nouveau | à préciser (seuil de veille selon l'appareil branché) |
 | Surveillance | Appareil Matter injoignable plus de 30 min (lampes, détecteurs, boutons) | tous les objets Matter non protégés | M7 | possible (plusieurs lampes peuvent rester injoignables des heures sans signalement) |
 | Surveillance | Pile faible des boutons, sondes et du Thingy | `matter:5`, `27`, `28`, `30`, `31`, `20` (`battery_pct`) | M8 | possible |
 | Surveillance | Capteur BLE muet plus d'une heure | 3 capteurs BLE (`disponible`, `age_s`) | M7 | possible |
@@ -113,25 +113,33 @@ La fenêtre « Nouveau » propose trois départs :
 Même principe pour **Nouvelle table de décision** : « Vide », « Conseil sur plan »
 (`lave-linge-conseil`), « Décision d'une unité Toshiba » (`shorai-decision`).
 
-Réalisation proposée :
+Réalisation :
 
-- modèles en JSON dans `exemples/modele-*.json`, vérifiés par les tests du service (comme
-  `modele-presence-lampe.json` aujourd'hui), avec pour chaque rôle son genre et ses réglages
-  modifiables ; route `GET /api/modeles` ; `modeles.ts` devient un client de cette route ;
-- besoins calculés par home-rules (catalogue, lieux, automatismes en place), route
-  `GET /api/besoins`, aussi lisible par santuario-mcp : un brouillon de l'IA peut partir d'un
-  besoin ;
-- étapes : (1) modèles M1 à M9 en JSON et route ; (2) départ « Reprendre » dans la page ;
-  (3) règles des besoins et route ; (4) départ « Besoin proposé » ; (5) tables ; (6) outil
-  MCP `lister_besoins`.
+- **Prises non essentielles** : ensemble `non_essentiels` de `lieux.json`, case « Non
+  essentielle » de la fiche d'une prise (page Appareils) ; une nouvelle prise cochée entre
+  dans les besoins de délestage et de surplus sans changer la configuration.
+- **Modèles** : nouveaux modèles de graphe dans `exemples/modele-*.json`, vérifiés par les
+  tests du service comme `modele-presence-lampe.json` (veilleuse, fin de cycle, injoignable,
+  pile faible, seuil de température, extinction à heure fixe, délestage, surplus) ; les
+  modèles à plusieurs objets (injoignable, pile faible, délestage, surplus) reçoivent leurs
+  rôles du besoin.
+- **Pré-liste 1** (« Reprendre un automatisme en place ») : calculée dans la page à partir des
+  automatismes et des tables en service, rangés par famille ; chaque rôle se relie à un objet
+  du même genre ; création en observation, cas de test exécutés.
+- **Pré-liste 2** (« Besoin proposé ») : calculée en direct par home-rules
+  (`GET /api/besoins` : catalogue, lieux, prises non essentielles, automatismes en place),
+  avec la raison, l'état (possible, à préciser, en essai) et le modèle pré-rempli.
+- **Alertes** : mêmes pré-listes dans la page Alertes de daly-bms-server (« Reprendre une
+  règle en place », « Besoin proposé » calculé à partir des métriques présentes et des règles
+  en place, `GET /api/v1/alerts/besoins`) ; une règle créée ainsi part en observation.
+- Ensuite : outil MCP `lister_besoins` (un brouillon de l'IA peut partir d'un besoin).
 
-## 6. Décisions de l'utilisateur
+## 6. Décisions de l'utilisateur (25/12)
 
-1. Pré-liste 2 calculée en direct à partir des appareils (elle suit les nouvelles prises ;
-   recommandé) ou liste figée, relue une fois.
-2. Capteurs de porte : déduire « ouverte » de l'orientation (fixer l'angle porte fermée de
-   chaque porte) ?
-3. Appareils branchés sur P1, P2, P4 et prises non essentielles : débloquent quatre besoins.
-4. Boutons : B2 vert → Éclairage SDB2 et B3 rouge → Lumière Viviana (le brouillon
-   `molette-b2-canal1` serait alors corrigé) ?
-5. Règles d'alerte dans les mêmes pré-listes (page Alertes) ou automatismes seulement ?
+1. Pré-liste des besoins **calculée en direct** à partir des appareils.
+2. Portes : « ouverte » déduite de l'orientation, **plus tard** : les capteurs sont encore en
+   essai.
+3. P1, P2, P4 : **non essentielles** (appareils branchés non précisés).
+4. Boutons : **B2 vert → Éclairage SDB2**, **B3 rouge → Lumière Viviana** (brouillons
+   `molette-b2-canal1` et `molette-b3-canal1`).
+5. **Alertes incluses** dans les pré-listes.

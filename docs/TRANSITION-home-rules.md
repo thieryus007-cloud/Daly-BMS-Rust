@@ -124,14 +124,15 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `shorai-decision` (prioritaire) | inactif (table des trois programmes Shorai) | idem | — | 28 cas de test (dont 8 avec le plan) ; consigne de préchauffage et préchauffage suivi des curseurs du programme (entrée `reglage`), sinon 22 °C et oui ; sorties `t_regulee`, `seuil_bas`, `seuil_haut` pour les affichages |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 | `presence-sdb3` (brouillon IA) | observation | Présence-sdb-3 `matter:16`, Lumière SDB3 `matter:18` | `occupied` = true ; `occupied` = false pendant 300 s | allume si `illuminance_lx` < 50, éteint |
-| `molette-b2-canal1` (brouillon IA) | observation | molette B2 vert `matter:28` canal 1 → Lumière Viviana `matter:6` | appui de bouton, canal 1 | comme `molette-b1-canal1` |
+| `molette-b2-canal1` (brouillon IA) | observation | molette B2 vert `matter:28` canal 1 → Éclairage SDB2 `matter:7` (aussi piloté par `presence-sdb2`) | appui de bouton, canal 1 | comme `molette-b1-canal1` |
+| `molette-b3-canal1` (brouillon IA) | observation | molette B3 rouge `matter:29` canal 1 → Lumière Viviana `matter:6` | appui de bouton, canal 1 | comme `molette-b1-canal1` |
 | `veilleuse-nanoleaf` (brouillon IA) | observation | Nanoleaf L1 `matter:26` | coucher du soleil ; 23:30 | `brightness` 30 ; `off` |
 | `piles-faibles` (brouillon IA) | observation | 10 détecteurs de présence (`matter:4`, `9` à `17`), 3 capteurs BLE | `battery_pct` < 15 ; `battery_low` = 1 | Telegram, au plus un par capteur et par jour (variable `pile_<rôle>`) |
 | `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
 avec leurs cas de test (20 fichiers, 114 tests sur 114 avec `home-rules verifier exemples/*.json`) ;
-le service en a 24 (10 actifs, 6 en observation dont les 5 brouillons de l'IA, 8 inactifs ;
+le service en a 25 (10 actifs, 7 en observation dont les 6 brouillons de l'IA, 8 inactifs ;
 les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
 Shorai, le programme est gardé, le graphe passé inactif (table du programme ou retour arrière).
@@ -491,9 +492,9 @@ messages seulement en actif.
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
    affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) en production
    depuis le 23/12 08:32 UTC.
-4. Liaisons des autres boutons (B1 canaux 2-3, B3 `matter:29`) : choix de l'utilisateur, dans
-   l'éditeur (dupliquer `molette-b1-canal1`, changer canal et lampe) ; B2 `matter:28` canal 1 :
-   brouillon `molette-b2-canal1` en observation (§ 3.2).
+4. Liaisons des autres boutons : B2 vert → Éclairage SDB2 et B3 rouge → Lumière Viviana
+   (décision de l'utilisateur du 25/12), brouillons `molette-b2-canal1` et `molette-b3-canal1`
+   en observation (§ 3.2) ; B1 canaux 2-3 : choix de l'utilisateur, dans l'éditeur.
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
    reste à fixer avec l'utilisateur les prises non essentielles (P1 `matter:22`, P2
    `matter:23`, P4 `matter:24`) et les seuils (délestage la nuit sous un SOC, marche sur

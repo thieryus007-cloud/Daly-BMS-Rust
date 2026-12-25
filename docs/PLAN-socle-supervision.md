@@ -18,7 +18,7 @@ production du Pi5.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
 > 4-5 et 7 sont en production, la phase 6 active pour les Shorai, le chauffe-eau et le
 > lave-linge, les outils de brouillon et de simulation de la phase 8 en production avec
-> 10 brouillons en observation (§ 6, « État de la phase … » ; critères de sortie vérifiables à
+> 11 brouillons en observation (§ 6, « État de la phase … » ; critères de sortie vérifiables à
 > partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé
 > de l'observation, puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la
 > phase 8 (relevé des brouillons, activés par l'utilisateur ; rejeu des programmes ; assistant
@@ -433,7 +433,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** (Shorai, chauffe-eau et lave-linge actifs) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
-| **8. Brouillons IA** (outils en production ; 10 brouillons en observation) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+| **8. Brouillons IA** (outils en production ; 11 brouillons en observation) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
 **État de la phase 1.** En production depuis le 24/12 (832d143 ; home-rules installé à 07:06 UTC,
 daly-bms-server à 07:16 UTC) : registre de 56 objets (401 points conformes au contrat, dont 121
@@ -735,7 +735,8 @@ observation, auteur `ia`, demande de l'utilisateur gardée avec la version :
 | Brouillon | Fonction | Rejeu ou simulation sur 7 jours (25/12) |
 |---|---|---|
 | `presence-sdb3` | Présence-sdb-3 → Lumière SDB3 : allume sous 50 lx, éteint après 5 min sans présence | 2 évaluations, 0 action (historique des états depuis le 25/12 11:59) |
-| `molette-b2-canal1` | molette B2 vert, canal 1 → Lumière Viviana (comme `molette-b1-canal1`) | 0 évaluation |
+| `molette-b2-canal1` | molette B2 vert, canal 1 → Éclairage SDB2 (comme `molette-b1-canal1` ; décision de l'utilisateur du 25/12) | 0 évaluation |
+| `molette-b3-canal1` | molette B3 rouge, canal 1 → Lumière Viviana (idem) | 0 évaluation |
 | `veilleuse-nanoleaf` | Nanoleaf L1 à 30 % au coucher du soleil, éteint à 23:30 | 13 actions envoyées (6 allumages vers 16:53, 7 extinctions), 0 refus |
 | `piles-faibles` | Telegram : détecteur de présence sous 15 % ou capteur BLE « pile faible » ; un message par capteur et par jour | 0 message |
 | `chambre2-froid-nuit` | Telegram : Temperature-32 sous 12 °C entre 22:00 et 07:00 ; un message en 12 h | 7 contrôles de 22:00, 0 message (pas de température avant le 25/12 11:59) |
