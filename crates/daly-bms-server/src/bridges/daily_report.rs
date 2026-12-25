@@ -13,7 +13,10 @@
 //!   exclus (Victron ne fournit pas de compteur journalier) ;
 //! - batterie : `venus_shunt_soc_percent` (SOC système, SmartShunt) : dernière valeur, min, max ;
 //! - climatisation (seulement s'il y a lieu) : en hiver, climatiseurs que leur règle ne pilote
-//!   pas (mode Manuel ou Observation), lus dans la configuration retenue des règles Toshiba.
+//!   pas (mode Manuel ou Observation), lus dans la configuration retenue des règles Toshiba ;
+//! - automatismes : section de home-rules (`GET /api/bilan` sur la même période, adresse
+//!   `[alerts] daily_report_home_rules_url`, vide = pas de section) : décisions et écarts des
+//!   règles prioritaires, commandes, messages, erreurs, alertes, verdict des brouillons.
 //!
 //! Un redémarrage du service pendant la minute d'envoi peut faire manquer le bilan du jour.
 
@@ -252,6 +255,40 @@ fn gather(
     })
 }
 
+/// Section « Automatismes » de home-rules (`GET {base}/api/bilan` sur la période), texte déjà
+/// mis en forme par home-rules. Injoignable ou réponse illisible : une ligne le dit, le bilan
+/// part quand même. `base` vide : pas de section.
+pub async fn automation_section(base: &str, from: DateTime<Local>, to: DateTime<Local>) -> Option<String> {
+    let base = base.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    let url = format!("{base}/api/bilan?debut={}&fin={}", from.timestamp_millis(), to.timestamp_millis());
+    let reponse: anyhow::Result<serde_json::Value> = async {
+        Ok(client.get(&url).send().await?.error_for_status()?.json::<serde_json::Value>().await?)
+    }
+    .await;
+    Some(match reponse {
+        Ok(v) => match v.get("texte").and_then(serde_json::Value::as_str).filter(|t| !t.trim().is_empty()) {
+            Some(t) if t.ends_with('\n') => t.to_string(),
+            Some(t) => format!("{t}\n"),
+            None => "🤖 Automatismes : bilan de home-rules illisible\n".into(),
+        },
+        Err(e) => {
+            warn!("Bilan quotidien : section automatismes indisponible : {e:#}");
+            "🤖 Automatismes : bilan indisponible (home-rules injoignable)\n".into()
+        }
+    })
+}
+
 /// Bilan de minuit à `to`.
 pub async fn build_report(state: &AppState, to: DateTime<Local>) -> anyhow::Result<String> {
     let store = state
@@ -264,7 +301,12 @@ pub async fn build_report(state: &AppState, to: DateTime<Local>) -> anyhow::Resu
     if let Some(cfg) = rules.and_then(|v| serde_json::from_value::<RulesConfig>(v).ok()) {
         data.clim_not_driven = cfg.not_driven(to.date_naive());
     }
-    Ok(format_report(&data))
+    let mut text = format_report(&data);
+    if let Some(section) = automation_section(&state.config.alerts.daily_report_home_rules_url, from, to).await {
+        text.push('\n');
+        text.push_str(&section);
+    }
+    Ok(text)
 }
 
 /// Construit le bilan de minuit à maintenant et l'envoie sur Telegram.
@@ -414,6 +456,17 @@ mod tests {
         data.clim_not_driven.push(("Shorai-33".into(), UnitMode::Observe));
         let text = format_report(&data);
         assert!(text.contains("Shorai-32 en mode Manuel, Shorai-33 en Observation — la règle ne pilote pas ces unités (page Toshiba pour les remettre"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn automation_section_disabled_or_unreachable() {
+        assert_eq!(automation_section("", at(0, 0), at(21, 0)).await, None);
+        assert_eq!(automation_section("  ", at(0, 0), at(21, 0)).await, None);
+        // Port 1 : connexion refusée tout de suite.
+        assert_eq!(
+            automation_section("http://127.0.0.1:1/", at(0, 0), at(21, 0)).await.as_deref(),
+            Some("🤖 Automatismes : bilan indisponible (home-rules injoignable)\n")
+        );
     }
 
     #[test]

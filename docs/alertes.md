@@ -571,6 +571,18 @@ Chaque jour à `daily_report_time` (heure locale du Pi5, `"21:00"` par défaut, 
 | Production, pic | max de `solar_total_w` |
 | Consommation | `house_power_w` = charges AC des deux réseaux (`system/0/Ac/ConsumptionOnOutput`), la « Maison » de la Visualisation ; énergie ≈ intégration, trous de plus de 60 s exclus ; « mesurée sur N % de la période » si moins de 90 % est couvert |
 | Batterie | `venus_shunt_soc_percent` (SOC système, SmartShunt) |
+| Automatismes | section de home-rules, `GET {daily_report_home_rules_url}/api/bilan?debut=…&fin=…` sur la même période (`"http://127.0.0.1:8092"` par défaut, `""` = pas de section) : décisions publiées et écarts des règles prioritaires, commandes envoyées (objets indisponibles, refus), messages, erreurs, alertes, verdict des brouillons de l'IA ; home-rules injoignable : « bilan indisponible » |
+
+Exemple de section :
+
+```
+🤖 Automatismes : 11 actifs, 6 en observation
+· chauffe-eau : 12 décisions publiées, 1 écart sur 96 comparaisons
+· shorai-31 : 8 décisions publiées, 0 écart sur 40 comparaisons
+· Commandes : 14 envoyées, 3 déjà dans l'état demandé
+· Messages : 1 envoyé
+· Brouillons : prêts à activer : piles-faibles ; pas encore déclenchés : molette-b2-canal1
+```
 
 Une valeur absente s'affiche « données indisponibles ». Trois essais à 5 min d'intervalle si
 Telegram ne répond pas. Un redémarrage du service pendant la minute d'envoi fait manquer le
