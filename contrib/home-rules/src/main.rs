@@ -8,6 +8,7 @@
 mod api;
 mod automatisme;
 mod besoins;
+mod bilan;
 mod changements;
 mod config;
 mod executeur;

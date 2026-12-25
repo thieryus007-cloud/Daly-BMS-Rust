@@ -12,6 +12,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::automatisme::{self, Automatisme, Declencheur, Etat, Execution, Genre, EVENEMENTS_PAR_DEFAUT};
 use crate::besoins;
+use crate::bilan;
 use crate::changements;
 use crate::config::Config;
 use crate::executeur::Executeur;
@@ -80,6 +81,8 @@ pub enum Requete {
     Lieux,
     /// Pré-liste des besoins, calculée en direct (catalogue, lieux, automatismes en place).
     Besoins,
+    /// Bilan de `[debut, fin[` (ms Unix ; défaut : de minuit, heure locale, à maintenant).
+    Bilan { debut: Option<i64>, fin: Option<i64> },
     /// `qui` : origine de l'appel (page, adresse, navigateur), auteur du changement publié.
     EcrireLieux { lieux: Value, qui: String },
     Liste,
@@ -1377,6 +1380,8 @@ impl Runtime {
         self.alertes.insert(cle, maintenant);
         let message = format!("⚠️ Automatisme prioritaire « {} » : {texte}", m.nom);
         tracing::warn!("{id} : {message}");
+        // Au journal aussi, pour le bilan du soir (type « alerte », note = le texte).
+        self.journal.execution(id, m.etat.nom(), &json!({"type": "alerte", "sujet": sujet}), None, None, &json!([]), Some(texte), None, None);
         if self.executeur.telegram_configure() {
             if let Err(e) = self.executeur.notifier(&message).await {
                 tracing::warn!("{id} : alerte Telegram non envoyée ({e})");
@@ -1668,9 +1673,27 @@ impl Runtime {
         }
     }
 
+    /// Verdict d'observation d'un brouillon de l'IA encore en observation, sur toute son
+    /// observation (14 jours au plus, la durée du journal).
+    fn observation_brouillon(&self, m: &automatisme::Meta) -> Option<(bilan::Verdict, String, bilan::Stats)> {
+        let b = m.brouillon.as_ref()?;
+        if m.etat != Etat::Observation {
+            return None;
+        }
+        let fin = maintenant_ms();
+        let debut = b.cree_ms.max(fin - 14 * 86_400_000);
+        let s = bilan::stats(&self.journal.lignes_bilan(Some(&m.id), debut, fin)).remove(&m.id).unwrap_or_default();
+        let (v, r) = bilan::verdict(&s);
+        Some((v, r, s))
+    }
+
     fn fiche_aut(&self, x: &Aut) -> Value {
         let m = &x.a.meta;
+        let observation = self.observation_brouillon(m).map(|(verdict, raison, s)| {
+            json!({"verdict": verdict, "raison": raison, "evaluations": s.evaluations, "derniere_ms": s.derniere_ms})
+        });
         json!({
+            "observation": observation,
             "id": m.id, "nom": m.nom, "description": m.description, "etat": m.etat.nom(),
             "genre": x.a.genre.nom(), "charge": self.programmes.contains_key(&m.id), "prioritaire": m.prioritaire,
             "execution": m.execution, "objets": m.objets, "declencheurs": m.declencheurs,
@@ -1711,6 +1734,37 @@ impl Runtime {
                 let vues: Vec<besoins::AutVue> =
                     self.auts.values().map(|x| besoins::AutVue { meta: &x.a.meta, genre: x.a.genre, contenu: &x.a.contenu }).collect();
                 Ok(Value::Array(besoins::calculer(&self.catalogue, &self.lieux, &self.config.controle, &vues)))
+            }
+            Requete::Bilan { debut, fin } => {
+                let fin = fin.unwrap_or_else(maintenant_ms);
+                let debut = debut.unwrap_or_else(|| {
+                    let jour = Local.timestamp_millis_opt(fin).single().map_or_else(|| Local::now().date_naive(), |t| t.date_naive());
+                    jour.and_hms_opt(0, 0, 0)
+                        .and_then(|m| Local.from_local_datetime(&m).earliest())
+                        .map_or(fin - 86_400_000, |t| t.timestamp_millis())
+                });
+                if debut >= fin {
+                    return Err(ErreurApi::new(422, "« debut » doit précéder « fin »"));
+                }
+                let st = bilan::stats(&self.journal.lignes_bilan(None, debut, fin));
+                let fiches: Vec<bilan::Fiche> = self
+                    .auts
+                    .values()
+                    .map(|x| bilan::Fiche {
+                        id: x.a.meta.id.clone(),
+                        etat: x.a.meta.etat.nom().to_string(),
+                        prioritaire: x.a.meta.prioritaire,
+                        verdict: self.observation_brouillon(&x.a.meta).map(|(v, r, _)| (v, r)),
+                    })
+                    .collect();
+                let brouillons: Vec<Value> = fiches
+                    .iter()
+                    .filter_map(|f| f.verdict.as_ref().map(|(v, r)| json!({"id": f.id, "verdict": v, "raison": r})))
+                    .collect();
+                Ok(json!({
+                    "debut": debut, "fin": fin, "automatismes": st, "brouillons": brouillons,
+                    "texte": bilan::texte(&fiches, &st),
+                }))
             }
             Requete::Historique { objet, cle, debut, fin, limite } => {
                 let h = self.historique.as_ref().ok_or_else(|| ErreurApi::new(503, "historique des états indisponible"))?;

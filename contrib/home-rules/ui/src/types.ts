@@ -140,6 +140,15 @@ export type FicheAut = {
   charge?: boolean;
   prioritaire?: boolean;
   brouillon?: Brouillon | null;
+  /** Brouillon de l'IA en observation : verdict tiré de son journal depuis sa création. */
+  observation?: ObservationBrouillon | null;
+};
+
+export type ObservationBrouillon = {
+  verdict: 'pret' | 'a_observer' | 'a_revoir';
+  raison: string;
+  evaluations: number;
+  derniere_ms: number | null;
 };
 
 export type ListeAut = { automatismes: FicheAut[]; erreurs: { fichier: string; erreur: string }[] };

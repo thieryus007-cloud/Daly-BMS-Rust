@@ -109,6 +109,13 @@ async fn relayer(base: &str, injoignable: &str, chemin: &str, requete: Option<St
     }
 }
 
+/// Bilan : période `[debut, fin[` en ms Unix (défaut : de minuit, heure locale, à maintenant).
+#[derive(Deserialize)]
+struct ParamsBilan {
+    debut: Option<i64>,
+    fin: Option<i64>,
+}
+
 #[derive(Deserialize)]
 struct ParamsJournal {
     automatisme: Option<String>,
@@ -241,6 +248,12 @@ pub fn routeur(
         .route("/api/sante", get(|State(e): State<Partage>| async move { demander(&e, Requete::Sante).await }))
         .route("/api/objets", get(|State(e): State<Partage>| async move { demander(&e, Requete::Objets).await }))
         .route("/api/besoins", get(|State(e): State<Partage>| async move { demander(&e, Requete::Besoins).await }))
+        .route(
+            "/api/bilan",
+            get(|State(e): State<Partage>, Query(p): Query<ParamsBilan>| async move {
+                demander(&e, Requete::Bilan { debut: p.debut, fin: p.fin }).await
+            }),
+        )
         .route("/api/modeles", get(|| async { Json(crate::modeles::liste()) }))
         .route(
             "/api/modeles/{id}",

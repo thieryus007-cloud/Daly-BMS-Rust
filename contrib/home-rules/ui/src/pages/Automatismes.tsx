@@ -28,7 +28,7 @@ import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { type Modele, MODELES, MODELES_PROGRAMMES, ROLE_LISTE } from '../modeles';
 import { COULEUR_ETAT, date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
-import type { Besoin, Brouillon, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ResultatRejeu, ResultatTest } from '../types';
+import type { Besoin, Brouillon, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ObservationBrouillon, ResultatRejeu, ResultatTest } from '../types';
 
 /** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
 type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string; onglet?: OngletAut };
@@ -167,13 +167,29 @@ const TexteBrouillon: React.FC<{ b: Brouillon }> = ({ b }) => (
   </Space>
 );
 
+const VERDICT: Record<ObservationBrouillon['verdict'], { couleur: string; texte: string; alerte: 'success' | 'info' | 'warning' }> = {
+  pret: { couleur: 'green', texte: 'prêt à activer', alerte: 'success' },
+  a_observer: { couleur: 'gold', texte: 'pas encore déclenché', alerte: 'info' },
+  a_revoir: { couleur: 'red', texte: 'à revoir', alerte: 'warning' },
+};
+
+/** Verdict d'observation d'un brouillon de l'IA (journal depuis sa création). */
+const TagObservation: React.FC<{ o?: ObservationBrouillon | null }> = ({ o }) =>
+  o ? (
+    <Tooltip title={`Observation : ${o.raison}${o.derniere_ms ? ` ; dernière évaluation ${date(o.derniere_ms)}` : ''}`}>
+      <Tag color={VERDICT[o.verdict].couleur} style={{ marginLeft: 8 }}>
+        {VERDICT[o.verdict].texte}
+      </Tag>
+    </Tooltip>
+  ) : null;
+
 /** Bascule d'état, avec confirmation avant « actif » (les commandes partent pour de vrai) et
  *  avant tout changement d'une règle prioritaire. Un brouillon de l'IA ne s'active qu'ici,
  *  après lecture de sa demande et de son rejeu. */
 export function useChangerEtat(apres: () => void) {
   const { message, modal } = App.useApp();
   return useCallback(
-    (a: { id: string; nom: string; prioritaire?: boolean; brouillon?: Brouillon | null; genre?: string }, etat: EtatAut) => {
+    (a: { id: string; nom: string; prioritaire?: boolean; brouillon?: Brouillon | null; genre?: string; observation?: ObservationBrouillon | null }, etat: EtatAut) => {
       const faire = async () => {
         try {
           await api.changerEtat(a.id, etat);
@@ -195,6 +211,9 @@ export function useChangerEtat(apres: () => void) {
           content: (
             <Space direction="vertical" size={10} style={{ width: '100%' }}>
               <TexteBrouillon b={a.brouillon} />
+              {a.observation && (
+                <Alert type={VERDICT[a.observation.verdict].alerte} showIcon message={`Observation : ${VERDICT[a.observation.verdict].texte}`} description={a.observation.raison} />
+              )}
               {a.genre === 'programme' ? (
                 <Alert type="info" showIcon message="Programme Logic-Mesh : pas encore de rejeu ; relire son journal en observation avant de l’activer." />
               ) : (
@@ -924,6 +943,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                       </Tag>
                     </Tooltip>
                   )}
+                  {a.brouillon && <TagObservation o={a.observation} />}
                   {a.genre !== 'programme' && (
                     <Button size="small" type="link" onClick={() => setRejeu(a)} style={{ paddingInline: 4 }}>
                       rejouer
