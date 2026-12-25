@@ -236,6 +236,8 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `api.rs` | API :8092 et fichiers de l'éditeur |
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
+| `historique.rs` | `historique.db` (SQLite, WAL) : états des objets Matter et BLE (changement au-delà d'un seuil par clé : puissance 5 % ou 2 W, température 0,2 °C, lux 10 %… ; valeur rafraîchie toutes les 15 min ; identité, RSSI et compteurs ignorés) et appuis de boutons ; écrit chaque seconde, purgé chaque heure (`[donnees] jours_historique`, 14 jours ; la dernière valeur de chaque clé est gardée) |
+| `rejeu.rs` | rejeu d'un graphe sur 14 jours au plus, hors de la tâche du runtime (un à la fois, moteur partagé) : états de `historique.db` et séries de daly-bms-server (`query_range`), appuis, heures, soleil, intervalles, minuteries, attentes `pendant_s`, modes d'exécution, garde-fou de débit ; décision de chaque action (envoyée, refusée : objet protégé, non commandable, hors des rôles) ; programmes refusés |
 
 31 tests unitaires, dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
 raccourcis), `donnee_absente_sans_action` (comparaison inconnue, délai non
@@ -434,7 +436,17 @@ gardés d'un bloc `Chart` ou `MultiChart` : `[ms, in, in1, in2, in3]`),
 `GET /api/automatismes/{id}/versions[/{v}]`,
 `POST /api/automatismes/{id}/restaurer`, `POST /api/tester`, `POST /api/simuler`
 `{contenu, declencheur?, entree?}` (rien n'est envoyé), `POST /api/relire`,
-`GET /api/journal?automatisme=&debut=&fin=&limite=&details=` (période en ms Unix, fin exclue), `GET /api/v1/socle/registre|valeurs|export`
+`GET /api/journal?automatisme=&debut=&fin=&limite=&details=` (période en ms Unix, fin exclue),
+`GET /api/historique?objet=&cle=&debut=&fin=&limite=` (états gardés d'un objet Matter ou BLE,
+24 h par défaut), `POST /api/rejeu` `{id | contenu, jours (7, au plus 14) | debut, fin, pas_s}`
+(rejeu d'un graphe ; 429 si un rejeu est en cours ; rien n'est envoyé : déclenchements, actions
+et décision de chacune, par heure et par jour, suspension, objets partagés, couverture des
+données par rôle, avertissements), `POST /api/brouillons` `{contenu, demande, explication}`
+(brouillon de l'IA, depuis santuario-mcp : imposé en observation et non prioritaire,
+`santuario.brouillon` `{auteur: "ia", demande, explication, cree_ms}` gardé avec la version
+d'origine `ia` ; 422 objet inconnu ou protégé, cas de test en échec ; 409 identifiant d'un
+automatisme qui n'est pas un brouillon en attente, ou 20 brouillons en attente ; un
+brouillon passe en `actif` seulement depuis une page : 403 sinon), `GET /api/v1/socle/registre|valeurs|export`
 (registre des points du socle, valeurs qualifiées, historique d'une journée en CSV :
 `docs/contrats-socle.md` § 2.2). Passer en `actif` exige que tous les tests
 réussissent. Variables et minuteries s'appliquent aussi en observation ; commandes et

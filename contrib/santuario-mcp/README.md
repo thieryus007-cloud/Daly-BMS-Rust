@@ -1,15 +1,18 @@
 # santuario-mcp
 
-Serveur MCP du Pi5, en lecture seule. Un assistant (Claude Code, assistant intégré) peut y
-interroger la maison : registre des points, valeurs qualifiées, historique, automatismes,
-journal des évaluations, alertes, lieux. Il lit home-rules (:8092) et daly-bms-server (:8080)
-en HTTP local (GET seulement). Plan : [docs/PLAN-socle-supervision.md](../../docs/PLAN-socle-supervision.md)
+Serveur MCP du Pi5. Un assistant (Claude Code, assistant intégré) peut y interroger la
+maison : registre des points, valeurs qualifiées, historique, automatismes, journal des
+évaluations, alertes, lieux. Il lit home-rules (:8092) et daly-bms-server (:8080) en HTTP local
+(GET). Seules écritures (phase 8) : créer un brouillon, toujours en observation, et simuler
+(`POST /api/brouillons`, `/api/rejeu`, `/api/v1/alerts/rules/drafts`, `/rules/simulate`) ;
+jamais une activation, une commande ou une configuration. Plan : [docs/PLAN-socle-supervision.md](../../docs/PLAN-socle-supervision.md)
 § 5.7 et phase 2 ; contrats : [docs/contrats-socle.md](../../docs/contrats-socle.md).
 
 ## Garde-fous
 
-- Aucun outil n'écrit : pas de commande d'appareil, pas d'activation, pas de déploiement,
-  pas de configuration. Tous les outils sont annoncés `readOnlyHint`.
+- Pas de commande d'appareil, pas d'activation, pas de déploiement, pas de configuration.
+  Les outils sont annoncés `readOnlyHint`, sauf les deux `creer_brouillon_*`, qui n'écrivent
+  qu'un brouillon en observation, contrôlé par le service qui le reçoit.
 - Masquage avant tout envoi : un objet `ble:<identifiant>` devient `ble:<nom de l'appareil>`
   (alias réversible pour les paramètres des outils). Les adresses MAC, les sujets `tongou_…`
   et `shellypro2pm-…` et l'identifiant du portail Venus sont masqués.
@@ -39,6 +42,13 @@ en HTTP local (GET seulement). Plan : [docs/PLAN-socle-supervision.md](../../doc
 | `evenements` | Chronologie des événements du collecteur, par appareil, période et type |
 | `prevision` | Prévision 48 h de santuario-planificateur : PV P10/P50/P90 par jour et par champ, consommation, qualité des jours passés, modèles PV |
 | `plan_energie` | Plan 48 h en ombre (aucune commande) : créneaux de chauffe-eau, SOC du soir et minimum, périodes, comptes rendus d'ombre |
+| `simuler_brouillon` | Rejeu d'un graphe (contenu ou automatisme enregistré) sur 7 à 14 jours : déclenchements, actions et leur décision par les garde-fous, par heure et par jour ; ou simulation d'une règle d'alerte : épisodes et notifications. N'écrit rien |
+| `creer_brouillon_automatisme` | Brouillon d'automatisme home-rules, toujours en observation ; refusé si un objet est inconnu ou protégé, un cas de test en échec, ou l'identifiant celui d'un automatisme en service. Activation par l'utilisateur, page Automatismes |
+| `creer_brouillon_alerte` | Brouillon de règle d'alerte PromQL, toujours en observation (jamais de notification). Activation par l'utilisateur, page Alertes |
+
+Brouillons : 20 par jour au plus (les deux outils ensemble) ; demande de l'utilisateur et
+explication gardées avec la version ; identifiants BLE donnés par alias remplacés par les vrais
+avant envoi.
 
 Heures en heure locale du Pi5 (`AAAA-MM-JJ HH:MM`) ou relatives (`-2h`, `-30min`, `-1j`).
 

@@ -991,7 +991,8 @@ l'expression.
 | `crates/daly-bms-server/src/state.rs` | Champ `alert_engine: Option<Arc<AlertEngine>>` dans `AppState` |
 | `crates/daly-bms-server/src/main.rs` | Création de l'AlertEngine, création du répertoire SQLite, `spawn_critical` des trois boucles (native, PromQL, routage), `--check-config` (règles PromQL et routage qui s'appliqueraient au démarrage) |
 | `crates/daly-bms-server/src/api/alerts.rs` | Handlers REST : `list_alerts`, `get_stats`, `acknowledge_alert`, `list_rules`, `save_rules`, `validate_rules`, `reload_rules`, `list_rule_versions`, `get_rule_version`, `restore_rule_version`, `routing_status`, `preview_routing`, `list_silences`, `create_silence`, `expire_silence` |
-| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules` (GET, POST), `/rules/validate`, `/rules/reload`, `/rules/versions`, `/rules/versions/{id}`, `/rules/versions/{id}/restore`, `/routing`, `/routing/preview`, `/silences` (GET, POST), `/silences/{id}/expire` |
+| `crates/daly-bms-server/src/bridges/alert_simulation.rs` | Simulation d'une règle sur une période passée avec `alert_rules::apply` (épisodes, notifications, par jour) |
+| `crates/daly-bms-server/src/api/mod.rs` | Routes `/api/v1/alerts/list`, `/stats`, `/:id/acknowledge`, `/rules` (GET, POST), `/rules/validate`, `/rules/simulate`, `/rules/drafts`, `/rules/reload`, `/rules/versions`, `/rules/versions/{id}`, `/rules/versions/{id}/restore`, `/routing`, `/routing/preview`, `/silences` (GET, POST), `/silences/{id}/expire` |
 | `crates/daly-bms-server/src/dashboard/mod.rs` | Route `/dashboard/alerts` (rendu SSR Askama), redirection de `/dashboard/alerts/graph`, route `/static/vendor/{file}` |
 | `crates/daly-bms-server/src/dashboard/vendor.rs` | Bibliothèques JavaScript embarquées (`include_bytes!`), servies avec un cache d'un an |
 | `crates/daly-bms-server/static/vendor/` | React 18.3.1, ReactDOM 18.3.1, ReactFlow 11.11.4 (UMD et CSS), licences MIT, `README.md` (provenance, empreintes) |
@@ -1044,7 +1045,20 @@ clear = 25                 # hystérésis (optionnel)
 for_secs = 300             # durée minimale (défaut 0)
 severity = "warning"       # warning (défaut) | critical
 cooldown_secs = 900        # délai minimal entre deux notifications (défaut 900)
+observation = true         # optionnel : journal et alerts_firing, jamais de notification
+
+[rule.brouillon]           # optionnel : règle rédigée par l'IA (santuario-mcp)
+auteur = "ia"
+demande = "…"              # demande de l'utilisateur
+explication = "…"          # explication du modèle
+cree_ms = 0                # création (ms Unix)
 ```
+
+Un brouillon de l'IA est toujours ajouté en observation (`POST /api/v1/alerts/rules/drafts`).
+Seul l'utilisateur l'en sort, depuis la page Alertes : la règle affiche sa demande, son
+explication et un bouton « Simuler » (épisodes et notifications sur N jours) ; décocher
+« Observation », puis enregistrer. La page garde `observation` et `brouillon` à chaque
+enregistrement. Une règle en observation ne notifie jamais, même avec `notify = true`.
 
 ### 14.2 Sémantique d'une règle
 
@@ -1219,6 +1233,8 @@ API (sans authentification : réseau local uniquement) :
 |---------|-------|
 | `POST /api/v1/alerts/rules` | Corps : `{"interval_secs": 15, "notify": false, "rules": [...], "routing": {…}, "note": "…"}`, règles au format de `promql` ci-dessus (sans `error` ni `instances`), `routing` au format de la section `[routing]` (§14.8 ; absent : routage par défaut) ; champ inconnu refusé. Valide, enregistre une version et l'applique → même réponse que `reload` ; règles invalides → 422 et rien n'est enregistré |
 | `POST /api/v1/alerts/rules/validate` | Même corps. N'enregistre rien. `200 {"ok": true, "errors": [], "toml": "…"}` (texte qui serait enregistré) ou `{"ok": false, "errors": [...], "toml": ""}` |
+| `POST /api/v1/alerts/rules/simulate` | `{"rule": {…}, "jours": 7}` (ou `debut`, `fin` en ms ; 14 jours au plus ; `pas_secs`, défaut l'intervalle du moteur, relevé pour rester sous 10 000 pas). Règle validée comme à l'enregistrement, évaluée sur la période (`eval_range`), puis la machine d'état du moteur avance pas à pas : `declenchements`, `effacements`, `notifications` (`dues`, `retenues_par_cooldown`, `parties_avec_le_mode_actuel`, `max_par_jour`), `par_jour`, `episodes` (début, fin, durée, valeurs), `en_cours_a_la_fin`, `avertissements`. N'enregistre et n'envoie rien ; 429 si une simulation est en cours |
+| `POST /api/v1/alerts/rules/drafts` | `{"rule": {…}, "demande": "…", "explication": "…"}` : brouillon de l'IA (santuario-mcp), ajouté ou remplacé avec `observation = true` et `brouillon = {auteur: "ia", demande, explication, cree_ms}` → nouvelle version (note « brouillon IA : <id> »), même réponse que `reload`. 422 si l'identifiant est celui d'une règle qui n'est pas un brouillon en observation, ou s'il y a déjà 20 brouillons |
 | `GET /api/v1/alerts/rules/versions?limit=50` | `{"versions": [{id, saved_at_ms, origin, note, rules}, …]}`, de la plus récente à la plus ancienne (`limit` de 1 à 200) |
 | `GET /api/v1/alerts/rules/versions/{id}` | `{"version": {…}, "toml": "…"}` ; 404 si la version n'existe pas |
 | `POST /api/v1/alerts/rules/versions/{id}/restore` | Recopie la version comme nouvelle version et l'applique → même réponse que `reload` ; version absente → 422 |
