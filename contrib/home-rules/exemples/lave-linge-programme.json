@@ -277,6 +277,19 @@
         "lib": "core",
         "label": "Créneau ouvert et machine à l'arrêt",
         "inputs": {}
+      },
+      "bb000000-0000-4000-8000-00000000001f": {
+        "name": "Notification",
+        "lib": "santuario",
+        "label": "Fin de cycle (Telegram)",
+        "inputs": {
+          "message": {
+            "value": "🧺 Lave-linge : cycle terminé."
+          },
+          "front": {
+            "value": "descendant"
+          }
+        }
       }
     },
     "links": {
@@ -468,14 +481,21 @@
         "sourceBlockPinName": "out",
         "targetBlockUuid": "bb000000-0000-4000-8000-00000000001e",
         "targetBlockPinName": "in2"
+      },
+      "bb000000-0000-4000-9000-000000000020": {
+        "id": "bb000000-0000-4000-9000-000000000020",
+        "sourceBlockUuid": "bb000000-0000-4000-8000-000000000006",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "bb000000-0000-4000-8000-00000000001f",
+        "targetBlockPinName": "declencher"
       }
     },
     "version": 1
   },
   "santuario": {
     "id": "lave-linge-programme",
-    "nom": "Lave-linge : départ conseillé (plan du planificateur)",
-    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (comme lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change. Réglages (curseurs, valeurs de départ = celles d'origine) : cycle lancé au-dessus de 50 W, fini sous 3 W depuis 3 min, au plus un message toutes les 12 h ; affichages : courbe et valeur de la puissance, cycle en cours, créneau ouvert, départ conseillé (créneau ouvert et machine à l'arrêt), situation, plan.",
+    "nom": "Lave-linge : départ conseillé et fin de cycle (plan du planificateur)",
+    "description": "Conseil de départ du lave-linge, sans commande. Le bloc Plan lit santuario/plan/lave-linge (fenêtres de départ conseillées par le planificateur : cycle de la prise rejoué sur le plan, chauffe-eau compris ; valide si le plan a moins d'une heure). Le verrou « Cycle en cours » passe à vrai au-dessus de 50 W et à faux après 3 min sous 3 W (seuils d'origine de lave-linge-fin). La table lave-linge-conseil donne la situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil), journalisée avec le texte du plan ; à l'ouverture du créneau, machine à l'arrêt, le bloc Notification prévient sur Telegram (au plus une fois en 12 h ; en observation, le journal la note sans l'envoyer). « version » = identifiant de version de lave-linge-conseil sur l'instance ; à mettre à jour si la table change. Réglages (curseurs, valeurs de départ = celles d'origine) : cycle lancé au-dessus de 50 W, fini sous 3 W depuis 3 min, au plus un message toutes les 12 h ; affichages : courbe et valeur de la puissance, cycle en cours, créneau ouvert, départ conseillé (créneau ouvert et machine à l'arrêt), situation, plan. Fin de cycle : quand le verrou « Cycle en cours » retombe, le bloc Notification « Fin de cycle » envoie « 🧺 Lave-linge : cycle terminé. » (reprend lave-linge-fin, gardé inactif pour retour arrière).",
     "etat": "observation",
     "objets": {
       "lave_linge": "matter:3"
