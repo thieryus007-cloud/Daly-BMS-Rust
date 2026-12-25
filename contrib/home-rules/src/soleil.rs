@@ -9,7 +9,10 @@ pub fn lever_coucher(date: NaiveDate, latitude: f64, longitude: f64) -> Option<(
     let midi = date.and_time(NaiveTime::from_hms_opt(12, 0, 0)?).and_utc().timestamp();
     #[allow(clippy::cast_precision_loss)]
     let j_date = midi as f64 / 86_400.0 + 2_440_587.5;
-    let n = (j_date - 2_451_545.0 + 0.0008).ceil();
+    // Jours depuis J2000 (01/01/2000 12:00) jusqu'au midi UTC de `date` : un entier. Le
+    // `ceil(… + 0,0008)` de l'équation suppose une date julienne prise à minuit ; à midi, il
+    // ajoutait un jour (lever et coucher du lendemain).
+    let n = (j_date - 2_451_545.0).round();
     let j_etoile = n - longitude / 360.0;
     let m = (357.5291 + 0.985_600_28 * j_etoile).rem_euclid(360.0);
     let mr = m.to_radians();
@@ -32,7 +35,7 @@ pub fn lever_coucher(date: NaiveDate, latitude: f64, longitude: f64) -> Option<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::DateTime;
+    use chrono::{DateTime, Datelike};
 
     #[test]
     fn paris_17_decembre() {
@@ -44,6 +47,23 @@ mod tests {
             + i64::from(d.format("%M").to_string().parse::<u8>().unwrap());
         assert!((minutes(l) - (7 * 60 + 40)).abs() <= 4, "lever {l}");
         assert!((minutes(c) - (15 * 60 + 54)).abs() <= 4, "coucher {c}");
+        // L'heure seule ne suffit pas : elle ne bouge que d'une minute d'un jour à l'autre.
+        assert_eq!(l.date_naive(), NaiveDate::from_ymd_opt(2026, 12, 17).unwrap(), "jour du lever {l}");
+        assert_eq!(c.date_naive(), NaiveDate::from_ymd_opt(2026, 12, 17).unwrap(), "jour du coucher {c}");
+    }
+
+    #[test]
+    fn jour_civil_sur_l_annee() {
+        // Chaque jour de 2026 à Paris : lever et coucher tombent le jour demandé, et le coucher
+        // suit le lever.
+        let mut j = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        while j.year() == 2026 {
+            let (l, c) = lever_coucher(j, 48.8566, 2.3522).unwrap();
+            let jour = |t: i64| DateTime::from_timestamp(t, 0).unwrap().date_naive();
+            assert_eq!((jour(l), jour(c)), (j, j), "{j}");
+            assert!(l < c, "{j}");
+            j = j.succ_opt().unwrap();
+        }
     }
 
     #[test]
