@@ -585,10 +585,15 @@ messages seulement en actif.
   `/etc/home-rules/config.toml` et de `/usr/local/share/home-rules/ui`, ajout des sections,
   `install -m 755`, copie de l'éditeur, `systemctl restart home-rules`, PID relevés avant et
   après. Retour arrière : remettre les sauvegardes et redémarrer.
-- Installer un binaire (accord de l'utilisateur) : sauvegarde
-  `/usr/local/bin/home-rules.bak-AAAAMMJJ-avant-…`, `sudo install -m 755
-  target/release/home-rules /usr/local/bin/home-rules`, `sudo systemctl restart home-rules`
-  (boutons sans effet ≈ 5 s ; déclencheurs armés 5 s après la connexion MQTT).
+- Installer un binaire compilé dans `~/emmc-rust` (accord de l'utilisateur) : `sh
+  ~/emmc-rust/installer-binaire.sh <service> <commit> <suffixe> [--ui] [--essai]`
+  (`scripts/installer-binaire-pi5.sh` ; home-rules, daly-bms-server, energy-manager,
+  santuario-planificateur, santuario-mcp) : SOURCE-COMMIT et date du binaire vérifiés,
+  sauvegardes `*.bak-AAAAMMJJ-<suffixe>` jamais écrasées (binaire ; pour home-rules aussi
+  `lieux.json`, `home-rules.db` et, avec `--ui`, l'interface), refus si la bouilloire chauffe
+  ou si le lave-linge tourne, PID avant et après, empreinte, avertissements du journal,
+  commande de retour ; `--essai` ne change rien (boutons sans effet ≈ 5 s après un
+  redémarrage de home-rules ; déclencheurs armés 5 s après la connexion MQTT).
 - Éditeurs (PC) : `cd contrib/home-rules/ui && npm ci && npm --prefix ../editeur-programmes ci
   && npm run build` (les deux éditeurs, `dist/` et `dist/programmes/`), puis copie de `dist/`
   (commande dans `contrib/home-rules/README.md`) ; pas de redémarrage.
