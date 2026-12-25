@@ -99,6 +99,9 @@ pub struct Coeur {
     pub derniere_erreur: Option<(i64, String)>,
 }
 
+/// Clé de `etat` du préchauffage des Shorai commencé (une `Fenetre` en JSON).
+const ETAT_PRECHAUFFAGE: &str = "shorai_prechauffage_commence";
+
 pub fn fin_de_quart(ts: i64) -> i64 {
     ts - ts.rem_euclid(QUART)
 }
@@ -453,6 +456,7 @@ impl Coeur {
         let resultat = plan::planifier(&parametres, &pas, soc0, faite);
         let lave_linge = self.fenetres_lave_linge(tz, &parametres, &pas, soc0, faite, &resultat);
         let shorai = self.prechauffages_shorai(tz, &parametres, &pas, soc0, faite, &resultat);
+        let shorai = self.garder_prechauffage_commence(tz, maintenant, shorai)?;
         self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat, lave_linge, shorai });
         Ok(())
     }
@@ -504,6 +508,35 @@ impl Coeur {
                 })
             })
             .collect()
+    }
+
+    /// Préchauffage des Shorai commencé (`debut_ts <= maintenant < fin_ts`) : gardé tel quel
+    /// jusqu'à sa fin, à la place de celui que le plan recalculé choisirait ce jour-là. Sans
+    /// cela il s'arrêterait au recalcul suivant : `plan::plus_tard` choisit la fenêtre la plus
+    /// tardive couverte par le PV, et celle qui démarre un quart d'heure plus tard ne l'est
+    /// plus. Repris du plan précédent, sinon de `etat` (redémarrage), sinon du nouveau plan ;
+    /// mémorisé dans `etat`.
+    fn garder_prechauffage_commence<Tz: TimeZone>(&mut self, tz: &Tz, maintenant: i64, mut shorai: Vec<Fenetre>) -> anyhow::Result<Vec<Fenetre>> {
+        if self.cfg.plan.shorai_prechauffage_w <= 0.0 {
+            return Ok(shorai);
+        }
+        let en_cours = |f: &Fenetre| f.debut_ts <= maintenant && maintenant < f.fin_ts;
+        let memorise: Option<Fenetre> = self.stockage.etat(ETAT_PRECHAUFFAGE)?.and_then(|s| serde_json::from_str(&s).ok());
+        let commence = self
+            .plan
+            .as_ref()
+            .and_then(|p| p.shorai.iter().find(|f| en_cours(f)).cloned())
+            .or_else(|| memorise.clone().filter(|f| en_cours(f)))
+            .or_else(|| shorai.iter().find(|f| en_cours(f)).cloned());
+        let Some(f) = commence else { return Ok(shorai) };
+        let jour = date_de(tz, f.debut_ts);
+        shorai.retain(|x| date_de(tz, x.debut_ts) != jour);
+        shorai.push(f.clone());
+        shorai.sort_by_key(|x| x.debut_ts);
+        if memorise.as_ref() != Some(&f) {
+            self.stockage.ecrire_etat(ETAT_PRECHAUFFAGE, &serde_json::to_string(&f)?)?;
+        }
+        Ok(shorai)
     }
 
     /// Fenêtre de départ du lave-linge pour chaque jour local du plan : départs à partir de
@@ -989,6 +1022,33 @@ mod tests {
             c.stocker_reels(id, v).unwrap();
         }
         c.stocker_meteo(&meteo, debut).unwrap();
+    }
+
+    #[test]
+    fn prechauffage_commence_garde_jusqu_a_sa_fin() {
+        let tz = chrono::Utc;
+        let debut = 1_797_984_000 - 3 * 86_400;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        let t0 = debut + 3 * 86_400 + 60;
+        c.recaler(&tz, t0).unwrap();
+        // SOC de départ : celui que le plan précédent prévoyait à cet instant.
+        let replanifier = |c: &mut Coeur, t: i64| {
+            let soc = c.plan.as_ref().and_then(|p| p.resultat.lignes.iter().find(|l| l.ts > t)).map_or(50.0, |l| l.soc_pct);
+            c.prevoir(&tz, t).unwrap();
+            c.planifier(&tz, t, soc).unwrap();
+            c.plan.as_ref().unwrap().shorai.clone()
+        };
+        let f = replanifier(&mut c, t0)[0].clone();
+        // Commencé, puis un quart et une heure plus tard : la même fenêtre, jusqu'à sa fin.
+        for t in [f.debut_ts + 60, f.debut_ts + QUART + 60, f.debut_ts + 4 * QUART + 60] {
+            assert_eq!(replanifier(&mut c, t)[0], f, "{} min après le début", (t - f.debut_ts) / 60);
+        }
+        // Après un redémarrage (plan perdu) : relue dans `etat`.
+        c.plan = None;
+        assert_eq!(replanifier(&mut c, f.debut_ts + 5 * QUART + 60)[0], f);
+        // Finie : plus gardée.
+        assert!(replanifier(&mut c, f.fin_ts + 60).iter().all(|x| x.debut_ts != f.debut_ts));
     }
 
     #[test]
