@@ -93,6 +93,7 @@ situation, message ; pour M10) et `shorai-decision` (rôles `clim`, `autre1`, `a
 | Surveillance | Pile faible des boutons, sondes et du Thingy | `matter:5`, `27`, `28`, `30`, `31`, `20` (`battery_pct`) | M8 | possible |
 | Surveillance | Capteur BLE muet plus d'une heure | 3 capteurs BLE (`disponible`, `age_s`) | M7 | possible |
 | Présence | Maison vide depuis N heures → message ou mode éco | 10 détecteurs | nouveau | à préciser (durée, effet) |
+| Éclairage | Passage éclairé dans les escaliers (Escalier 1 ↔ 2, 2 ↔ 3) : deux lampes allumées dès qu'un des deux détecteurs voit quelqu'un, en montant comme en descendant | `matter:14`, `matter:4`, `matter:17` | Passage (deux détecteurs → deux lampes) | à préciser (aucune lampe affectée aux escaliers) |
 | Énergie | Bascule de l'ATS, défaut d'onduleur, écart de SOC, production faible | ATS, MultiPlus, RS, BMS, MPPT | règles d'alerte (page Alertes), pas automatismes | 4 brouillons d'alerte en observation ; bascule ATS et défaut MultiPlus à rédiger |
 
 ## 5. Proposition pour l'onglet Automatismes
@@ -143,3 +144,6 @@ Réalisation :
 4. Boutons : **B2 vert → Éclairage SDB2**, **B3 rouge → Lumière Viviana** (brouillons
    `molette-b2-canal1` et `molette-b3-canal1`).
 5. **Alertes incluses** dans les pré-listes.
+6. Une lampe ou un groupe de lampes qui suit deux détecteurs est un cas normal : essai dans
+   la SDB2, et escalier (lampes du premier et du second allumées dès qu'une présence est vue,
+   en montant comme en descendant). Modèle « Passage ».

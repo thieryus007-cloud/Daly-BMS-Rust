@@ -85,13 +85,13 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `0e0d4b0c54d9819b…`, 39a1221 : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 13:38 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `20db48a81b9a7aee…`, 0f03074 : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 14:44 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + 16 objets de daly-bms-server et d'energy-manager en fin de fichier (`bms:1` à `3`, `et112:7` à `9`, 8 prises `tasmota:<id>`, `ats:chint`, `energie:bilan` ; identifiants Tasmota seulement sur le Pi, modèle dans `config.example.toml`) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE et appuis, 14 jours, pour le rejeu) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
 | Adresses | `http://192.168.1.141:8092/` (page « Automatismes »), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur de blocs des programmes, ouvert par le nom d'un programme dans l'onglet Programmes Logic-Mesh), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes`, `*.bak-20261223-avant-f15`, `*.bak-20261223-avant-appareils`, `*.bak-20261223-avant-decisions`, `*.bak-20261223-avant-socle`, `*.bak-20261224-avant-daly`, `-avant-changements`, `-avant-chronologie`, `-avant-energie`, `-avant-journal-shelly`, `-avant-police`, `-avant-phase6`, `-avant-lave-linge`, `-avant-shorai` `*.bak-20261224-avant-ui` (retour de ef4116d) `*.bak-20261225-avant-barre-icones` (retour de 0b321ab) et `*.bak-20261225-avant-phase8` (retour de 9c42a5d, avec la configuration) `*.bak-20261225-avant-prelistes` (retour de 39a1221, avec `lieux.json`) (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite ; `lieux.json` en plus depuis avant-appareils : un binaire antérieur à 287a023 refuse un `lieux.json` qui porte des noms choisis ; un binaire antérieur à 9633967 refuse les automatismes `prioritaire` ; avant-daly sauvegarde aussi `config.toml` et `series.json`) |
+| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes`, `*.bak-20261223-avant-f15`, `*.bak-20261223-avant-appareils`, `*.bak-20261223-avant-decisions`, `*.bak-20261223-avant-socle`, `*.bak-20261224-avant-daly`, `-avant-changements`, `-avant-chronologie`, `-avant-energie`, `-avant-journal-shelly`, `-avant-police`, `-avant-phase6`, `-avant-lave-linge`, `-avant-shorai` `*.bak-20261224-avant-ui` (retour de ef4116d) `*.bak-20261225-avant-barre-icones` (retour de 0b321ab) et `*.bak-20261225-avant-phase8` (retour de 9c42a5d, avec la configuration) `*.bak-20261225-avant-prelistes` (retour de 39a1221, avec `lieux.json`) `*.bak-20261225-avant-maison-vide` (retour de 0f03074, avec `lieux.json`) (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite ; `lieux.json` en plus depuis avant-appareils : un binaire antérieur à 287a023 refuse un `lieux.json` qui porte des noms choisis ; un binaire antérieur à 9633967 refuse les automatismes `prioritaire` ; avant-daly sauvegarde aussi `config.toml` et `series.json`) |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
@@ -131,7 +131,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (30 fichiers dont 11 modèles, 140 tests sur 140 avec `home-rules verifier exemples/*.json`) ;
+avec leurs cas de test (31 fichiers dont 12 modèles, 145 tests sur 145 avec `home-rules verifier exemples/*.json`) ;
 le service en a 25 (10 actifs, 7 en observation dont les 6 brouillons de l'IA, 8 inactifs ;
 les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau et les trois
@@ -532,7 +532,7 @@ messages seulement en actif.
    « identique ». Retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
    `sudo systemctl restart energy-manager`.
 8. **Pré-listes** (demande de l'utilisateur du 25/12 ; ETUDE-pre-listes-automatismes.md) : en
-   production depuis le 25/12 13:38 UTC (39a1221).
+   production depuis le 25/12 13:38 UTC (39a1221 ; 0f03074 depuis 14:44 UTC).
    - Fenêtre « Nouveau » de la page Automatismes, trois départs : **Modèle** (bouton, molette,
      présence → lampe, veilleuse, extinction à heure fixe, fin de cycle, froid la nuit,
      humidité) ; **Reprendre un automatisme en place** (graphe, table ou programme ; chaque
@@ -550,9 +550,15 @@ messages seulement en actif.
      fiche d'une prise commandable et non protégée (page Appareils) ; P1, P2, P4 cochées le
      25/12 (décision de l'utilisateur) : délestage et surplus « possibles », veille « à
      préciser ». Sans prise cochée, délestage et surplus sont « bloqués ».
-   - Besoin « maison vide » : couvert à tort par `presence-sdb2` (une pièce à deux
-     détecteurs) dans le binaire installé ; correctif commité (couvert seulement par un
-     automatisme qui suit au moins la moitié des détecteurs, et au moins trois), à installer.
+   - Besoin « maison vide » : couvert seulement par un automatisme qui suit au moins la moitié
+     des détecteurs, et au moins trois ; une pièce ou un passage à deux détecteurs
+     (`presence-sdb2`, escalier) ne le couvre pas.
+   - Modèle **Passage** (`exemples/modele-passage.json` ; rôles `detecteur1`, `detecteur2`,
+     `lampe1`, `lampe2`) : dès qu'un des deux détecteurs voit quelqu'un et qu'il fait sombre,
+     les deux lampes s'allument, en montant comme en descendant ; plus personne des deux côtés
+     depuis 2 min : extinction. Besoin « Passage éclairé » pour deux zones « escalier » qui se
+     suivent (Escalier 1 ↔ 2, 2 ↔ 3), « à préciser » tant qu'une zone n'a pas de lampe
+     commandable (lampes choisies à la création). Commité, à installer.
    - Retour : `/usr/local/bin/home-rules.bak-20261225-avant-prelistes`,
      `/usr/local/share/home-rules/ui.bak-20261225-avant-prelistes`, et
      `/var/lib/home-rules/lieux.json.bak-20261225-avant-prelistes` (l'ancien binaire refuse un

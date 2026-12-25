@@ -1,0 +1,398 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 140
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Quelqu'un dans le passage ?",
+      "position": {
+        "x": 260,
+        "y": 140
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "arrivee",
+            "condition": "declencheur.valeur == true and (objets[declencheur.objet].illuminance_lx ?? 0) < 30",
+            "isDefault": false
+          },
+          {
+            "id": "depart",
+            "condition": "declencheur.valeur == false and objets.detecteur1.occupied != true and objets.detecteur2.occupied != true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "allumer1",
+      "type": "customNode",
+      "name": "Allumer la lampe 1",
+      "position": {
+        "x": 540,
+        "y": 60
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe1",
+          "action": "on"
+        }
+      }
+    },
+    {
+      "id": "allumer2",
+      "type": "customNode",
+      "name": "Allumer la lampe 2",
+      "position": {
+        "x": 800,
+        "y": 60
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe2",
+          "action": "on"
+        }
+      }
+    },
+    {
+      "id": "eteindre1",
+      "type": "customNode",
+      "name": "Éteindre la lampe 1",
+      "position": {
+        "x": 540,
+        "y": 220
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe1",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "eteindre2",
+      "type": "customNode",
+      "name": "Éteindre la lampe 2",
+      "position": {
+        "x": 800,
+        "y": 220
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "lampe2",
+          "action": "off"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1060,
+        "y": 140
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "allumer1",
+      "sourceHandle": "arrivee"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "allumer1",
+      "targetId": "allumer2"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "eteindre1",
+      "sourceHandle": "depart"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "eteindre1",
+      "targetId": "eteindre2"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "allumer2",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "eteindre2",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-passage",
+    "nom": "Passage (escalier) : deux détecteurs → deux lampes",
+    "description": "Un passage à deux bouts, par exemple un escalier entre deux étages : dès qu'un des deux détecteurs voit quelqu'un et qu'il fait sombre (moins de 30 lx), allumer les deux lampes, en montant comme en descendant. Plus personne des deux côtés depuis 2 min : les éteindre.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "detecteur1": "matter:14",
+      "detecteur2": "matter:4",
+      "lampe1": "matter:19",
+      "lampe2": "matter:7"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "detecteur1",
+        "cle": "occupied",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "detecteur2",
+        "cle": "occupied",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "detecteur1",
+        "cle": "occupied",
+        "egal": false,
+        "pendant_s": 120
+      },
+      {
+        "type": "etat",
+        "objet": "detecteur2",
+        "cle": "occupied",
+        "egal": false,
+        "pendant_s": 120
+      }
+    ],
+    "tests": [
+      {
+        "nom": "montée, passage sombre : allumer les deux lampes",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "detecteur1",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "objets": {
+            "detecteur1": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 5
+            },
+            "detecteur2": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 5
+            },
+            "lampe1": {
+              "disponible": true,
+              "on": false
+            },
+            "lampe2": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe1",
+              "action": "on"
+            },
+            {
+              "objet": "lampe2",
+              "action": "on"
+            }
+          ]
+        }
+      },
+      {
+        "nom": "descente, passage sombre : allumer les deux lampes",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "detecteur2",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "objets": {
+            "detecteur1": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 5
+            },
+            "detecteur2": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 5
+            },
+            "lampe1": {
+              "disponible": true,
+              "on": false
+            },
+            "lampe2": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe1",
+              "action": "on"
+            },
+            {
+              "objet": "lampe2",
+              "action": "on"
+            }
+          ]
+        }
+      },
+      {
+        "nom": "en plein jour : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "detecteur1",
+            "cle": "occupied",
+            "valeur": true
+          },
+          "objets": {
+            "detecteur1": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 200
+            },
+            "detecteur2": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 200
+            },
+            "lampe1": {
+              "disponible": true,
+              "on": false
+            },
+            "lampe2": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "plus personne en haut, quelqu'un en bas : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "detecteur2",
+            "cle": "occupied",
+            "valeur": false
+          },
+          "objets": {
+            "detecteur1": {
+              "disponible": true,
+              "occupied": true,
+              "illuminance_lx": 5
+            },
+            "detecteur2": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 5
+            },
+            "lampe1": {
+              "disponible": true,
+              "on": false
+            },
+            "lampe2": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "plus personne des deux côtés depuis 2 min : éteindre les deux",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "detecteur1",
+            "cle": "occupied",
+            "valeur": false
+          },
+          "objets": {
+            "detecteur1": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 5
+            },
+            "detecteur2": {
+              "disponible": true,
+              "occupied": false,
+              "illuminance_lx": 5
+            },
+            "lampe1": {
+              "disponible": true,
+              "on": false
+            },
+            "lampe2": {
+              "disponible": true,
+              "on": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "lampe1",
+              "action": "off"
+            },
+            {
+              "objet": "lampe2",
+              "action": "off"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -215,6 +215,52 @@ impl<'a> Calcul<'a> {
             }
         }
 
+        // Passage : deux zones « escalier » qui se suivent (rangées par identifiant), chacune avec
+        // un détecteur ; une lampe de chaque côté s'allume dès que l'un des deux voit quelqu'un.
+        // Un automatisme qui suit les deux détecteurs le couvre.
+        let escaliers: Vec<(&str, &Objet)> = self
+            .zones_occupees()
+            .into_iter()
+            .filter(|z| z.contains("escalier"))
+            .filter_map(|z| self.dans_zone(z).find(|o| o.genre == "presence").map(|p| (z, p)))
+            .collect();
+        for w in escaliers.windows(2) {
+            let ((z1, d1), (z2, d2)) = (w[0], w[1]);
+            let (l1, l2) = (self.lampes(z1), self.lampes(z2));
+            let couvrants = self.indices(|i| self.surveille(i, &d1.id, &["occupied"]) && self.surveille(i, &d2.id, &["occupied"]));
+            let mut b = Besoin::new(
+                format!("passage:{z1}:{z2}"),
+                "Éclairage",
+                format!("Passage éclairé : {} ↔ {}", self.nom_zone(z1), self.nom_zone(z2)),
+                format!(
+                    "{} et {} se suivent : une lampe de chaque côté s'allume dès que l'un des deux voit quelqu'un, en montant comme en descendant.",
+                    self.nom(d1),
+                    self.nom(d2)
+                ),
+                "possible",
+            );
+            b.modele = Some("passage");
+            b.objets = BTreeMap::from([("detecteur1".into(), d1.id.clone()), ("detecteur2".into(), d2.id.clone())]);
+            b.appareils = vec![d1.id.clone(), d2.id.clone()];
+            for (role, l) in [("lampe1", l1.first()), ("lampe2", l2.first())] {
+                if let Some(l) = l {
+                    b.objets.insert(role.into(), l.id.clone());
+                    b.appareils.push(l.id.clone());
+                }
+            }
+            let sans: Vec<String> = [(z1, &l1), (z2, &l2)].iter().filter(|(_, l)| l.is_empty()).map(|(z, _)| self.nom_zone(z)).collect();
+            if !sans.is_empty() {
+                b.etat = "a_preciser";
+                b.detail = Some(format!(
+                    "aucune lampe commandable dans {} : choisir les lampes à la création, ou les affecter dans la page Lieux",
+                    sans.join(" ni ")
+                ));
+            }
+            b.lieu = Some(z1.into());
+            b.couvrants = couvrants;
+            self.ajouter(b);
+        }
+
         // Extinction à heure fixe : un automatisme à déclencheur horaire qui commande les lampes
         // d'une zone ou d'un étage la couvre.
         let mut par_etage: BTreeMap<&str, usize> = BTreeMap::new();
@@ -752,6 +798,42 @@ mod tests {
         assert_eq!((x["etat"].as_str(), x["modele"].as_str()), (Some("possible"), Some("presence-lampe")));
         assert_eq!(x["objets"], json!({"presence": "matter:9", "lampe": "matter:26"}));
         assert_eq!(x["titre"], "Présence → lampe : Chambre, Étage 2");
+    }
+
+    #[test]
+    fn passage_entre_deux_escaliers_qui_se_suivent() {
+        let (mut c, lieux, _) = maison();
+        for (id, nom) in [("matter:14", "Présence-escalier-1"), ("matter:4", "Présence-escalier-2"), ("matter:17", "Présence-couloir-3")] {
+            c.insert(id.into(), objet(id, nom, "presence", "matter", json!({"occupied": false})));
+        }
+        c.insert("matter:40".into(), objet("matter:40", "Lampe escalier 1", "lampe", "matter", json!({"on": false})));
+        let mut l = serde_json::to_value(&lieux).unwrap();
+        for n in 1..=3 {
+            l["zones"].as_array_mut().unwrap().push(json!({"id": format!("escalier-{n}"), "nom": format!("Escalier {n}"), "genre": "exterieur"}));
+        }
+        for (o, z) in [("matter:14", "escalier-1"), ("matter:4", "escalier-2"), ("matter:17", "escalier-3"), ("matter:40", "escalier-1")] {
+            l["affectations"][o] = json!(z);
+        }
+        let lieux: Lieux = serde_json::from_value(l).unwrap();
+        let controle: Controle = toml::from_str(r#"proprietaire = ["matter:26", "matter:18", "matter:22", "matter:40"]"#).unwrap();
+        let suit = aut("actif", json!({"d1": "matter:14", "d2": "matter:4"}),
+            json!([{"type": "etat", "objet": "d1", "cle": "occupied", "egal": true}, {"type": "etat", "objet": "d2", "cle": "occupied", "egal": true}]));
+        let vues = |auts: &[&crate::automatisme::Automatisme]| -> Vec<Value> {
+            let v: Vec<AutVue> = auts.iter().map(|a| AutVue { meta: &a.meta, genre: a.genre, contenu: &a.contenu }).collect();
+            calculer(&c, &lieux, &controle, &v)
+        };
+        let b = vues(&[]);
+        let x = trouver(&b, "passage:escalier-1:escalier-2").expect("passage 1-2");
+        assert_eq!((x["etat"].as_str(), x["modele"].as_str()), (Some("a_preciser"), Some("passage")));
+        assert_eq!(x["objets"], json!({"detecteur1": "matter:14", "detecteur2": "matter:4", "lampe1": "matter:40"}));
+        assert!(x["detail"].as_str().unwrap().contains("Escalier 2"));
+        assert!(trouver(&b, "passage:escalier-2:escalier-3").is_some());
+        assert!(trouver(&b, "passage:escalier-1:escalier-3").is_none());
+        // Deux détecteurs suivis : le passage est couvert, la maison vide ne l'est pas.
+        let b = vues(&[&suit]);
+        assert!(trouver(&b, "passage:escalier-1:escalier-2").is_none());
+        assert!(trouver(&b, "passage:escalier-2:escalier-3").is_some());
+        assert!(trouver(&b, "maison-vide").is_some());
     }
 
     #[test]

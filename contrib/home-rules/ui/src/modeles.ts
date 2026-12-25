@@ -8,6 +8,7 @@ import froidNuit from '../../exemples/modele-froid-nuit.json';
 import humidite from '../../exemples/modele-humidite.json';
 import injoignable from '../../exemples/modele-injoignable.json';
 import muet from '../../exemples/modele-muet.json';
+import passage from '../../exemples/modele-passage.json';
 import pileFaible from '../../exemples/modele-pile-faible.json';
 import presenceLampe from '../../exemples/modele-presence-lampe.json';
 import surplus from '../../exemples/modele-surplus.json';
@@ -368,6 +369,18 @@ export const MODELES: Modele[] = [
         ],
       };
     },
+  },
+  {
+    id: 'passage',
+    nom: 'Passage (escalier) : deux détecteurs → deux lampes',
+    description: descr(passage),
+    roles: [
+      { role: 'detecteur1', libelle: 'Détecteur, premier bout', genre: 'presence' },
+      { role: 'detecteur2', libelle: 'Détecteur, second bout', genre: 'presence' },
+      { role: 'lampe1', libelle: 'Lampe ou prise, premier bout', genre: 'lampe|prise' },
+      { role: 'lampe2', libelle: 'Lampe ou prise, second bout', genre: 'lampe|prise' },
+    ],
+    creer: depuisExemple(passage),
   },
   {
     id: 'veilleuse',
