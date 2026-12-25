@@ -16,8 +16,8 @@ production du Pi5.
 > `C:\Daly-home-rules`, branche `feat/home-rules` identique à `main`), puis
 > `docs/TRANSITION-home-rules.md` §§ 5–6 et `docs/PLAN-decision-et-regulation.md` § 2.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
-> 4-5 et 7 sont en production, la phase 6 active pour les Shorai et en observation pour le
-> chauffe-eau et le lave-linge
+> 4-5 et 7 sont en production, la phase 6 active pour les Shorai et le chauffe-eau, en
+> observation pour le lave-linge
 > (§ 6, « État de la phase … » ; critères de sortie vérifiables à partir du 31/12 pour la
 > phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé de l'observation,
 > puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la phase 8, en t'appuyant
@@ -429,7 +429,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **3. Journal et trace** (en production, critère au 31/12) | Collecteur d'événements, `trace_id` ajouté à `energy-manager` et home-rules, vue chronologie de décision | Pour Shorai-31, la chaîne complète est visible pour n'importe quelle minute des 7 derniers jours | Faible : champs ajoutés aux messages, consommateurs actuels inchangés |
 | **4. Prévision** (en production, critère au 08/01) | Service `planificateur` (prévision seule), MQTT et SQLite, graphique prévu contre réel | 14 jours de prévisions, MAE publiée, biais corrigé par le recalage | Nul : publication seule |
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
-| **6. Plan vers automatismes** (Shorai actifs ; chauffe-eau et lave-linge en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
+| **6. Plan vers automatismes** (Shorai et chauffe-eau actifs ; lave-linge en observation) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 
@@ -579,27 +579,34 @@ testés (tests unitaires et API en production) et se confirment au premier usage
 page « En cours ». Le premier changement natif de home-rules et les premiers événements
 `alarme_*` se vérifient dans le collecteur à leur première occurrence.
 
-**État de la phase 6.** Chauffe-eau LG en observation depuis le 24/12 (f0a3ea9 ;
-santuario-planificateur, home-rules et energy-manager installés à 15:46 UTC ; table et
-programme enregistrés à 16:30 UTC) :
+**État de la phase 6.** Chauffe-eau LG actif depuis le 25/12 à 09:01 UTC (f0a3ea9 ;
+santuario-planificateur, home-rules et energy-manager installés le 24/12 à 15:46 UTC ; table et
+programme enregistrés à 16:30 UTC ; observation jusqu'au 25/12) :
 
 - **Plan par appareil** : le planificateur publie, retenu, `santuario/plan/chauffe-eau`
   (schéma `santuario.plan.appareil/1`, `docs/contrats-socle.md` § 1.1) : créneaux de chauffe
   du plan courant, horizon, heure d'émission, toutes les 15 min.
 - **Bloc `Plan`** (home-rules, `docs/TRANSITION-home-rules.md` § 5) : créneau en cours,
   prochain créneau, âge ; plan absent, de plus d'une heure ou hors horizon → `valide` faux.
-- **Chauffe-eau** : `chauffe-eau-programme` (version 68) relie le bloc `Plan` à la table
+- **Chauffe-eau** : `chauffe-eau-programme` (actif, version 89) relie le bloc `Plan` à la table
   `chauffe-eau-observation` (version 66, 16 cas de test). Plan valide et hors créneau :
   HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres
   cas restent ceux des seuils ; sans plan valide, seuils seuls. L'écart avec le mode relu
   reste mesuré sur les seuils (parité avec energy-manager) ; la note du journal donne la
-  décision publiée et le texte du plan. Décision publiée en observation sur
+  décision publiée et le texte du plan. Décision publiée sur
   `santuario/home-rules/decision/lg:chauffe-eau`.
-- **energy-manager** : interrupteur `water_heater.pilote` sur `energy-manager` (ses règles) ;
-  en `automatismes`, il appliquerait la décision d'un automatisme actif de moins de 180 s,
-  avec retour automatique à ses règles sinon et ses garde-fous dans tous les cas
-  (`docs/app-energy-manager.md` § 4.4). Il reçoit déjà la décision (`hr_decision` dans
-  `/api/rules-status`).
+- **energy-manager** : interrupteur `water_heater.pilote` sur `automatismes` (sauvegarde
+  d'avant : `/etc/daly-bms/config.toml.bak-20261225-avant-pilote-chauffe-eau`). Il applique la
+  décision d'un automatisme actif de moins de 180 s, avec retour automatique à ses règles
+  sinon et ses garde-fous dans tous les cas (`docs/app-energy-manager.md` § 4.4) ; source et
+  retour dans `water_heater.rule` de `/api/rules-status` (`pilote`, `source`, `fallback`).
+- **Essai de retour** (25/12, cycle de 5 min) : pilote remis à `energy-manager` → ses règles
+  au cycle suivant ; de nouveau `automatismes` → décision de home-rules au cycle suivant ;
+  programme inactif → retour « décision périmée (298 s > 180 s) » au premier cycle ;
+  programme actif → décision de home-rules au cycle suivant. Mode VACATION (« SOC bas ») tout
+  au long, aucune commande envoyée au chauffe-eau, aucun service redémarré.
+- **À surveiller** : chauffe seulement dans un créneau du plan (hors créneau, HEAT_PUMP
+  devient VACATION) ; TURBO batterie pleine inchangé.
 
 Lave-linge en observation depuis le 24/12 (0dd8173 ; santuario-planificateur et home-rules
 installés à 18:05 UTC, table et programme créés juste après) :
@@ -677,16 +684,17 @@ Réglages et affichages dans les programmes (ef4116d ; home-rules installé le 2
 
 Suite, sur décision de l'utilisateur après le relevé de l'observation :
 
-- chauffe-eau (journal de `chauffe-eau-programme` : `decision`, `raison_decision`, `ecart`,
-  `plan_texte`) : programme en actif et `pilote = "automatismes"` ; essai de retour (pilote
-  remis à `energy-manager`, puis décision coupée) ; 7 jours actifs sans écart inexpliqué ;
+- chauffe-eau (actif ; journal de `chauffe-eau-programme` : `decision`, `raison_decision`,
+  `ecart`, `plan_texte`) : 7 jours actifs sans écart inexpliqué ;
 - lave-linge (journal de `lave-linge-programme` : `situation`, `plan_texte`) : programme en
   actif, les messages partent sur Telegram ; essai de retour : plan coupé, « pas de conseil » ;
 - Shorai (actifs ; journal des programmes : `decision`, `raison_decision`, `note` avec le
   texte du plan) : 7 jours actifs sans écart inexpliqué, consommation suivie sur la vue de
   consommation, palier compris ;
 - puis prises Matter non protégées, une par une (§ 5.5) : appareils branchés et seuils à
-  fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`).
+  fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`, d'autres prises à
+  venir). En attendant, modèles à copier dans la page Automatismes : bouton → marche/arrêt
+  (toutes les touches ou une touche), présence → lampe (graphe, ou programme avec curseurs).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.

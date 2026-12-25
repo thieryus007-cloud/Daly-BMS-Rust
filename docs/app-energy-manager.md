@@ -618,7 +618,8 @@ LG applique la consigne : un autre client ThinQ (intégration Home Assistant) pe
   telle quelle (elle ne recalcule pas la règle) ; « Temp. cible » est la consigne relue,
   en orange avec un avertissement si elle diffère de la consigne demandée.
 
-**Pilote du chauffe-eau** (`pilote`, rechargeable à chaud) :
+**Pilote du chauffe-eau** (`pilote`, rechargeable à chaud ; en service : `automatismes`,
+programme `chauffe-eau-programme` actif) :
 - `energy-manager` (défaut) : la cible est celle des règles ci-dessus ;
 - `automatismes` : la cible est la décision de home-rules lue sur `decision_topic`
   (`santuario/home-rules/decision/lg:chauffe-eau`, retenue, publiée toutes les 60 s par le
