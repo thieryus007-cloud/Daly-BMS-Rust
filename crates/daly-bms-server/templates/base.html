@@ -34,7 +34,6 @@
       --cyan:      #0891b2;
       --radius:    10px;
       --radius-sm: 6px;
-      --sidebar-w: 220px;
       --topbar-h:  56px;
       --shadow:    0 1px 3px rgba(15,23,42,.07), 0 4px 16px rgba(15,23,42,.04);
       --shadow-lg: 0 8px 32px rgba(15,23,42,.10);
@@ -68,10 +67,10 @@
     }
 
     /* ─── Theme transitions ───────────────────────────────────── */
-    body, .sidebar, .topbar, .card, .bms-card, .nav-link,
+    body, .topbar, .card, .bms-card,
     .kpi-box, .kpi4-cell, .chart-card, .modal-box, .badge,
     .btn, .bms-hdr, .cells-section, .istrip, .icell, .soc-row,
-    .cell-box, .kpi4, .sidebar-footer, .section-rule {
+    .cell-box, .kpi4, .section-rule {
       transition: background-color 0.25s ease, color 0.25s ease,
                   border-color 0.25s ease, box-shadow 0.25s ease;
     }
@@ -189,90 +188,12 @@
       color: var(--text2);
     }
 
-    /* ─── Sidebar ────────────────────────────────────────────── */
-    .sidebar {
-      width: var(--sidebar-w);
-      height: 100vh;
-      position: fixed;
-      top: 0; left: 0;
-      background: var(--surface);
-      border-right: 1px solid var(--border);
+    /* ─── État de la page (barre du haut) : flux temps réel et qualité des sources ─── */
+    .tb-etat {
       display: flex;
       flex-direction: column;
-      z-index: 200;
-      transition: transform 0.25s ease;
-    }
-    .sidebar-brand {
-      padding: 1rem 1.1rem;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-      flex-shrink: 0;
-    }
-    .sidebar-logo {
-      width: 34px; height: 34px;
-      background: linear-gradient(135deg, #1a6fd4 0%, #0a3060 100%);
-      border-radius: 9px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 1.1rem;
-      flex-shrink: 0;
-      box-shadow: 0 2px 12px rgba(26,111,212,0.5);
-    }
-    .sidebar-brand-text { display: flex; flex-direction: column; }
-    .sidebar-brand-title {
-      font-size: 0.88rem; font-weight: 700; color: var(--text); line-height: 1.2;
-    }
-    .sidebar-brand-sub {
-      font-size: 0.6rem; color: var(--muted); font-weight: 500;
-      letter-spacing: 0.06em; text-transform: uppercase;
-    }
-
-    .sidebar-nav {
-      flex: 1;
-      padding: 0.6rem 0.5rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.1rem;
-      overflow-y: auto;
-    }
-    .nav-sep {
-      font-size: 0.58rem;
-      color: var(--muted2);
-      text-transform: uppercase;
-      letter-spacing: 0.09em;
-      font-weight: 700;
-      padding: 0.65rem 0.6rem 0.2rem;
-    }
-    .nav-link {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      padding: 0.52rem 0.7rem;
-      border-radius: var(--radius-sm);
-      color: var(--muted);
-      font-size: 0.82rem;
-      font-weight: 500;
-      transition: all 0.12s;
-      text-decoration: none;
-      border: 1px solid transparent;
-    }
-    .nav-link:hover {
-      color: var(--text);
-      background: var(--surface2);
-      text-decoration: none;
-    }
-    .nav-link.active {
-      color: var(--accent);
-      background: rgba(88,166,255,0.1);
-      border-color: rgba(88,166,255,0.18);
-      font-weight: 600;
-    }
-    .nav-icon { width: 18px; text-align: center; flex-shrink: 0; }
-
-    .sidebar-footer {
-      padding: 0.75rem 1rem;
-      border-top: 1px solid var(--border);
+      justify-content: center;
+      gap: 2px;
       flex-shrink: 0;
     }
     .ws-status {
@@ -281,7 +202,7 @@
       gap: 0.5rem;
       font-size: 0.7rem;
       color: var(--muted);
-      margin-bottom: 0.3rem;
+      white-space: nowrap;
     }
     .ws-dot {
       width: 7px; height: 7px;
@@ -299,24 +220,9 @@
       0%, 100% { opacity: 1; }
       50%       { opacity: 0.4; }
     }
-    .sidebar-clock {
-      font-size: 0.62rem;
-      color: var(--muted2);
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    /* ─── Overlay mobile ─────────────────────────────────────── */
-    #sb-overlay {
-      display: none;
-      position: fixed; inset: 0;
-      z-index: 199;
-      background: rgba(0,0,0,0.6);
-      backdrop-filter: blur(2px);
-    }
 
     /* ─── Layout ─────────────────────────────────────────────── */
     .layout {
-      margin-left: var(--sidebar-w);
       flex: 1;
       display: flex;
       flex-direction: column;
@@ -335,16 +241,6 @@
       position: sticky;
       top: 0;
       z-index: 100;
-    }
-    .topbar-burger {
-      display: none;
-      background: none;
-      border: none;
-      color: var(--muted);
-      cursor: pointer;
-      font-size: 1.15rem;
-      padding: 0.3rem;
-      line-height: 1;
     }
     .topbar-title {
       font-size: 0.95rem;
@@ -405,7 +301,7 @@
     .topbar-kpi-dot.warn  { background: var(--yellow); box-shadow: 0 0 6px rgba(210,153,34,0.5); animation: pulse-dot 2s infinite; }
     .topbar-kpi-dot.alarm { background: var(--red);    box-shadow: 0 0 6px rgba(248,81,73,0.5); animation: pulse-dot 2s infinite; }
     /* Qualité des données (socle) : fraîcheur des sources, badges des cartes */
-    .src-qualite { display: flex; align-items: center; gap: 6px; font-size: 0.7rem; color: var(--muted); margin-top: 4px; cursor: help; }
+    .src-qualite { display: flex; align-items: center; gap: 0.5rem; font-size: 0.7rem; color: var(--muted); white-space: nowrap; cursor: help; }
     .src-qualite-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted2); flex-shrink: 0; }
     .src-qualite-dot.ok   { background: var(--green); }
     .src-qualite-dot.warn { background: var(--yellow); }
@@ -822,21 +718,9 @@
     .page-hdr-meta .sep { color: var(--border2); }
 
     /* ─── Responsive ──────────────────────────────────────────── */
-    @media (max-width: 920px) {
-      .sidebar {
-        transform: translateX(-100%);
-        width: 260px;
-        box-shadow: none;
-      }
-      .sidebar.open {
-        transform: translateX(0);
-        box-shadow: 0 0 0 100vw rgba(0,0,0,0.5);
-      }
-      .layout { margin-left: 0; }
-      .topbar-burger { display: flex; align-items: center; }
-    }
     @media (max-width: 700px) {
       main { padding: 0.75rem; }
+      #ws-label, #src-qualite-txt { display: none; }
       .kpi4 { grid-template-columns: repeat(2, 1fr); }
       .istrip.c4 { grid-template-columns: repeat(2, 1fr); }
       .cells-grid { grid-template-columns: repeat(4, 1fr); }
@@ -846,7 +730,6 @@
       .istrip.c4 .icell:nth-child(n+3) { border-top: 1px solid var(--border); }
     }
     /* ─── Barre commune du socle (/socle/barre.js) : hauteur réservée en haut ─── */
-    .sidebar { top: var(--socle-barre-h, 0px); height: calc(100vh - var(--socle-barre-h, 0px)); }
     .topbar  { top: var(--socle-barre-h, 0px); }
     .layout  { min-height: calc(100vh - var(--socle-barre-h, 0px)); }
   </style>
@@ -856,87 +739,9 @@
 </head>
 <body>
 
-<!-- ─── Sidebar ─────────────────────────────────────────────────────── -->
-<aside class="sidebar" id="sidebar">
-  <div class="sidebar-brand">
-    <div class="sidebar-logo">⚡</div>
-    <div class="sidebar-brand-text">
-      <span class="sidebar-brand-title">ESS Monitor</span>
-      <span class="sidebar-brand-sub">Santuario · Pi5</span>
-    </div>
-  </div>
-
-  <nav class="sidebar-nav">
-    <span class="nav-sep">Principal</span>
-    <a href="/dashboard/visualization" class="nav-link {% block nav_viz %}{% endblock %}">
-      <span class="nav-icon">⚡</span> Visualisation
-    </a>
-    <a href="/dashboard" class="nav-link {% block nav_bms %}{% endblock %}">
-      <span class="nav-icon">🔋</span> Batteries BMS
-    </a>
-    <a href="/dashboard/et112" class="nav-link {% block nav_et112 %}{% endblock %}">
-      <span class="nav-icon">⚡</span> Compteurs ET112
-    </a>
-    <a href="/dashboard/tasmota" class="nav-link {% block nav_tasmota %}{% endblock %}">
-      <span class="nav-icon">🔌</span> Tasmota
-    </a>
-    <a href="/dashboard/toshiba" class="nav-link {% block nav_toshiba %}{% endblock %}">
-      <span class="nav-icon">❄️</span> Clims Toshiba
-    </a>
-    <a href="/dashboard/ble" class="nav-link {% block nav_ble %}{% endblock %}">
-      <span class="nav-icon">📡</span> Relais BLE
-    </a>
-    <a href="/dashboard/matter" class="nav-link {% block nav_matter %}{% endblock %}">
-      <span class="nav-icon">🏠</span> Matter
-    </a>
-    <a href="/dashboard/ats" class="nav-link {% block nav_ats %}{% endblock %}">
-      <span class="nav-icon">🔀</span> ATS CHINT
-    </a>
-    <!-- Éditeur du service home-rules (port 8092, même hôte) : adresse posée par le script plus bas. -->
-    <a href=":8092/" id="nav-home-rules" class="nav-link">
-      <span class="nav-icon">🧩</span> Automatismes
-    </a>
-
-    <span class="nav-sep">Système</span>
-    <a href="/dashboard/monitor" class="nav-link {% block nav_monitor %}{% endblock %}">
-      <span class="nav-icon">🖥</span> Monitoring
-    </a>
-    <a href="/dashboard/console" class="nav-link {% block nav_console %}{% endblock %}">
-      <span class="nav-icon">🔬</span> Console
-    </a>
-    <a href="/dashboard/settings" class="nav-link {% block nav_settings %}{% endblock %}">
-      <span class="nav-icon">⚙</span> Paramétrages BMS
-    </a>
-    <a href="/dashboard/logs" class="nav-link {% block nav_logs %}{% endblock %}">
-      <span class="nav-icon">📋</span> Logs
-    </a>
-    <a href="/dashboard/alerts" class="nav-link {% block nav_alerts %}{% endblock %}">
-      <span class="nav-icon">🔔</span> Alertes
-    </a>
-    <a href="/api/v1/system/status" target="_blank" class="nav-link">
-      <span class="nav-icon">🔗</span> API JSON
-    </a>
-  </nav>
-
-  <div class="sidebar-footer">
-    <div class="ws-status">
-      <div class="ws-dot" id="ws-dot"></div>
-      <span id="ws-label">Connexion…</span>
-    </div>
-    <div class="src-qualite" id="src-qualite" title="Fraîcheur des sources de données">
-      <span class="src-qualite-dot" id="src-qualite-dot"></span>
-      <span id="src-qualite-txt">Sources…</span>
-    </div>
-    <div class="sidebar-clock" id="sb-clock"></div>
-  </div>
-</aside>
-
-<div id="sb-overlay" onclick="closeSidebar()"></div>
-
 <!-- ─── Layout principal ──────────────────────────────────────────── -->
 <div class="layout">
   <header class="topbar">
-    <button class="topbar-burger" onclick="toggleSidebar()">☰</button>
     <div class="topbar-title">{% block page_title %}Monitoring{% endblock %}</div>
     <div class="topbar-kpi" id="topbar-kpi">
       <div class="topbar-kpi-item">
@@ -980,6 +785,16 @@
         <div class="topbar-kpi-dot" id="hdr-temp-dot"></div>
       </div>
     </div>
+    <div class="tb-etat">
+      <div class="ws-status">
+        <div class="ws-dot" id="ws-dot"></div>
+        <span id="ws-label">Connexion…</span>
+      </div>
+      <div class="src-qualite" id="src-qualite" title="Fraîcheur des sources de données">
+        <span class="src-qualite-dot" id="src-qualite-dot"></span>
+        <span id="src-qualite-txt">Sources…</span>
+      </div>
+    </div>
     <button class="tb-btn" id="fs-btn" onclick="toggleFullscreen()" title="Plein écran [F]">⛶</button>
     <button class="tb-btn" id="theme-btn" onclick="toggleTheme()" title="Thème sombre [D]">🌙</button>
     <div class="topbar-clock" id="tb-clock"></div>
@@ -994,12 +809,6 @@
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 
 <script>
-// ── Lien vers l'éditeur home-rules (autre port du même hôte) ───────────
-(function () {
-  const a = document.getElementById('nav-home-rules');
-  if (a) a.href = location.protocol + '//' + location.hostname + ':8092/';
-})();
-
 // ── Qualité des données (socle, docs/contrats-socle.md § 3) ───────────
 // Âge de la dernière donnée de chaque source (registre de fraîcheur) : au-delà de
 // 120 s, ce qui est affiché est périmé (même seuil que le registre de home-rules).
@@ -1058,25 +867,11 @@
     const t = now.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const d = now.toLocaleDateString('fr-FR', {weekday:'short', day:'numeric', month:'short'});
     const tb = document.getElementById('tb-clock');
-    const sb = document.getElementById('sb-clock');
-    if (tb) tb.textContent = t;
-    if (sb) sb.textContent = d + ' · ' + t;
+    if (tb) tb.textContent = d + ' · ' + t;
   }
   tick();
   setInterval(tick, 1000);
 })();
-
-// ── Sidebar mobile ─────────────────────────────────────────────────────
-function toggleSidebar() {
-  const s = document.getElementById('sidebar');
-  const o = document.getElementById('sb-overlay');
-  const open = s.classList.toggle('open');
-  o.style.display = open ? 'block' : 'none';
-}
-function closeSidebar() {
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('sb-overlay').style.display = 'none';
-}
 
 // ── WebSocket ──────────────────────────────────────────────────────────
 (function ws() {

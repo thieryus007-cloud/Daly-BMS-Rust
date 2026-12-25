@@ -29,40 +29,42 @@
   var DALY = base + ':8080';
   var HR = base + ':8092';
 
+  /* Pages : [libellé, adresse, icône] (icônes reprises de l'ancienne barre latérale de
+     daly-bms-server, que cette barre remplace). */
   var MENU = [
     { titre: "Vue d'ensemble", niveau: 1, pages: [
-      ['Synoptique', DALY + '/dashboard/visualization'],
-      ['Énergie : prévision et plan', HR + '/#/energie']
+      ['Synoptique', DALY + '/dashboard/visualization', '⚡'],
+      ['Énergie : prévision et plan', HR + '/#/energie', '📈']
     ] },
     { titre: 'Énergie', niveau: 2, pages: [
-      ['Batteries BMS', DALY + '/dashboard'],
-      ['Compteurs ET112', DALY + '/dashboard/et112'],
-      ['Prises Tasmota', DALY + '/dashboard/tasmota'],
-      ['ATS CHINT', DALY + '/dashboard/ats']
+      ['Batteries BMS', DALY + '/dashboard', '🔋'],
+      ['Compteurs ET112', DALY + '/dashboard/et112', '⚡'],
+      ['Prises Tasmota', DALY + '/dashboard/tasmota', '🔌'],
+      ['ATS CHINT', DALY + '/dashboard/ats', '🔀']
     ] },
     { titre: 'Maison', niveau: 2, pages: [
-      ['Appareils et lieux', HR + '/#/appareils'],
-      ['Climatiseurs Toshiba', DALY + '/dashboard/toshiba'],
-      ['Relais BLE', DALY + '/dashboard/ble'],
-      ['Matter', DALY + '/dashboard/matter']
+      ['Appareils et lieux', HR + '/#/appareils', '🏷️'],
+      ['Climatiseurs Toshiba', DALY + '/dashboard/toshiba', '❄️'],
+      ['Relais BLE', DALY + '/dashboard/ble', '📡'],
+      ['Matter', DALY + '/dashboard/matter', '🏠']
     ] },
     { titre: 'Automatismes', niveau: 2, pages: [
-      ['Automatismes', HR + '/#/automatismes'],
-      ['Journal des évaluations', HR + '/#/journal']
+      ['Automatismes', HR + '/#/automatismes', '🧩'],
+      ['Journal des évaluations', HR + '/#/journal', '📜']
     ] },
     { titre: 'Alarmes', niveau: 2, pages: [
-      ['Alarmes en cours', DALY + '/dashboard/alerts#encours'],
-      ['Indicateurs', DALY + '/dashboard/alerts#indicateurs'],
-      ["Règles d'alerte", DALY + '/dashboard/alerts'],
-      ['Journal des alarmes', DALY + '/dashboard/alerts#journal']
+      ['Alarmes en cours', DALY + '/dashboard/alerts#encours', '🔔'],
+      ['Indicateurs', DALY + '/dashboard/alerts#indicateurs', '📊'],
+      ["Règles d'alerte", DALY + '/dashboard/alerts', '📐'],
+      ['Journal des alarmes', DALY + '/dashboard/alerts#journal', '🗒️']
     ] },
-    { titre: 'Changements', niveau: 2, pages: [['Changements', HR + '/#/changements']] },
+    { titre: 'Changements', niveau: 2, pages: [['Changements', HR + '/#/changements', '🔄']] },
     { titre: 'Diagnostic', niveau: 4, pages: [
-      ['Monitoring', DALY + '/dashboard/monitor'],
-      ['Console', DALY + '/dashboard/console'],
-      ['Paramétrages BMS', DALY + '/dashboard/settings'],
-      ['Journaux', DALY + '/dashboard/logs'],
-      ['État du serveur (JSON)', DALY + '/api/v1/system/status']
+      ['Monitoring', DALY + '/dashboard/monitor', '🖥'],
+      ['Console', DALY + '/dashboard/console', '🔬'],
+      ['Paramétrages BMS', DALY + '/dashboard/settings', '⚙'],
+      ['Journaux', DALY + '/dashboard/logs', '📋'],
+      ['État du serveur (JSON)', DALY + '/api/v1/system/status', '🔗']
     ] }
   ];
 
@@ -135,7 +137,8 @@
     '#socle-barre .sb-menu{display:none;position:absolute;top:' + HAUTEUR + 'px;left:0;min-width:230px;padding:4px 0;margin:0;list-style:none;',
     'background:var(--s-barre-fond,#1d2430);border:1px solid rgba(255,255,255,.08);border-top:none;border-radius:0 0 6px 6px;box-shadow:0 8px 24px rgba(0,0,0,.35)}',
     '#socle-barre .sb-groupe.ouvert>.sb-menu{display:block}',
-    '#socle-barre .sb-menu a{display:block;padding:8px 14px;color:inherit;text-decoration:none;white-space:nowrap}',
+    '#socle-barre .sb-menu a{display:flex;align-items:center;gap:9px;padding:8px 14px;color:inherit;text-decoration:none;white-space:nowrap}',
+    '#socle-barre .sb-ico{width:18px;flex:none;text-align:center;font-size:14px;line-height:1}',
     '#socle-barre .sb-menu a:hover,#socle-barre .sb-menu a:focus-visible{background:var(--s-barre-survol,#2b3442);outline:none}',
     '#socle-barre .sb-menu a[aria-current=page]{box-shadow:inset 3px 0 0 var(--s-accent,#7fb0ff);font-weight:600}',
     '#socle-barre .sb-ici{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--s-barre-attenue,#8f9aab);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -182,7 +185,10 @@
       var menu = element('ul', { class: 'sb-menu', id: 'sb-menu-' + i });
       g.pages.forEach(function (p) {
         var li = element('li', {});
-        li.appendChild(element('a', { href: p[1] }, p[0]));
+        var a = element('a', { href: p[1] });
+        a.appendChild(element('span', { class: 'sb-ico', 'aria-hidden': 'true' }, p[2] || ''));
+        a.appendChild(document.createTextNode(p[0]));
+        li.appendChild(a);
         menu.appendChild(li);
       });
       bouton.addEventListener('click', function (ev) {
