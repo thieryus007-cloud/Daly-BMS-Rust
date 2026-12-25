@@ -297,22 +297,21 @@ impl Journal {
     /// déclencheur, écart (`sortie.ecart`, s'il est booléen), actions, erreur et note.
     pub fn lignes_bilan(&self, automatisme: Option<&str>, debut: i64, fin: i64) -> Vec<crate::bilan::Ligne> {
         let c = self.c();
-        let sql = "SELECT ts, automatisme, mode, json_extract(declencheur, '$.type'),
+        let sql = "SELECT ts, automatisme, json_extract(declencheur, '$.type'),
                           CASE json_type(sortie, '$.ecart') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END,
                           actions, erreur, note
                    FROM executions WHERE (?1 IS NULL OR automatisme = ?1) AND ts >= ?2 AND ts < ?3 ORDER BY id";
         let Ok(mut st) = c.prepare(sql) else { return Vec::new() };
         let lignes = st.query_map(params![automatisme, debut, fin], |r| {
-            let type_declencheur = r.get::<_, Option<String>>(3).ok().flatten();
+            let type_declencheur = r.get::<_, Option<String>>(2).ok().flatten();
             Ok(crate::bilan::Ligne {
                 ts: r.get(0)?,
                 automatisme: r.get(1)?,
-                mode: r.get(2)?,
                 type_declencheur,
-                ecart: r.get::<_, Option<i64>>(4)?.map(|e| e == 1),
-                actions: r.get::<_, String>(5).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null),
-                erreur: r.get(6)?,
-                note: r.get(7)?,
+                ecart: r.get::<_, Option<i64>>(3)?.map(|e| e == 1),
+                actions: r.get::<_, String>(4).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null),
+                erreur: r.get(5)?,
+                note: r.get(6)?,
             })
         });
         match lignes {
@@ -385,7 +384,7 @@ mod tests {
         assert_eq!(l.len(), 3);
         assert_eq!((l[0].type_declencheur.as_deref(), l[0].ecart), (Some("table"), Some(true)));
         assert_eq!((l[1].type_declencheur.as_deref(), l[1].ecart, l[1].note.as_deref()), (Some("decision"), None, Some("décision")));
-        assert_eq!((l[2].mode.as_str(), l[2].erreur.as_deref()), ("observation", Some("e")));
+        assert_eq!((l[2].automatisme.as_str(), l[2].erreur.as_deref()), ("l", Some("e")));
         assert_eq!(l[2].actions[0]["decision"], "observation");
         assert_eq!(j.lignes_bilan(Some("l"), avant, maintenant_ms() + 1).len(), 1);
         assert!(j.lignes_bilan(None, maintenant_ms() + 1, maintenant_ms() + 2).is_empty());

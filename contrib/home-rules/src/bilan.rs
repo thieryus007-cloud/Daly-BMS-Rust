@@ -12,7 +12,6 @@ use serde_json::Value;
 pub struct Ligne {
     pub ts: i64,
     pub automatisme: String,
-    pub mode: String,
     pub type_declencheur: Option<String>,
     /// `sortie.ecart` d'une table comparée à energy-manager.
     pub ecart: Option<bool>,
@@ -244,7 +243,6 @@ mod tests {
         Ligne {
             ts: 1,
             automatisme: aut.into(),
-            mode: "actif".into(),
             type_declencheur: Some(typ.into()),
             ecart,
             actions,
