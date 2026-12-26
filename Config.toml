@@ -555,8 +555,9 @@ check_interval_sec = 1.0
 telegram_token = ""
 telegram_chat_id = ""
 # Bilan quotidien sur Telegram (production, consommation, SOC du jour), heure locale
-# "HH:MM". Défaut "21:00" si la clé est absente ; "" = désactivé.
-daily_report_time = "21:00"
+# "HH:MM" (fuseau du système : heures d'été et d'hiver suivies). Défaut "23:55" si la clé est
+# absente ; "" = désactivé.
+daily_report_time = "23:55"
 # Section « Automatismes » du bilan, lue sur home-rules (GET <adresse>/api/bilan).
 # Défaut "http://127.0.0.1:8092" si la clé est absente ; "" = pas de section.
 daily_report_home_rules_url = "http://127.0.0.1:8092"

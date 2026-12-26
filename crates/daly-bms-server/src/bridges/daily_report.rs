@@ -1,8 +1,10 @@
 //! Bilan quotidien envoyé sur Telegram : production, consommation et SOC du jour.
 //!
-//! Envoi chaque jour à `[alerts] daily_report_time` (« HH:MM », heure locale du Pi5 ; vide =
-//! désactivé), si `telegram_token` et `telegram_chat_id` sont renseignés. Période couverte :
-//! minuit local → heure d'envoi. Lecture seule de metrics-store (données brutes, un point
+//! Envoi chaque jour à `[alerts] daily_report_time` (« HH:MM », 23:55 par défaut, heure locale du
+//! Pi5 ; vide = désactivé), si `telegram_token` et `telegram_chat_id` sont renseignés. Période
+//! couverte : minuit local → heure d'envoi. L'heure locale suit le fuseau du système
+//! (Europe/Paris sur le Pi5) : l'envoi reste à 23:55 en heure d'été comme en heure d'hiver, et le
+//! jour d'un changement d'heure la période fait 22 h 55 (fin mars) ou 24 h 55 (fin octobre). Lecture seule de metrics-store (données brutes, un point
 //! toutes les 5 s) :
 //!
 //! - production : pic = max de `solar_total_w` (MPPT + micro-onduleurs) ; énergie = max de
@@ -203,13 +205,15 @@ pub fn format_report(d: &ReportData) -> String {
     out
 }
 
-fn local_at(date: NaiveDate, t: NaiveTime) -> Option<DateTime<Local>> {
-    Local.from_local_datetime(&date.and_time(t)).earliest()
+/// `date` à l'heure locale `t` dans le fuseau `tz` ; heure répétée au passage à l'heure
+/// d'hiver : la première ; heure sautée au passage à l'heure d'été : aucune.
+fn local_at<Tz: TimeZone>(tz: &Tz, date: NaiveDate, t: NaiveTime) -> Option<DateTime<Tz>> {
+    tz.from_local_datetime(&date.and_time(t)).earliest()
 }
 
 /// Minuit local du jour de `t`.
-pub fn start_of_day(t: DateTime<Local>) -> DateTime<Local> {
-    local_at(t.date_naive(), NaiveTime::MIN).unwrap_or(t)
+pub fn start_of_day<Tz: TimeZone>(t: DateTime<Tz>) -> DateTime<Tz> {
+    local_at(&t.timezone(), t.date_naive(), NaiveTime::MIN).unwrap_or(t)
 }
 
 /// `"HH:MM"` → heure ; vide ou invalide → `None` (bilan désactivé).
@@ -217,11 +221,14 @@ pub fn parse_hhmm(s: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(s.trim(), "%H:%M").ok()
 }
 
-/// Prochaine occurrence de `at`, strictement après `now`.
-pub fn next_occurrence(now: DateTime<Local>, at: NaiveTime) -> Option<DateTime<Local>> {
+/// Prochaine occurrence de `at` (heure locale), strictement après `now`. Instant absolu : le
+/// décalage de son propre jour est appliqué, même si `now` est de l'autre côté d'un changement
+/// d'heure.
+pub fn next_occurrence<Tz: TimeZone>(now: DateTime<Tz>, at: NaiveTime) -> Option<DateTime<Tz>> {
+    let tz = now.timezone();
     let mut date = now.date_naive();
     for _ in 0..3 {
-        if let Some(t) = local_at(date, at) {
+        if let Some(t) = local_at(&tz, date, at) {
             if t > now {
                 return Some(t);
             }
@@ -360,7 +367,104 @@ mod tests {
 
     fn at(h: u32, m: u32) -> DateTime<Local> {
         let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
-        local_at(d, NaiveTime::from_hms_opt(h, m, 0).unwrap()).unwrap()
+        local_at(&Local, d, NaiveTime::from_hms_opt(h, m, 0).unwrap()).unwrap()
+    }
+
+    /// Fuseau de Paris pour les tests (indépendant du fuseau de la machine) : heure d'été du
+    /// dernier dimanche de mars 01:00 UTC au dernier dimanche d'octobre 01:00 UTC.
+    #[derive(Clone, Copy, Debug)]
+    struct Paris;
+
+    fn dernier_dimanche(annee: i32, mois: u32) -> NaiveDate {
+        let mut d = NaiveDate::from_ymd_opt(annee, mois + 1, 1).unwrap().pred_opt().unwrap();
+        while d.weekday() != chrono::Weekday::Sun {
+            d = d.pred_opt().unwrap();
+        }
+        d
+    }
+
+    impl TimeZone for Paris {
+        type Offset = chrono::FixedOffset;
+        fn from_offset(_: &chrono::FixedOffset) -> Self {
+            Paris
+        }
+        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
+            let y = utc.date().year();
+            let ete = *utc >= dernier_dimanche(y, 3).and_hms_opt(1, 0, 0).unwrap()
+                && *utc < dernier_dimanche(y, 10).and_hms_opt(1, 0, 0).unwrap();
+            chrono::FixedOffset::east_opt(if ete { 7200 } else { 3600 }).unwrap()
+        }
+        fn offset_from_utc_date(&self, utc: &NaiveDate) -> chrono::FixedOffset {
+            self.offset_from_utc_datetime(&utc.and_time(NaiveTime::MIN))
+        }
+        fn offset_from_local_datetime(
+            &self,
+            local: &chrono::NaiveDateTime,
+        ) -> chrono::MappedLocalTime<chrono::FixedOffset> {
+            // Décalages possibles pour cette heure locale, le plus tôt (été) d'abord.
+            let ok: Vec<chrono::FixedOffset> = [7200, 3600]
+                .iter()
+                .map(|&s| chrono::FixedOffset::east_opt(s).unwrap())
+                .filter(|o| {
+                    self.offset_from_utc_datetime(&(*local - chrono::Duration::seconds(o.local_minus_utc().into())))
+                        == *o
+                })
+                .collect();
+            match ok[..] {
+                [] => chrono::MappedLocalTime::None,
+                [o] => chrono::MappedLocalTime::Single(o),
+                [a, b] => chrono::MappedLocalTime::Ambiguous(a, b),
+                _ => unreachable!(),
+            }
+        }
+        fn offset_from_local_date(&self, local: &NaiveDate) -> chrono::MappedLocalTime<chrono::FixedOffset> {
+            self.offset_from_local_datetime(&local.and_time(NaiveTime::MIN))
+        }
+    }
+
+    fn paris(a: i32, mo: u32, j: u32, h: u32, mi: u32, s: u32) -> DateTime<Paris> {
+        local_at(&Paris, NaiveDate::from_ymd_opt(a, mo, j).unwrap(), NaiveTime::from_hms_opt(h, mi, s).unwrap())
+            .unwrap()
+    }
+
+    fn utc(dt: &DateTime<Paris>) -> String {
+        dt.naive_utc().format("%d/%m %H:%M").to_string()
+    }
+
+    #[test]
+    fn fuseau_de_test_change_d_heure() {
+        let d = |m, j| NaiveDate::from_ymd_opt(2027, m, j).unwrap();
+        assert_eq!((dernier_dimanche(2027, 3), dernier_dimanche(2027, 10)), (d(3, 28), d(10, 31)));
+        let t = |h| NaiveTime::from_hms_opt(h, 30, 0).unwrap();
+        assert!(local_at(&Paris, d(3, 28), t(2)).is_none(), "02:30 n'existe pas le 28/03/2027");
+        assert!(matches!(Paris.from_local_datetime(&d(10, 31).and_time(t(2))), chrono::MappedLocalTime::Ambiguous(..)));
+        assert_eq!(utc(&local_at(&Paris, d(10, 31), t(2)).unwrap()), "31/10 00:30", "02:30 répétée : la première (été)");
+    }
+
+    #[test]
+    fn bilan_a_23_55_en_heure_d_ete_et_d_hiver() {
+        let t = parse_hhmm("23:55").unwrap();
+        // Passage à l'heure d'été (dimanche 28/03/2027) : 23:55 heure d'été = 21:55 UTC, 23 h après
+        // l'envoi de la veille ; période du jour : 22 h 55.
+        let veille = paris(2027, 3, 27, 23, 55, 1);
+        let n = next_occurrence(veille, t).unwrap();
+        assert_eq!((n.naive_local().format("%d/%m %H:%M").to_string(), utc(&n)), ("28/03 23:55".into(), "28/03 21:55".into()));
+        assert_eq!((n - veille).num_seconds(), 23 * 3600 - 1);
+        assert_eq!(utc(&start_of_day(n)), "27/03 23:00");
+        assert_eq!((n - start_of_day(n)).num_minutes(), 22 * 60 + 55);
+        // Lendemain : heure d'été, 24 h.
+        let n2 = next_occurrence(n, t).unwrap();
+        assert_eq!((utc(&n2), (n2 - n).num_hours()), ("29/03 21:55".into(), 24));
+        // Passage à l'heure d'hiver (dimanche 31/10/2027) : 23:55 heure d'hiver = 22:55 UTC, 25 h
+        // après l'envoi de la veille ; période du jour : 24 h 55.
+        let veille = paris(2027, 10, 30, 23, 55, 1);
+        let n = next_occurrence(veille, t).unwrap();
+        assert_eq!((n.naive_local().format("%d/%m %H:%M").to_string(), utc(&n)), ("31/10 23:55".into(), "31/10 22:55".into()));
+        assert_eq!((n - veille).num_seconds(), 25 * 3600 - 1);
+        assert_eq!(utc(&start_of_day(n)), "30/10 22:00");
+        assert_eq!((n - start_of_day(n)).num_minutes(), 24 * 60 + 55);
+        // Juste avant l'heure : envoi le jour même.
+        assert_eq!(next_occurrence(paris(2027, 10, 31, 23, 54, 0), t), Some(n));
     }
 
     #[test]

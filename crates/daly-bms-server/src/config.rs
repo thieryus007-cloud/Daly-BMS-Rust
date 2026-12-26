@@ -758,7 +758,7 @@ pub struct AlertsConfig {
     pub rules_file: String,
 }
 
-fn default_daily_report_time() -> String { "21:00".into() }
+fn default_daily_report_time() -> String { "23:55".into() }
 fn default_daily_report_home_rules_url() -> String { "http://127.0.0.1:8092".into() }
 fn default_alert_rules_file() -> String { "/etc/daly-bms/alert-rules.toml".into() }
 
