@@ -723,7 +723,9 @@ impl AlertEngine {
                                 NoteKind::Fired, &rule.id, desc, &rule.severity, ORIGIN_PROMQL,
                                 alert_rules::key_labels(key), s.value, since_ms,
                             ),
-                            routable: file.notify,
+                            // Brouillon ou règle en observation : jamais routée, même avec
+                            // `notify = true` (ni rappel, ni envoi après un silence).
+                            routable: file.notify && !rule.observation,
                         });
                     }
                 }
@@ -2112,6 +2114,37 @@ mod tests {
         assert!(st.enabled);
         assert_eq!(st.promql.len(), 1);
         assert!(st.load_error.is_some());
+    }
+
+    #[test]
+    fn observation_rule_never_routable_even_with_notify() {
+        let tmp = Tmp::new("observation-routage");
+        let rules = r#"
+            notify = true
+            [[rule]]
+            id = "pq_soc_low"
+            expr = "bms_soc"
+            below = 20
+            clear = 25
+            [[rule]]
+            id = "brouillon_froid"
+            expr = "wh_current_temp_c"
+            below = 30
+            clear = 35
+            observation = true
+        "#;
+        let e = AlertEngine::new(tmp.cfg(Some(rules))).unwrap();
+        let firing = InstanceState { phase: Phase::Firing { since_ms: 10 }, value: 1.0, last_notified_ms: Some(10) };
+        {
+            let mut p = e.promql.lock().unwrap();
+            for id in ["pq_soc_low", "brouillon_froid"] {
+                p.instances.entry(id.into()).or_default().insert("{}".into(), firing.clone());
+            }
+        }
+        let routable: Vec<(String, bool)> =
+            e.firing_alerts().iter().map(|f| (f.note.rule.clone(), f.routable)).collect();
+        assert!(routable.contains(&("pq_soc_low".into(), true)), "{routable:?}");
+        assert!(routable.contains(&("brouillon_froid".into(), false)), "{routable:?}");
     }
 
     #[test]
