@@ -4,9 +4,9 @@
 //! POST /api/v1/toshiba/{node}/command  → commande clim (JSON validé, cf. crate::toshiba)
 //! POST /api/v1/toshiba/{node}/ota      → lance une mise à jour OTA ({"confirm": true})
 //! GET  /api/v1/toshiba/rules           → configuration + statut des règles (energy-manager)
-//! PUT  /api/v1/toshiba/rules           → nouvelle configuration (validée, publiée retenue)
+//! PUT  /api/v1/toshiba/rules           → refusé (409) : réglages dans les automatismes de home-rules
 //! POST /api/v1/toshiba/rules/{node}/suspend → {"mode":"next_slot"|"manual"|"none"}
-//! POST /api/v1/toshiba/rules/{node}/mode    → {"mode":"auto"|"observe"|"manual"}
+//! POST /api/v1/toshiba/rules/{node}/mode    → refusé (409) : pilotage dans les automatismes
 //!
 //! Tâche de fond : [`run_suspension_expiry`] lève les suspensions « prochain créneau » échues.
 //!
@@ -141,7 +141,7 @@ pub async fn ota_toshiba(
 // Règles (energy-manager logic/toshiba_ac/schedule.rs)
 // ---------------------------------------------------------------------------
 
-use crate::toshiba_rules::{self as rules, RulesConfig, SuspendKind, UnitMode};
+use crate::toshiba_rules::{self as rules, RulesConfig, SuspendKind};
 
 /// Configuration en vigueur (retenue), désérialisée.
 async fn current_rules(state: &AppState) -> Result<RulesConfig, Response> {
@@ -191,48 +191,16 @@ pub async fn get_rules(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-/// PUT /api/v1/toshiba/rules — configuration complète (les modes et suspensions en
-/// cours sont conservés : ils se changent par /mode et /suspend).
-pub async fn put_rules(State(state): State<AppState>, origine: Origine, Json(mut cfg): Json<RulesConfig>) -> Response {
-    let current = match current_rules(&state).await {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    cfg.keep_runtime_from(&current);
-    let evenements = cibles_modifiees(&current, &cfg)
-        .into_iter()
-        .map(|cible| {
-            let resume = match cible.strip_prefix("toshiba:") {
-                Some("budget") => "Règles Toshiba : réglages communs modifiés".to_string(),
-                Some(node) => format!("{node} : réglages modifiés"),
-                None => format!("{cible} : réglages modifiés"),
-            };
-            evt::changement_regle(&cible, Auteur::Utilisateur, &origine.0, resume, None)
-        })
-        .collect();
-    tracing::info!("[Toshiba] règles modifiées ({origine})");
-    publish_rules(&state, &cfg, evenements).await
-}
+/// Les réglages des règles (saison, budget, délais, pilotage et priorité de chaque unité,
+/// créneaux) sont gérés par les automatismes de home-rules, qui publient la configuration.
+const REGLES_AUTOMATISMES: &str = "règles gérées par les automatismes de home-rules : programme \
+toshiba-reglages-programme (saison, budget, délais, pilotage, priorité) et table toshiba-reglages \
+(créneaux), page Automatismes";
 
-/// Cibles dont la configuration change : `toshiba:<unité>`, et `toshiba:budget` pour les
-/// réglages communs.
-fn cibles_modifiees(avant: &RulesConfig, apres: &RulesConfig) -> Vec<String> {
-    let (Ok(serde_json::Value::Object(mut a)), Ok(serde_json::Value::Object(mut b))) =
-        (serde_json::to_value(avant), serde_json::to_value(apres))
-    else {
-        return Vec::new();
-    };
-    let ua = a.remove("units").unwrap_or_default();
-    let ub = b.remove("units").unwrap_or_default();
-    let vide = serde_json::Map::new();
-    let (ua, ub) = (ua.as_object().unwrap_or(&vide), ub.as_object().unwrap_or(&vide));
-    let noeuds: std::collections::BTreeSet<&String> = ua.keys().chain(ub.keys()).collect();
-    let mut cibles: Vec<String> =
-        noeuds.into_iter().filter(|n| ua.get(*n) != ub.get(*n)).map(|n| format!("toshiba:{n}")).collect();
-    if a != b {
-        cibles.push("toshiba:budget".into());
-    }
-    cibles
+/// PUT /api/v1/toshiba/rules — refusé (409), voir [`REGLES_AUTOMATISMES`].
+pub async fn put_rules(origine: Origine) -> Response {
+    tracing::info!("[Toshiba] modification des règles refusée ({origine}) : réglées dans les automatismes");
+    error(StatusCode::CONFLICT, REGLES_AUTOMATISMES)
 }
 
 #[derive(Deserialize)]
@@ -302,60 +270,10 @@ pub async fn run_suspension_expiry(state: AppState) {
     }
 }
 
-#[derive(Deserialize)]
-pub struct ModeRequest {
-    /// `auto` (commandes envoyées), `observe` (rien d'envoyé), `manual` (règle inactive).
-    pub mode: UnitMode,
+/// POST /api/v1/toshiba/rules/{node}/mode — refusé (409) : le pilotage de chaque unité
+/// (automatique, observation, manuel) se règle dans le programme toshiba-reglages-programme.
+pub async fn set_rule_mode(Path(node): Path<String>, origine: Origine) -> Response {
+    tracing::info!("[Toshiba] mode de {node} refusé ({origine}) : réglé dans les automatismes");
+    error(StatusCode::CONFLICT, REGLES_AUTOMATISMES)
 }
 
-/// POST /api/v1/toshiba/rules/{node}/mode
-pub async fn set_rule_mode(
-    State(state): State<AppState>,
-    Path(node): Path<String>,
-    origine: Origine,
-    Json(req): Json<ModeRequest>,
-) -> Response {
-    let mut cfg = match current_rules(&state).await {
-        Ok(c) => c,
-        Err(r) => return r,
-    };
-    if let Err(e) = cfg.set_mode(&node, req.mode) {
-        return error(StatusCode::NOT_FOUND, e);
-    }
-    tracing::info!("[Toshiba] règle {node} : mode {:?} ({origine})", req.mode);
-    let mode = serde_json::to_value(req.mode).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-    let e = evt::changement_regle(
-        &format!("toshiba:{node}"),
-        Auteur::Utilisateur,
-        &origine.0,
-        format!("{node} : mode {mode}"),
-        Some(evt::etat_regle(req.mode)),
-    );
-    publish_rules(&state, &cfg, vec![e]).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn config(budget: f64, mode_32: &str) -> RulesConfig {
-        serde_json::from_value(json!({
-            "winter_start": "11-01", "winter_end": "04-30", "budget_w": budget,
-            "units": {
-                "Shorai-31": {"priority": 2, "mode": "auto", "slots": [{"at": "00:00", "action": "on"}]},
-                "Shorai-32": {"priority": 1, "mode": mode_32, "slots": [{"at": "00:00", "action": "on"}]}
-            }
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn cibles_modifiees_par_unite_et_communes() {
-        assert!(cibles_modifiees(&config(900.0, "auto"), &config(900.0, "auto")).is_empty());
-        assert_eq!(cibles_modifiees(&config(900.0, "auto"), &config(900.0, "manual")), ["toshiba:Shorai-32"]);
-        assert_eq!(
-            cibles_modifiees(&config(900.0, "auto"), &config(1000.0, "observe")),
-            ["toshiba:Shorai-32", "toshiba:budget"]
-        );
-    }
-}

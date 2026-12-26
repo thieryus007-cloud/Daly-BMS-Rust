@@ -269,41 +269,6 @@ impl RulesConfig {
         rule.mode.unwrap_or(if self.dry_run { UnitMode::Observe } else { UnitMode::Auto })
     }
 
-    /// Écrit le mode effectif de chaque unité et abandonne l'ancien `dry_run` global.
-    fn normalize_modes(&mut self) {
-        let modes: Vec<(String, UnitMode)> = self.units.iter().map(|(n, u)| (n.clone(), self.unit_mode(u))).collect();
-        for (n, m) in modes {
-            let u = self.units.get_mut(&n).expect("unité présente");
-            u.mode = Some(m);
-            if u.suspended.as_ref().is_some_and(|s| s.kind == SuspendKind::Manual) {
-                u.suspended = None;
-            }
-        }
-        self.dry_run = false;
-    }
-
-    /// Garde les modes et suspensions de `current` : le formulaire de configuration ne
-    /// les édite pas (ils passent par [`Self::set_mode`] / [`Self::set_suspension`]).
-    pub fn keep_runtime_from(&mut self, current: &RulesConfig) {
-        for (node, u) in self.units.iter_mut() {
-            let c = current.units.get(node);
-            u.suspended = c.and_then(|c| c.suspended.clone());
-            u.mode = Some(c.map(|c| current.unit_mode(c)).unwrap_or(UnitMode::Observe));
-        }
-        self.normalize_modes();
-    }
-
-    /// Choisit le mode d'une unité (lève toute suspension en cours).
-    pub fn set_mode(&mut self, node: &str, mode: UnitMode) -> Result<(), String> {
-        if !self.units.contains_key(node) {
-            return Err(format!("aucune règle pour {node}"));
-        }
-        self.normalize_modes();
-        let u = self.units.get_mut(node).expect("unité présente");
-        u.mode = Some(mode);
-        u.suspended = None;
-        Ok(())
-    }
 
     /// Pose (`Some`) ou lève (`None`) la suspension de la règle d'une unité.
     pub fn set_suspension(&mut self, node: &str, kind: Option<SuspendKind>, local_now: NaiveDateTime) -> Result<(), String> {
@@ -435,35 +400,11 @@ mod tests {
         let sp = c.units["Shorai-31"].suspended.clone().unwrap();
         assert_eq!(sp.since, "2026-12-12T20:15:00");
         c.validate().unwrap();
-        let mut edited: RulesConfig = serde_json::from_str(CFG).unwrap();
-        edited.budget_w = 800.0;
-        edited.keep_runtime_from(&c);
-        assert_eq!(edited.units["Shorai-31"].suspended, Some(sp));
-        assert_eq!(edited.units["Shorai-31"].mode, Some(UnitMode::Observe), "ancien dry_run → observation");
-        assert!(!edited.dry_run);
-        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
-        assert_eq!(c.units["Shorai-31"].mode, Some(UnitMode::Auto));
-        assert!(c.units["Shorai-31"].suspended.is_none(), "changer de mode lève la suspension");
-        c.set_suspension("Shorai-31", Some(SuspendKind::NextSlot), now).unwrap();
         c.set_suspension("Shorai-31", None, now).unwrap();
         assert!(c.units["Shorai-31"].suspended.is_none());
         assert!(c.set_suspension("Shorai-99", None, now).is_err());
     }
 
-    #[test]
-    fn set_mode_is_per_unit_and_migrates_legacy_dry_run() {
-        let mut c: RulesConfig = serde_json::from_str(CFG).unwrap();
-        assert_eq!(c.unit_mode(&c.units["Shorai-33"]), UnitMode::Observe);
-        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
-        assert!(!c.dry_run);
-        assert_eq!(c.units["Shorai-31"].mode, Some(UnitMode::Auto));
-        assert_eq!(c.units["Shorai-33"].mode, Some(UnitMode::Observe), "l'autre unité garde son mode");
-        assert!(c.set_mode("Shorai-99", UnitMode::Auto).is_err());
-        let json = serde_json::to_string(&c).unwrap();
-        assert!(json.contains("\"mode\":\"auto\""));
-        let back: RulesConfig = serde_json::from_str(&json).unwrap();
-        back.validate().unwrap();
-    }
 
     fn local(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
@@ -500,15 +441,17 @@ mod tests {
     #[test]
     fn winter_units_not_driven_by_their_rule() {
         let mut c: RulesConfig = serde_json::from_str(CFG).unwrap();
-        c.set_mode("Shorai-31", UnitMode::Auto).unwrap();
-        c.set_mode("Shorai-33", UnitMode::Manual).unwrap();
+        assert_eq!(c.unit_mode(&c.units["Shorai-33"]), UnitMode::Observe, "ancien dry_run → observation");
+        let regler = |c: &mut RulesConfig, n: &str, m: UnitMode| c.units.get_mut(n).unwrap().mode = Some(m);
+        regler(&mut c, "Shorai-31", UnitMode::Auto);
+        regler(&mut c, "Shorai-33", UnitMode::Manual);
         let d = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
         assert_eq!(c.not_driven(d(12, 18)), vec![("Shorai-33".to_string(), UnitMode::Manual)]);
         assert!(c.not_driven(d(6, 15)).is_empty(), "hors saison : rien à signaler");
         assert!(c.in_winter(d(11, 1)) && c.in_winter(d(3, 31)) && !c.in_winter(d(4, 1)));
-        c.set_mode("Shorai-33", UnitMode::Observe).unwrap();
+        regler(&mut c, "Shorai-33", UnitMode::Observe);
         assert_eq!(c.not_driven(d(1, 5)), vec![("Shorai-33".to_string(), UnitMode::Observe)]);
-        c.set_mode("Shorai-33", UnitMode::Auto).unwrap();
+        regler(&mut c, "Shorai-33", UnitMode::Auto);
         assert!(c.not_driven(d(1, 5)).is_empty());
     }
 

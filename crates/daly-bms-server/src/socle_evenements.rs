@@ -22,7 +22,6 @@ use socle::evenement::{
 use socle::Service;
 
 use crate::state::AppState;
-use crate::toshiba_rules::UnitMode;
 
 pub const SUJET: &str = "santuario/socle/evenements/daly-bms-server";
 
@@ -62,14 +61,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Origine {
 /// Description de l'origine d'un appel (page, adresse, navigateur) : commune au socle.
 pub use socle::origine::decrire;
 
-/// État de la règle qui correspond à un mode d'unité.
-pub fn etat_regle(mode: UnitMode) -> EtatRegle {
-    match mode {
-        UnitMode::Auto => EtatRegle::Actif,
-        UnitMode::Observe => EtatRegle::Observation,
-        UnitMode::Manual => EtatRegle::Inactif,
-    }
-}
 
 /// Changement de la configuration des règles Toshiba. `cible` : `toshiba:<unité>` ou
 /// `toshiba:budget` (réglages communs).
@@ -175,7 +166,7 @@ mod tests {
             Auteur::Utilisateur,
             "page /dashboard/toshiba, 192.0.2.10, Firefox (Windows)",
             "Shorai-32 : mode manual".into(),
-            Some(etat_regle(UnitMode::Manual)),
+            Some(EtatRegle::Inactif),
         );
         assert!(c.valider().is_empty(), "{:?}", c.valider());
         assert_eq!(c.severite, Severite::Avertissement);
