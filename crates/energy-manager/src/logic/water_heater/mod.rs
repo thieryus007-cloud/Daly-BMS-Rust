@@ -2,6 +2,7 @@
 
 pub mod decision;
 mod rules;
+pub mod seuils;
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use std::collections::VecDeque;
@@ -15,11 +16,14 @@ use crate::http_clients::lg_thinq::{LgSnapshot, LgThinqClient};
 use crate::mqtt::topics::publish;
 use crate::types::{EnergyState, LiveEvent, MqttOutgoing, WaterHeaterMode};
 
+/// `seuils` : état des seuils publiés par home-rules (tâche de lecture lancée par `main` avant le
+/// client MQTT, voir [`seuils::task`]) ; le control_task en tire leur source pour l'état publié.
 pub async fn spawn(
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
     lg: Option<Arc<LgThinqClient>>,
     bus: AppBus,
     state: Arc<RwLock<EnergyState>>,
+    seuils: seuils::Partage,
 ) {
     // keepalive_secs est lu une seule fois (l'intervalle du ticker est fixé au démarrage).
     let keepalive_secs = wh_cfg.read().await.keepalive_secs;
@@ -30,7 +34,7 @@ pub async fn spawn(
         let topic = wh_cfg.read().await.decision_topic.clone();
         crate::supervise::spawn_critical(decision::task(topic, bus.clone(), dernier.clone()));
         crate::supervise::spawn_critical(battery_sampler_task(window.clone(), state.clone()));
-        crate::supervise::spawn_critical(control_task(wh_cfg, lg_client, bus, state, window, dernier));
+        crate::supervise::spawn_critical(control_task(wh_cfg, lg_client, bus, state, window, dernier, seuils));
     } else {
         info!("Water heater auto-control disabled (no LG ThinQ client)");
     }
@@ -531,6 +535,7 @@ async fn control_task(
     state: Arc<RwLock<EnergyState>>,
     window: Arc<Mutex<PowerWindow>>,
     dernier: decision::Dernier,
+    etat_seuils: seuils::Partage,
 ) {
     let mut last_change: Option<DateTime<Utc>> = None;
     // Source de la cible au cycle précédent et pilote configuré : changement journalisé.
@@ -747,6 +752,8 @@ async fn control_task(
             }
             last_source = Some((cfg.pilote, source));
         }
+        // Seuils de la règle de ce cycle (ceux de `cfg`) et leur source (phase 9.3).
+        let source_seuils = etat_seuils.read().await.en_service(cfg.seuils_pilote).1;
         let etat = decision::etat_json(
             cfg.pilote,
             source,
@@ -754,6 +761,7 @@ async fn control_task(
             (rule_target, rule_reason),
             lock.map(|(m, _)| m),
             fallback.as_deref(),
+            (seuils::Seuils::de(&cfg), source_seuils),
         );
         if last_etat.as_deref() != Some(etat.as_str()) {
             bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;

@@ -45,8 +45,10 @@ pub const ETAT_TOPIC: &str = "santuario/em/water_heater/regle";
 /// depuis `source` (`automatismes` ou `energy-manager`) ; `regle_mode` et `regle_raison` = ce que
 /// donneraient ses propres règles (verrou compris) ; `plafond` = mode maximal du verrou après une
 /// coupure pour décharge (null sans verrou) ; `retour` = raison du retour aux règles
-/// d'energy-manager quand le pilote est `automatismes` (null sinon). Aucun horodatage : le texte ne
-/// change qu'avec l'état, donc home-rules ne reçoit un message qu'à un vrai changement.
+/// d'energy-manager quand le pilote est `automatismes` (null sinon) ; `seuils` = seuils de la règle
+/// en service et leur source (`automatismes` : publiés par home-rules, `energy-manager` : fichier,
+/// voir [`super::seuils`]). Aucun horodatage : le texte ne change qu'avec l'état, donc home-rules
+/// ne reçoit un message qu'à un vrai changement.
 pub fn etat_json(
     pilote: Pilote,
     source: &str,
@@ -54,7 +56,12 @@ pub fn etat_json(
     regle: (WaterHeaterMode, &str),
     plafond: Option<WaterHeaterMode>,
     retour: Option<&str>,
+    seuils: (super::seuils::Seuils, &str),
 ) -> String {
+    let mut s = serde_json::to_value(seuils.0).unwrap_or_default();
+    if let Some(o) = s.as_object_mut() {
+        o.insert("source".into(), seuils.1.into());
+    }
     serde_json::json!({
         "pilote": pilote.as_str(),
         "source": source,
@@ -64,6 +71,7 @@ pub fn etat_json(
         "regle_raison": regle.1,
         "plafond": plafond.map(WaterHeaterMode::to_venus_state),
         "retour": retour,
+        "seuils": s,
     })
     .to_string()
 }
@@ -177,6 +185,15 @@ pub async fn task(topic: String, bus: AppBus, dernier: Dernier) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logic::water_heater::seuils::Seuils;
+
+    const SEUILS: Seuils = Seuils {
+        soc_min_pct: 90.0,
+        irradiance_min_wm2: 200.0,
+        temp_max_c: 60.0,
+        turbo_soc_enter_pct: 95.0,
+        turbo_soc_exit_pct: 92.0,
+    };
 
     #[test]
     fn etat_publie_pour_home_rules() {
@@ -187,6 +204,7 @@ mod tests {
             (WaterHeaterMode::HeatPump, "verrou après coupure pour décharge"),
             Some(WaterHeaterMode::HeatPump),
             None,
+            (SEUILS, "automatismes"),
         ))
         .unwrap();
         assert_eq!(
@@ -195,6 +213,10 @@ mod tests {
                 "pilote": "automatismes", "source": "automatismes", "mode": 0,
                 "raison": "hors créneau du plan", "regle_mode": 1,
                 "regle_raison": "verrou après coupure pour décharge", "plafond": 1, "retour": null,
+                "seuils": {
+                    "soc_min_pct": 90.0, "irradiance_min_wm2": 200.0, "temp_max_c": 60.0,
+                    "turbo_soc_enter_pct": 95.0, "turbo_soc_exit_pct": 92.0, "source": "automatismes",
+                },
             })
         );
         let retour = etat_json(
@@ -204,13 +226,19 @@ mod tests {
             (WaterHeaterMode::Turbo, "batterie pleine"),
             None,
             Some("décision de home-rules absente"),
+            (SEUILS, "energy-manager"),
         );
         let v: serde_json::Value = serde_json::from_str(&retour).unwrap();
         assert_eq!((v["mode"].as_i64(), v["regle_mode"].as_i64(), v["plafond"].is_null()), (Some(2), Some(2), true));
         assert_eq!(v["retour"], "décision de home-rules absente");
         assert_eq!(retour, etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
-            (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente")),
+            (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
+            (SEUILS, "energy-manager")),
             "même état, même texte : aucune republication");
+        let autres = etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
+            (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
+            (Seuils { soc_min_pct: 85.0, ..SEUILS }, "automatismes"));
+        assert_ne!(retour, autres, "seuils changés : état republié");
     }
 
     fn message(valeur: &str, etat: &str, ts: DateTime<Utc>) -> Vec<u8> {

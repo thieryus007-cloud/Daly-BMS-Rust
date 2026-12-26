@@ -27,6 +27,7 @@ use tracing::info;
 
 use crate::config::{ToshibaAcConfig, WaterHeaterConfig};
 use crate::http_clients::lg_thinq::LgThinqClient;
+use crate::logic::water_heater::seuils;
 use crate::types::{EnergyState, LiveEvent, WaterHeaterMode, WaterHeaterRuleStatus};
 use chrono::{DateTime, Utc};
 
@@ -37,6 +38,8 @@ struct ServerState {
     lg:          Option<Arc<LgThinqClient>>,
     wh_cfg:      Arc<RwLock<WaterHeaterConfig>>,
     ta_cfg:      Arc<RwLock<ToshibaAcConfig>>,
+    /// Seuils du chauffe-eau publiés par home-rules (phase 9.3).
+    seuils:      seuils::Partage,
 }
 
 pub async fn serve(
@@ -46,8 +49,9 @@ pub async fn serve(
     lg: Option<Arc<LgThinqClient>>,
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
     ta_cfg: Arc<RwLock<ToshibaAcConfig>>,
+    seuils: seuils::Partage,
 ) {
-    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg };
+    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils };
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -153,7 +157,8 @@ fn config_changes(old: &serde_json::Value, new: &serde_json::Value) -> Vec<Strin
 }
 
 /// POST /api/v1/em/rules/reload — relit et valide le fichier de config, puis remplace
-/// la section `[energy_manager.water_heater]` en mémoire (`{"name":"water_heater"}`, défaut).
+/// la section `[energy_manager.water_heater]` en mémoire (`{"name":"water_heater"}`, défaut),
+/// seuils de home-rules réappliqués si `seuils_pilote` = automatismes (phase 9.3).
 /// Le control_task en prend un clone à chaque tick → appliqué au prochain cycle (≤ 5 min).
 /// `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de
 /// `[energy_manager.toshiba_ac]`, lus à chaque évaluation des règles Toshiba (≤ 10 s).
@@ -208,15 +213,20 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
         }))
         .into_response();
     }
-    let new = loaded.water_heater;
-    let old = srv.wh_cfg.read().await.clone();
+    let mut new = loaded.water_heater;
+    // Ordre des verrous : seuils, puis configuration (comme la tâche des seuils).
+    let mut etat_seuils = srv.seuils.write().await;
+    etat_seuils.recharger(&mut new);
+    let mut cur = srv.wh_cfg.write().await;
     let as_json = |c: &WaterHeaterConfig| serde_json::to_value(c).unwrap_or(serde_json::Value::Null);
-    let changes = config_changes(&as_json(&old), &as_json(&new));
+    let changes = config_changes(&as_json(&cur), &as_json(&new));
     let restart_required: Vec<&str> = RESTART_ONLY_KEYS
         .into_iter()
         .filter(|k| changes.iter().any(|c| c.starts_with(&format!("{k}:"))))
         .collect();
-    *srv.wh_cfg.write().await = new;
+    *cur = new;
+    drop(cur);
+    drop(etat_seuils);
     info!("Rules reload water_heater : {} changement(s) {:?}", changes.len(), changes);
 
     Json(serde_json::json!({
@@ -251,7 +261,8 @@ struct WaterHeaterCard {
     /// Vrai quand la cuve tient `temp_max_c` depuis ≥ `temp_max_hold_secs`
     /// → la règle force VACATION.
     temp_max_reached: bool,
-    /// Seuils de la règle en service (config rechargeable à chaud).
+    /// Seuils de la règle en service (config rechargeable à chaud ; ceux de home-rules si
+    /// `seuils_pilote` = automatismes, voir `seuils`).
     soc_min_pct:         f64,
     irradiance_min_wm2:  f64,
     turbo_soc_enter_pct: f64,
@@ -262,6 +273,9 @@ struct WaterHeaterCard {
     full_battery_soc_pct: f64,
     /// Renvois de consigne permis avant abandon (`rule.target_resends` au-delà : abandon).
     target_resends_max:  u32,
+    /// Seuils de home-rules (phase 9.3) : `pilote` (`seuils_pilote`), `source` des seuils en
+    /// service, derniers seuils reçus et leur heure, dernier refus, seuils du fichier.
+    seuils:              serde_json::Value,
     /// Dernière décision du control_task : cible, raison, batterie (cycle / minute), verrou,
     /// production bridée, tolérance de démarrage, consigne demandée / écart avec la relue.
     rule:                WaterHeaterRuleStatus,
@@ -320,6 +334,7 @@ struct RulesStatus {
 }
 
 async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
+    let etat_seuils = srv.seuils.read().await.clone();
     let wh_cfg = srv.wh_cfg.read().await.clone();
     let s = srv.state.read().await;
     // « Température cible atteinte » : la cuve tient temp_max_c depuis ≥ hold_secs.
@@ -355,6 +370,7 @@ async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
             start_grace_max_wh:  wh_cfg.start_grace_max_wh,
             full_battery_soc_pct: wh_cfg.full_battery_soc_pct,
             target_resends_max:  crate::logic::water_heater::MAX_TARGET_RESENDS,
+            seuils:              etat_seuils.statut(wh_cfg.seuils_pilote),
             rule:                s.water_heater_rule.clone(),
         },
         charge_current: ChargeCurrent {

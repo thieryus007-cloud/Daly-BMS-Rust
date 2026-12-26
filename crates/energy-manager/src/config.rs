@@ -474,6 +474,13 @@ pub struct WaterHeaterConfig {
     /// (trois périodes de publication de 60 s).
     #[serde(default = "default_wh_decision_max_age_secs")]
     pub decision_max_age_secs: u64,
+    /// Seuils de la règle (`soc_min_pct`, `irradiance_min_wm2`, `temp_max_c`,
+    /// `turbo_soc_enter_pct`, `turbo_soc_exit_pct`) : `energy-manager` (ceux de ce fichier,
+    /// défaut) ou `automatismes` (ceux publiés par home-rules sur
+    /// `santuario/em/water_heater/seuils`, retenus ; ceux du fichier tant qu'aucun n'est reçu).
+    /// Rechargeable à chaud.
+    #[serde(default)]
+    pub seuils_pilote: crate::logic::water_heater::decision::Pilote,
 }
 
 fn default_solar_min_w() -> f64 { 1000.0 }
@@ -525,6 +532,7 @@ impl Default for WaterHeaterConfig {
             pilote: Default::default(),
             decision_topic: default_wh_decision_topic(),
             decision_max_age_secs: default_wh_decision_max_age_secs(),
+            seuils_pilote: Default::default(),
         }
     }
 }
@@ -863,5 +871,16 @@ mod toshiba_pilotage_tests {
         assert!(parse("decision_max_age_secs = 30").validate_pilotage().is_err());
         assert!(parse("decision_prefix = \"santuario/+/toshiba:\"").validate_pilotage().is_err());
         assert!(toml::from_str::<ToshibaAcConfig>("pilotes = { Shorai-32 = \"auto\" }").is_err(), "valeur inconnue refusée");
+    }
+
+    #[test]
+    fn seuils_du_chauffe_eau() {
+        use super::WaterHeaterConfig;
+        let c: WaterHeaterConfig = toml::from_str("").unwrap();
+        assert_eq!(c.seuils_pilote, Pilote::EnergyManager, "défaut : seuils du fichier");
+        assert_eq!(WaterHeaterConfig::default().seuils_pilote, Pilote::EnergyManager);
+        let c: WaterHeaterConfig = toml::from_str("seuils_pilote = \"automatismes\"").unwrap();
+        assert_eq!(c.seuils_pilote, Pilote::Automatismes);
+        assert!(toml::from_str::<WaterHeaterConfig>("seuils_pilote = \"home-rules\"").is_err(), "valeur inconnue refusée");
     }
 }

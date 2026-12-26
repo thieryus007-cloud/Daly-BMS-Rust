@@ -60,6 +60,19 @@ async fn main() -> anyhow::Result<()> {
     topics.extend(logic::toshiba_ac::rules_subscriptions(&cfg.toshiba_ac));
     // Décision de home-rules pour le chauffe-eau (appliquée si `water_heater.pilote` = automatismes).
     topics.push(cfg.water_heater.decision_topic.clone());
+    // Seuils du chauffe-eau publiés par home-rules (appliqués si `water_heater.seuils_pilote` =
+    // automatismes). Document retenu, republié seulement s'il change : le récepteur est créé
+    // avant le client MQTT pour ne jamais manquer celui reçu à la connexion.
+    topics.push(logic::water_heater::seuils::SEUILS_TOPIC.to_string());
+
+    // Config chauffe-eau partagée (Arc<RwLock>) : le serveur HTTP la lit pour
+    // /api/rules-status, et le poller LG y lit `temp_max_c` pour ancrer le chrono
+    // « cuve à température cible ». Seuils rechargeables à chaud (POST /api/v1/em/rules/reload)
+    // ou publiés par home-rules.
+    let wh_cfg = Arc::new(RwLock::new(cfg.water_heater.clone()));
+    let seuils: logic::water_heater::seuils::Partage =
+        Arc::new(RwLock::new(logic::water_heater::seuils::EtatSeuils::new(&cfg.water_heater)));
+    supervise::spawn_critical(logic::water_heater::seuils::task(bus.subscribe_mqtt(), wh_cfg.clone(), seuils.clone()));
 
     // --- Spawn MQTT client ---
     mqtt::client::spawn(&cfg.mqtt, topics, bus.clone(), receivers.mqtt_out_rx).await?;
@@ -67,10 +80,6 @@ async fn main() -> anyhow::Result<()> {
     // --- Spawn persist MQTT watcher (retained topics at startup) ---
     spawn_persist_watcher(bus.clone(), state.clone());
 
-    // Config chauffe-eau partagée (Arc<RwLock>) : le serveur HTTP la lit pour
-    // /api/rules-status, et le poller LG y lit `temp_max_c` pour ancrer le chrono
-    // « cuve à température cible ». Modifier les seuils nécessite un redémarrage.
-    let wh_cfg = Arc::new(RwLock::new(cfg.water_heater.clone()));
     // Section Toshiba partagée : `pilotes` et `decision_max_age_secs` rechargeables à chaud
     // (POST /api/v1/em/rules/reload {"name":"toshiba_ac"}).
     let ta_cfg = Arc::new(RwLock::new(cfg.toshiba_ac.clone()));
@@ -105,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
     logic::charge_current::spawn(vic.clone(), cfg.charge_current.clone(), bus.clone(), state.clone()).await;
     logic::solar_power::spawn(vic.clone(), cfg.solar.clone(), bus.clone(), state.clone()).await;
     logic::deye_command::spawn(vic.clone(), cfg.deye.clone(), bus.clone(), state.clone()).await;
-    logic::water_heater::spawn(wh_cfg.clone(), lg_arc.clone(), bus.clone(), state.clone()).await;
+    logic::water_heater::spawn(wh_cfg.clone(), lg_arc.clone(), bus.clone(), state.clone(), seuils.clone()).await;
     logic::meteo::spawn(cfg.solar.clone(), bus.clone(), state.clone()).await;
     logic::victron_keepalive::spawn(cfg.victron.portal_id.clone(), bus.clone()).await;
 
@@ -116,8 +125,9 @@ async fn main() -> anyhow::Result<()> {
     let srv_lg       = lg_arc.clone();
     let srv_wh_cfg   = wh_cfg.clone();
     let srv_ta_cfg   = ta_cfg.clone();
+    let srv_seuils   = seuils.clone();
     supervise::spawn_critical(async move {
-        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg).await;
+        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg, srv_seuils).await;
     });
 
     // --- Module monitoring Pi5 (métriques système + tokio).
