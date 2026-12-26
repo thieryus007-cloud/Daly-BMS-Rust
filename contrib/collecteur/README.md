@@ -15,7 +15,7 @@ le broker du Pi5, enregistre les événements au format `socle.evenement/1`
 | `santuario/toshiba/<unité>/command` | `commande`, rattachée à l'événement natif de son émetteur s'il en publie un |
 | `santuario/toshiba/<unité>/state` | `relecture` de la commande en attente : `donnees.conforme`, `voulu`, `relu`, `delai_ms` |
 | `santuario/toshiba/<unité>/availability` | `disponibilite` au changement |
-| `santuario/home-rules/decision/<appareil>` | `decision` de home-rules quand la valeur, la raison ou l'état change |
+| `santuario/home-rules/decision/<appareil>` | `decision` de home-rules quand la valeur, la raison, l'état ou la trace change ; avec un `trace_id` valide, premier maillon de cette trace (étape `decision`), que reprennent la décision et la commande d'energy-manager qui l'appliquent |
 
 **Appariement.** Un événement natif qui décrit la même commande (même appareil, même charge)
 ou le même changement (même cible) qu'un message vu sur MQTT, à moins de 3 s d'écart, le

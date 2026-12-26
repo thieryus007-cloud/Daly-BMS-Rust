@@ -235,8 +235,9 @@ entrée (bloc `Plan`, phase 6).
 **Décision de home-rules** (contrat en service, inchangé) → proposition
 (`DecisionHomeRules::en_proposition`) : niveau `automatisme`, auteur
 `home-rules:<automatisme>`, `observation` tant que `etat` ≠ `actif`, échéance
-`ts + 3 × periode_s` (180 s). Le champ facultatif `trace_id` est le seul ajout prévu au
-contrat de décision.
+`ts + 3 × periode_s` (180 s). Le champ facultatif `trace_id` est le seul ajout au contrat de
+décision : home-rules le publie (`hr-<ts>-<n>`), nouveau quand la valeur change, repris aux
+rappels de la même valeur.
 
 **Statut d'`energy-manager`** (`santuario/toshiba_rules/status`) → propositions, à publier
 par `energy-manager` en phase 3 :
@@ -342,7 +343,11 @@ l'ordre : `entrees`, `regle`, `decision`, `arbitrage`, `commande`, `relecture`, 
 
 - Le **premier émetteur** (la règle ou l'automatisme qui décide) crée l'identifiant
   (`<service>-<ts>-<n>`). Les suivants le reprennent : contrat de décision (`trace_id`),
-  proposition d'arbitrage, événements de commande.
+  proposition d'arbitrage, événements de commande. energy-manager reprend le `trace_id` d'une
+  décision de home-rules qu'il applique à une unité Toshiba (source `automatismes` ; celui
+  du budget pour un délestage) dans sa `decision` et sa `commande`, pendant 10 min après sa
+  première réception ; une correction plus tardive ouvre sa trace `em-…`. Le collecteur range
+  la décision de home-rules dans la même trace.
 - La **relecture** d'un appareil qui ne connaît pas les traces (firmware Toshiba, Matter) est
   rattachée par le collecteur, qui voit la commande et l'état relu : `relecture` dès que
   l'état relu porte toutes les valeurs commandées, sinon à 35 s avec le dernier état relu.
