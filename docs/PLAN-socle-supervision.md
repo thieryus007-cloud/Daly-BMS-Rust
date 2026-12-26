@@ -510,11 +510,17 @@ période (`debut`, `fin`) ; face à une version qui l'ignorerait, l'outil filtre
 
 Le journal commence le 24/12 à 11:45 UTC : le critère de sortie (chaîne complète pour
 Shorai-31, n'importe quelle minute des 7 derniers jours) se vérifie à partir du 31/12 ; avant
-le 24/12, l'explication repose sur l'historique et le journal de home-rules (phase 2). Reste :
-home-rules ne publie pas encore d'événements natifs (ses décisions sont déduites de
-`…/decision/<appareil>`, sans trace commune avec energy-manager) ; les alarmes de
-daly-bms-server ne sont pas collectées ; la chronologie n'affiche pas encore les séries
-(entrées, effet mesuré) à côté des événements.
+le 24/12, l'explication repose sur l'historique et le journal de home-rules (phase 2).
+
+Trace commune depuis le 26/12 14:19 UTC (1da0c8e ; collecteur à 14:07 UTC, energy-manager à
+14:13 UTC, home-rules à 14:19 UTC) : chaque décision de home-rules porte un `trace_id`
+(`hr-<ts>-<n>`, nouveau quand la valeur change) ; le collecteur la range dans cette trace ;
+energy-manager reprend l'identifiant pour la décision et la commande Toshiba qui l'appliquent
+(10 min au plus après sa première réception). Décision de home-rules, décision
+d'energy-manager, commande et relecture forment une seule chaîne. Les alarmes de
+daly-bms-server sont collectées comme événements natifs. Reste : courbes du jour au-dessus de
+la chronologie d'un appareil (séries de l'export du socle, une carte par unité, traits
+verticaux aux commandes, décisions et réglages ; 5a1f3f8, pas encore installé).
 
 **État des phases 4 et 5.** En production depuis le 24/12 (4f2bbb3 ; planificateur installé à
 12:55 UTC, home-rules à 12:57 UTC, santuario-mcp à 12:58 UTC) :

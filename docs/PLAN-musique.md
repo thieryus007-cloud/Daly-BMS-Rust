@@ -1,0 +1,121 @@
+# Plan — musique de la maison (bibliothèque, YouTube Music, Sonos)
+
+Plan d'un service de musique pour la maison Santuario : une bibliothèque unique qui réunit
+les fichiers audio du nouveau NVMe de 500 Go et le compte YouTube Music, jouée sur la Sonos
+Era 300, et pilotable par les automatismes. Demande de l'utilisateur (26/12/2026) : pas un
+clone de Music Assistant, mais mieux en fonctions et en design.
+
+## 0. Message pour ouvrir la nouvelle conversation
+
+« Lis `docs/PLAN-musique.md` et commence la phase M0 (découverte en lecture seule de la
+Sonos Era 300). L'adresse de l'enceinte est dans la configuration du Pi5, jamais dans le
+dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
+
+## 1. Point de départ
+
+**Ce que fait Music Assistant** (référence, pas modèle) :
+- serveur Python ; un contrôleur réunit les sources dans une base SQLite, une file par
+  lecteur, un contrôleur de flux qui envoie l'audio aux lecteurs ;
+- fournisseurs de musique (Spotify, YouTube Music, fichiers, SMB…) et de lecteurs (Sonos,
+  AirPlay, Chromecast…) ;
+- en 2.7 (12/2025) : profils par utilisateur, scrobbling (Last.fm, ListenBrainz), radio et
+  podcasts ;
+- découverte des lecteurs par multicast : il doit être sur le même réseau local qu'eux.
+
+**Ce qu'on fait mieux** (§ 3) : la maison en contexte (pièces, présence, énergie,
+automatismes), une seule bibliothèque dédoublonnée qui choisit la meilleure source,
+l'analyse du volume sonore et la qualité affichée honnêtement, et l'interface du socle (même
+barre, mêmes jetons de design que les autres pages).
+
+**Matériel** :
+- Sonos Era 300 (gamme S2) : fichiers locaux en FLAC et ALAC jusqu'à 24 bits et 48 kHz,
+  mono ou stéréo (doc Sonos). Un fichier à 96 ou 192 kHz doit donc être rééchantillonné à
+  48 kHz avant d'être envoyé.
+- NVMe de 500 Go : dans le nouvel ordinateur à base de CM5 (commandé, attendu fin décembre).
+  La bibliothèque locale attend son arrivée ; rien n'est écrit sur l'ancien NVMe ni sur le
+  SSD Jetson.
+
+## 2. Architecture
+
+Un service Rust `santuario-musique` sur le Pi5, comme les autres services du socle :
+
+| Partie | Rôle |
+|---|---|
+| Bibliothèque | Scan du dossier musique (NVMe), étiquettes et pochettes (`lofty`), base SQLite (titres, albums, artistes, sources, écoutes) |
+| Analyse | Volume sonore EBU R128 et pics par titre et par album (décodage `symphonia`), une fois par fichier |
+| Flux | Serveur HTTP local qui envoie à l'enceinte un fichier tel quel, ou converti en FLAC 24 bits / 48 kHz si l'enceinte ne le lit pas |
+| Lecteur Sonos | Commande locale UPnP (port 1400 : lecture d'une adresse, pause, volume, file), abonnements aux événements de l'enceinte pour son état |
+| YouTube Music | Selon la décision du § 5 : voir la phase M3 |
+| API et interface | Lecture et commande sur la boucle locale, relayées par home-rules ; page « Musique » dans la barre commune |
+| Maison | Objet `sonos:era-300` dans le catalogue de home-rules (commandable), bloc Logic-Mesh « Musique », outils MCP |
+
+Contraintes reprises du socle : aucune commande sans l'accord de l'utilisateur dans les
+phases d'essai ; identifiants (compte, enceinte, adresse) seulement dans la configuration du
+Pi5 ; le service ne touche ni à la charge des batteries ni aux autres services.
+
+## 3. Fonctions qui font la différence
+
+1. **Une bibliothèque, plusieurs sources.** Un titre présent en FLAC local et sur YouTube
+   Music n'apparaît qu'une fois. La source jouée est la meilleure disponible (local d'abord),
+   avec un badge de qualité vrai (FLAC 24/48, AAC du service…).
+2. **Volume constant.** Normalisation EBU R128 par titre ou par album, calculée une fois, sans
+   toucher aux fichiers ; enchaînement sans blanc entre les pistes d'un album.
+3. **La maison en contexte.** Exemples, à réaliser en automatismes Logic-Mesh :
+   - réveil progressif sur la Sonos (volume qui monte sur 10 min) ;
+   - musique coupée quand la maison est vide (modèle « Maison vide ») ;
+   - volume baissé la nuit ;
+   - lecture suspendue quand la sonnette ou le portail s'ouvre.
+4. **Listes intelligentes** décrites comme des tables de décision (même éditeur que les
+   automatismes) : « écoutés plus de 5 fois, pas depuis 30 jours », « albums ajoutés ce mois ».
+5. **Historique et statistiques d'écoute** gardés localement (titres, heures, pièces), avec un
+   bilan mensuel ; envoi vers ListenBrainz en option.
+6. **Paroles synchronisées** depuis une base ouverte (LRCLIB), affichées pendant la lecture.
+7. **Assistant IA** (outils MCP) : « mets l'album X dans le séjour », « qu'est-ce qui
+   jouait hier soir ? ».
+8. **Design** : page dans le shell du socle, pochette en grand, file d'attente éditable,
+   recherche instantanée dans toutes les sources, thème sombre choisi (pas inversé), utilisable
+   au téléphone.
+
+## 4. Phases
+
+| Phase | Livrable | Critère de sortie | Risque |
+|---|---|---|---|
+| **M0. Découverte** (lecture seule) | Description de l'enceinte (`:1400/xml/device_description.xml`), services UPnP, version du logiciel, favoris Sonos (pour lire le format des adresses YouTube Music du service intégré) | Rapport des services et formats, sans rien jouer | Nul |
+| **M1. Bibliothèque locale** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible ; attend le nouvel ordinateur |
+| **M2. Lecture sur la Sonos** | Lecture d'un titre local, pause, volume, file, état en direct | Un album joué en entier sans blanc, volume normalisé, état juste dans la page | Faible ; premier son avec l'accord de l'utilisateur |
+| **M3. YouTube Music** | Selon la décision du § 5 | Une liste de lecture du compte jouée sur la Sonos | Moyen (voir § 5) |
+| **M4. Bibliothèque unifiée** | Dédoublonnage, choix de la source, listes intelligentes, historique, paroles | Un titre présent dans deux sources n'apparaît qu'une fois et joue en local | Faible |
+| **M5. Maison** | Objet `sonos:era-300`, bloc Logic-Mesh « Musique », outils MCP, premiers automatismes en observation | Réveil progressif en observation 7 jours, puis activé par l'utilisateur | Faible ; un automatisme à la fois |
+
+## 5. YouTube Music : décision à prendre
+
+YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
+
+| Voie | Comment | Pour | Contre |
+|---|---|---|---|
+| **A. Service intégré de Sonos** (conseillée) | Le compte YouTube Music est ajouté dans l'application Sonos ; le service commande l'enceinte, qui lit elle-même le flux | Officiel, qualité du service, rien à déchiffrer | Format des adresses à relever en M0 ; les listes du compte passent par les favoris Sonos ou par l'API Data de YouTube (officielle, OAuth) |
+| B. Bibliothèque non officielle (ytmusicapi) pour le catalogue | Bibliothèque, listes, recherche par l'API interne de YouTube Music | Tout le catalogue et la bibliothèque du compte | Hors conditions d'utilisation ; client OAuth à créer soi-même (le client partagé a été retiré fin 2024) ; casse quand YouTube change |
+| C. Résolution des flux (yt-dlp) par le service | Le service obtient l'audio et le sert à l'enceinte | Indépendant de Sonos | Hors conditions d'utilisation, risque pour le compte, jetons anti-robot, casse fréquente |
+
+## 6. Points non vérifiés
+
+- API locale sécurisée de Sonos (port 1443, websocket) : décrite seulement par du code tiers ;
+  l'API de contrôle officielle passe par le cloud de Sonos. Le plan s'appuie sur UPnP
+  (port 1400), qu'un projet tiers dit menacé si Sonos l'abandonne.
+- Format des adresses du service YouTube Music intégré à Sonos, et lecture d'une liste du
+  compte sans passer par l'application : à relever en M0.
+- Accès aux « J'aime » de YouTube Music par l'API Data de YouTube : à vérifier.
+- Date d'arrivée et montage du NVMe de 500 Go.
+
+## 7. Sources
+
+- Music Assistant : [intégration Home Assistant](https://home-assistant.io/integrations/music_assistant),
+  [Music Assistant 2.7](https://www.home-assistant.io/blog/2025/12/17/music-assistant-2-7),
+  [documentation du serveur](https://github.com/music-assistant/music-assistant.github.io/blob/main/docs/developer-docs/dev-docs.md)
+- Sonos : [formats de la bibliothèque musicale](https://support.sonos.com/s/article/79),
+  [API de contrôle](https://docs.sonos.com/reference/about-control-api),
+  [communication locale (non officiel)](https://svrooij.github.io/sonos-api-docs/sonos-communication.html),
+  [websocket local (code tiers)](https://github.com/jjlawren/sonos-websocket),
+  [YouTube Music sur Sonos](https://support.sonos.com/en/services/youtube-music),
+  [favoris](https://docs.sonos.com/docs/add-favorites)
+- YouTube Music : [ytmusicapi](https://ytmusicapi.readthedocs.io/en/stable/)
