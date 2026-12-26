@@ -6,6 +6,7 @@ import type {
   EtatAut,
   EvenementSocle,
   Execution,
+  ExportSocle,
   ExplicationSocle,
   Lieux,
   ListeAut,
@@ -121,6 +122,12 @@ export const api = {
         fin: String(p.fin),
         limite: String(p.limite ?? 5000),
       })}`,
+    ),
+  /** Séries d'historique (daly-bms-server) des points d'un objet sur `[debut, fin[`, au pas `pas_s`. */
+  socleExport: (p: { objet: string; debut: number; fin: number; pas_s: number }) =>
+    appel<ExportSocle>(
+      'GET',
+      `/api/v1/socle/export${requete({ objet: p.objet, debut: String(p.debut), fin: String(p.fin), pas_s: String(p.pas_s) })}`,
     ),
   /** Traces de décision d'un appareil autour d'un instant, et contexte à cet instant. */
   socleTraces: (p: { appareil: string; instant: number }) =>

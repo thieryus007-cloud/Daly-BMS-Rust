@@ -353,6 +353,15 @@ export type EvenementSocle = {
   donnees?: Record<string, any>;
 };
 
+/** Export JSON du socle (`/api/v1/socle/export`) : une série par point qui a un historique. */
+export type ExportSocle = {
+  debut: number;
+  fin: number;
+  pas_s: number;
+  series: { id: string; point: string; nom: string; unite: string; valeurs: [number, number | null][] }[];
+  erreurs: { point: string; erreur: string }[];
+};
+
 export type TraceSocle = {
   id: string;
   appareil?: string;

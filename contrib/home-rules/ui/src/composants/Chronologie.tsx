@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api';
 import type { EvenementSocle, ExplicationSocle } from '../types';
+import { CourbesAppareil } from './CourbesAppareil';
 import { BlocJson } from './JournalTable';
 
 const TYPES: Record<string, { nom: string; couleur: string }> = {
@@ -150,18 +151,28 @@ export const Chronologie: React.FC<{ appareil: string }> = ({ appareil }) => {
   }, [appareil, jour]);
   useEffect(charger, [charger]);
 
-  const expliquer = () => {
-    const [a, m, j] = jour.split('-').map(Number);
-    const [h, mn] = instant.split(':').map(Number);
+  const expliquerA = (ts: number) => {
     setErreurExpl(undefined);
     api
-      .socleTraces({ appareil, instant: new Date(a, m - 1, j, h, mn).getTime() })
+      .socleTraces({ appareil, instant: ts })
       .then(setExpl)
       .catch((e) => {
         setExpl(null);
         setErreurExpl((e as Error).message);
       });
   };
+  const expliquer = () => {
+    const [a, m, j] = jour.split('-').map(Number);
+    const [h, mn] = instant.split(':').map(Number);
+    expliquerA(new Date(a, m - 1, j, h, mn).getTime());
+  };
+  // Clic dans une courbe : l'instant cliqué, à la minute.
+  const expliquerClic = (ts: number) => {
+    const d = new Date(ts);
+    setInstant(`${deux(d.getHours())}:${deux(d.getMinutes())}`);
+    expliquerA(Math.floor(ts / 60_000) * 60_000);
+  };
+  const [debutJour, finJour] = bornes(jour);
 
   return (
     <Space direction="vertical" size="small" style={{ width: '100%' }}>
@@ -176,6 +187,14 @@ export const Chronologie: React.FC<{ appareil: string }> = ({ appareil }) => {
         <Typography.Text type="secondary">{evts ? `${evts.length} événement(s)` : ''}</Typography.Text>
       </Space>
       {erreur && <Alert type="warning" showIcon message={erreur} />}
+      <CourbesAppareil
+        appareil={appareil}
+        debut={debutJour}
+        fin={finJour}
+        jour={jour}
+        evenements={evts}
+        surInstant={expliquerClic}
+      />
       <Table<EvenementSocle>
         size="small"
         rowKey={(e) => `${e.source}/${e.id}`}
