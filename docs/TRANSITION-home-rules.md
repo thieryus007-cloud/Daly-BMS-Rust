@@ -85,10 +85,10 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `97adb0574d41e0a6…`, 4597fe6, installé le 26/12 15:20 UTC : traces des décisions reprises après un arrêt de moins de 10 min ; avant : 1da0c8e : `trace_id` dans chaque décision ; avant : 7ba704c : moyennes glissantes reprises au redémarrage, dernier document `Publication` publié au passage en actif ; avant : dff4df7 : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `2e1a3d4325d3e1a2…`, e190fbf, installé le 26/12 17:14 UTC : historique des clés sans série des objets de la configuration, rejeu des programmes plus rapide et avertissement des plans partiels ; avant : 26e03ab : rejeu des programmes Logic-Mesh ; avant : 4597fe6 : traces des décisions reprises après un arrêt de moins de 10 min ; avant : 1da0c8e : `trace_id` dans chaque décision ; avant : 7ba704c : moyennes glissantes reprises au redémarrage, dernier document `Publication` publié au passage en actif ; avant : dff4df7 : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + 16 objets de daly-bms-server et d'energy-manager en fin de fichier (`bms:1` à `3`, `et112:7` à `9`, 8 prises `tasmota:<id>`, `ats:chint`, `energie:bilan` ; identifiants Tasmota seulement sur le Pi, modèle dans `config.example.toml`) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
-| Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE et appuis, 14 jours, pour le rejeu) |
+| Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE, clés sans série des objets de la configuration, appuis et plans reçus sur `santuario/plan/<appareil>` (objet `plan:<appareil>`, clé `plan`, tenus depuis le 26/12), 14 jours, pour le rejeu) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
 | Adresses | `http://192.168.1.141:8092/` (page « Automatismes »), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur de blocs des programmes, ouvert par le nom d'un programme dans l'onglet Programmes Logic-Mesh), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
 | Sauvegardes | On garde les 3 dernières par fichier (binaires de `/usr/local/bin`, `home-rules.db`, `lieux.json`, dossier `ui`) ; les sauvegardes de configuration de `/etc` sont toutes gardées. Présentes : `*.bak-20261225-avant-bilan` (retour de eb6c67d : binaire, `home-rules.db`, `lieux.json`, dossier `ui`), `*.bak-20261225-avant-soleil` (retour de bb22759 : binaire, `home-rules.db`, `lieux.json`), `*.bak-20261225-avant-modeles` (retour de 0f038b5 : binaire, `home-rules.db`, `lieux.json`, dossier `ui`), `ui.bak-20261225-avant-passage`, `series.json.bak-20261224-avant-daly` et `-avant-journal-shelly`, configurations `/etc/home-rules/config.toml.bak-*`. `home-rules.db` est copiée par l'API de sauvegarde SQLite |
@@ -269,10 +269,11 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `api.rs` | API :8092 et fichiers de l'éditeur |
 | `soleil.rs` | lever et coucher du soleil |
 | `sources.rs` | objets MQTT de la configuration, moyennes glissantes, MPPT global |
-| `historique.rs` | `historique.db` (SQLite, WAL) : états des objets Matter et BLE (changement au-delà d'un seuil par clé : puissance 5 % ou 2 W, température 0,2 °C, lux 10 %… ; valeur rafraîchie toutes les 15 min ; identité, RSSI et compteurs ignorés) et appuis de boutons ; écrit chaque seconde, purgé chaque heure (`[donnees] jours_historique`, 14 jours ; la dernière valeur de chaque clé est gardée) |
-| `rejeu.rs` | rejeu d'un graphe sur 14 jours au plus, hors de la tâche du runtime (un à la fois, moteur partagé) : états de `historique.db` et séries de daly-bms-server (`query_range`), appuis, heures, soleil, intervalles, minuteries, attentes `pendant_s`, modes d'exécution, garde-fou de débit ; décision de chaque action (envoyée, refusée : objet protégé, non commandable, hors des rôles) ; programmes refusés |
+| `historique.rs` | `historique.db` (SQLite, WAL) : états des objets Matter et BLE, et clés des objets de la configuration que le registre décrit sans série de daly-bms-server (moyennes glissantes exclues ; liste recalculée à chaque clé nouvelle et chaque heure avec `series.json`) (changement au-delà d'un seuil par clé : puissance 5 % ou 2 W, température 0,2 °C, lux 10 %, autonomie 5 % ou 60 s… ; valeur rafraîchie toutes les 15 min ; identité, RSSI et compteurs ignorés) et appuis de boutons ; écrit chaque seconde, purgé chaque heure (`[donnees] jours_historique`, 14 jours ; la dernière valeur de chaque clé est gardée) |
+| `rejeu.rs` | rejeu d'un graphe sur 14 jours au plus, hors de la tâche du runtime (un à la fois, moteur partagé) : états de `historique.db` et séries de daly-bms-server (`query_range`), appuis, heures, soleil, intervalles, minuteries, attentes `pendant_s`, modes d'exécution, garde-fou de débit ; décision de chaque action (envoyée, refusée : objet protégé, non commandable, hors des rôles) ; collecte des données, partagée avec le rejeu des programmes |
+| `rejeu_programme.rs` | rejeu d'un programme Logic-Mesh dans le processus `home-rules rejeu-programme` (horloge virtuelle) : travail préparé par le service, exécution, résultat |
 
-89 tests unitaires (`cargo test --release`), dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
+92 tests unitaires et 2 d'intégration (`cargo test --release` ; `tests/rejeu_programme.rs` : un programme rejoué par le binaire à l'heure virtuelle, délais et moyenne glissante aux minutes attendues, et sept jours), dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
 raccourcis), `donnee_absente_sans_action` (comparaison inconnue, délai non
 parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
 `table_comme_le_graphe_seul` (les 126 cas de test des neuf tables d'exemple : chauffe-eau, trois
@@ -497,9 +498,9 @@ gardés d'un bloc `Chart` ou `MultiChart` : `[ms, in, in1, in2, in3]`),
 `GET /api/journal?automatisme=&debut=&fin=&limite=&details=` (période en ms Unix, fin exclue),
 `GET /api/historique?objet=&cle=&debut=&fin=&limite=` (états gardés d'un objet Matter ou BLE,
 24 h par défaut), `POST /api/rejeu` `{id | contenu, jours (7, au plus 14) | debut, fin, pas_s}`
-(rejeu d'un graphe ; 429 si un rejeu est en cours ; rien n'est envoyé : déclenchements, actions
+(rejeu d'un graphe ou d'un programme ; 429 si un rejeu est en cours ; rien n'est envoyé : déclenchements, actions
 et décision de chacune, par heure et par jour, suspension, objets partagés, couverture des
-données par rôle, avertissements), `POST /api/brouillons` `{contenu, demande, explication}`
+données par rôle, avertissements ; pour un programme, voir « Rejeu d'un programme » ci-dessous), `POST /api/brouillons` `{contenu, demande, explication}`
 (brouillon de l'IA, depuis santuario-mcp : imposé en observation et non prioritaire,
 `santuario.brouillon` `{auteur: "ia", demande, explication, cree_ms}` gardé avec la version
 d'origine `ia` ; 422 objet inconnu ou protégé, cas de test en échec ; 409 identifiant d'un
@@ -517,6 +518,27 @@ HTML de Telegram), `GET /api/v1/socle/registre|valeurs|export`
 `docs/contrats-socle.md` § 2.2). Passer en `actif` exige que tous les tests
 réussissent. Variables et minuteries s'appliquent aussi en observation ; commandes et
 messages seulement en actif.
+
+**Rejeu d'un programme** (`POST /api/rejeu` avec l'identifiant d'un programme ;
+`rejeu_programme.rs`). Le service prépare le travail (programme, tables de ses blocs
+`DecisionTable`, consignes en service des curseurs et cases, états des objets lus tirés de
+`historique.db` et des séries de daly-bms-server, plans gardés, lever et coucher du soleil de
+chaque jour) et le passe sur l'entrée standard de `home-rules rejeu-programme`, processus
+séparé (`nice -n 15`, 15 min au plus) : les programmes du service ne sont pas touchés. Le
+programme y tourne sur une horloge virtuelle (temps de tokio suspendu), à partir de 30 min
+avant le début de la période pour chauffer les moyennes glissantes, recalculées comme dans le
+service. Résultat : changements de chaque bloc `Decision` (heure, valeur, raison ; 300 au
+plus par appareil), publications, actions et décision de chacune (envoyée, refusée),
+notifications, tables évaluées et en erreur, couverture des données par objet,
+avertissements ; la page Automatismes les montre sous le bouton « rejouer » et dans la
+fenêtre d'activation d'un brouillon. Limites, rappelées dans les avertissements : les valeurs
+rejouées sont celles mesurées (l'effet des décisions n'y est pas) ; les blocs à mémoire
+partent vides ; une clé sans série ni historique garde sa valeur actuelle ; plans gardés
+depuis le 26/12 16:39 UTC et clés sans série des objets de la configuration depuis le 26/12
+17:14 UTC (avertissement quand les plans ne couvrent pas le début de la période ; la
+couverture donne pour chaque objet sa source et `cles_historique`). Précision :
+blocs réveillés toutes les 5 s virtuelles au plus, tables réévaluées toutes les 60 s (sans
+trace), moyennes recalculées toutes les 30 s.
 
 ## 6. Suite
 
@@ -714,6 +736,8 @@ messages seulement en actif.
 | Évaluation du graphe de la molette (7 nœuds) | médiane 110 µs, p99 167 µs |
 | Mémoire du service | ≈ 14 Mo (31 objets) |
 | Binaire | 28,9 Mo |
+| Rejeu d'un programme sur le Pi5 | Shorai-31 : 9,6 s pour 1 jour, 59 s pour 7 jours ; chauffe-eau : 4,2 s pour 1 jour |
+| Rejeu du chauffe-eau comparé au service (24 h au 26/12) | passage en TURBO et retour en VACATION à 20 s et 34 s près ; écart HEAT_PUMP de 12:09 à 13:00 (le service était « hors créneau du plan », plan absent du rejeu avant le 26/12 16:39 UTC) |
 
 Calibrage des seuils (historique `daly-bms-server` `/api/v1/matter/nodes/<id>/history`,
 23 h au 17/12) : bouilloire ≈ 1368 W pendant 1,5 à 11 min puis 0 W (7 chauffes du 17/12 au

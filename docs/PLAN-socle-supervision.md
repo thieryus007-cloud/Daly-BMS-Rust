@@ -21,7 +21,7 @@ production du Pi5.
 > 11 brouillons en observation (§ 6, « État de la phase … » ; critères de sortie vérifiables à
 > partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé
 > de l'observation, puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la
-> phase 8 (relevé des brouillons, activés par l'utilisateur ; rejeu des programmes ; assistant
+> phase 8 (relevé des brouillons, activés par l'utilisateur ; assistant
 > intégré), en t'appuyant
 > sur ces contrats. Les
 > décisions du § 7 sont prises.
@@ -763,6 +763,10 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
 - rejeu d'un graphe (`POST /api/rejeu`, 14 jours au plus, moteur en service, hors de la tâche
   du runtime) : actions et décision des garde-fous, par heure et par jour, objets partagés,
   couverture des données ; bouton « rejouer » de la page Automatismes ;
+- rejeu d'un programme Logic-Mesh (même appel, depuis le 26/12) dans un processus séparé à
+  l'heure virtuelle : changements de chaque décision, publications, actions, tables ; limites
+  (valeurs mesurées sans l'effet des décisions, blocs à mémoire vides au départ) dans
+  TRANSITION-home-rules.md § 5 ;
 - simulation d'une règle d'alerte (`POST /api/v1/alerts/rules/simulate`) avec la machine
   d'état du moteur ; bouton « Simuler » de la page Alertes ;
 - brouillons (`POST /api/brouillons`, `POST /api/v1/alerts/rules/drafts`) : toujours en
@@ -810,8 +814,7 @@ température Matter (Temperature-31, Temperature-32) mais pas de détecteur de p
 Notifications des règles PromQL ouvertes depuis le 26/12 (A4, version 7 des règles) : sources
 muettes vers Telegram, `pq_*` écartés par la route `doublons_natifs` sans récepteur, brouillons
 en observation jamais notifiés (TRANSITION-alertengine-v2.md § 3.4). Reste : l'activation des brouillons
-par l'utilisateur, depuis les pages Automatismes et Alertes (critère de sortie) ; rejeu des
-programmes Logic-Mesh ; assistant intégré (§ 5.7 B, crédit Anthropic).
+par l'utilisateur, depuis les pages Automatismes et Alertes (critère de sortie) ; assistant intégré (§ 5.7 B, crédit Anthropic).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
