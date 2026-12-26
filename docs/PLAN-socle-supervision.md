@@ -607,12 +607,17 @@ programme enregistrés à 16:30 UTC ; observation jusqu'au 25/12) :
   du plan courant, horizon, heure d'émission, toutes les 15 min.
 - **Bloc `Plan`** (home-rules, `docs/TRANSITION-home-rules.md` § 5) : créneau en cours,
   prochain créneau, âge ; plan absent, de plus d'une heure ou hors horizon → `valide` faux.
-- **Chauffe-eau** : `chauffe-eau-programme` (actif, version 89) relie le bloc `Plan` à la table
-  `chauffe-eau-observation` (version 66, 16 cas de test). Plan valide et hors créneau :
+- **Chauffe-eau** : `chauffe-eau-programme` (actif, version 112) relie le bloc `Plan` à la table
+  `chauffe-eau-observation` (version 111, 19 cas de test). Plan valide et hors créneau :
   HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres
-  cas restent ceux des seuils ; sans plan valide, seuils seuls. L'écart avec le mode relu
-  reste mesuré sur les seuils (parité avec energy-manager) ; la note du journal donne la
-  décision publiée et le texte du plan. Décision publiée sur
+  cas restent ceux des seuils ; sans plan valide, seuils seuls. L'écart compare le mode voulu,
+  plafonné par le verrou, à ce que donneraient les règles d'energy-manager, publiées par
+  lui sur `santuario/em/water_heater/regle` (clé `regle` de l'objet `lg:chauffe-eau`) : la
+  parité des seuils reste mesurée alors qu'energy-manager applique la décision publiée ; la
+  note du journal donne la règle d'energy-manager, le mode relu, la décision publiée, la
+  source appliquée et le texte du plan (energy-manager 3664345 installé le 26/12 à 06:32 UTC,
+  retour `*.bak-20261226-avant-regle-chauffe-eau` ; configuration de home-rules :
+  `config.toml.bak-20261226-avant-regle-chauffe-eau`). Décision publiée sur
   `santuario/home-rules/decision/lg:chauffe-eau`.
 - **energy-manager** : interrupteur `water_heater.pilote` sur `automatismes` (sauvegarde
   d'avant : `/etc/daly-bms/config.toml.bak-20261225-avant-pilote-chauffe-eau`). Il applique la
@@ -772,6 +777,12 @@ dans la fenêtre d'activation ; `GET /api/bilan` en fait aussi la section « �
 du rapport du soir (23:55) de daly-bms-server (a1c93f8, `alerts.daily_report_home_rules_url`,
 alertes.md § 7.4) : automatismes actifs et en observation, décisions publiées et écarts des
 programmes prioritaires, commandes par décision, messages, erreurs, verdict des brouillons.
+Rapport du soir envoyé à 23:55 heure locale, heures d'été et d'hiver suivies (daly-bms-server
+3664345, installé le 26/12 à 06:31 UTC ; retour `*.bak-20261226-avant-soir`).
+
+Préchauffage des Shorai selon la présence : sans objet pour Shorai-31 et Shorai-32, qui
+chauffent sans arrêt de novembre à mars (l'utilisateur, 26/12 ; un seul créneau 00:00 en
+chauffage ECO) ; leurs chambres n'ont pas encore de détecteur.
 
 Le moteur d'alertes PromQL est en observation (`notify = false`) : une règle activée par
 l'utilisateur ne notifie qu'une fois cette case cochée. Reste : l'activation des brouillons
