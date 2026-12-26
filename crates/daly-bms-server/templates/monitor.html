@@ -184,7 +184,7 @@
             <div id="deye-change-ts" style="font-family:monospace;font-size:0.7rem;color:#64748b;">—</div>
           </div>
         </div>
-        <div style="font-family:monospace;font-size:0.6rem;color:#475569;margin-bottom:0.35rem;">Coupe ≥ 51,0 Hz (dur ≥ 51,3) · restaure &lt; 51,0 Hz · Fréq+MPPT · 2 DEYE</div>
+        <div id="deye-rule-text" style="font-family:monospace;font-size:0.6rem;color:#475569;margin-bottom:0.35rem;">Coupe ≥ 51,0 Hz (dur ≥ 51,3) · restaure &lt; 51,0 Hz · Fréq+MPPT · 2 DEYE</div>
         <div id="deye-rule-grid" style="display:flex;flex-direction:column;gap:0.35rem;"></div>
       </div>
 
@@ -676,6 +676,20 @@ async function fetchRulesStatus() {
     const freqLbl = document.getElementById('deye-freq-lbl');
     if (freqLbl) freqLbl.textContent = 'Fréquence ' + (FREQ_SHORT[deye?.freq_source] ?? 'AC');
     const deyeMpptStale = deye?.mppt_stale ?? false;  // topic état MPPT muet → traité pas-plein
+    // Réglages de la coupure en service (fichier ou programme deye-reglages-programme, phase 9.4).
+    const deyeReg  = deye?.reglages?.en_service ?? null;
+    const fHigh    = deyeReg?.freq_high_hz ?? 51.0;
+    const fHard    = deyeReg?.freq_hard_hz ?? 51.3;
+    const mpptCut  = deyeReg?.mppt_cut_enabled ?? true;
+    const hz = v => v.toFixed(2).replace(/0$/, '').replace('.', ',');
+    const ruleTxt = document.getElementById('deye-rule-text');
+    if (ruleTxt) {
+      const src = deye?.reglages?.source;
+      ruleTxt.textContent = deyeReg
+        ? `Coupe ≥ ${hz(fHigh)} Hz après ${deyeReg.cut_delay_secs} s (immédiate ≥ ${hz(fHard)}) · restaure < ${hz(fHigh)} Hz après ${deyeReg.reenable_delay_secs} s · Fréq${mpptCut ? '+MPPT' : ''} · 2 DEYE`
+          + (src === 'automatismes' ? ' · réglages du programme' : src === 'energy-manager' ? ' · réglages du fichier' : '')
+        : `Coupe ≥ ${hz(fHigh)} Hz (dur ≥ ${hz(fHard)}) · restaure < ${hz(fHigh)} Hz · Fréq+MPPT · 2 DEYE`;
+    }
     const mpptStates = Object.values(deye?.mppt_states ?? {});   // un état par MPPT suivi (instance croissante)
     // Real per-channel relay state from the Shelly Pro 2PM (daly-bms-server). output=true ⇒
     // relay closed ⇒ DEYE powered. One Shelly device → take the first.
@@ -714,7 +728,7 @@ async function fetchRulesStatus() {
     if (freqEl) {
       freqEl.textContent = deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—';
       freqEl.style.color = deyeFreq == null ? '#94a3b8'
-        : deyeFreq >= 51.3 ? RED : deyeFreq >= 51.0 ? AMBER : GREEN;
+        : deyeFreq >= fHard ? RED : deyeFreq >= fHigh ? AMBER : GREEN;
     }
     const chEl = document.getElementById('deye-change-ts');
     if (chEl) chEl.textContent = fmtTs(deye?.last_change);
@@ -730,7 +744,7 @@ async function fetchRulesStatus() {
                                resDetail = deyeAcCon === 0 ? 'réseau absent' : 'AC-in ignoré'; }
 
       const fColor = deyeFreq == null ? GREY
-        : deyeFreq >= 51.3 ? RED : deyeFreq >= 51.0 ? AMBER : GREEN;
+        : deyeFreq >= fHard ? RED : deyeFreq >= fHigh ? AMBER : GREEN;
 
       // État de charge MPPT — pilote la coupure anticipée (sans DVCC)
       const MPPT_STAGE = {0:'Off',2:'Fault',3:'Bulk',4:'Absorption',5:'Float',6:'Storage',7:'Equalize',11:'Hub-1',252:'Ext'};
@@ -742,17 +756,17 @@ async function fetchRulesStatus() {
         statusRow(deyeFreqSrc ? 'Fréquence ' + deyeFreqSrc : 'Fréquence AC',
                   deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—',
                   deyeFreqStale ? RED : fColor,
-                  deyeFreqStale ? '⚠ télémétrie périmée → traitée nominale (restaure)' : 'coupe ≥ 51,0 · dure ≥ 51,3'),
+                  deyeFreqStale ? '⚠ télémétrie périmée → traitée nominale (restaure)' : `coupe ≥ ${hz(fHigh)} · dure ≥ ${hz(fHard)}`),
         statusRow('MPPT (charge)', mpptLabels,
                   deyeMpptStale ? RED : (deyeMpptFull ? AMBER : (mpptStates.some(st => st === 3) ? GREEN : GREY)),
                   deyeMpptStale ? '⚠ télémétrie périmée → ignorée (ne bloque pas la restauration)'
-                                : (deyeMpptFull ? 'batterie pleine → coupe DEYE' : null)),
+                                : (deyeMpptFull ? 'batterie pleine → coupe DEYE' : (mpptCut ? null : 'coupure batterie pleine désactivée'))),
       ];
       // Restauration : pertinente seulement quand le relais est ouvert (DEYE coupés)
       if (relayOn === false) {
         rows.push(statusRow('Restauration', deyeBlock ? 'En attente' : 'Autorisée',
                   deyeBlock ? AMBER : GREEN,
-                  deyeBlock ? 'batterie pleine (MPPT) → maintien coupé' : 'fréquence < 51,0 Hz · MPPT pas plein'));
+                  deyeBlock ? 'batterie pleine (MPPT) → maintien coupé' : `fréquence < ${hz(fHigh)} Hz` + (mpptCut ? ' · MPPT pas plein' : '')));
       }
       // Canaux Shelly — état réel de chaque relais (un canal par DEYE), sur la même ligne.
       const chTag = (lbl, out) => {
