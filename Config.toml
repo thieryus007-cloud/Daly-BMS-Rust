@@ -740,6 +740,10 @@ mppt_full_states           = [4, 5, 6] # codes State « batterie pleine » : 4=A
 # (topic muet) → fréquence traitée nominale (restaure permise, filet = auto-trip DEYE 51.5),
 # état MPPT figé ne bloque plus la restauration. Doit rester > keepalive Venus (30 s).
 input_max_age_secs         = 90       # s — anti-blocage relais sur télémétrie figée (3× keepalive)
+# Réglages de la coupure (freq_high_hz, freq_hard_hz, cut_delay_secs, reenable_delay_secs,
+# mppt_cut_enabled) : "energy-manager" (défaut, ceux ci-dessus) | "automatismes" (ceux publiés
+# par le programme deye-reglages-programme de home-rules sur santuario/em/deye/reglages).
+# reglages_pilote          = "automatismes"
 
 # --- Chauffe-eau LG ThinQ ---
 [energy_manager.water_heater]

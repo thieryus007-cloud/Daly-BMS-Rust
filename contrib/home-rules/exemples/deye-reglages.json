@@ -1,0 +1,709 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 20,
+        "y": 30
+      },
+      "content": {}
+    },
+    {
+      "id": "reglages",
+      "type": "expressionNode",
+      "name": "Réglages (curseurs du programme, sinon ceux du fichier d'energy-manager)",
+      "position": {
+        "x": 20,
+        "y": 140
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "reglages1",
+            "key": "fh",
+            "value": "reglage.freq_coupure ?? 51"
+          },
+          {
+            "id": "reglages2",
+            "key": "fd",
+            "value": "reglage.freq_immediate ?? 51.3"
+          },
+          {
+            "id": "reglages3",
+            "key": "dc",
+            "value": "reglage.delai_coupure ?? 3"
+          },
+          {
+            "id": "reglages4",
+            "key": "dr",
+            "value": "reglage.delai_remise ?? 45"
+          },
+          {
+            "id": "reglages5",
+            "key": "mc",
+            "value": "reglage.coupure_mppt == true"
+          },
+          {
+            "id": "reglages6",
+            "key": "r",
+            "value": "objets.deye.regle"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "controle",
+      "type": "expressionNode",
+      "name": "Bornes d'energy-manager et document publié",
+      "position": {
+        "x": 20,
+        "y": 250
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "controle1",
+            "key": "valide",
+            "value": "fh >= 50.2 and fh <= 51.4 and fd >= 50.2 and fd <= 51.45 and fd >= fh and dc >= 0 and dc <= 60 and dr >= 10 and dr <= 3600"
+          },
+          {
+            "id": "controle2",
+            "key": "reglages",
+            "value": "{freq_high_hz: fh, freq_hard_hz: fd, cut_delay_secs: dc, reenable_delay_secs: dr, mppt_cut_enabled: mc}"
+          },
+          {
+            "id": "controle3",
+            "key": "em",
+            "value": "r.reglages"
+          },
+          {
+            "id": "controle4",
+            "key": "reglages_texte",
+            "value": "\"coupure à \" + string(fh) + \" Hz après \" + string(dc) + \" s, immédiate à \" + string(fd) + \" Hz, remise après \" + string(dr) + \" s, batterie pleine : \" + (mc ? \"oui\" : \"non\")"
+          },
+          {
+            "id": "controle5",
+            "key": "relais_on",
+            "value": "r.relais == \"On\""
+          },
+          {
+            "id": "controle6",
+            "key": "mppt_plein",
+            "value": "r.mppt_plein == true"
+          },
+          {
+            "id": "controle7",
+            "key": "frequence_haute",
+            "value": "r.frequence_haute == true"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "comparaison",
+      "type": "expressionNode",
+      "name": "Comparaison avec energy-manager",
+      "position": {
+        "x": 20,
+        "y": 360
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "comparaison1",
+            "key": "identiques",
+            "value": "em != null and em.freq_high_hz == fh and em.freq_hard_hz == fd and em.cut_delay_secs == dc and em.reenable_delay_secs == dr and em.mppt_cut_enabled == mc"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "textes",
+      "type": "expressionNode",
+      "name": "Textes",
+      "position": {
+        "x": 20,
+        "y": 470
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "textes1",
+            "key": "reglages_em_texte",
+            "value": "(valide ? \"\" : \"réglages hors bornes, non publiés ; \") + (identiques ? \"identiques\" : \"différents\") + \" (\" + reglages_texte + \")\" + (em == null ? \" ; réglages d'energy-manager non publiés\" : (em.source == \"automatismes\" ? \" ; energy-manager applique ceux du programme\" : \" ; energy-manager applique ceux de son fichier\"))"
+          },
+          {
+            "id": "textes2",
+            "key": "etat_texte",
+            "value": "r == null ? \"état d'energy-manager indisponible\" : (\"DEYE \" + (relais_on ? \"en marche\" : \"coupés\") + \" ; fréquence \" + (frequence_haute ? \"au-dessus du seuil de coupure\" : \"sous le seuil de coupure\") + (r.coupure_immediate == true ? \" (coupure immédiate)\" : \"\") + (mppt_plein ? \" ; MPPT pleins\" : \"\") + (r.freq_perimee == true ? \" ; fréquence muette (nominale)\" : \"\") + (r.mppt_perime == true ? \" ; état des MPPT muet\" : \"\"))"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 20,
+        "y": 580
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "sourceId": "entree",
+      "targetId": "reglages",
+      "type": "edge"
+    },
+    {
+      "id": "e2",
+      "sourceId": "reglages",
+      "targetId": "controle",
+      "type": "edge"
+    },
+    {
+      "id": "e3",
+      "sourceId": "controle",
+      "targetId": "comparaison",
+      "type": "edge"
+    },
+    {
+      "id": "e4",
+      "sourceId": "comparaison",
+      "targetId": "textes",
+      "type": "edge"
+    },
+    {
+      "id": "e5",
+      "sourceId": "textes",
+      "targetId": "sortie",
+      "type": "edge"
+    }
+  ],
+  "santuario": {
+    "id": "deye-reglages",
+    "nom": "DEYE : réglages de la coupure (fréquence AC-2 et batterie pleine)",
+    "description": "Table évaluée par le programme deye-reglages-programme, inactive seule. Entrées : les curseurs du programme (reglage.freq_coupure, freq_immediate, delai_coupure, delai_remise, coupure_mppt ; absents : réglages du fichier d'energy-manager, 51 / 51,3 Hz, 3 / 45 s, non) et l'état de la règle d'energy-manager (objet deye:relais, valeur regle = santuario/em/deye/regle : relais voulu, conditions de coupure, réglages en service et leur source). Sortie « reglages » : document publié par le bloc Publication sur santuario/em/deye/reglages, « valide » : dans les bornes d'energy-manager (sinon rien publié), « identiques » : curseurs égaux aux réglages en service d'energy-manager ; textes et voyants pour l'affichage. La décision de coupure, à la seconde, reste dans energy-manager.",
+    "etat": "inactif",
+    "objets": {
+      "deye": "deye:relais"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "réglages du fichier, energy-manager les applique : identiques, DEYE en marche",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages": {
+            "freq_high_hz": 51,
+            "freq_hard_hz": 51.3,
+            "cut_delay_secs": 3,
+            "reenable_delay_secs": 45,
+            "mppt_cut_enabled": false
+          },
+          "valide": true,
+          "identiques": true,
+          "relais_on": true,
+          "frequence_haute": false,
+          "mppt_plein": false,
+          "reglages_em_texte": "identiques (coupure à 51 Hz après 3 s, immédiate à 51.3 Hz, remise après 45 s, batterie pleine : non) ; energy-manager applique ceux de son fichier",
+          "etat_texte": "DEYE en marche ; fréquence sous le seuil de coupure"
+        }
+      },
+      {
+        "nom": "curseurs absents : réglages du fichier d'energy-manager",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "automatismes"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages": {
+            "freq_high_hz": 51,
+            "freq_hard_hz": 51.3,
+            "cut_delay_secs": 3,
+            "reenable_delay_secs": 45,
+            "mppt_cut_enabled": false
+          },
+          "valide": true,
+          "identiques": true,
+          "reglages_em_texte": "identiques (coupure à 51 Hz après 3 s, immédiate à 51.3 Hz, remise après 45 s, batterie pleine : non) ; energy-manager applique ceux du programme"
+        }
+      },
+      {
+        "nom": "remise après 60 s au curseur, energy-manager encore à 45 s : différents",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 60,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages": {
+            "freq_high_hz": 51,
+            "freq_hard_hz": 51.3,
+            "cut_delay_secs": 3,
+            "reenable_delay_secs": 60,
+            "mppt_cut_enabled": false
+          },
+          "valide": true,
+          "identiques": false,
+          "reglages_em_texte": "différents (coupure à 51 Hz après 3 s, immédiate à 51.3 Hz, remise après 60 s, batterie pleine : non) ; energy-manager applique ceux de son fichier"
+        }
+      },
+      {
+        "nom": "coupure batterie pleine cochée et appliquée par energy-manager : identiques",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": true,
+                  "source": "automatismes"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages": {
+            "freq_high_hz": 51,
+            "freq_hard_hz": 51.3,
+            "cut_delay_secs": 3,
+            "reenable_delay_secs": 45,
+            "mppt_cut_enabled": true
+          },
+          "identiques": true
+        }
+      },
+      {
+        "nom": "coupure immédiate sous la coupure : réglages hors bornes, non publiés",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 50.9,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "valide": false,
+          "identiques": false,
+          "reglages_em_texte": "réglages hors bornes, non publiés ; différents (coupure à 51 Hz après 3 s, immédiate à 50.9 Hz, remise après 45 s, batterie pleine : non) ; energy-manager applique ceux de son fichier"
+        }
+      },
+      {
+        "nom": "délai avant coupure 61 s : hors bornes",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 61,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "valide": false
+        }
+      },
+      {
+        "nom": "coupure à 51,4 Hz, immédiate à 51,45 Hz : bornes hautes admises",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.4,
+            "freq_immediate": 51.45,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "valide": true
+        }
+      },
+      {
+        "nom": "DEYE coupés, fréquence au-dessus du seuil immédiat",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "Off",
+                "frequence_haute": true,
+                "coupure_immediate": true,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "relais_on": false,
+          "frequence_haute": true,
+          "etat_texte": "DEYE coupés ; fréquence au-dessus du seuil de coupure (coupure immédiate)"
+        }
+      },
+      {
+        "nom": "DEYE coupés par les MPPT pleins, fréquence muette",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "Off",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": true,
+                "freq_perimee": true,
+                "mppt_perime": false,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": true,
+                  "source": "automatismes"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "mppt_plein": true,
+          "identiques": true,
+          "etat_texte": "DEYE coupés ; fréquence sous le seuil de coupure ; MPPT pleins ; fréquence muette (nominale)"
+        }
+      },
+      {
+        "nom": "état des MPPT muet",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true,
+              "regle": {
+                "relais": "On",
+                "frequence_haute": false,
+                "coupure_immediate": false,
+                "mppt_plein": false,
+                "freq_perimee": false,
+                "mppt_perime": true,
+                "source_freq": "inverter_rs",
+                "reglages": {
+                  "freq_high_hz": 51.0,
+                  "freq_hard_hz": 51.3,
+                  "cut_delay_secs": 3,
+                  "reenable_delay_secs": 45,
+                  "mppt_cut_enabled": false,
+                  "source": "energy-manager"
+                }
+              }
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "etat_texte": "DEYE en marche ; fréquence sous le seuil de coupure ; état des MPPT muet"
+        }
+      },
+      {
+        "nom": "état d'energy-manager absent : réglages publiés quand même",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "deye": {
+              "disponible": true
+            }
+          },
+          "reglage": {
+            "freq_coupure": 51.0,
+            "freq_immediate": 51.3,
+            "delai_coupure": 3,
+            "delai_remise": 45,
+            "coupure_mppt": false
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages": {
+            "freq_high_hz": 51,
+            "freq_hard_hz": 51.3,
+            "cut_delay_secs": 3,
+            "reenable_delay_secs": 45,
+            "mppt_cut_enabled": false
+          },
+          "valide": true,
+          "identiques": false,
+          "relais_on": false,
+          "etat_texte": "état d'energy-manager indisponible",
+          "reglages_em_texte": "différents (coupure à 51 Hz après 3 s, immédiate à 51.3 Hz, remise après 45 s, batterie pleine : non) ; réglages d'energy-manager non publiés"
+        }
+      }
+    ]
+  }
+}

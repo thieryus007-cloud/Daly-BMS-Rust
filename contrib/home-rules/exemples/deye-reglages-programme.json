@@ -1,0 +1,536 @@
+{
+  "santuario": {
+    "id": "deye-reglages-programme",
+    "nom": "DEYE : réglages de la coupure publiés pour energy-manager",
+    "description": "Phase 9.4 : réglages de la coupure des micro-onduleurs DEYE (réseau AC-2) en curseurs : fréquence de coupure, coupure immédiate, délai avant coupure, délai avant remise en marche, coupure quand la batterie est pleine (MPPT). La table deye-reglages contrôle les bornes et compose le document ; le bloc Publication le publie, retenu et seulement s'il change, sur santuario/em/deye/reglages. energy-manager l'applique à sa décision à la seconde si deye.reglages_pilote = automatismes (sinon réglages de son fichier) ; décision, gardes de fraîcheur et commande du relais Shelly restent dans energy-manager, le filet des DEYE (auto-coupure à 51,5 Hz) reste en place. Affichages : état voulu du relais et conditions de coupure (santuario/em/deye/regle), réglages en service d'energy-manager, fréquence AC-2 et puissance des DEYE.",
+    "etat": "observation",
+    "objets": {
+      "deye": "deye:relais",
+      "onduleur": "victron:inverter-rs",
+      "shelly": "shelly:1"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "blocks": {
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401": {
+        "name": "DecisionTable",
+        "lib": "santuario",
+        "label": "Réglages de la coupure (table deye-reglages)",
+        "inputs": {
+          "table": {
+            "value": "deye-reglages"
+          },
+          "version": {
+            "value": 1
+          },
+          "objets": {
+            "value": "deye"
+          },
+          "entrees": {
+            "value": "reglage.freq_coupure, reglage.freq_immediate, reglage.delai_coupure, reglage.delai_remise, reglage.coupure_mppt"
+          },
+          "sorties": {
+            "value": "reglages, valide, identiques, reglages_em_texte, etat_texte, relais_on, mppt_plein, frequence_haute"
+          },
+          "journal": {
+            "value": "valide, identiques, etat_texte"
+          }
+        },
+        "position": {
+          "x": -250,
+          "y": 0
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940a": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Coupure au-dessus de (fréquence AC-2)",
+        "inputs": {},
+        "position": {
+          "x": -700,
+          "y": 0
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 51.0,
+              "min": 50.5,
+              "max": 51.4,
+              "step": 0.05,
+              "unit": " Hz"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940b": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Coupure immédiate à",
+        "inputs": {},
+        "position": {
+          "x": -700,
+          "y": 120
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 51.3,
+              "min": 50.6,
+              "max": 51.45,
+              "step": 0.05,
+              "unit": " Hz"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940c": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Délai avant coupure",
+        "inputs": {},
+        "position": {
+          "x": -700,
+          "y": 240
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 3,
+              "min": 0,
+              "max": 30,
+              "step": 1,
+              "unit": " s"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940d": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Délai avant remise en marche",
+        "inputs": {},
+        "position": {
+          "x": -700,
+          "y": 360
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 45,
+              "min": 10,
+              "max": 600,
+              "step": 5,
+              "unit": " s"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940e": {
+        "name": "Checkbox",
+        "lib": "santuario",
+        "label": "Coupure quand la batterie est pleine (MPPT)",
+        "inputs": {},
+        "position": {
+          "x": -700,
+          "y": 480
+        },
+        "editor": {
+          "widget": {
+            "kind": "Checkbox",
+            "config": {
+              "value": false,
+              "label": "couper les DEYE quand un MPPT est en absorption, float ou stockage"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9402": {
+        "name": "Publication",
+        "lib": "santuario",
+        "label": "Réglages publiés pour energy-manager",
+        "inputs": {
+          "sujet": {
+            "value": "santuario/em/deye/reglages"
+          }
+        },
+        "position": {
+          "x": 200,
+          "y": 0
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9403": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Publications (depuis le chargement)",
+        "inputs": {},
+        "position": {
+          "x": 200,
+          "y": 140
+        },
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "publications",
+              "unit": ""
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9404": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Réglages d'energy-manager",
+        "inputs": {},
+        "position": {
+          "x": 200,
+          "y": 260
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9405": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "État des DEYE",
+        "inputs": {},
+        "position": {
+          "x": 200,
+          "y": 380
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9414": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "DEYE en marche",
+        "inputs": {},
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "relais des DEYE fermé (voulu par energy-manager)",
+              "color": "#3ecf6b"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9415": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Fréquence au-dessus du seuil",
+        "inputs": {},
+        "position": {
+          "x": 600,
+          "y": 120
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "fréquence AC-2 au-dessus du seuil de coupure",
+              "color": "#f2994a"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9416": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Batterie pleine (MPPT)",
+        "inputs": {},
+        "position": {
+          "x": 600,
+          "y": 240
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "coupure par les MPPT pleins",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9417": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Réglages d'energy-manager identiques",
+        "inputs": {},
+        "position": {
+          "x": 600,
+          "y": 360
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "réglages d'energy-manager identiques aux curseurs",
+              "color": "#3ecf6b"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9418": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Réglages dans les bornes",
+        "inputs": {},
+        "position": {
+          "x": 600,
+          "y": 480
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "réglages dans les bornes d'energy-manager (publiés)",
+              "color": "#3ecf6b"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f941e": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Fréquence AC-2 (Inverter RS)",
+        "inputs": {
+          "objet": {
+            "value": "onduleur"
+          },
+          "cle": {
+            "value": "frequence_hz"
+          }
+        },
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f941f": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "Fréquence AC-2",
+        "inputs": {},
+        "position": {
+          "x": 1000,
+          "y": 120
+        },
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 49.5,
+              "max": 51.5,
+              "unit": " Hz"
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9420": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Fréquence AC-2",
+        "inputs": {},
+        "position": {
+          "x": 1000,
+          "y": 300
+        },
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 49.5,
+              "max": 51.5,
+              "duree_h": 12
+            }
+          }
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9421": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Puissance des DEYE (Shelly)",
+        "inputs": {
+          "objet": {
+            "value": "shelly"
+          },
+          "cle": {
+            "value": "power_w"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9422": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Puissance des DEYE",
+        "inputs": {},
+        "position": {
+          "x": 1400,
+          "y": 120
+        },
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 0,
+              "max": "",
+              "duree_h": 12
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa401": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa401",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940a",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in0"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa402": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa402",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940b",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in1"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa403": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa403",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940c",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in2"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa404": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa404",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940d",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in3"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa405": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa405",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f940e",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in4"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa406": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa406",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9402",
+        "sourceBlockPinName": "out0",
+        "targetBlockPinName": "valeur"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa407": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa407",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9402",
+        "sourceBlockPinName": "out1",
+        "targetBlockPinName": "valide"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa408": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa408",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9402",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9403",
+        "sourceBlockPinName": "publications",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa409": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa409",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9404",
+        "sourceBlockPinName": "out3",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40a": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40a",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9405",
+        "sourceBlockPinName": "out4",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40b": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40b",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9414",
+        "sourceBlockPinName": "out5",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40c": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40c",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9415",
+        "sourceBlockPinName": "out7",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40d": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40d",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9416",
+        "sourceBlockPinName": "out6",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40e": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40e",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9417",
+        "sourceBlockPinName": "out2",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40f": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa40f",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9401",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9418",
+        "sourceBlockPinName": "out1",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa410": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa410",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f941e",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f941f",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa411": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa411",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f941e",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9420",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      },
+      "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa412": {
+        "id": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4fa412",
+        "sourceBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9421",
+        "targetBlockUuid": "7d3a9c10-5e4b-4a2f-8d61-0b9e3c4f9422",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      }
+    }
+  }
+}

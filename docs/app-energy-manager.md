@@ -455,6 +455,35 @@ Payload (pour chaque canal de shelly_deye_channels) :
 **Config** (`[energy_manager.deye]`) : `freq_source="inverter_rs"` (source de la fréquence ; `"vebus"` = MultiPlus), `freq_high_hz=51.0` (seuil unique coupe/restaure), `freq_hard_hz=51.3` (coupe immédiate), `cut_delay_secs=3`, `reenable_delay_secs=45` (= anti-rebattement restauration), `relay_resync_secs=60`, `mppt_cut_enabled=true`, `mppt_full_states=[4,5,6]`, `input_max_age_secs=90` (garde de fraîcheur freq + MPPT). *(Retirés : `lockout_secs` et `mppt_cut_delay_secs` — l'anti-rebattement est désormais `cut_delay_secs`/`reenable_delay_secs` ; ainsi que `freq_low_hz`, `restore_soc_pct`, `restore_irradiance_wm2`, `corroboration_max_age_secs`, `mppt_charging_states`.)*
 Canaux : `[energy_manager.victron] shelly_deye_channels = [0, 1]` (un canal par DEYE ; fallback mono-canal `shelly_deye_channel` si la liste est vide).
 
+**Réglages de la coupure** (`reglages_pilote`, rechargeable à chaud) : les cinq réglages
+réglés par les curseurs du programme `deye-reglages-programme` (`freq_high_hz`,
+`freq_hard_hz`, `cut_delay_secs`, `reenable_delay_secs`, `mppt_cut_enabled`) :
+- `energy-manager` (défaut) : ceux du fichier de configuration ;
+- `automatismes` : ceux que le programme publie (bloc `Publication`, retenu, seulement quand
+  ils changent) sur `santuario/em/deye/reglages` = `{freq_high_hz, freq_hard_hz,
+  cut_delay_secs, reenable_delay_secs, mppt_cut_enabled}` ; ceux du fichier tant qu'aucun
+  n'est reçu. Appliqués à la décision suivante (≤ 1 s). La décision, ses minuteries, les
+  gardes de fraîcheur et la commande du Shelly restent dans energy-manager ; `freq_source`,
+  `mppt_full_states`, `relay_resync_secs` et `input_max_age_secs` restent ceux du fichier ;
+  le filet matériel des DEYE (auto-coupure à 51,5 Hz) reste en place.
+- Document strict : un objet avec exactement ces cinq valeurs, `freq_high_hz` entre 50,2 et
+  51,4 Hz, `freq_hard_hz` entre 50,2 et 51,45 Hz et ≥ `freq_high_hz`, `cut_delay_secs` entier
+  de 0 à 60 s, `reenable_delay_secs` entier de 10 à 3600 s, `mppt_cut_enabled` booléen. Les
+  mêmes bornes valident le fichier au démarrage et au rechargement. Document refusé :
+  réglages en service inchangés, refus journalisé (`DEYE: réglages de home-rules refusés
+  (raison)`) et donné dans `deye.reglages.refus`. Document vide (retenu effacé) : réglages du
+  fichier.
+- Le récepteur est créé avant la connexion MQTT : le document retenu n'est jamais manqué au
+  démarrage. Chaque changement des réglages en service est journalisé (`DEYE: réglages en
+  service (source) : …`).
+- État de la règle publié, retenu, à chaque changement (sans horodatage) sur
+  `santuario/em/deye/regle` = `{relais ("On"/"Off", voulu), frequence_haute, coupure_immediate,
+  mppt_plein, freq_perimee, mppt_perime, source_freq, reglages: {les cinq réglages en service,
+  source}}` ; lu par home-rules (objet `deye:relais`) pour comparer avec les curseurs.
+- Rechargement : `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d
+  '{"name":"deye"}'` relit `reglages_pilote` et les cinq réglages ; les autres clés de
+  `[energy_manager.deye]` exigent un redémarrage (`restart_required`).
+
 ---
 
 ### 4.4 WATER_HEATER
@@ -1137,7 +1166,7 @@ websocat ws://192.168.1.141:8081/live
 | `/api/water-heater` | GET | État PAC LG ThinQ (JSON) |
 | `/api/water-heater/mode` | POST | Set mode PAC — body: `{"mode": "HEAT_PUMP"|"VACATION"|"TURBO"}` |
 | `/api/rules-status` | GET | Snapshot agrégé des décisions (cartes du dashboard monitor, JSON) |
-| `/api/v1/em/rules/reload` | POST | Recharge à chaud la section chauffe-eau — body optionnel `{"name":"water_heater"}` (voir §4.4) ; `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de `[energy_manager.toshiba_ac]` (interrupteurs des Shorai et du budget, toshiba-mise-en-service-shorai.md § 8.2) |
+| `/api/v1/em/rules/reload` | POST | Recharge à chaud la section chauffe-eau — body optionnel `{"name":"water_heater"}` (voir §4.4) ; `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de `[energy_manager.toshiba_ac]` (interrupteurs des Shorai et du budget, toshiba-mise-en-service-shorai.md § 8.2) ; `{"name":"deye"}` : seulement `reglages_pilote` et les cinq réglages de la coupure de `[energy_manager.deye]` (§4.3) |
 
 ### 10.2 Payload /api/rules-status
 
@@ -1218,6 +1247,9 @@ Champs `deye` :
 - `freq_stale` — la télémétrie fréquence est périmée (topic muet > `input_max_age_secs`) → la décision la traite comme nominale (restauration permise ; filet = auto-trip DEYE 51,5 Hz).
 - `mppt_stale` — la télémétrie d'état MPPT est périmée → traitée comme « pas plein » (ne bloque pas la restauration → anti-blocage relais).
 
+- `reglages` — réglages de la coupure : `{pilote, source, en_service (les cinq réglages
+  appliqués), recus, recus_ts, refus, fichier}` (§4.3).
+
 Ces champs alimentent la carte **« Règles système → Gestion Relais DEYE »** de `/dashboard/monitor`.
 
 ---
@@ -1284,6 +1316,7 @@ relay_resync_secs          = 60     # Ré-affirmation périodique de l'état des
 mppt_cut_enabled           = true   # Coupe les DEYE sur l'état de charge MPPT (sans DVCC)
 mppt_full_states           = [4, 5, 6]  # Codes State « batterie pleine » (4=Absorption,5=Float,6=Storage)
 input_max_age_secs         = 90     # Garde de fraîcheur freq + MPPT (topic muet au-delà → entrée ignorée)
+# reglages_pilote          = "automatismes" # Réglages de la coupure publiés par home-rules (§4.3)
 
 [energy_manager.water_heater]
 solar_min_w            = 1000     # Conservé pour compatibilité, non utilisé par la décision

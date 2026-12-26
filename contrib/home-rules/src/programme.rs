@@ -2839,6 +2839,83 @@ mod tests {
         lm.arreter("toshiba-reglages-lm").await;
     }
 
+    /// Exemple `deye-reglages-programme` (phase 9.4) : les curseurs publiés sur
+    /// santuario/em/deye/reglages au chargement ; coupure immédiate sous la coupure : rien
+    /// (`valide` faux) ; délai de remise changé : remise.
+    #[tokio::test]
+    async fn exemple_deye_reglages() {
+        fixer_demarrage_ms(0);
+        armer();
+        let zen = Moteur::demarrer().unwrap();
+        brancher_zen(zen);
+        let mut rx = canal().lock().await;
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
+        let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
+        let roles = json!({"deye": "test:deye", "onduleur": "test:onduleur", "shelly": "test:shelly"});
+        let mut ft = lire("deye-reglages.json");
+        let attendu = ft["santuario"]["tests"][0]["attendu"]["reglages"].clone();
+        ft["santuario"]["objets"] = json!({"deye": "test:deye"});
+        let a = crate::automatisme::analyser(ft).unwrap();
+        let table = Arc::new(TableRef {
+            id: a.meta.id.clone(), version: 1, nom: a.meta.nom.clone(), etat: a.meta.etat.nom().into(),
+            contenu: Arc::new(a.contenu.clone()), empreinte: a.empreinte,
+        });
+        let mut f = lire("deye-reglages-programme.json");
+        f["santuario"]["objets"] = roles;
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let p = f["programme"].take();
+        let (mut dt, mut immediate, mut remise) = (String::new(), String::new(), String::new());
+        for (k, b) in p["blocks"].as_object().unwrap() {
+            match (b["name"].as_str(), b["label"].as_str()) {
+                (Some("DecisionTable"), _) => dt = k.clone(),
+                (Some("Slider"), Some("Coupure immédiate à")) => immediate = k.clone(),
+                (Some("Slider"), Some("Délai avant remise en marche")) => remise = k.clone(),
+                _ => {}
+            }
+        }
+        assert!(!dt.is_empty() && !immediate.is_empty() && !remise.is_empty(), "blocs de l'exemple");
+        objet("test:deye", json!({"regle": {"relais": "On", "frequence_haute": false, "coupure_immediate": false,
+            "mppt_plein": false, "freq_perimee": false, "mppt_perime": false, "source_freq": "inverter_rs",
+            "reglages": {"freq_high_hz": 51.0, "freq_hard_hz": 51.3, "cut_delay_secs": 3, "reenable_delay_secs": 45,
+                "mppt_cut_enabled": false, "source": "energy-manager"}}}));
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("deye-reglages-lm", preparer(&p, &m.objets), blocs, vec![(Uuid::parse_str(&dt).unwrap(), table)], Vec::new()).await.unwrap();
+        let (sujet, valeur, change) = publication(&mut rx, "deye-reglages-lm", Duration::from_secs(10)).await.expect("réglages au chargement");
+        assert_eq!((sujet.as_str(), change), ("santuario/em/deye/reglages", true));
+        assert!(crate::automatisme::egaux(&valeur, &attendu), "{valeur}");
+        let mut identiques = false;
+        for _ in 0..50 {
+            let d = lm.lire("deye-reglages-lm").await.unwrap();
+            if d["blocks"][&dt]["outputs"]["out2"]["value"] == json!(true) {
+                identiques = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(identiques, "réglages d'energy-manager identiques aux curseurs");
+        ecrire_consigne(&Uuid::parse_str(&immediate).unwrap(), "Slider", json!(50.9));
+        assert!(publication(&mut rx, "deye-reglages-lm", Duration::from_millis(4000)).await.is_none(), "hors bornes : rien");
+        let d = lm.lire("deye-reglages-lm").await.unwrap();
+        assert_eq!(d["blocks"][&dt]["outputs"]["out1"]["value"], json!(false), "{d}");
+        ecrire_consigne(&Uuid::parse_str(&immediate).unwrap(), "Slider", json!(51.3));
+        ecrire_consigne(&Uuid::parse_str(&remise).unwrap(), "Slider", json!(60));
+        let mut vu = None;
+        for _ in 0..3 {
+            match publication(&mut rx, "deye-reglages-lm", Duration::from_secs(8)).await {
+                Some((_, v, c)) if v["reenable_delay_secs"] == json!(60) => {
+                    vu = Some((v, c));
+                    break;
+                }
+                Some(_) => continue,
+                None => break,
+            }
+        }
+        let (valeur, change) = vu.expect("délai de remise changé");
+        assert!(change && crate::automatisme::egaux(&valeur["freq_hard_hz"], &json!(51.3)), "{valeur}");
+        lm.arreter("deye-reglages-lm").await;
+    }
+
     /// Exemple `toshiba-budget-programme` (phase 9.2) : la table choisit l'unité à démarrer puis
     /// l'unité à délester à partir du statut d'energy-manager ; le bloc Décision les remet pour
     /// l'objet du rôle `budget`.
@@ -3346,7 +3423,7 @@ mod tests {
         let lm = MoteurLm::demarrer().unwrap();
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let mut cas = 0;
-        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json", "toshiba-reglages.json", "toshiba-budget.json"] {
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json", "toshiba-reglages.json", "toshiba-budget.json", "deye-reglages.json"] {
             let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
             let table = Arc::new(TableRef {
                 id: a.meta.id.clone(),
@@ -3412,6 +3489,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 22 + 3 * 11 + 28 + 7 + 9 + 16, "cas de test rejoués");
+        assert_eq!(cas, 22 + 3 * 11 + 28 + 7 + 9 + 16 + 11, "cas de test rejoués");
     }
 }

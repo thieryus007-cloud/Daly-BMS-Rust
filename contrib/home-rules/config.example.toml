@@ -165,6 +165,25 @@ canal2_relais = "santuario/shelly/1/ch1/state"
 canal1_energie_kwh = "santuario/shelly/1/ch0/energy"
 canal2_energie_kwh = "santuario/shelly/1/ch1/energy"
 
+# Règle de coupure des DEYE d'energy-manager (phase 9.4) : relais voulu, conditions de coupure,
+# réglages en service et leur source, publiés à chaque changement ; lue par deye-reglages.
+[[objets_mqtt]]
+id = "deye:relais"
+nom = "DEYE : règle de coupure d'energy-manager"
+genre = "energie"
+[objets_mqtt.valeurs]
+regle = "santuario/em/deye/regle"
+
+# Inverter RS (réseau AC-2, celui des DEYE) : relevé agrégé par energy-manager, au plus une fois
+# par seconde ; affichages du programme deye-reglages-programme.
+[[objets_mqtt]]
+id = "victron:inverter-rs"
+nom = "Inverter RS (réseau AC-2)"
+genre = "energie"
+[objets_mqtt.valeurs]
+frequence_hz = "santuario/inverter_rs/venus#/AcFrequency"
+power_w = "santuario/inverter_rs/venus#/AcPower"
+
 [[objets_mqtt]]
 id = "ats:chint"
 nom = "Commutateur de sources (ATS)"
@@ -281,6 +300,7 @@ sujet = "santuario/toshiba_rules/room/Shorai-32"
 # s'il diffère ; en observation, l'écart est journalisé. Configuration des règles Toshiba lue
 # par energy-manager, composée par toshiba-reglages-programme (table toshiba-reglages) ; seuils
 # du chauffe-eau (curseurs de chauffe-eau-programme), suivis par energy-manager si
-# water_heater.seuils_pilote = "automatismes".
+# water_heater.seuils_pilote = "automatismes" ; réglages de la coupure DEYE (curseurs de
+# deye-reglages-programme), suivis par energy-manager si deye.reglages_pilote = "automatismes".
 [publication]
-sujets = ["santuario/toshiba_rules/config", "santuario/em/water_heater/seuils"]
+sujets = ["santuario/toshiba_rules/config", "santuario/em/water_heater/seuils", "santuario/em/deye/reglages"]
