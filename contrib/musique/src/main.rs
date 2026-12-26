@@ -7,6 +7,7 @@
 mod audio;
 mod config;
 mod conversion;
+mod historique;
 mod http;
 mod lecteur;
 mod scan;
@@ -71,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         let r = lecteur::routeur_flux(l.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
         tokio::spawn(async move { axum::serve(ecoute, r).await });
         tokio::spawn(l.clone().abonner());
+        tokio::spawn(historique::suivre(l.clone(), coeur.clone()));
     }
 
     let c = coeur.clone();

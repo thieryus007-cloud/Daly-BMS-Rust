@@ -71,6 +71,8 @@ pub struct Etat {
     pub position_ms: i64,
     pub duree_ms: i64,
     pub a_restaurer: bool,
+    #[serde(skip)]
+    pub adresse: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -537,9 +539,10 @@ impl Lecteur {
         let (m, p, t, volume) =
             tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]), self.lire_volume())?;
         let v = |x: &str, n: &str| valeur(x, n).unwrap_or_default();
+        let adresse = v(&p, "TrackURI");
         let titre = {
             let b = self.coeur.base();
-            match retrouver(&b, &v(&p, "TrackURI"))? {
+            match retrouver(&b, &adresse)? {
                 Some(id) => b.un(id)?,
                 None => None,
             }
@@ -560,6 +563,7 @@ impl Lecteur {
             duree_ms: duree_ms(&v(&p, "TrackDuration")).filter(|d| *d > 0).or(titre.as_ref().map(|t| t.duree_ms)).unwrap_or(0),
             titre,
             a_restaurer: self.avant.lock().await.is_some(),
+            adresse,
         })
     }
 }

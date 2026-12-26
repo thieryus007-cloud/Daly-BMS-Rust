@@ -97,6 +97,35 @@ async fn pochette(State(c): State<Commande>, Path(id): Path<i64>) -> Result<Resp
     Ok((tetes, [(header::X_CONTENT_TYPE_OPTIONS, "nosniff")], image).into_response())
 }
 
+#[derive(Deserialize)]
+struct Periode {
+    jours: Option<i64>,
+}
+
+async fn historique(State(p): State<Partage>, Query(q): Query<Params>) -> Result<Json<Value>, Response> {
+    let (l, d) = (q.limite.unwrap_or(100).clamp(1, 500), q.decalage.unwrap_or(0).max(0));
+    let (ecoutes, total) = lire(p, move |b| b.ecoutes(l, d)).await?;
+    Ok(Json(json!({"total": total, "ecoutes": ecoutes})))
+}
+
+async fn bilan_ecoutes(State(p): State<Partage>, Query(q): Query<Periode>) -> Result<Json<Value>, Response> {
+    let depuis = maintenant() - q.jours.unwrap_or(30).clamp(1, 36_500) * 86_400;
+    Ok(Json(lire(p, move |b| b.bilan_ecoutes(depuis)).await?))
+}
+
+#[derive(Deserialize)]
+struct Ligne {
+    id: i64,
+}
+
+async fn retirer_ecoute(State(p): State<Partage>, h: HeaderMap, Json(l): Json<Ligne>) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    if !lire(p, move |b| b.oublier_ecoute(l.id)).await? {
+        return Err(erreur(StatusCode::NOT_FOUND, "écoute inconnue"));
+    }
+    Ok(Json(json!({"retiree": l.id})))
+}
+
 fn autoriser(h: &HeaderMap) -> Result<(), Response> {
     h.contains_key(ENTETE).then_some(()).ok_or_else(|| erreur(StatusCode::FORBIDDEN, "en-tête X-Santuario absent"))
 }
@@ -264,6 +293,9 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
         .route("/api/v1/musique/albums", get(albums))
         .route("/api/v1/musique/listes", get(listes))
         .route("/api/v1/musique/doublons", get(doublons))
+        .route("/api/v1/musique/historique", get(historique))
+        .route("/api/v1/musique/historique/bilan", get(bilan_ecoutes))
+        .route("/api/v1/musique/historique/retirer", post(retirer_ecoute))
         .route("/api/v1/musique/passage", post(passer))
         .route("/api/v1/musique/listes/import-sonos", post(importer))
         .with_state(p)

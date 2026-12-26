@@ -7,8 +7,8 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le PC (§ 9 et 10).
-Continue par le reste à faire du § 9. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le PC (§ 9 et 10),
+M4 est commencée (§ 11). Continue par le reste à faire des § 9 et 11. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -212,3 +212,17 @@ adresse de l'enceinte.
 - **Pochettes YouTube Music** : demandées à l'enceinte à l'affichage, puis gardées en base.
 
 La phase M2 est complète sur le PC.
+
+## 11. Bibliothèque unifiée (phase M4)
+
+**Historique d'écoute** : en marche sur le PC (vue « Historique », API dans
+`contrib/musique/README.md`). Vérifié avec une fausse enceinte : pause, changement de titre,
+redémarrage du service au milieu d'un titre. `musique.db` est à emporter du PC au Pi5 à
+l'installation, pour garder l'historique et la liste importée ; sa sauvegarde est à ajouter à
+celles du Pi5.
+
+**Reste à faire** :
+1. Un titre présent en local et sur YouTube Music : une seule ligne, joué en local.
+2. Paroles synchronisées (LRCLIB).
+3. Listes intelligentes, à partir de l'historique.
+4. Bilan mensuel ; envoi vers ListenBrainz en option.

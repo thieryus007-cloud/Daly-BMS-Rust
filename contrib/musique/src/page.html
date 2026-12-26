@@ -21,6 +21,9 @@ nav button{white-space:nowrap;border-radius:99px;padding:5px 13px}
 nav button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--fond)}
 ol{list-style:none;margin:0;padding:0}
 .tete{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
+#histo h2{font-size:16px;margin:22px 0 6px}#histo .deux{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 28px}
+#histo li{grid-template-columns:52px minmax(0,1fr) auto auto}#histo .top li{grid-template-columns:minmax(0,1fr) auto}
+#histo .bref{opacity:.6}
 #albums{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
 #albums li{display:block;border:0;padding:0}#albums button{width:100%;padding:8px;text-align:left}
 #albums .im{width:100%;height:auto;aspect-ratio:1;font-size:34px;margin-bottom:8px}
@@ -49,7 +52,7 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <input id="q" type="search" placeholder="Titre, artiste, album" aria-label="Rechercher" autocomplete="off">
 <nav id="filtres" aria-label="Sources et listes"></nav>
 <div class="tete"><p id="compte" class="doux" aria-live="polite"></p><div class="acts"><button id="lire" hidden>Jouer l'album</button><button id="tout" hidden></button></div></div>
-<ul id="albums" hidden></ul>
+<ul id="albums" hidden></ul><div id="histo" hidden></div>
 <ol id="titres"></ol><button id="plus" hidden>Afficher la suite</button>
 </main>
 <section id="file" hidden aria-label="File d'attente"><h2>File d'attente <span id="fn" class="doux"></span></h2><ol id="fl"></ol></section>
@@ -88,9 +91,30 @@ async function voirAlbums(n){
     b.append(im,el('div','t',a.album),el('div','t doux',[a.artiste,a.titres+(a.titres>1?' titres':' titre')].filter(Boolean).join(' · ')));
     b.onclick=()=>{filtre='album='+a.id;$('q').value='';charger()};l.append(b);return l}));
   $('compte').textContent=a.length?`${a.length} album${a.length>1?'s':''}`:'Aucun album trouvé'}
+const temps_long=ms=>{const m=Math.round(ms/6e4);return m<60?m+' min':(m/60|0)+' h '+String(m%60).padStart(2,'0')};
+const fois=n=>n+(n>1?' écoutes':' écoute');
+async function voirHisto(n,suite){
+  const [h,b]=await Promise.all([lire(`historique?limite=${PAS}&decalage=${decalage}`),suite?null:lire('historique/bilan?jours=30')]);if(n!==tour)return;
+  const z=$('histo'),m=$('q').value.toLowerCase().trim(),va=e=>(e.titre+' '+(e.artiste||'')).toLowerCase().includes(m);
+  if(!suite){z.replaceChildren();z.dataset.jour='';
+    $('compte').textContent=h.total?`30 derniers jours : ${temps_long(b.ecoute_ms)} de musique, ${fois(b.ecoutes)}`:'Aucune écoute notée pour l’instant';
+    if(b.titres.length&&!m){const d=el('div','deux');for(const [nom,l,f] of [['Titres les plus écoutés',b.titres,x=>x.titre],['Artistes les plus écoutés',b.artistes,x=>x.artiste]]){
+      const s=el('section','top'),o=el('ol');s.append(el('h2','',nom),o);
+      o.append(...l.slice(0,5).map(x=>{const i=el('li');i.append(el('div','t',f(x)),el('div','doux',fois(x.ecoutes)+' · '+temps_long(x.ecoute_ms)));return i}));d.append(s)}z.append(d)}}
+  let o=z.querySelector('ol.jour:last-of-type');
+  for(const e of h.ecoutes.filter(va)){const q=new Date(e.debut_ts*1000),j=q.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+    if(z.dataset.jour!==j){z.dataset.jour=j;o=el('ol','jour');z.append(el('h2','',j[0].toUpperCase()+j.slice(1)),o)}
+    const l=el('li',e.comptee?'':'bref'),c=el('div'),a=el('div','acts');
+    c.append(el('div','t',e.titre),el('div','t doux',[e.artiste,e.source==='youtube'?'YouTube Music':e.source==='autre'?'autre source':null].filter(Boolean).join(' · ')));
+    if(peut&&e.titre_id){const k=el('button','','Ensuite');k.setAttribute('aria-label','Jouer ensuite : '+e.titre);k.onclick=async()=>{if(await ordre('ensuite',{titres:[e.titre_id]},k)){k.textContent='Ajouté';setTimeout(()=>k.textContent='Ensuite',1500)}};a.append(k)}
+    const x=el('button','','✕');x.setAttribute('aria-label','Retirer de l’historique : '+e.titre);
+    x.onclick=async()=>{const r=await fetch(A+'historique/retirer',{method:'POST',headers:{'X-Santuario':'1','Content-Type':'application/json'},body:JSON.stringify({id:e.id})});if(r.ok)l.remove()};a.append(x);
+    l.append(el('div','doux',q.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})),c,el('div','d',duree(e.ecoute_ms)),a);o.append(l)}
+  decalage+=h.ecoutes.length;$('plus').hidden=decalage>=h.total}
 async function charger(suite){
   const n=++tour,alb=filtre==='albums';if(!suite)decalage=0;
-  $('albums').hidden=!alb;$('titres').hidden=alb;
+  const his=filtre==='historique';$('albums').hidden=!alb;$('histo').hidden=!his;$('titres').hidden=alb||his;
+  if(his){$('tout').hidden=$('lire').hidden=true;try{await voirHisto(n,suite)}catch(e){$('compte').textContent='Lecture impossible : '+e.message}return}
   if(alb){$('plus').hidden=$('tout').hidden=$('lire').hidden=true;try{await voirAlbums(n)}catch(e){$('compte').textContent='Lecture impossible : '+e.message}return}
   const p=new URLSearchParams(filtre);p.set('q',$('q').value);p.set('limite',PAS);p.set('decalage',decalage);
   try{const r=await lire('titres?'+p);if(n!==tour)return;
@@ -109,7 +133,7 @@ async function etat(){
     const n=e.sources.reduce((a,s)=>a+s.titres,0),h=e.sources.reduce((a,s)=>a+s.duree_ms,0)/36e5,r=e.sources.reduce((a,s)=>a+s.a_analyser,0);
     $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
     $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
-    $('filtres').replaceChildren(puce('Tout',''),puce('Albums','albums'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
+    $('filtres').replaceChildren(puce('Tout',''),puce('Albums','albums'),puce('Historique','historique'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
     setTimeout(etat,e.passage_en_cours?3000:60000);
   }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
 async function ordre(a,o={},b){if(b)b.disabled=true;

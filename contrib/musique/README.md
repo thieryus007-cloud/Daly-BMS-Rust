@@ -20,6 +20,8 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET etat` | Titres par source, analyse restante, dossiers injoignables |
 | `GET titres?q=&source=&liste=&album=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
+| `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
+| `POST historique/retirer` `{"id": n}` | Enlever une écoute |
 | `POST passage` | Relire les dossiers |
 | `POST listes/import-sonos` `{"nom": "…"}` | Enregistrer la file YouTube Music de l'enceinte comme liste |
 | `GET lecteur` | État de l'enceinte, titre en cours, position, volume |
@@ -42,6 +44,12 @@ pistes, conversion qui tient compte des pistes voisines, MP3 toujours convertis 
 codage retiré), piste suivante prête d'avance. Un album = même source, même dossier et même nom.
 Pour écouter l'enchaînement, `ALBUM=dossier cargo test --release fabriquer -- --ignored` écrit un
 accord tenu coupé en trois pistes : aucune coupure ne doit s'entendre.
+
+L'historique suit l'enceinte, quelle que soit la commande (page, application Sonos, touches). Le
+temps écouté exclut les pauses ; les statistiques retiennent une écoute à partir de la moitié du
+titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre changé de dossier.
+Un arrêt du service peut perdre 20 s au plus. C'est la seule donnée de la base qu'un nouveau
+passage ne sait pas refaire : garder `musique.db` au moment de changer de machine.
 
 Les `POST` exigent l'en-tête `X-Santuario: 1`. Importer une liste : la lancer dans l'application
 Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.

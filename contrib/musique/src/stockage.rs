@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::audio::{Etiquettes, Son};
+use crate::historique::{Ecoute, Fiche, REPRISE_S};
 use crate::sonos::TitreService;
 
 pub struct Stockage {
@@ -85,6 +86,13 @@ pub struct Demande {
     pub decalage: i64,
 }
 
+/// Écoute retenue dans les statistiques : la moitié du titre ou 4 minutes.
+const VRAIE: &str = "(ecoute_ms >= 240000 OR (duree_ms > 0 AND ecoute_ms * 2 >= duree_ms))";
+/// Titre actuel de la bibliothèque pour ce son, où que soit le fichier aujourd'hui.
+const TITRE_DU_SON: &str = "CASE WHEN son = '' THEN NULL WHEN son LIKE 'yt:%'
+     THEN (SELECT id FROM titres t WHERE t.source = 'youtube' AND t.cle = substr(son, 4))
+     ELSE (SELECT id FROM titres t WHERE t.empreinte = son ORDER BY t.disponible DESC, t.id LIMIT 1) END";
+
 const ORDRE_ALBUM: &str = "t.disque, t.piste, t.cle";
 
 /// Piste d'un album, avec ce qu'il faut pour l'enchaîner aux autres.
@@ -160,6 +168,11 @@ impl Stockage {
                liste INTEGER NOT NULL REFERENCES listes(id) ON DELETE CASCADE, position INTEGER NOT NULL,
                titre INTEGER NOT NULL REFERENCES titres(id) ON DELETE CASCADE,
                PRIMARY KEY (liste, position)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS ecoutes (
+               id INTEGER PRIMARY KEY, debut_ts INTEGER NOT NULL, fin_ts INTEGER NOT NULL,
+               ecoute_ms INTEGER NOT NULL, duree_ms INTEGER NOT NULL,
+               son TEXT NOT NULL, titre TEXT NOT NULL, artiste TEXT, album TEXT, source TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS ecoutes_debut ON ecoutes(debut_ts);
              CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
                titre, artiste, album, content='titres', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
              CREATE TRIGGER IF NOT EXISTS titres_ai AFTER INSERT ON titres BEGIN
@@ -456,6 +469,88 @@ impl Stockage {
         )
     }
 
+    /// Clé du son d'un titre dans l'historique.
+    pub fn son_de(&self, id: i64) -> anyhow::Result<Option<String>> {
+        let sql = "SELECT CASE WHEN source = 'youtube' THEN 'yt:' || cle ELSE coalesce(empreinte, '') END FROM titres WHERE id = ?1";
+        Ok(self.c.query_row(sql, [id], |r| r.get(0)).optional()?)
+    }
+
+    /// Note une écoute, ou met à jour sa ligne.
+    pub fn noter_ecoute(&self, e: &Ecoute, ts: i64) -> anyhow::Result<i64> {
+        if let Some(id) = e.id {
+            self.c.execute(
+                "UPDATE ecoutes SET fin_ts=?2, ecoute_ms=?3, duree_ms=?4 WHERE id=?1",
+                params![id, ts, e.ecoute_ms, e.duree_ms],
+            )?;
+            return Ok(id);
+        }
+        let f = &e.fiche;
+        self.c.execute(
+            "INSERT INTO ecoutes (debut_ts, fin_ts, ecoute_ms, duree_ms, son, titre, artiste, album, source)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![e.debut_ts, ts, e.ecoute_ms, e.duree_ms, f.son, f.titre, f.artiste, f.album, f.source],
+        )?;
+        Ok(self.c.last_insert_rowid())
+    }
+
+    /// Dernière écoute, si c'est le même titre et qu'elle vient de s'interrompre :
+    /// (ligne, début, temps écouté).
+    pub fn reprendre_ecoute(&self, f: &Fiche, ts: i64) -> anyhow::Result<Option<(i64, i64, i64)>> {
+        let sql = "SELECT id, debut_ts, ecoute_ms FROM (SELECT * FROM ecoutes ORDER BY id DESC LIMIT 1)
+             WHERE son = ?1 AND titre = ?2 AND fin_ts >= ?3";
+        let r = self.c.query_row(sql, params![f.son, f.titre, ts - REPRISE_S], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+        Ok(r.optional()?)
+    }
+
+    pub fn oublier_ecoute(&self, id: i64) -> anyhow::Result<bool> {
+        Ok(self.c.execute("DELETE FROM ecoutes WHERE id = ?1", [id])? > 0)
+    }
+
+    pub fn ecoutes(&self, limite: i64, decalage: i64) -> anyhow::Result<(Vec<Value>, i64)> {
+        let total = self.c.query_row("SELECT count(*) FROM ecoutes", [], |r| r.get(0))?;
+        let v = self.valeurs(
+            &format!(
+                "SELECT id, debut_ts, ecoute_ms, duree_ms, titre, artiste, album, source, {VRAIE}, {TITRE_DU_SON}
+                 FROM ecoutes ORDER BY debut_ts DESC, id DESC LIMIT {limite} OFFSET {decalage}"
+            ),
+            |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "debut_ts": r.get::<_, i64>(1)?, "ecoute_ms": r.get::<_, i64>(2)?,
+                    "duree_ms": r.get::<_, i64>(3)?, "titre": r.get::<_, String>(4)?, "artiste": r.get::<_, Option<String>>(5)?,
+                    "album": r.get::<_, Option<String>>(6)?, "source": r.get::<_, String>(7)?, "comptee": r.get::<_, bool>(8)?,
+                    "titre_id": r.get::<_, Option<i64>>(9)?}))
+            },
+        )?;
+        Ok((v, total))
+    }
+
+    /// Statistiques depuis `depuis` : temps, écoutes, titres et artistes les plus écoutés.
+    pub fn bilan_ecoutes(&self, depuis: i64) -> anyhow::Result<Value> {
+        let (ms, comptees): (i64, i64) = self.c.query_row(
+            &format!("SELECT coalesce(sum(ecoute_ms), 0), coalesce(sum({VRAIE}), 0) FROM ecoutes WHERE debut_ts >= ?1"),
+            [depuis],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let titres = self.valeurs(
+            &format!(
+                "SELECT titre, artiste, count(*), sum(ecoute_ms), {TITRE_DU_SON} FROM ecoutes
+                 WHERE debut_ts >= {depuis} AND source <> 'autre' AND {VRAIE}
+                 GROUP BY CASE WHEN son = '' THEN titre ELSE son END ORDER BY 3 DESC, 4 DESC, 1 LIMIT 10"
+            ),
+            |r| {
+                Ok(json!({"titre": r.get::<_, String>(0)?, "artiste": r.get::<_, Option<String>>(1)?, "ecoutes": r.get::<_, i64>(2)?,
+                    "ecoute_ms": r.get::<_, i64>(3)?, "titre_id": r.get::<_, Option<i64>>(4)?}))
+            },
+        )?;
+        let artistes = self.valeurs(
+            &format!(
+                "SELECT artiste, sum({VRAIE}), sum(ecoute_ms) FROM ecoutes WHERE debut_ts >= {depuis} AND artiste IS NOT NULL
+                 GROUP BY artiste HAVING sum({VRAIE}) > 0 ORDER BY 3 DESC, 1 LIMIT 10"
+            ),
+            |r| Ok(json!({"artiste": r.get::<_, String>(0)?, "ecoutes": r.get::<_, i64>(1)?, "ecoute_ms": r.get::<_, i64>(2)?})),
+        )?;
+        Ok(json!({"depuis_ts": depuis, "ecoute_ms": ms, "ecoutes": comptees, "titres": titres, "artistes": artistes}))
+    }
+
     pub fn bilan(&self) -> anyhow::Result<Vec<Value>> {
         self.valeurs(
             "SELECT source, count(*), sum(disponible), sum(duree_ms), sum(coalesce(taille, 0)),
@@ -541,6 +636,30 @@ mod tests {
         s.poser_liste("L", &[y], 1).unwrap();
         assert_eq!(s.oublier_sauf(&["pc".into()]).unwrap(), 1);
         assert_eq!((s.chercher(&q("")).unwrap().1, s.chercher(&q("deux")).unwrap().1), (2, 0));
+    }
+
+    #[test]
+    fn historique_suit_le_son_quand_le_fichier_demenage() {
+        let mut s = Stockage::memoire();
+        let a = poser(&mut s, "pc", "a", "X", "Y");
+        s.poser_son(a, &son("h"), 1).unwrap();
+        let fiche = Fiche { son: s.son_de(a).unwrap().unwrap(), titre: "X".into(), artiste: Some("Y".into()), album: None, source: "pc".into() };
+        let mut e = Ecoute { id: None, adresse: "u".into(), fiche: fiche.clone(), debut_ts: 100, ecoute_ms: 20_000, duree_ms: 60_000 };
+        e.id = Some(s.noter_ecoute(&e, 120).unwrap());
+        assert_eq!(s.bilan_ecoutes(0).unwrap()["ecoutes"], 0);
+        e.ecoute_ms = 30_000;
+        s.noter_ecoute(&e, 130).unwrap();
+        assert_eq!(s.reprendre_ecoute(&fiche, 200).unwrap(), Some((1, 100, 30_000)));
+        assert_eq!(s.reprendre_ecoute(&fiche, 130 + REPRISE_S + 1).unwrap(), None);
+
+        s.oublier_sauf(&["nvme".into()]).unwrap();
+        assert_eq!(s.ecoutes(10, 0).unwrap().0[0]["titre_id"], Value::Null);
+        let b = poser(&mut s, "nvme", "z/a", "X", "Y");
+        s.poser_son(b, &son("h"), 1).unwrap();
+        let bilan = s.bilan_ecoutes(0).unwrap();
+        assert_eq!((&bilan["ecoutes"], &bilan["titres"][0]["titre_id"], &bilan["artistes"][0]["artiste"]), (&json!(1), &json!(b), &json!("Y")));
+        assert_eq!(s.bilan_ecoutes(101).unwrap()["ecoutes"], 0);
+        assert!(s.oublier_ecoute(1).unwrap() && s.ecoutes(10, 0).unwrap().1 == 0);
     }
 
     #[test]
