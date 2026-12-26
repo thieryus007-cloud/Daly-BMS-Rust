@@ -743,8 +743,8 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
   consommation, palier compris ;
 - puis prises Matter non protégées, une par une (§ 5.5) : appareils branchés et seuils à
   fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`, d'autres prises à
-  venir ; relevé du 26/12 : P1 et P4 n'ont jamais consommé, P2 0,15 kWh depuis sa mise en
-  service, aucun appareil à piloter branché). Pré-listes de la page Automatismes (fenêtre « Nouveau » : modèle, reprendre un
+  venir) : en attente, ces prises n'ont pour le moment rien à mesurer (utilisateur, 26/12 ;
+  P1 et P4 n'ont jamais consommé, P2 0,15 kWh depuis sa mise en service). Pré-listes de la page Automatismes (fenêtre « Nouveau » : modèle, reprendre un
   automatisme en place, besoin proposé calculé en direct ; TRANSITION-home-rules.md § 6 item 8)
   et de la page Alertes (alertes.md § 14.7).
 
