@@ -7,8 +7,8 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le PC (§ 9 et 10),
-M4 est commencée (§ 11). Continue par le reste à faire des § 9 et 11. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le Pi5 (§ 9, 10 et 12),
+M4 est commencée (§ 11). Continue par le reste à faire des § 11 et 12. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -32,7 +32,7 @@ barre, mêmes jetons de design que les autres pages).
   mono ou stéréo (doc Sonos). Un fichier à 96 ou 192 kHz doit donc être rééchantillonné à
   48 kHz avant d'être envoyé.
 - NVMe de 500 Go : dans le nouvel ordinateur à base de CM5 (commandé, attendu fin décembre).
-  La bibliothèque locale attend son arrivée ; rien n'est écrit sur l'ancien NVMe ni sur le
+  D'ici là, la musique est sur l'eMMC du Pi5 (§ 12) ; rien n'est écrit sur l'ancien NVMe ni sur le
   SSD Jetson.
 
 ## 2. Architecture
@@ -81,7 +81,7 @@ Pi5 ; le service ne touche ni à la charge des batteries ni aux autres services.
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
 | **M0. Découverte** (lecture seule) — **faite, § 8** | Description de l'enceinte (`:1400/xml/device_description.xml`), services UPnP, version du logiciel, favoris Sonos (pour lire le format des adresses YouTube Music du service intégré) | Rapport des services et formats, sans rien jouer | Nul |
-| **M1. Bibliothèque locale** — **service écrit, § 9** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible ; attend le nouvel ordinateur |
+| **M1. Bibliothèque locale** — **faite, § 9** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible |
 | **M2. Lecture sur la Sonos** | Lecture d'un titre local, pause, volume, file, état en direct | Un album joué en entier sans blanc, volume normalisé, état juste dans la page | Faible ; premier son avec l'accord de l'utilisateur |
 | **M3. YouTube Music** | Selon la décision du § 5 | Une liste de lecture du compte jouée sur la Sonos | Moyen (voir § 5) |
 | **M4. Bibliothèque unifiée** | Dédoublonnage, choix de la source, listes intelligentes, historique, paroles | Un titre présent dans deux sources n'apparaît qu'une fois et joue en local | Faible |
@@ -170,7 +170,7 @@ le Pi5.
 
 `contrib/musique` (`santuario-musique`, port local 8097) : étiquettes, pochettes, volume EBU
 R128, pics, doublons, recherche, import de la file YouTube Music, API et page. Usage et API :
-`contrib/musique/README.md`. Il tourne sur le PC, à la main ; il n'est pas installé sur le Pi5.
+`contrib/musique/README.md`. Il est installé sur le Pi5 (§ 12).
 
 | Mesure sur le PC | Valeur |
 |---|---|
@@ -181,17 +181,10 @@ R128, pics, doublons, recherche, import de la file YouTube Music, API et page. U
 
 Volumes mesurés de −17,5 à −7,4 LUFS : la normalisation de M2 a donc 10 dB d'écart à rattraper.
 
-**Reste à faire** :
-1. Partage du Mac mini : ses fichiers sont copiés sur le NVMe du Pi5 à son arrivée, et le
-   dossier du NVMe devient la source du service (un bloc `[[dossiers]]`).
-2. Installation sur le Pi5 : unité et commandes prêtes (`contrib/musique/README.md`), à faire
-   avec le NVMe.
-3. Relais par home-rules et page « Musique » dans la barre commune du socle.
-
 ## 10. Lecture sur l'enceinte (phase M2)
 
-Écrit dans `contrib/musique`, en marche sur le PC. Le port 8098 du PC est ouvert à la seule
-adresse de l'enceinte.
+Écrit dans `contrib/musique`. L'enceinte vient chercher le son sur le port 8098 du service, qui
+ne répond qu'à elle.
 
 - **Titres locaux** : convertis en FLAC 24 bits / 48 kHz au volume visé (−16 LUFS). Un FLAC
   24/192 de 2 min 44 est converti en 1,2 s ; il a été joué en entier sur l'enceinte, puis la
@@ -211,18 +204,42 @@ adresse de l'enceinte.
   (environ 0,5 s) ; une relecture toutes les 30 s sert de secours.
 - **Pochettes YouTube Music** : demandées à l'enceinte à l'affichage, puis gardées en base.
 
-La phase M2 est complète sur le PC.
+La phase M2 est complète.
 
 ## 11. Bibliothèque unifiée (phase M4)
 
-**Historique d'écoute** : en marche sur le PC (vue « Historique », API dans
+**Historique d'écoute** : en marche (vue « Historique », API dans
 `contrib/musique/README.md`). Vérifié avec une fausse enceinte : pause, changement de titre,
-redémarrage du service au milieu d'un titre. `musique.db` est à emporter du PC au Pi5 à
-l'installation, pour garder l'historique et la liste importée ; sa sauvegarde est à ajouter à
-celles du Pi5.
+redémarrage du service au milieu d'un titre. La base est copiée une
+fois par jour (§ 12).
+
+**Un morceau, une ligne** (`src/groupes.rs`) : un fichier et sa version YouTube Music, ou deux
+fichiers codés différemment, sont réunis s'ils ont le même titre (accents, ponctuation et mentions
+comme « Official Video » ou « feat. X » ignorés), le même premier artiste et 5 s d'écart au plus.
+Sans artiste d'un côté, il faut un titre long (25 caractères) et 2 s au plus. Remix, concert et
+version longue restent à part. La ligne montre la meilleure copie (fichier lisible d'abord, sans
+perte avant MP3), c'est elle qui est jouée, même depuis une liste YouTube Music ; un album ajouté
+en entier garde ses propres pistes. Sur la bibliothèque du 26/12 : 511 lignes pour 523 titres,
+dont 2 morceaux présents des deux côtés.
 
 **Reste à faire** :
-1. Un titre présent en local et sur YouTube Music : une seule ligne, joué en local.
-2. Paroles synchronisées (LRCLIB).
-3. Listes intelligentes, à partir de l'historique.
-4. Bilan mensuel ; envoi vers ListenBrainz en option.
+1. Paroles synchronisées (LRCLIB).
+2. Listes intelligentes, à partir de l'historique.
+3. Bilan mensuel ; envoi vers ListenBrainz en option.
+
+## 12. Installation sur le Pi5
+
+- Service `santuario-musique` (systemd), base dans `/var/lib/santuario-musique`, une copie par jour
+  dans `sauvegardes/` (3 gardées, même disque). API et page sur la boucle locale (8097) ; seul le
+  port 8098 est ouvert, pour l'enceinte.
+- Page : menu Maison → Musique, ou `http://<Pi5>:8092/musique/`. home-rules relaie `/musique/…`
+  vers le service (`contrib/home-rules/src/musique.rs`, `[socle] musique`), sans authentification,
+  comme ses autres pages.
+- Musique provisoirement sur l'eMMC, dans `/srv/musique` : 24 fichiers du PC (1,8 Go), sans les
+  9 copies identiques. Volume limité à 15, cache de 1 Go.
+- Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
+  `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
+
+**Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
+changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
+n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter `cache_mo`.

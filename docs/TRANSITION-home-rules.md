@@ -663,7 +663,7 @@ trace), moyennes recalculées toutes les 30 s.
 - Installer un binaire compilé dans `~/emmc-rust` (accord de l'utilisateur) : `sh
   ~/emmc-rust/installer-binaire.sh <service> <commit> <suffixe> [--ui] [--essai]`
   (`scripts/installer-binaire-pi5.sh` ; home-rules, daly-bms-server, energy-manager,
-  santuario-planificateur, santuario-mcp) : SOURCE-COMMIT et date du binaire vérifiés,
+  santuario-planificateur, santuario-mcp, santuario-musique) : SOURCE-COMMIT et date du binaire vérifiés,
   sauvegardes `*.bak-AAAAMMJJ-<suffixe>` jamais écrasées (binaire ; pour home-rules aussi
   `lieux.json`, `home-rules.db` et, avec `--ui`, l'interface), refus si la bouilloire chauffe
   ou si le lave-linge tourne, PID avant et après, empreinte, avertissements du journal,

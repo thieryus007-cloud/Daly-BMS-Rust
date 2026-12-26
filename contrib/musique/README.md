@@ -7,6 +7,7 @@ joue les titres locaux et YouTube Music sur l'enceinte (phase M2).
 
 - Étiquettes et pochettes ; volume intégré (LUFS, EBU R128) et pic vrai de chaque fichier.
 - Doublons reconnus au son décodé, même si le nom ou les étiquettes diffèrent.
+- Un fichier et sa version YouTube Music forment une seule ligne, jouée depuis le fichier.
 - Dossier injoignable : ses titres restent en base, marqués indisponibles.
 
 ```
@@ -49,14 +50,15 @@ L'historique suit l'enceinte, quelle que soit la commande (page, application Son
 temps écouté exclut les pauses ; les statistiques retiennent une écoute à partir de la moitié du
 titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre changé de dossier.
 Un arrêt du service peut perdre 20 s au plus. C'est la seule donnée de la base qu'un nouveau
-passage ne sait pas refaire : garder `musique.db` au moment de changer de machine.
+passage ne sait pas refaire : emporter `musique.db` au moment de changer de machine. Une copie est
+faite chaque jour dans `sauvegardes/`, à côté de la base (3 gardées).
 
 Les `POST` exigent l'en-tête `X-Santuario: 1`. Importer une liste : la lancer dans l'application
 Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.
 
 ## Installation (Pi5)
 
-À faire quand le NVMe de la musique est en place. Le dossier de musique doit être lisible par
+État et emplacements : `docs/PLAN-musique.md` § 12. Le dossier de musique doit être lisible par
 l'utilisateur `santuario-musique`.
 
 ```sh
