@@ -61,6 +61,8 @@ pub struct Preparation {
     pub autres: Vec<Value>,
     pub evaluations_par_minute: usize,
     pub historique: Option<Arc<Historique>>,
+    /// Programme Logic-Mesh : ce que le processus de rejeu reçoit, sans les valeurs passées.
+    pub programme: Option<crate::rejeu_programme::Travail>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -432,24 +434,59 @@ impl Contexte<'_> {
     }
 }
 
-/// Rejoue le graphe de `p` sur `periode` ; `daly` : API PromQL de daly-bms-server.
-pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Periode) -> Result<Value, String> {
-    if p.a.genre == Genre::Programme {
-        return Err("les programmes Logic-Mesh tournent en continu (minuteries, blocs à mémoire) : ils ne sont pas encore rejoués, seuls les graphes le sont".into());
+/// Valeurs passées des objets : état de départ, changements dans l'ordre (historique des
+/// états Matter et BLE, séries de daly-bms-server), appuis des `boutons`, et couverture.
+pub(crate) struct Donnees {
+    etats: Etats,
+    evenements: Vec<(i64, Evt)>,
+    couverture: Vec<Value>,
+    avertissements: Vec<String>,
+}
+
+impl Donnees {
+    /// Pour le rejeu d'un programme : vue de départ et heure de sa mesure par objet,
+    /// changements dans l'ordre, couverture et avertissements (les appuis sont écartés).
+    pub(crate) fn en_changements(self) -> (HashMap<String, (Map<String, Value>, Option<i64>)>, Vec<(i64, String, Map<String, Value>)>, Vec<Value>, Vec<String>) {
+        let mut depart = HashMap::new();
+        for (id, identite) in self.etats.identite {
+            let mut vue = identite;
+            if let Some(v) = self.etats.valeurs.get(&id) {
+                vue.extend(v.clone());
+            }
+            depart.insert(id.clone(), (vue, self.etats.maj.get(&id).copied()));
+        }
+        let evenements = self
+            .evenements
+            .into_iter()
+            .filter_map(|(t, e)| match e {
+                Evt::Etat { objet, valeurs } => Some((t, objet, valeurs.into_iter().collect())),
+                _ => None,
+            })
+            .collect();
+        (depart, evenements, self.couverture, self.avertissements)
     }
-    if periode.fin <= periode.debut || periode.fin - periode.debut > JOURS_MAX * 86_400_000 {
-        return Err(format!("période vide, ou de plus de {JOURS_MAX} jours"));
-    }
-    // Pas des séries : assez grand pour rester sous la limite de `query_range`.
+}
+
+/// Pas des séries d'une période : assez grand pour rester sous la limite de `query_range`.
+pub(crate) fn pas_de(periode: Periode) -> u32 {
     let duree_s = (periode.fin - periode.debut) / 1000;
     let pas_min = u32::try_from((duree_s + POINTS_PAR_SERIE_MAX - 1) / POINTS_PAR_SERIE_MAX).unwrap_or(u32::MAX);
-    let periode = Periode { pas_s: periode.pas_s.max(pas_min).max(10), ..periode };
+    periode.pas_s.max(pas_min).max(10)
+}
+
+pub(crate) async fn collecter(
+    objets: &[ObjetRejeu],
+    historique: Option<&Arc<Historique>>,
+    boutons: &[String],
+    daly: &str,
+    periode: Periode,
+) -> Result<Donnees, String> {
     let mut avertissements: Vec<String> = Vec::new();
     let mut couverture = Vec::new();
     let mut etats = Etats { valeurs: HashMap::new(), maj: HashMap::new(), identite: HashMap::new() };
     let mut evenements: Vec<(i64, Evt)> = Vec::new();
 
-    for o in &p.objets {
+    for o in objets {
         let mut identite = Map::new();
         let mut valeurs = Map::new();
         for (k, v) in o.vue.as_object().into_iter().flatten() {
@@ -464,11 +501,11 @@ pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Perio
     }
 
     // Historique des objets Matter et BLE.
-    let historises: Vec<String> = p.objets.iter().filter(|o| o.historise).map(|o| o.id.clone()).collect();
+    let historises: Vec<String> = objets.iter().filter(|o| o.historise).map(|o| o.id.clone()).collect();
     let mut changements_par_objet: HashMap<String, usize> = HashMap::new();
     let mut depuis_par_objet: HashMap<String, i64> = HashMap::new();
     if !historises.is_empty() {
-        match &p.historique {
+        match historique {
             None => avertissements.push("historique des états Matter et BLE indisponible : leurs valeurs actuelles sont gardées".into()),
             Some(h) => {
                 let (initial, chg) = h.etats(&historises, periode.debut, periode.fin, historique::LIGNES_MAX).map_err(|e| format!("historique : {e}"))?;
@@ -499,17 +536,7 @@ pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Perio
                 if let Some((t, o, v)) = groupe {
                     evenements.push((t, Evt::Etat { objet: o, valeurs: v }));
                 }
-                let boutons: Vec<String> = p
-                    .a
-                    .meta
-                    .declencheurs
-                    .iter()
-                    .filter_map(|d| match d {
-                        Declencheur::Evenement { objet, .. } => p.a.meta.resoudre(objet),
-                        _ => None,
-                    })
-                    .collect();
-                for x in h.appuis(&boutons, periode.debut, periode.fin, historique::LIGNES_MAX).map_err(|e| format!("historique : {e}"))? {
+                for x in h.appuis(boutons, periode.debut, periode.fin, historique::LIGNES_MAX).map_err(|e| format!("historique : {e}"))? {
                     evenements.push((x.ts, Evt::Appui { objet: x.objet, appui: x.appui }));
                 }
             }
@@ -519,7 +546,7 @@ pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Perio
     // Séries de daly-bms-server.
     let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
     let mut lues_par_objet: HashMap<String, Vec<String>> = HashMap::new();
-    for o in &p.objets {
+    for o in objets {
         for (cle, expr) in &o.series {
             match serie(&client, daly, expr, periode).await {
                 Ok((valeurs, n)) => {
@@ -545,7 +572,7 @@ pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Perio
         }
     }
 
-    for o in &p.objets {
+    for o in objets {
         let source = if o.historise {
             "historique des états de home-rules"
         } else if lues_par_objet.contains_key(&o.id) {
@@ -572,6 +599,29 @@ pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Perio
         couverture.push(x);
     }
 
+    Ok(Donnees { etats, evenements, couverture, avertissements })
+}
+
+/// Rejoue le graphe de `p` sur `periode` ; `daly` : API PromQL de daly-bms-server.
+pub async fn rejouer(p: Preparation, moteur: &Moteur, daly: &str, periode: Periode) -> Result<Value, String> {
+    if periode.fin <= periode.debut || periode.fin - periode.debut > JOURS_MAX * 86_400_000 {
+        return Err(format!("période vide, ou de plus de {JOURS_MAX} jours"));
+    }
+    if p.a.genre == Genre::Programme {
+        return crate::rejeu_programme::rejouer(p, daly, periode).await;
+    }
+    let periode = Periode { pas_s: pas_de(periode), ..periode };
+    let boutons: Vec<String> = p
+        .a
+        .meta
+        .declencheurs
+        .iter()
+        .filter_map(|d| match d {
+            Declencheur::Evenement { objet, .. } => p.a.meta.resoudre(objet),
+            _ => None,
+        })
+        .collect();
+    let Donnees { mut etats, mut evenements, couverture, mut avertissements } = collecter(&p.objets, p.historique.as_ref(), &boutons, daly, periode).await?;
     evenements.extend(instants_temps(&p.a, &p.soleil, periode).into_iter().map(|(t, d)| (t, Evt::Temps(d))));
     evenements.sort_by_key(|(t, _)| *t);
 
@@ -698,6 +748,7 @@ mod tests {
             autres: Vec::new(),
             evaluations_par_minute: 60,
             historique: Some(h),
+            programme: None,
         }
     }
 
@@ -781,10 +832,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn programme_refuse() {
+    async fn programme_sans_travail_refuse() {
         let h = Arc::new(Historique::ouvrir(std::path::Path::new(":memory:")).unwrap());
         let moteur = Moteur::demarrer().unwrap();
-        let e = rejouer(preparation(lire("modele-presence-lampe.json"), Vec::new(), h), &moteur, "http://127.0.0.1:9", Periode { debut: 0, fin: 1, pas_s: 60 })
+        let e = rejouer(preparation(lire("modele-presence-lampe.json"), Vec::new(), h), &moteur, "http://127.0.0.1:9", Periode { debut: 0, fin: 60_000, pas_s: 60 })
             .await
             .unwrap_err();
         assert!(e.contains("Logic-Mesh"), "{e}");

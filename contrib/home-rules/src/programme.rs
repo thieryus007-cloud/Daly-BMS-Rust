@@ -240,6 +240,11 @@ pub fn armer() {
     ARME.store(true, Ordering::Relaxed);
 }
 
+/// Vue d'un objet posée par le rejeu d'un programme (`maj_s` : heure rejouée de sa mesure).
+pub fn noter_vue(id: &str, vue: Json, maj_s: i64) {
+    catalogue().write().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), Releve { vue, maj_s });
+}
+
 pub fn oublier(id: &str) {
     catalogue().write().unwrap_or_else(|e| e.into_inner()).remove(id);
 }
@@ -362,8 +367,26 @@ pub fn etats_a_enregistrer(tout: bool) -> Vec<(String, Uuid, Json)> {
 
 // ── Valeurs ────────────────────────────────────────────────────────────────────────────
 
-fn maintenant_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+/// Horloge virtuelle du rejeu d'un programme (`rejeu_programme.rs`) : début de la période
+/// rejouée et instant tokio correspondant, sur un runtime au temps arrêté. Posée seulement
+/// dans le processus `home-rules rejeu-programme` ; le service lit l'heure réelle.
+static HORLOGE_VIRTUELLE: OnceLock<(u64, tokio::time::Instant)> = OnceLock::new();
+
+/// Pose l'horloge virtuelle à `debut_ms` (dans le runtime du rejeu, une fois par processus).
+pub fn fixer_horloge_virtuelle(debut_ms: u64) -> bool {
+    HORLOGE_VIRTUELLE.set((debut_ms, tokio::time::Instant::now())).is_ok()
+}
+
+fn horloge_virtuelle() -> bool {
+    HORLOGE_VIRTUELLE.get().is_some()
+}
+
+/// Heure des blocs (ms Unix UTC) : réelle, ou virtuelle dans un rejeu.
+pub(crate) fn maintenant_ms() -> u64 {
+    match HORLOGE_VIRTUELLE.get() {
+        Some((debut, origine)) => debut + origine.elapsed().as_millis() as u64,
+        None => SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+    }
 }
 
 fn nombre(v: Option<&Value>) -> Option<f64> {
@@ -1722,13 +1745,26 @@ impl Block for DecisionTable {
         self.cle = cle;
         self.derniere_ms = maintenant;
         match zen.demander(&format!("{}@v{}", t.id, t.version), t.empreinte, t.contenu.clone(), ctx.clone(), true) {
+            // Rejeu : réponse attendue sans rendre la main, pour que l'horloge virtuelle
+            // n'avance pas pendant l'évaluation (sinon l'heure des décisions dépendrait de la
+            // vitesse du Pi).
+            Ok(mut rx) if horloge_virtuelle() => {
+                let r = loop {
+                    match rx.try_recv() {
+                        Ok(r) => break r,
+                        Err(TryRecvError::Closed) => break Err("moteur ZEN arrêté".to_string()),
+                        Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_micros(50)),
+                    }
+                };
+                self.appliquer(r, ctx);
+            }
             Ok(rx) => self.en_cours = Some((rx, ctx)),
             Err(e) => self.appliquer(Err(e), ctx),
         }
     }
 }
 
-fn enregistrer_blocs() -> Result<(), String> {
+pub(crate) fn enregistrer_blocs() -> Result<(), String> {
     static FAIT: OnceLock<Result<(), String>> = OnceLock::new();
     FAIT.get_or_init(|| {
         let e = |n: &str, r: Result<(), _>| r.map_err(|x| format!("bloc {n} : {x:?}"));
@@ -2095,7 +2131,7 @@ enum Tache {
     Lire { id: String, reponse: oneshot::Sender<Result<Json, String>> },
 }
 
-struct Charge {
+pub(crate) struct Charge {
     client: EngineClient,
     fin: tokio::task::JoinHandle<()>,
     blocs: Vec<Uuid>,
@@ -2190,7 +2226,7 @@ impl MoteurLm {
     }
 }
 
-async fn charger(
+pub(crate) async fn charger(
     id: &str,
     programme: Json,
     blocs: Vec<Uuid>,
@@ -2234,7 +2270,7 @@ async fn charger(
 }
 
 /// Arrête le moteur d'un programme ; l'état de ses blocs est écarté.
-async fn arreter(mut c: Charge) {
+pub(crate) async fn arreter(mut c: Charge) {
     let _ = c.client.shutdown().await;
     if tokio::time::timeout(Duration::from_secs(2), &mut c.fin).await.is_err() {
         c.fin.abort();

@@ -28,7 +28,7 @@ import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { type Modele, MODELES, MODELES_PROGRAMMES, ROLE_LISTE } from '../modeles';
 import { COULEUR_ETAT, date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
-import type { Besoin, Brouillon, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ObservationBrouillon, ResultatRejeu, ResultatTest } from '../types';
+import type { Besoin, Brouillon, ChangementRejeu, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ObservationBrouillon, ResultatRejeu, ResultatTest } from '../types';
 
 /** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
 type Filtres = { recherche: string; etats: EtatAut[]; genres: string[]; lieu?: string; onglet?: OngletAut };
@@ -79,7 +79,50 @@ const EFFET_PRIORITAIRE: Record<EtatAut, string> = {
     'Elle ne tourne plus et ne publie plus de décision : energy-manager reprend ses propres règles une fois la dernière décision périmée.',
 };
 
-/** Rejeu d'un graphe enregistré sur les derniers jours : ce qu'il aurait fait (rien n'est envoyé). */
+/** Valeur d'une décision rejouée, en une ligne : `{action: "on", target_temp: 20}` → « on · target_temp 20 ». */
+function texteValeur(v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'object' && !Array.isArray(v)) {
+    return Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== null && x !== undefined)
+      .map(([k, x]) => (k === 'action' || typeof x === 'string' ? String(x) : `${k} ${typeof x === 'object' ? JSON.stringify(x) : String(x)}`))
+      .join(' · ');
+  }
+  return typeof v === 'string' ? v : JSON.stringify(v);
+}
+
+/** Changements de valeur d'une décision ou d'un document rejoué (les 12 premiers). */
+const ChangementsRejeu: React.FC<{ titre: string; n: number; liste: ChangementRejeu[]; tronquee: boolean }> = ({ titre, n, liste, tronquee }) => {
+  const valeurs = liste.filter((x) => x.valeur_changee !== false);
+  const raisons = liste.length - valeurs.length;
+  return (
+    <div>
+      <Typography.Text strong>{titre}</Typography.Text>
+      <Typography.Text type="secondary" className="hr-petit">
+        {' '}
+        — {valeurs.length}
+        {tronquee ? '+' : ''} changement(s) de valeur{raisons > 0 ? `, ${raisons} de raison seule` : ''}
+        {n > liste.length ? ` (${n} en tout)` : ''}
+      </Typography.Text>
+      {valeurs.length > 0 && (
+        <Table
+          size="small"
+          pagination={false}
+          rowKey={(x) => String(x.ts)}
+          dataSource={valeurs.slice(0, 12)}
+          columns={[
+            { title: 'Heure', dataIndex: 'quand', width: 120 },
+            { title: 'Valeur', render: (_, x) => texteValeur(x.valeur) },
+            { title: 'Raison', render: (_, x) => <span className="hr-petit">{x.raison ?? ''}</span> },
+          ]}
+          footer={valeurs.length > 12 ? () => <span className="hr-petit">… {valeurs.length - 12} de plus</span> : undefined}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Rejeu d'un graphe ou d'un programme enregistré sur les derniers jours : ce qu'il aurait fait (rien n'est envoyé). */
 export const ApercuRejeu: React.FC<{ id: string; jours?: number }> = ({ id, jours = 7 }) => {
   const [r, setR] = useState<ResultatRejeu | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -96,25 +139,42 @@ export const ApercuRejeu: React.FC<{ id: string; jours?: number }> = ({ id, jour
   if (err) return <Alert type="warning" showIcon message={`Rejeu impossible : ${err}`} />;
   if (!r)
     return (
-      <Spin tip={`Rejeu des ${jours} derniers jours…`}>
+      <Spin tip={`Rejeu des ${jours} derniers jours (un programme tourne sur une horloge virtuelle : jusqu'à quelques minutes)…`}>
         <div style={{ height: 64 }} />
       </Spin>
     );
   const a = r.actions;
-  const decl = Object.entries(r.declenchements)
+  const decl = Object.entries(r.declenchements ?? {})
     .map(([k, n]) => `${n} ${k}`)
     .join(', ');
+  const programme = r.genre === 'programme';
+  const erreurs = programme ? r.tables?.erreurs : r.erreurs;
   return (
     <Space direction="vertical" size={6} style={{ width: '100%' }}>
-      <Typography.Text>
-        Rejeu {r.periode.texte} : {r.evaluations} évaluation(s){decl ? ` (${decl})` : ''}.
-      </Typography.Text>
-      <Typography.Text strong>
-        {a.envoyees} commande(s) auraient été envoyées
-        {a.refusees ? `, ${a.refusees} refusée(s) par un garde-fou` : ''}
-        {a.max_par_heure ? ` ; au plus ${a.max_par_heure.actions} dans l'heure (${a.max_par_heure.heure})` : ''}.
-      </Typography.Text>
-      {a.par_jour.length > 0 && (
+      {programme ? (
+        <Typography.Text>
+          Rejeu {r.periode.texte} : le programme a tourné sur les valeurs mesurées{r.duree_calcul_s !== undefined ? ` (calcul en ${r.duree_calcul_s} s)` : ''}.
+        </Typography.Text>
+      ) : (
+        <Typography.Text>
+          Rejeu {r.periode.texte} : {r.evaluations} évaluation(s){decl ? ` (${decl})` : ''}.
+        </Typography.Text>
+      )}
+      {programme && Object.keys(r.decisions ?? {}).length === 0 && <Typography.Text>Aucune décision publiée.</Typography.Text>}
+      {Object.entries(r.decisions ?? {}).map(([appareil, d]) => (
+        <ChangementsRejeu key={appareil} titre={`Décision ${appareil}`} n={d.changements} liste={d.liste} tronquee={d.liste_tronquee} />
+      ))}
+      {Object.entries(r.publications ?? {}).map(([sujet, d]) => (
+        <ChangementsRejeu key={sujet} titre={`Document ${sujet}`} n={d.changements} liste={d.liste} tronquee={d.liste_tronquee} />
+      ))}
+      {(!programme || a.total > 0) && (
+        <Typography.Text strong>
+          {a.envoyees} commande(s) auraient été envoyées
+          {a.refusees ? `, ${a.refusees} refusée(s) par un garde-fou` : ''}
+          {a.max_par_heure ? ` ; au plus ${a.max_par_heure.actions} dans l'heure (${a.max_par_heure.heure})` : ''}.
+        </Typography.Text>
+      )}
+      {a.par_jour && a.par_jour.length > 0 && (
         <Typography.Text type="secondary" className="hr-petit">
           Par jour : {a.par_jour.map((j) => `${j.jour.slice(8, 10)}/${j.jour.slice(5, 7)} ${j.actions}`).join(' · ')}
         </Typography.Text>
@@ -131,7 +191,7 @@ export const ApercuRejeu: React.FC<{ id: string; jours?: number }> = ({ id, jour
       )}
       {r.notifications.total > 0 && <Typography.Text>{r.notifications.total} notification(s).</Typography.Text>}
       {r.suspension && <Alert type="error" showIcon message={`${r.suspension.quand} : ${r.suspension.raison}`} />}
-      {r.erreurs.total > 0 && <Alert type="error" showIcon message={`${r.erreurs.total} erreur(s) d'évaluation : ${r.erreurs.premieres[0]}`} />}
+      {erreurs && erreurs.total > 0 && <Alert type="error" showIcon message={`${erreurs.total} erreur(s) d'évaluation : ${erreurs.premieres[0]}`} />}
       {r.objets_partages.map((o) => (
         <Alert
           key={o.id}
@@ -214,11 +274,7 @@ export function useChangerEtat(apres: () => void) {
               {a.observation && (
                 <Alert type={VERDICT[a.observation.verdict].alerte} showIcon message={`Observation : ${VERDICT[a.observation.verdict].texte}`} description={a.observation.raison} />
               )}
-              {a.genre === 'programme' ? (
-                <Alert type="info" showIcon message="Programme Logic-Mesh : pas encore de rejeu ; relire son journal en observation avant de l’activer." />
-              ) : (
-                <ApercuRejeu id={a.id} />
-              )}
+              <ApercuRejeu id={a.id} />
               <Typography.Text>Ses commandes seront réellement envoyées aux appareils ; les garde-fous restent appliqués.</Typography.Text>
             </Space>
           ),
@@ -944,11 +1000,9 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                     </Tooltip>
                   )}
                   {a.brouillon && <TagObservation o={a.observation} />}
-                  {a.genre !== 'programme' && (
-                    <Button size="small" type="link" onClick={() => setRejeu(a)} style={{ paddingInline: 4 }}>
-                      rejouer
-                    </Button>
-                  )}
+                  <Button size="small" type="link" onClick={() => setRejeu(a)} style={{ paddingInline: 4 }}>
+                    rejouer
+                  </Button>
                   {a.genre === 'programme' && (
                     <Tooltip title={a.charge ? 'Chargé sur le moteur Logic-Mesh' : 'Non chargé sur le moteur Logic-Mesh'}>
                       <Tag color={a.charge ? 'geekblue' : 'default'} style={{ marginLeft: 8 }}>
@@ -1088,7 +1142,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
         title={rejeu ? `Rejeu de « ${rejeu.nom} » sur 7 jours` : ''}
         onCancel={() => setRejeu(null)}
         footer={null}
-        width={720}
+        width={860}
         destroyOnClose
       >
         {rejeu && <ApercuRejeu id={rejeu.id} />}

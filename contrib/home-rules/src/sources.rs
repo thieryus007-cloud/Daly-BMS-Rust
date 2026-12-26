@@ -137,6 +137,36 @@ fn moyennes(series: &HashMap<String, Serie>, fenetres: &BTreeMap<String, Vec<u64
     }
 }
 
+/// Moyennes glissantes d'un objet rejoué (rejeu d'un programme) : mêmes séries et même
+/// calcul que le service, sur les valeurs rejouées.
+#[derive(Debug, Default)]
+pub struct MoyennesRejeu {
+    fenetres: BTreeMap<String, Vec<u64>>,
+    series: HashMap<String, Serie>,
+}
+
+impl MoyennesRejeu {
+    pub fn new(fenetres: BTreeMap<String, Vec<u64>>) -> Self {
+        Self { fenetres, series: HashMap::new() }
+    }
+
+    pub fn vide(&self) -> bool {
+        self.fenetres.is_empty()
+    }
+
+    /// Nouvelle valeur de `cle` (ignorée si la clé n'a pas de moyenne ou n'est pas un nombre).
+    pub fn ajouter(&mut self, cle: &str, t_ms: i64, v: &Value) {
+        let (Some(fs), Some(x)) = (self.fenetres.get(cle), v.as_f64()) else { return };
+        let g = garder_ms(fs);
+        self.series.entry(cle.to_string()).or_default().ajouter(t_ms, x, g);
+    }
+
+    /// Clés `<clé>_moy_<N>s` à l'instant `t_ms`.
+    pub fn calculer(&self, t_ms: i64, m: &mut Map<String, Value>) {
+        moyennes(&self.series, &self.fenetres, t_ms, m);
+    }
+}
+
 fn garder_ms(fenetres: &[u64]) -> i64 {
     fenetres.iter().max().map_or(0, |s| i64::try_from(*s).unwrap_or(i64::MAX / 2) * 1000)
 }
@@ -330,6 +360,17 @@ impl Sources {
         Self {
             simples: config.objets_mqtt.iter().cloned().map(Simple::new).collect(),
             mppt: config.mppt.clone().map(|def| Mppts { def, chargeurs: BTreeMap::new(), serie: Serie::default(), maj_s: 0 }),
+        }
+    }
+
+    /// Fenêtres des moyennes glissantes d'un objet (clé → secondes), vide s'il n'en a pas.
+    pub fn fenetres(&self, id: &str) -> BTreeMap<String, Vec<u64>> {
+        if let Some(s) = self.simples.iter().find(|s| s.def.id == id) {
+            return s.def.moyennes.clone();
+        }
+        match &self.mppt {
+            Some(m) if m.def.id == id && !m.def.moyennes.is_empty() => BTreeMap::from([("pv_w".to_string(), m.def.moyennes.clone())]),
+            _ => BTreeMap::new(),
         }
     }
 

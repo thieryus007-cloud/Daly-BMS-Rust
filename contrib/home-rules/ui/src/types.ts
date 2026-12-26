@@ -38,26 +38,35 @@ export type Meta = {
 /** Origine d'un automatisme rédigé par l'IA : gardée avec chaque version. */
 export type Brouillon = { auteur: string; demande: string; explication: string; cree_ms: number };
 
-/** Rejeu d'un graphe sur les derniers jours (`POST /api/rejeu`). */
+/** Changement d'une décision ou d'un document publié dans un rejeu de programme. */
+export type ChangementRejeu = { quand: string; ts: number; valeur: unknown; raison?: string | null; valeur_changee?: boolean };
+
+/** Rejeu d'un graphe ou d'un programme sur les derniers jours (`POST /api/rejeu`). */
 export type ResultatRejeu = {
   automatisme: { id: string; nom: string };
+  /** « programme » : rejeu d'un programme Logic-Mesh (horloge virtuelle). */
+  genre?: 'programme';
   periode: { debut: number; fin: number; texte: string; jours: number };
   pas_s: number;
-  evaluations: number;
-  declenchements: Record<string, number>;
-  erreurs: { total: number; premieres: string[] };
+  evaluations?: number;
+  declenchements?: Record<string, number>;
+  erreurs?: { total: number; premieres: string[] };
+  decisions?: Record<string, { changements: number; liste: ChangementRejeu[]; liste_tronquee: boolean }>;
+  publications?: Record<string, { changements: number; liste: ChangementRejeu[]; liste_tronquee: boolean }>;
+  tables?: { journalisees: number; erreurs: { total: number; premieres: string[] } };
+  duree_calcul_s?: number;
   actions: {
     total: number;
     envoyees: number;
     refusees: number;
     par_objet: Record<string, Record<string, number>>;
-    max_par_heure: { heure: string; actions: number } | null;
-    par_jour: { jour: string; actions: number; evaluations: number }[];
-    liste: { quand: string; objet: string; objet_id: string; action: string; decision: string; declencheur: string }[];
+    max_par_heure?: { heure: string; actions: number } | null;
+    par_jour?: { jour: string; actions: number; evaluations: number }[];
+    liste: { quand: string; objet: string; objet_id: string; action: string; decision: string; declencheur?: string }[];
     liste_tronquee: boolean;
   };
   notifications: { total: number; exemples: string[] };
-  suspension: { quand: string; raison: string } | null;
+  suspension?: { quand: string; raison: string } | null;
   couverture: { role: string; objet: string; source: string; changements: number; remarque?: string }[];
   objets_partages: { id: string; nom: string; etat: string; prioritaire: boolean; objets: string[] }[];
   avertissements: string[];

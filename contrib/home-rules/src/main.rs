@@ -22,6 +22,7 @@ mod objets;
 mod programme;
 mod registre;
 mod rejeu;
+mod rejeu_programme;
 mod runtime;
 mod soleil;
 mod sources;
@@ -51,9 +52,10 @@ async fn main() -> anyhow::Result<()> {
     match args.first().map(String::as_str) {
         Some("verifier") => verifier(&args[1..]).await,
         Some("mesurer") => mesurer(&args[1..]).await,
+        Some("rejeu-programme") => rejeu_programme::ligne_de_commande(),
         Some("--config") => service(args.get(1).map(PathBuf::from).ok_or_else(|| anyhow::anyhow!("--config CHEMIN"))?).await,
         None => service(PathBuf::from("/etc/home-rules/config.toml")).await,
-        Some(a) => anyhow::bail!("argument inconnu « {a} » (verifier, mesurer, --config)"),
+        Some(a) => anyhow::bail!("argument inconnu « {a} » (verifier, mesurer, rejeu-programme, --config)"),
     }
 }
 

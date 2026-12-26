@@ -14,7 +14,8 @@ publish = false
 zen-engine = "=2.1.8"
 # Programmes de régulation (blocs reliés) ; sans la fonction `js` (navigateur).
 logic-mesh = { version = "=2.1.1", default-features = false }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "signal", "fs", "net"] }
+# `test-util` : temps arrêté du rejeu d'un programme (processus `rejeu-programme` seulement).
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "signal", "fs", "net", "process", "io-util", "test-util"] }
 rumqttc = { version = "0.25", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

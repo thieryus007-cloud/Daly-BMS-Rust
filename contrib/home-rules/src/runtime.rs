@@ -24,6 +24,7 @@ use crate::objets::{self, Appui, Catalogue, Objet};
 use crate::programme::{self, MoteurLm};
 use crate::registre;
 use crate::rejeu;
+use crate::rejeu_programme;
 use crate::sources::Sources;
 
 /// Une commande suivie d'un changement d'état de l'objet dans ce délai en est la cause.
@@ -322,7 +323,8 @@ fn empreinte_texte(e: u64) -> String {
 
 /// Contexte « maintenant » donné aux graphes (et aux tables des programmes).
 pub(crate) fn maintenant_json() -> Value {
-    let n = Local::now();
+    // Heure des blocs : virtuelle dans le rejeu d'un programme, réelle sinon.
+    let n = Local.timestamp_millis_opt(programme::maintenant_ms() as i64).single().unwrap_or_else(Local::now);
     json!({
         "iso": n.to_rfc3339(),
         "date": n.format("%Y-%m-%d").to_string(),
@@ -658,7 +660,14 @@ impl Runtime {
                     self.appui(appui).await;
                 }
             }
-            ["santuario", "plan", appareil] if !PLANS_GLOBAUX.contains(appareil) => programme::noter_plan(appareil, charge),
+            ["santuario", "plan", appareil] if !PLANS_GLOBAUX.contains(appareil) => {
+                programme::noter_plan(appareil, charge);
+                // Plans gardés pour le rejeu des programmes (`plan:<appareil>`, clé `plan`).
+                if self.historique.is_some() {
+                    let plan = serde_json::from_slice::<Value>(charge).unwrap_or(Value::Null);
+                    self.tampon_etats.push(Ligne { ts: maintenant_ms(), objet: rejeu_programme::objet_plan(appareil), cle: "plan".into(), valeur: plan });
+                }
+            }
             ["santuario", "ble", id, "state"] => {
                 let oid = format!("ble:{id}");
                 let ancien = self.catalogue.get(&oid).map(|o| o.vue(&self.lieux, maintenant_s));
@@ -1695,9 +1704,17 @@ impl Runtime {
         let maintenant = maintenant_ms();
         let reg = registre::registre(&self.catalogue, &self.lieux, &self.config, &series, maintenant);
         let c = &self.config.controle;
-        let objets = a
-            .meta
-            .objets
+        // Programme : aussi les objets lus par ses blocs `Entree` et ses tables (rôle = objet).
+        let prepare = (a.genre == Genre::Programme).then(|| programme::preparer(&a.contenu["programme"], &a.meta.objets));
+        let mut roles: Vec<(String, String)> = a.meta.objets.iter().map(|(r, i)| (r.clone(), i.clone())).collect();
+        if let Some(p) = &prepare {
+            for id in rejeu_programme::objets_lus(p) {
+                if !roles.iter().any(|(_, i)| *i == id) {
+                    roles.push((id.clone(), id));
+                }
+            }
+        }
+        let objets: Vec<rejeu::ObjetRejeu> = roles
             .iter()
             .map(|(role, id)| rejeu::ObjetRejeu {
                 role: role.clone(),
@@ -1712,6 +1729,10 @@ impl Runtime {
                 protege: c.proteges.contains(id),
             })
             .collect();
+        let programme = match prepare {
+            None => None,
+            Some(p) => Some(self.travail_rejeu(&a, p, &objets).map_err(|e| ErreurApi::new(422, e))?),
+        };
         let ids: HashSet<&String> = a.meta.objets.values().collect();
         let autres = self
             .auts
@@ -1744,6 +1765,55 @@ impl Runtime {
             autres,
             evaluations_par_minute: c.evaluations_par_minute,
             historique: self.historique.clone(),
+            programme,
+        })
+    }
+
+    /// Ce que reçoit le processus de rejeu d'un programme, sans les valeurs passées : programme
+    /// préparé, tables de ses blocs `DecisionTable`, consignes en service (blocs de commande du
+    /// programme chargé), fenêtres des moyennes glissantes des objets lus, garde-fous.
+    fn travail_rejeu(&self, a: &Automatisme, prepare: Value, objets: &[rejeu::ObjetRejeu]) -> Result<rejeu_programme::Travail, String> {
+        let tables = self.tables_du_programme(a)?;
+        let blocs: Vec<String> = a.blocs.iter().map(ToString::to_string).collect();
+        let etats = self
+            .programmes
+            .get(&a.meta.id)
+            .map(|e| self.journal.etats_blocs(&a.meta.id, &empreinte_texte(*e)))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(b, e)| blocs.contains(b) && e.get("genre").and_then(Value::as_str) == Some("consigne"))
+            .collect();
+        let c = &self.config.controle;
+        Ok(rejeu_programme::Travail {
+            id: a.meta.id.clone(),
+            nom: a.meta.nom.clone(),
+            programme: prepare,
+            blocs,
+            tables: tables
+                .into_iter()
+                .map(|(b, t)| rejeu_programme::TableTravail {
+                    bloc: b.to_string(),
+                    id: t.id.clone(),
+                    version: t.version,
+                    nom: t.nom.clone(),
+                    etat: t.etat.clone(),
+                    empreinte: t.empreinte,
+                    contenu: (*t.contenu).clone(),
+                })
+                .collect(),
+            etats,
+            debut: 0,
+            fin: 0,
+            objets: objets
+                .iter()
+                .map(|o| rejeu_programme::ObjetTravail { id: o.id.clone(), vue: Map::new(), maj_ms: 0, moyennes: self.sources.fenetres(&o.id) })
+                .collect(),
+            evenements: Vec::new(),
+            soleil: BTreeMap::new(),
+            plans: Vec::new(),
+            roles: a.meta.objets.clone(),
+            commandables: objets.iter().filter(|o| o.commandable).map(|o| o.id.clone()).collect(),
+            proteges: objets.iter().filter(|o| o.protege).map(|o| o.id.clone()).chain(c.proteges.iter().cloned()).collect(),
         })
     }
 
