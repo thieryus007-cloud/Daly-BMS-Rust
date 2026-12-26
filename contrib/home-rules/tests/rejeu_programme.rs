@@ -112,7 +112,8 @@ fn programme_rejoue_a_l_heure_virtuelle() {
     }
     let moy = changements(&r, "essai:moyenne", t0);
     let montee = moy.iter().find(|x| x.1 == json!(true)).expect("moyenne au-dessus de 1 300 W");
-    assert!((10.6..=10.9).contains(&montee.0), "moyenne sur 60 s franchie à {} min : {moy:?}", montee.0);
+    // Franchie vers 10 min 39 s ; moyennes recalculées toutes les 30 s, lues toutes les 5 s.
+    assert!((10.6..=11.2).contains(&montee.0), "moyenne sur 60 s franchie à {} min : {moy:?}", montee.0);
     let actions = r["actions"]["liste"].as_array().unwrap();
     assert_eq!(actions.len(), 1, "une coupure (4 min au-dessus de 1 300 W de 10 à 20 min) : {r:#}");
     let a = (actions[0]["ts"].as_i64().unwrap() - t0) as f64 / min as f64;

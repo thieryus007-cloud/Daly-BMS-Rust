@@ -12,7 +12,9 @@
 //!
 //! Limites, rendues dans le résultat : les blocs à mémoire partent vides (premier
 //! chargement) ; l'effet des décisions n'est pas dans les valeurs rejouées (ce sont celles
-//! mesurées) ; une clé sans série ni historique garde sa valeur actuelle.
+//! mesurées) ; une clé sans série ni historique garde sa valeur actuelle. Précision : les
+//! blocs se réveillent toutes les 5 s virtuelles au plus (`programme::scrutation`) et les
+//! moyennes glissantes sont recalculées toutes les 30 s entre deux valeurs.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -34,8 +36,8 @@ use crate::runtime::Message;
 use crate::sources::MoyennesRejeu;
 
 /// Recalcul des moyennes glissantes entre deux valeurs (le service les recalcule à chaque
-/// message, soit quelques secondes).
-const PAS_MOYENNES_MS: i64 = 10_000;
+/// message, soit quelques secondes) : un seuil franchi par une moyenne l'est à 30 s près.
+const PAS_MOYENNES_MS: i64 = 30_000;
 /// Valeurs lues avant le début de la période : de quoi remplir les moyennes glissantes
 /// (fenêtre de 15 min au plus dans les programmes en service).
 pub const CHAUFFE_MS: i64 = 30 * 60_000;
@@ -301,7 +303,6 @@ async fn executer_programme(t: Travail) -> Result<Value, String> {
     let mut avertissements: Vec<String> = Vec::new();
 
     let mut charge: Option<programme::Charge> = None;
-    let mut plans_vus: HashMap<String, usize> = HashMap::new();
     let fixer = |objets: &HashMap<String, Objet>, id: &str, x: i64| {
         if let Some(o) = objets.get(id) {
             programme::noter_vue(id, o.vue(x), o.maj_ms / 1000);
@@ -336,7 +337,6 @@ async fn executer_programme(t: Travail) -> Result<Value, String> {
             }
             Pas::Plan(i) => {
                 let (_, appareil, plan) = &t.plans[i];
-                *plans_vus.entry(appareil.clone()).or_default() += 1;
                 let octets = if plan.is_null() { Vec::new() } else { plan.to_string().into_bytes() };
                 programme::noter_plan(appareil, &octets);
             }
@@ -361,10 +361,16 @@ async fn executer_programme(t: Travail) -> Result<Value, String> {
     }
 
     for appareil in plans_appareils(&t.programme) {
-        if !plans_vus.contains_key(&appareil) {
-            avertissements.push(format!(
-                "aucun plan « {appareil} » gardé pour la période : le programme a tourné sans plan (plans gardés depuis l'installation de cette version)"
-            ));
+        let premier_plan = t.plans.iter().filter(|p| p.1 == appareil && !p.2.is_null()).map(|p| p.0).min();
+        match premier_plan {
+            None => avertissements.push(format!(
+                "aucun plan « {appareil} » gardé pour la période : le programme a tourné sans plan (plans gardés depuis le 26/12/2026)"
+            )),
+            Some(p) if p > t.debut + programme::PLAN_AGE_MAX_S * 1000 => avertissements.push(format!(
+                "plans « {appareil} » gardés seulement depuis le {} : avant, le programme a tourné sans plan",
+                texte_local(p, "%d/%m %H:%M")
+            )),
+            _ => {}
         }
     }
     let c = compte.borrow();

@@ -381,6 +381,21 @@ fn horloge_virtuelle() -> bool {
     HORLOGE_VIRTUELLE.get().is_some()
 }
 
+/// Scrutation la plus fine dans un rejeu : des millions de réveils sur une semaine virtuelle
+/// sinon. Délais, lectures du catalogue et du plan à 5 s près.
+const SCRUTATION_REJEU: Duration = Duration::from_secs(5);
+/// Réévaluation d'une table sans changement de son contexte, dans un rejeu.
+const PERIODE_TABLE_REJEU_MS: u64 = 60_000;
+
+/// Attente d'une scrutation : celle du service, ou au moins `SCRUTATION_REJEU` dans un rejeu.
+fn scrutation(d: Duration) -> Duration {
+    if horloge_virtuelle() {
+        d.max(SCRUTATION_REJEU)
+    } else {
+        d
+    }
+}
+
 /// Heure des blocs (ms Unix UTC) : réelle, ou virtuelle dans un rejeu.
 pub(crate) fn maintenant_ms() -> u64 {
     match HORLOGE_VIRTUELLE.get() {
@@ -458,7 +473,7 @@ pub struct Entree {
 
 impl Block for Entree {
     async fn execute(&mut self) {
-        self.wait_on_inputs(SCRUTATION_ENTREE).await;
+        self.wait_on_inputs(scrutation(SCRUTATION_ENTREE)).await;
         let (Some(objet), Some(cle)) = (chaine(self.objet.value()), chaine(self.cle.value())) else { return };
         let age_max = nombre(self.age_max_s.value()).unwrap_or(0.0);
         let maintenant_s = (maintenant_ms() / 1000) as i64;
@@ -599,7 +614,7 @@ pub struct Plan {
 
 impl Block for Plan {
     async fn execute(&mut self) {
-        self.wait_on_inputs(SCRUTATION_ENTREE).await;
+        self.wait_on_inputs(scrutation(SCRUTATION_ENTREE)).await;
         let Some(appareil) = chaine(self.appareil.value()) else { return };
         let age_max = nombre(self.age_max_s.value()).filter(|a| *a > 0.0).map_or(PLAN_AGE_MAX_S, |a| a as i64);
         let t = (maintenant_ms() / 1000) as i64;
@@ -948,7 +963,7 @@ impl Block for OnDelayP {
                 self.depuis_ms = depuis_ms;
             }
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let delai_ms = duree_ms(self.delay.value());
         let avant = self.depuis_ms;
         let maintenant = maintenant_ms();
@@ -999,7 +1014,7 @@ impl Block for OffDelayP {
                 self.depuis_ms = depuis_ms;
             }
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let delai_ms = duree_ms(self.delay.value());
         let avant = (self.sortie, self.depuis_ms);
         let maintenant = maintenant_ms();
@@ -1055,7 +1070,7 @@ impl Block for OneShotP {
                 self.prev = prev;
             }
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let largeur_ms = duree_ms(self.width.value());
         let avant = (self.debut_ms, self.prev);
         let maintenant = maintenant_ms();
@@ -1107,7 +1122,7 @@ impl Block for IntegratorP {
             }
             self.out.set(self.cumul.into());
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let maintenant = maintenant_ms();
         let v = nombre(self.input.value()).unwrap_or(0.0);
         let reset = booleen(self.reset.value());
@@ -1158,7 +1173,7 @@ impl Block for DeadbandP {
                 self.out.set(sortie.into());
             }
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let (Some(x), Some(haut), Some(bas)) = (nombre(self.input.value()), nombre(self.high.value()), nombre(self.low.value())) else {
             return;
         };
@@ -1202,7 +1217,7 @@ impl Block for FlipFlopP {
                 self.out.set(sortie.into());
             }
         }
-        self.wait_on_inputs(SCRUTATION).await;
+        self.wait_on_inputs(scrutation(SCRUTATION)).await;
         let suivant = match (booleen(self.set.value()), booleen(self.reset.value())) {
             (Some(true), _) => Some(true),
             (_, Some(true)) => Some(false),
@@ -1335,7 +1350,7 @@ mod ui {
 
             impl Block for $nom {
                 async fn execute(&mut self) {
-                    self.wait_on_inputs(SCRUTATION).await;
+                    self.wait_on_inputs(scrutation(SCRUTATION)).await;
                     let v = match lire_etat(self.id()) {
                         Some(EtatBloc::Consigne { valeur }) => valeur_consigne(&valeur),
                         _ => self.valeur.value().cloned().unwrap_or(Value::Null),
@@ -1709,7 +1724,7 @@ impl DecisionTable {
 
 impl Block for DecisionTable {
     async fn execute(&mut self) {
-        let attente = if self.en_cours.is_some() { Duration::from_millis(20) } else { SCRUTATION_ENTREE };
+        let attente = if self.en_cours.is_some() { Duration::from_millis(20) } else { scrutation(SCRUTATION_ENTREE) };
         self.wait_on_inputs(attente).await;
         if let Some((rx, _)) = self.en_cours.as_mut() {
             let r = match rx.try_recv() {
@@ -1734,7 +1749,8 @@ impl Block for DecisionTable {
         };
         let cle = cle_stable(&ctx);
         let maintenant = maintenant_ms();
-        if cle == self.cle && maintenant.saturating_sub(self.derniere_ms) < PERIODE_TABLE_MS {
+        let periode = if horloge_virtuelle() { PERIODE_TABLE_REJEU_MS } else { PERIODE_TABLE_MS };
+        if cle == self.cle && maintenant.saturating_sub(self.derniere_ms) < periode {
             return;
         }
         let zen = verrou(&ZEN).clone();
@@ -1744,16 +1760,16 @@ impl Block for DecisionTable {
         };
         self.cle = cle;
         self.derniere_ms = maintenant;
-        match zen.demander(&format!("{}@v{}", t.id, t.version), t.empreinte, t.contenu.clone(), ctx.clone(), true) {
-            // Rejeu : réponse attendue sans rendre la main, pour que l'horloge virtuelle
-            // n'avance pas pendant l'évaluation (sinon l'heure des décisions dépendrait de la
-            // vitesse du Pi).
+        // Rejeu : sans trace (seul le journal du service s'en sert) ; réponse attendue sans
+        // rendre la main, pour que l'horloge virtuelle n'avance pas pendant l'évaluation
+        // (sinon l'heure des décisions dépendrait de la vitesse du Pi).
+        match zen.demander(&format!("{}@v{}", t.id, t.version), t.empreinte, t.contenu.clone(), ctx.clone(), !horloge_virtuelle()) {
             Ok(mut rx) if horloge_virtuelle() => {
                 let r = loop {
                     match rx.try_recv() {
                         Ok(r) => break r,
                         Err(TryRecvError::Closed) => break Err("moteur ZEN arrêté".to_string()),
-                        Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_micros(50)),
+                        Err(TryRecvError::Empty) => std::thread::yield_now(),
                     }
                 };
                 self.appliquer(r, ctx);
