@@ -196,7 +196,8 @@ disponibilite = "santuario/toshiba/Shorai-31/availability"
 "*" = "santuario/toshiba/Shorai-31/state"
 regle = "santuario/toshiba_rules/status#/units/Shorai-31"
 reglage = "santuario/toshiba_rules/config#/units/Shorai-31"
-temp_piece_c = "santuario/toshiba_rules/room/Shorai-31"
+# Température de la pièce : capteur Matter Temperature-31 (matter:31).
+temp_piece_c = "santuario/matter/node/31/state#/values/temperature_c"
 
 [[objets_mqtt]]
 id = "toshiba:Shorai-32"
@@ -207,7 +208,8 @@ disponibilite = "santuario/toshiba/Shorai-32/availability"
 "*" = "santuario/toshiba/Shorai-32/state"
 regle = "santuario/toshiba_rules/status#/units/Shorai-32"
 reglage = "santuario/toshiba_rules/config#/units/Shorai-32"
-temp_piece_c = "santuario/toshiba_rules/room/Shorai-32"
+# Température de la pièce : capteur Matter Temperature-32 (matter:30).
+temp_piece_c = "santuario/matter/node/30/state#/values/temperature_c"
 
 [[objets_mqtt]]
 id = "toshiba:Shorai-33"
@@ -257,3 +259,16 @@ moyennes = [300]
 # historique = "http://127.0.0.1:8080"
 # collecteur = "http://127.0.0.1:8095"
 # planificateur = "http://127.0.0.1:8096"   # santuario-planificateur : page Énergie
+
+# Relais : valeur d'un objet republiée, retenue, sur un sujet MQTT (à chaque relevé, au plus une
+# fois par minute si elle ne change pas). Température de pièce des climatiseurs pour
+# energy-manager (retour à ses règles, statut) et daly-bms-server (série toshiba_room_temp_c).
+[[relais]]
+objet = "matter:31"
+cle = "temperature_c"
+sujet = "santuario/toshiba_rules/room/Shorai-31"
+
+[[relais]]
+objet = "matter:30"
+cle = "temperature_c"
+sujet = "santuario/toshiba_rules/room/Shorai-32"

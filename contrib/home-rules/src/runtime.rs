@@ -38,6 +38,16 @@ const PLANS_GLOBAUX: [&str; 2] = ["prevision", "energie"];
 const DELAI_ALERTE_MS: i64 = 30 * 60_000;
 /// Décision d'un programme prioritaire non publiée depuis ce délai (après chargement) : alerte.
 const SILENCE_DECISION_MS: i64 = 5 * 60_000;
+/// Republication d'une valeur inchangée par un relais (`[[relais]]`) : au plus toutes les minutes.
+const RELAIS_INCHANGE_MS: i64 = 60_000;
+
+/// Faut-il publier `valeur` sur un relais dont la dernière publication est `dernier` ?
+fn relais_du(dernier: Option<&(String, i64)>, valeur: &str, maintenant_ms: i64) -> bool {
+    match dernier {
+        None => true,
+        Some((v, t)) => v != valeur || maintenant_ms - t >= RELAIS_INCHANGE_MS,
+    }
+}
 
 pub enum Message {
     Mqtt { sujet: String, charge: Vec<u8> },
@@ -316,6 +326,8 @@ pub struct Runtime {
     journal: Arc<Journal>,
     executeur: Executeur,
     mqtt: Option<rumqttc::AsyncClient>,
+    /// Dernière publication de chaque relais : sujet → (valeur, instant en ms).
+    relais_publies: HashMap<String, (String, i64)>,
     catalogue: Catalogue,
     /// Objets MQTT de la configuration (énergie, chauffe-eau, Toshiba…), en lecture seule.
     sources: Sources,
@@ -376,6 +388,7 @@ impl Runtime {
             journal,
             executeur,
             mqtt,
+            relais_publies: HashMap::new(),
             catalogue: Catalogue::new(),
             sources,
             lieux,
@@ -525,16 +538,18 @@ impl Runtime {
                     }
                 }
             }
-            _ => {
-                for o in self.sources.recu(sujet, charge, maintenant_ms()) {
-                    let oid = o.id.clone();
-                    let ancien = self.catalogue.get(&oid).map(|x| x.vue(&self.lieux, maintenant_s));
-                    let nouveau = o.vue(&self.lieux, maintenant_s);
-                    self.inserer(o);
-                    if self.arme {
-                        self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
-                    }
-                }
+            _ => {}
+        }
+        // Objets décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`) : tous les sujets,
+        // y compris ceux des passerelles Matter et BLE traités ci-dessus (température de pièce
+        // d'un climatiseur lue sur un capteur Matter, par exemple).
+        for o in self.sources.recu(sujet, charge, maintenant_ms()) {
+            let oid = o.id.clone();
+            let ancien = self.catalogue.get(&oid).map(|x| x.vue(&self.lieux, maintenant_s));
+            let nouveau = o.vue(&self.lieux, maintenant_s);
+            self.inserer(o);
+            if self.arme {
+                self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
             }
         }
     }
@@ -646,8 +661,30 @@ impl Runtime {
 
     /// Objet ajouté ou mis à jour dans le catalogue, et dans la copie lue par les programmes.
     fn inserer(&mut self, o: Objet) {
-        programme::noter(&o, o.vue(&self.lieux, maintenant_ms() / 1000));
+        let vue = o.vue(&self.lieux, maintenant_ms() / 1000);
+        self.relayer(&o.id, &vue);
+        programme::noter(&o, vue);
         self.catalogue.insert(o.id.clone(), o);
+    }
+
+    /// Relais de la configuration (`[[relais]]`) : valeur numérique de l'objet publiée,
+    /// retenue, si elle a changé ou si la dernière publication a au moins une minute.
+    fn relayer(&mut self, id: &str, vue: &Value) {
+        let Some(c) = &self.mqtt else { return };
+        let maintenant = maintenant_ms();
+        for r in self.config.relais.iter().filter(|r| r.objet == id) {
+            let Some(v) = vue.get(&r.cle).and_then(Value::as_f64).filter(|v| v.is_finite()) else { continue };
+            let texte = v.to_string();
+            if !relais_du(self.relais_publies.get(&r.sujet), &texte, maintenant) {
+                continue;
+            }
+            match c.try_publish(r.sujet.clone(), rumqttc::QoS::AtLeastOnce, true, texte.clone()) {
+                Ok(()) => {
+                    self.relais_publies.insert(r.sujet.clone(), (texte, maintenant));
+                }
+                Err(e) => tracing::warn!("relais {} → {} : non publié ({e})", r.objet, r.sujet),
+            }
+        }
     }
 
     // ── Programmes Logic-Mesh ──────────────────────────────────────────────────────────
@@ -1990,4 +2027,18 @@ enum Mode {
     Actif,
     Observation,
     Simulation,
+}
+
+#[cfg(test)]
+mod tests_relais {
+    use super::relais_du;
+
+    #[test]
+    fn relais_publie_au_changement_et_chaque_minute() {
+        assert!(relais_du(None, "13.8", 0));
+        let d = ("13.8".to_string(), 1_000);
+        assert!(!relais_du(Some(&d), "13.8", 1_000 + 59_999), "inchangée depuis moins d'une minute");
+        assert!(relais_du(Some(&d), "13.8", 1_000 + 60_000), "inchangée depuis une minute");
+        assert!(relais_du(Some(&d), "13.9", 1_001), "changée");
+    }
 }

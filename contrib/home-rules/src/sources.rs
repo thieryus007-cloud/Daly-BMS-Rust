@@ -366,6 +366,27 @@ regle = "santuario/toshiba_rules/status#/units/Shorai-32"
     }
 
     #[test]
+    fn temperature_de_piece_lue_sur_un_capteur_matter() {
+        let c = config(
+            r##"
+[[objets_mqtt]]
+id = "toshiba:Shorai-32"
+nom = "Shorai-32"
+genre = "climat"
+[objets_mqtt.valeurs]
+"*" = "santuario/toshiba/Shorai-32/state"
+temp_piece_c = "santuario/matter/node/30/state#/values/temperature_c"
+"##,
+        );
+        let mut s = Sources::new(&c);
+        let etat = br#"{"available":true,"kind":"climate","label":"Temperature-32","values":{"humidity_pct":73.6,"temperature_c":13.81}}"#;
+        let o = s.recu("santuario/matter/node/30/state", etat, 1_000_000);
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].valeurs["temp_piece_c"], json!(13.81));
+        assert!(s.recu("santuario/matter/node/31/state", etat, 1_001_000).is_empty(), "autre capteur");
+    }
+
+    #[test]
     fn moyenne_ponderee_par_le_temps() {
         let c = config(
             r#"
@@ -430,5 +451,19 @@ power_w = [60]
         )
         .unwrap();
         assert!(c.verifier().is_err());
+    }
+
+    #[test]
+    fn relais_verifies() {
+        let base = "[donnees]\ndossier = \"/tmp\"\n";
+        let relais = |sujet: &str| format!("[[relais]]\nobjet = \"matter:30\"\ncle = \"temperature_c\"\nsujet = \"{sujet}\"\n");
+        let ok: Config = toml::from_str(&format!("{base}{}", relais("santuario/toshiba_rules/room/Shorai-32"))).unwrap();
+        assert!(ok.verifier().is_ok());
+        for sujet in ["", "santuario/matter/node/30/state", "santuario/ble/x/state", "santuario/home-rules/decision/x", "a/+/b"] {
+            let c: Config = toml::from_str(&format!("{base}{}", relais(sujet))).unwrap();
+            assert!(c.verifier().is_err(), "sujet « {sujet} » accepté");
+        }
+        let double = format!("{base}{}{}", relais("a/b"), relais("a/b"));
+        assert!(toml::from_str::<Config>(&double).unwrap().verifier().is_err());
     }
 }

@@ -31,6 +31,23 @@ pub struct Config {
     /// Socle de supervision (registre, export) ; absent : valeurs par défaut.
     #[serde(default)]
     pub socle: Socle,
+    /// Valeurs d'objets republiées sur un sujet MQTT (température de pièce d'un climatiseur
+    /// lue sur un capteur Matter, pour energy-manager et daly-bms-server).
+    #[serde(default)]
+    pub relais: Vec<Relais>,
+}
+
+/// Une valeur d'objet republiée, retenue, sur un sujet MQTT : la valeur seule (`13.8`), à
+/// chaque relevé de l'objet, au plus une fois par minute si elle ne change pas.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relais {
+    /// Objet du catalogue (ex. « matter:30 »).
+    pub objet: String,
+    /// Clé de l'objet (ex. « temperature_c »).
+    pub cle: String,
+    /// Sujet publié (ex. « santuario/toshiba_rules/room/Shorai-32 »).
+    pub sujet: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -279,6 +296,20 @@ impl Config {
                 anyhow::ensure!(o.valeurs.contains_key(cle), "objet « {} » : moyenne de « {cle} », clé inconnue", o.id);
                 anyhow::ensure!(f.iter().all(|s| *s > 0), "objet « {} » : fenêtre de moyenne nulle", o.id);
             }
+        }
+        let mut sujets = BTreeSet::new();
+        for r in &self.relais {
+            anyhow::ensure!(!r.objet.is_empty() && !r.cle.is_empty(), "relais vers « {} » : objet ou clé vide", r.sujet);
+            anyhow::ensure!(
+                !r.sujet.is_empty() && !r.sujet.contains(['+', '#']),
+                "relais de « {} » : sujet vide ou avec un joker", r.objet
+            );
+            anyhow::ensure!(
+                !r.sujet.starts_with("santuario/matter/") && !r.sujet.starts_with("santuario/ble/")
+                    && !r.sujet.starts_with(&format!("{}/", self.mqtt.prefixe)),
+                "relais vers « {} » : sujet réservé (passerelles, home-rules)", r.sujet
+            );
+            anyhow::ensure!(sujets.insert(r.sujet.as_str()), "relais : sujet « {} » publié deux fois", r.sujet);
         }
         Ok(())
     }
