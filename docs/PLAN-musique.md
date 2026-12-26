@@ -7,8 +7,8 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` et commence la phase M0 (découverte en lecture seule de la
-Sonos Era 300). L'adresse de l'enceinte est dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : la phase M0 est faite (relevé au § 8). Continue par la phase
+suivante du § 4. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -80,7 +80,7 @@ Pi5 ; le service ne touche ni à la charge des batteries ni aux autres services.
 
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
-| **M0. Découverte** (lecture seule) | Description de l'enceinte (`:1400/xml/device_description.xml`), services UPnP, version du logiciel, favoris Sonos (pour lire le format des adresses YouTube Music du service intégré) | Rapport des services et formats, sans rien jouer | Nul |
+| **M0. Découverte** (lecture seule) — **faite, § 8** | Description de l'enceinte (`:1400/xml/device_description.xml`), services UPnP, version du logiciel, favoris Sonos (pour lire le format des adresses YouTube Music du service intégré) | Rapport des services et formats, sans rien jouer | Nul |
 | **M1. Bibliothèque locale** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible ; attend le nouvel ordinateur |
 | **M2. Lecture sur la Sonos** | Lecture d'un titre local, pause, volume, file, état en direct | Un album joué en entier sans blanc, volume normalisé, état juste dans la page | Faible ; premier son avec l'accord de l'utilisateur |
 | **M3. YouTube Music** | Selon la décision du § 5 | Une liste de lecture du compte jouée sur la Sonos | Moyen (voir § 5) |
@@ -93,7 +93,7 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
 
 | Voie | Comment | Pour | Contre |
 |---|---|---|---|
-| **A. Service intégré de Sonos** (conseillée) | Le compte YouTube Music est ajouté dans l'application Sonos ; le service commande l'enceinte, qui lit elle-même le flux | Officiel, qualité du service, rien à déchiffrer | Format des adresses à relever en M0 ; les listes du compte passent par les favoris Sonos ou par l'API Data de YouTube (officielle, OAuth) |
+| **A. Service intégré de Sonos** (conseillée) | Le compte YouTube Music est ajouté dans l'application Sonos ; le service commande l'enceinte, qui lit elle-même le flux | Officiel, qualité du service, rien à déchiffrer | Les identifiants lus par l'enceinte sont propres au service, différents de ceux de YouTube (§ 8) : ce qui est jouable vient des favoris Sonos, une liste trouvée par l'API Data de YouTube n'est pas jouable telle quelle |
 | B. Bibliothèque non officielle (ytmusicapi) pour le catalogue | Bibliothèque, listes, recherche par l'API interne de YouTube Music | Tout le catalogue et la bibliothèque du compte | Hors conditions d'utilisation ; client OAuth à créer soi-même (le client partagé a été retiré fin 2024) ; casse quand YouTube change |
 | C. Résolution des flux (yt-dlp) par le service | Le service obtient l'audio et le sert à l'enceinte | Indépendant de Sonos | Hors conditions d'utilisation, risque pour le compte, jetons anti-robot, casse fréquente |
 
@@ -102,8 +102,12 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
 - API locale sécurisée de Sonos (port 1443, websocket) : décrite seulement par du code tiers ;
   l'API de contrôle officielle passe par le cloud de Sonos. Le plan s'appuie sur UPnP
   (port 1400), qu'un projet tiers dit menacé si Sonos l'abandonne.
-- Format des adresses du service YouTube Music intégré à Sonos, et lecture d'une liste du
-  compte sans passer par l'application : à relever en M0.
+- Format d'une **liste de lecture** YouTube Music : aucune n'est dans les favoris Sonos ; seuls
+  un titre et un album sont relevés (§ 8).
+- Lecture d'un favori YouTube Music commandée en UPnP : à essayer en M2 ou M3, avec l'accord
+  de l'utilisateur (premier son).
+- Correspondance entre un identifiant YouTube et l'identifiant du service Sonos : aucune
+  méthode connue à ce stade.
 - Accès aux « J'aime » de YouTube Music par l'API Data de YouTube : à vérifier.
 - Date d'arrivée et montage du NVMe de 500 Go.
 
@@ -119,3 +123,42 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
   [YouTube Music sur Sonos](https://support.sonos.com/en/services/youtube-music),
   [favoris](https://docs.sonos.com/docs/add-favorites)
 - YouTube Music : [ytmusicapi](https://ytmusicapi.readthedocs.io/en/stable/)
+
+## 8. Relevé de l'enceinte (phase M0, 26/12/2026)
+
+Lecture seule (`Get*`, `List*`, `Browse`) ; aucun son, aucun réglage changé. L'enceinte répond
+au PC et au Pi5 sur le port 1400, sans authentification.
+
+**Enceinte** : Sonos Era 300 (modèle S41), logiciel 18.7 (96.1-79270), génération S2, seule
+dans son groupe, en Wi-Fi 5 GHz. File vide, aucune alarme, aucune radio enregistrée.
+
+**Services UPnP utiles** :
+
+| Service | Actions pour le plan |
+|---|---|
+| `AVTransport` | `SetAVTransportURI`, `SetNextAVTransportURI`, `AddURIToQueue`, `Play`, `Pause`, `Seek`, `Next`, `SetCrossfadeMode`, `ConfigureSleepTimer` |
+| `RenderingControl` | `SetVolume`, `RampToVolume` (montée progressive faite par l'enceinte : utile au réveil), `SetEQ` |
+| `ContentDirectory` | `Browse` : favoris `FV:2`, listes `SQ:`, file `Q:0`, bibliothèque `A:`, partages `S:` |
+| `AlarmClock` | `CreateAlarm`, `ListAlarms` |
+
+**Formats annoncés** en `http-get` : MP3, MP4/M4A, FLAC, WAV, AIFF, OGG, WMA, HLS, DASH.
+L'enceinte n'annonce pas de fréquence maximale ; la limite de 48 kHz vient de la doc Sonos.
+
+**YouTube Music** : déjà relié à l'enceinte (service `284`, type `72711`). Quatre des neuf
+favoris en viennent :
+
+| Élément | Adresse (`res`) | Identifiant (`resMD`) |
+|---|---|---|
+| Titre | `x-sonosapi-hls-static:<id>?sid=284&flags=8&sn=<n>` | `10030008<id>`, `object.item.audioItem.musicTrack` |
+| Album | `x-rincon-cpcontainer:1004004c<id>?sid=284&flags=76&sn=<n>` | `1004004c<id>`, `object.container.album.musicAlbum` |
+
+- `<id>` est opaque : ce n'est pas l'identifiant de la vidéo YouTube. `sn` est le numéro du
+  compte dans l'enceinte. Le descripteur du compte (`SA_RINCON72711_…`) contient un
+  identifiant personnel : à lire dans le favori au moment de jouer, jamais dans le dépôt.
+- Conséquence pour la voie A : jouable = ce qui est mis en favori dans l'application Sonos.
+  La recherche dans tout YouTube Music depuis la page « Musique » n'est pas acquise.
+
+**Bibliothèque locale** : l'enceinte indexe déjà un partage SMB (27 titres, 6 albums). Les
+7 FLAC du dossier de musique du PC sont tous en 24 bits / 192 kHz : le rééchantillonnage à
+48 kHz est donc nécessaire dès les premiers essais. Ni `ffmpeg` ni `flac` n'est installé sur
+le Pi5.
