@@ -151,6 +151,7 @@ impl Stockage {
         Ok(r.collect::<Result<_, _>>()?)
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// Enregistre un fichier nouveau ou modifié ; l'analyse du son est à refaire.
     pub fn poser_fichier(
         &mut self, source: &str, cle: &str, taille: i64, modifie: i64, format: &str,
@@ -297,6 +298,17 @@ impl Stockage {
             .prepare(&format!("SELECT {COLONNES} FROM {depuis} WHERE {ou} ORDER BY {ordre} LIMIT ? OFFSET ?"))?;
         let r = s.query_map(&p[..], titre)?;
         Ok((r.collect::<Result<_, _>>()?, total))
+    }
+
+    pub fn un(&self, id: i64) -> anyhow::Result<Option<Titre>> {
+        let sql = format!("SELECT {COLONNES} FROM titres t WHERE t.id = ?1");
+        Ok(self.c.query_row(&sql, [id], titre).optional()?)
+    }
+
+    /// (source, clé, empreinte) d'un titre.
+    pub fn emplacement(&self, id: i64) -> anyhow::Result<Option<(String, String, Option<String>)>> {
+        let sql = "SELECT source, cle, empreinte FROM titres WHERE id = ?1";
+        Ok(self.c.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
     }
 
     pub fn pochette(&self, id: i64) -> anyhow::Result<Option<(String, Vec<u8>)>> {

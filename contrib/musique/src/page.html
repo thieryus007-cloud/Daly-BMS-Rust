@@ -27,6 +27,10 @@ li{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:12px;alig
 .d{font-variant-numeric:tabular-nums;color:var(--doux);min-width:52px;text-align:right}
 .absent{opacity:.5}
 #plus{display:block;margin:16px auto}[hidden]{display:none!important}
+main{padding-bottom:120px}
+#lecteur{position:fixed;inset:auto 0 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px;background:var(--surface);border-top:1px solid var(--bord)}
+#lt{flex:1 1 200px}#vol{padding:0;vertical-align:middle;accent-color:var(--accent)}
+button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;text-shadow:0 0 5px #000}
 @media(max-width:600px){li{grid-template-columns:44px minmax(0,1fr) auto}.q{display:none}}
 </style>
 </head>
@@ -37,9 +41,11 @@ li{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:12px;alig
 <p id="compte" class="doux" aria-live="polite"></p>
 <ol id="titres"></ol><button id="plus" hidden>Afficher la suite</button>
 </main>
+<footer id="lecteur" hidden><div class="t" id="lt"></div><span class="d" id="lp"></span>
+<button id="pp">Pause</button><label>Volume <input id="vol" type="range" min="0" step="1"></label><button id="rest">Remettre la lecture d'avant</button></footer>
 <script>
 const A='api/v1/musique/',$=i=>document.getElementById(i),PAS=100;
-let filtre='',decalage=0,tour=0;
+let peut=false,arret=false,filtre='',decalage=0,tour=0;
 const lire=async u=>{const r=await fetch(A+u);const j=await r.json();if(!r.ok)throw Error(j.erreur);return j};
 const el=(n,c,t)=>{const e=document.createElement(n);if(c)e.className=c;if(t!=null)e.textContent=t;return e};
 const duree=ms=>{const s=Math.round(ms/1000),h=s/3600|0,m=(s%3600)/60|0,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
@@ -48,7 +54,9 @@ const qualite=t=>t.source==='youtube'?'YouTube Music':t.format.toUpperCase()+(t.
 function ligne(t){
   const l=el('li',t.disponible?'':'absent'),b=el('div'),q=el('div','q');
   let im=el('div','im','♪');
-  if(t.pochette){im=el('img','im');im.src=`${A}titres/${t.id}/pochette`;im.alt='';im.loading='lazy'}
+  if(peut&&t.disponible&&t.source!=='youtube'){im=el('button','im'+(t.pochette?' p':''),'▶');im.setAttribute('aria-label','Jouer '+t.titre);
+    if(t.pochette)im.style.backgroundImage=`url(${A}titres/${t.id}/pochette)`;im.onclick=()=>ordre('jouer',{titre:t.id},im)}
+  else if(t.pochette){im=el('img','im');im.src=`${A}titres/${t.id}/pochette`;im.alt='';im.loading='lazy'}
   const n=el('div','t',t.titre);n.title=t.titre;
   const sous=[t.artiste,t.album,t.disponible?'':'indisponible',t.erreur].filter(Boolean).join(' · ');
   b.append(n,el('div','t doux',sous||'Artiste inconnu'));
@@ -75,6 +83,20 @@ async function etat(){
     $('filtres').replaceChildren(puce('Tout',''),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
     setTimeout(etat,e.passage_en_cours?3000:60000);
   }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
+async function ordre(a,o={},b){if(b)b.disabled=true;
+  try{const r=await fetch(A+'lecteur/'+a,{method:'POST',headers:{'X-Santuario':'1','Content-Type':'application/json'},body:JSON.stringify(o)});
+    if(!r.ok)throw Error((await r.json()).erreur);$('alerte').textContent=''}
+  catch(e){$('alerte').textContent='Enceinte : '+e.message}
+  finally{if(b)b.disabled=false;lecteur()}}
+let prochain;async function lecteur(){clearTimeout(prochain);
+  try{const e=await lire('lecteur');if(!peut){peut=true;charger()}
+    $('lecteur').hidden=false;arret=e.etat!=='lecture';$('lt').textContent=e.titre?e.titre.titre+(e.titre.artiste?' · '+e.titre.artiste:''):e.etat==='lecture'?'Autre lecture en cours sur l’enceinte':'Rien en lecture';
+    $('lp').textContent=e.titre?duree(e.position_ms)+' / '+duree(e.duree_ms||e.titre.duree_ms):'';
+    $('pp').textContent=arret?'Reprendre':'Pause';$('vol').max=e.volume_max;if(document.activeElement!==$('vol'))$('vol').value=e.volume;
+    $('rest').hidden=!e.a_restaurer;prochain=setTimeout(lecteur,e.titre?2000:10000)
+  }catch(e){if(peut)prochain=setTimeout(lecteur,10000)}}
+$('pp').onclick=e=>ordre(arret?'reprendre':'pause',{},e.target);$('rest').onclick=e=>ordre('restaurer',{},e.target);
+$('vol').onchange=e=>{ordre('volume',{volume:+e.target.value});e.target.blur()};
 let attente;$('q').oninput=()=>{clearTimeout(attente);attente=setTimeout(charger,120)};
-$('plus').onclick=()=>charger(true);etat();charger();
+$('plus').onclick=()=>charger(true);etat();charger();lecteur();
 </script></body></html>

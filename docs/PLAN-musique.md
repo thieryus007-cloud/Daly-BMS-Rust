@@ -187,3 +187,16 @@ Volumes mesurés de −17,5 à −7,4 LUFS : la normalisation de M2 a donc 10 dB
 2. Installation sur le Pi5 : unité systemd, utilisateur dédié, binaire aarch64.
 3. Relais par home-rules et page « Musique » dans la barre commune du socle.
 4. Pochettes des titres YouTube Music (servies par l'enceinte, non importées).
+
+## 10. Lecture sur l'enceinte (phase M2)
+
+Écrit dans `contrib/musique` et vérifié sans l'enceinte : conversion en FLAC 24 bits / 48 kHz au
+volume visé (−16 LUFS), envoi à la seule adresse de l'enceinte, commandes, plafond de volume,
+retour à la lecture d'avant, barre de lecture dans la page. Un FLAC 24/192 de 2 min 44 est
+converti en 1,2 s sur le PC : 48 kHz, −15,97 LUFS, même durée.
+
+**Reste à faire** :
+1. Premier son : le pare-feu de Windows refuse les connexions entrantes vers le programme ;
+   ouvrir le port 8098 à l'adresse de l'enceinte.
+2. File d'attente, enchaînement sans blanc d'un album, événements de l'enceinte.
+3. Lecture des titres YouTube Music de la bibliothèque.

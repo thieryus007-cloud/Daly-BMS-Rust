@@ -108,8 +108,9 @@ pub struct Son {
     pub erreurs: u32,
 }
 
-/// Décode tout le fichier.
-pub fn analyser(p: &Path) -> anyhow::Result<Son> {
+/// Décode tout le fichier et donne les échantillons entrelacés, bloc par bloc :
+/// `(fréquence, voies, échantillons)`. Renvoie le nombre de paquets illisibles sautés.
+pub fn decoder(p: &Path, mut f: impl FnMut(u32, usize, &[f32]) -> anyhow::Result<()>) -> anyhow::Result<u32> {
     let mss = MediaSourceStream::new(Box::new(File::open(p)?), Default::default());
     let mut indice = Hint::new();
     if let Some(e) = extension(p) {
@@ -125,12 +126,9 @@ pub fn analyser(p: &Path) -> anyhow::Result<Son> {
         .ok_or_else(|| anyhow::anyhow!("aucune piste audio"))?;
     let id = piste.id;
     let mut decodeur = symphonia::default::get_codecs().make(&piste.codec_params, &DecoderOptions::default())?;
-
-    let mut mesure: Option<(EbuR128, u32, usize)> = None;
     let mut tampon: Option<SampleBuffer<f32>> = None;
-    let mut hache = blake3::Hasher::new();
-    let mut octets: Vec<u8> = Vec::new();
-    let (mut trames, mut erreurs) = (0u64, 0u32);
+    let mut premier: Option<(u32, usize)> = None;
+    let mut erreurs = 0;
     loop {
         let paquet = match format.next_packet() {
             Ok(x) => x,
@@ -154,24 +152,35 @@ pub fn analyser(p: &Path) -> anyhow::Result<Son> {
         if son.frames() == 0 || voies == 0 {
             continue;
         }
+        anyhow::ensure!(*premier.get_or_insert((spec.rate, voies)) == (spec.rate, voies), "le format change au milieu du fichier");
         if tampon.as_ref().is_none_or(|t| t.capacity() < son.capacity() * voies) {
             tampon = Some(SampleBuffer::new(son.capacity() as u64, spec));
         }
         let t = tampon.as_mut().expect("tampon créé");
         t.copy_interleaved_ref(son);
-        let ech = t.samples();
+        f(spec.rate, voies, t.samples())?;
+    }
+    anyhow::ensure!(premier.is_some(), "aucun son décodé");
+    Ok(erreurs)
+}
+
+/// Volume, pic et empreinte de tout le fichier.
+pub fn analyser(p: &Path) -> anyhow::Result<Son> {
+    let mut mesure: Option<(EbuR128, u32, usize)> = None;
+    let mut hache = blake3::Hasher::new();
+    let mut octets: Vec<u8> = Vec::new();
+    let mut trames = 0u64;
+    let erreurs = decoder(p, |hz, voies, ech| {
         if mesure.is_none() {
-            let m = EbuR128::new(voies as u32, spec.rate, Mode::I | Mode::TRUE_PEAK)?;
-            mesure = Some((m, spec.rate, voies));
+            mesure = Some((EbuR128::new(voies as u32, hz, Mode::I | Mode::TRUE_PEAK)?, hz, voies));
         }
-        let (m, hz, v) = mesure.as_mut().expect("mesure créée");
-        anyhow::ensure!(*hz == spec.rate && *v == voies, "le format change au milieu du fichier");
-        m.add_frames_f32(ech)?;
+        mesure.as_mut().expect("mesure créée").0.add_frames_f32(ech)?;
         trames += (ech.len() / voies) as u64;
         octets.clear();
         octets.extend(ech.iter().flat_map(|x| x.to_le_bytes()));
         hache.update(&octets);
-    }
+        Ok(())
+    })?;
     let (m, hz, voies) = mesure.ok_or_else(|| anyhow::anyhow!("aucun son décodé"))?;
     hache.update(&hz.to_le_bytes());
     let pic = (0..voies as u32).filter_map(|c| m.true_peak(c).ok()).fold(0.0, f64::max);

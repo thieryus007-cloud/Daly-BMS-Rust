@@ -1,12 +1,14 @@
 //! santuario-musique : bibliothèque musicale de la maison (docs/PLAN-musique.md, phase M1).
 //!
 //! Lit les dossiers de musique (étiquettes, pochettes, volume EBU R128, doublons) et les listes
-//! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans sa base SQLite et ne
-//! commande pas l'enceinte.
+//! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans son propre dossier. Avec
+//! `[lecteur]` dans la configuration, joue un titre local sur l'enceinte (phase M2).
 
 mod audio;
 mod config;
+mod conversion;
 mod http;
+mod lecteur;
 mod scan;
 mod sonos;
 mod stockage;
@@ -61,6 +63,13 @@ async fn main() -> anyhow::Result<()> {
     let ecoute = tokio::net::TcpListener::bind(&config.http.ecoute).await?;
     tracing::info!("écoute sur http://{}", config.http.ecoute);
     let intervalle = config.analyse.intervalle_min;
+    let lecteur = lecteur::Lecteur::nouveau(&config)?.map(Arc::new);
+    if let (Some(l), Some(c)) = (&lecteur, &config.lecteur) {
+        let ecoute = tokio::net::TcpListener::bind(&c.ecoute_flux).await?;
+        tracing::info!("flux pour l'enceinte sur {}", c.ecoute_flux);
+        let r = lecteur::routeur_flux(l.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(ecoute, r).await });
+    }
     let coeur = Arc::new(scan::Coeur::nouveau(config, base));
 
     let c = coeur.clone();
@@ -74,7 +83,7 @@ async fn main() -> anyhow::Result<()> {
             tokio::time::sleep(Duration::from_secs(intervalle * 60)).await;
         }
     });
-    axum::serve(ecoute, http::routeur(coeur)).with_graceful_shutdown(arret()).await?;
+    axum::serve(ecoute, http::routeur(coeur, lecteur)).with_graceful_shutdown(arret()).await?;
     // Un décodage en cours n'a rien d'irréversible : la base est transactionnelle.
     std::process::exit(0);
 }

@@ -16,6 +16,8 @@ pub struct Config {
     #[serde(default)]
     pub dossiers: Vec<Dossier>,
     pub sonos: Option<Sonos>,
+    /// Absent : le service ne commande pas l'enceinte.
+    pub lecteur: Option<Lecteur>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -62,6 +64,25 @@ pub struct Sonos {
     pub adresse: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Lecteur {
+    /// Port ouvert sur le réseau local, où l'enceinte seule vient chercher le son.
+    pub ecoute_flux: String,
+    /// Volume (0 à 100) que le service ne dépasse jamais.
+    pub volume_max: u8,
+    /// Volume sonore visé pour tous les titres (LUFS).
+    pub cible_lufs: f64,
+    /// Place gardée pour les titres convertis (Mo).
+    pub cache_mo: u64,
+}
+
+impl Default for Lecteur {
+    fn default() -> Self {
+        Self { ecoute_flux: "0.0.0.0:8098".into(), volume_max: 25, cible_lufs: -16.0, cache_mo: 2000 }
+    }
+}
+
 impl Config {
     pub fn lire(chemin: &Path) -> anyhow::Result<Self> {
         let texte = std::fs::read_to_string(chemin).map_err(|e| anyhow::anyhow!("{} : {e}", chemin.display()))?;
@@ -71,6 +92,11 @@ impl Config {
     pub fn analyser(texte: &str) -> anyhow::Result<Self> {
         let c: Self = toml::from_str(texte)?;
         anyhow::ensure!((1..=16).contains(&c.analyse.taches), "analyse.taches : de 1 à 16");
+        if let Some(l) = &c.lecteur {
+            anyhow::ensure!(c.sonos.is_some(), "[lecteur] demande [sonos]");
+            anyhow::ensure!(l.volume_max <= 100, "lecteur.volume_max : de 0 à 100");
+            anyhow::ensure!((-30.0..=-8.0).contains(&l.cible_lufs), "lecteur.cible_lufs : de -30 à -8");
+        }
         let mut noms = std::collections::HashSet::new();
         for d in &c.dossiers {
             anyhow::ensure!(!d.nom.is_empty() && d.nom != "youtube", "dossiers.nom vide ou réservé : {:?}", d.nom);

@@ -1,5 +1,7 @@
-//! API (boucle locale) et page de navigation. Les deux actions (`POST`) relisent les dossiers et
-//! la file de l'enceinte ; rien ici ne commande l'enceinte.
+//! API (boucle locale) et page de navigation. Les actions (`POST`) relisent les dossiers et
+//! la file de l'enceinte ; `lecteur/…` commande l'enceinte si `[lecteur]` est configuré.
+
+use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -9,6 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::lecteur::Lecteur;
 use crate::scan::{maintenant, Partage};
 use crate::sonos;
 use crate::stockage::{Demande, Stockage};
@@ -124,7 +127,46 @@ async fn importer(State(p): State<Partage>, h: HeaderMap, Json(i): Json<Import>)
     Ok(Json(json!({"liste": nom, "titres": n, "distincts": distincts, "file": file})))
 }
 
-pub fn routeur(p: Partage) -> Router {
+#[derive(Clone)]
+struct Commande(Partage, Option<Arc<Lecteur>>);
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Ordre {
+    titre: Option<i64>,
+    volume: Option<u8>,
+}
+
+async fn etat_lecteur(State(c): State<Commande>) -> Result<Response, Response> {
+    let l = c.1.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "lecteur non configuré"))?;
+    let e = l.etat(&c.0).await.map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+    Ok(Json(e).into_response())
+}
+
+async fn commander(
+    State(c): State<Commande>, Path(action): Path<String>, h: HeaderMap, Json(o): Json<Ordre>,
+) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    let l = c.1.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "lecteur non configuré"))?;
+    let manque = |x: &str| erreur(StatusCode::BAD_REQUEST, format!("{x} manquant"));
+    match action.as_str() {
+        "jouer" => l.jouer(c.0, o.titre.ok_or_else(|| manque("titre"))?, o.volume, l.clone()).await,
+        "pause" => l.pause().await,
+        "reprendre" => l.reprendre().await,
+        "volume" => l.volume(o.volume.ok_or_else(|| manque("volume"))?).await,
+        "restaurer" => l.restaurer().await,
+        _ => return Err(erreur(StatusCode::NOT_FOUND, "action inconnue")),
+    }
+    .map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+    tracing::info!("lecteur : {action} titre={:?} volume={:?}", o.titre, o.volume);
+    Ok(Json(json!({"fait": action})))
+}
+
+pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
+    let commandes = Router::new()
+        .route("/api/v1/musique/lecteur", get(etat_lecteur))
+        .route("/api/v1/musique/lecteur/{action}", post(commander))
+        .with_state(Commande(p.clone(), l));
     Router::new()
         .route("/", get(|| async { Html(include_str!("page.html")) }))
         .route("/api/v1/musique/etat", get(etat))
@@ -136,4 +178,5 @@ pub fn routeur(p: Partage) -> Router {
         .route("/api/v1/musique/passage", post(passer))
         .route("/api/v1/musique/listes/import-sonos", post(importer))
         .with_state(p)
+        .merge(commandes)
 }

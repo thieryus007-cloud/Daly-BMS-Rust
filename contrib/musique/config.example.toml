@@ -23,3 +23,10 @@ chemin = "/mnt/nvme/musique"
 # Enceinte : lecture de sa file d'attente pour importer une liste YouTube Music.
 # [sonos]
 # adresse = "192.0.2.10"
+
+# Commande de l'enceinte. Sans ce bloc, le service ne fait que lire.
+# [lecteur]
+# ecoute_flux = "0.0.0.0:8098"   # seule l'adresse de l'enceinte y est servie
+# volume_max = 25                # jamais dépassé
+# cible_lufs = -16.0
+# cache_mo = 2000

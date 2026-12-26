@@ -1,6 +1,6 @@
-//! Enceinte Sonos, lecture seule : la file d'attente (`ContentDirectory/Browse`, `Q:0`). Une
+//! Enceinte Sonos : appels UPnP et lecture de la file (`ContentDirectory/Browse`, `Q:0`). Une
 //! liste YouTube Music lancée dans l'application Sonos y est dépliée, avec l'adresse de chaque
-//! titre dans le service intégré (voie A du plan). Aucune action de commande dans ce module.
+//! titre dans le service intégré (voie A du plan). Les commandes sont dans `lecteur`.
 
 use std::time::Duration;
 
@@ -30,7 +30,7 @@ pub struct Page {
     pub total: usize,
 }
 
-fn duree_ms(t: &str) -> Option<i64> {
+pub fn duree_ms(t: &str) -> Option<i64> {
     let mut s = 0.0;
     for x in t.split(':') {
         s = s * 60.0 + x.parse::<f64>().ok()?;
@@ -77,29 +77,59 @@ pub fn lire_page(xml: &str) -> anyhow::Result<Page> {
     Ok(page)
 }
 
-async fn demander(client: &reqwest::Client, hote: &str, debut: usize) -> anyhow::Result<Page> {
-    const SERVICE: &str = "urn:schemas-upnp-org:service:ContentDirectory:1";
+pub fn client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder().timeout(Duration::from_secs(10)).no_proxy().build()?)
+}
+
+pub fn echapper(t: &str) -> String {
+    t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Appel d'une action UPnP ; renvoie le XML de la réponse.
+pub async fn appeler(
+    client: &reqwest::Client, hote: &str, chemin: &str, service: &str, action: &str, args: &[(&str, &str)],
+) -> anyhow::Result<String> {
+    let urn = format!("urn:schemas-upnp-org:service:{service}:1");
+    let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", echapper(v))).collect();
     let corps = format!(
         "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" \
-         s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:Browse xmlns:u=\"{SERVICE}\">\
-         <ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter>\
-         <StartingIndex>{debut}</StartingIndex><RequestedCount>{PAGE}</RequestedCount><SortCriteria></SortCriteria>\
-         </u:Browse></s:Body></s:Envelope>"
+         s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{action} xmlns:u=\"{urn}\">{a}\
+         </u:{action}></s:Body></s:Envelope>"
     );
     let r = client
-        .post(format!("http://{hote}:1400/MediaServer/ContentDirectory/Control"))
+        .post(format!("http://{hote}:1400{chemin}"))
         .header("Content-Type", "text/xml; charset=\"utf-8\"")
-        .header("SOAPACTION", format!("\"{SERVICE}#Browse\""))
+        .header("SOAPACTION", format!("\"{urn}#{action}\""))
         .body(corps)
         .send()
-        .await?
-        .error_for_status()?;
-    lire_page(&r.text().await?)
+        .await?;
+    let (code, texte) = (r.status(), r.text().await?);
+    if !code.is_success() {
+        let upnp = valeur(&texte, "errorCode").unwrap_or_else(|| "?".into());
+        anyhow::bail!("{action} refusée par l'enceinte (HTTP {}, UPnP {upnp})", code.as_u16());
+    }
+    Ok(texte)
+}
+
+/// Texte du premier élément de ce nom.
+pub fn valeur(xml: &str, nom: &str) -> Option<String> {
+    let doc = Document::parse(xml).ok()?;
+    let n = doc.descendants().find(|n| n.tag_name().name() == nom)?;
+    Some(n.text().unwrap_or_default().to_string())
+}
+
+async fn demander(client: &reqwest::Client, hote: &str, debut: usize) -> anyhow::Result<Page> {
+    let (debut, page) = (debut.to_string(), PAGE.to_string());
+    let args = [
+        ("ObjectID", "Q:0"), ("BrowseFlag", "BrowseDirectChildren"), ("Filter", "*"), ("StartingIndex", &debut),
+        ("RequestedCount", &page), ("SortCriteria", ""),
+    ];
+    lire_page(&appeler(client, hote, "/MediaServer/ContentDirectory/Control", "ContentDirectory", "Browse", &args).await?)
 }
 
 /// Titres YouTube Music de la file, dans l'ordre, et nombre total d'éléments de la file.
 pub async fn file(hote: &str) -> anyhow::Result<(Vec<TitreService>, usize)> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
+    let client = client()?;
     let (mut titres, mut debut) = (Vec::new(), 0);
     loop {
         let p = demander(&client, hote, debut).await?;
