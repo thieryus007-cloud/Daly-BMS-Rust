@@ -90,6 +90,8 @@ genre = "chauffe-eau"
 mode = "santuario/em/water_heater/mode"
 temp_c = "santuario/em/water_heater/temp"
 cible_c = "santuario/em/water_heater/target"
+# État de la règle d’energy-manager (source appliquée, mode de ses propres règles, verrou), JSON retenu.
+regle = "santuario/em/water_heater/regle"
 power_w = "santuario/tasmota/tongou_B459B8/power"
 relais = "santuario/tasmota/tongou_B459B8/state"
 energie_jour_kwh = "santuario/tasmota/tongou_B459B8/energy_today"

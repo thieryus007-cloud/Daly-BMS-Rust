@@ -3161,6 +3161,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 16 + 3 * 11 + 28 + 7, "cas de test rejoués");
+        assert_eq!(cas, 19 + 3 * 11 + 28 + 7, "cas de test rejoués");
     }
 }

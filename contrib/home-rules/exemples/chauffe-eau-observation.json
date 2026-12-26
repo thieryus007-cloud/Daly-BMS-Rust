@@ -59,6 +59,26 @@
             "id": "mesures8",
             "key": "donnees_ok",
             "value": "objets.batterie.soc_pct != null and objets.batterie.power_w_moy_300s != null and objets.multiplus.ignore_ac_in != null"
+          },
+          {
+            "id": "mesures9",
+            "key": "regle_em",
+            "value": "objets.chauffe_eau.regle.regle_mode"
+          },
+          {
+            "id": "mesures10",
+            "key": "plafond_em",
+            "value": "objets.chauffe_eau.regle.plafond"
+          },
+          {
+            "id": "mesures11",
+            "key": "raison_em",
+            "value": "objets.chauffe_eau.regle.regle_raison"
+          },
+          {
+            "id": "mesures12",
+            "key": "source_em",
+            "value": "objets.chauffe_eau.regle.source"
           }
         ],
         "passThrough": true,
@@ -411,6 +431,11 @@
             "id": "decision2",
             "key": "raison_decision",
             "value": "plan_valide and plan_marche == false and voulu == 1 ? \"hors créneau du plan\" : (plan_valide and plan_marche and voulu == 1 ? \"créneau du plan\" : raison)"
+          },
+          {
+            "id": "decision3",
+            "key": "voulu_em",
+            "value": "plafond_em != null and voulu > plafond_em ? plafond_em : voulu"
           }
         ],
         "passThrough": true,
@@ -432,12 +457,12 @@
           {
             "id": "comparaison1",
             "key": "ecart",
-            "value": "voulu != mode_actuel"
+            "value": "regle_em != null ? voulu_em != regle_em : voulu != mode_actuel"
           },
           {
             "id": "comparaison2",
             "key": "note",
-            "value": "(reglages_em ? \"\" : \"réglages du programme (\" + reglages_texte + \") ; \") + (voulu != mode_actuel ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \"), relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + \" ; plan : \" + plan_texte"
+            "value": "(reglages_em ? \"\" : \"réglages du programme (\" + reglages_texte + \") ; \") + ((regle_em != null ? voulu_em != regle_em : voulu != mode_actuel) ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \")\" + (regle_em != null ? \", règle d'energy-manager \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][regle_em ?? 0] + \" (\" + (raison_em ?? \"\") + \")\" + (voulu_em != voulu ? \", verrou \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][plafond_em ?? 0] : \"\") : \"\") + \", relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + (source_em != null ? \" ; appliqué depuis \" + source_em : \"\") + \" ; plan : \" + plan_texte"
           },
           {
             "id": "mode_voulu",
@@ -515,7 +540,7 @@
   "santuario": {
     "id": "chauffe-eau-observation",
     "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
-    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu comparé au mode relu (parité avec energy-manager) ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié. Réglages (entrée reglage : soc_min, irradiance_min, cuve_max, turbo_entree, turbo_maintien, suivre_plan, des curseurs du programme) ; absents : valeurs d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %, plan suivi). Un réglage différent d'energy-manager est noté au journal (« réglages du programme (…) »).",
+    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu (plafonné par le verrou d'energy-manager) comparé à ce que donneraient les règles d'energy-manager (objet chauffe_eau, clé regle : santuario/em/water_heater/regle, regle_mode et plafond), parité des seuils même quand energy-manager applique la décision publiée ; sans cette clé, voulu comparé au mode relu ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié. Réglages (entrée reglage : soc_min, irradiance_min, cuve_max, turbo_entree, turbo_maintien, suivre_plan, des curseurs du programme) ; absents : valeurs d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %, plan suivi). Un réglage différent d'energy-manager est noté au journal (« réglages du programme (…) »).",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -1268,6 +1293,170 @@
           "raison_decision": "conditions OK",
           "mode_voulu": "HEAT_PUMP",
           "reglages_em": true
+        }
+      },
+      {
+        "nom": "energy-manager applique la décision (VACATION hors créneau, relu VACATION) : pas d'écart, sa règle donne HEAT_PUMP comme la table",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 0,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480,
+              "regle": {
+                "pilote": "automatismes",
+                "source": "automatismes",
+                "mode": 0,
+                "raison": "hors créneau du plan",
+                "regle_mode": 1,
+                "regle_raison": "conditions OK",
+                "plafond": null,
+                "retour": null
+              }
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "plan": {
+            "valide": true,
+            "marche": false,
+            "texte": "hors créneau, prochain à 12:15"
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "decision": 0,
+          "ecart": false,
+          "note": "identique : HEAT_PUMP voulu (conditions OK), règle d'energy-manager HEAT_PUMP (conditions OK), relu VACATION ; publié VACATION (hors créneau du plan) ; appliqué depuis automatismes ; plan : hors créneau, prochain à 12:15"
+        }
+      },
+      {
+        "nom": "verrou d'energy-manager après une coupure pour décharge : TURBO voulu plafonné HEAT_PUMP, comme sa règle : pas d'écart",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 97,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480,
+              "regle": {
+                "pilote": "automatismes",
+                "source": "automatismes",
+                "mode": 1,
+                "raison": "verrou après coupure pour décharge",
+                "regle_mode": 1,
+                "regle_raison": "verrou après coupure pour décharge",
+                "plafond": 1,
+                "retour": null
+              }
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 2,
+          "ecart": false,
+          "note": "identique : TURBO voulu (batterie pleine), règle d'energy-manager HEAT_PUMP (verrou après coupure pour décharge), verrou HEAT_PUMP, relu HEAT_PUMP ; appliqué depuis automatismes ; plan : plan non relié"
+        }
+      },
+      {
+        "nom": "règle d'energy-manager différente de la table (VACATION contre HEAT_PUMP) : écart",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480,
+              "regle": {
+                "pilote": "automatismes",
+                "source": "energy-manager",
+                "mode": 0,
+                "raison": "irradiance faible",
+                "regle_mode": 0,
+                "regle_raison": "irradiance faible",
+                "plafond": null,
+                "retour": "décision de home-rules absente"
+              }
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "voulu": 1,
+          "ecart": true
         }
       }
     ],

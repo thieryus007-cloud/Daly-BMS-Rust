@@ -535,6 +535,8 @@ async fn control_task(
     let mut last_change: Option<DateTime<Utc>> = None;
     // Source de la cible au cycle précédent et pilote configuré : changement journalisé.
     let mut last_source: Option<(decision::Pilote, &'static str)> = None;
+    // Dernier état de la règle publié pour home-rules (republié seulement s'il change).
+    let mut last_etat: Option<String> = None;
     let mut consecutive_fails: u32 = 0;
     let mut ticker = interval(Duration::from_secs(300));
     let mut guard = interval(Duration::from_secs(FAST_GUARD_SECS));
@@ -744,6 +746,18 @@ async fn control_task(
                 (Err(_), None) => info!("Water heater: pilote energy-manager — règles d'energy-manager"),
             }
             last_source = Some((cfg.pilote, source));
+        }
+        let etat = decision::etat_json(
+            cfg.pilote,
+            source,
+            (target_mode, reason.as_str()),
+            (rule_target, rule_reason),
+            lock.map(|(m, _)| m),
+            fallback.as_deref(),
+        );
+        if last_etat.as_deref() != Some(etat.as_str()) {
+            bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;
+            last_etat = Some(etat);
         }
         {
             let mut s = state.write().await;

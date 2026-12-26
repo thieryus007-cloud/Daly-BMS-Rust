@@ -12,6 +12,10 @@
 //! sinon retour automatique aux règles d'energy-manager. Les garde-fous restent appliqués
 //! quelle que soit la source : plafond du verrou de décharge, délai entre deux bascules,
 //! tolérance de démarrage, coupure rapide (toutes les 30 s).
+//!
+//! En retour, energy-manager publie, retenu et seulement quand il change, l'état de sa règle sur
+//! [`ETAT_TOPIC`] (voir [`etat_json`]) : home-rules compare sa table aux seuils d'energy-manager
+//! (`regle_mode`, plafond du verrou compris) et non au mode relu, qui suit la décision publiée.
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -31,6 +35,37 @@ pub enum Pilote {
     EnergyManager,
     /// Décision de home-rules, avec retour automatique aux règles si elle manque.
     Automatismes,
+}
+
+/// État de la règle du chauffe-eau, retenu, publié à chaque changement.
+pub const ETAT_TOPIC: &str = "santuario/em/water_heater/regle";
+
+/// État publié sur [`ETAT_TOPIC`]. Modes en 0 VACATION, 1 HEAT_PUMP, 2 TURBO (comme
+/// `santuario/em/water_heater/mode`) : `mode` et `raison` = cible appliquée par energy-manager
+/// depuis `source` (`automatismes` ou `energy-manager`) ; `regle_mode` et `regle_raison` = ce que
+/// donneraient ses propres règles (verrou compris) ; `plafond` = mode maximal du verrou après une
+/// coupure pour décharge (null sans verrou) ; `retour` = raison du retour aux règles
+/// d'energy-manager quand le pilote est `automatismes` (null sinon). Aucun horodatage : le texte ne
+/// change qu'avec l'état, donc home-rules ne reçoit un message qu'à un vrai changement.
+pub fn etat_json(
+    pilote: Pilote,
+    source: &str,
+    applique: (WaterHeaterMode, &str),
+    regle: (WaterHeaterMode, &str),
+    plafond: Option<WaterHeaterMode>,
+    retour: Option<&str>,
+) -> String {
+    serde_json::json!({
+        "pilote": pilote.as_str(),
+        "source": source,
+        "mode": applique.0.to_venus_state(),
+        "raison": applique.1,
+        "regle_mode": regle.0.to_venus_state(),
+        "regle_raison": regle.1,
+        "plafond": plafond.map(WaterHeaterMode::to_venus_state),
+        "retour": retour,
+    })
+    .to_string()
 }
 
 impl Pilote {
@@ -142,6 +177,41 @@ pub async fn task(topic: String, bus: AppBus, dernier: Dernier) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etat_publie_pour_home_rules() {
+        let v: serde_json::Value = serde_json::from_str(&etat_json(
+            Pilote::Automatismes,
+            "automatismes",
+            (WaterHeaterMode::Vacation, "hors créneau du plan"),
+            (WaterHeaterMode::HeatPump, "verrou après coupure pour décharge"),
+            Some(WaterHeaterMode::HeatPump),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "pilote": "automatismes", "source": "automatismes", "mode": 0,
+                "raison": "hors créneau du plan", "regle_mode": 1,
+                "regle_raison": "verrou après coupure pour décharge", "plafond": 1, "retour": null,
+            })
+        );
+        let retour = etat_json(
+            Pilote::Automatismes,
+            "energy-manager",
+            (WaterHeaterMode::Turbo, "batterie pleine"),
+            (WaterHeaterMode::Turbo, "batterie pleine"),
+            None,
+            Some("décision de home-rules absente"),
+        );
+        let v: serde_json::Value = serde_json::from_str(&retour).unwrap();
+        assert_eq!((v["mode"].as_i64(), v["regle_mode"].as_i64(), v["plafond"].is_null()), (Some(2), Some(2), true));
+        assert_eq!(v["retour"], "décision de home-rules absente");
+        assert_eq!(retour, etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
+            (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente")),
+            "même état, même texte : aucune republication");
+    }
 
     fn message(valeur: &str, etat: &str, ts: DateTime<Utc>) -> Vec<u8> {
         serde_json::json!({
