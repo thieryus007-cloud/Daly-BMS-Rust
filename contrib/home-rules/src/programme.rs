@@ -81,7 +81,7 @@ const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "Les
 /// Blocs du service.
 pub const BLOCS_SANTUARIO: &[&str] = &[
     "Entree", "Plan", "Action", "Notification", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
-    "DecisionTable",
+    "DecisionTable", "Publication",
 ];
 /// Période de publication d'une décision inchangée (bloc `Decision`) : energy-manager la
 /// tient pour périmée après quelques périodes sans nouvelle publication.
@@ -828,6 +828,66 @@ impl Block for Decision {
                 self.publications.set((self.n as f64).into());
             }
             Err(e) => tracing::warn!("programme {programme} : décision non remise au service ({e})"),
+        }
+    }
+}
+
+/// Publication d'un document sur un sujet MQTT autorisé par la configuration
+/// (`[publication] sujets`) : `sujet` (fixe), `valeur` (objet JSON écrit en texte, comme les
+/// sorties d'une table), `valide` (facultatif : faux → rien n'est remis). Remise au service à
+/// chaque changement et toutes les `PERIODE_DECISION_MS` ; le service la publie, retenue, si
+/// l'automatisme est actif et si le document diffère de celui retenu sur le sujet ; en
+/// observation, il journalise l'écart avec le document retenu. `publications` : nombre de
+/// remises depuis le chargement.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Publication {
+    #[input(kind = "Str")]
+    pub sujet: InputImpl,
+    #[input(kind = "Null")]
+    pub valeur: InputImpl,
+    #[input(kind = "Bool")]
+    pub valide: InputImpl,
+    #[output(kind = "Number")]
+    pub publications: OutputImpl,
+    derniere: Option<Json>,
+    derniere_ms: u64,
+    n: u64,
+}
+
+impl Block for Publication {
+    async fn execute(&mut self) {
+        if self.derniere_ms == 0 && self.n == 0 {
+            self.publications.set(0.0.into());
+        }
+        self.wait_on_inputs(Duration::from_secs(5)).await;
+        if !ARME.load(Ordering::Relaxed) || booleen(self.valide.value()) == Some(false) {
+            return;
+        }
+        let Some(sujet) = chaine(self.sujet.value()).filter(|s| !s.trim().is_empty()) else { return };
+        let valeur = match self.valeur.value() {
+            None | Some(Value::Null) => return,
+            Some(v) => valeur_decision(v),
+        };
+        if !valeur.is_object() {
+            return;
+        }
+        let maintenant = maintenant_ms();
+        let change = self.derniere.as_ref() != Some(&valeur);
+        if !change && maintenant.saturating_sub(self.derniere_ms) < PERIODE_DECISION_MS {
+            return;
+        }
+        let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
+        match remettre(Message::Publication { id: programme.clone(), sujet, valeur: valeur.clone(), change }) {
+            Ok(()) => {
+                self.derniere = Some(valeur);
+                self.derniere_ms = maintenant;
+                self.n += 1;
+                self.publications.set((self.n as f64).into());
+            }
+            Err(e) => tracing::warn!("programme {programme} : publication non remise au service ({e})"),
         }
     }
 }
@@ -1666,6 +1726,7 @@ fn enregistrer_blocs() -> Result<(), String> {
         e("Action", registry::register::<Action>())?;
         e("Notification", registry::register::<Notification>())?;
         e("Decision", registry::register::<Decision>())?;
+        e("Publication", registry::register::<Publication>())?;
         e("OnDelayP", registry::register::<OnDelayP>())?;
         e("OffDelayP", registry::register::<OffDelayP>())?;
         e("OneShotP", registry::register::<OneShotP>())?;
@@ -1757,6 +1818,7 @@ const ENTREES_REQUISES: &[(&str, &str, &[&str])] = &[
     ("santuario", "Action", &["declencher"]),
     ("santuario", "Notification", &["declencher", "message"]),
     ("santuario", "Decision", &["valeur"]),
+    ("santuario", "Publication", &["valeur"]),
 ];
 
 fn entree_fixe<'a>(b: &'a Json, broche: &str) -> Option<&'a Json> {
@@ -1815,6 +1877,18 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
             let id = meta.resoudre(a).ok_or_else(|| format!("bloc « {} » : rôle « {a} » non défini dans « objets »", nom_bloc(b, k)))?;
             if !id.chars().all(|c| c.is_ascii_alphanumeric() || ":_.-".contains(c)) {
                 return Err(format!("bloc « {} » : appareil « {id} » : lettres, chiffres et « :_.- » seulement", nom_bloc(b, k)));
+            }
+        }
+        if lib == "santuario" && nom == "Publication" {
+            if cibles.iter().any(|(t, broche)| t == k && broche == "sujet") {
+                return Err(format!("bloc « {} » : « sujet » doit être fixe, pas relié", nom_bloc(b, k)));
+            }
+            let s = entree_fixe(b, "sujet")
+                .and_then(Json::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| format!("bloc « {} » : « sujet » absent", nom_bloc(b, k)))?;
+            if s.contains(['+', '#']) {
+                return Err(format!("bloc « {} » : sujet « {s} » avec un joker", nom_bloc(b, k)));
             }
         }
         if lib == "santuario" && nom == "Plan" {
@@ -2295,6 +2369,18 @@ mod tests {
         }
     }
 
+    /// Prochaine publication du programme `prog` : (sujet, document, changé).
+    async fn publication(rx: &mut mpsc::Receiver<Message>, prog: &str, delai: Duration) -> Option<(String, Json, bool)> {
+        let fin = tokio::time::Instant::now() + delai;
+        loop {
+            match tokio::time::timeout_at(fin, rx.recv()).await {
+                Ok(Some(Message::Publication { id, sujet, valeur, change })) if id == prog => return Some((sujet, valeur, change)),
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    }
+
     /// Prochaine notification de programme : (programme, message, déclencheur).
     async fn notification(rx: &mut mpsc::Receiver<Message>, delai: Duration) -> Option<(String, String, Json)> {
         let fin = tokio::time::Instant::now() + delai;
@@ -2644,6 +2730,113 @@ mod tests {
         assert_eq!(direct["blocks"][&d]["outputs"]["publications"]["value"], json!(2));
         assert_eq!(direct["blocks"][&o]["outputs"]["publications"]["value"], json!(0));
         lm.arreter("dec").await;
+    }
+
+    #[test]
+    fn publication_analyse() {
+        let m: Meta = serde_json::from_value(json!({"id": "pub", "nom": "P", "etat": "actif", "objets": {}})).unwrap();
+        let b = |entrees: Json| json!({"version": 1, "blocks": {D: {"name": "Publication", "lib": "santuario", "inputs": entrees}}, "links": {}});
+        assert!(analyser(&b(json!({"sujet": {"value": "santuario/toshiba_rules/config"}, "valeur": {"value": "{}"}})), &m).is_ok());
+        assert!(analyser(&b(json!({"valeur": {"value": "{}"}})), &m).unwrap_err().contains("« sujet » absent"));
+        assert!(analyser(&b(json!({"sujet": {"value": "a/#"}, "valeur": {"value": "{}"}})), &m).unwrap_err().contains("joker"));
+        assert!(analyser(&b(json!({"sujet": {"value": "a/b"}})), &m).unwrap_err().contains("« valeur » ni reliée ni fixée"));
+        let mut relie = b(json!({"sujet": {"value": "a/b"}, "valeur": {"value": "{}"}}));
+        relie["blocks"][G] = json!({"name": "Not", "lib": "core", "inputs": {"in": {"value": true}}});
+        relie["links"] = Json::Object([lien(1, G, "out", D, "sujet")].into_iter().collect());
+        assert!(analyser(&relie, &m).unwrap_err().contains("« sujet » doit être fixe"));
+    }
+
+    /// Document remis au service : au chargement, au changement ; pas de répétition avant la
+    /// période ; texte qui n'est pas un objet JSON, `valide` à faux : rien.
+    #[tokio::test]
+    async fn publication_remise() {
+        fixer_demarrage_ms(0);
+        armer();
+        let mut rx = canal().lock().await;
+        let m: Meta = serde_json::from_value(json!({"id": "pub", "nom": "P", "objets": {"src": "test:pub"}})).unwrap();
+        let u = |k: u32| format!("00000000-0000-4000-8556-{k:012}");
+        let (e, p, x, o) = (u(1), u(3), u(4), u(5));
+        let mut blocs = serde_json::Map::new();
+        blocs.insert(e.clone(), json!({"name": "Entree", "lib": "santuario", "inputs": {"objet": {"value": "src"}, "cle": {"value": "budget"}}}));
+        blocs.insert(p.clone(), json!({"name": "Publication", "lib": "santuario", "inputs": {"sujet": {"value": "essai/config"}}}));
+        blocs.insert(x.clone(), json!({"name": "Publication", "lib": "santuario", "inputs": {"sujet": {"value": "essai/texte"}, "valeur": {"value": "pas un objet"}}}));
+        blocs.insert(o.clone(), json!({"name": "Publication", "lib": "santuario", "inputs": {
+            "sujet": {"value": "essai/faux"}, "valeur": {"value": "{\"a\": 1}"}, "valide": {"value": false}}}));
+        let lien = |k: u32, s: &str, sp: &str, t: &str, tp: &str| {
+            let id = format!("00000000-0000-4000-9556-{k:012}");
+            (id.clone(), json!({"id": id, "sourceBlockUuid": s, "targetBlockUuid": t, "sourceBlockPinName": sp, "targetBlockPinName": tp}))
+        };
+        let liens: serde_json::Map<String, Json> = [lien(1, &e, "texte", &p, "valeur")].into_iter().collect();
+        let prog = json!({"version": 1, "blocks": blocs, "links": liens});
+        let uuids = analyser(&prog, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        objet("test:pub", json!({"budget": "{\"budget_w\": 900}"}));
+        lm.charger("pub", preparer(&prog, &m.objets), uuids, Vec::new(), Vec::new()).await.unwrap();
+        let (sujet, valeur, change) = publication(&mut rx, "pub", Duration::from_secs(8)).await.expect("document au chargement");
+        assert_eq!((sujet.as_str(), valeur, change), ("essai/config", json!({"budget_w": 900}), true));
+        assert!(publication(&mut rx, "pub", Duration::from_millis(2500)).await.is_none(), "ni répétition, ni texte, ni « valide » à faux");
+        objet("test:pub", json!({"budget": "{\"budget_w\": 1000}"}));
+        let (_, valeur, change) = publication(&mut rx, "pub", Duration::from_secs(8)).await.expect("document changé");
+        assert_eq!((valeur, change), (json!({"budget_w": 1000}), true));
+        let direct = lm.lire("pub").await.unwrap();
+        assert_eq!(direct["blocks"][&p]["outputs"]["publications"]["value"], json!(2));
+        assert_eq!(direct["blocks"][&x]["outputs"]["publications"]["value"], json!(0));
+        assert_eq!(direct["blocks"][&o]["outputs"]["publications"]["value"], json!(0));
+        lm.arreter("pub").await;
+    }
+
+    /// L'exemple livré des réglages Toshiba : curseurs, listes et créneaux de la table → la
+    /// configuration en service le 26/12/2026 (premier cas de test de la table), remise pour
+    /// santuario/toshiba_rules/config ; budget hors plage : rien ; budget changé : remise.
+    #[tokio::test]
+    async fn exemple_toshiba_reglages() {
+        fixer_demarrage_ms(0);
+        armer();
+        let zen = Moteur::demarrer().unwrap();
+        brancher_zen(zen);
+        let mut rx = canal().lock().await;
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
+        let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
+        let roles = json!({"s31": "test:reglage31", "s32": "test:reglage32", "s33": "test:reglage33"});
+        let mut ft = lire("toshiba-reglages.json");
+        let attendu = ft["santuario"]["tests"][0]["attendu"]["config"].clone();
+        ft["santuario"]["objets"] = roles.clone();
+        let a = crate::automatisme::analyser(ft).unwrap();
+        let table = Arc::new(TableRef {
+            id: a.meta.id.clone(), version: 1, nom: a.meta.nom.clone(), etat: a.meta.etat.nom().into(),
+            contenu: Arc::new(a.contenu.clone()), empreinte: a.empreinte,
+        });
+        let mut f = lire("toshiba-reglages-programme.json");
+        f["santuario"]["objets"] = roles;
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let mut p = f["programme"].take();
+        let (mut dt, mut budget) = (String::new(), String::new());
+        for (k, b) in p["blocks"].as_object_mut().unwrap() {
+            match b["name"].as_str() {
+                Some("DecisionTable") => dt = k.clone(),
+                Some("Slider") if b["label"].as_str().is_some_and(|l| l.starts_with("Budget")) => budget = k.clone(),
+                _ => {}
+            }
+        }
+        assert!(!dt.is_empty() && !budget.is_empty(), "blocs de l'exemple");
+        for u in ["31", "32", "33"] {
+            objet(&format!("test:reglage{u}"), json!({"reglage": {"priority": 1, "slots": [], "mode": "auto", "suspended": null}}));
+        }
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("toshiba-reglages-lm", preparer(&p, &m.objets), blocs, vec![(Uuid::parse_str(&dt).unwrap(), table)], Vec::new()).await.unwrap();
+        let (sujet, valeur, change) = publication(&mut rx, "toshiba-reglages-lm", Duration::from_secs(10)).await.expect("configuration au chargement");
+        assert_eq!((sujet.as_str(), change), ("santuario/toshiba_rules/config", true));
+        assert!(crate::automatisme::egaux(&valeur, &attendu), "{valeur}");
+        let curseur = Uuid::parse_str(&budget).unwrap();
+        ecrire_consigne(&curseur, "Slider", json!(50));
+        assert!(publication(&mut rx, "toshiba-reglages-lm", Duration::from_millis(4000)).await.is_none(), "budget hors plage : rien");
+        let d = lm.lire("toshiba-reglages-lm").await.unwrap();
+        assert_eq!(d["blocks"][&dt]["outputs"]["out1"]["value"], json!(false), "{d}");
+        ecrire_consigne(&curseur, "Slider", json!(1000));
+        let (_, valeur, change) = publication(&mut rx, "toshiba-reglages-lm", Duration::from_secs(8)).await.expect("budget changé");
+        assert!(change && crate::automatisme::egaux(&valeur["budget_w"], &json!(1000)), "{valeur}");
+        lm.arreter("toshiba-reglages-lm").await;
     }
 
     fn plan_essai(emis: i64, debut: i64, fin: i64, creneaux: Json) -> Json {
@@ -3086,7 +3279,7 @@ mod tests {
 
     /// Critère de la phase 2 : une table évaluée par un bloc `DecisionTable` donne les mêmes
     /// sorties que le graphe JDM seul, sur tous les cas de test des tables en service
-    /// (chauffe-eau, Shorai 31, 32, 33, décision Shorai, lave-linge). Objets donnés par la copie du catalogue (comme en
+    /// (chauffe-eau, Shorai 31, 32, 33, décision Shorai, lave-linge, réglages Toshiba). Objets donnés par la copie du catalogue (comme en
     /// service), le reste de l'entrée du cas de test par `contexte`.
     #[tokio::test]
     async fn table_comme_le_graphe_seul() {
@@ -3095,7 +3288,7 @@ mod tests {
         let lm = MoteurLm::demarrer().unwrap();
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let mut cas = 0;
-        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json"] {
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json", "toshiba-reglages.json"] {
             let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
             let table = Arc::new(TableRef {
                 id: a.meta.id.clone(),
@@ -3161,6 +3354,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 19 + 3 * 11 + 28 + 7, "cas de test rejoués");
+        assert_eq!(cas, 19 + 3 * 11 + 28 + 7 + 9, "cas de test rejoués");
     }
 }

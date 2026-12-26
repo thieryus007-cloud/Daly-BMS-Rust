@@ -272,3 +272,10 @@ sujet = "santuario/toshiba_rules/room/Shorai-31"
 objet = "matter:30"
 cle = "temperature_c"
 sujet = "santuario/toshiba_rules/room/Shorai-32"
+
+# Publication : sujets où un bloc « Publication » d'un programme peut publier un document
+# (retenu). Le service suit le document retenu sur chacun : un programme actif ne publie que
+# s'il diffère ; en observation, l'écart est journalisé. Configuration des règles Toshiba lue
+# par energy-manager, composée par toshiba-reglages-programme (table toshiba-reglages).
+[publication]
+sujets = ["santuario/toshiba_rules/config"]

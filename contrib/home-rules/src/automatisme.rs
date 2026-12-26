@@ -398,8 +398,10 @@ pub fn comparer(attendu: &Value, actions: &[Value], sortie: &Value) -> Result<()
     }
     if let Some(att) = attendu.as_object() {
         for (k, v) in att.iter().filter(|(k, _)| k.as_str() != "actions") {
+            // Une sortie nulle n'est pas écrite par le moteur : attendu nul = clé absente.
             match sortie.get(k) {
                 Some(w) if egaux(v, w) => {}
+                None if v.is_null() => {}
                 autre => return Err(format!("« {k} » : attendu {v}, obtenu {}", autre.cloned().unwrap_or(Value::Null))),
             }
         }
@@ -512,5 +514,7 @@ mod tests {
         assert!(comparer(&att, &prod, &json!({"note": "y"})).is_err());
         assert!(comparer(&att, &[], &json!({"note": "x"})).is_err());
         assert!(comparer(&json!({"actions": []}), &prod, &json!({})).is_err());
+        assert_eq!(comparer(&json!({"doc": null}), &[], &json!({"note": "x"})), Ok(()), "nul attendu, clé absente");
+        assert!(comparer(&json!({"doc": null}), &[], &json!({"doc": 1})).is_err());
     }
 }

@@ -4,13 +4,17 @@ Moteur de règles de la maison sur le Pi5 : chaque automatisme est un graphe de 
 GoRules (format JDM, crate `zen-engine` 2.1.8), déclenché par les états et les appuis publiés
 sur MQTT par `matter-gateway` et `ble-gateway`, et par les objets en lecture seule décrits dans
 la configuration (`[[objets_mqtt]]` : énergie Victron, chauffe-eau, irradiance, climatiseurs ;
-`[mppt]` : chargeurs solaires réunis ; `[[relais]]` : valeurs republiées sur MQTT, voir
+`[mppt]` : chargeurs solaires réunis ; `[[relais]]` : valeurs republiées sur MQTT ;
+`[publication] sujets` : sujets où un bloc `Publication` publie un document, voir
 `config.example.toml`). Un automatisme = un fichier
 JSON (le graphe et la clé `santuario` : rôles, déclencheurs, état, tests), écrit à la main ou
 dans l'éditeur. Un automatisme peut aussi être un programme Logic-Mesh (crate `logic-mesh`
 2.1.1 : blocs reliés qui tournent en continu, clé `programme`), avec les mêmes garde-fous,
 états et journal ; son bloc `DecisionTable` évalue une version d'un graphe comme table de
-décision : contrat dans TRANSITION § 5, exemple `exemples/bouilloire-programme.json`.
+décision : contrat dans TRANSITION § 5, exemple `exemples/bouilloire-programme.json`. Son
+bloc `Publication` publie un document composé par une table (exemple
+`exemples/toshiba-reglages-programme.json` : la configuration des règles Toshiba lue par
+energy-manager).
 
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)

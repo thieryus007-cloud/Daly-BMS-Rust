@@ -41,6 +41,22 @@ const SILENCE_DECISION_MS: i64 = 5 * 60_000;
 /// Republication d'une valeur inchangée par un relais (`[[relais]]`) : au plus toutes les minutes.
 const RELAIS_INCHANGE_MS: i64 = 60_000;
 
+/// Document comparé par un bloc `Publication` : nombres entiers sans décimale (`900.0` = `900`),
+/// clés à `null` retirées des objets (une valeur nulle vaut une valeur absente).
+fn normaliser_document(v: &Value) -> Value {
+    match v {
+        Value::Object(o) => Value::Object(
+            o.iter().filter(|(_, x)| !x.is_null()).map(|(k, x)| (k.clone(), normaliser_document(x))).collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(normaliser_document).collect()),
+        Value::Number(n) => match n.as_f64() {
+            Some(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => json!(f as i64),
+            _ => v.clone(),
+        },
+        _ => v.clone(),
+    }
+}
+
 /// Faut-il publier `valeur` sur un relais dont la dernière publication est `dernier` ?
 fn relais_du(dernier: Option<&(String, i64)>, valeur: &str, maintenant_ms: i64) -> bool {
     match dernier {
@@ -62,6 +78,9 @@ pub enum Message {
     /// Décision d'un bloc `Decision` (thread `moteur-lm`), à publier sur MQTT ; `change` :
     /// valeur ou raison différente de la publication précédente (journalisée).
     Decision { id: String, appareil: String, valeur: Value, raison: Option<String>, change: bool },
+    /// Document d'un bloc `Publication` (thread `moteur-lm`), à publier sur un sujet autorisé ;
+    /// `change` : document différent de la remise précédente.
+    Publication { id: String, sujet: String, valeur: Value, change: bool },
     /// Évaluation d'une table par un bloc `DecisionTable`, à journaliser (sorties changées).
     Table {
         id: String,
@@ -328,6 +347,10 @@ pub struct Runtime {
     mqtt: Option<rumqttc::AsyncClient>,
     /// Dernière publication de chaque relais : sujet → (valeur, instant en ms).
     relais_publies: HashMap<String, (String, i64)>,
+    /// Document retenu sur chaque sujet de `[publication] sujets`, tel que reçu du broker.
+    documents_retenus: HashMap<String, Value>,
+    /// Dernier constat journalisé par (programme, sujet) d'un bloc `Publication`.
+    constats_publication: HashMap<(String, String), String>,
     catalogue: Catalogue,
     /// Objets MQTT de la configuration (énergie, chauffe-eau, Toshiba…), en lecture seule.
     sources: Sources,
@@ -389,6 +412,8 @@ impl Runtime {
             executeur,
             mqtt,
             relais_publies: HashMap::new(),
+            documents_retenus: HashMap::new(),
+            constats_publication: HashMap::new(),
             catalogue: Catalogue::new(),
             sources,
             lieux,
@@ -477,6 +502,7 @@ impl Runtime {
                 }
                 Message::Programme { id, actions, declencheur } => self.action_programme(&id, actions, declencheur).await,
                 Message::Notification { id, message, declencheur } => self.notification_programme(&id, &message, declencheur).await,
+                Message::Publication { id, sujet, valeur, change } => self.publication_programme(&id, &sujet, valeur, change).await,
                 Message::Decision { id, appareil, valeur, raison, change } => {
                     self.decision_programme(&id, &appareil, valeur, raison, change).await;
                 }
@@ -498,6 +524,16 @@ impl Runtime {
     // ── MQTT ───────────────────────────────────────────────────────────────────────────
 
     async fn mqtt_recu(&mut self, sujet: &str, charge: &[u8]) {
+        if self.config.publication.sujets.iter().any(|s| s == sujet) {
+            match serde_json::from_slice::<Value>(charge) {
+                Ok(v) if !charge.is_empty() => {
+                    self.documents_retenus.insert(sujet.to_string(), v);
+                }
+                _ => {
+                    self.documents_retenus.remove(sujet);
+                }
+            }
+        }
         let parties: Vec<&str> = sujet.split('/').collect();
         let maintenant_s = maintenant_ms() / 1000;
         match parties.as_slice() {
@@ -1371,6 +1407,54 @@ impl Runtime {
         }
     }
 
+    /// Document d'un bloc `Publication` : publié, retenu, sur un sujet de `[publication] sujets`
+    /// si l'automatisme est actif et que le document diffère de celui retenu ; en observation,
+    /// écart journalisé. Un constat n'est journalisé que s'il change ; une publication l'est
+    /// toujours.
+    async fn publication_programme(&mut self, id: &str, sujet: &str, valeur: Value, change: bool) {
+        let Some(aut) = self.auts.get(id) else { return };
+        let etat = aut.a.meta.etat;
+        if aut.a.genre != Genre::Programme || etat == Etat::Inactif || aut.suspendu.is_some() {
+            return;
+        }
+        let declencheur = json!({"type": "publication", "sujet": sujet, "change": change});
+        let cle = (id.to_string(), sujet.to_string());
+        if !self.config.publication.sujets.iter().any(|s| s == sujet) {
+            let note = format!("publication sur « {sujet} » refusée : sujet absent de [publication] sujets");
+            if self.constats_publication.insert(cle, note.clone()).as_deref() != Some(note.as_str()) {
+                self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), Some(&note), None, None);
+                self.alerter(id, &format!("publication-refusee:{sujet}"), &note).await;
+            }
+            return;
+        }
+        let retenu = self.documents_retenus.get(sujet).map(normaliser_document);
+        let doc = normaliser_document(&valeur);
+        let identique = retenu.as_ref() == Some(&doc);
+        let ecart = match &retenu {
+            None => "aucun document retenu sur le sujet".to_string(),
+            Some(r) => socle::diff::diff_json(r, &doc, 20),
+        };
+        let note = match (etat, identique) {
+            (_, true) => format!("identique au document retenu sur {sujet}"),
+            (Etat::Actif, false) => {
+                let Some(c) = &self.mqtt else { return };
+                if let Err(e) = c.try_publish(sujet.to_string(), rumqttc::QoS::AtLeastOnce, true, valeur.to_string()) {
+                    tracing::warn!("{id} : publication sur {sujet} non faite ({e})");
+                    return;
+                }
+                self.documents_retenus.insert(sujet.to_string(), valeur.clone());
+                let note = format!("publié sur {sujet} : {ecart}");
+                self.constats_publication.insert(cle, note.clone());
+                self.journal.execution(id, etat.nom(), &declencheur, None, Some(&valeur), &json!([]), Some(&note), None, None);
+                return;
+            }
+            (_, false) => format!("observation : écart avec le document retenu sur {sujet} : {ecart}"),
+        };
+        if self.constats_publication.insert(cle, note.clone()).as_deref() != Some(note.as_str()) {
+            self.journal.execution(id, etat.nom(), &declencheur, None, Some(&valeur), &json!([]), Some(&note), None, None);
+        }
+    }
+
     /// Programmes prioritaires chargés dont une décision n'est plus publiée : alerte (une
     /// fois, puis rétablissement signalé à la publication suivante).
     async fn surveiller_decisions(&mut self) {
@@ -2031,7 +2115,17 @@ enum Mode {
 
 #[cfg(test)]
 mod tests_relais {
-    use super::relais_du;
+    use super::{normaliser_document, relais_du};
+    use serde_json::json;
+
+    #[test]
+    fn document_normalise_pour_la_comparaison() {
+        let retenu = json!({"budget_w": 900.0, "units": {"Shorai-33": {"suspended": null, "slots": [{"at": "00:00", "action": "off"}]}}});
+        let compose = json!({"budget_w": 900, "units": {"Shorai-33": {"slots": [{"action": "off", "at": "00:00"}]}}});
+        assert_eq!(normaliser_document(&retenu), normaliser_document(&compose));
+        assert_ne!(normaliser_document(&json!({"budget_w": 900.5})), normaliser_document(&json!({"budget_w": 900})));
+        assert_ne!(normaliser_document(&json!({"slots": [1, 2]})), normaliser_document(&json!({"slots": [2, 1]})), "ordre des créneaux");
+    }
 
     #[test]
     fn relais_publie_au_changement_et_chaque_minute() {

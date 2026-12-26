@@ -200,6 +200,9 @@ sujets des passerelles et de home-rules refusés. En service : Temperature-31 �
 `santuario/toshiba_rules/room/Shorai-31`, Temperature-32 → `…/Shorai-32` (energy-manager,
 daly-bms-server).
 
+`[publication] sujets` : sujets où un bloc `Publication` peut publier (mêmes refus que les
+relais, et jamais le sujet d'un relais) ; ces sujets sont aussi suivis (document retenu).
+
 | Objet | Valeurs principales |
 |---|---|
 | `victron:smartshunt` (batterie 274) | `soc_pct`, `power_w`, `current_a`, `voltage_v`, `time_to_go_s`, `power_w_moy_60s`, `power_w_moy_300s` |
@@ -248,7 +251,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations, noms choisis des appareils ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Plan`, `Action`, `Notification` (remise au service : `Message::Notification`), `Decision`, `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Plan`, `Action`, `Notification` (remise au service : `Message::Notification`), `Decision`, `Publication` (`Message::Publication`, document comparé au document retenu dans `runtime.rs`), `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
 | `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries, état des blocs à mémoire (`etats_blocs`) |
@@ -404,6 +407,22 @@ minimale entre deux bascules de régulation, préparation et garde-fous du chauf
 décision d'une unité mise en `automatismes` dans `toshiba_ac.pilotes`, si `etat` = `actif` et si
 elle a au plus 180 s, à la place de son créneau (garde-fous de la règle gardés) ; sinon son
 créneau (retour automatique, toshiba-mise-en-service-shorai.md § 8.2).
+
+**Bloc `Publication`** (phase 9 du socle) : `sujet` (fixe, sans joker), `valeur` (objet JSON
+écrit en texte, comme une sortie de `DecisionTable` ; nul ou autre chose qu'un objet → rien),
+`valide` (faux → rien) → `publications`. Remis au service à chaque changement et toutes les
+60 s. Le service n'accepte que les sujets de `[publication] sujets` (autre sujet : une entrée
+au journal et une alerte, rien publié). Il s'abonne à ces sujets et garde le document retenu
+de chacun. Il compare après normalisation : entiers sans décimale (`900.0` = `900`), clés
+nulles retirées (nul = absent), ordre des tableaux gardé. Programme actif : publication
+retenue, QoS 1, seulement si le document diffère (une entrée au journal avec l'écart).
+Observation : rien publié ; une entrée au journal à chaque changement de constat (« identique
+au document retenu » ou « observation : écart … »). Inactif ou suspendu : rien. En place :
+`toshiba-reglages-programme` → `santuario/toshiba_rules/config` (configuration des règles
+Toshiba lue par energy-manager et daly-bms-server), composée par la table `toshiba-reglages`
+(créneaux des trois unités, une table par unité ; saison, budget, délais, pilotage et priorité
+depuis les curseurs et listes du programme ; contrôles d'energy-manager : une configuration
+non conforme donne `config_publiee` nul, donc rien publié).
 
 **Bloc `Plan`** (phase 6 du socle) : lit le plan d'un appareil publié par le planificateur,
 retenu, sur `santuario/plan/<appareil>` (schéma `santuario.plan.appareil/1` :

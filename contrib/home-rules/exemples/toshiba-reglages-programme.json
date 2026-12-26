@@ -1,0 +1,487 @@
+{
+  "santuario": {
+    "id": "toshiba-reglages-programme",
+    "nom": "Toshiba : réglages des règles publiés pour energy-manager",
+    "description": "Remplace l'onglet « Règles (automatique) » de la page Toshiba : saison d'hiver, budget de l'unité extérieure, seuil de démarrage, stabilisation, arrêt minimal, pilotage (automatique, observation, manuel) et priorité de chaque unité réglés ici ; créneaux dans la table toshiba-reglages (une table par unité). La table compose la configuration au schéma d'energy-manager et la contrôle ; le bloc Publication la publie, retenue, sur santuario/toshiba_rules/config quand le programme est actif et qu'elle diffère de celle retenue (en observation : écart journalisé, rien publié). Une configuration non conforme n'est jamais publiée.",
+    "etat": "observation",
+    "objets": {
+      "s31": "toshiba:Shorai-31",
+      "s32": "toshiba:Shorai-32",
+      "s33": "toshiba:Shorai-33"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "blocks": {
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32": {
+        "name": "DecisionTable",
+        "lib": "santuario",
+        "label": "Configuration des règles (table toshiba-reglages)",
+        "inputs": {
+          "table": {
+            "value": "toshiba-reglages"
+          },
+          "version": {
+            "value": 1
+          },
+          "objets": {
+            "value": "s31, s32, s33"
+          },
+          "entrees": {
+            "value": "reglages.hiver_debut, reglages.hiver_fin, reglages.budget_w, reglages.demarrage_sous_w, reglages.stabilisation_min, reglages.arret_min_min, reglages.mode_31, reglages.priorite_31, reglages.mode_32, reglages.priorite_32, reglages.mode_33, reglages.priorite_33"
+          },
+          "sorties": {
+            "value": "config_publiee, valide, erreur, resume"
+          },
+          "journal": {
+            "value": "valide, erreur, resume"
+          }
+        },
+        "position": {
+          "x": 700,
+          "y": 120
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0a": {
+        "name": "Input",
+        "lib": "santuario",
+        "label": "Début de l'hiver (MM-JJ)",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "editor": {
+          "widget": {
+            "kind": "Input",
+            "config": {
+              "value": "11-01"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0b": {
+        "name": "Input",
+        "lib": "santuario",
+        "label": "Fin de l'hiver (MM-JJ, incluse)",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 110
+        },
+        "editor": {
+          "widget": {
+            "kind": "Input",
+            "config": {
+              "value": "04-30"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0c": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Budget de l'unité extérieure (moyenne 15 min)",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 220
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 900,
+              "min": 300,
+              "max": 3000,
+              "step": 50,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0d": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Démarrage d'une unité seulement sous",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 330
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 750,
+              "min": 0,
+              "max": 3000,
+              "step": 50,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0e": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Stabilisation entre deux changements",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 440
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 15,
+              "min": 1,
+              "max": 120,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0f": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Arrêt minimal d'une unité délestée",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 550
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 30,
+              "min": 1,
+              "max": 240,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b10": {
+        "name": "ComboBox",
+        "lib": "santuario",
+        "label": "Shorai-31 (chambre 1) : pilotage",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "editor": {
+          "widget": {
+            "kind": "ComboBox",
+            "config": {
+              "value": "automatique",
+              "items": "automatique, observation, manuel"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b11": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Shorai-31 (chambre 1) : priorité (1 = la plus prioritaire)",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 110
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 2,
+              "min": 1,
+              "max": 3,
+              "step": 1,
+              "unit": ""
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b12": {
+        "name": "ComboBox",
+        "lib": "santuario",
+        "label": "Shorai-32 (chambre 2) : pilotage",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 220
+        },
+        "editor": {
+          "widget": {
+            "kind": "ComboBox",
+            "config": {
+              "value": "automatique",
+              "items": "automatique, observation, manuel"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b13": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Shorai-32 (chambre 2) : priorité (1 = la plus prioritaire)",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 330
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 1,
+              "min": 1,
+              "max": 3,
+              "step": 1,
+              "unit": ""
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b14": {
+        "name": "ComboBox",
+        "lib": "santuario",
+        "label": "Shorai-33 (cuisine) : pilotage",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 440
+        },
+        "editor": {
+          "widget": {
+            "kind": "ComboBox",
+            "config": {
+              "value": "automatique",
+              "items": "automatique, observation, manuel"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b15": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Shorai-33 (cuisine) : priorité (1 = la plus prioritaire)",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 550
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 3,
+              "min": 1,
+              "max": 3,
+              "step": 1,
+              "unit": ""
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3c": {
+        "name": "Publication",
+        "lib": "santuario",
+        "label": "Configuration publiée pour energy-manager",
+        "inputs": {
+          "sujet": {
+            "value": "santuario/toshiba_rules/config"
+          }
+        },
+        "position": {
+          "x": 1050,
+          "y": 0
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3d": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Configuration conforme",
+        "inputs": {},
+        "position": {
+          "x": 1050,
+          "y": 140
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "conforme (contrôles d'energy-manager)",
+              "color": "#27ae60"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3e": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Contrôle",
+        "inputs": {},
+        "position": {
+          "x": 1050,
+          "y": 260
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3f": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Réglages en vigueur",
+        "inputs": {},
+        "position": {
+          "x": 1050,
+          "y": 380
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b40": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Remises au service (depuis le chargement)",
+        "inputs": {},
+        "position": {
+          "x": 1050,
+          "y": 500
+        },
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "remises",
+              "unit": ""
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b01": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b01",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0a",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in0"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b02": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b02",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0b",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in1"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b03": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b03",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0c",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in2"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b04": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b04",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0d",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in3"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b05": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b05",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0e",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in4"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b06": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b06",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b0f",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in5"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b07": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b07",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b10",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in6"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b08": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b08",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b11",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in7"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b09": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b09",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b12",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in8"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0a": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0a",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b13",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in9"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0b": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0b",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b14",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in10"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0c": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b0c",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b15",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "sourceBlockPinName": "out",
+        "targetBlockPinName": "in11"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b14": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b14",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3c",
+        "sourceBlockPinName": "out0",
+        "targetBlockPinName": "valeur"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b16": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b16",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3d",
+        "sourceBlockPinName": "out1",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b17": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b17",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3e",
+        "sourceBlockPinName": "out2",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b18": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b18",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b32",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3f",
+        "sourceBlockPinName": "out3",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b19": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f5b19",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b3c",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f4b40",
+        "sourceBlockPinName": "publications",
+        "targetBlockPinName": "in"
+      }
+    }
+  }
+}

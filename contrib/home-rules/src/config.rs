@@ -35,6 +35,18 @@ pub struct Config {
     /// lue sur un capteur Matter, pour energy-manager et daly-bms-server).
     #[serde(default)]
     pub relais: Vec<Relais>,
+    /// Sujets sur lesquels un bloc `Publication` peut publier un document (retenu).
+    #[serde(default)]
+    pub publication: PublicationCfg,
+}
+
+/// Sujets autorisés aux blocs `Publication` (configuration publiée pour energy-manager, par
+/// exemple `santuario/toshiba_rules/config`). Vide : aucune publication.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicationCfg {
+    #[serde(default)]
+    pub sujets: Vec<String>,
 }
 
 /// Une valeur d'objet republiée, retenue, sur un sujet MQTT : la valeur seule (`13.8`), à
@@ -311,12 +323,22 @@ impl Config {
             );
             anyhow::ensure!(sujets.insert(r.sujet.as_str()), "relais : sujet « {} » publié deux fois", r.sujet);
         }
+        for s in &self.publication.sujets {
+            anyhow::ensure!(!s.is_empty() && !s.contains(['+', '#']), "publication : sujet « {s} » vide ou avec un joker");
+            anyhow::ensure!(
+                !s.starts_with("santuario/matter/") && !s.starts_with("santuario/ble/")
+                    && !s.starts_with(&format!("{}/", self.mqtt.prefixe)),
+                "publication : sujet « {s} » réservé (passerelles, home-rules)"
+            );
+            anyhow::ensure!(sujets.insert(s.as_str()), "publication : sujet « {s} » déjà publié (relais ou doublon)");
+        }
         Ok(())
     }
 
-    /// Sujets MQTT des objets décrits dans la configuration (sans les pointeurs JSON).
+    /// Sujets MQTT des objets décrits dans la configuration (sans les pointeurs JSON) et sujets
+    /// de `[publication]` (document retenu, comparé avant de publier).
     pub fn sujets_objets(&self) -> Vec<String> {
-        let mut s = BTreeSet::new();
+        let mut s: BTreeSet<String> = self.publication.sujets.iter().cloned().collect();
         for o in &self.objets_mqtt {
             for sujet in o.valeurs.values().chain(o.disponibilite.iter()) {
                 s.insert(sujet.split('#').next().unwrap_or("").to_string());

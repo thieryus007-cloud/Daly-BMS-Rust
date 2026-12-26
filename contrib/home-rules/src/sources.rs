@@ -465,5 +465,16 @@ power_w = [60]
         }
         let double = format!("{base}{}{}", relais("a/b"), relais("a/b"));
         assert!(toml::from_str::<Config>(&double).unwrap().verifier().is_err());
+        // Sujets d'un bloc Publication : mêmes réserves, et jamais celui d'un relais.
+        let publication = |sujets: &str| format!("{base}[publication]\nsujets = [{sujets}]\n");
+        let ok: Config = toml::from_str(&publication("\"santuario/toshiba_rules/config\"")).unwrap();
+        assert!(ok.verifier().is_ok());
+        assert_eq!(ok.sujets_objets(), vec!["santuario/toshiba_rules/config".to_string()], "document retenu suivi");
+        for sujets in ["\"\"", "\"santuario/matter/x\"", "\"santuario/home-rules/x\"", "\"a/#\"", "\"a/b\", \"a/b\""] {
+            let c: Config = toml::from_str(&publication(sujets)).unwrap();
+            assert!(c.verifier().is_err(), "sujets {sujets} acceptés");
+        }
+        let croise = format!("{}{}", publication("\"a/b\""), relais("a/b"));
+        assert!(toml::from_str::<Config>(&croise).unwrap().verifier().is_err(), "sujet d'un relais");
     }
 }

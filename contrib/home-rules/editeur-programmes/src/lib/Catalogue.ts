@@ -182,6 +182,7 @@ const BLOCS: Record<string, Fiche> = {
   'santuario/Notification': { nom: 'Notification Telegram' },
   'santuario/Decision': { nom: 'Décision publiée' },
   'santuario/DecisionTable': { nom: 'Table de décision' },
+  'santuario/Publication': { nom: 'Document publié' },
   'santuario/DeadbandP': { nom: 'Hystérésis' },
   'santuario/FlipFlopP': { nom: 'Marche/arrêt' },
   'santuario/IntegratorP': { nom: 'Intégrateur' },
