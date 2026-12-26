@@ -24,7 +24,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST listes/import-sonos` `{"nom": "…"}` | Enregistrer la file YouTube Music de l'enceinte comme liste |
 | `GET lecteur` | État de l'enceinte, titre en cours, position, volume |
 | `GET lecteur/file` | File de l'enceinte : rang, adresse, titre |
-| `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"album": "…"}` | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
+| `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"album": id}` (un titre de l'album ; `id` dans `GET albums`) | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
 | `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
 | `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
 
@@ -35,6 +35,12 @@ y est lu à chaque ajout, sans être enregistré.
 L'enceinte vient chercher le son sur le port 8098 : à ouvrir dans le pare-feu, pour son adresse
 seulement. Le titre est converti en FLAC 24 bits / 48 kHz au plus et ramené à −16 LUFS. Au-delà
 de 20 min, il est envoyé tel quel s'il est lisible par l'enceinte (volume non corrigé).
+
+Un album ajouté en entier s'enchaîne sans blanc : même correction de volume pour toutes ses
+pistes, conversion qui tient compte des pistes voisines, MP3 toujours convertis (silence de
+codage retiré), piste suivante prête d'avance. Un album = même source, même dossier et même nom.
+Pour écouter l'enchaînement, `ALBUM=dossier cargo test --release fabriquer -- --ignored` écrit un
+accord tenu coupé en trois pistes : aucune coupure ne doit s'entendre.
 
 Les `POST` exigent l'en-tête `X-Santuario: 1`. Importer une liste : la lancer dans l'application
 Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.

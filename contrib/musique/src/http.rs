@@ -53,7 +53,7 @@ struct Params {
     q: String,
     source: Option<String>,
     liste: Option<i64>,
-    album: Option<String>,
+    album: Option<i64>,
     doublons: bool,
     limite: Option<i64>,
     decalage: Option<i64>,
@@ -150,7 +150,8 @@ struct Ordre {
     /// Titres à ajouter, ou toute une liste, ou un album.
     titres: Vec<i64>,
     liste: Option<i64>,
-    album: Option<String>,
+    /// Un titre de l'album : l'album entier, enchaîné sans blanc.
+    album: Option<i64>,
     volume: Option<u8>,
     /// Élément de la file : son rang et son adresse, tels que lus.
     piste: Option<usize>,
@@ -171,7 +172,7 @@ async fn designes(p: Partage, o: &Ordre) -> Result<Vec<i64>, Response> {
     if o.liste.is_none() && o.album.is_none() {
         return Ok(o.titres.clone());
     }
-    let d = Demande { liste: o.liste, album: o.album.clone(), limite: AJOUT_MAX as i64 + 1, ..Default::default() };
+    let d = Demande { liste: o.liste, album: o.album, limite: AJOUT_MAX as i64 + 1, ..Default::default() };
     let titres = lire(p, move |b| b.chercher(&d)).await?.0;
     Ok(titres.into_iter().filter(|t| t.disponible).map(|t| t.id).collect())
 }
@@ -191,10 +192,10 @@ async fn commander(
     };
     if let Some(ou) = ou {
         let ids = designes(c.0.clone(), &o).await?;
-        let piste = l.ajouter(&ids, ou, o.volume).await.map_err(enceinte)?;
+        let piste = l.ajouter(&ids, o.album.is_some(), ou, o.volume).await.map_err(enceinte)?;
         tracing::info!("lecteur : {action} {} titres, rang {piste}", ids.len());
         let n = ids.len();
-        l.preparer(ids);
+        l.preparer(ids, o.album.is_some());
         return Ok(Json(json!({"fait": action, "piste": piste, "titres": n})));
     }
     match action.as_str() {

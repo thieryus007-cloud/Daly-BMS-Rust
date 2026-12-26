@@ -17,10 +17,10 @@ use serde::Serialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use crate::conversion::{gain_db, lisible, Cache, DUREE_MAX_MS};
+use crate::conversion::{gain_album_db, gain_db, lisible, Cache, Voisins, DUREE_MAX_MS};
 use crate::scan::Partage;
 use crate::sonos::{self, appeler, client, duree_ms, echapper, valeur};
-use crate::stockage::{Stockage, Titre};
+use crate::stockage::{Piste, Stockage, Titre};
 
 /// Titres par appel d'ajout (limite connue de l'enceinte).
 const LOT: usize = 16;
@@ -94,13 +94,16 @@ fn nom_offert(adresse: &str) -> Option<&str> {
     adresse.starts_with("http://").then_some(nom)
 }
 
-fn id_offert(nom: &str) -> Option<i64> {
-    nom.split_once('.')?.0.parse().ok()
+/// `12.flac` : titre seul ; `12-album.flac` : titre enchaîné à ses voisins d'album.
+fn lire_nom(nom: &str) -> Option<(i64, bool)> {
+    let n = nom.split_once('.')?.0;
+    let (id, album) = n.strip_suffix("-album").map_or((n, false), |x| (x, true));
+    Some((id.parse().ok()?, album))
 }
 
 /// Titre de la bibliothèque désigné par une adresse de la file.
 fn retrouver(b: &Stockage, adresse: &str) -> anyhow::Result<Option<i64>> {
-    if let Some(id) = nom_offert(adresse).and_then(id_offert) {
+    if let Some(id) = nom_offert(adresse).and_then(lire_nom).map(|n| n.0) {
         return Ok(Some(id));
     }
     match sonos::id_youtube(adresse) {
@@ -192,10 +195,19 @@ impl Lecteur {
         self.av("Previous", &[]).await.map(drop)
     }
 
-    /// Format sous lequel un titre local est envoyé, et gain ; `None` : fichier tel quel.
-    fn envoi(&self, t: &Titre) -> anyhow::Result<(&'static str, Option<f64>)> {
-        let gain = gain_db(t.lufs, t.pic_db, self.cible);
-        if lisible(&t.format, t.hz, t.bits, true) && (gain.abs() < 0.5 || t.duree_ms > DUREE_MAX_MS) {
+    /// Format sous lequel un titre local est envoyé, et gain ; `None` : fichier tel quel. En
+    /// album, le gain est commun et un MP3 est toujours converti : il porte un silence de codage
+    /// au début et à la fin, retiré au décodage.
+    fn envoi(&self, t: &Titre, album: Option<&[Piste]>) -> anyhow::Result<(&'static str, Option<f64>)> {
+        let gain = match album {
+            Some(p) => {
+                let duree = |p: &Piste| p.trames.unwrap_or(0) as f64 / p.hz.unwrap_or(48_000).max(1) as f64;
+                gain_album_db(&p.iter().map(|p| (p.lufs, p.pic_db, duree(p))).collect::<Vec<_>>(), self.cible)
+            }
+            None => gain_db(t.lufs, t.pic_db, self.cible),
+        };
+        let silence = album.is_some() && t.format == "mp3";
+        if lisible(&t.format, t.hz, t.bits, true) && ((gain.abs() < 0.5 && !silence) || t.duree_ms > DUREE_MAX_MS) {
             return Ok((if t.format == "mp3" { "mp3" } else { "flac" }, None));
         }
         anyhow::ensure!(t.duree_ms <= DUREE_MAX_MS, "« {} » : trop long à convertir (20 min au plus)", t.titre);
@@ -203,22 +215,41 @@ impl Lecteur {
         Ok(("flac", Some(gain)))
     }
 
+    fn chemin(&self, source: &str, cle: &str) -> anyhow::Result<PathBuf> {
+        let d = self.coeur.config.dossiers.iter().find(|d| d.nom == source);
+        Ok(d.ok_or_else(|| anyhow::anyhow!("dossier {source} non configuré"))?.chemin.join(cle))
+    }
+
     /// Fichier à envoyer pour un titre local, converti au besoin. Bloquant.
-    fn fichier(&self, id: i64) -> anyhow::Result<PathBuf> {
-        let (t, place) = {
+    fn fichier(&self, id: i64, album: bool) -> anyhow::Result<PathBuf> {
+        let (t, place, pistes) = {
             let b = self.coeur.base();
-            (b.un(id)?, b.emplacement(id)?)
+            (b.un(id)?, b.emplacement(id)?, if album { b.pistes_album(id)? } else { vec![] })
         };
         let (Some(t), Some((source, cle, empreinte))) = (t, place) else { anyhow::bail!("titre local inconnu") };
-        let d = self.coeur.config.dossiers.iter().find(|d| d.nom == source);
-        let origine = d.ok_or_else(|| anyhow::anyhow!("dossier {source} non configuré"))?.chemin.join(cle);
-        match self.envoi(&t)?.1 {
-            None => Ok(origine),
-            Some(g) => {
-                let e = empreinte.ok_or_else(|| anyhow::anyhow!("« {} » : son illisible", t.titre))?;
-                self.cache.obtenir(&origine, &e, g)
-            }
-        }
+        let origine = self.chemin(&source, &cle)?;
+        let Some(g) = self.envoi(&t, album.then_some(&pistes[..]))?.1 else { return Ok(origine) };
+        let e = empreinte.ok_or_else(|| anyhow::anyhow!("« {} » : son illisible", t.titre))?;
+        let Some(k) = pistes.iter().position(|p| p.id == id) else {
+            return self.cache.obtenir(&origine, &e, g, &Voisins::default());
+        };
+        let voisin = |p: Option<&Piste>| p.map(|p| self.chemin(&p.source, &p.cle)).transpose();
+        let (avant, apres) = (k.checked_sub(1).map(|i| &pistes[i]), pistes.get(k + 1));
+        let v = Voisins {
+            avant: voisin(avant)?,
+            apres: voisin(apres)?,
+            debut: pistes[..k].iter().map(|p| p.trames.unwrap_or(0) as u64).sum(),
+        };
+        let son = |p: Option<&Piste>| p.and_then(|p| p.empreinte.clone()).unwrap_or_default();
+        let cle = blake3::hash(format!("{e}|{}|{}|{}", son(avant), son(apres), v.debut).as_bytes()).to_hex();
+        self.cache.obtenir(&origine, &format!("{cle}-album"), g, &v)
+    }
+
+    /// Piste qui suit celle-ci dans son album.
+    fn suivante(&self, id: i64) -> Option<i64> {
+        let pistes = self.coeur.base().pistes_album(id).ok()?;
+        let k = pistes.iter().position(|p| p.id == id)?;
+        Some(pistes.get(k + 1)?.id)
     }
 
     /// Adresse de base de cette machine, vue de l'enceinte.
@@ -229,7 +260,7 @@ impl Lecteur {
     }
 
     /// Adresse et fiche de chaque titre pour la file.
-    async fn fiches(&self, ids: &[i64]) -> anyhow::Result<Vec<(String, String)>> {
+    async fn fiches(&self, ids: &[i64], album: bool) -> anyhow::Result<Vec<(String, String)>> {
         let titres = {
             let b = self.coeur.base();
             ids.iter()
@@ -255,8 +286,9 @@ impl Lecteur {
                     return Ok((a, didl(t, &format!("10030008{cle}"), None, compte.as_deref())));
                 }
                 anyhow::ensure!(t.disponible, "« {} » : fichier indisponible", t.titre);
-                let ext = self.envoi(t)?.0;
-                let a = format!("{base}/{}.{ext}", t.id);
+                let pistes = if album { self.coeur.base().pistes_album(t.id)? } else { vec![] };
+                let ext = self.envoi(t, album.then_some(&pistes[..]))?.0;
+                let a = format!("{base}/{}{}.{ext}", t.id, if album { "-album" } else { "" });
                 let mime = if ext == "mp3" { "audio/mpeg" } else { "audio/flac" };
                 let d = didl(t, &t.id.to_string(), Some((&a, mime)), None);
                 Ok((a, d))
@@ -278,11 +310,12 @@ impl Lecteur {
         })
     }
 
-    /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier.
-    pub async fn ajouter(&self, ids: &[i64], ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
+    /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier. `album` : ces
+    /// titres sont un album, à enchaîner sans blanc.
+    pub async fn ajouter(&self, ids: &[i64], album: bool, ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
         anyhow::ensure!(!ids.is_empty() && ids.len() <= AJOUT_MAX, "de 1 à {AJOUT_MAX} titres");
         volume.map_or(Ok(()), |v| self.verifier_volume(v))?;
-        let fiches = self.fiches(ids).await?;
+        let fiches = self.fiches(ids, album).await?;
         let mut avant = self.avant.lock().await;
         let ici = self.photographier().await?;
         let dans_file = ici.adresse.starts_with("x-rincon-queue:");
@@ -336,12 +369,12 @@ impl Lecteur {
     }
 
     /// Prépare d'avance les premiers titres locaux ajoutés (sinon, à la demande de l'enceinte).
-    pub fn preparer(self: &Arc<Self>, ids: Vec<i64>) {
+    pub fn preparer(self: &Arc<Self>, ids: Vec<i64>, album: bool) {
         let l = self.clone();
         tokio::task::spawn_blocking(move || {
             for id in ids.into_iter().take(10) {
                 if l.coeur.base().emplacement(id).is_ok_and(|e| e.is_some()) {
-                    if let Err(e) = l.fichier(id) {
+                    if let Err(e) = l.fichier(id, album) {
                         tracing::warn!("préparation : {e:#}");
                     }
                 }
@@ -469,9 +502,15 @@ async fn flux(
     if l.hote.parse::<IpAddr>().map_or(true, |h| h != de.ip().to_canonical()) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Some(id) = id_offert(&nom) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some((id, album)) = lire_nom(&nom) else { return StatusCode::NOT_FOUND.into_response() };
     tracing::info!("flux {nom} : {} {:?}", r.method(), r.headers().get("range"));
-    match tokio::task::spawn_blocking(move || l.fichier(id)).await {
+    let m = l.clone();
+    let lu = tokio::task::spawn_blocking(move || m.fichier(id, album)).await;
+    // La piste suivante est prête avant que l'enceinte la demande.
+    if album {
+        tokio::task::spawn_blocking(move || l.suivante(id).map(|s| l.fichier(s, true)));
+    }
+    match lu {
         Ok(Ok(p)) => ServeFile::new(p).oneshot(r).await.into_response(),
         e => {
             tracing::warn!("flux {nom} : {e:?}");
@@ -491,9 +530,10 @@ mod tests {
 
     #[test]
     fn adresses_de_ce_service() {
-        assert_eq!(nom_offert("http://h:8098/flux/12.flac").and_then(id_offert), Some(12));
+        assert_eq!(nom_offert("http://h:8098/flux/12.flac").and_then(lire_nom), Some((12, false)));
+        assert_eq!(lire_nom("12-album.flac"), Some((12, true)));
         assert_eq!(nom_offert("x-rincon-queue:R#0"), None);
-        assert_eq!(id_offert("../x"), None);
+        assert_eq!(lire_nom("../x"), None);
     }
 
     #[test]

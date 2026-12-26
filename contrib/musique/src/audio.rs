@@ -104,13 +104,15 @@ pub struct Son {
     /// leurs étiquettes diffèrent.
     pub empreinte: String,
     pub duree_ms: i64,
+    /// Longueur exacte, en échantillons par voie.
+    pub trames: i64,
     /// Paquets illisibles sautés.
     pub erreurs: u32,
 }
 
 /// Décode tout le fichier et donne les échantillons entrelacés, bloc par bloc :
-/// `(fréquence, voies, échantillons)`. Renvoie le nombre de paquets illisibles sautés.
-pub fn decoder(p: &Path, mut f: impl FnMut(u32, usize, &[f32]) -> anyhow::Result<()>) -> anyhow::Result<u32> {
+/// `(fréquence, voies, échantillons)` ; la fonction renvoie faux pour s'arrêter là. Renvoie le nombre de paquets illisibles sautés.
+pub fn decoder(p: &Path, mut f: impl FnMut(u32, usize, &[f32]) -> anyhow::Result<bool>) -> anyhow::Result<u32> {
     let mss = MediaSourceStream::new(Box::new(File::open(p)?), Default::default());
     let mut indice = Hint::new();
     if let Some(e) = extension(p) {
@@ -158,7 +160,9 @@ pub fn decoder(p: &Path, mut f: impl FnMut(u32, usize, &[f32]) -> anyhow::Result
         }
         let t = tampon.as_mut().expect("tampon créé");
         t.copy_interleaved_ref(son);
-        f(spec.rate, voies, t.samples())?;
+        if !f(spec.rate, voies, t.samples())? {
+            break;
+        }
     }
     anyhow::ensure!(premier.is_some(), "aucun son décodé");
     Ok(erreurs)
@@ -179,7 +183,7 @@ pub fn analyser(p: &Path) -> anyhow::Result<Son> {
         octets.clear();
         octets.extend(ech.iter().flat_map(|x| x.to_le_bytes()));
         hache.update(&octets);
-        Ok(())
+        Ok(true)
     })?;
     let (m, hz, voies) = mesure.ok_or_else(|| anyhow::anyhow!("aucun son décodé"))?;
     hache.update(&hz.to_le_bytes());
@@ -189,6 +193,7 @@ pub fn analyser(p: &Path) -> anyhow::Result<Son> {
         pic_db: (pic > 0.0).then(|| 20.0 * pic.log10()),
         empreinte: hache.finalize().to_hex().to_string(),
         duree_ms: (trames * 1000 / u64::from(hz)) as i64,
+        trames: trames as i64,
         erreurs,
     })
 }

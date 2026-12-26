@@ -21,6 +21,9 @@ nav button{white-space:nowrap;border-radius:99px;padding:5px 13px}
 nav button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--fond)}
 ol{list-style:none;margin:0;padding:0}
 .tete{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
+#albums{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+#albums li{display:block;border:0;padding:0}#albums button{width:100%;padding:8px;text-align:left}
+#albums .im{width:100%;height:auto;aspect-ratio:1;font-size:34px;margin-bottom:8px}
 .acts{display:flex;gap:6px}.acts button{padding:4px 10px;font-size:13px}
 .cmd{display:flex;gap:6px}#pp{min-width:104px}
 #file{position:fixed;right:0;bottom:var(--barre,64px);width:min(460px,100%);max-height:60vh;overflow:auto;background:var(--surface);border:1px solid var(--bord);border-radius:12px 0 0 0;padding:0 14px 10px}
@@ -45,7 +48,8 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <h1>Musique</h1><p id="resume">Chargement…</p><p id="alerte" role="status"></p>
 <input id="q" type="search" placeholder="Titre, artiste, album" aria-label="Rechercher" autocomplete="off">
 <nav id="filtres" aria-label="Sources et listes"></nav>
-<div class="tete"><p id="compte" class="doux" aria-live="polite"></p><button id="tout" hidden>Ajouter cette liste à la file</button></div>
+<div class="tete"><p id="compte" class="doux" aria-live="polite"></p><div class="acts"><button id="lire" hidden>Jouer l'album</button><button id="tout" hidden></button></div></div>
+<ul id="albums" hidden></ul>
 <ol id="titres"></ol><button id="plus" hidden>Afficher la suite</button>
 </main>
 <section id="file" hidden aria-label="File d'attente"><h2>File d'attente <span id="fn" class="doux"></span></h2><ol id="fl"></ol></section>
@@ -77,14 +81,26 @@ function ligne(t){
   if(jouable){const a=el('div','acts');for(const [n,x,c] of [['Ensuite','ensuite',''],['À la fin','ajouter','fin']]){const k=el('button',c,n);
     k.setAttribute('aria-label',(x==='ensuite'?'Jouer ensuite : ':'Ajouter à la fin de la file : ')+t.titre);k.onclick=async()=>{if(await ordre(x,{titres:[t.id]},k)){k.textContent='Ajouté';setTimeout(()=>k.textContent=n,1500)}};a.append(k)}l.append(a)}
   return l}
+async function voirAlbums(n){
+  const m=$('q').value.toLowerCase().trim(),a=(await lire('albums')).albums.filter(a=>(a.album+' '+(a.artiste||'')).toLowerCase().includes(m));if(n!==tour)return;
+  $('albums').replaceChildren(...a.map(a=>{const l=el('li'),b=el('button');let im=el('div','im','♪');
+    if(a.pochette_de){im=el('img','im');im.src=`${A}titres/${a.pochette_de}/pochette`;im.alt='';im.loading='lazy'}
+    b.append(im,el('div','t',a.album),el('div','t doux',[a.artiste,a.titres+(a.titres>1?' titres':' titre')].filter(Boolean).join(' · ')));
+    b.onclick=()=>{filtre='album='+a.id;$('q').value='';charger()};l.append(b);return l}));
+  $('compte').textContent=a.length?`${a.length} album${a.length>1?'s':''}`:'Aucun album trouvé'}
 async function charger(suite){
-  const n=++tour;if(!suite)decalage=0;
+  const n=++tour,alb=filtre==='albums';if(!suite)decalage=0;
+  $('albums').hidden=!alb;$('titres').hidden=alb;
+  if(alb){$('plus').hidden=$('tout').hidden=$('lire').hidden=true;try{await voirAlbums(n)}catch(e){$('compte').textContent='Lecture impossible : '+e.message}return}
   const p=new URLSearchParams(filtre);p.set('q',$('q').value);p.set('limite',PAS);p.set('decalage',decalage);
   try{const r=await lire('titres?'+p);if(n!==tour)return;
     if(!suite)$('titres').replaceChildren();
     $('titres').append(...r.titres.map(ligne));decalage+=r.titres.length;
     $('compte').textContent=r.total?`${r.total} titre${r.total>1?'s':''}`:'Aucun titre trouvé';
-    $('plus').hidden=decalage>=r.total;$('tout').hidden=!(peut&&filtre.startsWith('liste=')&&r.total);
+    $('plus').hidden=decalage>=r.total;
+    const [quoi]=filtre.split('=');$('tout').hidden=!(peut&&(quoi==='liste'||quoi==='album')&&r.total);$('lire').hidden=!(peut&&quoi==='album'&&r.total);
+    $('tout').textContent=quoi==='album'?'Ajouter à la file':'Ajouter cette liste à la file';
+    if(quoi==='album'&&r.titres[0])$('compte').textContent=`${r.titres[0].album} · ${r.total} titre${r.total>1?'s':''}`;
   }catch(e){if(n===tour)$('compte').textContent='Lecture impossible : '+e.message}}
 function puce(nom,f){const b=el('button','',nom);b.setAttribute('aria-pressed',f===filtre);
   b.onclick=()=>{filtre=f;for(const x of $('filtres').children)x.setAttribute('aria-pressed',x===b);charger()};return b}
@@ -93,7 +109,7 @@ async function etat(){
     const n=e.sources.reduce((a,s)=>a+s.titres,0),h=e.sources.reduce((a,s)=>a+s.duree_ms,0)/36e5,r=e.sources.reduce((a,s)=>a+s.a_analyser,0);
     $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
     $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
-    $('filtres').replaceChildren(puce('Tout',''),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
+    $('filtres').replaceChildren(puce('Tout',''),puce('Albums','albums'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
     setTimeout(etat,e.passage_en_cours?3000:60000);
   }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
 async function ordre(a,o={},b){if(b)b.disabled=true;
@@ -123,7 +139,8 @@ const VUE=100;async function file(){
   }catch(e){$('fn').textContent='lecture impossible'}}
 $('bf').onclick=()=>{const o=$('file').hidden;$('file').hidden=!o;$('bf').setAttribute('aria-expanded',o);if(o)file()};
 $('prec').onclick=e=>ordre('precedent',{},e.target);$('suiv').onclick=e=>ordre('suivant',{},e.target);
-$('tout').onclick=async e=>{const b=e.target;if(await ordre('ajouter',{liste:+filtre.split('=')[1]},b)){const n=b.textContent;b.textContent='Ajoutée';setTimeout(()=>b.textContent=n,1500)}};
+$('lire').onclick=e=>ordre('jouer',{album:+filtre.split('=')[1]},e.target);
+$('tout').onclick=async e=>{const b=e.target;const [k,v]=filtre.split('=');if(await ordre('ajouter',{[k]:+v},b)){const n=b.textContent;b.textContent='Ajoutée';setTimeout(()=>b.textContent=n,1500)}};
 $('pp').onclick=e=>ordre(arret?'reprendre':'pause',{},e.target);$('rest').onclick=e=>ordre('restaurer',{},e.target);
 $('vol').onchange=e=>{ordre('volume',{volume:+e.target.value});e.target.blur()};
 let attente;$('q').oninput=()=>{clearTimeout(attente);attente=setTimeout(charger,120)};

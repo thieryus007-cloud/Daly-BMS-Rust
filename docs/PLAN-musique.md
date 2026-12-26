@@ -200,9 +200,13 @@ adresse de l'enceinte.
   la fin), déplacement et retrait vérifiés sur une file de 500 titres, revenue à l'identique,
   sans coupure de la lecture. Aucune commande ne vide la file.
 - **YouTube Music** : ajout à la file vérifié, l'enceinte affiche titre, artiste et durée. Le
-  descripteur du compte est lu dans un favori Sonos à chaque ajout.
+  descripteur du compte est lu dans un favori Sonos à chaque ajout. Un titre YouTube Music et un
+  titre local lancés depuis la page ont été écoutés par l'utilisateur : les deux fonctionnent.
+- **Albums** : vue « Albums » et enchaînement sans blanc. Les pistes converties, mises bout à
+  bout, sont l'album converti d'un seul tenant (écart maximal 2 × 10⁻⁷, contre 4 à 6 × 10⁻² aux
+  jointures avec des pistes converties séparément), à 96 et à 192 kHz.
 
 **Reste à faire** :
-1. Écouter un titre YouTube Music et un titre local lancés depuis la page (par la file).
-2. Mesurer l'enchaînement sans blanc sur un album.
-3. Événements de l'enceinte (l'état est relu toutes les 3 s par la page).
+1. Écouter l'album d'essai sur l'enceinte : côté service, aucun échantillon ne manque, mais
+   l'enchaînement fait par l'enceinte elle-même ne se vérifie qu'à l'oreille.
+2. Événements de l'enceinte (l'état est relu toutes les 3 s par la page).

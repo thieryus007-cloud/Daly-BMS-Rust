@@ -78,10 +78,39 @@ pub struct Demande {
     pub texte: String,
     pub source: Option<String>,
     pub liste: Option<i64>,
-    pub album: Option<String>,
+    /// Un titre de l'album voulu.
+    pub album: Option<i64>,
     pub doublons: bool,
     pub limite: i64,
     pub decalage: i64,
+}
+
+const ORDRE_ALBUM: &str = "t.disque, t.piste, t.cle";
+
+/// Piste d'un album, avec ce qu'il faut pour l'enchaîner aux autres.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piste {
+    pub id: i64,
+    pub source: String,
+    pub cle: String,
+    pub empreinte: Option<String>,
+    pub lufs: Option<f64>,
+    pub pic_db: Option<f64>,
+    pub hz: Option<i64>,
+    pub voies: Option<i64>,
+    pub trames: Option<i64>,
+}
+
+/// Même source, même dossier et même nom d'album ; les dossiers « CD 1 », « Disque 2 » d'un
+/// coffret comptent pour leur dossier parent.
+fn cle_album(source: &str, cle: &str, album: &str) -> String {
+    let mut d = cle.rsplit_once('/').map_or("", |x| x.0);
+    let (parent, dernier) = d.rsplit_once('/').unwrap_or(("", d));
+    let mot = dernier.trim_end_matches(|c: char| c.is_ascii_digit() || " -_.".contains(c)).to_lowercase();
+    if matches!(mot.as_str(), "cd" | "disc" | "disk" | "disque") {
+        d = parent;
+    }
+    format!("{source}\u{1f}{d}\u{1f}{album}")
 }
 
 /// Requête FTS5 : chaque mot en préfixe, entre guillemets pour neutraliser la syntaxe.
@@ -141,6 +170,19 @@ impl Stockage {
                INSERT INTO recherche(recherche, rowid, titre, artiste, album) VALUES ('delete', old.id, old.titre, old.artiste, old.album);
                INSERT INTO recherche(rowid, titre, artiste, album) VALUES (new.id, new.titre, new.artiste, new.album); END;",
         )?;
+        let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 1 {
+            // Album et longueur exacte : les fichiers déjà connus sont relus au passage suivant.
+            c.execute_batch(
+                "BEGIN;
+                 ALTER TABLE titres ADD COLUMN trames INTEGER;
+                 ALTER TABLE titres ADD COLUMN cle_album TEXT;
+                 CREATE INDEX titres_album ON titres(cle_album);
+                 UPDATE titres SET taille = -1 WHERE source <> 'youtube';
+                 PRAGMA user_version = 1;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self { c })
     }
 
@@ -168,17 +210,18 @@ impl Stockage {
         };
         tx.execute(
             "INSERT INTO titres (source, cle, taille, modifie, format, titre, artiste, artiste_album, album, piste, disque,
-               annee, genre, duree_ms, hz, bits, voies, debit_kbps, pochette, erreur, ajoute_ts)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+               annee, genre, duree_ms, hz, bits, voies, debit_kbps, pochette, erreur, ajoute_ts, cle_album)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)
              ON CONFLICT (source, cle) DO UPDATE SET taille=excluded.taille, modifie=excluded.modifie, format=excluded.format,
                titre=excluded.titre, artiste=excluded.artiste, artiste_album=excluded.artiste_album, album=excluded.album,
                piste=excluded.piste, disque=excluded.disque, annee=excluded.annee, genre=excluded.genre,
                duree_ms=excluded.duree_ms, hz=excluded.hz, bits=excluded.bits, voies=excluded.voies,
                debit_kbps=excluded.debit_kbps, pochette=excluded.pochette, erreur=excluded.erreur, disponible=1,
-               lufs=NULL, pic_db=NULL, empreinte=NULL, analyse_ts=NULL",
+               cle_album=excluded.cle_album, lufs=NULL, pic_db=NULL, empreinte=NULL, trames=NULL, analyse_ts=NULL",
             params![
                 source, cle, taille, modifie, format, e.titre, e.artiste, e.artiste_album, e.album, e.piste, e.disque,
-                e.annee, e.genre, e.duree_ms, e.hz, e.bits, e.voies, e.debit_kbps, hache, erreur, ts
+                e.annee, e.genre, e.duree_ms, e.hz, e.bits, e.voies, e.debit_kbps, hache, erreur, ts,
+                e.album.as_ref().map(|a| cle_album(source, cle, a))
             ],
         )?;
         tx.commit()?;
@@ -217,8 +260,8 @@ impl Stockage {
             Ok(s) => {
                 let e = (s.erreurs > 0).then(|| format!("{} paquets illisibles", s.erreurs));
                 self.c.execute(
-                    "UPDATE titres SET lufs=?2, pic_db=?3, empreinte=?4, duree_ms=?5, erreur=?6, analyse_ts=?7 WHERE id=?1",
-                    params![id, s.lufs, s.pic_db, s.empreinte, s.duree_ms, e, ts],
+                    "UPDATE titres SET lufs=?2, pic_db=?3, empreinte=?4, duree_ms=?5, erreur=?6, analyse_ts=?7, trames=?8 WHERE id=?1",
+                    params![id, s.lufs, s.pic_db, s.empreinte, s.duree_ms, e, ts, s.trames],
                 )?
             }
             Err(e) => self.c.execute("UPDATE titres SET erreur=?2, analyse_ts=?3 WHERE id=?1", params![id, e, ts])?,
@@ -273,9 +316,11 @@ impl Stockage {
             p.push(s);
         }
         if let Some(a) = &d.album {
-            ou.push("t.album = ?".into());
+            ou.push("t.cle_album = (SELECT cle_album FROM titres WHERE id = ?)".into());
             p.push(a);
-            ordre = "t.disque, t.piste, t.titre COLLATE NOCASE";
+            if fts.is_none() {
+                ordre = ORDRE_ALBUM;
+            }
         }
         if let Some(l) = &d.liste {
             // L'ordre et les répétitions de la liste sont gardés.
@@ -286,7 +331,7 @@ impl Stockage {
                 ordre = "lt.position";
             }
         }
-        if !d.doublons && d.liste.is_none() && d.source.is_none() {
+        if !d.doublons && d.liste.is_none() && d.source.is_none() && d.album.is_none() {
             ou.push(RETENU.into());
         }
         let ou = ou.join(" AND ");
@@ -303,6 +348,21 @@ impl Stockage {
     pub fn un(&self, id: i64) -> anyhow::Result<Option<Titre>> {
         let sql = format!("SELECT {COLONNES} FROM titres t WHERE t.id = ?1");
         Ok(self.c.query_row(&sql, [id], titre).optional()?)
+    }
+
+    /// Pistes disponibles de l'album de ce titre, dans l'ordre (vide : titre sans album).
+    pub fn pistes_album(&self, id: i64) -> anyhow::Result<Vec<Piste>> {
+        let mut s = self.c.prepare(&format!(
+            "SELECT id, source, cle, empreinte, lufs, pic_db, hz, voies, trames FROM titres t
+             WHERE disponible AND cle_album = (SELECT cle_album FROM titres WHERE id = ?1) ORDER BY {ORDRE_ALBUM}"
+        ))?;
+        let r = s.query_map([id], |r| {
+            Ok(Piste {
+                id: r.get(0)?, source: r.get(1)?, cle: r.get(2)?, empreinte: r.get(3)?, lufs: r.get(4)?,
+                pic_db: r.get(5)?, hz: r.get(6)?, voies: r.get(7)?, trames: r.get(8)?,
+            })
+        })?;
+        Ok(r.collect::<Result<_, _>>()?)
     }
 
     /// (source, clé, adresse dans le service) d'un titre.
@@ -343,13 +403,13 @@ impl Stockage {
         self.valeurs(
             &format!(
                 "SELECT t.album, max(coalesce(t.artiste_album, t.artiste)), count(*), sum(t.duree_ms), max(t.annee),
-                        max(CASE WHEN t.pochette IS NOT NULL THEN t.id END)
-                 FROM titres t WHERE t.album IS NOT NULL AND {RETENU} GROUP BY t.album ORDER BY t.album COLLATE NOCASE"
+                        max(CASE WHEN t.pochette IS NOT NULL THEN t.id END), min(t.id)
+                 FROM titres t WHERE t.cle_album IS NOT NULL AND t.disponible AND {RETENU} GROUP BY t.cle_album ORDER BY t.album COLLATE NOCASE"
             ),
             |r| {
                 Ok(json!({"album": r.get::<_, String>(0)?, "artiste": r.get::<_, Option<String>>(1)?,
                     "titres": r.get::<_, i64>(2)?, "duree_ms": r.get::<_, i64>(3)?, "annee": r.get::<_, Option<i64>>(4)?,
-                    "pochette_de": r.get::<_, Option<i64>>(5)?}))
+                    "pochette_de": r.get::<_, Option<i64>>(5)?, "id": r.get::<_, i64>(6)?}))
             },
         )
     }
@@ -403,7 +463,7 @@ mod tests {
     }
 
     fn son(empreinte: &str) -> Result<Son, String> {
-        Ok(Son { lufs: Some(-9.0), pic_db: Some(0.1), empreinte: empreinte.into(), duree_ms: 1000, erreurs: 0 })
+        Ok(Son { lufs: Some(-9.0), pic_db: Some(0.1), empreinte: empreinte.into(), duree_ms: 1000, trames: 48_000, erreurs: 0 })
     }
 
     fn q(texte: &str) -> Demande {
@@ -444,6 +504,14 @@ mod tests {
         assert_eq!(poser(&mut s, "pc", "a", "Nouveau", "Y"), a);
         assert_eq!(s.a_analyser().unwrap().len(), 1);
         assert_eq!((s.chercher(&q("ancien")).unwrap().1, s.chercher(&q("nouveau")).unwrap().1), (0, 1));
+    }
+
+    #[test]
+    fn albums_de_meme_nom_separes_et_coffret_reuni() {
+        assert_ne!(cle_album("pc", "A/1.flac", "Best of"), cle_album("pc", "B/1.flac", "Best of"));
+        assert_eq!(cle_album("pc", "A/CD 1/1.flac", "X"), cle_album("pc", "A/CD2/1.flac", "X"));
+        assert_eq!(cle_album("pc", "CD1/1.flac", "X"), cle_album("pc", "1.flac", "X"));
+        assert_ne!(cle_album("pc", "A/Cdt/1.flac", "X"), cle_album("pc", "A/1.flac", "X"));
     }
 
     #[test]
