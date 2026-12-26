@@ -1113,7 +1113,7 @@ websocat ws://192.168.1.141:8081/live
 | `/api/water-heater` | GET | État PAC LG ThinQ (JSON) |
 | `/api/water-heater/mode` | POST | Set mode PAC — body: `{"mode": "HEAT_PUMP"|"VACATION"|"TURBO"}` |
 | `/api/rules-status` | GET | Snapshot agrégé des décisions (cartes du dashboard monitor, JSON) |
-| `/api/v1/em/rules/reload` | POST | Recharge à chaud la section chauffe-eau — body optionnel `{"name":"water_heater"}` (voir §4.4) ; `{"name":"toshiba_ac"}` : seulement `pilotes` et `decision_max_age_secs` de `[energy_manager.toshiba_ac]` (interrupteur des Shorai, toshiba-mise-en-service-shorai.md § 8.2) |
+| `/api/v1/em/rules/reload` | POST | Recharge à chaud la section chauffe-eau — body optionnel `{"name":"water_heater"}` (voir §4.4) ; `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de `[energy_manager.toshiba_ac]` (interrupteurs des Shorai et du budget, toshiba-mise-en-service-shorai.md § 8.2) |
 
 ### 10.2 Payload /api/rules-status
 

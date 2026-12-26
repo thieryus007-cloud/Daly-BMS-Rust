@@ -275,6 +275,10 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
     marche n'est jamais arrêtée par le budget ; relance après 30 min minimum, quand la
     moyenne le permet ;
   - mesure absente (Tasmota muet) : aucun démarrage ; unité hors ligne : aucune action.
+  - choix de l'unité à délester et de l'unité à démarrer : programme
+    `toshiba-budget-programme` de home-rules (table `toshiba-budget`), appliqué par
+    energy-manager selon l'interrupteur `budget_pilote` (ci-dessous), sinon sa propre règle,
+    la même.
 - **Mode par Shorai** (liste « pilotage » de chaque unité dans le programme
   `toshiba-reglages-programme`, appliquée tout de suite ; affiché en lecture seule dans la
   barre « Règle » de chaque card) :
@@ -335,6 +339,24 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   **En service** : `pilotes = { Shorai-31 = "automatismes", Shorai-32 = "automatismes",
   Shorai-33 = "automatismes" }` depuis le 25/12 (programmes actifs) ; retour à la
   configuration d'avant : `/etc/daly-bms/config.toml.bak-20261225-avant-pilote-33`.
+- **Pilote du budget** (`[energy_manager.toshiba_ac] budget_pilote`, `energy-manager` par
+  défaut) : en `automatismes`, l'unité à délester et l'unité à démarrer viennent de la
+  décision `toshiba:budget` de home-rules (`santuario/home-rules/decision/toshiba:budget`,
+  `valeur` = `{delester, demarrer}`, chacune nulle ou une unité de `zones`), si elle vient
+  d'un automatisme **actif** et a au plus `decision_max_age_secs` (180 s) ; sinon **retour
+  automatique** au choix de la règle, signalé une fois dans le journal
+  (`toshiba_ac budget : … retour au choix d'energy-manager (raison)`). Garde-fous gardés :
+  stabilisation entre deux changements, arrêt minimal d'une unité délestée, préparation
+  avant la mise en marche, délai entre deux commandes, délestage d'une unité en marche et
+  en Automatique seulement, et **jamais de démarrage tant que la moyenne dépasse le
+  budget**. Le statut publie `budget` : `pilote`, `source`, `retour`, `decision`, les
+  entrées du choix lues **avant** les commandes du tick (`moyenne_w`, `donnees_ok`,
+  `stabilisation_s`, `unites` : nom, priorité, automatique, `marche` / `attente` /
+  `delestee`, par priorité puis nom), le choix de la règle (`regle`) et le choix appliqué
+  (`applique`) : `{delester, demarrer, attente}`. Le programme les lit (valeur
+  `regle_budget` de l'objet `toshiba:budget`) et journalise l'écart avec `regle`. Bascule :
+  `budget_pilote = "automatismes"` sous `[energy_manager.toshiba_ac]`, puis la même commande
+  de rechargement ; retour : `energy-manager`, puis même commande.
 
 Technique :
 
@@ -342,12 +364,12 @@ Technique :
 |---|---|
 | Activation | `[energy_manager.toshiba_ac]` : `enabled = true`, `rules_enabled = true`, `tasmota_id = "tongou_3BC764"` |
 | Configuration | `santuario/toshiba_rules/config` (JSON retenu ; publié par home-rules, programme `toshiba-reglages-programme` et table `toshiba-reglages`, bloc `Publication` ; suspensions écrites par `POST /api/v1/toshiba/rules/<node>/suspend` ; `PUT /api/v1/toshiba/rules` et `POST /api/v1/toshiba/rules/<node>/mode` refusés (409) ; défauts publiés par energy-manager s'il n'existe pas) |
-| Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, mode et texte par unité, journal) |
+| Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, mode et texte par unité, journal, `budget`) |
 | Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
 | Capteur de pièce | `santuario/toshiba_rules/room/<node>` (°C, retenu) → redb `toshiba_room_temp_c` ; capteur de régulation par créneau : `reg_sensor` = absent (pièce) / `unit` / `max` |
 | Historique | redb `toshiba_ac_preset_code`, `toshiba_ac_mode_code`, `toshiba_ac_current_temp_c`, `toshiba_ac_target_temp_c`, `toshiba_ac_power` par `zone` ; puissance `tasmota_power_w{id="1"}` |
 | Journal | `journalctl -u energy-manager \| grep 'règle'` ; chaque changement fait depuis la page ou l'API est aussi journalisé par daly-bms-server avec son origine (page ou API, adresse du client, navigateur) |
-| Pilote (phase 6) | `pilotes` (par unité : `energy-manager` ou `automatismes`) et `decision_max_age_secs` (180 s), rechargeables (`POST /api/v1/em/rules/reload` `{"name":"toshiba_ac"}`) ; `decision_prefix` (`santuario/home-rules/decision/toshiba:`, redémarrage requis) |
+| Pilote (phases 6 et 9.2) | `pilotes` (par unité : `energy-manager` ou `automatismes`), `budget_pilote` (décision `toshiba:budget`) et `decision_max_age_secs` (180 s), rechargeables (`POST /api/v1/em/rules/reload` `{"name":"toshiba_ac"}`) ; `decision_prefix` (`santuario/home-rules/decision/toshiba:`, redémarrage requis) |
 | Événements du socle | `santuario/socle/evenements/daly-bms-server` (changements de réglage, commandes de la page) et `…/energy-manager` (décision et commande, même trace) ; journal 30 jours dans `santuario-collecteur`, lu par la fiche de l'appareil (home-rules) et l'outil MCP `expliquer_decision` |
 
 ## 9. Hors périmètre (suites éventuelles)
