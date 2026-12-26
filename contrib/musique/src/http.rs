@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::lecteur::Lecteur;
+use crate::lecteur::{Lecteur, Ou, AJOUT_MAX};
 use crate::scan::{maintenant, Partage};
 use crate::sonos;
 use crate::stockage::{Demande, Stockage};
@@ -118,7 +118,10 @@ async fn importer(State(p): State<Partage>, h: HeaderMap, Json(i): Json<Import>)
     }
     let hote = p.config.sonos.as_ref().map(|s| s.adresse.clone());
     let hote = hote.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "enceinte non configurée"))?;
-    let (titres, file) = sonos::file(&hote).await.map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("enceinte : {e:#}")))?;
+    let lue = async { sonos::file(&sonos::client()?, &hote).await }.await;
+    let elements = lue.map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("enceinte : {e:#}")))?;
+    let file = elements.len();
+    let titres = sonos::titres_youtube(elements);
     if titres.is_empty() {
         return Err(erreur(StatusCode::CONFLICT, "aucun titre YouTube Music dans la file de l'enceinte"));
     }
@@ -130,41 +133,100 @@ async fn importer(State(p): State<Partage>, h: HeaderMap, Json(i): Json<Import>)
 #[derive(Clone)]
 struct Commande(Partage, Option<Arc<Lecteur>>);
 
+impl Commande {
+    fn lecteur(&self) -> Result<Arc<Lecteur>, Response> {
+        self.1.clone().ok_or_else(|| erreur(StatusCode::NOT_FOUND, "lecteur non configuré"))
+    }
+}
+
+fn enceinte(e: anyhow::Error) -> Response {
+    erreur(StatusCode::BAD_GATEWAY, format!("{e:#}"))
+}
+
+/// Paramètres d'une commande, selon l'action.
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct Ordre {
-    titre: Option<i64>,
+    /// Titres à ajouter, ou toute une liste, ou un album.
+    titres: Vec<i64>,
+    liste: Option<i64>,
+    album: Option<String>,
     volume: Option<u8>,
+    /// Élément de la file : son rang et son adresse, tels que lus.
+    piste: Option<usize>,
+    adresse: Option<String>,
+    devant: Option<usize>,
 }
 
 async fn etat_lecteur(State(c): State<Commande>) -> Result<Response, Response> {
-    let l = c.1.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "lecteur non configuré"))?;
-    let e = l.etat(&c.0).await.map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
-    Ok(Json(e).into_response())
+    Ok(Json(c.lecteur()?.etat().await.map_err(enceinte)?).into_response())
+}
+
+async fn lire_file(State(c): State<Commande>) -> Result<Json<Value>, Response> {
+    Ok(Json(json!({"file": c.lecteur()?.file().await.map_err(enceinte)?})))
+}
+
+/// Titres désignés par l'ordre, dans l'ordre de la liste ou de l'album.
+async fn designes(p: Partage, o: &Ordre) -> Result<Vec<i64>, Response> {
+    if o.liste.is_none() && o.album.is_none() {
+        return Ok(o.titres.clone());
+    }
+    let d = Demande { liste: o.liste, album: o.album.clone(), limite: AJOUT_MAX as i64 + 1, ..Default::default() };
+    let titres = lire(p, move |b| b.chercher(&d)).await?.0;
+    Ok(titres.into_iter().filter(|t| t.disponible).map(|t| t.id).collect())
 }
 
 async fn commander(
     State(c): State<Commande>, Path(action): Path<String>, h: HeaderMap, Json(o): Json<Ordre>,
 ) -> Result<Json<Value>, Response> {
     autoriser(&h)?;
-    let l = c.1.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "lecteur non configuré"))?;
+    let l = c.lecteur()?;
     let manque = |x: &str| erreur(StatusCode::BAD_REQUEST, format!("{x} manquant"));
+    let element = || Ok::<_, Response>((o.piste.ok_or_else(|| manque("piste"))?, o.adresse.as_deref().ok_or_else(|| manque("adresse"))?));
+    let ou = match action.as_str() {
+        "jouer" => Some(Ou::Maintenant),
+        "ensuite" => Some(Ou::Ensuite),
+        "ajouter" => Some(Ou::Fin),
+        _ => None,
+    };
+    if let Some(ou) = ou {
+        let ids = designes(c.0.clone(), &o).await?;
+        let piste = l.ajouter(&ids, ou, o.volume).await.map_err(enceinte)?;
+        tracing::info!("lecteur : {action} {} titres, rang {piste}", ids.len());
+        let n = ids.len();
+        l.preparer(ids);
+        return Ok(Json(json!({"fait": action, "piste": piste, "titres": n})));
+    }
     match action.as_str() {
-        "jouer" => l.jouer(c.0, o.titre.ok_or_else(|| manque("titre"))?, o.volume, l.clone()).await,
         "pause" => l.pause().await,
         "reprendre" => l.reprendre().await,
+        "suivant" => l.suivant().await,
+        "precedent" => l.precedent().await,
         "volume" => l.volume(o.volume.ok_or_else(|| manque("volume"))?).await,
         "restaurer" => l.restaurer().await,
+        "aller" => {
+            let (p, a) = element()?;
+            l.aller(p, a).await
+        }
+        "retirer" => {
+            let (p, a) = element()?;
+            l.retirer(p, a).await
+        }
+        "deplacer" => {
+            let (p, a) = element()?;
+            l.deplacer(p, a, o.devant.ok_or_else(|| manque("devant"))?).await
+        }
         _ => return Err(erreur(StatusCode::NOT_FOUND, "action inconnue")),
     }
-    .map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
-    tracing::info!("lecteur : {action} titre={:?} volume={:?}", o.titre, o.volume);
+    .map_err(enceinte)?;
+    tracing::info!("lecteur : {action} piste={:?} volume={:?}", o.piste, o.volume);
     Ok(Json(json!({"fait": action})))
 }
 
 pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
     let commandes = Router::new()
         .route("/api/v1/musique/lecteur", get(etat_lecteur))
+        .route("/api/v1/musique/lecteur/file", get(lire_file))
         .route("/api/v1/musique/lecteur/{action}", post(commander))
         .with_state(Commande(p.clone(), l));
     Router::new()

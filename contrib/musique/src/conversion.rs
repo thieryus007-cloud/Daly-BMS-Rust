@@ -2,6 +2,7 @@
 //! volume visé. Les fichiers d'origine ne sont pas touchés ; le résultat va dans un cache.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use flacenc::bitsink::ByteSink;
@@ -105,11 +106,14 @@ pub fn convertir(entree: &Path, sortie: &Path, gain_db: f64) -> anyhow::Result<(
 pub struct Cache {
     pub dossier: PathBuf,
     pub max: u64,
+    /// Une conversion à la fois : la même, demandée deux fois, n'est faite qu'une fois.
+    pub tour: Mutex<()>,
 }
 
 impl Cache {
     /// Fichier converti pour cette empreinte et ce gain, créé au besoin.
     pub fn obtenir(&self, entree: &Path, empreinte: &str, gain: f64) -> anyhow::Result<PathBuf> {
+        let _tour = self.tour.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&self.dossier)?;
         let p = self.dossier.join(format!("{empreinte}_{:+.1}.flac", gain));
         if !p.exists() {
@@ -194,7 +198,7 @@ mod tests {
         let d = crate::essai::dossier("cache");
         let a = d.join("a.wav");
         audio::tests::wav(&a, 0.5, 1, "x");
-        let c = Cache { dossier: d.join("c"), max: 1 };
+        let c = Cache { dossier: d.join("c"), max: 1, tour: Mutex::new(()) };
         let p = c.obtenir(&a, "e", -1.0).unwrap();
         let m = p.metadata().unwrap().modified().unwrap();
         assert_eq!(c.obtenir(&a, "e", -1.0).unwrap().metadata().unwrap().modified().unwrap(), m);

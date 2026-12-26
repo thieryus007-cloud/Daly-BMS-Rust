@@ -1,10 +1,12 @@
-//! Lecture d'un titre local sur l'enceinte. Le premier `jouer` retient ce que l'enceinte faisait
-//! (file, piste, position, volume) ; `restaurer` le remet.
+//! Commande de l'enceinte. Les titres passent par la file de l'enceinte elle-même : elle est
+//! visible dans l'application Sonos et continue sans ce service. Ce module n'y fait que des
+//! ajouts et des retraits demandés ; `jouer` insère après la piste en cours et ne vide jamais la
+//! file. Le premier `jouer` retient la piste, la position et le volume ; `restaurer` les remet.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::StatusCode;
@@ -16,15 +18,21 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::conversion::{gain_db, lisible, Cache, DUREE_MAX_MS};
-use crate::scan::{Coeur, Partage};
-use crate::sonos::{appeler, client, duree_ms, echapper, valeur};
-use crate::stockage::Titre;
+use crate::scan::Partage;
+use crate::sonos::{self, appeler, client, duree_ms, echapper, valeur};
+use crate::stockage::{Stockage, Titre};
+
+/// Titres par appel d'ajout (limite connue de l'enceinte).
+const LOT: usize = 16;
+/// Titres ajoutés au plus en une demande.
+pub const AJOUT_MAX: usize = 1000;
 
 #[derive(Debug, Clone)]
 struct Avant {
     adresse: String,
     donnees: String,
-    piste: String,
+    piste: usize,
+    adresse_piste: String,
     position: String,
     volume: String,
     jouait: bool,
@@ -37,8 +45,10 @@ pub struct Lecteur {
     volume_max: u8,
     cible: f64,
     cache: Cache,
-    /// Fichiers offerts à l'enceinte : nom dans l'adresse → chemin.
-    offerts: Mutex<HashMap<String, PathBuf>>,
+    coeur: Partage,
+    /// Adresses lancées par `jouer`, à ne pas confondre avec la lecture d'avant.
+    lances: Mutex<HashSet<String>>,
+    /// Verrou des commandes : une seule modifie la file à la fois.
     avant: tokio::sync::Mutex<Option<Avant>>,
 }
 
@@ -47,12 +57,35 @@ pub struct Etat {
     pub etat: String,
     pub volume: u8,
     pub volume_max: u8,
-    /// Titre de la bibliothèque en cours, s'il vient de ce service.
+    /// Titre de la bibliothèque en cours, s'il y est.
     pub titre: Option<Titre>,
+    /// Nom donné par l'enceinte, pour un titre hors de la bibliothèque.
+    pub autre: Option<String>,
+    /// Rang dans la file (à partir de 1) ; absent si l'enceinte joue autre chose.
+    pub piste: Option<usize>,
     pub position_ms: i64,
     pub duree_ms: i64,
-    /// Ce que l'enceinte jouait avant peut être remis.
     pub a_restaurer: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ElementFile {
+    pub piste: usize,
+    /// À renvoyer avec le rang pour agir dessus : la file a pu changer entre-temps.
+    pub adresse: String,
+    pub id: Option<i64>,
+    pub titre: String,
+    pub artiste: Option<String>,
+    pub duree_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ou {
+    /// Après la piste en cours, et la lancer.
+    Maintenant,
+    /// Après la piste en cours.
+    Ensuite,
+    Fin,
 }
 
 /// Nom du fichier offert, si cette adresse vient de ce service.
@@ -61,19 +94,48 @@ fn nom_offert(adresse: &str) -> Option<&str> {
     adresse.starts_with("http://").then_some(nom)
 }
 
-fn didl(t: &Titre, adresse: &str, mime: &str) -> String {
+fn id_offert(nom: &str) -> Option<i64> {
+    nom.split_once('.')?.0.parse().ok()
+}
+
+/// Titre de la bibliothèque désigné par une adresse de la file.
+fn retrouver(b: &Stockage, adresse: &str) -> anyhow::Result<Option<i64>> {
+    if let Some(id) = nom_offert(adresse).and_then(id_offert) {
+        return Ok(Some(id));
+    }
+    match sonos::id_youtube(adresse) {
+        Some(cle) => b.id_de("youtube", &cle),
+        None => Ok(None),
+    }
+}
+
+fn duree_upnp(ms: i64) -> String {
+    let s = (ms + 500) / 1000;
+    format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// Fiche d'un titre pour l'enceinte. `compte` : descripteur du service pour YouTube Music.
+fn didl(t: &Titre, id: &str, res: Option<(&str, &str)>, compte: Option<&str>) -> String {
     let ligne = |n: &str, v: &Option<String>| v.as_ref().map(|v| format!("<{n}>{}</{n}>", echapper(v))).unwrap_or_default();
+    let res = res.map(|(adresse, mime)| {
+        format!("<res protocolInfo=\"http-get:*:{mime}:*\" duration=\"{}\">{}</res>", duree_upnp(t.duree_ms), echapper(adresse))
+    });
+    let compte = compte.map(|c| {
+        format!("<desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">{}</desc>", echapper(c))
+    });
     format!(
         "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" \
-         xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\"><item id=\"{}\" parentID=\"-1\" restricted=\"true\">\
-         <res protocolInfo=\"http-get:*:{mime}:*\">{}</res><dc:title>{}</dc:title>{}{}\
-         <upnp:class>object.item.audioItem.musicTrack</upnp:class></item></DIDL-Lite>",
-        t.id, echapper(adresse), echapper(&t.titre), ligne("dc:creator", &t.artiste), ligne("upnp:album", &t.album)
+         xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">\
+         <item id=\"{}\" parentID=\"-1\" restricted=\"true\">{}<dc:title>{}</dc:title>{}{}\
+         <upnp:class>object.item.audioItem.musicTrack</upnp:class>{}</item></DIDL-Lite>",
+        echapper(id), res.unwrap_or_default(), echapper(&t.titre), ligne("dc:creator", &t.artiste),
+        ligne("upnp:album", &t.album), compte.unwrap_or_default()
     )
 }
 
 impl Lecteur {
-    pub fn nouveau(c: &crate::config::Config) -> anyhow::Result<Option<Self>> {
+    pub fn nouveau(coeur: Partage) -> anyhow::Result<Option<Self>> {
+        let c = &coeur.config;
         let (Some(l), Some(s)) = (&c.lecteur, &c.sonos) else { return Ok(None) };
         let dossier = c.stockage.base.with_file_name("conversions");
         Ok(Some(Self {
@@ -82,9 +144,10 @@ impl Lecteur {
             port: l.ecoute_flux.rsplit(':').next().unwrap_or_default().parse()?,
             volume_max: l.volume_max,
             cible: l.cible_lufs,
-            cache: Cache { dossier, max: l.cache_mo * 1_000_000 },
-            offerts: Mutex::new(HashMap::new()),
+            cache: Cache { dossier, max: l.cache_mo * 1_000_000, tour: Mutex::new(()) },
+            lances: Mutex::new(HashSet::new()),
             avant: tokio::sync::Mutex::new(None),
+            coeur: coeur.clone(),
         }))
     }
 
@@ -103,8 +166,13 @@ impl Lecteur {
         Ok(valeur(&x, "CurrentVolume").unwrap_or_default().parse()?)
     }
 
-    pub async fn volume(&self, v: u8) -> anyhow::Result<()> {
+    fn verifier_volume(&self, v: u8) -> anyhow::Result<()> {
         anyhow::ensure!(v <= self.volume_max, "volume {v} au-dessus de la limite ({})", self.volume_max);
+        Ok(())
+    }
+
+    pub async fn volume(&self, v: u8) -> anyhow::Result<()> {
+        self.verifier_volume(v)?;
         self.son("SetVolume", &[("DesiredVolume", &v.to_string())]).await.map(drop)
     }
 
@@ -116,93 +184,261 @@ impl Lecteur {
         self.av("Play", &[("Speed", "1")]).await.map(drop)
     }
 
-    /// Prépare le titre (conversion au besoin) : nom offert et type.
-    fn preparer(&self, c: &Coeur, t: &Titre) -> anyhow::Result<(String, &'static str)> {
-        let (source, cle, empreinte) = c.base().emplacement(t.id)?.ok_or_else(|| anyhow::anyhow!("titre inconnu"))?;
-        let d = c.config.dossiers.iter().find(|d| d.nom == source);
-        let d = d.ok_or_else(|| anyhow::anyhow!("seuls les titres locaux sont lus pour l'instant"))?;
-        let origine = d.chemin.join(cle);
+    pub async fn suivant(&self) -> anyhow::Result<()> {
+        self.av("Next", &[]).await.map(drop)
+    }
+
+    pub async fn precedent(&self) -> anyhow::Result<()> {
+        self.av("Previous", &[]).await.map(drop)
+    }
+
+    /// Format sous lequel un titre local est envoyé, et gain ; `None` : fichier tel quel.
+    fn envoi(&self, t: &Titre) -> anyhow::Result<(&'static str, Option<f64>)> {
         let gain = gain_db(t.lufs, t.pic_db, self.cible);
-        let natif = lisible(&t.format, t.hz, t.bits, true);
-        let (p, ext) = if natif && (gain.abs() < 0.5 || t.duree_ms > DUREE_MAX_MS) {
-            (origine, t.format.clone())
-        } else {
-            anyhow::ensure!(t.duree_ms <= DUREE_MAX_MS, "titre trop long à convertir (20 min au plus)");
-            let e = empreinte.ok_or_else(|| anyhow::anyhow!("son pas encore analysé"))?;
-            (self.cache.obtenir(&origine, &e, gain)?, "flac".to_string())
+        if lisible(&t.format, t.hz, t.bits, true) && (gain.abs() < 0.5 || t.duree_ms > DUREE_MAX_MS) {
+            return Ok((if t.format == "mp3" { "mp3" } else { "flac" }, None));
+        }
+        anyhow::ensure!(t.duree_ms <= DUREE_MAX_MS, "« {} » : trop long à convertir (20 min au plus)", t.titre);
+        anyhow::ensure!(t.analyse, "« {} » : son pas encore analysé", t.titre);
+        Ok(("flac", Some(gain)))
+    }
+
+    /// Fichier à envoyer pour un titre local, converti au besoin. Bloquant.
+    fn fichier(&self, id: i64) -> anyhow::Result<PathBuf> {
+        let (t, place) = {
+            let b = self.coeur.base();
+            (b.un(id)?, b.emplacement(id)?)
         };
-        std::fs::File::open(&p)?;
-        let nom = format!("{}.{ext}", t.id);
-        self.offerts.lock().unwrap_or_else(|e| e.into_inner()).insert(nom.clone(), p);
-        Ok((nom, if ext == "mp3" { "audio/mpeg" } else { "audio/flac" }))
+        let (Some(t), Some((source, cle, empreinte))) = (t, place) else { anyhow::bail!("titre local inconnu") };
+        let d = self.coeur.config.dossiers.iter().find(|d| d.nom == source);
+        let origine = d.ok_or_else(|| anyhow::anyhow!("dossier {source} non configuré"))?.chemin.join(cle);
+        match self.envoi(&t)?.1 {
+            None => Ok(origine),
+            Some(g) => {
+                let e = empreinte.ok_or_else(|| anyhow::anyhow!("« {} » : son illisible", t.titre))?;
+                self.cache.obtenir(&origine, &e, g)
+            }
+        }
+    }
+
+    /// Adresse de base de cette machine, vue de l'enceinte.
+    async fn base_flux(&self) -> anyhow::Result<String> {
+        let s = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
+        s.connect((self.hote.as_str(), 1400)).await?;
+        Ok(format!("http://{}:{}/flux", s.local_addr()?.ip(), self.port))
+    }
+
+    /// Adresse et fiche de chaque titre pour la file.
+    async fn fiches(&self, ids: &[i64]) -> anyhow::Result<Vec<(String, String)>> {
+        let titres = {
+            let b = self.coeur.base();
+            ids.iter()
+                .map(|id| Ok((b.un(*id)?, b.adresse(*id)?)))
+                .map(|r: anyhow::Result<_>| match r? {
+                    (Some(t), Some(a)) => Ok((t, a)),
+                    _ => Err(anyhow::anyhow!("titre inconnu")),
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?
+        };
+        let compte = if titres.iter().any(|(t, _)| t.source == "youtube") {
+            let c = sonos::compte_youtube(&self.client, &self.hote).await?;
+            Some(c.ok_or_else(|| anyhow::anyhow!("aucun favori YouTube Music dans l'application Sonos : le compte y est lu"))?)
+        } else {
+            None
+        };
+        let base = self.base_flux().await?;
+        titres
+            .iter()
+            .map(|(t, (_, cle, service))| {
+                if t.source == "youtube" {
+                    let a = service.clone().ok_or_else(|| anyhow::anyhow!("« {} » sans adresse", t.titre))?;
+                    return Ok((a, didl(t, &format!("10030008{cle}"), None, compte.as_deref())));
+                }
+                anyhow::ensure!(t.disponible, "« {} » : fichier indisponible", t.titre);
+                let ext = self.envoi(t)?.0;
+                let a = format!("{base}/{}.{ext}", t.id);
+                let mime = if ext == "mp3" { "audio/mpeg" } else { "audio/flac" };
+                let d = didl(t, &t.id.to_string(), Some((&a, mime)), None);
+                Ok((a, d))
+            })
+            .collect()
     }
 
     async fn photographier(&self) -> anyhow::Result<Avant> {
-        let (m, p, t) = (self.av("GetMediaInfo", &[]).await?, self.av("GetPositionInfo", &[]).await?, self.av("GetTransportInfo", &[]).await?);
+        let (m, p, t) = tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]))?;
         let v = |x: &str, n: &str| valeur(x, n).unwrap_or_default();
         Ok(Avant {
             adresse: v(&m, "CurrentURI"),
             donnees: v(&m, "CurrentURIMetaData"),
-            piste: v(&p, "Track"),
+            piste: v(&p, "Track").parse().unwrap_or(0),
+            adresse_piste: v(&p, "TrackURI"),
             position: v(&p, "RelTime"),
             volume: self.lire_volume().await?.to_string(),
             jouait: v(&t, "CurrentTransportState") == "PLAYING",
         })
     }
 
-    pub async fn jouer(&self, c: Partage, id: i64, volume: Option<u8>, lecteur: std::sync::Arc<Self>) -> anyhow::Result<()> {
-        anyhow::ensure!(volume.is_none_or(|v| v <= self.volume_max), "volume au-dessus de la limite ({})", self.volume_max);
-        let (t, nom, mime) = tokio::task::spawn_blocking(move || {
-            let t = c.base().un(id)?.ok_or_else(|| anyhow::anyhow!("titre inconnu"))?;
-            let (nom, mime) = lecteur.preparer(&c, &t)?;
-            anyhow::Ok((t, nom, mime))
-        })
-        .await??;
-        // Adresse de cette machine vue de l'enceinte.
-        let s = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
-        s.connect((self.hote.as_str(), 1400)).await?;
-        let adresse = format!("http://{}:{}/flux/{nom}", s.local_addr()?.ip(), self.port);
-
+    /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier.
+    pub async fn ajouter(&self, ids: &[i64], ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
+        anyhow::ensure!(!ids.is_empty() && ids.len() <= AJOUT_MAX, "de 1 à {AJOUT_MAX} titres");
+        volume.map_or(Ok(()), |v| self.verifier_volume(v))?;
+        let fiches = self.fiches(ids).await?;
         let mut avant = self.avant.lock().await;
         let ici = self.photographier().await?;
-        if nom_offert(&ici.adresse).is_none() {
+        let dans_file = ici.adresse.starts_with("x-rincon-queue:");
+        // 0 = à la fin ; hors de la file, « après la piste en cours » n'a pas de sens.
+        let debut = if ou == Ou::Fin || !dans_file { 0 } else { ici.piste + 1 };
+        let (mut premier, mut faits) = (0, 0);
+        for lot in fiches.chunks(LOT) {
+            let adresses: Vec<&str> = lot.iter().map(|f| f.0.as_str()).collect();
+            let donnees: Vec<&str> = lot.iter().map(|f| f.1.as_str()).collect();
+            let rang = if debut == 0 { 0 } else { debut + faits };
+            let x = self
+                .av("AddMultipleURIsToQueue", &[
+                    ("UpdateID", "0"), ("NumberOfURIs", &lot.len().to_string()), ("EnqueuedURIs", &adresses.join(" ")),
+                    ("EnqueuedURIsMetaData", &donnees.join(" ")), ("ContainerURI", ""), ("ContainerMetaData", ""),
+                    ("DesiredFirstTrackNumberEnqueued", &rang.to_string()), ("EnqueueAsNext", "0"),
+                ])
+                .await?;
+            let n = |k: &str| valeur(&x, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+            anyhow::ensure!(n("NumTracksAdded") == lot.len(), "{} titres ajoutés sur {}", faits + n("NumTracksAdded"), ids.len());
+            if faits == 0 {
+                premier = n("FirstTrackNumberEnqueued");
+            }
+            faits += lot.len();
+        }
+        if ou != Ou::Maintenant {
+            return Ok(premier);
+        }
+        if !self.lances.lock().unwrap_or_else(|e| e.into_inner()).contains(&ici.adresse_piste) {
             *avant = Some(ici.clone());
         }
+        self.lances.lock().unwrap_or_else(|e| e.into_inner()).extend(fiches.into_iter().map(|f| f.0));
         // Le volume d'abord : jamais de départ trop fort.
-        let v = volume.unwrap_or_else(|| ici.volume.parse().unwrap_or(0).min(self.volume_max));
-        self.volume(v).await?;
-        self.av("SetAVTransportURI", &[("CurrentURI", &adresse), ("CurrentURIMetaData", &didl(&t, &adresse, mime))]).await?;
+        if let Some(v) = volume {
+            self.volume(v).await?;
+        }
+        if !dans_file {
+            self.prendre_file().await?;
+        }
+        self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &premier.to_string())]).await?;
+        self.reprendre().await?;
+        Ok(premier)
+    }
+
+    /// Fait de la file la source de l'enceinte.
+    async fn prendre_file(&self) -> anyhow::Result<()> {
+        let x = self.client.get(format!("http://{}:1400/xml/device_description.xml", self.hote)).send().await?.text().await?;
+        let udn = valeur(&x, "UDN").unwrap_or_default();
+        let id = udn.strip_prefix("uuid:").ok_or_else(|| anyhow::anyhow!("enceinte sans identifiant"))?;
+        let file = format!("x-rincon-queue:{id}#0");
+        self.av("SetAVTransportURI", &[("CurrentURI", &file), ("CurrentURIMetaData", "")]).await.map(drop)
+    }
+
+    /// Prépare d'avance les premiers titres locaux ajoutés (sinon, à la demande de l'enceinte).
+    pub fn preparer(self: &Arc<Self>, ids: Vec<i64>) {
+        let l = self.clone();
+        tokio::task::spawn_blocking(move || {
+            for id in ids.into_iter().take(10) {
+                if l.coeur.base().emplacement(id).is_ok_and(|e| e.is_some()) {
+                    if let Err(e) = l.fichier(id) {
+                        tracing::warn!("préparation : {e:#}");
+                    }
+                }
+            }
+        });
+    }
+
+    pub async fn file(&self) -> anyhow::Result<Vec<ElementFile>> {
+        let elements = sonos::file(&self.client, &self.hote).await?;
+        let b = self.coeur.base();
+        elements
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let id = retrouver(&b, &e.adresse)?;
+                Ok(ElementFile { piste: i + 1, id, titre: e.titre, artiste: e.artiste, duree_ms: e.duree_ms, adresse: e.adresse })
+            })
+            .collect()
+    }
+
+    /// Vérifie que ce rang porte toujours cette adresse.
+    async fn verifier_piste(&self, piste: usize, adresse: &str) -> anyhow::Result<()> {
+        let e = match piste.checked_sub(1) {
+            Some(i) => sonos::element(&self.client, &self.hote, i).await?,
+            None => None,
+        };
+        anyhow::ensure!(e.is_some_and(|e| e.adresse == adresse), "la file a changé : elle est à relire");
+        Ok(())
+    }
+
+    pub async fn retirer(&self, piste: usize, adresse: &str) -> anyhow::Result<()> {
+        let _tour = self.avant.lock().await;
+        self.verifier_piste(piste, adresse).await?;
+        self.av("RemoveTrackFromQueue", &[("ObjectID", &format!("Q:0/{piste}")), ("UpdateID", "0")]).await.map(drop)
+    }
+
+    /// Place l'élément `piste` devant l'élément `devant`.
+    pub async fn deplacer(&self, piste: usize, adresse: &str, devant: usize) -> anyhow::Result<()> {
+        let _tour = self.avant.lock().await;
+        self.verifier_piste(piste, adresse).await?;
+        self.av("ReorderTracksInQueue", &[
+            ("StartingIndex", &piste.to_string()), ("NumberOfTracks", "1"), ("InsertBefore", &devant.max(1).to_string()), ("UpdateID", "0"),
+        ])
+        .await
+        .map(drop)
+    }
+
+    /// Saute à un élément de la file.
+    pub async fn aller(&self, piste: usize, adresse: &str) -> anyhow::Result<()> {
+        let _tour = self.avant.lock().await;
+        self.verifier_piste(piste, adresse).await?;
+        if !self.photographier().await?.adresse.starts_with("x-rincon-queue:") {
+            self.prendre_file().await?;
+        }
+        self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &piste.to_string())]).await?;
         self.reprendre().await
     }
 
-    /// Remet ce que l'enceinte jouait avant le premier `jouer`.
+    /// Remet la piste, la position et le volume d'avant le premier `jouer`. Les titres ajoutés
+    /// restent dans la file.
     pub async fn restaurer(&self) -> anyhow::Result<()> {
         let mut garde = self.avant.lock().await;
         let a = garde.clone().ok_or_else(|| anyhow::anyhow!("rien à remettre"))?;
-        self.av("SetAVTransportURI", &[("CurrentURI", &a.adresse), ("CurrentURIMetaData", &a.donnees)]).await?;
+        let mut piste = a.piste;
         if a.adresse.starts_with("x-rincon-queue:") {
-            self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &a.piste)]).await?;
+            // La file a pu bouger : la piste est retrouvée par son adresse, au plus près.
+            let file = sonos::file(&self.client, &self.hote).await?;
+            let rangs = file.iter().enumerate().filter(|(_, e)| e.adresse == a.adresse_piste).map(|(i, _)| i + 1);
+            piste = rangs.min_by_key(|r| r.abs_diff(a.piste)).ok_or_else(|| anyhow::anyhow!("la piste d'avant n'est plus dans la file"))?;
+        }
+        if self.photographier().await?.adresse != a.adresse {
+            self.av("SetAVTransportURI", &[("CurrentURI", &a.adresse), ("CurrentURIMetaData", &a.donnees)]).await?;
+        }
+        if a.adresse.starts_with("x-rincon-queue:") {
+            self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &piste.to_string())]).await?;
             // Position perdue si le service ne sait pas s'y placer : la piste reprend au début.
             if let Err(e) = self.av("Seek", &[("Unit", "REL_TIME"), ("Target", &a.position)]).await {
                 tracing::warn!("position non remise : {e:#}");
             }
         }
         self.son("SetVolume", &[("DesiredVolume", &a.volume)]).await?;
-        if a.jouait {
-            self.reprendre().await?;
-        }
+        if a.jouait { self.reprendre().await? } else { self.pause().await.unwrap_or(()) }
         *garde = None;
+        self.lances.lock().unwrap_or_else(|e| e.into_inner()).clear();
         Ok(())
     }
 
-    pub async fn etat(&self, c: &Coeur) -> anyhow::Result<Etat> {
-        let (p, t) = (self.av("GetPositionInfo", &[]).await?, self.av("GetTransportInfo", &[]).await?);
+    pub async fn etat(&self) -> anyhow::Result<Etat> {
+        let (m, p, t, volume) =
+            tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]), self.lire_volume())?;
         let v = |x: &str, n: &str| valeur(x, n).unwrap_or_default();
-        let adresse = v(&p, "TrackURI");
-        let id = nom_offert(&adresse).and_then(|n| n.split('.').next()?.parse().ok());
-        let titre = match id {
-            Some(id) => c.base().un(id)?,
-            None => None,
+        let titre = {
+            let b = self.coeur.base();
+            match retrouver(&b, &v(&p, "TrackURI"))? {
+                Some(id) => b.un(id)?,
+                None => None,
+            }
         };
         Ok(Etat {
             etat: match v(&t, "CurrentTransportState").as_str() {
@@ -212,29 +448,36 @@ impl Lecteur {
                 _ => "arrêt",
             }
             .into(),
-            volume: self.lire_volume().await?,
+            volume,
             volume_max: self.volume_max,
-            titre,
+            autre: if titre.is_some() { None } else { valeur(&v(&p, "TrackMetaData"), "title").filter(|x| !x.is_empty()) },
+            piste: v(&p, "Track").parse().ok().filter(|n| *n > 0 && v(&m, "CurrentURI").starts_with("x-rincon-queue:")),
             position_ms: duree_ms(&v(&p, "RelTime")).unwrap_or(0),
-            duree_ms: duree_ms(&v(&p, "TrackDuration")).unwrap_or(0),
+            duree_ms: duree_ms(&v(&p, "TrackDuration")).filter(|d| *d > 0).or(titre.as_ref().map(|t| t.duree_ms)).unwrap_or(0),
+            titre,
             a_restaurer: self.avant.lock().await.is_some(),
         })
     }
 }
 
-type Service = std::sync::Arc<Lecteur>;
+type Service = Arc<Lecteur>;
 
 async fn flux(
     State(l): State<Service>, ConnectInfo(de): ConnectInfo<std::net::SocketAddr>, Path(nom): Path<String>, r: Request,
 ) -> Response {
     // Seule l'enceinte est servie.
-    if l.hote.parse::<IpAddr>().is_ok_and(|h| h != de.ip().to_canonical()) {
+    if l.hote.parse::<IpAddr>().map_or(true, |h| h != de.ip().to_canonical()) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let p = l.offerts.lock().unwrap_or_else(|e| e.into_inner()).get(&nom).cloned();
-    let Some(p) = p else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(id) = id_offert(&nom) else { return StatusCode::NOT_FOUND.into_response() };
     tracing::info!("flux {nom} : {} {:?}", r.method(), r.headers().get("range"));
-    ServeFile::new(p).oneshot(r).await.into_response()
+    match tokio::task::spawn_blocking(move || l.fichier(id)).await {
+        Ok(Ok(p)) => ServeFile::new(p).oneshot(r).await.into_response(),
+        e => {
+            tracing::warn!("flux {nom} : {e:?}");
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
 }
 
 pub fn routeur_flux(l: Service) -> Router {
@@ -244,10 +487,33 @@ pub fn routeur_flux(l: Service) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sonos::TitreService;
 
     #[test]
     fn adresses_de_ce_service() {
-        assert_eq!(nom_offert("http://h:8098/flux/12.flac"), Some("12.flac"));
+        assert_eq!(nom_offert("http://h:8098/flux/12.flac").and_then(id_offert), Some(12));
         assert_eq!(nom_offert("x-rincon-queue:R#0"), None);
+        assert_eq!(id_offert("../x"), None);
+    }
+
+    #[test]
+    fn duree_lue_comme_ecrite() {
+        assert_eq!(duree_upnp(163_580), "0:02:44");
+        assert_eq!(duree_ms(&duree_upnp(7_458_000)), Some(7_458_000));
+    }
+
+    #[test]
+    fn titre_youtube_retrouve_et_fiche_valide() {
+        let mut b = Stockage::memoire();
+        let a = "x-sonosapi-hls-static:Ab_1?sid=284&flags=8&sn=3";
+        let s = TitreService {
+            id: "Ab_1".into(), adresse: a.into(), titre: "A & <B>".into(), artiste: None, album: None, duree_ms: 1,
+        };
+        b.poser_liste("L", &[s], 1).unwrap();
+        let id = retrouver(&b, a).unwrap().unwrap();
+        assert_eq!(retrouver(&b, "x-file-cifs://h/a.mp3").unwrap(), None);
+        let t = b.un(id).unwrap().unwrap();
+        let d = didl(&t, "10030008Ab_1", None, Some("SA_x"));
+        assert_eq!((valeur(&d, "title").as_deref(), valeur(&d, "desc").as_deref()), (Some("A & <B>"), Some("SA_x")));
     }
 }

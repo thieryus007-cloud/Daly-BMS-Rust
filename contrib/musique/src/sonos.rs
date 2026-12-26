@@ -8,6 +8,8 @@ use roxmltree::Document;
 
 /// Service « YouTube Music » dans l'enceinte.
 const SID_YOUTUBE: &str = "284";
+/// Son « type » dans les descripteurs de compte : 284 × 256 + 7.
+const TYPE_YOUTUBE: u32 = 72_711;
 const PAGE: usize = 100;
 const MAX: usize = 20_000;
 
@@ -22,10 +24,20 @@ pub struct TitreService {
     pub duree_ms: i64,
 }
 
+/// Élément de la file, quelle que soit sa source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Element {
+    pub adresse: String,
+    pub titre: String,
+    pub artiste: Option<String>,
+    pub album: Option<String>,
+    pub duree_ms: i64,
+}
+
 #[derive(Debug, Default)]
 pub struct Page {
-    pub titres: Vec<TitreService>,
-    /// Éléments de la page, YouTube Music ou non.
+    pub elements: Vec<Element>,
+    /// Éléments annoncés dans la page.
     pub lus: usize,
     pub total: usize,
 }
@@ -39,7 +51,7 @@ pub fn duree_ms(t: &str) -> Option<i64> {
 }
 
 /// Identifiant d'une adresse `x-sonosapi-hls-static:<id>?sid=284&flags=8&sn=3`.
-fn id_youtube(adresse: &str) -> Option<String> {
+pub fn id_youtube(adresse: &str) -> Option<String> {
     let (chemin, params) = adresse.split_once('?')?;
     params.split('&').any(|p| p.strip_prefix("sid=") == Some(SID_YOUTUBE)).then_some(())?;
     let id = chemin.split_once(':')?.1;
@@ -59,16 +71,14 @@ pub fn lire_page(xml: &str) -> anyhow::Result<Page> {
             .and_then(|n| n.text())
             .ok_or_else(|| anyhow::anyhow!("réponse sans {nom}"))
     };
-    let mut page = Page { total: champ("TotalMatches")?.parse()?, lus: champ("NumberReturned")?.parse()?, titres: vec![] };
+    let mut page = Page { total: champ("TotalMatches")?.parse()?, lus: champ("NumberReturned")?.parse()?, elements: vec![] };
     let didl = Document::parse(champ("Result")?)?;
     for n in didl.descendants().filter(|n| n.tag_name().name() == "item") {
         let Some(res) = n.children().find(|c| c.tag_name().name() == "res") else { continue };
         let adresse = res.text().unwrap_or_default();
-        let (Some(id), Some(titre)) = (id_youtube(adresse), texte(n, "title")) else { continue };
-        page.titres.push(TitreService {
-            id,
+        page.elements.push(Element {
             adresse: adresse.to_string(),
-            titre,
+            titre: texte(n, "title").unwrap_or_default(),
             artiste: texte(n, "creator"),
             album: texte(n, "album"),
             duree_ms: res.attribute("duration").and_then(duree_ms).unwrap_or(0),
@@ -118,26 +128,56 @@ pub fn valeur(xml: &str, nom: &str) -> Option<String> {
     Some(n.text().unwrap_or_default().to_string())
 }
 
-async fn demander(client: &reqwest::Client, hote: &str, debut: usize) -> anyhow::Result<Page> {
+async fn demander(client: &reqwest::Client, hote: &str, objet: &str, debut: usize) -> anyhow::Result<Page> {
     let (debut, page) = (debut.to_string(), PAGE.to_string());
     let args = [
-        ("ObjectID", "Q:0"), ("BrowseFlag", "BrowseDirectChildren"), ("Filter", "*"), ("StartingIndex", &debut),
+        ("ObjectID", objet), ("BrowseFlag", "BrowseDirectChildren"), ("Filter", "*"), ("StartingIndex", &debut),
         ("RequestedCount", &page), ("SortCriteria", ""),
     ];
     lire_page(&appeler(client, hote, "/MediaServer/ContentDirectory/Control", "ContentDirectory", "Browse", &args).await?)
 }
 
-/// Titres YouTube Music de la file, dans l'ordre, et nombre total d'éléments de la file.
-pub async fn file(hote: &str) -> anyhow::Result<(Vec<TitreService>, usize)> {
-    let client = client()?;
-    let (mut titres, mut debut) = (Vec::new(), 0);
+/// Descripteur du compte YouTube Music de l'enceinte, lu dans un de ses favoris. Il contient un
+/// identifiant personnel : jamais journalisé ni gardé en base.
+pub async fn compte_youtube(client: &reqwest::Client, hote: &str) -> anyhow::Result<Option<String>> {
+    let args = [
+        ("ObjectID", "FV:2"), ("BrowseFlag", "BrowseDirectChildren"), ("Filter", "*"), ("StartingIndex", "0"),
+        ("RequestedCount", "200"), ("SortCriteria", ""),
+    ];
+    let x = appeler(client, hote, "/MediaServer/ContentDirectory/Control", "ContentDirectory", "Browse", &args).await?;
+    Ok(valeur(&x, "Result").as_deref().and_then(lire_compte))
+}
+
+fn lire_compte(favoris: &str) -> Option<String> {
+    let doc = Document::parse(favoris).ok()?;
+    let mut md = doc.descendants().filter(|n| n.tag_name().name() == "resMD").filter_map(|n| n.text());
+    md.find_map(|m| valeur(m, "desc").filter(|d| d.starts_with(&format!("SA_RINCON{TYPE_YOUTUBE}_"))))
+}
+
+/// Titres YouTube Music parmi les éléments, dans l'ordre.
+pub fn titres_youtube(elements: Vec<Element>) -> Vec<TitreService> {
+    let un = |e: Element| {
+        let id = id_youtube(&e.adresse).filter(|_| !e.titre.is_empty())?;
+        Some(TitreService { id, adresse: e.adresse, titre: e.titre, artiste: e.artiste, album: e.album, duree_ms: e.duree_ms })
+    };
+    elements.into_iter().filter_map(un).collect()
+}
+
+/// Élément de la file à cet indice (à partir de 0).
+pub async fn element(client: &reqwest::Client, hote: &str, i: usize) -> anyhow::Result<Option<Element>> {
+    Ok(demander(client, hote, "Q:0", i).await?.elements.into_iter().next())
+}
+
+/// Toute la file, dans l'ordre.
+pub async fn file(client: &reqwest::Client, hote: &str) -> anyhow::Result<Vec<Element>> {
+    let (mut elements, mut debut) = (Vec::new(), 0);
     loop {
-        let p = demander(&client, hote, debut).await?;
-        titres.extend(p.titres);
+        let p = demander(client, hote, "Q:0", debut).await?;
+        elements.extend(p.elements);
         debut += p.lus;
         if p.lus == 0 || debut >= p.total || debut >= MAX {
             anyhow::ensure!(debut >= p.total, "file lue en partie : {debut} sur {}", p.total);
-            return Ok((titres, p.total));
+            return Ok(elements);
         }
     }
 }
@@ -153,11 +193,21 @@ mod tests {
         let echappe = DIDL.replace('&', "&amp;").replace('<', "&lt;");
         let xml = format!("<r><Result>{echappe}</Result><NumberReturned>2</NumberReturned><TotalMatches>5</TotalMatches></r>");
         let p = lire_page(&xml).unwrap();
-        assert_eq!((p.lus, p.total, p.titres.len()), (2, 5, 1));
-        let t = &p.titres[0];
+        assert_eq!((p.lus, p.total, p.elements.len()), (2, 5, 2));
+        let y = titres_youtube(p.elements);
+        assert_eq!(y.len(), 1);
+        let t = &y[0];
         assert_eq!((t.id.as_str(), t.titre.as_str(), t.duree_ms), ("AbC_1", "A & B", 7_458_000));
         assert_eq!(t.artiste.as_deref(), Some("X"));
         assert_eq!(t.adresse, "x-sonosapi-hls-static:AbC_1?sid=284&flags=8&sn=3");
+    }
+
+    #[test]
+    fn compte_lu_dans_un_favori_du_bon_service() {
+        let md = |d: &str| echapper(&format!("<DIDL-Lite><item><desc>{d}</desc></item></DIDL-Lite>"));
+        let f = format!("<D><i><resMD>{}</resMD></i><i><resMD>{}</resMD></i></D>", md("SA_RINCON77575_a"), md("SA_RINCON72711_b"));
+        assert_eq!(lire_compte(&f).as_deref(), Some("SA_RINCON72711_b"));
+        assert_eq!(lire_compte("<D/>"), None);
     }
 
     #[test]

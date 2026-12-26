@@ -63,14 +63,14 @@ async fn main() -> anyhow::Result<()> {
     let ecoute = tokio::net::TcpListener::bind(&config.http.ecoute).await?;
     tracing::info!("écoute sur http://{}", config.http.ecoute);
     let intervalle = config.analyse.intervalle_min;
-    let lecteur = lecteur::Lecteur::nouveau(&config)?.map(Arc::new);
-    if let (Some(l), Some(c)) = (&lecteur, &config.lecteur) {
+    let coeur = Arc::new(scan::Coeur::nouveau(config, base));
+    let lecteur = lecteur::Lecteur::nouveau(coeur.clone())?.map(Arc::new);
+    if let (Some(l), Some(c)) = (&lecteur, &coeur.config.lecteur) {
         let ecoute = tokio::net::TcpListener::bind(&c.ecoute_flux).await?;
         tracing::info!("flux pour l'enceinte sur {}", c.ecoute_flux);
         let r = lecteur::routeur_flux(l.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
         tokio::spawn(async move { axum::serve(ecoute, r).await });
     }
-    let coeur = Arc::new(scan::Coeur::nouveau(config, base));
 
     let c = coeur.clone();
     tokio::spawn(async move {

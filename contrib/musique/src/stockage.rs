@@ -305,9 +305,20 @@ impl Stockage {
         Ok(self.c.query_row(&sql, [id], titre).optional()?)
     }
 
+    /// (source, clé, adresse dans le service) d'un titre.
+    pub fn adresse(&self, id: i64) -> anyhow::Result<Option<(String, String, Option<String>)>> {
+        let sql = "SELECT source, cle, adresse FROM titres WHERE id = ?1";
+        Ok(self.c.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
+    }
+
+    pub fn id_de(&self, source: &str, cle: &str) -> anyhow::Result<Option<i64>> {
+        let sql = "SELECT id FROM titres WHERE source = ?1 AND cle = ?2";
+        Ok(self.c.query_row(sql, [source, cle], |r| r.get(0)).optional()?)
+    }
+
     /// (source, clé, empreinte) d'un titre.
     pub fn emplacement(&self, id: i64) -> anyhow::Result<Option<(String, String, Option<String>)>> {
-        let sql = "SELECT source, cle, empreinte FROM titres WHERE id = ?1";
+        let sql = "SELECT source, cle, empreinte FROM titres WHERE id = ?1 AND source <> 'youtube'";
         Ok(self.c.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
     }
 

@@ -106,8 +106,8 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
   Lancée dans l'application Sonos, elle est dépliée titre par titre dans la file, ce qui suffit
   à l'importer (§ 9). La file lue comptait 500 titres : limite de Sonos ou taille réelle de la
   liste, à vérifier.
-- Lecture d'un favori YouTube Music commandée en UPnP : à essayer en M2 ou M3, avec l'accord
-  de l'utilisateur (premier son).
+- Lecture d'un titre YouTube Music lancée par le service : ajout à la file vérifié, son à
+  écouter (§ 10).
 - Correspondance entre un identifiant YouTube et l'identifiant du service Sonos : aucune
   méthode connue à ce stade.
 - Accès aux « J'aime » de YouTube Music par l'API Data de YouTube : à vérifier.
@@ -190,13 +190,19 @@ Volumes mesurés de −17,5 à −7,4 LUFS : la normalisation de M2 a donc 10 dB
 
 ## 10. Lecture sur l'enceinte (phase M2)
 
-Écrit dans `contrib/musique` et vérifié sans l'enceinte : conversion en FLAC 24 bits / 48 kHz au
-volume visé (−16 LUFS), envoi à la seule adresse de l'enceinte, commandes, plafond de volume,
-retour à la lecture d'avant, barre de lecture dans la page. Un FLAC 24/192 de 2 min 44 est
-converti en 1,2 s sur le PC : 48 kHz, −15,97 LUFS, même durée.
+Écrit dans `contrib/musique`, en marche sur le PC. Le port 8098 du PC est ouvert à la seule
+adresse de l'enceinte.
+
+- **Titres locaux** : convertis en FLAC 24 bits / 48 kHz au volume visé (−16 LUFS). Un FLAC
+  24/192 de 2 min 44 est converti en 1,2 s ; il a été joué en entier sur l'enceinte, puis la
+  lecture d'avant a été remise à sa position et à son volume.
+- **File d'attente** : c'est la file de l'enceinte elle-même. Ajout (après la piste en cours ou à
+  la fin), déplacement et retrait vérifiés sur une file de 500 titres, revenue à l'identique,
+  sans coupure de la lecture. Aucune commande ne vide la file.
+- **YouTube Music** : ajout à la file vérifié, l'enceinte affiche titre, artiste et durée. Le
+  descripteur du compte est lu dans un favori Sonos à chaque ajout.
 
 **Reste à faire** :
-1. Premier son : le pare-feu de Windows refuse les connexions entrantes vers le programme ;
-   ouvrir le port 8098 à l'adresse de l'enceinte.
-2. File d'attente, enchaînement sans blanc d'un album, événements de l'enceinte.
-3. Lecture des titres YouTube Music de la bibliothèque.
+1. Écouter un titre YouTube Music et un titre local lancés depuis la page (par la file).
+2. Mesurer l'enchaînement sans blanc sur un album.
+3. Événements de l'enceinte (l'état est relu toutes les 3 s par la page).

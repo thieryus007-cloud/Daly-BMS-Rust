@@ -3,7 +3,7 @@
 Bibliothèque musicale de la maison (`docs/PLAN-musique.md`, phase M1). Lit des dossiers de
 musique et les titres YouTube Music de la file de l'enceinte Sonos, et les réunit dans une base
 SQLite. Les fichiers ne sont jamais modifiés. Avec `[lecteur]` dans la configuration, le service
-joue un titre local sur l'enceinte (phase M2).
+joue les titres locaux et YouTube Music sur l'enceinte (phase M2).
 
 - Étiquettes et pochettes ; volume intégré (LUFS, EBU R128) et pic vrai de chaque fichier.
 - Doublons reconnus au son décodé, même si le nom ou les étiquettes diffèrent.
@@ -23,8 +23,14 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST passage` | Relire les dossiers |
 | `POST listes/import-sonos` `{"nom": "…"}` | Enregistrer la file YouTube Music de l'enceinte comme liste |
 | `GET lecteur` | État de l'enceinte, titre en cours, position, volume |
-| `POST lecteur/jouer` `{"titre": id, "volume": n}` | Jouer un titre local (volume facultatif) |
-| `POST lecteur/pause`, `reprendre`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la lecture d'avant |
+| `GET lecteur/file` | File de l'enceinte : rang, adresse, titre |
+| `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"album": "…"}` | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
+| `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
+| `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
+
+La file est celle de l'enceinte, visible dans l'application Sonos ; aucune commande ne la vide.
+Pour YouTube Music, il faut au moins un favori de ce service dans l'application Sonos : le compte
+y est lu à chaque ajout, sans être enregistré.
 
 L'enceinte vient chercher le son sur le port 8098 : à ouvrir dans le pare-feu, pour son adresse
 seulement. Le titre est converti en FLAC 24 bits / 48 kHz au plus et ramené à −16 LUFS. Au-delà
