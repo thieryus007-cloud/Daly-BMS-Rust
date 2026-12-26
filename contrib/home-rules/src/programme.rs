@@ -138,6 +138,10 @@ static A_ENREGISTRER: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
 static SORTIE: Mutex<Option<mpsc::Sender<Message>>> = Mutex::new(None);
 static ZEN: Mutex<Option<Moteur>> = Mutex::new(None);
 static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
+/// Blocs dont le programme a fini de se charger : Logic-Mesh met les blocs en marche puis écrit
+/// leurs broches fixes une à une ; une table n'est évaluée qu'après (sinon `entrees`, `objets`…
+/// encore vides : valeurs par défaut de la table publiées un instant).
+static PRETS: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
 static SOLEIL: RwLock<Json> = RwLock::new(Json::Null);
 static PLANS: OnceLock<RwLock<HashMap<String, Json>>> = OnceLock::new();
 static COURBES: OnceLock<Mutex<HashMap<Uuid, VecDeque<PointCourbe>>>> = OnceLock::new();
@@ -164,6 +168,10 @@ fn a_enregistrer() -> &'static Mutex<HashSet<Uuid>> {
 
 fn tables() -> &'static Mutex<HashMap<Uuid, Arc<TableRef>>> {
     TABLES.get_or_init(Default::default)
+}
+
+fn prets() -> &'static Mutex<HashSet<Uuid>> {
+    PRETS.get_or_init(Default::default)
 }
 
 fn plans() -> &'static RwLock<HashMap<String, Json>> {
@@ -1690,6 +1698,9 @@ impl Block for DecisionTable {
                 self.appliquer(r, entree);
             }
         }
+        if !verrou(prets()).contains(self.id()) {
+            return;
+        }
         let Some(t) = table_du_bloc(self.id()) else {
             self.ok.set(false.into());
             return;
@@ -2218,6 +2229,7 @@ async fn charger(
         arreter(c).await;
         return Err(format!("chargement : {e:?}"));
     }
+    verrou(prets()).extend(c.blocs.iter().copied());
     Ok(c)
 }
 
@@ -2231,11 +2243,13 @@ async fn arreter(mut c: Charge) {
     let mut e = verrou(etats());
     let mut t = verrou(tables());
     let mut m = verrou(a_enregistrer());
+    let mut r = verrou(prets());
     for b in &c.blocs {
         p.remove(b);
         e.remove(b);
         t.remove(b);
         m.remove(b);
+        r.remove(b);
     }
 }
 
@@ -2839,9 +2853,11 @@ mod tests {
         lm.arreter("toshiba-reglages-lm").await;
     }
 
-    /// Exemple `deye-reglages-programme` (phase 9.4) : les curseurs publiés sur
-    /// santuario/em/deye/reglages au chargement ; coupure immédiate sous la coupure : rien
-    /// (`valide` faux) ; délai de remise changé : remise.
+    /// Exemple `deye-reglages-programme` (phase 9.4) : curseur « Délai avant remise » à 60 s
+    /// avant le chargement (consigne reprise) : la première publication porte 60 s, jamais
+    /// les valeurs par défaut de la table (la table attend la fin du chargement, broches fixes
+    /// écrites) ; coupure immédiate sous la coupure : rien (`valide` faux) ; retour à 45 s :
+    /// remise, puis identiques aux réglages en service d'energy-manager.
     #[tokio::test]
     async fn exemple_deye_reglages() {
         fixer_demarrage_ms(0);
@@ -2853,7 +2869,8 @@ mod tests {
         let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
         let roles = json!({"deye": "test:deye", "onduleur": "test:onduleur", "shelly": "test:shelly"});
         let mut ft = lire("deye-reglages.json");
-        let attendu = ft["santuario"]["tests"][0]["attendu"]["reglages"].clone();
+        let mut attendu = ft["santuario"]["tests"][0]["attendu"]["reglages"].clone();
+        attendu["reenable_delay_secs"] = json!(60);
         ft["santuario"]["objets"] = json!({"deye": "test:deye"});
         let a = crate::automatisme::analyser(ft).unwrap();
         let table = Arc::new(TableRef {
@@ -2874,36 +2891,32 @@ mod tests {
             }
         }
         assert!(!dt.is_empty() && !immediate.is_empty() && !remise.is_empty(), "blocs de l'exemple");
+        let (immediate, remise) = (Uuid::parse_str(&immediate).unwrap(), Uuid::parse_str(&remise).unwrap());
         objet("test:deye", json!({"regle": {"relais": "On", "frequence_haute": false, "coupure_immediate": false,
             "mppt_plein": false, "freq_perimee": false, "mppt_perime": false, "source_freq": "inverter_rs",
             "reglages": {"freq_high_hz": 51.0, "freq_hard_hz": 51.3, "cut_delay_secs": 3, "reenable_delay_secs": 45,
                 "mppt_cut_enabled": false, "source": "energy-manager"}}}));
         let blocs = analyser(&p, &m).unwrap();
+        ecrire_consigne(&remise, "Slider", json!(60));
         let lm = MoteurLm::demarrer().unwrap();
         lm.charger("deye-reglages-lm", preparer(&p, &m.objets), blocs, vec![(Uuid::parse_str(&dt).unwrap(), table)], Vec::new()).await.unwrap();
         let (sujet, valeur, change) = publication(&mut rx, "deye-reglages-lm", Duration::from_secs(10)).await.expect("réglages au chargement");
         assert_eq!((sujet.as_str(), change), ("santuario/em/deye/reglages", true));
-        assert!(crate::automatisme::egaux(&valeur, &attendu), "{valeur}");
-        let mut identiques = false;
-        for _ in 0..50 {
-            let d = lm.lire("deye-reglages-lm").await.unwrap();
-            if d["blocks"][&dt]["outputs"]["out2"]["value"] == json!(true) {
-                identiques = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        assert!(identiques, "réglages d'energy-manager identiques aux curseurs");
-        ecrire_consigne(&Uuid::parse_str(&immediate).unwrap(), "Slider", json!(50.9));
+        assert!(crate::automatisme::egaux(&valeur, &attendu), "première publication : {valeur}");
+        let sortie = |d: &Json, o: &str| d["blocks"][&dt]["outputs"][o]["value"].clone();
+        let d = lm.lire("deye-reglages-lm").await.unwrap();
+        assert_eq!(sortie(&d, "out4"), json!("DEYE en marche ; fréquence sous le seuil de coupure"), "état d'energy-manager lu : {d}");
+        assert_eq!(sortie(&d, "out2"), json!(false), "60 s au curseur, 45 s en service");
+        ecrire_consigne(&immediate, "Slider", json!(50.9));
         assert!(publication(&mut rx, "deye-reglages-lm", Duration::from_millis(4000)).await.is_none(), "hors bornes : rien");
         let d = lm.lire("deye-reglages-lm").await.unwrap();
-        assert_eq!(d["blocks"][&dt]["outputs"]["out1"]["value"], json!(false), "{d}");
-        ecrire_consigne(&Uuid::parse_str(&immediate).unwrap(), "Slider", json!(51.3));
-        ecrire_consigne(&Uuid::parse_str(&remise).unwrap(), "Slider", json!(60));
+        assert_eq!(sortie(&d, "out1"), json!(false), "{d}");
+        ecrire_consigne(&immediate, "Slider", json!(51.3));
+        ecrire_consigne(&remise, "Slider", json!(45));
         let mut vu = None;
         for _ in 0..3 {
             match publication(&mut rx, "deye-reglages-lm", Duration::from_secs(8)).await {
-                Some((_, v, c)) if v["reenable_delay_secs"] == json!(60) => {
+                Some((_, v, c)) if v["reenable_delay_secs"] == json!(45) => {
                     vu = Some((v, c));
                     break;
                 }
@@ -2911,8 +2924,17 @@ mod tests {
                 None => break,
             }
         }
-        let (valeur, change) = vu.expect("délai de remise changé");
+        let (valeur, change) = vu.expect("délai de remise revenu à 45 s");
         assert!(change && crate::automatisme::egaux(&valeur["freq_hard_hz"], &json!(51.3)), "{valeur}");
+        let mut identiques = false;
+        for _ in 0..50 {
+            if sortie(&lm.lire("deye-reglages-lm").await.unwrap(), "out2") == json!(true) {
+                identiques = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(identiques, "réglages d'energy-manager identiques aux curseurs");
         lm.arreter("deye-reglages-lm").await;
     }
 
