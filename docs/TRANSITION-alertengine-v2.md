@@ -4,8 +4,10 @@ Document de reprise pour une nouvelle session de travail. Il donne l'état en pr
 l'étape en cours, la méthode de travail et la suite.
 
 **État** : version A2a en production depuis le 14/12/2026 à 10:54 UTC, **en observation**
-(journal et série `alerts_firing`, aucune notification Telegram des règles PromQL). L'étape en
-cours est A3 : sept jours de comparaison avec les règles natives (§3). La page Alertes avec
+(journal et série `alerts_firing`, aucune notification Telegram des règles PromQL). L'étape A3
+(observation) a son bilan au § 3.4 (26/12) : erreurs, mémoire et journal conformes ;
+équivalence avec les règles natives non tranchée, faute de condition d'alerte native pendant la
+période. Le passage à A4 (notifications) attend la décision de l'utilisateur. La page Alertes avec
 l'éditeur des règles PromQL est en service depuis le 14/12 à 15:41 UTC (§ 4.1) : une règle
 modifiée dans l'éditeur pendant A3 change la comparaison ; l'historique des versions (onglet
 Graphe, « Versions ») en garde la date et l'origine.
@@ -61,7 +63,7 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 | Versions des règles | Version n°1 en vigueur (origine `fichier`, 14 règles), importée de `/etc/daly-bms/alert-rules.toml` au démarrage du 14/12 ; table `alert_rule_versions` dans `alerts.db`. Le fichier n'est plus relu que par « Relire le fichier » (§ 4.1) |
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` @ `d5d7973`, réinstallée le 15/12 (seuls les commentaires changent : exemple `[routing]` commenté) : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
-| Retour arrière | `sudo systemctl stop daly-bms && sudo cp /usr/local/bin/<sauvegarde> /usr/local/bin/daly-bms-server && sudo systemctl start daly-bms` (energy-manager suit : `PartOf` / `Wants`). Sauvegardes : `daly-bms-server.bak-20261215-avant-routage` (`40c5dce` : éditeur et versions, sans routage ; lire § 5.2 bis, « Routage : retour arrière », avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-editeur` (A2a et page « Règles en graphe » en lecture seule, sans versions ni éditeur : lire § 5.2 bis avant de l'utiliser) ; `daly-bms-server.bak-20261214-avant-graphe` (A2a sans la page en graphe) ; `daly-bms-server.bak-20261214-avant-aev2` (avant AlertEngine v2). `energy-manager.bak-20261214-avant-aev2` est identique au binaire en service |
+| Retour arrière | Les binaires d'avant AlertEngine v2 et d'avant le routage ne sont plus gardés (on garde les 3 dernières sauvegardes par fichier, TRANSITION-home-rules.md § 3.1). Pour arrêter seulement les règles PromQL : ligne « Désactiver seulement PromQL » ci-dessous |
 | NeoMind (essai B1) | Service `neomind` actif, **non activé au démarrage**, compte `neomind`, interface `http://192.168.1.141:9375`, broker embarqué `127.0.0.1:1884`. Détails, cloisonnement et retrait : § 4.2 |
 | Désactiver seulement PromQL | `rules_file = ""` dans `[alerts]` de `/etc/daly-bms/config.toml`, puis redémarrer `daly-bms` (docs/alertes.md § 5.4). Supprimer le fichier de règles ne suffit pas : au démarrage, la dernière version en base est chargée |
 
@@ -129,7 +131,7 @@ MQTT. A2b est livré depuis, avec l'étape 3 de l'éditeur (§ 4.1), et en servi
 
 ---
 
-## 3. Étape en cours : A3 — observation (7 jours, jusqu'au 21/12/2026 environ)
+## 3. A3 — observation (bilan au § 3.4)
 
 ### 3.1 Relever l'état
 
@@ -169,6 +171,24 @@ pas tranché : le dire à l'utilisateur plutôt que de conclure à l'équivalenc
 12:33 UTC : **76 Mo à 12 min, 91 Mo à 1 h, 111 Mo à 4 h, 116 Mo à 22 h**. Comparer au même
 âge du processus, jamais à une valeur prise à un autre âge (la RSS croît pendant les premières
 heures). Le cycle courant valait 64 Mo à 12 min.
+
+### 3.4 Bilan de A3 (26/12/2026)
+
+Période : du 14/12 à 10:54 UTC au 26/12, 12 jours. Le journal du service est disponible depuis
+le 21/12 et l'historique des métriques depuis le 22/12.
+
+| Critère | Résultat |
+|---------|----------|
+| Équivalence | **Non tranchée.** Aucune condition native ne s'est présentée : dernier événement natif le 09/12, avant A3. Aucun déclenchement `pq_*` non plus, donc aucun déclenchement en trop |
+| Erreurs | Aucune : 19 règles sans erreur dans `/api/v1/alerts/rules`, aucune erreur PromQL au journal depuis le 21/12, évaluation en 3 ms |
+| Sources muettes | 2 épisodes, tous deux le 16/12 : `source_stale_energy_manager` pour `open_meteo` et `lg_thinq` ensemble (11:18:42 → 11:43:42 UTC, âge 1 860 s au déclenchement) et `source_stale_venus` pour `venus_temperature` (17:41:52 → 17:43:52 UTC, 270 s). Les séries de ce jour ne sont plus gardées : la correspondance avec une vraie interruption n'est plus vérifiable. Aucun autre déclenchement en 10 jours |
+| Mémoire | Sous la référence au même âge : ≈ 85 Mo à 1 h 30, ≈ 100 Mo à 4 h 30 et 102 Mo à 9 h 30 (référence : 91 Mo à 1 h, 111 Mo à 4 h) ; cycle de 28 h du 22 au 23/12 : 114 Mo à la fin (référence : 116 Mo à 22 h) |
+| Journal et état des alertes | La règle brouillon `chauffe_eau_froid` (version 6 des règles, en observation) s'est déclenchée le 26/12 à 04:12:57 UTC à 27 °C : événement n° 1875 dans `alert_events` et instance `firing` dans `alert_state`. Le journal s'écrit toujours ; aucun événement entre le 16/12 et le 26/12 parce qu'aucune condition ne s'est présentée |
+
+Proposition pour A4, à décider par l'utilisateur : les règles natives gardent la notification ;
+la notification des règles PromQL est ouverte seulement pour les 5 règles de sources muettes,
+qui n'ont pas d'équivalent natif, et une route sans récepteur écarte les 9 `pq_*` doublons des
+natives. Le critère d'équivalence reste ouvert et se relève au premier déclenchement natif.
 
 ---
 
@@ -558,8 +578,7 @@ de revenir à `40c5dce` :
    (sans `route` ni `inhibit`), et que la « Définition TOML » ne contient pas `[routing]`.
 3. Seulement ensuite, remettre l'ancien binaire.
 
-Pour un binaire plus ancien que les versions (`.bak-20261214-avant-editeur`), retirer
-`[routing]` du TOML copié dans `/etc/daly-bms/alert-rules.toml`.
+Aucun binaire plus ancien que les versions n'est gardé.
 
 Tant qu'aucun routage n'est enregistré, le retour arrière est le même qu'au § 5.2. La table
 `alert_silences` est ignorée par l'ancien binaire.

@@ -91,7 +91,7 @@ commits.
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE et appuis, 14 jours, pour le rejeu) |
 | Éditeur | `/usr/local/share/home-rules/ui` (copie de `ui/dist`, lu à chaque requête ; éditeur graphique des programmes dans `ui/programmes/`) |
 | Adresses | `http://192.168.1.141:8092/` (page « Automatismes »), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur de blocs des programmes, ouvert par le nom d'un programme dans l'onglet Programmes Logic-Mesh), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
-| Sauvegardes | `/etc/home-rules/config.toml.bak-20261217-avant-telegram`, `/usr/local/bin/home-rules.bak-20261217-avant-409`, `/var/lib/home-rules/lieux.json.bak-20261217-avant-identifiants` , `*.bak-20261218-avant-objets-mqtt` (binaire, configuration, dossier `ui` dans `/usr/local/share/home-rules/`), `*.bak-20261222-avant-logic-mesh`, `*.bak-20261222-avant-editeur-programmes`, `*.bak-20261223-avant-f15`, `*.bak-20261223-avant-appareils`, `*.bak-20261223-avant-decisions`, `*.bak-20261223-avant-socle`, `*.bak-20261224-avant-daly`, `-avant-changements`, `-avant-chronologie`, `-avant-energie`, `-avant-journal-shelly`, `-avant-police`, `-avant-phase6`, `-avant-lave-linge`, `-avant-shorai` `*.bak-20261224-avant-ui` (retour de ef4116d) `*.bak-20261225-avant-barre-icones` (retour de 0b321ab) et `*.bak-20261225-avant-phase8` (retour de 9c42a5d, avec la configuration) `*.bak-20261225-avant-prelistes` (retour de 39a1221, avec `lieux.json`) `*.bak-20261225-avant-maison-vide` (retour de 0f03074, avec `lieux.json`) `*.bak-20261225-avant-passage` (retour de 9167597, avec `lieux.json` et le dossier `ui`) `*.bak-20261225-avant-modeles` (retour de 0f038b5, avec `lieux.json`, le dossier `ui` et `santuario-mcp`) `*.bak-20261225-avant-soleil` (retour de bb22759, binaire seul) `*.bak-20261225-avant-bilan` (retour de eb6c67d, avec `lieux.json`, le dossier `ui` et `daly-bms-server`) (binaire, dossier `ui`, `home-rules.db` copiée par l'API de sauvegarde SQLite ; `lieux.json` en plus depuis avant-appareils : un binaire antérieur à 287a023 refuse un `lieux.json` qui porte des noms choisis ; un binaire antérieur à 9633967 refuse les automatismes `prioritaire` ; avant-daly sauvegarde aussi `config.toml` et `series.json`) |
+| Sauvegardes | On garde les 3 dernières par fichier (binaires de `/usr/local/bin`, `home-rules.db`, `lieux.json`, dossier `ui`) ; les sauvegardes de configuration de `/etc` sont toutes gardées. Présentes : `*.bak-20261225-avant-bilan` (retour de eb6c67d : binaire, `home-rules.db`, `lieux.json`, dossier `ui`), `*.bak-20261225-avant-soleil` (retour de bb22759 : binaire, `home-rules.db`, `lieux.json`), `*.bak-20261225-avant-modeles` (retour de 0f038b5 : binaire, `home-rules.db`, `lieux.json`, dossier `ui`), `ui.bak-20261225-avant-passage`, `series.json.bak-20261224-avant-daly` et `-avant-journal-shelly`, configurations `/etc/home-rules/config.toml.bak-*`. `home-rules.db` est copiée par l'API de sauvegarde SQLite |
 
 Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
 `matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
@@ -465,7 +465,7 @@ objet indisponible, `a_observer` = jamais évalué, `a_revoir` sinon ; affiché 
 dans la fenêtre d'activation), `GET /api/bilan?debut=&fin=` (ms Unix, depuis minuit par
 défaut, 422 si `debut` ≥ `fin` : par automatisme évaluations, décisions publiées,
 comparaisons et écarts, commandes par décision, messages, erreurs, alertes ; verdict des
-brouillons ; `texte` = section « 🤖 Automatismes » du rapport de 21:00 de daly-bms-server,
+brouillons ; `texte` = section « 🤖 Automatismes » du rapport du soir (23:55) de daly-bms-server,
 HTML de Telegram), `GET /api/v1/socle/registre|valeurs|export`
 (registre des points du socle, valeurs qualifiées, historique d'une journée en CSV :
 `docs/contrats-socle.md` § 2.2). Passer en `actif` exige que tous les tests
@@ -540,8 +540,7 @@ messages seulement en actif.
    `/srv/ota/toshiba/Shorai-3x.bin.bak-20261223-avant-relecture`. `energy-manager`
    (binaire de 201bddb installé le 23/12 16:12 UTC) ne renvoie un réglage non relu qu'une fois
    toutes les 30 min (toshiba-mise-en-service-shorai.md § 8.2) ; parité home-rules
-   « identique ». Retour : `/usr/local/bin/energy-manager.bak-20261223-avant-refus` puis
-   `sudo systemctl restart energy-manager`.
+   « identique ».
 8. **Pré-listes** (demande de l'utilisateur du 25/12 ; ETUDE-pre-listes-automatismes.md) : en
    production depuis le 25/12 13:38 UTC (39a1221 ; 0f038b5 depuis 16:28 UTC).
    - Fenêtre « Nouveau » de la page Automatismes, trois départs : **Modèle** (bouton, molette,
@@ -577,10 +576,8 @@ messages seulement en actif.
      depuis 2 min : extinction. Besoin « Passage éclairé » pour deux zones « escalier » qui se
      suivent (Escalier 1 ↔ 2, 2 ↔ 3), « à préciser » tant qu'une zone n'a pas de lampe
      commandable (lampes choisies à la création).
-   - Retour : `/usr/local/bin/home-rules.bak-20261225-avant-prelistes`,
-     `/usr/local/share/home-rules/ui.bak-20261225-avant-prelistes`, et
-     `/var/lib/home-rules/lieux.json.bak-20261225-avant-prelistes` (l'ancien binaire refuse un
-     `lieux.json` qui contient `non_essentiels`).
+   - Un binaire antérieur à 39a1221 refuse un `lieux.json` qui contient `non_essentiels` ;
+     les sauvegardes gardées (§ 3.1) sont toutes postérieures.
 
 ## 7. Opérations courantes
 

@@ -634,6 +634,14 @@ programme `chauffe-eau-programme` actif) :
   démarrage et son budget, coupure rapide toutes les 30 s, lecture LG avant décision,
   évaluation sautée sans données SmartShunt / SOC / `ac_ignore`. Les règles sont toujours
   évaluées (`rule_target`, `rule_reason`) pour comparaison.
+- État de la règle publié pour home-rules, retenu, à chaque changement seulement (aucun
+  horodatage dans le message) : `santuario/em/water_heater/regle` = `{pilote, source, mode,
+  raison, regle_mode, regle_raison, plafond, retour}`, modes en 0 VACATION, 1 HEAT_PUMP,
+  2 TURBO ; `mode`/`raison` = cible appliquée depuis `source`, `regle_mode`/`regle_raison` =
+  cible des règles (verrou compris), `plafond` = mode maximal du verrou (null sans verrou),
+  `retour` = raison du retour aux règles (null sinon). home-rules (objet `lg:chauffe-eau`, clé
+  `regle`) y compare sa table : écart = mode voulu, plafonné par le verrou, différent de
+  `regle_mode`.
 
 **Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`
 

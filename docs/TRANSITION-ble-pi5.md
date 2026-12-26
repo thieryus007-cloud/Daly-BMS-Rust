@@ -203,9 +203,9 @@ sur les autres pages, refus sans confirmation (400) et pour un relais absent (40
 publication ; diagnostic de proxy-4 présent dans `GET /api/v1/ble`, vide pour les relais 1 et 2.
 Le bouton « Redémarrer » n'a pas été essayé sur un relais en service.
 
-Retour arrière : `sudo install -m 755 /usr/local/bin/daly-bms-server.bak-20261216-avant-diag
-/usr/local/bin/daly-bms-server && sudo systemctl restart daly-bms` (page sans le diagnostic) ;
-`…bak-20261216-avant-ble` : binaire sans la page. Un binaire antérieur ignore les topics qu'il
+Les sauvegardes de `daly-bms-server` d'avant la page (`…bak-20261216-avant-diag`,
+`…-avant-ble`) ont été supprimées le 26/12 ; on garde les 3 dernières (TRANSITION-home-rules.md
+§ 3.1). Un binaire antérieur ignore les topics qu'il
 ne connaît pas ; rien d'autre à défaire.
 
 Compilation sur le Pi5 hors `deploy-pi5.sh` : un `bash -c` lancé par `nohup setsid` ne charge

@@ -60,7 +60,7 @@ l'unité acceptait bien la consigne et que c'était la relecture qui était faus
 |---|---|---|---|
 | Règles critiques | `crates/energy-manager` (Rust, 117 tests) | DVCC, inverseur de source, DEYE, courant de charge, ATS ; pilote du chauffe-eau LG et des Shorai (relecture, renvois, gardes de sûreté) | `config.toml`, page `/dashboard/toshiba` |
 | Automatismes | `contrib/home-rules` (axum :8092, SQLite) | Graphes JDM (zen-engine) et programmes Logic-Mesh (blocs `Entree`, `Action`, délais, `Decision`, `DecisionTable`, `Plan`, `Notification`, curseurs, cases, jauges, voyants et graphes), catalogue d'objets Matter, BLE et MQTT, garde-fous, observation, simulateur, versions, journal avec trace | React + antd + `@gorules/jdm-editor` ; éditeur Logic-Mesh en Svelte 5 + `@xyflow/svelte` ; pages Automatismes, Appareils, Éditeur, Journal, Lieux |
-| Alertes | `crates/daly-bms-server/src/bridges/alert*.rs` | Règles TOML, AlertEngine v2 PromQL (en observation), routage, Telegram, rapport du soir à 21:00 | `/dashboard/alerts` : éditeur de nœuds React + ReactFlow 11 (fichiers fournis dans le dépôt), versions SQLite |
+| Alertes | `crates/daly-bms-server/src/bridges/alert*.rs` | Règles TOML, AlertEngine v2 PromQL (en observation), routage, Telegram, rapport du soir à 23:55 | `/dashboard/alerts` : éditeur de nœuds React + ReactFlow 11 (fichiers fournis dans le dépôt), versions SQLite |
 | Historique | `crates/metrics-store` (redb) | Séries temporelles, API PromQL `/api/v1/query` et `query_range` | Grafana (`contrib/grafana`) et graphiques ECharts |
 | Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | 13 pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
 | Météo | `energy-manager/src/http_clients/open_meteo.rs` | Météo **du moment** seulement (température, humidité, pression, vent) | — |
@@ -353,7 +353,7 @@ une modification active.
 - **Modèle** : `claude-opus-5-5` pour rédiger des règles. Réglage `output_config.effort` à
   `high` pour un brouillon, `medium` (sa valeur par défaut) pour une question. La réflexion
   adaptative ne se désactive pas sur ce modèle. `claude-haiku-5-5` convient aux textes
-  courts et nombreux (récit du rapport de 21:00, résumé d'une alerte). Le relais actuel
+  courts et nombreux (récit du rapport du soir (23:55), résumé d'une alerte). Le relais actuel
   utilise Sonnet 5.5 et Haiku 5.5 : choix à confirmer (§ 7).
 - **Appels** :
   - outils clients avec `strict: true` et `tool_choice: auto` (le choix d'outil forcé
@@ -574,8 +574,7 @@ légèrement négatif.
   - toutes les pages de daly-bms-server (gabarit `base.html`) et de home-rules (interface et
     éditeur de programmes) l'affichent ; chaque page du menu répond (22 adresses) ;
   - une icône devant chaque page des menus ; c'est la seule navigation : daly-bms-server n'a
-    plus de barre latérale (0b321ab, installé le 25/12 à 09:37 UTC, sauvegarde
-    `daly-bms-server.bak-20261225-avant-barre-icones`), l'état du flux temps réel et la qualité
+    plus de barre latérale (0b321ab, installé le 25/12 à 09:37 UTC), l'état du flux temps réel et la qualité
     des sources sont dans la barre du haut de ses pages ;
   - police Inter, la même que l'interface de daly-bms-server, servie localement ;
   - pastille du groupe Alarmes : alarmes à traiter, rouge s'il y en a une critique.
@@ -770,7 +769,7 @@ Bilan de l'observation (home-rules eb6c67d et daly-bms-server a1c93f8, installé
 son journal depuis sa création (« prêt à activer », « pas encore déclenché », « à revoir »
 avec la raison : erreur, commande refusée, objet indisponible), affiché à côté du badge et
 dans la fenêtre d'activation ; `GET /api/bilan` en fait aussi la section « 🤖 Automatismes »
-du rapport de 21:00 de daly-bms-server (a1c93f8, `alerts.daily_report_home_rules_url`,
+du rapport du soir (23:55) de daly-bms-server (a1c93f8, `alerts.daily_report_home_rules_url`,
 alertes.md § 7.4) : automatismes actifs et en observation, décisions publiées et écarts des
 programmes prioritaires, commandes par décision, messages, erreurs, verdict des brouillons.
 
@@ -794,7 +793,7 @@ moment :
    liste blanche : noms et valeurs de points, lieux, textes des règles. Jamais d'adresse
    MAC ni de secret ; un identifiant `ble:` est remplacé par le nom choisi de l'appareil.
 2. **Modèles et budget** : `claude-opus-5-5` pour rédiger règles et alertes,
-   `claude-haiku-5-5` pour les textes courts (récit du rapport de 21:00, résumé d'alerte).
+   `claude-haiku-5-5` pour les textes courts (récit du rapport du soir (23:55), résumé d'alerte).
    Plafond par défaut de 1 € par jour, réglable ; au-delà, l'assistant se met en pause et le
    dit. Le crédit Anthropic n'est un préalable que pour l'assistant intégré (phase 8) : le
    serveur MCP sert d'abord Claude Code, sans coût d'API.

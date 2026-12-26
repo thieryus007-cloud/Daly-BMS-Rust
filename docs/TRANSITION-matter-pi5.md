@@ -16,23 +16,16 @@ vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
 détail comme le « more-info » de HA (couleur, blancs, historique, activité, renommage),
 mise en service avec l'étape en cours, ping IPv6 de chaque appareil dans l'onglet Réseau
-Matter, molettes BILRESA par canal. `daly-bms-server` compilé depuis 110727c, déployé le 17/12
-11:06Z ; retour arrière : `/usr/local/bin/daly-bms-server.bak-20261217-avant-molette` (molette
-en 9 touches), `…bak-20261217-avant-ping` (sans ping ni renommage),
-`…bak-20261217-avant-miseenservice` (page sans l'étape en cours),
-`…bak-20261216-avant-historique` (cartes HA sans fenêtre de détail ni historique),
-`…bak-20261216-avant-cartes-ha` (cartes de type Shorai), `…bak-20261216-avant-matter`
-(binaire sans la page). `energy-manager` redémarre avec `daly-bms`
-(`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de l'abonnement filtré
-(événements à partir du dernier reçu, échéance réarmée à chaque morceau d'amorçage, appuis
-livrés à l'abonnement jamais publiés), redémarrée le 17/12 14:04Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261217-avant-echeance-amorcage` (filtre d'événements
-seul), `…bak-20261217-avant-filtre-evenements` (sans filtre : la molette B1 reste
-indisponible), `…bak-20261217-avant-relance-case` (sans relance CASE), puis
-`…bak-20261217-avant-nodecache` (sans `nodes.json` : un bouton
-republie ses anciens appuis à chaque redémarrage), puis `…bak-20261217-avant-ping`,
-`…bak-20261217-avant-ble` avec `/etc/matter-gateway/config.toml.bak-20261217-avant-ble`
-(sans `[ble]`). L'historique Matter commence au 16/12 19:03Z
+Matter, molettes BILRESA par canal (page de `daly-bms-server` depuis 110727c ; sauvegardes de
+ce binaire : les 3 dernières, voir TRANSITION-home-rules.md § 3.1). `energy-manager` redémarre
+avec `daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de
+l'abonnement filtré (événements à partir du dernier reçu, échéance réarmée à chaque morceau
+d'amorçage, appuis livrés à l'abonnement jamais publiés), redémarrée le 17/12 14:04Z ; retour
+arrière : `/usr/local/bin/matter-gateway.bak-20261217-avant-echeance-amorcage` (filtre
+d'événements seul), `…bak-20261217-avant-filtre-evenements` (sans filtre : la molette B1 reste
+indisponible), `…bak-20261217-avant-relance-case` (sans relance CASE) ; les sauvegardes plus
+anciennes ont été supprimées le 26/12 (on garde les 3 dernières par fichier). L'historique
+Matter commence au 16/12 19:03Z
 (`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris. Copie d'avant la
 suppression des 72 appuis rejoués du BILRESA :
 `/mnt/nvme/daly-bms/matter-history.db.bak-20261217-avant-purge-appuis`.
