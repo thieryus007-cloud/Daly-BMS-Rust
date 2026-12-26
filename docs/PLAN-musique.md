@@ -7,8 +7,8 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : la phase M0 est faite (relevé au § 8). Continue par la phase
-suivante du § 4. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), le service de M1 tourne sur le PC (§ 9).
+Continue par le reste à faire du § 9. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -81,13 +81,13 @@ Pi5 ; le service ne touche ni à la charge des batteries ni aux autres services.
 | Phase | Livrable | Critère de sortie | Risque |
 |---|---|---|---|
 | **M0. Découverte** (lecture seule) — **faite, § 8** | Description de l'enceinte (`:1400/xml/device_description.xml`), services UPnP, version du logiciel, favoris Sonos (pour lire le format des adresses YouTube Music du service intégré) | Rapport des services et formats, sans rien jouer | Nul |
-| **M1. Bibliothèque locale** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible ; attend le nouvel ordinateur |
+| **M1. Bibliothèque locale** — **service écrit, § 9** | Scan du NVMe, étiquettes, pochettes, analyse du volume, API et page de navigation | Toute la bibliothèque indexée, recherche < 100 ms, aucune écriture dans les fichiers | Faible ; attend le nouvel ordinateur |
 | **M2. Lecture sur la Sonos** | Lecture d'un titre local, pause, volume, file, état en direct | Un album joué en entier sans blanc, volume normalisé, état juste dans la page | Faible ; premier son avec l'accord de l'utilisateur |
 | **M3. YouTube Music** | Selon la décision du § 5 | Une liste de lecture du compte jouée sur la Sonos | Moyen (voir § 5) |
 | **M4. Bibliothèque unifiée** | Dédoublonnage, choix de la source, listes intelligentes, historique, paroles | Un titre présent dans deux sources n'apparaît qu'une fois et joue en local | Faible |
 | **M5. Maison** | Objet `sonos:era-300`, bloc Logic-Mesh « Musique », outils MCP, premiers automatismes en observation | Réveil progressif en observation 7 jours, puis activé par l'utilisateur | Faible ; un automatisme à la fois |
 
-## 5. YouTube Music : décision à prendre
+## 5. YouTube Music : voie A retenue (utilisateur, 26/12/2026)
 
 YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
 
@@ -102,8 +102,10 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
 - API locale sécurisée de Sonos (port 1443, websocket) : décrite seulement par du code tiers ;
   l'API de contrôle officielle passe par le cloud de Sonos. Le plan s'appuie sur UPnP
   (port 1400), qu'un projet tiers dit menacé si Sonos l'abandonne.
-- Format d'une **liste de lecture** YouTube Music : aucune n'est dans les favoris Sonos ; seuls
-  un titre et un album sont relevés (§ 8).
+- Adresse d'une **liste de lecture** YouTube Music elle-même : non relevée (aucune en favori).
+  Lancée dans l'application Sonos, elle est dépliée titre par titre dans la file, ce qui suffit
+  à l'importer (§ 9). La file lue comptait 500 titres : limite de Sonos ou taille réelle de la
+  liste, à vérifier.
 - Lecture d'un favori YouTube Music commandée en UPnP : à essayer en M2 ou M3, avec l'accord
   de l'utilisateur (premier son).
 - Correspondance entre un identifiant YouTube et l'identifiant du service Sonos : aucune
@@ -155,10 +157,33 @@ favoris en viennent :
 - `<id>` est opaque : ce n'est pas l'identifiant de la vidéo YouTube. `sn` est le numéro du
   compte dans l'enceinte. Le descripteur du compte (`SA_RINCON72711_…`) contient un
   identifiant personnel : à lire dans le favori au moment de jouer, jamais dans le dépôt.
-- Conséquence pour la voie A : jouable = ce qui est mis en favori dans l'application Sonos.
+- Conséquence pour la voie A : jouable = ce qui est en favori ou a été lancé dans l'application
+  Sonos (la file donne l'adresse de chaque titre).
   La recherche dans tout YouTube Music depuis la page « Musique » n'est pas acquise.
 
 **Bibliothèque locale** : l'enceinte indexe déjà un partage SMB (27 titres, 6 albums). Les
 7 FLAC du dossier de musique du PC sont tous en 24 bits / 192 kHz : le rééchantillonnage à
 48 kHz est donc nécessaire dès les premiers essais. Ni `ffmpeg` ni `flac` n'est installé sur
 le Pi5.
+
+## 9. Service de bibliothèque (phase M1)
+
+`contrib/musique` (`santuario-musique`, port local 8097) : étiquettes, pochettes, volume EBU
+R128, pics, doublons, recherche, import de la file YouTube Music, API et page. Usage et API :
+`contrib/musique/README.md`. Il tourne sur le PC, à la main ; il n'est pas installé sur le Pi5.
+
+| Mesure sur le PC | Valeur |
+|---|---|
+| Fichiers locaux | 33 (7 FLAC, 26 MP3), 17,7 h, analysés en 49 s avec 6 tâches |
+| Doublons exacts | 9 sons en deux copies, 645 Mo en trop |
+| Liste YouTube Music importée | 500 titres, 490 distincts |
+| Recherche | moins de 3 ms (critère : 100 ms) |
+
+Volumes mesurés de −17,5 à −7,4 LUFS : la normalisation de M2 a donc 10 dB d'écart à rattraper.
+
+**Reste à faire** :
+1. Partage du Mac mini : ses fichiers sont copiés sur le NVMe du Pi5 à son arrivée, et le
+   dossier du NVMe devient la source du service (un bloc `[[dossiers]]`).
+2. Installation sur le Pi5 : unité systemd, utilisateur dédié, binaire aarch64.
+3. Relais par home-rules et page « Musique » dans la barre commune du socle.
+4. Pochettes des titres YouTube Music (servies par l'enceinte, non importées).

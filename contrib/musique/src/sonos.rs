@@ -1,0 +1,138 @@
+//! Enceinte Sonos, lecture seule : la file d'attente (`ContentDirectory/Browse`, `Q:0`). Une
+//! liste YouTube Music lancée dans l'application Sonos y est dépliée, avec l'adresse de chaque
+//! titre dans le service intégré (voie A du plan). Aucune action de commande dans ce module.
+
+use std::time::Duration;
+
+use roxmltree::Document;
+
+/// Service « YouTube Music » dans l'enceinte.
+const SID_YOUTUBE: &str = "284";
+const PAGE: usize = 100;
+const MAX: usize = 20_000;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitreService {
+    /// Identifiant du titre dans le service (opaque, différent de celui de YouTube).
+    pub id: String,
+    pub adresse: String,
+    pub titre: String,
+    pub artiste: Option<String>,
+    pub album: Option<String>,
+    pub duree_ms: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct Page {
+    pub titres: Vec<TitreService>,
+    /// Éléments de la page, YouTube Music ou non.
+    pub lus: usize,
+    pub total: usize,
+}
+
+fn duree_ms(t: &str) -> Option<i64> {
+    let mut s = 0.0;
+    for x in t.split(':') {
+        s = s * 60.0 + x.parse::<f64>().ok()?;
+    }
+    Some((s * 1000.0) as i64)
+}
+
+/// Identifiant d'une adresse `x-sonosapi-hls-static:<id>?sid=284&flags=8&sn=3`.
+fn id_youtube(adresse: &str) -> Option<String> {
+    let (chemin, params) = adresse.split_once('?')?;
+    params.split('&').any(|p| p.strip_prefix("sid=") == Some(SID_YOUTUBE)).then_some(())?;
+    let id = chemin.split_once(':')?.1;
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+fn texte(n: roxmltree::Node, nom: &str) -> Option<String> {
+    let t = n.children().find(|c| c.tag_name().name() == nom)?.text()?.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+pub fn lire_page(xml: &str) -> anyhow::Result<Page> {
+    let doc = Document::parse(xml)?;
+    let champ = |nom: &str| {
+        doc.descendants()
+            .find(|n| n.tag_name().name() == nom)
+            .and_then(|n| n.text())
+            .ok_or_else(|| anyhow::anyhow!("réponse sans {nom}"))
+    };
+    let mut page = Page { total: champ("TotalMatches")?.parse()?, lus: champ("NumberReturned")?.parse()?, titres: vec![] };
+    let didl = Document::parse(champ("Result")?)?;
+    for n in didl.descendants().filter(|n| n.tag_name().name() == "item") {
+        let Some(res) = n.children().find(|c| c.tag_name().name() == "res") else { continue };
+        let adresse = res.text().unwrap_or_default();
+        let (Some(id), Some(titre)) = (id_youtube(adresse), texte(n, "title")) else { continue };
+        page.titres.push(TitreService {
+            id,
+            adresse: adresse.to_string(),
+            titre,
+            artiste: texte(n, "creator"),
+            album: texte(n, "album"),
+            duree_ms: res.attribute("duration").and_then(duree_ms).unwrap_or(0),
+        });
+    }
+    Ok(page)
+}
+
+async fn demander(client: &reqwest::Client, hote: &str, debut: usize) -> anyhow::Result<Page> {
+    const SERVICE: &str = "urn:schemas-upnp-org:service:ContentDirectory:1";
+    let corps = format!(
+        "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" \
+         s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:Browse xmlns:u=\"{SERVICE}\">\
+         <ObjectID>Q:0</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter>\
+         <StartingIndex>{debut}</StartingIndex><RequestedCount>{PAGE}</RequestedCount><SortCriteria></SortCriteria>\
+         </u:Browse></s:Body></s:Envelope>"
+    );
+    let r = client
+        .post(format!("http://{hote}:1400/MediaServer/ContentDirectory/Control"))
+        .header("Content-Type", "text/xml; charset=\"utf-8\"")
+        .header("SOAPACTION", format!("\"{SERVICE}#Browse\""))
+        .body(corps)
+        .send()
+        .await?
+        .error_for_status()?;
+    lire_page(&r.text().await?)
+}
+
+/// Titres YouTube Music de la file, dans l'ordre, et nombre total d'éléments de la file.
+pub async fn file(hote: &str) -> anyhow::Result<(Vec<TitreService>, usize)> {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
+    let (mut titres, mut debut) = (Vec::new(), 0);
+    loop {
+        let p = demander(&client, hote, debut).await?;
+        titres.extend(p.titres);
+        debut += p.lus;
+        if p.lus == 0 || debut >= p.total || debut >= MAX {
+            anyhow::ensure!(debut >= p.total, "file lue en partie : {debut} sur {}", p.total);
+            return Ok((titres, p.total));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIDL: &str = r#"<DIDL-Lite xmlns:dc="d" xmlns:upnp="u"><item id="Q:0/1"><res duration="2:04:18">x-sonosapi-hls-static:AbC_1?sid=284&amp;flags=8&amp;sn=3</res><dc:title>A &amp; B</dc:title><dc:creator>X</dc:creator></item><item id="Q:0/2"><res duration="0:03:00">x-file-cifs://hote/a.mp3</res><dc:title>local</dc:title></item></DIDL-Lite>"#;
+
+    #[test]
+    fn page_de_file() {
+        let echappe = DIDL.replace('&', "&amp;").replace('<', "&lt;");
+        let xml = format!("<r><Result>{echappe}</Result><NumberReturned>2</NumberReturned><TotalMatches>5</TotalMatches></r>");
+        let p = lire_page(&xml).unwrap();
+        assert_eq!((p.lus, p.total, p.titres.len()), (2, 5, 1));
+        let t = &p.titres[0];
+        assert_eq!((t.id.as_str(), t.titre.as_str(), t.duree_ms), ("AbC_1", "A & B", 7_458_000));
+        assert_eq!(t.artiste.as_deref(), Some("X"));
+        assert_eq!(t.adresse, "x-sonosapi-hls-static:AbC_1?sid=284&flags=8&sn=3");
+    }
+
+    #[test]
+    fn seul_youtube_music_est_retenu() {
+        assert_eq!(id_youtube("x-sonosapi-hls-static:a?sid=2840&flags=8"), None);
+        assert_eq!(id_youtube("x-file-cifs://h/a.mp3"), None);
+    }
+}

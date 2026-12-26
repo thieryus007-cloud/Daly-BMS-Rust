@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr" data-theme="sombre">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Musique — Santuario</title>
+<style>
+:root{--fond:#0d1117;--surface:#161b22;--bord:#30363d;--texte:#e6edf3;--doux:#8b949e;--accent:#58a6ff;--alerte:#d29922}
+@media(prefers-color-scheme:light){:root{--fond:#f0f4f8;--surface:#fff;--bord:#d6dce5;--texte:#1f2937;--doux:#4b5563;--accent:#1c4ed8;--alerte:#92600a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 2px}
+#resume,.doux{color:var(--doux)}#resume{margin:0 0 14px}
+#alerte{color:var(--alerte);margin:0 0 12px}#alerte:empty{display:none}
+input,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--bord);border-radius:8px;padding:9px 12px}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#q{width:100%;font-size:17px}
+nav{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+nav button{white-space:nowrap;border-radius:99px;padding:5px 13px}
+nav button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--fond)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 4px;border-top:1px solid var(--bord)}
+.im{width:44px;height:44px;border-radius:6px;background:var(--surface);object-fit:cover;display:grid;place-items:center;color:var(--doux)}
+.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t.doux{font-size:13px}
+.q{font-size:12px;color:var(--doux);text-align:right}
+.d{font-variant-numeric:tabular-nums;color:var(--doux);min-width:52px;text-align:right}
+.absent{opacity:.5}
+#plus{display:block;margin:16px auto}[hidden]{display:none!important}
+@media(max-width:600px){li{grid-template-columns:44px minmax(0,1fr) auto}.q{display:none}}
+</style>
+</head>
+<body><main>
+<h1>Musique</h1><p id="resume">Chargement…</p><p id="alerte" role="status"></p>
+<input id="q" type="search" placeholder="Titre, artiste, album" aria-label="Rechercher" autocomplete="off">
+<nav id="filtres" aria-label="Sources et listes"></nav>
+<p id="compte" class="doux" aria-live="polite"></p>
+<ol id="titres"></ol><button id="plus" hidden>Afficher la suite</button>
+</main>
+<script>
+const A='api/v1/musique/',$=i=>document.getElementById(i),PAS=100;
+let filtre='',decalage=0,tour=0;
+const lire=async u=>{const r=await fetch(A+u);const j=await r.json();if(!r.ok)throw Error(j.erreur);return j};
+const el=(n,c,t)=>{const e=document.createElement(n);if(c)e.className=c;if(t!=null)e.textContent=t;return e};
+const duree=ms=>{const s=Math.round(ms/1000),h=s/3600|0,m=(s%3600)/60|0,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+const virgule=(x,n)=>x.toFixed(n).replace('.',',');
+const qualite=t=>t.source==='youtube'?'YouTube Music':t.format.toUpperCase()+(t.bits?` ${t.bits}/${virgule(t.hz/1000,1).replace(',0','')}`:t.debit_kbps?` ${t.debit_kbps} kb/s`:'');
+function ligne(t){
+  const l=el('li',t.disponible?'':'absent'),b=el('div'),q=el('div','q');
+  let im=el('div','im','♪');
+  if(t.pochette){im=el('img','im');im.src=`${A}titres/${t.id}/pochette`;im.alt='';im.loading='lazy'}
+  const n=el('div','t',t.titre);n.title=t.titre;
+  const sous=[t.artiste,t.album,t.disponible?'':'indisponible',t.erreur].filter(Boolean).join(' · ');
+  b.append(n,el('div','t doux',sous||'Artiste inconnu'));
+  q.append(el('div','',qualite(t)));
+  const s=[t.lufs!=null?virgule(t.lufs,1).replace('-','−')+' LUFS':'',t.copies>1?t.copies+' copies':''].filter(Boolean).join(' · ');
+  if(s)q.append(el('div','',s));
+  l.append(im,b,q,el('div','d',duree(t.duree_ms)));return l}
+async function charger(suite){
+  const n=++tour;if(!suite)decalage=0;
+  const p=new URLSearchParams(filtre);p.set('q',$('q').value);p.set('limite',PAS);p.set('decalage',decalage);
+  try{const r=await lire('titres?'+p);if(n!==tour)return;
+    if(!suite)$('titres').replaceChildren();
+    $('titres').append(...r.titres.map(ligne));decalage+=r.titres.length;
+    $('compte').textContent=r.total?`${r.total} titre${r.total>1?'s':''}`:'Aucun titre trouvé';
+    $('plus').hidden=decalage>=r.total;
+  }catch(e){if(n===tour)$('compte').textContent='Lecture impossible : '+e.message}}
+function puce(nom,f){const b=el('button','',nom);b.setAttribute('aria-pressed',f===filtre);
+  b.onclick=()=>{filtre=f;for(const x of $('filtres').children)x.setAttribute('aria-pressed',x===b);charger()};return b}
+async function etat(){
+  try{const [e,l]=await Promise.all([lire('etat'),lire('listes')]);
+    const n=e.sources.reduce((a,s)=>a+s.titres,0),h=e.sources.reduce((a,s)=>a+s.duree_ms,0)/36e5,r=e.sources.reduce((a,s)=>a+s.a_analyser,0);
+    $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
+    $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
+    $('filtres').replaceChildren(puce('Tout',''),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
+    setTimeout(etat,e.passage_en_cours?3000:60000);
+  }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
+let attente;$('q').oninput=()=>{clearTimeout(attente);attente=setTimeout(charger,120)};
+$('plus').onclick=()=>charger(true);etat();charger();
+</script></body></html>

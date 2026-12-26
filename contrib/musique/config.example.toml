@@ -1,0 +1,25 @@
+# santuario-musique — exemple de configuration (/etc/santuario-musique/config.toml sur le Pi5).
+# Le dépôt est public : l'adresse de l'enceinte et celle des partages ne vont que dans la
+# configuration réelle.
+
+[http]
+ecoute = "127.0.0.1:8097"
+
+[stockage]
+base = "/var/lib/santuario-musique/musique.db"
+
+[analyse]
+# Fichiers décodés en même temps (volume sonore, pics, empreinte).
+taches = 2
+# Nouveau passage sur les dossiers, en minutes (0 = seulement au démarrage et sur demande).
+intervalle_min = 60
+
+# Un bloc par dossier. Lecture seule : aucun fichier n'est jamais modifié. Un dossier
+# injoignable garde ses titres dans la base ; ils sont marqués indisponibles.
+[[dossiers]]
+nom = "nvme"
+chemin = "/mnt/nvme/musique"
+
+# Enceinte : lecture de sa file d'attente pour importer une liste YouTube Music.
+# [sonos]
+# adresse = "192.0.2.10"

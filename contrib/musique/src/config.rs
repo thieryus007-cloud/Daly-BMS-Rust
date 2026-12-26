@@ -1,0 +1,102 @@
+//! Configuration TOML. L'adresse de l'enceinte et les partages n'ont pas de défaut : le dépôt
+//! est public, ils ne sont écrits que dans la configuration réelle.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    #[serde(default)]
+    pub http: Http,
+    pub stockage: Stockage,
+    #[serde(default)]
+    pub analyse: Analyse,
+    #[serde(default)]
+    pub dossiers: Vec<Dossier>,
+    pub sonos: Option<Sonos>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Http {
+    pub ecoute: String,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self { ecoute: "127.0.0.1:8097".into() }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stockage {
+    pub base: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Analyse {
+    pub taches: usize,
+    pub intervalle_min: u64,
+}
+
+impl Default for Analyse {
+    fn default() -> Self {
+        Self { taches: 2, intervalle_min: 60 }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dossier {
+    pub nom: String,
+    pub chemin: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sonos {
+    pub adresse: String,
+}
+
+impl Config {
+    pub fn lire(chemin: &Path) -> anyhow::Result<Self> {
+        let texte = std::fs::read_to_string(chemin).map_err(|e| anyhow::anyhow!("{} : {e}", chemin.display()))?;
+        Self::analyser(&texte)
+    }
+
+    pub fn analyser(texte: &str) -> anyhow::Result<Self> {
+        let c: Self = toml::from_str(texte)?;
+        anyhow::ensure!((1..=16).contains(&c.analyse.taches), "analyse.taches : de 1 à 16");
+        let mut noms = std::collections::HashSet::new();
+        for d in &c.dossiers {
+            anyhow::ensure!(!d.nom.is_empty() && d.nom != "youtube", "dossiers.nom vide ou réservé : {:?}", d.nom);
+            anyhow::ensure!(noms.insert(&d.nom), "dossiers.nom en double : {}", d.nom);
+        }
+        Ok(c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exemple_valide() {
+        let c = Config::analyser(include_str!("../config.example.toml")).unwrap();
+        assert_eq!(c.dossiers.len(), 1);
+        assert!(c.sonos.is_none());
+    }
+
+    #[test]
+    fn noms_en_double_ou_reserves_refuses() {
+        let base = "[stockage]\nbase=\"x.db\"\n";
+        let d = |n: &str| format!("[[dossiers]]\nnom=\"{n}\"\nchemin=\"/a\"\n");
+        assert!(Config::analyser(&format!("{base}{}{}", d("a"), d("a"))).is_err());
+        assert!(Config::analyser(&format!("{base}{}", d("youtube"))).is_err());
+        assert!(Config::analyser(&format!("{base}{}{}", d("a"), d("b"))).is_ok());
+    }
+}

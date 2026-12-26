@@ -1,0 +1,438 @@
+//! SQLite de la bibliothèque : titres (fichiers et YouTube Music), pochettes, listes, recherche
+//! plein texte sans accents.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::audio::{Etiquettes, Son};
+use crate::sonos::TitreService;
+
+pub struct Stockage {
+    c: Connection,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Titre {
+    pub id: i64,
+    pub source: String,
+    pub titre: String,
+    pub artiste: Option<String>,
+    pub album: Option<String>,
+    pub piste: Option<i64>,
+    pub annee: Option<i64>,
+    pub genre: Option<String>,
+    pub duree_ms: i64,
+    pub format: String,
+    pub hz: Option<i64>,
+    pub bits: Option<i64>,
+    pub debit_kbps: Option<i64>,
+    pub lufs: Option<f64>,
+    pub pic_db: Option<f64>,
+    pub pochette: bool,
+    pub disponible: bool,
+    pub analyse: bool,
+    pub erreur: Option<String>,
+    /// Nombre de copies du même son dans la bibliothèque (1 = pas de doublon).
+    pub copies: i64,
+}
+
+const COLONNES: &str = "t.id, t.source, t.titre, t.artiste, t.album, t.piste, t.annee, t.genre, t.duree_ms, t.format, \
+     t.hz, t.bits, t.debit_kbps, t.lufs, t.pic_db, t.pochette IS NOT NULL, t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
+     CASE WHEN t.empreinte IS NULL THEN 1 ELSE (SELECT count(*) FROM titres d WHERE d.empreinte = t.empreinte) END";
+
+/// Copie retenue parmi celles du même son : disponible d'abord, puis la plus ancienne en base.
+const RETENU: &str = "(t.empreinte IS NULL OR t.id = (SELECT d.id FROM titres d WHERE d.empreinte = t.empreinte \
+     ORDER BY d.disponible DESC, d.id LIMIT 1))";
+
+fn titre(r: &Row) -> rusqlite::Result<Titre> {
+    Ok(Titre {
+        id: r.get(0)?,
+        source: r.get(1)?,
+        titre: r.get(2)?,
+        artiste: r.get(3)?,
+        album: r.get(4)?,
+        piste: r.get(5)?,
+        annee: r.get(6)?,
+        genre: r.get(7)?,
+        duree_ms: r.get(8)?,
+        format: r.get(9)?,
+        hz: r.get(10)?,
+        bits: r.get(11)?,
+        debit_kbps: r.get(12)?,
+        lufs: r.get(13)?,
+        pic_db: r.get(14)?,
+        pochette: r.get(15)?,
+        disponible: r.get(16)?,
+        analyse: r.get(17)?,
+        erreur: r.get(18)?,
+        copies: r.get(19)?,
+    })
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Demande {
+    pub texte: String,
+    pub source: Option<String>,
+    pub liste: Option<i64>,
+    pub album: Option<String>,
+    pub doublons: bool,
+    pub limite: i64,
+    pub decalage: i64,
+}
+
+/// Requête FTS5 : chaque mot en préfixe, entre guillemets pour neutraliser la syntaxe.
+fn requete_fts(texte: &str) -> Option<String> {
+    let mots: Vec<String> = texte
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|m| !m.is_empty())
+        .map(|m| format!("\"{m}\"*"))
+        .collect();
+    (!mots.is_empty()).then(|| mots.join(" "))
+}
+
+impl Stockage {
+    pub fn ouvrir(chemin: &Path) -> anyhow::Result<Self> {
+        if let Some(d) = chemin.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(d)?;
+        }
+        Self::preparer(Connection::open(chemin)?)
+    }
+
+    #[cfg(test)]
+    pub fn memoire() -> Self {
+        Self::preparer(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn preparer(c: Connection) -> anyhow::Result<Self> {
+        c.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA foreign_keys=ON;
+             CREATE TABLE IF NOT EXISTS pochettes (hache TEXT PRIMARY KEY, mime TEXT NOT NULL, image BLOB NOT NULL);
+             CREATE TABLE IF NOT EXISTS titres (
+               id INTEGER PRIMARY KEY,
+               source TEXT NOT NULL, cle TEXT NOT NULL,
+               adresse TEXT, taille INTEGER, modifie INTEGER,
+               titre TEXT NOT NULL, artiste TEXT, artiste_album TEXT, album TEXT,
+               piste INTEGER, disque INTEGER, annee INTEGER, genre TEXT,
+               duree_ms INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL,
+               hz INTEGER, bits INTEGER, voies INTEGER, debit_kbps INTEGER,
+               pochette TEXT REFERENCES pochettes(hache),
+               lufs REAL, pic_db REAL, empreinte TEXT, analyse_ts INTEGER, erreur TEXT,
+               disponible INTEGER NOT NULL DEFAULT 1, ajoute_ts INTEGER NOT NULL,
+               UNIQUE (source, cle));
+             CREATE INDEX IF NOT EXISTS titres_empreinte ON titres(empreinte);
+             CREATE TABLE IF NOT EXISTS listes (id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE, maj_ts INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS liste_titres (
+               liste INTEGER NOT NULL REFERENCES listes(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+               titre INTEGER NOT NULL REFERENCES titres(id) ON DELETE CASCADE,
+               PRIMARY KEY (liste, position)) WITHOUT ROWID;
+             CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
+               titre, artiste, album, content='titres', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+             CREATE TRIGGER IF NOT EXISTS titres_ai AFTER INSERT ON titres BEGIN
+               INSERT INTO recherche(rowid, titre, artiste, album) VALUES (new.id, new.titre, new.artiste, new.album); END;
+             CREATE TRIGGER IF NOT EXISTS titres_ad AFTER DELETE ON titres BEGIN
+               INSERT INTO recherche(recherche, rowid, titre, artiste, album) VALUES ('delete', old.id, old.titre, old.artiste, old.album); END;
+             CREATE TRIGGER IF NOT EXISTS titres_au AFTER UPDATE OF titre, artiste, album ON titres BEGIN
+               INSERT INTO recherche(recherche, rowid, titre, artiste, album) VALUES ('delete', old.id, old.titre, old.artiste, old.album);
+               INSERT INTO recherche(rowid, titre, artiste, album) VALUES (new.id, new.titre, new.artiste, new.album); END;",
+        )?;
+        Ok(Self { c })
+    }
+
+    /// Fichiers connus d'une source : clé → (taille, date de modification).
+    pub fn connus(&self, source: &str) -> anyhow::Result<HashMap<String, (i64, i64)>> {
+        let mut s = self.c.prepare("SELECT cle, taille, modifie FROM titres WHERE source = ?1")?;
+        let r = s.query_map([source], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(r.collect::<Result<_, _>>()?)
+    }
+
+    /// Enregistre un fichier nouveau ou modifié ; l'analyse du son est à refaire.
+    pub fn poser_fichier(
+        &mut self, source: &str, cle: &str, taille: i64, modifie: i64, format: &str,
+        e: &Etiquettes, erreur: Option<&str>, ts: i64,
+    ) -> anyhow::Result<()> {
+        let tx = self.c.transaction()?;
+        let hache = match &e.pochette {
+            Some((mime, image)) => {
+                let h = blake3::hash(image).to_hex().to_string();
+                tx.execute("INSERT OR IGNORE INTO pochettes VALUES (?1, ?2, ?3)", params![h, mime, image])?;
+                Some(h)
+            }
+            None => None,
+        };
+        tx.execute(
+            "INSERT INTO titres (source, cle, taille, modifie, format, titre, artiste, artiste_album, album, piste, disque,
+               annee, genre, duree_ms, hz, bits, voies, debit_kbps, pochette, erreur, ajoute_ts)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+             ON CONFLICT (source, cle) DO UPDATE SET taille=excluded.taille, modifie=excluded.modifie, format=excluded.format,
+               titre=excluded.titre, artiste=excluded.artiste, artiste_album=excluded.artiste_album, album=excluded.album,
+               piste=excluded.piste, disque=excluded.disque, annee=excluded.annee, genre=excluded.genre,
+               duree_ms=excluded.duree_ms, hz=excluded.hz, bits=excluded.bits, voies=excluded.voies,
+               debit_kbps=excluded.debit_kbps, pochette=excluded.pochette, erreur=excluded.erreur, disponible=1,
+               lufs=NULL, pic_db=NULL, empreinte=NULL, analyse_ts=NULL",
+            params![
+                source, cle, taille, modifie, format, e.titre, e.artiste, e.artiste_album, e.album, e.piste, e.disque,
+                e.annee, e.genre, e.duree_ms, e.hz, e.bits, e.voies, e.debit_kbps, hache, erreur, ts
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Un fichier absent d'un dossier lu en entier reste en base, marqué indisponible.
+    pub fn marquer(&mut self, source: &str, cles: &[String], disponible: bool) -> anyhow::Result<()> {
+        let tx = self.c.transaction()?;
+        for k in cles {
+            tx.execute(
+                "UPDATE titres SET disponible=?3 WHERE source=?1 AND cle=?2 AND disponible<>?3",
+                params![source, k, disponible],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn marquer_source(&self, source: &str, disponible: bool) -> anyhow::Result<()> {
+        self.c.execute("UPDATE titres SET disponible=?2 WHERE source=?1", params![source, disponible])?;
+        Ok(())
+    }
+
+    /// Fichiers dont le son reste à analyser : (id, source, clé).
+    pub fn a_analyser(&self) -> anyhow::Result<Vec<(i64, String, String)>> {
+        let mut s = self.c.prepare(
+            "SELECT id, source, cle FROM titres WHERE source <> 'youtube' AND disponible AND analyse_ts IS NULL ORDER BY duree_ms",
+        )?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(r.collect::<Result<_, _>>()?)
+    }
+
+    pub fn poser_son(&self, id: i64, son: &Result<Son, String>, ts: i64) -> anyhow::Result<()> {
+        match son {
+            Ok(s) => {
+                let e = (s.erreurs > 0).then(|| format!("{} paquets illisibles", s.erreurs));
+                self.c.execute(
+                    "UPDATE titres SET lufs=?2, pic_db=?3, empreinte=?4, duree_ms=?5, erreur=?6, analyse_ts=?7 WHERE id=?1",
+                    params![id, s.lufs, s.pic_db, s.empreinte, s.duree_ms, e, ts],
+                )?
+            }
+            Err(e) => self.c.execute("UPDATE titres SET erreur=?2, analyse_ts=?3 WHERE id=?1", params![id, e, ts])?,
+        };
+        Ok(())
+    }
+
+    /// Remplace la liste `nom` par ces titres du service ; renvoie le nombre de titres distincts.
+    pub fn poser_liste(&mut self, nom: &str, titres: &[TitreService], ts: i64) -> anyhow::Result<usize> {
+        let tx = self.c.transaction()?;
+        tx.execute(
+            "INSERT INTO listes (nom, maj_ts) VALUES (?1, ?2) ON CONFLICT (nom) DO UPDATE SET maj_ts=excluded.maj_ts",
+            params![nom, ts],
+        )?;
+        let liste: i64 = tx.query_row("SELECT id FROM listes WHERE nom=?1", [nom], |r| r.get(0))?;
+        tx.execute("DELETE FROM liste_titres WHERE liste=?1", [liste])?;
+        let mut distincts = std::collections::HashSet::new();
+        for (i, t) in titres.iter().enumerate() {
+            let id: i64 = tx.query_row(
+                "INSERT INTO titres (source, cle, adresse, titre, artiste, album, duree_ms, format, ajoute_ts)
+                 VALUES ('youtube', ?1, ?2, ?3, ?4, ?5, ?6, 'youtube', ?7)
+                 ON CONFLICT (source, cle) DO UPDATE SET adresse=excluded.adresse, titre=excluded.titre,
+                   artiste=excluded.artiste, album=excluded.album, duree_ms=excluded.duree_ms, disponible=1
+                 RETURNING id",
+                params![t.id, t.adresse, t.titre, t.artiste, t.album, t.duree_ms, ts],
+                |r| r.get(0),
+            )?;
+            tx.execute("INSERT INTO liste_titres VALUES (?1, ?2, ?3)", params![liste, i as i64, id])?;
+            distincts.insert(id);
+        }
+        tx.commit()?;
+        Ok(distincts.len())
+    }
+
+    /// Titres trouvés et nombre total de résultats.
+    pub fn chercher(&self, d: &Demande) -> anyhow::Result<(Vec<Titre>, i64)> {
+        let fts = requete_fts(&d.texte);
+        let mut depuis = String::from("titres t");
+        let mut ou = vec!["1".to_string()];
+        let mut p: Vec<&dyn rusqlite::ToSql> = Vec::new();
+        let mut ordre = "t.titre COLLATE NOCASE, t.id";
+        if let Some(f) = &fts {
+            depuis.push_str(" JOIN recherche ON recherche.rowid = t.id");
+            ou.push("recherche MATCH ?".into());
+            p.push(f);
+            ordre = "bm25(recherche, 10.0, 5.0, 3.0), t.id";
+        } else if !d.texte.trim().is_empty() {
+            return Ok((vec![], 0));
+        }
+        if let Some(s) = &d.source {
+            ou.push("t.source = ?".into());
+            p.push(s);
+        }
+        if let Some(a) = &d.album {
+            ou.push("t.album = ?".into());
+            p.push(a);
+            ordre = "t.disque, t.piste, t.titre COLLATE NOCASE";
+        }
+        if let Some(l) = &d.liste {
+            // L'ordre et les répétitions de la liste sont gardés.
+            depuis.push_str(" JOIN liste_titres lt ON lt.titre = t.id");
+            ou.push("lt.liste = ?".into());
+            p.push(l);
+            if fts.is_none() {
+                ordre = "lt.position";
+            }
+        }
+        if !d.doublons && d.liste.is_none() && d.source.is_none() {
+            ou.push(RETENU.into());
+        }
+        let ou = ou.join(" AND ");
+        let total = self.c.query_row(&format!("SELECT count(*) FROM {depuis} WHERE {ou}"), &p[..], |r| r.get(0))?;
+        p.push(&d.limite);
+        p.push(&d.decalage);
+        let mut s = self
+            .c
+            .prepare(&format!("SELECT {COLONNES} FROM {depuis} WHERE {ou} ORDER BY {ordre} LIMIT ? OFFSET ?"))?;
+        let r = s.query_map(&p[..], titre)?;
+        Ok((r.collect::<Result<_, _>>()?, total))
+    }
+
+    pub fn pochette(&self, id: i64) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+        Ok(self
+            .c
+            .query_row(
+                "SELECT p.mime, p.image FROM titres t JOIN pochettes p ON p.hache = t.pochette WHERE t.id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    fn valeurs(&self, sql: &str, f: impl FnMut(&Row) -> rusqlite::Result<Value>) -> anyhow::Result<Vec<Value>> {
+        let mut s = self.c.prepare(sql)?;
+        let r = s.query_map([], f)?;
+        Ok(r.collect::<Result<_, _>>()?)
+    }
+
+    pub fn albums(&self) -> anyhow::Result<Vec<Value>> {
+        self.valeurs(
+            &format!(
+                "SELECT t.album, max(coalesce(t.artiste_album, t.artiste)), count(*), sum(t.duree_ms), max(t.annee),
+                        max(CASE WHEN t.pochette IS NOT NULL THEN t.id END)
+                 FROM titres t WHERE t.album IS NOT NULL AND {RETENU} GROUP BY t.album ORDER BY t.album COLLATE NOCASE"
+            ),
+            |r| {
+                Ok(json!({"album": r.get::<_, String>(0)?, "artiste": r.get::<_, Option<String>>(1)?,
+                    "titres": r.get::<_, i64>(2)?, "duree_ms": r.get::<_, i64>(3)?, "annee": r.get::<_, Option<i64>>(4)?,
+                    "pochette_de": r.get::<_, Option<i64>>(5)?}))
+            },
+        )
+    }
+
+    pub fn listes(&self) -> anyhow::Result<Vec<Value>> {
+        self.valeurs(
+            "SELECT l.id, l.nom, l.maj_ts, count(lt.titre) FROM listes l LEFT JOIN liste_titres lt ON lt.liste = l.id
+             GROUP BY l.id ORDER BY l.nom COLLATE NOCASE",
+            |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "nom": r.get::<_, String>(1)?, "maj_ts": r.get::<_, i64>(2)?,
+                    "titres": r.get::<_, i64>(3)?}))
+            },
+        )
+    }
+
+    /// Sons présents plusieurs fois, avec la place prise par les copies en trop.
+    pub fn doublons(&self) -> anyhow::Result<Vec<Value>> {
+        self.valeurs(
+            "SELECT min(titre), count(*), sum(taille) - max(taille), json_group_array(json_object('source', source, 'fichier', cle))
+             FROM titres WHERE empreinte IS NOT NULL GROUP BY empreinte HAVING count(*) > 1 ORDER BY 3 DESC",
+            |r| {
+                let f: String = r.get(3)?;
+                Ok(json!({"titre": r.get::<_, String>(0)?, "copies": r.get::<_, i64>(1)?, "octets_en_trop": r.get::<_, i64>(2)?,
+                    "fichiers": serde_json::from_str::<Value>(&f).unwrap_or_default()}))
+            },
+        )
+    }
+
+    pub fn bilan(&self) -> anyhow::Result<Vec<Value>> {
+        self.valeurs(
+            "SELECT source, count(*), sum(disponible), sum(duree_ms), sum(coalesce(taille, 0)),
+                    sum(source <> 'youtube' AND disponible AND analyse_ts IS NULL), sum(erreur IS NOT NULL)
+             FROM titres GROUP BY source ORDER BY source",
+            |r| {
+                Ok(json!({"source": r.get::<_, String>(0)?, "titres": r.get::<_, i64>(1)?, "disponibles": r.get::<_, i64>(2)?,
+                    "duree_ms": r.get::<_, i64>(3)?, "octets": r.get::<_, i64>(4)?, "a_analyser": r.get::<_, i64>(5)?,
+                    "erreurs": r.get::<_, i64>(6)?}))
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn poser(s: &mut Stockage, source: &str, cle: &str, titre: &str, artiste: &str) -> i64 {
+        let e = Etiquettes { titre: titre.into(), artiste: Some(artiste.into()), ..Default::default() };
+        s.poser_fichier(source, cle, 10, 1, "flac", &e, None, 1).unwrap();
+        s.c.query_row("SELECT id FROM titres WHERE source=?1 AND cle=?2", [source, cle], |r| r.get(0)).unwrap()
+    }
+
+    fn son(empreinte: &str) -> Result<Son, String> {
+        Ok(Son { lufs: Some(-9.0), pic_db: Some(0.1), empreinte: empreinte.into(), duree_ms: 1000, erreurs: 0 })
+    }
+
+    fn q(texte: &str) -> Demande {
+        Demande { texte: texte.into(), limite: 50, ..Default::default() }
+    }
+
+    #[test]
+    fn recherche_sans_accents_par_prefixe_et_syntaxe_neutre() {
+        let mut s = Stockage::memoire();
+        poser(&mut s, "pc", "a", "1er rôle", "Hélène");
+        poser(&mut s, "pc", "b", "Bad Liar", "Imagine Dragons");
+        let n = |t: &str| s.chercher(&q(t)).unwrap().1;
+        assert_eq!((n("role"), n("hel"), n("RÔLE hélène"), n("drag bad"), n("zzz"), n("")), (1, 1, 1, 1, 0, 2));
+        assert_eq!((n("\"OR* ("), n("titre:x"), n("***")), (0, 0, 0));
+    }
+
+    #[test]
+    fn doublon_montre_une_fois_et_copie_disponible_preferee() {
+        let mut s = Stockage::memoire();
+        let a = poser(&mut s, "pc", "a", "X", "Y");
+        let b = poser(&mut s, "mac", "a", "X", "Y");
+        s.poser_son(a, &son("h"), 1).unwrap();
+        s.poser_son(b, &son("h"), 1).unwrap();
+        let (t, n) = s.chercher(&q("")).unwrap();
+        assert_eq!((n, t[0].id, t[0].copies), (1, a, 2));
+        s.marquer_source("pc", false).unwrap();
+        assert_eq!(s.chercher(&q("x")).unwrap().0[0].id, b);
+        assert_eq!(s.chercher(&Demande { doublons: true, ..q("") }).unwrap().1, 2);
+        assert_eq!(s.doublons().unwrap()[0]["octets_en_trop"], 10);
+    }
+
+    #[test]
+    fn fichier_modifie_a_reanalyser_et_recherche_a_jour() {
+        let mut s = Stockage::memoire();
+        let a = poser(&mut s, "pc", "a", "Ancien", "Y");
+        s.poser_son(a, &son("h"), 1).unwrap();
+        assert!(s.a_analyser().unwrap().is_empty());
+        assert_eq!(poser(&mut s, "pc", "a", "Nouveau", "Y"), a);
+        assert_eq!(s.a_analyser().unwrap().len(), 1);
+        assert_eq!((s.chercher(&q("ancien")).unwrap().1, s.chercher(&q("nouveau")).unwrap().1), (0, 1));
+    }
+
+    #[test]
+    fn liste_garde_l_ordre_et_les_repetitions() {
+        let mut s = Stockage::memoire();
+        let t = |id: &str| TitreService {
+            id: id.into(), adresse: format!("x:{id}"), titre: id.into(), artiste: None, album: None, duree_ms: 1,
+        };
+        assert_eq!(s.poser_liste("L", &[t("b"), t("a"), t("b")], 1).unwrap(), 2);
+        let (r, n) = s.chercher(&Demande { liste: Some(1), ..q("") }).unwrap();
+        assert_eq!((n, r.iter().map(|x| x.titre.as_str()).collect::<Vec<_>>()), (3, vec!["b", "a", "b"]));
+        s.poser_liste("L", &[t("a")], 2).unwrap();
+        assert_eq!(s.listes().unwrap()[0]["titres"], 1);
+    }
+}

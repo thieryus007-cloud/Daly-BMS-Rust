@@ -1,0 +1,91 @@
+//! santuario-musique : bibliothèque musicale de la maison (docs/PLAN-musique.md, phase M1).
+//!
+//! Lit les dossiers de musique (étiquettes, pochettes, volume EBU R128, doublons) et les listes
+//! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans sa base SQLite et ne
+//! commande pas l'enceinte.
+
+mod audio;
+mod config;
+mod http;
+mod scan;
+mod sonos;
+mod stockage;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+const AIDE: &str = "santuario-musique --config FICHIER\n  --config FICHIER   configuration TOML\n  --version          version";
+
+fn arguments() -> Result<PathBuf, String> {
+    let mut args = std::env::args().skip(1);
+    let mut config = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--config" => config = Some(PathBuf::from(args.next().ok_or("--config sans fichier")?)),
+            "--version" => {
+                println!("santuario-musique {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "-h" | "--help" | "--aide" => {
+                println!("{AIDE}");
+                std::process::exit(0);
+            }
+            autre => return Err(format!("argument inconnu : {autre}")),
+        }
+    }
+    config.ok_or_else(|| "--config manquant".into())
+}
+
+async fn arret() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            // lofty et symphonia signalent chaque étiquette inhabituelle : sans intérêt ici.
+            "info,lofty=error,symphonia=error,symphonia_core=error,symphonia_bundle_mp3=error,symphonia_metadata=error".into()
+        }))
+        .init();
+    let chemin = arguments().map_err(|e| anyhow::anyhow!("{e}\n{AIDE}"))?;
+    let config = config::Config::lire(&chemin)?;
+    let base = stockage::Stockage::ouvrir(&config.stockage.base)?;
+    let ecoute = tokio::net::TcpListener::bind(&config.http.ecoute).await?;
+    tracing::info!("écoute sur http://{}", config.http.ecoute);
+    let intervalle = config.analyse.intervalle_min;
+    let coeur = Arc::new(scan::Coeur::nouveau(config, base));
+
+    let c = coeur.clone();
+    tokio::spawn(async move {
+        loop {
+            let c = c.clone();
+            let _ = tokio::task::spawn_blocking(move || c.passer()).await;
+            if intervalle == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(intervalle * 60)).await;
+        }
+    });
+    axum::serve(ecoute, http::routeur(coeur)).with_graceful_shutdown(arret()).await?;
+    // Un décodage en cours n'a rien d'irréversible : la base est transactionnelle.
+    std::process::exit(0);
+}
+
+#[cfg(test)]
+mod essai {
+    /// Dossier vide propre à un essai.
+    pub fn dossier(nom: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("santuario-musique-{}-{nom}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+}
