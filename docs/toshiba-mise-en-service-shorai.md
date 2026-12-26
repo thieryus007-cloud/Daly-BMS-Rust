@@ -145,8 +145,11 @@ apparaît d'elle-même dans HA dès sa première connexion.
 
 ## 8. Consommation et règles automatiques (page /dashboard/toshiba)
 
-La page a trois onglets : **Shorai** (ouvert par défaut : les trois télécommandes, avec la
-barre « Règle » de chaque unité), **Consommation** (`#consommation`) et **Règles** (`#regles`).
+La page a deux onglets : **Shorai** (ouvert par défaut : les trois télécommandes, avec la
+barre « Règle » de chaque unité, puis la carte « Règles automatiques » : état
+d'energy-manager, liens vers les réglages et journal des décisions) et **Consommation**
+(`#consommation`). Les réglages des règles se font dans les automatismes de home-rules
+(voir *Modifier les règles* ci-dessous).
 
 ### 8.1 Consommation
 
@@ -238,7 +241,8 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   journal ; les autres réglages restent rétablis normalement. Le compte repart de zéro
   dès que la valeur relue change (télécommande, page), que le réglage voulu change
   (créneau, régulation) ou que l'unité s'arrête.
-- **🌡 Régulation** (option d'un créneau Marche, réglage 🌡 du créneau dans l'onglet **Règles**) :
+- **🌡 Régulation** (option d'un créneau Marche : colonnes « Relance : préréglage », « Seuil
+  bas », « Seuil haut » et « Capteur » de la table `toshiba-reglages`) :
   sous le seuil bas → préréglage de relance (ex. standard) ; au seuil haut ou au-dessus →
   retour au préréglage du créneau ; au moins 20 min entre deux bascules ; seuils
   5-30 °C, bas < haut. Température utilisée, au choix :
@@ -271,8 +275,9 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
     marche n'est jamais arrêtée par le budget ; relance après 30 min minimum, quand la
     moyenne le permet ;
   - mesure absente (Tasmota muet) : aucun démarrage ; unité hors ligne : aucune action.
-- **Mode par Shorai** (barre « Règle » en haut de chaque card, et sélecteur « mode »
-  de chaque unité dans l'onglet **Règles**, appliqué immédiatement) :
+- **Mode par Shorai** (liste « pilotage » de chaque unité dans le programme
+  `toshiba-reglages-programme`, appliquée tout de suite ; affiché en lecture seule dans la
+  barre « Règle » de chaque card) :
   - **Automatique** : la règle envoie les commandes ;
   - **Observation** : tout est calculé et affiché (journal marqué « observation »),
     aucune commande n'est envoyée à cette unité ;
@@ -285,15 +290,30 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   unités en Automatique, et une unité en Observation ne bloque pas le démarrage des
   autres. Une commande envoyée depuis une card à une unité en Automatique propose
   d'abord de **suspendre la règle jusqu'au prochain créneau** (heure affichée) : la
-  commande tient jusque-là, puis la règle reprend seule. Seul le sélecteur de mode passe
-  une unité en Manuel, sans limite de durée.
+  commande tient jusque-là, puis la règle reprend seule. Seule la liste « pilotage » du
+  programme passe une unité en Manuel, sans limite de durée.
 - **Garde-fous** : daly-bms-server lève chaque minute les suspensions « prochain
   créneau » échues (la configuration publiée reste exacte pour home-rules, la page et
   santuario-mcp) ; en hiver, le bilan Telegram de 21:00 rappelle toute unité en mode
   Manuel ou Observation (« la règle ne pilote pas cette unité »).
-- **Modifier les règles** (onglet **Règles**) : période d'hiver, budget et seuils,
-  priorités et créneaux de chaque unité (*Enregistrer* ne change ni les modes ni les
-  suspensions).
+- **Modifier les règles** : page Automatismes de home-rules (`http://<Pi5>:8092/`), liens
+  depuis la carte « Règles automatiques ».
+  - Programme `toshiba-reglages-programme` : saisies « Début de l'hiver » et « Fin de
+    l'hiver » (`MM-JJ`, fin incluse), curseurs budget, démarrage sous, stabilisation, arrêt
+    minimal d'une unité délestée ; pour chaque unité, liste « pilotage » (automatique,
+    observation, manuel) et curseur « priorité » (1 = la plus prioritaire). Un réglage
+    s'applique tout de suite au programme en service.
+  - Table `toshiba-reglages` : une table de créneaux par unité, une ligne par créneau, par
+    heure croissante (heure `HH:MM`, action `on`, `off` ou `free`, mode, préréglage,
+    puissance, consigne, ventilation, relance, seuils, capteur `room`, `unit` ou `max` ;
+    case vide = non imposé). Une table enregistrée est une nouvelle version ; le programme
+    la prend quand on choisit cette version dans son bloc « Configuration des règles ».
+  - La table compose la configuration au schéma d'energy-manager et la contrôle comme lui ;
+    le bloc « Configuration publiée pour energy-manager » la publie, retenue, dès qu'elle
+    diffère de celle en vigueur. Non conforme (voyant « Configuration conforme » éteint,
+    texte « Contrôle ») : rien n'est publié, la configuration en vigueur reste.
+  - Suspensions : depuis les cards (daly-bms-server les écrit dans la configuration, le
+    programme les reprend telles quelles).
 - **Pilote par unité** (`[energy_manager.toshiba_ac] pilotes`, toutes les unités sur
   `energy-manager` par défaut) : une unité en `automatismes` suit la décision de home-rules
   (programme `shorai-3x-programme`, `santuario/home-rules/decision/toshiba:<unité>` :
@@ -321,7 +341,7 @@ Technique :
 | Élément | Détail |
 |---|---|
 | Activation | `[energy_manager.toshiba_ac]` : `enabled = true`, `rules_enabled = true`, `tasmota_id = "tongou_3BC764"` |
-| Configuration | `santuario/toshiba_rules/config` (JSON retenu ; écrit par `PUT /api/v1/toshiba/rules`, `POST /api/v1/toshiba/rules/<node>/mode` (`auto`/`observe`/`manual`) et `POST /api/v1/toshiba/rules/<node>/suspend` ; défauts publiés par energy-manager s'il n'existe pas) |
+| Configuration | `santuario/toshiba_rules/config` (JSON retenu ; publié par home-rules, programme `toshiba-reglages-programme` et table `toshiba-reglages`, bloc `Publication` ; suspensions écrites par `POST /api/v1/toshiba/rules/<node>/suspend` ; `PUT /api/v1/toshiba/rules` et `POST /api/v1/toshiba/rules/<node>/mode` refusés (409) ; défauts publiés par energy-manager s'il n'existe pas) |
 | Statut | `santuario/toshiba_rules/status` (JSON retenu, toutes les 10 s : moyenne, mode et texte par unité, journal) |
 | Commandes | `santuario/toshiba/<node>/command` (mêmes commandes que la page) |
 | Capteur de pièce | `santuario/toshiba_rules/room/<node>` (°C, retenu) → redb `toshiba_room_temp_c` ; capteur de régulation par créneau : `reg_sensor` = absent (pièce) / `unit` / `max` |
