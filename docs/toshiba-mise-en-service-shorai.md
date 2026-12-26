@@ -252,22 +252,17 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   « indisponible ») jusqu'à son retour.
 - **Capteur de pièce** : une température publiée (retenue) sur
   `santuario/toshiba_rules/room/<node>` est prise comme température de la pièce et
-  enregistrée dans redb (`toshiba_room_temp_c{zone="<node>"}`). Shorai-32 : capteur
-  Matter « Entrée » (Nordic Thingy:53, `sensor.entree_matter_accessory_temperature`),
-  placé près du lit, publié par l'automatisation HA
-  `automation.temperature_chambre_2_vers_regles_shorai_32` à chaque changement et toutes
-  les 5 min. **Pendant sa charge** (`sensor.entree_matter_accessory_battery_charge_state`
-  = en charge), le Thingy chauffe et lit jusqu'à 6 °C de trop : ne pas se fier à sa
-  valeur tant qu'il charge. Ce capteur est provisoire : de nouveaux capteurs de pièce
-  vont le remplacer. Shorai-31 et Shorai-33 n'ont pas de capteur de pièce. Pour brancher
-  un capteur (nouveau ou remplaçant) : une automatisation HA qui publie sa température,
-  retenue, sur le topic de l'unité (modèle : l'automatisation de Shorai-32, dont on change
-  l'entité source). L'automatisation actuelle republie aussi la dernière valeur toutes les
-  5 min : un capteur figé reste alors vu comme frais (le Thingy est resté à 16,52 °C
-  pendant 21,7 h, cf. [bilan](toshiba-bilan-2026-12-15-17.md) § 4.4). À régler à
-  l'installation des nouveaux capteurs : ne publier que des mesures réellement reçues du
-  capteur (par ex. ne pas republier si son `last_reported` HA a plus de 20 min), pour
-  qu'un capteur qui ne rapporte plus passe « indisponible ».
+  enregistrée dans redb (`toshiba_room_temp_c{zone="<node>"}`). Shorai-31 : capteur Matter
+  Temperature-31 (`matter:31`) ; Shorai-32 : Temperature-32 (`matter:30`) ; Shorai-33 n'a
+  pas de capteur de pièce. home-rules les lit sur la passerelle Matter du Pi5
+  (`santuario/matter/node/<n>/state`, clé `temp_piece_c` des objets Toshiba) et les
+  republie sur le topic de l'unité (`[[relais]]` de sa configuration) à chaque relevé du
+  capteur, au plus une fois par minute si la valeur ne change pas : un capteur qui ne
+  relève plus n'est plus republié et passe « indisponible » au bout de 20 min. Brancher un
+  autre capteur : changer `temp_piece_c` et le `[[relais]]` de l'unité dans
+  `/etc/home-rules/config.toml`, puis redémarrer home-rules. Capteur suivi par la
+  régulation, au choix pour chaque créneau (`reg_sensor`) : pièce (sinon l'unité), unité
+  seule, ou le plus chaud des deux.
 - **Budget** (défaut **900 W**, moyenne glissante 15 min de la puissance mesurée) :
   - démarrages **un par un** par ordre de priorité, au moins 15 min entre deux, et
     seulement si la moyenne est sous 750 W ;

@@ -115,12 +115,14 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
   | Présents (18) | ampoules KAJPLATS Éclairage SDB2 822, Lumière Viviana, Lumière Thiery ; prises GRILLPLATS Lave Linge, Frigo 3 (indisponible dans HA mais répond au ping) ; 10 MYGGSPRAY (4 endormis, sans ping mais disponibles dans HA) ; MYGGBETT ; BILRESA ; Thingy:53 |
   | Absents (7) | KAJPLATS chambre et Living 1 ; GRILLPLATS Cuisine 2 et Prise-ch-T ; Nanoleaf A19/A60 et Sense+ ; serrure Sciener (Wi-Fi) |
   | Probablement absent | KAJPLATS SDB3 (annonce mDNS périmée, pas de ping) |
-- **Point bloquant pour le retrait de HA** : l'automatisation « Température chambre 2 vers
-  règles Shorai-32 » publie la température du Thingy:53 (`sensor.entree_matter_accessory_temperature`)
-  sur `santuario/toshiba_rules/room/Shorai-32`, conservé, à chaque changement et toutes les
-  5 min. `energy-manager` accepte `15.3`, `"15.3"` ou `{"temperature": 15.3}`, de −20 à
-  50 °C, et ignore une valeur de plus de 20 min (`ROOM_STALE_S`, la régulation garde alors
-  son état). `daly-bms-server` l'enregistre aussi (`toshiba_room_temp_c`).
+- **Température des chambres 1 et 2** : home-rules publie Temperature-31 (`matter:31`) sur
+  `santuario/toshiba_rules/room/Shorai-31` et Temperature-32 (`matter:30`) sur
+  `…/Shorai-32`, conservés (`[[relais]]`), à chaque relevé et au plus une fois par minute si
+  la valeur ne change pas. L'automatisation HA « Température chambre 2 vers règles
+  Shorai-32 » (Thingy:53) est à désactiver ; le Thingy:53 va dans l'entrée. `energy-manager`
+  accepte `15.3`, `"15.3"` ou `{"temperature": 15.3}`, de −20 à 50 °C, et ignore une valeur
+  de plus de 20 min (`ROOM_STALE_S`, la régulation garde alors son état). `daly-bms-server`
+  l'enregistre aussi (`toshiba_room_temp_c`).
 
 ### 1.3 Réseau Thread « Santuario » vu du Pi5
 
@@ -210,10 +212,8 @@ XIAO en RCP. Le réseau réel est différent (§ 1.3) et **Homey est abandonné*
    fabric en `/var/lib/matter-gateway/` (fabric en 0600, utilisateur système dédié,
    sauvegarde hors dépôt : la perdre oblige à remettre en service tous les appareils).
    Fabric : identifiant fabricant 0xFFF1, libellé `Pi5`.
-3. Température de la chambre 2 : le service publie `santuario/toshiba_rules/room/Shorai-32`
-   (nombre, conservé, au moins toutes les 5 min). Bascule en une fois, avec l'accord de
-   l'utilisateur : le service commence à publier et l'automatisation HA est désactivée au
-   même moment, pour éviter deux sources sur le même topic.
+3. Température des chambres 1 et 2 : publiée par home-rules (`[[relais]]`, ci-dessus) à
+   partir des capteurs Temperature-31 et Temperature-32 de la passerelle.
 4. Page `/dashboard/matter` dans `daly-bms-server` et appareils dans NeoMind par
    `neomind-bridge` (JSON réduit).
 5. Solution de repli, seulement si l'essai de l'étape 2 montre un manque bloquant de

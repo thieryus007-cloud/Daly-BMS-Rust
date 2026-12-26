@@ -189,8 +189,16 @@ Décrits dans la configuration, sans code propre à chaque appareil (`src/source
 `[[objets_mqtt]]` associe une clé à un sujet (`+` admis, `sujet#/pointeur` pour une partie
 d'un JSON, clé `"*"` pour fusionner un objet JSON, `{"value": x}` de Venus ramené à `x`),
 `disponibilite` (sujet `online`/`Online`), `moyennes` (fenêtres en s, `<clé>_moy_<N>s`,
-pondérées par le temps, nulles tant que la fenêtre n'est pas couverte à 90 %). `[mppt]` réunit
+pondérées par le temps, nulles tant que la fenêtre n'est pas couverte à 90 %). Les sujets des
+passerelles Matter et BLE sont admis (température de pièce des Shorai lue sur Temperature-31
+et Temperature-32 : `santuario/matter/node/<n>/state#/values/temperature_c`). `[mppt]` réunit
 les chargeurs Victron en un objet. Aucun n'est commandable (famille non Matter).
+
+`[[relais]]` (`objet`, `cle`, `sujet`) republie une valeur numérique d'objet, retenue, sur un
+sujet MQTT, à chaque relevé de l'objet et au plus une fois par minute si elle ne change pas ;
+sujets des passerelles et de home-rules refusés. En service : Temperature-31 →
+`santuario/toshiba_rules/room/Shorai-31`, Temperature-32 → `…/Shorai-32` (energy-manager,
+daly-bms-server).
 
 | Objet | Valeurs principales |
 |---|---|
