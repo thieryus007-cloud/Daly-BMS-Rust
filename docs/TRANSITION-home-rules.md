@@ -85,7 +85,7 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `47e7c4fba5cc594c…`, dff4df7, installé le 26/12 11:48 UTC : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `56b8411fecde58e8…`, 7ba704c, installé le 26/12 13:07 UTC : moyennes glissantes reprises au redémarrage, dernier document `Publication` publié au passage en actif ; avant : dff4df7 : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + 16 objets de daly-bms-server et d'energy-manager en fin de fichier (`bms:1` à `3`, `et112:7` à `9`, 8 prises `tasmota:<id>`, `ats:chint`, `energie:bilan` ; identifiants Tasmota seulement sur le Pi, modèle dans `config.example.toml`) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE et appuis, 14 jours, pour le rejeu) |
@@ -195,7 +195,9 @@ Décrits dans la configuration, sans code propre à chaque appareil (`src/source
 `[[objets_mqtt]]` associe une clé à un sujet (`+` admis, `sujet#/pointeur` pour une partie
 d'un JSON, clé `"*"` pour fusionner un objet JSON, `{"value": x}` de Venus ramené à `x`),
 `disponibilite` (sujet `online`/`Online`), `moyennes` (fenêtres en s, `<clé>_moy_<N>s`,
-pondérées par le temps, nulles tant que la fenêtre n'est pas couverte à 90 %). Les sujets des
+pondérées par le temps, nulles tant que la fenêtre n'est pas couverte à 90 % ; séries écrites
+dans `moyennes.json` du dossier de données à l'arrêt du service et reprises au démarrage si
+l'arrêt est plus court que la fenêtre, le temps d'arrêt ne comptant pas). Les sujets des
 passerelles Matter et BLE sont admis (température de pièce des Shorai lue sur Temperature-31
 et Temperature-32 : `santuario/matter/node/<n>/state#/values/temperature_c`). `[mppt]` réunit
 les chargeurs Victron en un objet. Aucun n'est commandable (famille non Matter).
@@ -269,7 +271,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `historique.rs` | `historique.db` (SQLite, WAL) : états des objets Matter et BLE (changement au-delà d'un seuil par clé : puissance 5 % ou 2 W, température 0,2 °C, lux 10 %… ; valeur rafraîchie toutes les 15 min ; identité, RSSI et compteurs ignorés) et appuis de boutons ; écrit chaque seconde, purgé chaque heure (`[donnees] jours_historique`, 14 jours ; la dernière valeur de chaque clé est gardée) |
 | `rejeu.rs` | rejeu d'un graphe sur 14 jours au plus, hors de la tâche du runtime (un à la fois, moteur partagé) : états de `historique.db` et séries de daly-bms-server (`query_range`), appuis, heures, soleil, intervalles, minuteries, attentes `pendant_s`, modes d'exécution, garde-fou de débit ; décision de chaque action (envoyée, refusée : objet protégé, non commandable, hors des rôles) ; programmes refusés |
 
-85 tests unitaires (`cargo test --release`), dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
+87 tests unitaires (`cargo test --release`), dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
 raccourcis), `donnee_absente_sans_action` (comparaison inconnue, délai non
 parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
 `table_comme_le_graphe_seul` (les 126 cas de test des neuf tables d'exemple : chauffe-eau, trois
@@ -435,7 +437,8 @@ non conforme donne `config_publiee` nul, donc rien publié) ; `chauffe-eau-progr
 `santuario/em/water_heater/seuils` (cinq seuils des curseurs, table `chauffe-eau-observation`,
 suivis par energy-manager) ; `deye-reglages-programme` → `santuario/em/deye/reglages` (cinq
 réglages de la coupure DEYE, table `deye-reglages`, suivis par energy-manager). Passage
-d'observation à actif : le document est publié au rappel suivant du bloc (≤ 60 s).
+d'observation à actif : le dernier document du bloc (s'il a moins de deux rappels) est publié
+aussitôt.
 
 **Bloc `Plan`** (phase 6 du socle) : lit le plan d'un appareil publié par le planificateur,
 retenu, sur `santuario/plan/<appareil>` (schéma `santuario.plan.appareil/1` :
