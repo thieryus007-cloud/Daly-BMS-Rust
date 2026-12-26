@@ -70,7 +70,7 @@ function ligne(t){
   const jouable=peut&&t.disponible;
   if(jouable){im=el('button','im'+(t.pochette?' p':''),'▶');im.setAttribute('aria-label','Jouer '+t.titre);
     if(t.pochette)im.style.backgroundImage=`url(${A}titres/${t.id}/pochette)`;im.onclick=()=>ordre('jouer',{titres:[t.id]},im)}
-  else if(t.pochette){im=el('img','im');im.src=`${A}titres/${t.id}/pochette`;im.alt='';im.loading='lazy'}
+  else if(t.pochette){im=el('img','im');im.src=`${A}titres/${t.id}/pochette`;im.alt='';im.loading='lazy';im.onerror=()=>im.replaceWith(el('div','im','♪'))}
   const n=el('div','t',t.titre);n.title=t.titre;
   const sous=[t.artiste,t.album,t.disponible?'':'indisponible',t.erreur].filter(Boolean).join(' · ');
   b.append(n,el('div','t doux',sous||'Artiste inconnu'));
@@ -117,16 +117,21 @@ async function ordre(a,o={},b){if(b)b.disabled=true;
     if(!r.ok)throw Error((await r.json()).erreur);$('alerte').textContent='';return true}
   catch(e){$('alerte').textContent='Enceinte : '+e.message;scrollTo(0,0);return false}
   finally{if(b)b.disabled=false;lecteur();if(!$('file').hidden)file()}}
-let prochain,piste=0;async function lecteur(){clearTimeout(prochain);
-  try{const e=await lire('lecteur');if(!peut){peut=true;charger()}
-    const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;
-    $('l1').textContent=x?x.titre:e.autre||'Rien en lecture';
-    $('l2').textContent=[x&&x.artiste,e.duree_ms?duree(e.position_ms)+' / '+duree(e.duree_ms):''].filter(Boolean).join(' · ');
-    $('pp').textContent=arret?'Reprendre':'Pause';$('vol').max=e.volume_max;if(document.activeElement!==$('vol'))$('vol').value=e.volume;
-    $('rest').hidden=!e.a_restaurer;document.documentElement.style.setProperty('--barre',$('lecteur').offsetHeight+'px');
-    if(piste!==e.piste){piste=e.piste;if(!$('file').hidden)file()}
-    prochain=setTimeout(lecteur,arret?10000:3000)
-  }catch(e){if(peut)prochain=setTimeout(lecteur,10000)}}
+let prochain,piste=0,vu=null,recu=0;
+function montrer(e){vu=e;recu=Date.now();const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;
+  if(!peut){peut=true;charger()}
+  $('l1').textContent=x?x.titre:e.autre||'Rien en lecture';temps();
+  $('pp').textContent=arret?'Reprendre':'Pause';$('vol').max=e.volume_max;if(document.activeElement!==$('vol'))$('vol').value=e.volume;
+  $('rest').hidden=!e.a_restaurer;document.documentElement.style.setProperty('--barre',$('lecteur').offsetHeight+'px');
+  if(piste!==e.piste){piste=e.piste;if(!$('file').hidden)file()}}
+function temps(){if(!vu)return;const p=Math.min(vu.position_ms+(vu.etat==='lecture'?Date.now()-recu:0),vu.duree_ms||1/0);
+  $('l2').textContent=[vu.titre&&vu.titre.artiste,vu.duree_ms?duree(p)+' / '+duree(vu.duree_ms):''].filter(Boolean).join(' · ')}
+async function lecteur(){clearTimeout(prochain);
+  try{montrer(await lire('lecteur'))}catch(e){if(!peut)return}
+  prochain=setTimeout(lecteur,direct&&direct.readyState===1?30000:5000)}
+// L'enceinte annonce ses changements ; la relecture périodique ne sert que de secours.
+const direct=new EventSource(A+'lecteur/direct');direct.onmessage=m=>montrer(JSON.parse(m.data));
+setInterval(()=>{if(vu&&vu.etat==='lecture'&&!document.hidden)temps()},1000);
 const VUE=100;async function file(){
   try{const f=(await lire('lecteur/file')).file,d=Math.max(0,(piste||1)-2);
     $('fn').textContent=f.length?`${f.length} titres`:'vide';

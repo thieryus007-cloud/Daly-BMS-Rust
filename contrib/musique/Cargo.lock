@@ -1141,6 +1141,7 @@ dependencies = [
  "blake3",
  "ebur128",
  "flacenc",
+ "futures-util",
  "lofty",
  "reqwest",
  "roxmltree",

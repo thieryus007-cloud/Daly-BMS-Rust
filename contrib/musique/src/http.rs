@@ -2,9 +2,11 @@
 //! la file de l'enceinte ; `lecteur/…` commande l'enceinte si `[lecteur]` est configuré.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -85,8 +87,12 @@ async fn doublons(State(p): State<Partage>) -> Result<Json<Value>, Response> {
     Ok(Json(json!({"doublons": lire(p, |b| b.doublons()).await?})))
 }
 
-async fn pochette(State(p): State<Partage>, Path(id): Path<i64>) -> Result<Response, Response> {
-    let (mime, image) = lire(p, move |b| b.pochette(id)).await?.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "sans pochette"))?;
+async fn pochette(State(c): State<Commande>, Path(id): Path<i64>) -> Result<Response, Response> {
+    let mut p = lire(c.0, move |b| b.pochette(id)).await?;
+    if let (None, Some(l)) = (&p, &c.1) {
+        p = l.pochette(id).await.map_err(enceinte)?;
+    }
+    let (mime, image) = p.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "sans pochette"))?;
     let tetes = [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=3600".into())];
     Ok((tetes, [(header::X_CONTENT_TYPE_OPTIONS, "nosniff")], image).into_response())
 }
@@ -163,6 +169,25 @@ async fn etat_lecteur(State(c): State<Commande>) -> Result<Response, Response> {
     Ok(Json(c.lecteur()?.etat().await.map_err(enceinte)?).into_response())
 }
 
+/// État de l'enceinte, envoyé au début puis à chaque changement (`text/event-stream`).
+async fn direct(State(c): State<Commande>) -> Result<impl IntoResponse, Response> {
+    let l = c.lecteur()?;
+    let mut suivi = l.suivre();
+    suivi.mark_changed();
+    let flux = futures_util::stream::unfold((l, suivi), |(l, mut suivi)| async move {
+        suivi.changed().await.ok()?;
+        // Un changement de titre arrive en plusieurs événements rapprochés.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        suivi.mark_unchanged();
+        let e = match l.etat().await {
+            Ok(e) => Event::default().json_data(e),
+            Err(e) => Ok(Event::default().event("panne").data(format!("{e:#}").replace(['\r', '\n'], " "))),
+        };
+        Some((e, (l, suivi)))
+    });
+    Ok(Sse::new(flux).keep_alive(KeepAlive::default()))
+}
+
 async fn lire_file(State(c): State<Commande>) -> Result<Json<Value>, Response> {
     Ok(Json(json!({"file": c.lecteur()?.file().await.map_err(enceinte)?})))
 }
@@ -226,7 +251,9 @@ async fn commander(
 
 pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
     let commandes = Router::new()
+        .route("/api/v1/musique/titres/{id}/pochette", get(pochette))
         .route("/api/v1/musique/lecteur", get(etat_lecteur))
+        .route("/api/v1/musique/lecteur/direct", get(direct))
         .route("/api/v1/musique/lecteur/file", get(lire_file))
         .route("/api/v1/musique/lecteur/{action}", post(commander))
         .with_state(Commande(p.clone(), l));
@@ -234,7 +261,6 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
         .route("/", get(|| async { Html(include_str!("page.html")) }))
         .route("/api/v1/musique/etat", get(etat))
         .route("/api/v1/musique/titres", get(titres))
-        .route("/api/v1/musique/titres/{id}/pochette", get(pochette))
         .route("/api/v1/musique/albums", get(albums))
         .route("/api/v1/musique/listes", get(listes))
         .route("/api/v1/musique/doublons", get(doublons))

@@ -84,7 +84,7 @@ pub fn etiquettes(p: &Path) -> anyhow::Result<Etiquettes> {
 
 /// Type d'après les premiers octets : l'étiquette du fichier n'est pas crue sur parole, et
 /// seules des images matricielles sont servies (jamais de SVG).
-fn type_image(d: &[u8]) -> Option<&'static str> {
+pub fn type_image(d: &[u8]) -> Option<&'static str> {
     match d {
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),

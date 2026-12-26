@@ -70,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!("flux pour l'enceinte sur {}", c.ecoute_flux);
         let r = lecteur::routeur_flux(l.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
         tokio::spawn(async move { axum::serve(ecoute, r).await });
+        tokio::spawn(l.clone().abonner());
     }
 
     let c = coeur.clone();

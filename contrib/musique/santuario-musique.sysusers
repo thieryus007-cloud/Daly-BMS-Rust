@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-musique.conf — utilisateur système du service de musique
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-musique - "santuario-musique (bibliothèque musicale)" - /usr/sbin/nologin

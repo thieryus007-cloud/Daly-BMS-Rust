@@ -23,6 +23,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST passage` | Relire les dossiers |
 | `POST listes/import-sonos` `{"nom": "…"}` | Enregistrer la file YouTube Music de l'enceinte comme liste |
 | `GET lecteur` | État de l'enceinte, titre en cours, position, volume |
+| `GET lecteur/direct` | Le même état, envoyé à chaque changement annoncé par l'enceinte (`text/event-stream`) |
 | `GET lecteur/file` | File de l'enceinte : rang, adresse, titre |
 | `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"album": id}` (un titre de l'album ; `id` dans `GET albums`) | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
 | `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
@@ -44,3 +45,24 @@ accord tenu coupé en trois pistes : aucune coupure ne doit s'entendre.
 
 Les `POST` exigent l'en-tête `X-Santuario: 1`. Importer une liste : la lancer dans l'application
 Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.
+
+## Installation (Pi5)
+
+À faire quand le NVMe de la musique est en place. Le dossier de musique doit être lisible par
+l'utilisateur `santuario-musique`.
+
+```sh
+cargo build --release            # binaire target/release/santuario-musique
+sudo install -m 755 target/release/santuario-musique /usr/local/bin/
+sudo install -m 644 santuario-musique.sysusers /usr/lib/sysusers.d/santuario-musique.conf
+sudo systemd-sysusers
+sudo install -d -m 755 /etc/santuario-musique
+# config.example.toml complété de l'adresse de l'enceinte et du dossier de musique :
+sudo install -m 640 -g santuario-musique config.toml /etc/santuario-musique/config.toml
+sudo install -m 644 santuario-musique.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now santuario-musique
+```
+
+Retour en arrière : `sudo systemctl disable --now santuario-musique`. Aucun service n'en dépend.
+Arrêter d'abord celui du PC : deux services ne se gênent pas, mais la file garderait des adresses
+de l'ancien.

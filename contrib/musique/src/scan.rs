@@ -58,6 +58,12 @@ impl Coeur {
             }
         }
         let _fin = Fin(&self.en_cours);
+        let noms: Vec<String> = self.config.dossiers.iter().map(|d| d.nom.clone()).collect();
+        match self.base().oublier_sauf(&noms) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("{n} titres oubliés : leur dossier n'est plus dans la configuration"),
+            Err(e) => tracing::error!("nettoyage : {e:#}"),
+        }
         let mut ko = vec![];
         for d in &self.config.dossiers {
             match self.lire_dossier(&d.nom, &d.chemin) {

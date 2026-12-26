@@ -1,0 +1,40 @@
+[Unit]
+Description=santuario-musique : bibliothèque musicale et lecture sur l'enceinte Sonos
+After=network-online.target
+Wants=network-online.target
+# Sans le NVMe de la musique, les titres sont seulement marqués indisponibles.
+
+[Service]
+Type=simple
+User=santuario-musique
+Group=santuario-musique
+ExecStart=/usr/local/bin/santuario-musique --config /etc/santuario-musique/config.toml
+Restart=on-failure
+RestartSec=10
+Environment=RUST_LOG=info
+# Base et titres convertis : /var/lib/santuario-musique. Tout le reste est en lecture seule,
+# dossiers de musique compris.
+StateDirectory=santuario-musique
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# Une conversion ne doit jamais gêner les services de l'énergie.
+Nice=10
+CPUQuota=200%
+MemoryMax=1500M
+OOMScoreAdjust=700
+
+[Install]
+WantedBy=multi-user.target

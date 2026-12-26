@@ -7,7 +7,7 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), le service de M1 tourne sur le PC (§ 9).
+« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le PC (§ 9 et 10).
 Continue par le reste à faire du § 9. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
@@ -184,9 +184,9 @@ Volumes mesurés de −17,5 à −7,4 LUFS : la normalisation de M2 a donc 10 dB
 **Reste à faire** :
 1. Partage du Mac mini : ses fichiers sont copiés sur le NVMe du Pi5 à son arrivée, et le
    dossier du NVMe devient la source du service (un bloc `[[dossiers]]`).
-2. Installation sur le Pi5 : unité systemd, utilisateur dédié, binaire aarch64.
+2. Installation sur le Pi5 : unité et commandes prêtes (`contrib/musique/README.md`), à faire
+   avec le NVMe.
 3. Relais par home-rules et page « Musique » dans la barre commune du socle.
-4. Pochettes des titres YouTube Music (servies par l'enceinte, non importées).
 
 ## 10. Lecture sur l'enceinte (phase M2)
 
@@ -206,7 +206,9 @@ adresse de l'enceinte.
   bout, sont l'album converti d'un seul tenant (écart maximal 2 × 10⁻⁷, contre 4 à 6 × 10⁻² aux
   jointures avec des pistes converties séparément), à 96 et à 192 kHz.
 
-**Reste à faire** :
-1. Écouter l'album d'essai sur l'enceinte : côté service, aucun échantillon ne manque, mais
-   l'enchaînement fait par l'enceinte elle-même ne se vérifie qu'à l'oreille.
-2. Événements de l'enceinte (l'état est relu toutes les 3 s par la page).
+  L'utilisateur a écouté l'album d'essai sur l'enceinte : aucune coupure.
+- **État en direct** : le service est abonné aux événements de l'enceinte et les pousse à la page
+  (environ 0,5 s) ; une relecture toutes les 30 s sert de secours.
+- **Pochettes YouTube Music** : demandées à l'enceinte à l'affichage, puis gardées en base.
+
+La phase M2 est complète sur le PC.

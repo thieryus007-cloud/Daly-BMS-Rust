@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum::Router;
 use serde::Serialize;
 use tower::ServiceExt;
@@ -48,6 +48,11 @@ pub struct Lecteur {
     coeur: Partage,
     /// Adresses lancées par `jouer`, à ne pas confondre avec la lecture d'avant.
     lances: Mutex<HashSet<String>>,
+    /// Compteur des changements annoncés par l'enceinte.
+    changements: tokio::sync::watch::Sender<u64>,
+    /// Pochettes demandées à l'enceinte en même temps, et titres qui n'en ont pas.
+    images: tokio::sync::Semaphore,
+    sans_image: Mutex<HashSet<i64>>,
     /// Verrou des commandes : une seule modifie la file à la fois.
     avant: tokio::sync::Mutex<Option<Avant>>,
 }
@@ -149,6 +154,9 @@ impl Lecteur {
             cible: l.cible_lufs,
             cache: Cache { dossier, max: l.cache_mo * 1_000_000, tour: Mutex::new(()) },
             lances: Mutex::new(HashSet::new()),
+            changements: tokio::sync::watch::Sender::new(0),
+            images: tokio::sync::Semaphore::new(4),
+            sans_image: Mutex::new(HashSet::new()),
             avant: tokio::sync::Mutex::new(None),
             coeur: coeur.clone(),
         }))
@@ -462,6 +470,69 @@ impl Lecteur {
         Ok(())
     }
 
+    pub fn suivre(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changements.subscribe()
+    }
+
+    /// Abonnement aux événements de l'enceinte, renouvelé avant son terme. L'enceinte les envoie
+    /// sur le port du flux.
+    pub async fn abonner(self: Arc<Self>) {
+        const TERME_S: u64 = 600;
+        let mut en_panne = false;
+        loop {
+            let r = async {
+                let retour = format!("<{}>", self.base_flux().await?.replace("/flux", "/evenement"));
+                for service in ["AVTransport", "RenderingControl"] {
+                    let u = format!("http://{}:1400/MediaRenderer/{service}/Event", self.hote);
+                    self.client
+                        .request(reqwest::Method::from_bytes(b"SUBSCRIBE")?, u)
+                        .header("CALLBACK", &retour)
+                        .header("NT", "upnp:event")
+                        .header("TIMEOUT", format!("Second-{TERME_S}"))
+                        .send()
+                        .await?
+                        .error_for_status()?;
+                }
+                anyhow::Ok(())
+            }
+            .await;
+            match &r {
+                Err(e) if !en_panne => tracing::warn!("abonnement à l'enceinte : {e:#}"),
+                Ok(()) if en_panne => tracing::info!("abonnement à l'enceinte rétabli"),
+                _ => {}
+            }
+            en_panne = r.is_err();
+            // Un nouvel abonnement, plutôt qu'un renouvellement, survit au redémarrage de
+            // l'enceinte ; l'ancien expire seul (un événement reçu deux fois est sans effet).
+            let attente = if en_panne { 30 } else { TERME_S - 30 };
+            tokio::time::sleep(std::time::Duration::from_secs(attente)).await;
+        }
+    }
+
+    /// Pochette d'un titre YouTube Music, demandée à l'enceinte puis gardée en base.
+    pub async fn pochette(&self, id: i64) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+        const MAX: u64 = 3_000_000;
+        let connu_sans = || self.sans_image.lock().unwrap_or_else(|e| e.into_inner()).contains(&id);
+        let Some((_, _, Some(adresse))) = self.coeur.base().adresse(id)? else { return Ok(None) };
+        let _place = self.images.acquire().await?;
+        if connu_sans() {
+            return Ok(None);
+        }
+        if let Some(p) = self.coeur.base().pochette(id)? {
+            return Ok(Some(p));
+        }
+        let u = reqwest::Url::parse_with_params(&format!("http://{}:1400/getaa", self.hote), [("s", "1"), ("u", &adresse)])?;
+        let r = self.client.get(u).send().await?;
+        let taille_ok = r.content_length().is_none_or(|n| n <= MAX);
+        let image = if r.status().is_success() && taille_ok { r.bytes().await?.to_vec() } else { vec![] };
+        let Some(mime) = crate::audio::type_image(&image) else {
+            self.sans_image.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            return Ok(None);
+        };
+        self.coeur.base().poser_pochette(id, mime, &image)?;
+        Ok(Some((mime.into(), image)))
+    }
+
     pub async fn etat(&self) -> anyhow::Result<Etat> {
         let (m, p, t, volume) =
             tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]), self.lire_volume())?;
@@ -495,11 +566,27 @@ impl Lecteur {
 
 type Service = Arc<Lecteur>;
 
+fn vient_de_l_enceinte(l: &Lecteur, de: std::net::SocketAddr) -> bool {
+    l.hote.parse::<IpAddr>().is_ok_and(|h| h == de.ip().to_canonical())
+}
+
+/// `NOTIFY` de l'enceinte : le contenu n'est pas lu, l'état est redemandé.
+async fn evenement(State(l): State<Service>, ConnectInfo(de): ConnectInfo<std::net::SocketAddr>, r: Request) -> StatusCode {
+    if !vient_de_l_enceinte(&l, de) {
+        return StatusCode::FORBIDDEN;
+    }
+    if r.method().as_str() != "NOTIFY" {
+        return StatusCode::METHOD_NOT_ALLOWED;
+    }
+    l.changements.send_modify(|n| *n += 1);
+    StatusCode::OK
+}
+
 async fn flux(
     State(l): State<Service>, ConnectInfo(de): ConnectInfo<std::net::SocketAddr>, Path(nom): Path<String>, r: Request,
 ) -> Response {
     // Seule l'enceinte est servie.
-    if l.hote.parse::<IpAddr>().map_or(true, |h| h != de.ip().to_canonical()) {
+    if !vient_de_l_enceinte(&l, de) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some((id, album)) = lire_nom(&nom) else { return StatusCode::NOT_FOUND.into_response() };
@@ -520,7 +607,7 @@ async fn flux(
 }
 
 pub fn routeur_flux(l: Service) -> Router {
-    Router::new().route("/flux/{nom}", get(flux)).with_state(l)
+    Router::new().route("/flux/{nom}", get(flux)).route("/evenement", any(evenement)).with_state(l)
 }
 
 #[cfg(test)]

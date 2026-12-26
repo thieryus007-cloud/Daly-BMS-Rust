@@ -41,7 +41,7 @@ pub struct Titre {
 }
 
 const COLONNES: &str = "t.id, t.source, t.titre, t.artiste, t.album, t.piste, t.annee, t.genre, t.duree_ms, t.format, \
-     t.hz, t.bits, t.debit_kbps, t.lufs, t.pic_db, t.pochette IS NOT NULL, t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
+     t.hz, t.bits, t.debit_kbps, t.lufs, t.pic_db, t.pochette IS NOT NULL OR t.source = 'youtube', t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
      CASE WHEN t.empreinte IS NULL THEN 1 ELSE (SELECT count(*) FROM titres d WHERE d.empreinte = t.empreinte) END";
 
 /// Copie retenue parmi celles du même son : disponible d'abord, puis la plus ancienne en base.
@@ -237,6 +237,24 @@ impl Stockage {
                 params![source, k, disponible],
             )?;
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Oublie les titres des dossiers qui ne sont plus dans la configuration.
+    pub fn oublier_sauf(&mut self, dossiers: &[String]) -> anyhow::Result<usize> {
+        let garde = serde_json::to_string(dossiers)?;
+        Ok(self.c.execute(
+            "DELETE FROM titres WHERE source <> 'youtube' AND source NOT IN (SELECT value FROM json_each(?1))",
+            [garde],
+        )?)
+    }
+
+    pub fn poser_pochette(&mut self, id: i64, mime: &str, image: &[u8]) -> anyhow::Result<()> {
+        let h = blake3::hash(image).to_hex().to_string();
+        let tx = self.c.transaction()?;
+        tx.execute("INSERT OR IGNORE INTO pochettes VALUES (?1, ?2, ?3)", params![h, mime, image])?;
+        tx.execute("UPDATE titres SET pochette = ?2 WHERE id = ?1", params![id, h])?;
         tx.commit()?;
         Ok(())
     }
@@ -512,6 +530,27 @@ mod tests {
         assert_eq!(cle_album("pc", "A/CD 1/1.flac", "X"), cle_album("pc", "A/CD2/1.flac", "X"));
         assert_eq!(cle_album("pc", "CD1/1.flac", "X"), cle_album("pc", "1.flac", "X"));
         assert_ne!(cle_album("pc", "A/Cdt/1.flac", "X"), cle_album("pc", "A/1.flac", "X"));
+    }
+
+    #[test]
+    fn dossier_retire_de_la_configuration_oublie() {
+        let mut s = Stockage::memoire();
+        poser(&mut s, "pc", "a", "Un", "Y");
+        poser(&mut s, "essai", "a", "Deux", "Y");
+        let y = TitreService { id: "y".into(), adresse: "x:y".into(), titre: "Trois".into(), artiste: None, album: None, duree_ms: 1 };
+        s.poser_liste("L", &[y], 1).unwrap();
+        assert_eq!(s.oublier_sauf(&["pc".into()]).unwrap(), 1);
+        assert_eq!((s.chercher(&q("")).unwrap().1, s.chercher(&q("deux")).unwrap().1), (2, 0));
+    }
+
+    #[test]
+    fn pochette_partagee() {
+        let mut s = Stockage::memoire();
+        let (a, b) = (poser(&mut s, "pc", "a", "Un", "Y"), poser(&mut s, "pc", "b", "Deux", "Y"));
+        s.poser_pochette(a, "image/png", b"xx").unwrap();
+        s.poser_pochette(b, "image/png", b"xx").unwrap();
+        assert_eq!(s.pochette(b).unwrap().unwrap(), ("image/png".to_string(), b"xx".to_vec()));
+        assert_eq!(s.c.query_row("SELECT count(*) FROM pochettes", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 
     #[test]
