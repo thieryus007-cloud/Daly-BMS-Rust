@@ -356,7 +356,10 @@ Créneaux en service (essai « ECO toute la journée », toutes les unités en A
   (`applique`) : `{delester, demarrer, attente}`. Le programme les lit (valeur
   `regle_budget` de l'objet `toshiba:budget`) et journalise l'écart avec `regle`. Bascule :
   `budget_pilote = "automatismes"` sous `[energy_manager.toshiba_ac]`, puis la même commande
-  de rechargement ; retour : `energy-manager`, puis même commande.
+  de rechargement ; retour : `energy-manager`, puis même commande. **En service** :
+  `budget_pilote = "automatismes"` depuis le 26/12 (programme `toshiba-budget-programme`
+  actif) ; retour à la configuration d'avant :
+  `/etc/daly-bms/config.toml.bak-20261226-avant-budget-pilote`.
 
 Technique :
 
