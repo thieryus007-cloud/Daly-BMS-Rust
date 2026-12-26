@@ -18,7 +18,7 @@ production du Pi5.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
 > 4-5 et 7 sont en production, la phase 6 active pour les Shorai, le chauffe-eau et le
 > lave-linge, les outils de brouillon et de simulation de la phase 8 en production, les six
-> automatismes rédigés par l'IA actifs et ses cinq règles d'alerte en observation (§ 6, « État de la phase … » ; critères de sortie vérifiables à
+> automatismes et les cinq règles d'alerte rédigés par l'IA actifs (§ 6, « État de la phase … » ; critères de sortie vérifiables à
 > partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé
 > de l'observation, puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la
 > phase 8 (relevé des brouillons, activés par l'utilisateur ; assistant
@@ -433,7 +433,7 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **5. Plan en ombre** (en production, critère au 08/01) | Planificateur DP 48 h, tableau et frise, gain contrefactuel à 0,40 €/kWh | 14 jours en ombre : réserve jamais violée dans le plan, gains documentés | Nul : aucune commande |
 | **6. Plan vers automatismes** (Shorai, chauffe-eau et lave-linge actifs) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
-| **8. Brouillons IA** (outils en production ; 6 automatismes de l'IA actifs, 5 règles d'alerte en observation) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+| **8. Brouillons IA** (outils en production ; 6 automatismes et 5 règles d'alerte de l'IA actifs) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
 | **9. Logic-Mesh gère toutes les règles** (objectif de l'utilisateur, 26/12) | Réglages et logique de chaque règle d'energy-manager dans home-rules (tables de décision, curseurs) ; energy-manager exécute les décisions avec ses garde-fous ; onglets de réglage des pages retirés | Par règle : onglet de réglage retiré, configuration publiée par home-rules, 7 jours sans écart inexpliqué, retour automatique essayé | Moyen : une règle à la fois, retour automatique d'energy-manager gardé |
 
 **Phase 9 — étapes.** energy-manager garde l'exécution (commandes, relecture), les garde-fous
@@ -782,7 +782,8 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
 Brouillons rédigés à la demande de l'utilisateur (proposition validée le 25/12), auteur `ia`,
 demande de l'utilisateur gardée avec la version. Les six automatismes sont **actifs** depuis le
 26/12 17:53 UTC, sur demande de l'utilisateur (origine notée « Claude, sur demande de
-l'utilisateur ») ; les cinq règles d'alerte restent en observation :
+l'utilisateur ») ; les cinq règles d'alerte sont sorties de l'observation le 26/12 à 18:14 UTC
+(version 8 des règles, sur demande de l'utilisateur) :
 
 | Brouillon | Fonction | Rejeu ou simulation sur 7 jours (25/12) |
 |---|---|---|
@@ -815,8 +816,7 @@ température Matter (Temperature-31, Temperature-32) mais pas de détecteur de p
 
 Notifications des règles PromQL ouvertes depuis le 26/12 (A4, version 7 des règles) : sources
 muettes vers Telegram, `pq_*` écartés par la route `doublons_natifs` sans récepteur, brouillons
-en observation jamais notifiés (TRANSITION-alertengine-v2.md § 3.4). Reste : l'activation des cinq règles
-d'alerte de l'IA par l'utilisateur, depuis la page Alertes (critère de sortie) ; assistant intégré (§ 5.7 B, crédit Anthropic).
+en observation jamais notifiés (TRANSITION-alertengine-v2.md § 3.4). Reste : assistant intégré (§ 5.7 B, crédit Anthropic).
 
 Ordre conseillé : 0 → 1 → 2 → 3, puis 4-5 et 7 en parallèle, puis 6 et 8. La phase 2 apporte
 tôt la valeur de l'IA, sans risque.
