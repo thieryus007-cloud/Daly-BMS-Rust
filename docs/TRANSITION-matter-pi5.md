@@ -119,7 +119,7 @@ Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarr
   `santuario/toshiba_rules/room/Shorai-31` et Temperature-32 (`matter:30`) sur
   `…/Shorai-32`, conservés (`[[relais]]`), à chaque relevé et au plus une fois par minute si
   la valeur ne change pas. L'automatisation HA « Température chambre 2 vers règles
-  Shorai-32 » (Thingy:53) est à désactiver ; le Thingy:53 va dans l'entrée. `energy-manager`
+  Shorai-32 » (Thingy:53) est désactivée depuis le 26/12 ; le Thingy:53 va dans l'entrée. `energy-manager`
   accepte `15.3`, `"15.3"` ou `{"temperature": 15.3}`, de −20 à 50 °C, et ignore une valeur
   de plus de 20 min (`ROOM_STALE_S`, la régulation garde alors son état). `daly-bms-server`
   l'enregistre aussi (`toshiba_room_temp_c`).
