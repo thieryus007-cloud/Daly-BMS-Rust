@@ -129,12 +129,12 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `deye-reglages` | inactif (table du programme `deye-reglages-programme`) | idem | — | 11 cas de test ; curseurs (entrée `reglage`), sinon 51 / 51,3 Hz, 3 / 45 s, non ; bornes d'energy-manager (`valide` faux : rien publié) ; sorties `reglages` (document publié), `identiques` (curseurs égaux aux réglages en service lus dans `regle.reglages`), textes et voyants |
 | `toshiba-budget` | inactif (table du programme `toshiba-budget-programme`) | idem | — | 16 cas de test ; entrées : valeur `regle_budget` de `toshiba:budget` (statut d'energy-manager lu avant ses commandes) et réglages publiés ; délestage de l'unité automatique en marche la moins prioritaire (jamais la plus prioritaire en marche) au-dessus du budget, stabilisé ; démarrage d'une seule unité, la plus prioritaire en attente, sous le seuil, stabilisé, mesure exploitable ; raison sans valeur mesurée |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
-| `presence-sdb3` (brouillon IA) | observation | Présence-sdb-3 `matter:16`, Lumière SDB3 `matter:18` | `occupied` = true ; `occupied` = false pendant 300 s | allume si `illuminance_lx` < 50, éteint |
-| `molette-b2-canal1` (brouillon IA) | observation | molette B2 vert `matter:28` canal 1 → Éclairage SDB2 `matter:7` (aussi piloté par `presence-sdb2`) | appui de bouton, canal 1 | comme `molette-b1-canal1` |
-| `molette-b3-canal1` (brouillon IA) | observation | molette B3 rouge `matter:29` canal 1 → Lumière Viviana `matter:6` | appui de bouton, canal 1 | comme `molette-b1-canal1` |
-| `veilleuse-nanoleaf` (brouillon IA) | observation | Nanoleaf L1 `matter:26` | coucher du soleil ; 23:30 | `brightness` 30 ; `off` |
-| `piles-faibles` (brouillon IA) | observation | 10 détecteurs de présence (`matter:4`, `9` à `17`), 3 capteurs BLE | `battery_pct` < 15 ; `battery_low` = 1 | Telegram, au plus un par capteur et par jour (variable `pile_<rôle>`) |
-| `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
+| `presence-sdb3` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | Présence-sdb-3 `matter:16`, Lumière SDB3 `matter:18` | `occupied` = true ; `occupied` = false pendant 300 s | allume si `illuminance_lx` < 50, éteint |
+| `molette-b2-canal1` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | molette B2 vert `matter:28` canal 1 → Éclairage SDB2 `matter:7` (aussi piloté par `presence-sdb2`) | appui de bouton, canal 1 | comme `molette-b1-canal1` |
+| `molette-b3-canal1` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | molette B3 rouge `matter:29` canal 1 → Lumière Viviana `matter:6` | appui de bouton, canal 1 | comme `molette-b1-canal1` |
+| `veilleuse-nanoleaf` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | Nanoleaf L1 `matter:26` | coucher du soleil ; 23:30 | `brightness` 30 ; `off` |
+| `piles-faibles` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | 10 détecteurs de présence (`matter:4`, `9` à `17`), 3 capteurs BLE | `battery_pct` < 15 ; `battery_low` = 1 | Telegram, au plus un par capteur et par jour (variable `pile_<rôle>`) |
+| `chambre2-froid-nuit` (rédigé par l'IA) | **actif** depuis le 26/12 17:53 UTC (sur demande de l'utilisateur) | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
 avec leurs cas de test (38 fichiers dont 13 modèles, 193 tests sur 193 avec `home-rules verifier exemples/*.json`) ;
@@ -572,8 +572,8 @@ trace), moyennes recalculées toutes les 30 s.
    affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) en production
    depuis le 23/12 08:32 UTC.
 4. Liaisons des autres boutons : B2 vert → Éclairage SDB2 et B3 rouge → Lumière Viviana
-   (décision de l'utilisateur du 25/12), brouillons `molette-b2-canal1` et `molette-b3-canal1`
-   en observation (§ 3.2) ; B1 canaux 2-3 : choix de l'utilisateur, dans l'éditeur.
+   (décision de l'utilisateur du 25/12), `molette-b2-canal1` et `molette-b3-canal1`
+   actifs (§ 3.2) ; B1 canaux 2-3 : choix de l'utilisateur, dans l'éditeur.
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
    prises non essentielles P1 `matter:22`, P2 `matter:23`, P4 `matter:24` (cochées le
    25/12) ; délestage et surplus se créent depuis la pré-liste (item 8), seuils à régler avec
