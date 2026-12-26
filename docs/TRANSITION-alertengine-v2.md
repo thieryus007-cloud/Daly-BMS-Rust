@@ -3,18 +3,19 @@
 Document de reprise pour une nouvelle session de travail. Il donne l'état en production,
 l'étape en cours, la méthode de travail et la suite.
 
-**État** : version A2a en production depuis le 14/12/2026 à 10:54 UTC, **en observation**
-(journal et série `alerts_firing`, aucune notification Telegram des règles PromQL). L'étape A3
-(observation) a son bilan au § 3.4 (26/12) : erreurs, mémoire et journal conformes ;
-équivalence avec les règles natives non tranchée, faute de condition d'alerte native pendant la
-période. Le passage à A4 (notifications) attend la décision de l'utilisateur. La page Alertes avec
+**État** : A4 en service depuis le 26/12/2026 à 07:22:50 UTC (version 7 des règles, décision
+de l'utilisateur) : les règles natives notifient comme avant ; parmi les règles PromQL, seules
+les 5 règles de sources muettes notifient (Telegram) ; les 9 `pq_*`, doublons des natives, sont
+écartés par la route `doublons_natifs` sans récepteur ; les brouillons restent en observation,
+jamais notifiés. L'étape A3 a son bilan au § 3.4 ; l'équivalence avec les règles natives reste à
+relever au premier déclenchement natif. La page Alertes avec
 l'éditeur des règles PromQL est en service depuis le 14/12 à 15:41 UTC (§ 4.1) : une règle
 modifiée dans l'éditeur pendant A3 change la comparaison ; l'historique des versions (onglet
 Graphe, « Versions ») en garde la date et l'origine.
 
 L'étape 3 de l'éditeur, le routage des notifications (silences, inhibition, groupement, routes,
 récepteurs Telegram et MQTT), est en service depuis le 15/12 à 09:13 UTC (`main` @ `d5d7973`,
-§ 4.1). Aucun routage n'est enregistré : les notifications partent sur Telegram comme avant.
+§ 4.1). Routage enregistré dans la version 7 (§ 1) : retour arrière au § 5.2 bis.
 Le lot B se fait avec NeoMind et non plus EdgeLinkd (décision de l'utilisateur du 15/12). L'essai
 B1 est en cours : NeoMind 1.5.0 tourne sur le Pi5 depuis le 15/12 à 09:42 UTC, cloisonné, avec
 le compte administrateur de l'utilisateur et un connecteur vers Mosquitto limité à
@@ -55,12 +56,10 @@ Brief d'origine (local, hors dépôt) : `C:\Pi5-projet-global\BRIEF-moteur-flux-
 
 | Élément | État |
 |---------|------|
-| Binaire `daly-bms-server` | Compilé depuis `main` @ `d5d7973`, déployé le 15/12/2026 (service redémarré à 09:13:18 UTC, 10:13:18 heure locale). Contient A2a (règles PromQL), les versions des règles en base, l'API d'édition, la page Alertes en deux onglets et le routage des notifications (A2b, étape 3) |
-| `main` sur GitHub | `d5d7973`, identique au binaire en service ; les commits suivants ne touchent que la documentation |
-| Dépôt du Pi5 | `~/Daly-BMS-Rust` sur `main` @ `d5d7973` |
+| Binaire `daly-bms-server` | Compilé depuis `main` @ `3664345`, installé le 26/12/2026 à 06:31 UTC. Contient A2a (règles PromQL), les versions des règles en base, l'API d'édition, la page Alertes en deux onglets et le routage des notifications (A2b, étape 3) |
 | Page Alertes | En service : `/dashboard/alerts`, onglet « Graphe » (principal : entrée « routage », règles en nœuds, éditeur des règles PromQL et du routage) et onglet « Journal » (`#journal`). `/dashboard/alerts/graph` redirige vers la page (308). Voir § 4.1 |
-| Routage | Aucune section `[routing]` enregistrée : routage par défaut (`default_receivers = ["telegram"]`, aucune route, aucune inhibition), donc envoi immédiat sur Telegram comme avant. Récepteur MQTT disponible (`santuario/alerts/<règle>`), utilisé par aucune route. Aucun silence. Table `alert_silences` créée dans `alerts.db` |
-| Versions des règles | Version n°1 en vigueur (origine `fichier`, 14 règles), importée de `/etc/daly-bms/alert-rules.toml` au démarrage du 14/12 ; table `alert_rule_versions` dans `alerts.db`. Le fichier n'est plus relu que par « Relire le fichier » (§ 4.1) |
+| Routage | Version 7 : `default_receivers = ["telegram"]` et une route, `doublons_natifs` (filtres `origin="promql"` et `rule=~"pq_.*"`, aucun récepteur). Règles natives et sources muettes → Telegram immédiat ; `pq_*` → rien. Aucune inhibition, aucun silence. Récepteur MQTT disponible (`santuario/alerts/<règle>`), utilisé par aucune route |
+| Versions des règles | Version 7 en vigueur (origine `editeur`, 19 règles, `notify = true`, 26/12 à 07:22:50 UTC) : 9 `pq_*`, 5 `source_stale_*`, 5 brouillons de l'IA en observation (`soc_ecart_packs`, `soc_shunt_bms`, `pv_faible_soleil`, `chauffe_eau_froid`, `pi5_disque`). Version 6 : la même avec `notify = false` et sans routage. Table `alert_rule_versions` dans `alerts.db` ; le fichier n'est plus relu que par « Relire le fichier » (§ 4.1) |
 | Fichier de règles | `/etc/daly-bms/alert-rules.toml` (root, 644) = copie de `contrib/alert-rules.toml` @ `d5d7973`, réinstallée le 15/12 (seuls les commentaires changent : exemple `[routing]` commenté) : 14 règles, `interval_secs = 15`, `notify = false`. Clé `rules_file` absente de `config.toml` → chemin par défaut. Source de la version n°1 |
 | Base SQLite des alertes | `/var/lib/daly-bms/alerts.db` : colonnes `origin`, `labels` ajoutées ; table `alert_state` créée ; événements antérieurs conservés (origine `bms`) |
 | Retour arrière | Les binaires d'avant AlertEngine v2 et d'avant le routage ne sont plus gardés (on garde les 3 dernières sauvegardes par fichier, TRANSITION-home-rules.md § 3.1). Pour arrêter seulement les règles PromQL : ligne « Désactiver seulement PromQL » ci-dessous |
@@ -185,10 +184,19 @@ le 21/12 et l'historique des métriques depuis le 22/12.
 | Mémoire | Sous la référence au même âge : ≈ 85 Mo à 1 h 30, ≈ 100 Mo à 4 h 30 et 102 Mo à 9 h 30 (référence : 91 Mo à 1 h, 111 Mo à 4 h) ; cycle de 28 h du 22 au 23/12 : 114 Mo à la fin (référence : 116 Mo à 22 h) |
 | Journal et état des alertes | La règle brouillon `chauffe_eau_froid` (version 6 des règles, en observation) s'est déclenchée le 26/12 à 04:12:57 UTC à 27 °C : événement n° 1875 dans `alert_events` et instance `firing` dans `alert_state`. Le journal s'écrit toujours ; aucun événement entre le 16/12 et le 26/12 parce qu'aucune condition ne s'est présentée |
 
-Proposition pour A4, à décider par l'utilisateur : les règles natives gardent la notification ;
-la notification des règles PromQL est ouverte seulement pour les 5 règles de sources muettes,
-qui n'ont pas d'équivalent natif, et une route sans récepteur écarte les 9 `pq_*` doublons des
-natives. Le critère d'équivalence reste ouvert et se relève au premier déclenchement natif.
+A4, décidé par l'utilisateur le 26/12 et appliqué le jour même (version 7) : les règles natives
+gardent la notification ; la notification des règles PromQL est ouverte pour les 5 règles de
+sources muettes, qui n'ont pas d'équivalent natif ; la route `doublons_natifs`, sans récepteur,
+écarte les 9 `pq_*`. Avant l'enregistrement : validation sans erreur, TOML identique à la
+version 6 sauf `notify` et `[routing]`, testeur de routage (`pq_cell_ovp`, `pq_soc_low` →
+`doublons_natifs` ; `source_stale_bms`, `cell_ovp` → Telegram). Seule alerte déclenchée à ce
+moment : le brouillon `chauffe_eau_froid`, en observation, donc rien n'est parti. Le critère
+d'équivalence reste ouvert et se relève au premier déclenchement natif.
+
+La liste des alertes déclenchées (`GET /api/v1/alerts/routing`, page Alertes) marque un brouillon
+en observation `routable: true` quand `notify = true` ; l'envoi des déclenchements et
+effacements l'exclut bien. Corrigé par `1c744d3` (à installer) : sans cette correction, une route
+avec rappel (`repeat_secs`) rappellerait aussi les brouillons déclenchés.
 
 ---
 
@@ -197,7 +205,7 @@ natives. Le critère d'équivalence reste ouvert et se relève au premier décle
 | Étape | Contenu | Remarques |
 |-------|---------|-----------|
 | A2b | Silences (table SQLite `alert_silences`, API, page), inhibition, groupement, rappels, routes et récepteurs (Telegram, MQTT `santuario/alerts/<règle>`), pour les alertes natives et PromQL (docs/alertes.md § 14.8 à 14.10) | **En service depuis le 15/12 (09:13 UTC)** avec l'étape 3 de l'éditeur (§ 4.1), `main` @ `d5d7973`, déployé avec l'accord de l'utilisateur. Aucun routage enregistré : Telegram immédiat, comme avant. Enregistrer un routage change le retour arrière (§ 5.2 bis) |
-| A4 | Passer `notify = true` : case « Notifications Telegram » de l'éditeur (« Notifications des règles PromQL (selon le routage) » après déploiement de l'étape 3), ou dans `/etc/daly-bms/alert-rules.toml` puis « Relire le fichier » | Accord de l'utilisateur. Décider alors si les `pq_*` remplacent les natives ou si l'on retire les `pq_*` (sinon notifications en double ; une inhibition ou une route peut aussi écarter l'un des deux) |
+| A4 | `notify = true`, sources muettes vers Telegram, `pq_*` écartés par une route sans récepteur (§ 3.4) | **En service depuis le 26/12 à 07:22:50 UTC** (version 7), décision de l'utilisateur. Ne pas ajouter de route avec rappel avant l'installation de `1c744d3` |
 | Déploiement du fichier de règles | `deploy-pi5.sh` n'installe pas `alert-rules.toml` (copie manuelle). Le fichier ne sert plus qu'à l'import de la version n°1 (fait le 14/12) et à « Relire le fichier » | Proposition d'installation automatique abandonnée (éditeur en service) |
 | B1 | Essai de NeoMind sur le Pi5, en processus séparé, à la place d'EdgeLinkd (décision du 15/12, § 4.2) : LLM local désactivé, broker MQTT hors du port 1883, compte sans `dialout`, flux de test sur `santuario/alerts/#` | **En cours depuis le 15/12** (accord de l'utilisateur) : NeoMind 1.5.0 installé et cloisonné, compte administrateur créé, connecteur `santuario/alerts/#` actif et essayé, 3 BMS et 6 MPPT en lecture seule par la passerelle `neomind-bridge` (§ 4.2). Aucune alerte réelle n'y arrive tant qu'aucune route n'utilise le récepteur `mqtt`. Activation au démarrage du Pi5 : accord à demander |
 | B2 | Reprise des automatismes de Home Assistant dans NeoMind, d'abord les non critiques, en vue du retrait de Home Assistant | Après B1 |

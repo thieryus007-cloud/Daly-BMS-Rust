@@ -434,6 +434,19 @@ avant la phase 6, et alors un appareil à la fois, avec l'accord de l'utilisateu
 | **6. Plan vers automatismes** (Shorai, chauffe-eau et lave-linge actifs) | Bloc Logic-Mesh `Plan`, automatisme du chauffe-eau LG qui utilise le plan, puis les autres appareils un par un | 7 jours actifs par appareil sans écart inexpliqué ; essai de retour réussi | Moyen : un appareil à la fois, avec retour automatique |
 | **7. Interface et alarmes** (en production) | Shell unifié, `design-tokens.css`, niveaux ISA-101, cycle de vie des alarmes, page Changements | Toutes les pages accessibles depuis une seule navigation ; acquittement et mise en sommeil opérationnels | Faible : pages nouvelles, anciennes conservées |
 | **8. Brouillons IA** (outils en production ; 11 brouillons en observation) | Outils de brouillon et de simulation dans MCP, puis assistant intégré (§ 5.7 B) | 5 automatismes et 5 alertes rédigés par l'IA, validés, simulés, activés **par l'utilisateur** | Faible : brouillons seulement |
+| **9. Logic-Mesh gère toutes les règles** (objectif de l'utilisateur, 26/12) | Réglages et logique de chaque règle d'energy-manager dans home-rules (tables de décision, curseurs) ; energy-manager exécute les décisions avec ses garde-fous ; onglets de réglage des pages retirés | Par règle : onglet de réglage retiré, configuration publiée par home-rules, 7 jours sans écart inexpliqué, retour automatique essayé | Moyen : une règle à la fois, retour automatique d'energy-manager gardé |
+
+**Phase 9 — étapes.** energy-manager garde l'exécution (commandes, relecture), les garde-fous
+de matériel (durée minimale entre deux bascules, verrou et coupure rapide du chauffe-eau) et
+le retour automatique à ses règles quand la décision est périmée.
+
+| Étape | Règle | Contenu | État |
+|---|---|---|---|
+| 9.0 | Capteurs de pièce des Shorai | Pièce de Shorai-31 = Temperature-31 (`matter:31`), de Shorai-32 = Temperature-32 (`matter:30`), lues par home-rules sur la passerelle Matter (`santuario/matter/node/<n>/state#/values/temperature_c`). Capteur suivi au choix pour chaque unité : pièce seule, unité seule, ou le plus chaud des deux. Le Thingy:53, publié aujourd'hui par une automatisation Home Assistant comme pièce de Shorai-32, part dans l'entrée : l'automatisation est désactivée au même moment | À installer, accord de l'utilisateur |
+| 9.1 | Toshiba | Réglages de l'onglet « Règles » de la page Toshiba (saison, budget, démarrage sous, stabilisation, arrêt minimal après délestage, mode et priorité de chaque unité, créneaux avec réglages, régulation et capteur) dans home-rules : table de décision des créneaux et curseurs. home-rules publie la configuration retenue `santuario/toshiba_rules/config` (même schéma, revalidée par energy-manager) pour le retour d'energy-manager et le collecteur. Onglet « Règles » retiré, écriture de la configuration par daly-bms-server refusée ; la suspension depuis les cartes de l'onglet Shorai passe par home-rules | À faire |
+| 9.2 | Délestage du budget Toshiba | Délestage et démarrages échelonnés en programme (aujourd'hui garde-fous d'energy-manager) | Après 9.1 |
+| 9.3 | Chauffe-eau LG | Déjà en programme ; les seuils du retour d'energy-manager suivent ceux du programme | À faire |
+| 9.4 | Courant de charge VE.Bus, relais DEYE, ATS | Règles de sécurité de l'installation hors réseau, une à une, avec le même retour automatique, chacune après accord de l'utilisateur. Une panne du Pi5 ou de home-rules n'arrête jamais la charge | À décider |
 
 **État de la phase 1.** En production depuis le 24/12 (832d143 ; home-rules installé à 07:06 UTC,
 daly-bms-server à 07:16 UTC) : registre de 56 objets (401 points conformes au contrat, dont 121
@@ -780,12 +793,14 @@ programmes prioritaires, commandes par décision, messages, erreurs, verdict des
 Rapport du soir envoyé à 23:55 heure locale, heures d'été et d'hiver suivies (daly-bms-server
 3664345, installé le 26/12 à 06:31 UTC ; retour `*.bak-20261226-avant-soir`).
 
-Préchauffage des Shorai selon la présence : sans objet pour Shorai-31 et Shorai-32, qui
-chauffent sans arrêt de novembre à mars (l'utilisateur, 26/12 ; un seul créneau 00:00 en
-chauffage ECO) ; leurs chambres n'ont pas encore de détecteur.
+Saison d'hiver des Shorai : du 01/11 au 30/04, gardée par l'utilisateur le 26/12. Shorai-31
+et Shorai-32 chauffent sans arrêt pendant la saison (un seul créneau 00:00 en chauffage ECO).
+Préchauffage selon la présence : sans objet pour elles ; leurs chambres ont un capteur de
+température Matter (Temperature-31, Temperature-32) mais pas de détecteur de présence.
 
-Le moteur d'alertes PromQL est en observation (`notify = false`) : une règle activée par
-l'utilisateur ne notifie qu'une fois cette case cochée. Reste : l'activation des brouillons
+Notifications des règles PromQL ouvertes depuis le 26/12 (A4, version 7 des règles) : sources
+muettes vers Telegram, `pq_*` écartés par la route `doublons_natifs` sans récepteur, brouillons
+en observation jamais notifiés (TRANSITION-alertengine-v2.md § 3.4). Reste : l'activation des brouillons
 par l'utilisateur, depuis les pages Automatismes et Alertes (critère de sortie) ; rejeu des
 programmes Logic-Mesh ; assistant intégré (§ 5.7 B, crédit Anthropic).
 
