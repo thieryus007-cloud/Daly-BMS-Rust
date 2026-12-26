@@ -455,7 +455,8 @@ Payload (pour chaque canal de shelly_deye_channels) :
 **Config** (`[energy_manager.deye]`) : `freq_source="inverter_rs"` (source de la fréquence ; `"vebus"` = MultiPlus), `freq_high_hz=51.0` (seuil unique coupe/restaure), `freq_hard_hz=51.3` (coupe immédiate), `cut_delay_secs=3`, `reenable_delay_secs=45` (= anti-rebattement restauration), `relay_resync_secs=60`, `mppt_cut_enabled=true`, `mppt_full_states=[4,5,6]`, `input_max_age_secs=90` (garde de fraîcheur freq + MPPT). *(Retirés : `lockout_secs` et `mppt_cut_delay_secs` — l'anti-rebattement est désormais `cut_delay_secs`/`reenable_delay_secs` ; ainsi que `freq_low_hz`, `restore_soc_pct`, `restore_irradiance_wm2`, `corroboration_max_age_secs`, `mppt_charging_states`.)*
 Canaux : `[energy_manager.victron] shelly_deye_channels = [0, 1]` (un canal par DEYE ; fallback mono-canal `shelly_deye_channel` si la liste est vide).
 
-**Réglages de la coupure** (`reglages_pilote`, rechargeable à chaud) : les cinq réglages
+**Réglages de la coupure** (`reglages_pilote`, rechargeable à chaud ; en service :
+`automatismes`, programme `deye-reglages-programme` actif) : les cinq réglages
 réglés par les curseurs du programme `deye-reglages-programme` (`freq_high_hz`,
 `freq_hard_hz`, `cut_delay_secs`, `reenable_delay_secs`, `mppt_cut_enabled`) :
 - `energy-manager` (défaut) : ceux du fichier de configuration ;

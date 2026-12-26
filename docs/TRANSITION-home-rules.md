@@ -125,6 +125,8 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `toshiba-reglages-programme` | **actif** depuis le 26/12 09:07 UTC (version 115 ; seul auteur de la configuration des règles Toshiba, onglet « Règles » de la page Toshiba retiré) | `s31`, `s32`, `s33` = `toshiba:Shorai-31` à `33` (suspension reprise de la configuration retenue) | programme continu | saisies début et fin d'hiver, curseurs budget, démarrage sous, stabilisation, arrêt minimal, pilotage (liste) et priorité (curseur) de chaque unité → bloc `DecisionTable` → table `toshiba-reglages` version 113 → bloc `Publication` sur `santuario/toshiba_rules/config` ; affichages : voyant « Configuration conforme », contrôle, réglages en vigueur, remises ; journal : chaque publication avec l'écart (« publié sur santuario/toshiba_rules/config : /settle_min : 15 → 16 ») et chaque consigne avec son auteur |
 | `toshiba-reglages` | inactif (table du programme `toshiba-reglages-programme`) | idem | — | 9 cas de test (configuration en service le 26/12 reproduite à l'identique) ; créneaux de Shorai-31, 32, 33 (une table par unité), composition au schéma d'energy-manager, mêmes contrôles ; sortie `config_publiee` nulle si non conforme |
 | `toshiba-budget-programme` (prioritaire) | **actif** depuis le 26/12 10:06 UTC (version 122 ; décision appliquée par `energy-manager`, `budget_pilote = "automatismes"`) | `budget` = `toshiba:budget` | programme continu | bloc `DecisionTable` → table `toshiba-budget` version 116 → bloc `Decision` : `{delester, demarrer}` publiée sur `…/decision/toshiba:budget` ; journal : raison, écart et note de comparaison avec le choix d'energy-manager (`regle`) ; affichages : jauge et graphe de la moyenne 15 min avec le budget et le seuil de démarrage, puissance de l'unité extérieure, voyants « au-dessus du budget », « stabilisation en cours », « écart », décision, comparaison, mesure et réglages, état des unités ; budget et seuil réglés dans `toshiba-reglages-programme` |
+| `deye-reglages-programme` | **actif** depuis le 26/12 11:21 UTC (version 127 ; réglages appliqués par `energy-manager`, `deye.reglages_pilote = "automatismes"` depuis 11:23 UTC) | `deye` = `deye:relais`, `onduleur` = `victron:inverter-rs`, `shelly` = `shelly:1` | programme continu | curseurs coupure au-dessus de (50,5 à 51,4 Hz), coupure immédiate (50,6 à 51,45 Hz), délai avant coupure (0 à 30 s), délai avant remise en marche (10 à 600 s), case coupure quand la batterie est pleine (MPPT) → bloc `DecisionTable` → table `deye-reglages` version 125 → bloc `Publication` sur `santuario/em/deye/reglages` ; affichages : voyants DEYE en marche, fréquence au-dessus du seuil, batterie pleine, réglages identiques, réglages dans les bornes ; textes des réglages d'energy-manager et de l'état des DEYE ; jauge et graphe 12 h de la fréquence AC-2, graphe de la puissance des DEYE ; journal : chaque publication avec l'écart et chaque consigne avec son auteur |
+| `deye-reglages` | inactif (table du programme `deye-reglages-programme`) | idem | — | 11 cas de test ; curseurs (entrée `reglage`), sinon 51 / 51,3 Hz, 3 / 45 s, non ; bornes d'energy-manager (`valide` faux : rien publié) ; sorties `reglages` (document publié), `identiques` (curseurs égaux aux réglages en service lus dans `regle.reglages`), textes et voyants |
 | `toshiba-budget` | inactif (table du programme `toshiba-budget-programme`) | idem | — | 16 cas de test ; entrées : valeur `regle_budget` de `toshiba:budget` (statut d'energy-manager lu avant ses commandes) et réglages publiés ; délestage de l'unité automatique en marche la moins prioritaire (jamais la plus prioritaire en marche) au-dessus du budget, stabilisé ; démarrage d'une seule unité, la plus prioritaire en attente, sous le seuil, stabilisé, mesure exploitable ; raison sans valeur mesurée |
 | `shorai-31-observation`, `-32-`, `-33-`, `shorai-32-regulation` | inactif | idem | — | anciens graphes et ancienne table de Shorai-32, remplacés par les programmes ; gardés pour retour arrière |
 | `presence-sdb3` (brouillon IA) | observation | Présence-sdb-3 `matter:16`, Lumière SDB3 `matter:18` | `occupied` = true ; `occupied` = false pendant 300 s | allume si `illuminance_lx` < 50, éteint |
@@ -135,8 +137,8 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `chambre2-froid-nuit` (brouillon IA) | observation | Temperature-32 `matter:30` | `temperature_c` < 12 ; 22:00 | Telegram entre 22:00 et 07:00, au plus un en 12 h (variable `dernier_message_ts`) |
 
 A3 à A6, les tables et les programmes ci-dessus sont aussi dans `contrib/home-rules/exemples/`
-avec leurs cas de test (32 fichiers dont 13 modèles, 151 tests sur 151 avec `home-rules verifier exemples/*.json`) ;
-le service en a 25 (10 actifs, 6 en observation : les brouillons de l'IA, 9 inactifs ;
+avec leurs cas de test (38 fichiers dont 13 modèles, 193 tests sur 193 avec `home-rules verifier exemples/*.json`) ;
+le service en a 31 (13 actifs, 6 en observation : les brouillons de l'IA, 12 inactifs ;
 les brouillons ne sont pas dans `exemples/`). Une seule règle en service par
 fonction (décision de l'utilisateur du 23/12) : pour la bouilloire, le chauffe-eau, les trois
 Shorai et le lave-linge, le programme est gardé, le graphe passé inactif (table du programme
@@ -216,6 +218,8 @@ relais, et jamais le sujet d'un relais) ; ces sujets sont aussi suivis (document
 | `victron:mppt` (MPPT global : 273, 288 à 292) | `pv_w`, `rendement_jour_kwh`, `nb`, `nb_frais` (< 90 s), `bridees`, `suivi_mpp`, `pleins`, `chargeurs[]`, `pv_w_moy_300s` |
 | `toshiba:Shorai-31`, `-32`, `-33` | état de l'unité, `regle` (statut de la règle d'hiver), `reglage` (créneaux, priorité, mode), `temp_piece_c` |
 | `toshiba:budget` | `power_w` (unité extérieure), `power_w_moy_900s`, `moy15_regle_w`, `budget_w`, `saison`, `regle_budget` (budget du statut d'energy-manager, depuis le 26/12)… |
+| `deye:relais` | `regle` (état de la règle de coupure d'energy-manager : relais voulu, conditions de coupure, réglages en service et leur source) |
+| `victron:inverter-rs` (réseau AC-2) | `frequence_hz`, `power_w` |
 
 En service depuis le 18/12 11:04 (validé d'abord sur l'instance d'essai : valeurs réelles,
 simulation de `chauffe-eau-observation` correcte, note comprise).
@@ -265,11 +269,11 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `historique.rs` | `historique.db` (SQLite, WAL) : états des objets Matter et BLE (changement au-delà d'un seuil par clé : puissance 5 % ou 2 W, température 0,2 °C, lux 10 %… ; valeur rafraîchie toutes les 15 min ; identité, RSSI et compteurs ignorés) et appuis de boutons ; écrit chaque seconde, purgé chaque heure (`[donnees] jours_historique`, 14 jours ; la dernière valeur de chaque clé est gardée) |
 | `rejeu.rs` | rejeu d'un graphe sur 14 jours au plus, hors de la tâche du runtime (un à la fois, moteur partagé) : états de `historique.db` et séries de daly-bms-server (`query_range`), appuis, heures, soleil, intervalles, minuteries, attentes `pendant_s`, modes d'exécution, garde-fou de débit ; décision de chaque action (envoyée, refusée : objet protégé, non commandable, hors des rôles) ; programmes refusés |
 
-31 tests unitaires, dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
+85 tests unitaires (`cargo test --release`), dont `exemple_bouilloire_comme_a3` (le fichier d'exemple livré, délais
 raccourcis), `donnee_absente_sans_action` (comparaison inconnue, délai non
 parti, sur un objet jamais reçu), un programme bout à bout sur `moteur-lm` ;
-`table_comme_le_graphe_seul` (les 115 cas de test des huit tables d'exemple : chauffe-eau, trois
-Shorai, décision Shorai, conseil du lave-linge, réglages et budget Toshiba, rejoués par un bloc
+`table_comme_le_graphe_seul` (les 126 cas de test des neuf tables d'exemple : chauffe-eau, trois
+Shorai, décision Shorai, conseil du lave-linge, réglages et budget Toshiba, réglages DEYE, rejoués par un bloc
 `DecisionTable`, sorties identiques à l'attendu et au graphe seul) ;
 `reprise_apres_redemarrage` (délai, verrou, hystérésis et intégrale rechargés avec leur état,
 comparés à un témoin chargé sans état). `ui/src/` : `pages/`
@@ -429,7 +433,9 @@ Toshiba lue par energy-manager et daly-bms-server), composée par la table `tosh
 depuis les curseurs et listes du programme ; contrôles d'energy-manager : une configuration
 non conforme donne `config_publiee` nul, donc rien publié) ; `chauffe-eau-programme` →
 `santuario/em/water_heater/seuils` (cinq seuils des curseurs, table `chauffe-eau-observation`,
-suivis par energy-manager).
+suivis par energy-manager) ; `deye-reglages-programme` → `santuario/em/deye/reglages` (cinq
+réglages de la coupure DEYE, table `deye-reglages`, suivis par energy-manager). Passage
+d'observation à actif : le document est publié au rappel suivant du bloc (≤ 60 s).
 
 **Bloc `Plan`** (phase 6 du socle) : lit le plan d'un appareil publié par le planificateur,
 retenu, sur `santuario/plan/<appareil>` (schéma `santuario.plan.appareil/1` :
