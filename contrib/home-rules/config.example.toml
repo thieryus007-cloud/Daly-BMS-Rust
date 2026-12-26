@@ -281,6 +281,7 @@ moyennes = [300]
 # historique = "http://127.0.0.1:8080"
 # collecteur = "http://127.0.0.1:8095"
 # planificateur = "http://127.0.0.1:8096"   # santuario-planificateur : page Énergie
+# musique = "http://127.0.0.1:8097"         # santuario-musique : page /musique/
 
 # Relais : valeur d'un objet republiée, retenue, sur un sujet MQTT (à chaque relevé, au plus une
 # fois par minute si elle ne change pas). Température de pièce des climatiseurs pour

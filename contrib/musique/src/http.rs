@@ -245,7 +245,11 @@ async fn commander(
         _ => None,
     };
     if let Some(ou) = ou {
-        let ids = designes(c.0.clone(), &o).await?;
+        let mut ids = designes(c.0.clone(), &o).await?;
+        // Un album garde ses propres pistes ; ailleurs, la meilleure copie de chaque morceau.
+        if o.album.is_none() {
+            ids = l.preferer(&ids).map_err(|e| erreur(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        }
         let piste = l.ajouter(&ids, o.album.is_some(), ou, o.volume).await.map_err(enceinte)?;
         tracing::info!("lecteur : {action} {} titres, rang {piste}", ids.len());
         let n = ids.len();

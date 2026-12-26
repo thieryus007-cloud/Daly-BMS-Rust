@@ -225,6 +225,18 @@ impl Lecteur {
         Ok(("flac", Some(gain)))
     }
 
+    /// Remplace chaque titre par la meilleure copie de son morceau, si elle peut être envoyée.
+    pub fn preferer(&self, ids: &[i64]) -> anyhow::Result<Vec<i64>> {
+        let b = self.coeur.base();
+        ids.iter()
+            .map(|&id| {
+                let Some(joue) = b.un(id)?.map(|t| t.joue).filter(|j| *j != id) else { return Ok(id) };
+                let bon = b.un(joue)?.is_some_and(|t| t.source == "youtube" || self.envoi(&t, None).is_ok());
+                Ok(if bon { joue } else { id })
+            })
+            .collect()
+    }
+
     fn chemin(&self, source: &str, cle: &str) -> anyhow::Result<PathBuf> {
         let d = self.coeur.config.dossiers.iter().find(|d| d.nom == source);
         Ok(d.ok_or_else(|| anyhow::anyhow!("dossier {source} non configuré"))?.chemin.join(cle))
@@ -514,6 +526,8 @@ impl Lecteur {
     /// Pochette d'un titre YouTube Music, demandée à l'enceinte puis gardée en base.
     pub async fn pochette(&self, id: i64) -> anyhow::Result<Option<(String, Vec<u8>)>> {
         const MAX: u64 = 3_000_000;
+        // Un fichier sans pochette prend celle de sa copie YouTube Music.
+        let Some(id) = self.coeur.base().copie_youtube(id)? else { return Ok(None) };
         let connu_sans = || self.sans_image.lock().unwrap_or_else(|e| e.into_inner()).contains(&id);
         let Some((_, _, Some(adresse))) = self.coeur.base().adresse(id)? else { return Ok(None) };
         let _place = self.images.acquire().await?;

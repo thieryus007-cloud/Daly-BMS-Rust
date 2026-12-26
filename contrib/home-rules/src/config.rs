@@ -74,11 +74,14 @@ pub struct Socle {
     /// API du planificateur (santuario-planificateur), relayée pour la page Énergie.
     #[serde(default = "planificateur")]
     pub planificateur: String,
+    /// Service de musique (santuario-musique), relayé sous `/musique/`.
+    #[serde(default = "musique")]
+    pub musique: String,
 }
 
 impl Default for Socle {
     fn default() -> Self {
-        Self { historique: historique(), collecteur: collecteur(), planificateur: planificateur() }
+        Self { historique: historique(), collecteur: collecteur(), planificateur: planificateur(), musique: musique() }
     }
 }
 
@@ -88,6 +91,10 @@ fn historique() -> String {
 
 fn collecteur() -> String {
     "http://127.0.0.1:8095".into()
+}
+
+fn musique() -> String {
+    "http://127.0.0.1:8097".into()
 }
 
 fn planificateur() -> String {

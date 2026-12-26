@@ -46,6 +46,8 @@ main{padding-bottom:120px}
 button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;text-shadow:0 0 5px #000}
 @media(max-width:600px){li{grid-template-columns:44px minmax(0,1fr) auto auto}.acts .fin{display:none}#titres .d{display:none}.q{display:none}}
 </style>
+<!-- Barre commune, servie par home-rules (absente en accès direct). -->
+<script src="/socle/barre.js" defer></script>
 </head>
 <body><main>
 <h1>Musique</h1><p id="resume">Chargement…</p><p id="alerte" role="status"></p>
@@ -78,6 +80,7 @@ function ligne(t){
   const sous=[t.artiste,t.album,t.disponible?'':'indisponible',t.erreur].filter(Boolean).join(' · ');
   b.append(n,el('div','t doux',sous||'Artiste inconnu'));
   q.append(el('div','',qualite(t)));
+  if(t.source==='youtube'&&t.joue!==t.id)q.append(el('div','','joué depuis vos fichiers'));else if(t.aussi.includes('youtube'))q.append(el('div','','aussi sur YouTube Music'));
   const s=[t.lufs!=null?virgule(t.lufs,1).replace('-','−')+' LUFS':'',t.copies>1?t.copies+' copies':''].filter(Boolean).join(' · ');
   if(s)q.append(el('div','',s));
   l.append(im,b,q,el('div','d',duree(t.duree_ms)));

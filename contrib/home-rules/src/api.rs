@@ -241,6 +241,7 @@ pub fn routeur(
     historique: String,
     collecteur: String,
     planificateur: String,
+    musique: String,
 ) -> Router {
     let un_rejeu = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     let e = Partage { tx, ui, historique, collecteur, planificateur, moteur, rejeu: un_rejeu };
@@ -439,6 +440,7 @@ pub fn routeur(
                 ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=86400")], socle::interface::POLICE_WOFF2)
             }),
         )
+        .merge(crate::musique::routeur(musique))
         .fallback(fichier)
         .layer(middleware::from_fn(entetes))
         .with_state(e)

@@ -46,7 +46,7 @@ mod tests {
     #[test]
     fn barre_relie_les_deux_services() {
         let p = pages();
-        assert_eq!(p.len(), 22, "{p:?}");
+        assert_eq!(p.len(), 23, "{p:?}");
         let daly: Vec<&str> = p.iter().filter(|(s, _)| s == "daly").map(|(_, c)| c.as_str()).collect();
         let hr: Vec<&str> = p.iter().filter(|(s, _)| s == "home-rules").map(|(_, c)| c.as_str()).collect();
         for c in [
@@ -60,7 +60,7 @@ mod tests {
         ] {
             assert!(daly.contains(&c), "{c} absent : {daly:?}");
         }
-        for c in ["/#/automatismes", "/#/appareils", "/#/journal", "/#/energie", "/#/changements"] {
+        for c in ["/#/automatismes", "/#/appareils", "/#/journal", "/#/energie", "/#/changements", "/musique/"] {
             assert!(hr.contains(&c), "{c} absent : {hr:?}");
         }
         // Aucune adresse écrite en dur : l'hôte vient de la page.

@@ -18,6 +18,7 @@ mod lieux;
 mod modeles;
 mod moteur;
 mod mqtt;
+mod musique;
 mod objets;
 mod programme;
 mod registre;
@@ -191,6 +192,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
         config.socle.historique.clone(),
         config.socle.collecteur.clone(),
         config.socle.planificateur.clone(),
+        config.socle.musique.clone(),
     ).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(arret()).await?;
     // Dernier instantané de l'état des blocs à mémoire des programmes.
     let (reponse, fait) = tokio::sync::oneshot::channel();

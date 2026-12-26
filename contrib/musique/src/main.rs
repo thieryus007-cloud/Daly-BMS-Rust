@@ -7,6 +7,7 @@
 mod audio;
 mod config;
 mod conversion;
+mod groupes;
 mod historique;
 mod http;
 mod lecteur;

@@ -16,6 +16,7 @@ zen-engine = "=2.1.8"
 logic-mesh = { version = "=2.1.1", default-features = false }
 # `test-util` : temps arrêté du rejeu d'un programme (processus `rejeu-programme` seulement).
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "signal", "fs", "net", "process", "io-util", "test-util"] }
+futures-util = { version = "0.3", default-features = false }
 rumqttc = { version = "0.25", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

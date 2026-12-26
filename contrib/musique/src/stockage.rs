@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::audio::{Etiquettes, Son};
+use crate::groupes::{grouper, Morceau};
 use crate::historique::{Ecoute, Fiche, REPRISE_S};
 use crate::sonos::TitreService;
 
@@ -39,11 +40,35 @@ pub struct Titre {
     pub erreur: Option<String>,
     /// Nombre de copies du même son dans la bibliothèque (1 = pas de doublon).
     pub copies: i64,
+    /// Autres sources disponibles du même morceau.
+    pub aussi: Vec<String>,
+    /// Titre joué à la place de celui-ci : la meilleure copie du morceau (lui-même si c'est lui).
+    pub joue: i64,
 }
 
-const COLONNES: &str = "t.id, t.source, t.titre, t.artiste, t.album, t.piste, t.annee, t.genre, t.duree_ms, t.format, \
-     t.hz, t.bits, t.debit_kbps, t.lufs, t.pic_db, t.pochette IS NOT NULL OR t.source = 'youtube', t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
-     CASE WHEN t.empreinte IS NULL THEN 1 ELSE (SELECT count(*) FROM titres d WHERE d.empreinte = t.empreinte) END";
+/// Meilleure copie du morceau `t` : jouable, sans défaut, puis fichier local, sans perte, débit.
+macro_rules! meilleur {
+    () => {
+        "coalesce((SELECT d.id FROM titres d WHERE d.groupe = t.groupe \
+         ORDER BY d.disponible DESC, d.source = 'youtube' OR (d.lufs IS NOT NULL AND d.erreur IS NULL) DESC, \
+         d.source <> 'youtube' DESC, d.bits IS NOT NULL DESC, d.debit_kbps DESC, length(d.titre), d.id LIMIT 1), t.id)"
+    };
+}
+
+/// L'artiste et la pochette manquants viennent d'une autre copie du morceau.
+const COLONNES: &str = concat!(
+    "t.id, t.source, t.titre, \
+     coalesce(t.artiste, (SELECT d.artiste FROM titres d WHERE d.groupe = t.groupe AND d.artiste IS NOT NULL ORDER BY d.id LIMIT 1)), \
+     t.album, t.piste, t.annee, t.genre, t.duree_ms, t.format, t.hz, t.bits, t.debit_kbps, t.lufs, t.pic_db, \
+     t.pochette IS NOT NULL OR t.source = 'youtube' \
+       OR EXISTS (SELECT 1 FROM titres d WHERE d.groupe = t.groupe AND (d.pochette IS NOT NULL OR d.source = 'youtube')), \
+     t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
+     CASE WHEN t.empreinte IS NULL THEN 1 ELSE (SELECT count(*) FROM titres d WHERE d.empreinte = t.empreinte) END, \
+     (SELECT json_group_array(DISTINCT d.source) FROM titres d WHERE d.groupe = t.groupe AND d.source <> t.source AND d.disponible), ",
+    meilleur!()
+);
+/// Une ligne par morceau.
+const PRINCIPAL: &str = concat!("t.id = ", meilleur!());
 
 /// Copie retenue parmi celles du même son : disponible d'abord, puis la plus ancienne en base.
 const RETENU: &str = "(t.empreinte IS NULL OR t.id = (SELECT d.id FROM titres d WHERE d.empreinte = t.empreinte \
@@ -71,6 +96,8 @@ fn titre(r: &Row) -> rusqlite::Result<Titre> {
         analyse: r.get(17)?,
         erreur: r.get(18)?,
         copies: r.get(19)?,
+        aussi: serde_json::from_str(&r.get::<_, String>(20)?).unwrap_or_default(),
+        joue: r.get(21)?,
     })
 }
 
@@ -196,7 +223,67 @@ impl Stockage {
                  COMMIT;",
             )?;
         }
-        Ok(Self { c })
+        if version < 2 {
+            c.execute_batch(
+                "BEGIN;
+                 ALTER TABLE titres ADD COLUMN groupe INTEGER;
+                 CREATE INDEX titres_groupe ON titres(groupe);
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )?;
+        }
+        let mut s = Self { c };
+        s.regrouper()?;
+        Ok(s)
+    }
+
+    /// Réunit les copies d'un même morceau ; à refaire après tout ajout. Seuls les titres dont le
+    /// groupe change sont écrits.
+    pub fn regrouper(&mut self) -> anyhow::Result<()> {
+        let tx = self.c.transaction()?;
+        {
+            let mut s = tx.prepare("SELECT id, titre, artiste, duree_ms, empreinte, groupe FROM titres ORDER BY id")?;
+            let lus: Vec<(Morceau, Option<i64>)> = s
+                .query_map([], |r| {
+                    let m = Morceau { id: r.get(0)?, titre: r.get(1)?, artiste: r.get(2)?, duree_ms: r.get(3)?, empreinte: r.get(4)? };
+                    Ok((m, r.get(5)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            let (titres, avant): (Vec<_>, Vec<_>) = lus.into_iter().unzip();
+            let mut ecrire = tx.prepare("UPDATE titres SET groupe = ?2 WHERE id = ?1")?;
+            for ((id, g), a) in grouper(&titres).into_iter().zip(avant) {
+                if a != Some(g) {
+                    ecrire.execute([id, g])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Copie complète de la base dans `dossier`, une par jour au plus ; les `garde` dernières restent.
+    pub fn sauvegarder(&self, dossier: &Path, ts: i64, garde: usize) -> anyhow::Result<bool> {
+        std::fs::create_dir_all(dossier)?;
+        let copies = || -> anyhow::Result<Vec<std::path::PathBuf>> {
+            let mut v: Vec<_> = std::fs::read_dir(dossier)?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|e| e.path()).collect();
+            v.retain(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("musique-") && n.ends_with(".db")));
+            v.sort();
+            Ok(v)
+        };
+        let fichier = dossier.join(format!("musique-{:06}.db", ts / 86_400));
+        if fichier.exists() {
+            return Ok(false);
+        }
+        // Une copie interrompue ne doit pas passer pour la copie du jour.
+        let partiel = dossier.join("en-cours.tmp");
+        let _ = std::fs::remove_file(&partiel);
+        self.c.execute("VACUUM INTO ?1", [partiel.to_string_lossy()])?;
+        std::fs::rename(&partiel, &fichier)?;
+        let v = copies()?;
+        for p in &v[..v.len().saturating_sub(garde)] {
+            std::fs::remove_file(p)?;
+        }
+        Ok(true)
     }
 
     /// Fichiers connus d'une source : clé → (taille, date de modification).
@@ -230,7 +317,7 @@ impl Stockage {
                piste=excluded.piste, disque=excluded.disque, annee=excluded.annee, genre=excluded.genre,
                duree_ms=excluded.duree_ms, hz=excluded.hz, bits=excluded.bits, voies=excluded.voies,
                debit_kbps=excluded.debit_kbps, pochette=excluded.pochette, erreur=excluded.erreur, disponible=1,
-               cle_album=excluded.cle_album, lufs=NULL, pic_db=NULL, empreinte=NULL, trames=NULL, analyse_ts=NULL",
+               cle_album=excluded.cle_album, groupe=NULL, lufs=NULL, pic_db=NULL, empreinte=NULL, trames=NULL, analyse_ts=NULL",
             params![
                 source, cle, taille, modifie, format, e.titre, e.artiste, e.artiste_album, e.album, e.piste, e.disque,
                 e.annee, e.genre, e.duree_ms, e.hz, e.bits, e.voies, e.debit_kbps, hache, erreur, ts,
@@ -324,17 +411,26 @@ impl Stockage {
             distincts.insert(id);
         }
         tx.commit()?;
+        self.regrouper()?;
         Ok(distincts.len())
     }
 
     /// Titres trouvés et nombre total de résultats.
     pub fn chercher(&self, d: &Demande) -> anyhow::Result<(Vec<Titre>, i64)> {
         let fts = requete_fts(&d.texte);
-        let mut depuis = String::from("titres t");
+        let (mut avec, mut depuis) = ("", String::from("titres t"));
         let mut ou = vec!["1".to_string()];
         let mut p: Vec<&dyn rusqlite::ToSql> = Vec::new();
         let mut ordre = "t.titre COLLATE NOCASE, t.id";
-        if let Some(f) = &fts {
+        // Une ligne par morceau : trouvé par n'importe laquelle de ses copies.
+        let reunis = !d.doublons && d.liste.is_none() && d.source.is_none() && d.album.is_none();
+        if let (Some(f), true) = (&fts, reunis) {
+            avec = "WITH touches AS MATERIALIZED (SELECT rowid AS id, bm25(recherche, 10.0, 5.0, 3.0) AS rang FROM recherche WHERE recherche MATCH ?),
+                    morceaux AS (SELECT coalesce(m.groupe, m.id) AS groupe, min(rang) AS rang FROM touches JOIN titres m USING (id) GROUP BY 1) ";
+            depuis.push_str(" JOIN morceaux ON morceaux.groupe = coalesce(t.groupe, t.id)");
+            p.push(f);
+            ordre = "morceaux.rang, t.id";
+        } else if let Some(f) = &fts {
             depuis.push_str(" JOIN recherche ON recherche.rowid = t.id");
             ou.push("recherche MATCH ?".into());
             p.push(f);
@@ -362,16 +458,16 @@ impl Stockage {
                 ordre = "lt.position";
             }
         }
-        if !d.doublons && d.liste.is_none() && d.source.is_none() && d.album.is_none() {
-            ou.push(RETENU.into());
+        if reunis {
+            ou.push(PRINCIPAL.into());
         }
         let ou = ou.join(" AND ");
-        let total = self.c.query_row(&format!("SELECT count(*) FROM {depuis} WHERE {ou}"), &p[..], |r| r.get(0))?;
+        let total = self.c.query_row(&format!("{avec}SELECT count(*) FROM {depuis} WHERE {ou}"), &p[..], |r| r.get(0))?;
         p.push(&d.limite);
         p.push(&d.decalage);
         let mut s = self
             .c
-            .prepare(&format!("SELECT {COLONNES} FROM {depuis} WHERE {ou} ORDER BY {ordre} LIMIT ? OFFSET ?"))?;
+            .prepare(&format!("{avec}SELECT {COLONNES} FROM {depuis} WHERE {ou} ORDER BY {ordre} LIMIT ? OFFSET ?"))?;
         let r = s.query_map(&p[..], titre)?;
         Ok((r.collect::<Result<_, _>>()?, total))
     }
@@ -407,6 +503,13 @@ impl Stockage {
         Ok(self.c.query_row(sql, [source, cle], |r| r.get(0)).optional()?)
     }
 
+    /// Copie YouTube Music du même morceau, dont l'enceinte connaît la pochette.
+    pub fn copie_youtube(&self, id: i64) -> anyhow::Result<Option<i64>> {
+        let sql = "SELECT d.id FROM titres t JOIN titres d ON d.id = t.id OR d.groupe = t.groupe
+             WHERE t.id = ?1 AND d.source = 'youtube' ORDER BY d.id = t.id DESC, d.id LIMIT 1";
+        Ok(self.c.query_row(sql, [id], |r| r.get(0)).optional()?)
+    }
+
     /// (source, clé, empreinte) d'un titre.
     pub fn emplacement(&self, id: i64) -> anyhow::Result<Option<(String, String, Option<String>)>> {
         let sql = "SELECT source, cle, empreinte FROM titres WHERE id = ?1 AND source <> 'youtube'";
@@ -417,7 +520,8 @@ impl Stockage {
         Ok(self
             .c
             .query_row(
-                "SELECT p.mime, p.image FROM titres t JOIN pochettes p ON p.hache = t.pochette WHERE t.id = ?1",
+                "SELECT p.mime, p.image FROM titres t JOIN titres d ON d.id = t.id OR d.groupe = t.groupe
+                 JOIN pochettes p ON p.hache = d.pochette WHERE t.id = ?1 ORDER BY d.id = t.id DESC, d.id LIMIT 1",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -534,7 +638,7 @@ impl Stockage {
             &format!(
                 "SELECT titre, artiste, count(*), sum(ecoute_ms), {TITRE_DU_SON} FROM ecoutes
                  WHERE debut_ts >= {depuis} AND source <> 'autre' AND {VRAIE}
-                 GROUP BY CASE WHEN son = '' THEN titre ELSE son END ORDER BY 3 DESC, 4 DESC, 1 LIMIT 10"
+                 GROUP BY CASE WHEN son = '' THEN titre ELSE coalesce((SELECT 'g' || g.groupe FROM titres g WHERE g.id = ({TITRE_DU_SON})), son) END ORDER BY 3 DESC, 4 DESC, 1 LIMIT 10"
             ),
             |r| {
                 Ok(json!({"titre": r.get::<_, String>(0)?, "artiste": r.get::<_, Option<String>>(1)?, "ecoutes": r.get::<_, i64>(2)?,
@@ -600,12 +704,44 @@ mod tests {
         let b = poser(&mut s, "mac", "a", "X", "Y");
         s.poser_son(a, &son("h"), 1).unwrap();
         s.poser_son(b, &son("h"), 1).unwrap();
+        s.regrouper().unwrap();
         let (t, n) = s.chercher(&q("")).unwrap();
         assert_eq!((n, t[0].id, t[0].copies), (1, a, 2));
         s.marquer_source("pc", false).unwrap();
         assert_eq!(s.chercher(&q("x")).unwrap().0[0].id, b);
         assert_eq!(s.chercher(&Demande { doublons: true, ..q("") }).unwrap().1, 2);
         assert_eq!(s.doublons().unwrap()[0]["octets_en_trop"], 10);
+    }
+
+    #[test]
+    fn fichier_et_youtube_en_une_ligne_jouee_en_local() {
+        let mut s = Stockage::memoire();
+        let y = |id: &str, titre: &str| TitreService {
+            id: id.into(), adresse: format!("x:{id}"), titre: titre.into(), artiste: Some("Adele".into()), album: Some("25".into()), duree_ms: 2000,
+        };
+        s.poser_liste("L", &[y("1", "Hello"), y("2", "Autre")], 1).unwrap();
+        let a = poser(&mut s, "pc", "a", "Hello (Official Audio)", "Adele");
+        s.poser_son(a, &Err("illisible".into()), 1).unwrap();
+        s.c.execute("UPDATE titres SET duree_ms = 1000 WHERE id = ?1", [a]).unwrap();
+        s.regrouper().unwrap();
+        // Un fichier illisible ne prend pas la place de la version YouTube Music.
+        assert_eq!(s.un(a).unwrap().unwrap().joue, 1);
+        s.c.execute("UPDATE titres SET erreur = NULL WHERE id = ?1", [a]).unwrap();
+        s.poser_son(a, &son("h"), 1).unwrap();
+        s.regrouper().unwrap();
+        // « 25 » n'est que dans la copie YouTube Music : le fichier est trouvé quand même.
+        let (t, n) = s.chercher(&q("hello 25")).unwrap();
+        assert_eq!((n, t[0].id, t[0].aussi.as_slice()), (1, a, &["youtube".to_string()][..]));
+        assert_eq!(s.chercher(&q("")).unwrap().1, 2);
+        assert_eq!(s.chercher(&Demande { doublons: true, ..q("hello") }).unwrap().1, 2);
+        // La liste garde son titre, joué depuis le fichier.
+        let l = s.chercher(&Demande { liste: Some(1), ..q("") }).unwrap().0;
+        assert_eq!((l.len(), l[0].id, l[0].joue, l[1].joue), (2, 1, a, 2));
+        s.poser_pochette(1, "image/png", b"xx").unwrap();
+        assert!(s.pochette(a).unwrap().is_some() && s.pochette(2).unwrap().is_none());
+        assert_eq!((s.copie_youtube(a).unwrap(), s.copie_youtube(2).unwrap()), (Some(1), Some(2)));
+        s.marquer_source("pc", false).unwrap();
+        assert_eq!(s.chercher(&q("hello")).unwrap().0[0].id, 1);
     }
 
     #[test]
@@ -660,6 +796,20 @@ mod tests {
         assert_eq!((&bilan["ecoutes"], &bilan["titres"][0]["titre_id"], &bilan["artistes"][0]["artiste"]), (&json!(1), &json!(b), &json!("Y")));
         assert_eq!(s.bilan_ecoutes(101).unwrap()["ecoutes"], 0);
         assert!(s.oublier_ecoute(1).unwrap() && s.ecoutes(10, 0).unwrap().1 == 0);
+    }
+
+    #[test]
+    fn copie_du_jour_lisible_et_anciennes_retirees() {
+        let d = crate::essai::dossier("copies");
+        let mut s = Stockage::memoire();
+        poser(&mut s, "pc", "a", "Un", "Y");
+        let jour = |n: i64| s.sauvegarder(&d, n * 86_400 + 5, 2).unwrap();
+        assert_eq!([jour(1), jour(1), jour(2), jour(3)], [true, false, true, true]);
+        let mut noms: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        noms.sort();
+        assert_eq!(noms, ["musique-000002.db", "musique-000003.db"]);
+        assert_eq!(Stockage::ouvrir(&d.join(&noms[1])).unwrap().chercher(&q("un")).unwrap().1, 1);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

@@ -75,10 +75,23 @@ impl Coeur {
             }
         }
         *self.injoignables.lock().unwrap_or_else(|e| e.into_inner()) = ko;
+        // Avant l'analyse, qui peut être longue, puis après : elle donne l'empreinte du son.
+        self.regrouper();
         if let Err(e) = self.analyser() {
             tracing::error!("analyse : {e:#}");
         }
+        self.regrouper();
+        let copies = self.config.stockage.base.with_file_name("sauvegardes");
+        if let Err(e) = self.base().sauvegarder(&copies, maintenant(), 3) {
+            tracing::error!("copie de la base : {e:#}");
+        }
         true
+    }
+
+    fn regrouper(&self) {
+        if let Err(e) = self.base().regrouper() {
+            tracing::error!("regroupement : {e:#}");
+        }
     }
 
     fn lire_dossier(&self, nom: &str, racine: &Path) -> anyhow::Result<usize> {

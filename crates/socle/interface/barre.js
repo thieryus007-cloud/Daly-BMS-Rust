@@ -44,6 +44,7 @@
     ] },
     { titre: 'Maison', niveau: 2, pages: [
       ['Appareils et lieux', HR + '/#/appareils', '🏷️'],
+      ['Musique', HR + '/musique/', '🎵'],
       ['Climatiseurs Toshiba', DALY + '/dashboard/toshiba', '❄️'],
       ['Relais BLE', DALY + '/dashboard/ble', '📡'],
       ['Matter', DALY + '/dashboard/matter', '🏠']
