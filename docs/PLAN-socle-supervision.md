@@ -763,8 +763,8 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
 - rejeu d'un graphe (`POST /api/rejeu`, 14 jours au plus, moteur en service, hors de la tâche
   du runtime) : actions et décision des garde-fous, par heure et par jour, objets partagés,
   couverture des données ; bouton « rejouer » de la page Automatismes ;
-- rejeu d'un programme Logic-Mesh (même appel, depuis le 26/12) dans un processus séparé à
-  l'heure virtuelle : changements de chaque décision, publications, actions, tables ; limites
+- rejeu d'un programme Logic-Mesh (même appel, et `simuler_brouillon` de santuario-mcp,
+  depuis le 26/12) dans un processus séparé à l'heure virtuelle : changements de chaque décision, publications, actions, tables ; limites
   (valeurs mesurées sans l'effet des décisions, blocs à mémoire vides au départ) dans
   TRANSITION-home-rules.md § 5 ;
 - simulation d'une règle d'alerte (`POST /api/v1/alerts/rules/simulate`) avec la machine
