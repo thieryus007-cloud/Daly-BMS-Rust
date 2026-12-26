@@ -52,6 +52,41 @@ fn trace_de_decision(precedente: Option<&(Value, String)>, valeur: &Value, ts: i
     }
 }
 
+/// Arrêt au-delà duquel les traces des décisions ne sont pas reprises (même fenêtre que la
+/// reprise d'une trace par energy-manager).
+const REPRISE_TRACES_MS: i64 = 10 * 60_000;
+
+/// Traces des dernières décisions, écrites à l'arrêt avec les moyennes glissantes.
+fn traces_instantane(traces: &HashMap<(String, String), (Value, String)>) -> Value {
+    let mut l: Vec<Value> = traces
+        .iter()
+        .map(|((a, ap), (v, t))| json!({"automatisme": a, "appareil": ap, "valeur": v, "trace": t}))
+        .collect();
+    l.sort_by(|x, y| x["trace"].as_str().cmp(&y["trace"].as_str()));
+    Value::Array(l)
+}
+
+/// Traces reprises d'un instantané pris il y a moins de `REPRISE_TRACES_MS` : une décision qui
+/// ne change pas garde sa trace après un redémarrage.
+fn traces_reprises(v: &Value, maintenant: i64) -> HashMap<(String, String), (Value, String)> {
+    let mut r = HashMap::new();
+    let Some(arret_ms) = v.get("arret_ms").and_then(Value::as_i64) else { return r };
+    if arret_ms > maintenant || maintenant - arret_ms >= REPRISE_TRACES_MS {
+        return r;
+    }
+    for e in v.get("traces").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(a), Some(ap), Some(t), Some(val)) =
+            (e["automatisme"].as_str(), e["appareil"].as_str(), e["trace"].as_str(), e.get("valeur"))
+        else {
+            continue;
+        };
+        if socle::ident::trace_valide(t) {
+            r.insert((a.to_string(), ap.to_string()), (val.clone(), t.to_string()));
+        }
+    }
+    r
+}
+
 /// Documents d'un programme reçus depuis moins de deux rappels du bloc `Publication`.
 fn documents_recents(docs: &HashMap<(String, String), (Value, i64)>, id: &str, maintenant: i64) -> Vec<(String, Value)> {
     let limite = maintenant - 2 * programme::PERIODE_DECISION_MS as i64;
@@ -491,8 +526,8 @@ impl Runtime {
     }
 
     /// Séries des moyennes glissantes écrites à l'arrêt : reprises si l'arrêt est plus court que
-    /// leur fenêtre (sinon la fenêtre de 300 s attendrait 270 s de relevés). Le fichier est lu
-    /// une fois.
+    /// leur fenêtre (sinon la fenêtre de 300 s attendrait 270 s de relevés). Les traces des
+    /// décisions le sont si l'arrêt a duré moins de 10 min. Le fichier est lu une fois.
     fn reprendre_moyennes(&mut self) {
         let chemin = self.chemin_moyennes();
         let Ok(octets) = std::fs::read(&chemin) else { return };
@@ -500,8 +535,10 @@ impl Runtime {
         match serde_json::from_slice::<Value>(&octets) {
             Ok(v) => {
                 let n = self.sources.reprendre(&v, maintenant_ms());
+                self.traces_decisions = traces_reprises(&v, maintenant_ms());
+                let m = self.traces_decisions.len();
                 let arret_s = v["arret_ms"].as_i64().map_or(0, |t| (maintenant_ms() - t) / 1000);
-                tracing::info!("moyennes glissantes : {n} série(s) reprise(s), arrêt de {arret_s} s");
+                tracing::info!("moyennes glissantes : {n} série(s) reprise(s), {m} trace(s) de décision, arrêt de {arret_s} s");
             }
             Err(e) => tracing::warn!("moyennes glissantes non reprises ({}) : {e}", chemin.display()),
         }
@@ -509,7 +546,8 @@ impl Runtime {
 
     fn enregistrer_moyennes(&self) {
         let chemin = self.chemin_moyennes();
-        let v = self.sources.instantane(maintenant_ms());
+        let mut v = self.sources.instantane(maintenant_ms());
+        v["traces"] = traces_instantane(&self.traces_decisions);
         if let Err(e) = automatisme::ecrire_atomique(&chemin, v.to_string().as_bytes()) {
             tracing::warn!("moyennes glissantes non enregistrées ({}) : {e}", chemin.display());
         }
@@ -2197,7 +2235,7 @@ enum Mode {
 
 #[cfg(test)]
 mod tests_relais {
-    use super::{documents_recents, normaliser_document, relais_du, trace_de_decision};
+    use super::{documents_recents, normaliser_document, relais_du, trace_de_decision, traces_instantane, traces_reprises, REPRISE_TRACES_MS};
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -2210,6 +2248,23 @@ mod tests_relais {
         let p = (marche.clone(), t.clone());
         assert_eq!(trace_de_decision(Some(&p), &marche, 1_798_286_460_000, 2), t, "rappel de la même décision");
         assert_eq!(trace_de_decision(Some(&p), &json!({"action": "on", "target_temp": 22}), 1_798_286_470_000, 3), "hr-1798286470000-3");
+    }
+
+    #[test]
+    fn traces_reprises_apres_un_court_arret() {
+        let marche = json!({"action": "on", "target_temp": 20});
+        let mut traces = HashMap::new();
+        traces.insert(("shorai-31-programme".to_string(), "toshiba:Shorai-31".to_string()), (marche.clone(), "hr-1798286400000-1".to_string()));
+        traces.insert(("x".to_string(), "y".to_string()), (json!(1), "pas une trace".to_string()));
+        let arret = 1_798_286_500_000;
+        let v = json!({"arret_ms": arret, "traces": traces_instantane(&traces)});
+        let r = traces_reprises(&v, arret + 5_000);
+        assert_eq!(r.len(), 1, "identifiant invalide écarté");
+        let p = r.get(&("shorai-31-programme".to_string(), "toshiba:Shorai-31".to_string())).unwrap();
+        assert_eq!(trace_de_decision(Some(p), &marche, arret + 6_000, 1), "hr-1798286400000-1", "même décision, même trace");
+        assert!(traces_reprises(&v, arret + REPRISE_TRACES_MS).is_empty(), "arrêt trop long");
+        assert!(traces_reprises(&v, arret - 1).is_empty(), "horloge revenue en arrière");
+        assert!(traces_reprises(&json!({"arret_ms": arret}), arret + 5_000).is_empty(), "ancien fichier sans traces");
     }
 
     #[test]
