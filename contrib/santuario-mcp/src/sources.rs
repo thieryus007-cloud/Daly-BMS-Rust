@@ -49,8 +49,8 @@ impl Sources {
         }
     }
 
-    /// Brouillon ou simulation (adresses de `ECRITURES` seulement). Un rejeu peut durer :
-    /// 120 s au plus.
+    /// Brouillon ou simulation (adresses de `ECRITURES` seulement). Attente : 600 s au plus pour
+    /// un rejeu (un programme rejoué sur 14 jours prend environ deux minutes), 120 s sinon.
     async fn envoyer(&self, service: &str, base: &str, chemin: &str, corps: &Value) -> Result<Value, String> {
         if !ECRITURES.contains(&chemin) {
             return Err(format!("écriture refusée : {chemin}"));
@@ -58,7 +58,7 @@ impl Sources {
         let rep = self
             .client
             .post(format!("{base}{chemin}"))
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(if chemin == "/api/rejeu" { 600 } else { 120 }))
             .json(corps)
             .send()
             .await
