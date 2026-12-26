@@ -477,7 +477,8 @@ impl Adaptateur {
             return;
         }
         let automatisme = v.get("automatisme").and_then(Value::as_str).unwrap_or("?");
-        let empreinte = json!([v.get("etat"), v.get("raison"), v.get("valeur")]);
+        let trace = v.get("trace_id").and_then(Value::as_str).filter(|t| ident::trace_valide(t)).map(str::to_string);
+        let empreinte = json!([v.get("etat"), v.get("raison"), v.get("valeur"), trace]);
         if !self.memoriser(&format!("hr:{appareil}:{automatisme}"), &empreinte.to_string()) {
             return;
         }
@@ -493,6 +494,8 @@ impl Adaptateur {
             Some(appareil),
             format!("{automatisme} ({etat}) : {raison} → {valeur}"),
         );
+        // Premier maillon de la trace : energy-manager reprend ce `trace_id` dans sa commande.
+        e.trace = trace.map(|id| RefTrace { id, etape: Etape::Decision });
         e.donnees = Some(if v.is_object() { v } else { json!({ "valeur": v }) });
         sortie.push(e);
     }
@@ -1017,6 +1020,22 @@ mod tests {
         assert!(e[0].message.starts_with("shorai-32-programme (observation) : créneau 00:00 on → "));
         assert!(a.recevoir(sujet, &d("créneau 00:00 on"), T0 + 60_000).is_empty());
         assert_eq!(a.recevoir(sujet, &d("créneau 00:00 on en relance"), T0 + 120_000).len(), 1);
+        assert!(e[0].trace.is_none(), "décision sans trace_id");
+        // Avec `trace_id` : premier maillon de la trace, reprise aux rappels sans nouvel événement.
+        let avec = |trace: &str| {
+            json!({"appareil": "toshiba:Shorai-32", "automatisme": "shorai-32-programme", "etat": "actif",
+                   "periode_s": 60, "raison": "préchauffage", "ts": T0, "valeur": {"action": "on", "target_temp": 22},
+                   "trace_id": trace})
+            .to_string()
+            .into_bytes()
+        };
+        let e = a.recevoir(sujet, &avec("hr-1798286400000-7"), T0 + 180_000);
+        valides(&e);
+        let t = e[0].trace.as_ref().unwrap();
+        assert_eq!((t.id.as_str(), t.etape), ("hr-1798286400000-7", Etape::Decision));
+        assert!(a.recevoir(sujet, &avec("hr-1798286400000-7"), T0 + 240_000).is_empty());
+        assert_eq!(a.recevoir(sujet, &avec("hr-1798286900000-8"), T0 + 300_000).len(), 1, "même valeur, nouvelle trace (redémarrage)");
+        assert!(a.recevoir(sujet, &avec("pas valide !"), T0 + 360_000)[0].trace.is_none());
         let e = a.recevoir("santuario/toshiba/Shorai-31/availability", b"offline", T0);
         valides(&e);
         assert_eq!(e[0].donnees.as_ref().unwrap()["disponible"], json!(false));

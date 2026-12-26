@@ -43,6 +43,15 @@ const RELAIS_INCHANGE_MS: i64 = 60_000;
 
 /// Document comparé par un bloc `Publication` : nombres entiers sans décimale (`900.0` = `900`),
 /// clés à `null` retirées des objets (une valeur nulle vaut une valeur absente).
+/// Trace d'une décision (`hr-<ts>-<n>`, contrats du socle § 6) : celle de la décision
+/// précédente tant que la valeur ne change pas, une nouvelle sinon.
+fn trace_de_decision(precedente: Option<&(Value, String)>, valeur: &Value, ts: i64, n: u64) -> String {
+    match precedente {
+        Some((v, t)) if v == valeur => t.clone(),
+        _ => format!("hr-{ts}-{n}"),
+    }
+}
+
 /// Documents d'un programme reçus depuis moins de deux rappels du bloc `Publication`.
 fn documents_recents(docs: &HashMap<(String, String), (Value, i64)>, id: &str, maintenant: i64) -> Vec<(String, Value)> {
     let limite = maintenant - 2 * programme::PERIODE_DECISION_MS as i64;
@@ -391,6 +400,10 @@ pub struct Runtime {
     charges_ms: HashMap<String, i64>,
     /// (automatisme, appareil) → instant de la dernière décision publiée.
     decisions: HashMap<(String, String), i64>,
+    /// (automatisme, appareil) → (valeur, trace) de la dernière décision publiée : la trace est
+    /// reprise tant que la valeur ne change pas (`trace_id` du contrat de décision).
+    traces_decisions: HashMap<(String, String), (Value, String)>,
+    traces_n: u64,
     /// Décisions signalées muettes (alerte envoyée, rétablissement à signaler).
     decisions_muettes: HashSet<(String, String)>,
     /// (automatisme, sujet) → instant de la dernière alerte.
@@ -450,6 +463,8 @@ impl Runtime {
             derniere_stat_ms: 0,
             charges_ms: HashMap::new(),
             decisions: HashMap::new(),
+            traces_decisions: HashMap::new(),
+            traces_n: 0,
             decisions_muettes: HashSet::new(),
             alertes: HashMap::new(),
             derniere_surveillance_ms: 0,
@@ -1424,9 +1439,13 @@ impl Runtime {
             return;
         }
         let maintenant = maintenant_ms();
+        let cle = (id.to_string(), appareil.to_string());
+        self.traces_n += 1;
+        let trace = trace_de_decision(self.traces_decisions.get(&cle), &valeur, maintenant, self.traces_n);
         let charge = json!({
             "appareil": appareil, "valeur": valeur, "raison": raison, "automatisme": id,
             "etat": etat.nom(), "ts": maintenant, "periode_s": programme::PERIODE_DECISION_MS / 1000,
+            "trace_id": trace,
         });
         if let Some(c) = &self.mqtt {
             let sujet = format!("{}/decision/{appareil}", self.config.mqtt.prefixe);
@@ -1435,7 +1454,7 @@ impl Runtime {
                 return;
             }
         }
-        let cle = (id.to_string(), appareil.to_string());
+        self.traces_decisions.insert(cle.clone(), (valeur.clone(), trace));
         self.decisions.insert(cle.clone(), maintenant);
         if self.decisions_muettes.remove(&cle) {
             self.alerter(id, &format!("decision-retablie:{appareil}"), &format!("décision {appareil} de nouveau publiée")).await;
@@ -2178,9 +2197,20 @@ enum Mode {
 
 #[cfg(test)]
 mod tests_relais {
-    use super::{documents_recents, normaliser_document, relais_du};
+    use super::{documents_recents, normaliser_document, relais_du, trace_de_decision};
     use serde_json::json;
     use std::collections::HashMap;
+
+    #[test]
+    fn trace_reprise_tant_que_la_decision_ne_change_pas() {
+        let marche = json!({"action": "on", "target_temp": 20});
+        let t = trace_de_decision(None, &marche, 1_798_286_400_000, 1);
+        assert_eq!(t, "hr-1798286400000-1");
+        assert!(socle::ident::trace_valide(&t));
+        let p = (marche.clone(), t.clone());
+        assert_eq!(trace_de_decision(Some(&p), &marche, 1_798_286_460_000, 2), t, "rappel de la même décision");
+        assert_eq!(trace_de_decision(Some(&p), &json!({"action": "on", "target_temp": 22}), 1_798_286_470_000, 3), "hr-1798286470000-3");
+    }
 
     #[test]
     fn documents_publies_au_passage_en_actif() {

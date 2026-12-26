@@ -9,6 +9,11 @@
 //! - la commande : la charge publiée sur `santuario/toshiba/<unité>/command`.
 //!
 //! Le collecteur (`contrib/collecteur`) rattache ensuite la relecture de l'unité à la trace.
+//!
+//! Une commande qui applique une décision de home-rules (pilote `automatismes`) reprend la
+//! trace de cette décision (`trace_id`, premier maillon) si energy-manager l'a reçue pour la
+//! première fois il y a au plus [`REPRISE_TRACE_S`] : décision de home-rules, décision
+//! d'energy-manager, commande et relecture forment alors une seule chaîne.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -29,10 +34,10 @@ fn suivant() -> u64 {
 
 /// Décision et commande d'une commande de la règle, en JSON prêt à publier (événements
 /// conformes au contrat seulement).
-pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>) -> Vec<String> {
+pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>, reprise: Option<String>) -> Vec<String> {
     let ts = now.timestamp_millis();
     let appareil = format!("toshiba:{}", c.node);
-    let trace = format!("em-{ts}-{}", suivant());
+    let trace = reprise.unwrap_or_else(|| format!("em-{ts}-{}", suivant()));
     let charge: Value = serde_json::from_str(&c.payload).unwrap_or_else(|_| json!({}));
     let unite = status.units.get(&c.node);
 
@@ -96,6 +101,40 @@ pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>) -> Vec<String
         .collect()
 }
 
+/// Durée pendant laquelle les commandes reprennent la trace de la décision de home-rules
+/// qu'elles appliquent (préparation, délai entre deux commandes, attente du budget) ; une
+/// correction plus tardive ouvre sa propre trace.
+pub const REPRISE_TRACE_S: i64 = 600;
+
+/// Trace d'une décision reçue, avec l'heure de sa première réception : gardée tant que la
+/// décision porte la même trace.
+pub fn trace_vue(precedente: Option<(String, DateTime<Utc>)>, trace: Option<&str>, now: DateTime<Utc>) -> Option<(String, DateTime<Utc>)> {
+    let t = trace?;
+    match precedente {
+        Some(p) if p.0 == t => Some(p),
+        _ => Some((t.to_string(), now)),
+    }
+}
+
+/// Trace reprise par une commande : celle de la décision de l'unité qu'energy-manager applique
+/// (source `automatismes`), celle du budget pour un délestage décidé par home-rules ; aucune
+/// au-delà de [`REPRISE_TRACE_S`].
+pub fn trace_reprise(
+    c: &Cmd,
+    status: &Status,
+    unite: Option<&(String, DateTime<Utc>)>,
+    budget: Option<&(String, DateTime<Utc>)>,
+    now: DateTime<Utc>,
+) -> Option<String> {
+    let u = status.units.get(&c.node)?;
+    let vue = if u.shed {
+        budget.filter(|_| status.budget.source == "automatismes")
+    } else {
+        unite.filter(|_| u.source.as_deref() == Some("automatismes"))
+    }?;
+    ((now - vue.1).num_seconds() <= REPRISE_TRACE_S).then(|| vue.0.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::schedule::{BudgetStatus, Event, UnitMode, UnitStatus};
@@ -151,7 +190,7 @@ mod tests {
     fn decision_et_commande_partagent_une_trace() {
         let now = DateTime::parse_from_rfc3339("2026-12-24T10:56:33Z").unwrap().with_timezone(&Utc);
         let c = Cmd { node: "Shorai-31".into(), payload: r#"{"preset":"eco"}"#.into() };
-        let evts: Vec<Evenement> = pour_commande(&c, &status(now, "Régulation : 12.0 °C < 16 °C → eco"), now)
+        let evts: Vec<Evenement> = pour_commande(&c, &status(now, "Régulation : 12.0 °C < 16 °C → eco"), now, None)
             .iter()
             .map(|j| serde_json::from_str(j).unwrap())
             .collect();
@@ -171,7 +210,37 @@ mod tests {
         assert_eq!(traces.len(), 1);
         // Sans entrée de journal à ce tick : le texte d'état de l'unité.
         let plus_tard = now + chrono::Duration::seconds(10);
-        let e: Evenement = serde_json::from_str(&pour_commande(&c, &status(now, "x"), plus_tard)[0]).unwrap();
+        let e: Evenement = serde_json::from_str(&pour_commande(&c, &status(now, "x"), plus_tard, None)[0]).unwrap();
         assert_eq!(e.message, "En marche chauffage ECO 50 % 19 °C");
+    }
+
+    #[test]
+    fn commande_reprend_la_trace_de_home_rules() {
+        let now = DateTime::parse_from_rfc3339("2026-12-26T12:00:03Z").unwrap().with_timezone(&Utc);
+        let c = Cmd { node: "Shorai-31".into(), payload: r#"{"target_temp":22}"#.into() };
+        let recue = now - chrono::Duration::seconds(3);
+        // Première réception gardée tant que la trace ne change pas.
+        let v = trace_vue(None, Some("hr-1798286400000-5"), recue);
+        assert_eq!(trace_vue(v.clone(), Some("hr-1798286400000-5"), now), v);
+        assert_eq!(trace_vue(v.clone(), Some("hr-1798286900000-6"), now).unwrap().1, now);
+        assert_eq!(trace_vue(v.clone(), None, now), None);
+
+        let mut st = status(now, "x");
+        // Unité pilotée par ses propres règles : pas de reprise.
+        assert_eq!(trace_reprise(&c, &st, v.as_ref(), None, now), None);
+        st.units.get_mut("Shorai-31").unwrap().source = Some("automatismes".into());
+        let t = trace_reprise(&c, &st, v.as_ref(), None, now);
+        assert_eq!(t.as_deref(), Some("hr-1798286400000-5"));
+        let evts: Vec<Evenement> = pour_commande(&c, &st, now, t).iter().map(|j| serde_json::from_str(j).unwrap()).collect();
+        assert!(evts.iter().all(|e| e.trace.as_ref().unwrap().id == "hr-1798286400000-5"));
+        // Correction plus de 10 min après la décision : sa propre trace.
+        let tard = recue + chrono::Duration::seconds(REPRISE_TRACE_S + 1);
+        assert_eq!(trace_reprise(&c, &st, v.as_ref(), None, tard), None);
+        // Délestage : la trace du budget, seulement s'il vient de home-rules.
+        st.units.get_mut("Shorai-31").unwrap().shed = true;
+        let b = trace_vue(None, Some("hr-1798286400000-9"), recue);
+        assert_eq!(trace_reprise(&c, &st, v.as_ref(), b.as_ref(), now), None);
+        st.budget.source = "automatismes";
+        assert_eq!(trace_reprise(&c, &st, v.as_ref(), b.as_ref(), now).as_deref(), Some("hr-1798286400000-9"));
     }
 }

@@ -43,6 +43,9 @@ pub struct Decision {
     pub actif: bool,
     /// Heure de publication (champ `ts`).
     pub ts: DateTime<Utc>,
+    /// Trace de la décision (`trace_id`, contrats du socle § 6), reprise par la commande qui
+    /// l'applique ; absente ou invalide : ignorée.
+    pub trace_id: Option<String>,
 }
 
 impl Decision {
@@ -113,6 +116,7 @@ pub fn parse(payload: &[u8]) -> Result<Decision, String> {
         automatisme: champ("automatisme"),
         actif: v.get("etat").and_then(Value::as_str) == Some("actif"),
         ts,
+        trace_id: trace_id(&v),
     })
 }
 
@@ -127,6 +131,7 @@ pub struct DecisionBudget {
     pub automatisme: Option<String>,
     pub actif: bool,
     pub ts: DateTime<Utc>,
+    pub trace_id: Option<String>,
 }
 
 impl DecisionBudget {
@@ -172,7 +177,13 @@ pub fn parse_budget(payload: &[u8], unites: &[String]) -> Result<DecisionBudget,
         automatisme: champ("automatisme"),
         actif: v.get("etat").and_then(Value::as_str) == Some("actif"),
         ts,
+        trace_id: trace_id(&v),
     })
+}
+
+/// `trace_id` d'une décision, s'il est valide.
+fn trace_id(v: &Value) -> Option<String> {
+    v.get("trace_id").and_then(Value::as_str).filter(|t| socle::ident::trace_valide(t)).map(str::to_string)
 }
 
 /// Avance tolérée de l'horodatage d'une décision sur l'horloge locale (même machine).
@@ -253,8 +264,14 @@ mod tests {
                 automatisme: Some("shorai-32-programme".into()),
                 actif: true,
                 ts: t,
+                trace_id: None,
             }
         );
+        let mut m: Value = serde_json::from_slice(&message(marche(), "actif", t)).unwrap();
+        m["trace_id"] = json!("hr-1798137123000-4");
+        assert_eq!(parse(m.to_string().as_bytes()).unwrap().trace_id.as_deref(), Some("hr-1798137123000-4"));
+        m["trace_id"] = json!("pas valide !");
+        assert_eq!(parse(m.to_string().as_bytes()).unwrap().trace_id, None);
         // Message réel de home-rules (24/12) : arrêt, réglages nuls ; en observation.
         let arret = parse(
             r#"{"appareil":"toshiba:Shorai-33","automatisme":"shorai-33-programme","etat":"observation","periode_s":60,"raison":"créneau 00:00 off","ts":1798137123545,"valeur":{"action":"off","fan":null,"mode":null,"power_level":null,"preset":null,"target_temp":null}}"#
@@ -293,6 +310,7 @@ mod tests {
             automatisme: None,
             actif,
             ts: s(age),
+            trace_id: None,
         };
         assert_eq!(choisir(Pilote::EnergyManager, Some(&d(true, 10)), now, 180), Err(None));
         let ok = d(true, 180);
@@ -329,6 +347,7 @@ mod tests {
                 automatisme: Some("toshiba-budget-programme".into()),
                 actif: true,
                 ts: t,
+                trace_id: None,
             }
         );
         assert_eq!(d.applied().delester.as_deref(), Some("Shorai-31"));

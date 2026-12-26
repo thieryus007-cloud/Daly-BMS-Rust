@@ -182,6 +182,9 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
     let budget_topic = cfg.budget_topic();
     let mut decision_budget: Option<decision::DecisionBudget> = None;
     let mut budget_refusee = false;
+    // Trace de la décision de chaque unité et du budget, avec sa première réception (socle § 6).
+    let mut traces_vues: BTreeMap<String, (String, chrono::DateTime<chrono::Utc>)> = BTreeMap::new();
+    let mut trace_budget: Option<(String, chrono::DateTime<chrono::Utc>)> = None;
     let mut source_budget: &'static str = "energy-manager";
 
     loop {
@@ -260,8 +263,10 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                 status.config_error = rules_cfg_error.clone();
                 for c in cmds {
                     info!("toshiba_ac[{}] règle → commande {}", c.node, c.payload);
-                    // Décision et commande tracées (socle), publiées avant la commande.
-                    for e in evenements::pour_commande(&c, &status, now) {
+                    // Décision et commande tracées (socle), publiées avant la commande ; trace de
+                    // la décision de home-rules appliquée, reprise.
+                    let reprise = evenements::trace_reprise(&c, &status, traces_vues.get(&c.node), trace_budget.as_ref(), now);
+                    for e in evenements::pour_commande(&c, &status, now, reprise) {
                         bus.publish(MqttOutgoing::raw(evenements::SUJET, e, false)).await;
                     }
                     bus.publish(MqttOutgoing::raw(toshiba_command(&c.node), c.payload, false)).await;
@@ -314,14 +319,17 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                     if msg.topic == budget_topic {
                         if msg.payload.is_empty() {
                             decision_budget = None;
+                            trace_budget = None;
                         } else {
                             match decision::parse_budget(&msg.payload, &cfg.zones) {
                                 Ok(d) => {
                                     budget_refusee = false;
+                                    trace_budget = evenements::trace_vue(trace_budget.take(), d.trace_id.as_deref(), chrono::Utc::now());
                                     decision_budget = Some(d);
                                 }
                                 Err(e) => {
                                     decision_budget = None;
+                                    trace_budget = None;
                                     // Une fois jusqu'à la prochaine décision lisible.
                                     if !budget_refusee {
                                         budget_refusee = true;
@@ -338,14 +346,19 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                         let unite = msg.topic[cfg.decision_prefix.len()..].to_string();
                         if msg.payload.is_empty() {
                             decisions.remove(&unite);
+                            traces_vues.remove(&unite);
                         } else {
                             match decision::parse(&msg.payload) {
                                 Ok(d) => {
                                     refusees.remove(&unite);
+                                    if let Some(t) = evenements::trace_vue(traces_vues.remove(&unite), d.trace_id.as_deref(), chrono::Utc::now()) {
+                                        traces_vues.insert(unite.clone(), t);
+                                    }
                                     decisions.insert(unite, d);
                                 }
                                 Err(e) => {
                                     decisions.remove(&unite);
+                                    traces_vues.remove(&unite);
                                     // Une fois par unité jusqu'à la prochaine décision lisible.
                                     if refusees.insert(unite.clone()) {
                                         warn!("toshiba_ac[{unite}] décision de home-rules ignorée ({e})");
