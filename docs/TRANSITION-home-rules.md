@@ -70,7 +70,7 @@ commits.
 |---|---|
 | Liaisons boutons → lampes/prises | Faites par l'utilisateur dans l'éditeur (JSON ou graphe) ; rien de figé dans le code |
 | Éditeur | Page séparée sur le port **8092**, nommée « Automatismes » ; s'ouvre sur deux onglets : graphes et tables de décision, programmes Logic-Mesh. Lien « 🧩 Automatismes » dans le menu de `daly-bms-server` (le serveur en service affiche encore « Règles de la maison » jusqu'à son prochain déploiement) |
-| Appareils | Comme l'ajout d'un appareil dans Home Assistant : nom et lieu choisis dans la fiche de l'appareil ; ses composants sont les valeurs qu'il publie ; étages et pièces dans l'onglet « Lieux » |
+| Appareils | Comme l'ajout d'un appareil dans Home Assistant : nom et lieu choisis dans la fiche de l'appareil ; ses composants sont les valeurs qu'il publie ; étages et pièces dans l'onglet « Lieux ». La fiche donne la chronologie du jour : courbes des séries de l'appareil (export du socle, pas de 60 s, une carte par unité, traits verticaux aux commandes, décisions et réglages, lien CSV) au-dessus des événements du collecteur ; un clic sur une courbe explique cet instant |
 | Mot de passe | Non, pas pour le moment |
 | Notifications | Bot Telegram existant |
 | Objets protégés | Frigo 3 (`matter:8`) et P3 congélateur (`matter:25`) : jamais `off` ni `toggle` par un automatisme |

@@ -518,9 +518,11 @@ Trace commune depuis le 26/12 14:19 UTC (1da0c8e ; collecteur à 14:07 UTC, ener
 energy-manager reprend l'identifiant pour la décision et la commande Toshiba qui l'appliquent
 (10 min au plus après sa première réception). Décision de home-rules, décision
 d'energy-manager, commande et relecture forment une seule chaîne. Les alarmes de
-daly-bms-server sont collectées comme événements natifs. Reste : courbes du jour au-dessus de
-la chronologie d'un appareil (séries de l'export du socle, une carte par unité, traits
-verticaux aux commandes, décisions et réglages ; 5a1f3f8, pas encore installé).
+daly-bms-server sont collectées comme événements natifs. La chronologie d'un appareil (fiche de
+l'appareil, page Appareils) affiche au-dessus des événements les courbes du jour (séries de
+l'export du socle au pas de 60 s, une carte par unité, traits verticaux aux commandes,
+décisions et réglages ; un clic sur une courbe explique cet instant), en service depuis le
+26/12 14:48 UTC (5a1f3f8).
 
 **État des phases 4 et 5.** En production depuis le 24/12 (4f2bbb3 ; planificateur installé à
 12:55 UTC, home-rules à 12:57 UTC, santuario-mcp à 12:58 UTC) :
