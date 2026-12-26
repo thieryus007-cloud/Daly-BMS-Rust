@@ -17,7 +17,13 @@
 //!
 //! Relay state (On/Off) is persisted to `santuario/persist/deye_state` (retained MQTT) so a
 //! restart doesn't toggle the relay spuriously.
+//!
+//! Réglages de la coupure (`freq_high_hz`, `freq_hard_hz`, `cut_delay_secs`, `reenable_delay_secs`,
+//! `mppt_cut_enabled`) : ceux du fichier, ou ceux publiés par home-rules si
+//! `deye.reglages_pilote` = `automatismes` (phase 9.4, voir [`reglages`]), relus à chaque
+//! évaluation ; état de la règle publié pour home-rules sur [`reglages::ETAT_TOPIC`].
 
+pub mod reglages;
 mod rules;
 
 use chrono::{DateTime, Utc};
@@ -168,13 +174,16 @@ async fn read_inputs(state: &Arc<RwLock<EnergyState>>, cfg: &DeyeConfig, now: Da
 // Task
 // ---------------------------------------------------------------------------
 
+/// `etat_reglages` : réglages en service (fichier ou home-rules), tenus par [`reglages::task`]
+/// lancée par `main` avant le client MQTT, et rechargeables à chaud.
 pub async fn spawn(
     vic: Arc<VictronConfig>,
     cfg: DeyeConfig,
     bus: AppBus,
     state: Arc<RwLock<EnergyState>>,
+    etat_reglages: reglages::Partage,
 ) {
-    crate::supervise::spawn_critical(run(vic, cfg, bus, state));
+    crate::supervise::spawn_critical(run(vic, cfg, bus, state, etat_reglages));
 }
 
 async fn run(
@@ -182,6 +191,7 @@ async fn run(
     cfg: DeyeConfig,
     bus: AppBus,
     state: Arc<RwLock<EnergyState>>,
+    etat_reglages: reglages::Partage,
 ) {
     let pid = &vic.portal_id;
     let vb  = vic.vebus_instance;
@@ -223,13 +233,38 @@ async fn run(
     let mut ticker = interval(Duration::from_secs(1));
     // Periodic idempotent re-assert so the physical Shelly reconverges after a missed command.
     let mut resync = interval(Duration::from_secs(cfg.relay_resync_secs.max(1)));
+    // Réglages en service et état publié au tick précédent : changement journalisé / republié.
+    let mut derniers_reglages: Option<(reglages::Reglages, &'static str)> = None;
+    let mut dernier_etat: Option<String> = None;
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
                 let now = Utc::now();
-                let inputs = read_inputs(&state, &cfg, now).await;
-                apply(&mut controller, &inputs, now, &cfg, &bus, shelly_id, &channels, &state).await;
+                let (cfg_eff, en_service) = {
+                    let e = etat_reglages.read().await;
+                    (e.effective(), e.en_service())
+                };
+                if derniers_reglages != Some(en_service) {
+                    info!("DEYE: réglages en service ({}) : {}", en_service.1, en_service.0.texte());
+                    derniers_reglages = Some(en_service);
+                }
+                let inputs = read_inputs(&state, &cfg_eff, now).await;
+                apply(&mut controller, &inputs, now, &cfg_eff, &bus, shelly_id, &channels, &state).await;
+                let etat = reglages::etat_json(
+                    controller.relay_on,
+                    inputs.freq_hz >= cfg_eff.freq_high_hz,
+                    inputs.freq_hz >= cfg_eff.freq_hard_hz,
+                    inputs.mppt_full,
+                    inputs.freq_stale,
+                    inputs.mppt_stale,
+                    cfg_eff.freq_source.label(),
+                    en_service,
+                );
+                if dernier_etat.as_deref() != Some(etat.as_str()) {
+                    bus.publish(MqttOutgoing::raw(reglages::ETAT_TOPIC, etat.clone(), true)).await;
+                    dernier_etat = Some(etat);
+                }
             }
 
             result = rx.recv() => {

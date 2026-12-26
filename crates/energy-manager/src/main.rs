@@ -73,6 +73,12 @@ async fn main() -> anyhow::Result<()> {
     let seuils: logic::water_heater::seuils::Partage =
         Arc::new(RwLock::new(logic::water_heater::seuils::EtatSeuils::new(&cfg.water_heater)));
     supervise::spawn_critical(logic::water_heater::seuils::task(bus.subscribe_mqtt(), wh_cfg.clone(), seuils.clone()));
+    // Réglages de la coupure DEYE publiés par home-rules (appliqués si `deye.reglages_pilote` =
+    // automatismes) : même principe, récepteur créé avant le client MQTT.
+    topics.push(logic::deye_command::reglages::REGLAGES_TOPIC.to_string());
+    let deye_reglages: logic::deye_command::reglages::Partage =
+        Arc::new(RwLock::new(logic::deye_command::reglages::EtatReglages::new(&cfg.deye)));
+    supervise::spawn_critical(logic::deye_command::reglages::task(bus.subscribe_mqtt(), deye_reglages.clone()));
 
     // --- Spawn MQTT client ---
     mqtt::client::spawn(&cfg.mqtt, topics, bus.clone(), receivers.mqtt_out_rx).await?;
@@ -113,7 +119,7 @@ async fn main() -> anyhow::Result<()> {
     logic::platform::spawn(cfg.platform.clone(), bus.clone()).await;
     logic::charge_current::spawn(vic.clone(), cfg.charge_current.clone(), bus.clone(), state.clone()).await;
     logic::solar_power::spawn(vic.clone(), cfg.solar.clone(), bus.clone(), state.clone()).await;
-    logic::deye_command::spawn(vic.clone(), cfg.deye.clone(), bus.clone(), state.clone()).await;
+    logic::deye_command::spawn(vic.clone(), cfg.deye.clone(), bus.clone(), state.clone(), deye_reglages.clone()).await;
     logic::water_heater::spawn(wh_cfg.clone(), lg_arc.clone(), bus.clone(), state.clone(), seuils.clone()).await;
     logic::meteo::spawn(cfg.solar.clone(), bus.clone(), state.clone()).await;
     logic::victron_keepalive::spawn(cfg.victron.portal_id.clone(), bus.clone()).await;
@@ -126,8 +132,9 @@ async fn main() -> anyhow::Result<()> {
     let srv_wh_cfg   = wh_cfg.clone();
     let srv_ta_cfg   = ta_cfg.clone();
     let srv_seuils   = seuils.clone();
+    let srv_deye     = deye_reglages.clone();
     supervise::spawn_critical(async move {
-        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg, srv_seuils).await;
+        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg, srv_seuils, srv_deye).await;
     });
 
     // --- Module monitoring Pi5 (métriques système + tokio).

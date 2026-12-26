@@ -293,7 +293,7 @@ impl Default for ChargeCurrent {
 
 /// Appareil dont la fréquence AC-Out pilote la coupure DEYE : celui qui forme le réseau
 /// sur lequel les DEYE sont raccordés.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeyeFreqSource {
     /// Inverter RS (`N/{portal}/inverter/{inverter_rs_instance}/Ac/Out/L1/F`) — réseau AC-2,
@@ -313,7 +313,7 @@ impl DeyeFreqSource {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DeyeConfig {
     /// Source de la fréquence AC-Out lue par la décision (`"inverter_rs"` par défaut,
     /// `"vebus"` = MultiPlus).
@@ -356,6 +356,12 @@ pub struct DeyeConfig {
     /// keepalive period (30 s) to avoid false positives. Default 90 s (3× keepalive).
     #[serde(default = "default_input_max_age_secs")]
     pub input_max_age_secs: u64,
+    /// Réglages de la coupure (`freq_high_hz`, `freq_hard_hz`, `cut_delay_secs`,
+    /// `reenable_delay_secs`, `mppt_cut_enabled`) : `energy-manager` (ceux de ce fichier, défaut)
+    /// ou `automatismes` (ceux publiés par home-rules sur `santuario/em/deye/reglages`, retenus ;
+    /// ceux du fichier tant qu'aucun n'est reçu). Rechargeable à chaud, comme ces cinq réglages.
+    #[serde(default)]
+    pub reglages_pilote: crate::logic::water_heater::decision::Pilote,
 }
 
 fn default_freq_high() -> f64 { 51.0 }
@@ -378,6 +384,7 @@ impl Default for DeyeConfig {
             mppt_cut_enabled: false,
             mppt_full_states: default_mppt_full_states(),
             input_max_age_secs: default_input_max_age_secs(),
+            reglages_pilote: Default::default(),
         }
     }
 }
@@ -801,6 +808,8 @@ impl EnergyManagerConfig {
             }
         }
         self.toshiba_ac.validate_pilotage()?;
+        crate::logic::deye_command::reglages::verifier(&crate::logic::deye_command::reglages::Reglages::de(&self.deye))
+            .map_err(|e| anyhow::anyhow!("config invalide : `deye` : {e}"))?;
         Ok(())
     }
 }
@@ -882,5 +891,19 @@ mod toshiba_pilotage_tests {
         let c: WaterHeaterConfig = toml::from_str("seuils_pilote = \"automatismes\"").unwrap();
         assert_eq!(c.seuils_pilote, Pilote::Automatismes);
         assert!(toml::from_str::<WaterHeaterConfig>("seuils_pilote = \"home-rules\"").is_err(), "valeur inconnue refusée");
+    }
+
+    #[test]
+    fn reglages_de_la_coupure_deye() {
+        use super::DeyeConfig;
+        use crate::logic::deye_command::reglages::{verifier, Reglages};
+        let c: DeyeConfig = toml::from_str("").unwrap();
+        assert_eq!(c.reglages_pilote, Pilote::EnergyManager, "défaut : réglages du fichier");
+        verifier(&Reglages::de(&c)).unwrap();
+        let c: DeyeConfig = toml::from_str("reglages_pilote = \"automatismes\"\nfreq_high_hz = 51.4\nfreq_hard_hz = 51.45").unwrap();
+        assert_eq!(c.reglages_pilote, Pilote::Automatismes);
+        verifier(&Reglages::de(&c)).unwrap();
+        let c: DeyeConfig = toml::from_str("freq_hard_hz = 50.8").unwrap();
+        assert!(verifier(&Reglages::de(&c)).is_err(), "coupure immédiate sous la coupure");
     }
 }

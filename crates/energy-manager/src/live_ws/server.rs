@@ -25,7 +25,8 @@ use tokio::sync::{broadcast, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 use tracing::info;
 
-use crate::config::{ToshibaAcConfig, WaterHeaterConfig};
+use crate::config::{DeyeConfig, ToshibaAcConfig, WaterHeaterConfig};
+use crate::logic::deye_command::reglages as deye_reglages;
 use crate::http_clients::lg_thinq::LgThinqClient;
 use crate::logic::water_heater::seuils;
 use crate::types::{EnergyState, LiveEvent, WaterHeaterMode, WaterHeaterRuleStatus};
@@ -40,6 +41,8 @@ struct ServerState {
     ta_cfg:      Arc<RwLock<ToshibaAcConfig>>,
     /// Seuils du chauffe-eau publiés par home-rules (phase 9.3).
     seuils:      seuils::Partage,
+    /// Réglages de la coupure DEYE (phase 9.4).
+    deye:        deye_reglages::Partage,
 }
 
 pub async fn serve(
@@ -50,8 +53,9 @@ pub async fn serve(
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
     ta_cfg: Arc<RwLock<ToshibaAcConfig>>,
     seuils: seuils::Partage,
+    deye: deye_reglages::Partage,
 ) {
-    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils };
+    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils, deye };
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -138,6 +142,11 @@ const RESTART_ONLY_KEYS: [&str; 3] = ["keepalive_secs", "vm_url", "decision_topi
 /// Seules clés de `[energy_manager.toshiba_ac]` rechargées à chaud (interrupteur de la phase 6) ;
 /// les autres exigent un redémarrage.
 const TOSHIBA_HOT_KEYS: [&str; 3] = ["pilotes", "budget_pilote", "decision_max_age_secs"];
+/// Seules clés de `[energy_manager.deye]` rechargées à chaud (phase 9.4), lues à chaque évaluation
+/// de la coupure (1 s) ; les autres exigent un redémarrage.
+const DEYE_HOT_KEYS: [&str; 6] = [
+    "reglages_pilote", "freq_high_hz", "freq_hard_hz", "cut_delay_secs", "reenable_delay_secs", "mppt_cut_enabled",
+];
 
 #[derive(Deserialize, Default)]
 struct ReloadRequest {
@@ -162,6 +171,8 @@ fn config_changes(old: &serde_json::Value, new: &serde_json::Value) -> Vec<Strin
 /// Le control_task en prend un clone à chaque tick → appliqué au prochain cycle (≤ 5 min).
 /// `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de
 /// `[energy_manager.toshiba_ac]`, lus à chaque évaluation des règles Toshiba (≤ 10 s).
+/// `{"name":"deye"}` : seulement `reglages_pilote` et les cinq réglages de la coupure de
+/// `[energy_manager.deye]`, lus à chaque évaluation de la coupure (≤ 1 s).
 /// Config invalide → 422, la config en service est conservée.
 async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::Bytes) -> Response {
     let req: ReloadRequest = if body.iter().all(|b| b.is_ascii_whitespace()) {
@@ -173,10 +184,10 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
         }
     };
     let name = req.name.as_deref().unwrap_or("water_heater");
-    if name != "water_heater" && name != "toshiba_ac" {
+    if name != "water_heater" && name != "toshiba_ac" && name != "deye" {
         return (
             StatusCode::BAD_REQUEST,
-            format!("rechargement non supporté pour « {name} » (disponible : water_heater, toshiba_ac)"),
+            format!("rechargement non supporté pour « {name} » (disponible : water_heater, toshiba_ac, deye)"),
         )
             .into_response();
     }
@@ -189,6 +200,28 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
         }
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("lecture config : {e}")).into_response(),
     };
+    if name == "deye" {
+        let new = loaded.deye;
+        let mut e = srv.deye.write().await;
+        let as_json = |c: &DeyeConfig| serde_json::to_value(c).unwrap_or(serde_json::Value::Null);
+        let changes = config_changes(&as_json(&e.fichier_courant()), &as_json(&new));
+        let restart_required: Vec<String> = changes
+            .iter()
+            .filter_map(|c| c.split(':').next())
+            .filter(|k| !DEYE_HOT_KEYS.contains(k))
+            .map(str::to_string)
+            .collect();
+        e.recharger(&new);
+        info!("Rules reload deye : {} changement(s) {:?}", changes.len(), changes);
+        return Json(serde_json::json!({
+            "status": "ok",
+            "name": "deye",
+            "changes": changes,
+            "applied": "reglages_pilote et les cinq réglages de la coupure à la prochaine évaluation (≤ 1 s)",
+            "restart_required": restart_required,
+        }))
+        .into_response();
+    }
     if name == "toshiba_ac" {
         let new = loaded.toshiba_ac;
         let mut cur = srv.ta_cfg.write().await;
@@ -318,6 +351,9 @@ struct DeyeCard {
     /// MPPT State telemetry is stale (topic silent) → decision treats battery as NOT full
     /// (does not strand the relay off). Observability/alerting.
     mppt_stale:      bool,
+    /// Réglages de la coupure (phase 9.4) : `pilote` (`reglages_pilote`), `source` et réglages
+    /// `en_service`, derniers reçus de home-rules et leur heure, dernier refus, ceux du fichier.
+    reglages:        serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -335,6 +371,7 @@ struct RulesStatus {
 
 async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
     let etat_seuils = srv.seuils.read().await.clone();
+    let deye_statut = srv.deye.read().await.statut();
     let wh_cfg = srv.wh_cfg.read().await.clone();
     let s = srv.state.read().await;
     // « Température cible atteinte » : la cuve tient temp_max_c depuis ≥ hold_secs.
@@ -391,6 +428,7 @@ async fn rules_status_handler(State(srv): State<ServerState>) -> Response {
             mppt_states:     s.mppts.iter().map(|(i, m)| (*i, m.state)).collect(),
             freq_stale:      s.deye_freq_stale,
             mppt_stale:      s.deye_mppt_stale,
+            reglages:        deye_statut,
         },
         soc_pct:        s.soc_pct,
         irradiance_wm2: s.irradiance_wm2,
