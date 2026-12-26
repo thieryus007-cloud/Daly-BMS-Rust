@@ -452,6 +452,10 @@ pub struct Runtime {
     filtre_historique: historique::Filtre,
     tampon_etats: Vec<Ligne>,
     tampon_appuis: Vec<AppuiNote>,
+    /// `series.json`, relu chaque heure : séries des objets de la configuration.
+    series_registre: BTreeMap<String, Option<String>>,
+    /// Objet de la configuration → (clés de sa vue, clés sans série gardées dans `historique.db`).
+    cles_historique: HashMap<String, (HashSet<String>, HashSet<String>)>,
 }
 
 impl Runtime {
@@ -509,7 +513,10 @@ impl Runtime {
             filtre_historique: historique::Filtre::default(),
             tampon_etats: Vec::new(),
             tampon_appuis: Vec::new(),
+            series_registre: BTreeMap::new(),
+            cles_historique: HashMap::new(),
         };
+        r.series_registre = registre::lire_series(&r.config.donnees.dossier).unwrap_or_default();
         match Historique::ouvrir(&r.config.donnees.dossier.join("historique.db")) {
             Ok(h) => r.historique = Some(Arc::new(h)),
             Err(e) => tracing::warn!("historique des états non ouvert (rejeu sans les objets Matter et BLE) : {e}"),
@@ -690,6 +697,7 @@ impl Runtime {
             let ancien = self.catalogue.get(&oid).map(|x| x.vue(&self.lieux, maintenant_s));
             let nouveau = o.vue(&self.lieux, maintenant_s);
             self.inserer(o);
+            self.noter_historique_mqtt(&oid, &nouveau);
             if self.arme {
                 self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
             }
@@ -701,6 +709,28 @@ impl Runtime {
         if self.historique.is_some() {
             self.filtre_historique.noter(oid, vue, maintenant_ms(), &mut self.tampon_etats);
         }
+    }
+
+    /// Clés d'un objet de la configuration sans série dans daly-bms-server, gardées pour le
+    /// rejeu (les autres sont relues dans leurs séries, les moyennes glissantes recalculées).
+    /// L'ensemble est recalculé quand la vue a une clé nouvelle, et chaque heure.
+    fn noter_historique_mqtt(&mut self, oid: &str, vue: &Value) {
+        if self.historique.is_none() {
+            return;
+        }
+        let Some(m) = vue.as_object() else { return };
+        let a_jour = self.cles_historique.get(oid).is_some_and(|(connues, _)| m.keys().all(|k| connues.contains(k)));
+        if !a_jour {
+            let Some(o) = self.catalogue.get(oid) else { return };
+            let garder = registre::cles_sans_serie(o, &self.lieux, &self.config, &self.series_registre);
+            self.cles_historique.insert(oid.to_string(), (m.keys().cloned().collect(), garder));
+        }
+        let Some((_, garder)) = self.cles_historique.get(oid) else { return };
+        if garder.is_empty() {
+            return;
+        }
+        let filtre: Map<String, Value> = m.iter().filter(|(k, _)| garder.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        self.filtre_historique.noter(oid, &Value::Object(filtre), maintenant_ms(), &mut self.tampon_etats);
     }
 
     async fn appui(&mut self, appui: Appui) {
@@ -1081,6 +1111,8 @@ impl Runtime {
             if let Some(h) = &self.historique {
                 h.purger(self.config.donnees.jours_historique);
             }
+            self.series_registre = registre::lire_series(&self.config.donnees.dossier).unwrap_or_default();
+            self.cles_historique.clear();
         }
         if maintenant - self.derniere_stat_ms >= 60_000 {
             self.derniere_stat_ms = maintenant;

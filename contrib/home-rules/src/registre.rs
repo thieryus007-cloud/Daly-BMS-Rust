@@ -9,7 +9,7 @@
 //! `series.json` du dossier de données en ajoute ou en retire (`"objet/cle": "série"` ou
 //! `null`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -635,6 +635,16 @@ pub fn registre(
     Registre { schema: SCHEMA.into(), genere_ts: maintenant_ms, service: Service::HomeRules, points }
 }
 
+/// Clés de l'objet `o` que le registre décrit sans série de daly-bms-server, moyennes glissantes
+/// exclues (recalculées au rejeu) : celles que `historique.db` garde pour un objet de la
+/// configuration.
+pub fn cles_sans_serie(o: &Objet, lieux: &Lieux, config: &Config, series: &BTreeMap<String, Option<String>>) -> HashSet<String> {
+    let cx = Contexte { lieux, config, series };
+    let mut points = Vec::new();
+    cx.points_objet(o, &mut points);
+    points.into_iter().filter(|p| p.source.serie.is_none() && !p.cle.contains("_moy_")).map(|p| p.cle).collect()
+}
+
 /// Valeurs des points du registre, qualifiées (âge de l'objet, disponibilité, fraîcheur).
 pub fn releve(registre: &Registre, catalogue: &Catalogue, maintenant_ms: i64) -> ReleveValeurs {
     let valeurs = registre
@@ -1029,6 +1039,26 @@ instances = [273, 288]
         assert_eq!((x("lg:chauffe-eau/power_w").qualite, x("lg:chauffe-eau/power_w").age_s), (Qualite::Mesuree, Some(100.0)));
         // Point d'un autre service : jamais touché.
         assert_eq!(x("victron:smartshunt/soc_pct").age_s, Some(100.0));
+    }
+
+    #[test]
+    fn cles_gardees_dans_l_historique() {
+        let c = catalogue();
+        let cles = |id: &str, series: &BTreeMap<String, Option<String>>| {
+            let mut v: Vec<String> = cles_sans_serie(c.get(id).expect(id), &lieux(), &config(), series).into_iter().collect();
+            v.sort();
+            v
+        };
+        let vide = BTreeMap::new();
+        // Série pour target_temp, power et la température de pièce ; ni moyenne, ni tableau.
+        assert_eq!(cles("toshiba:Shorai-32", &vide), ["fan", "inconnue", "regle"]);
+        assert!(cles("victron:smartshunt", &vide).is_empty());
+        assert_eq!(cles("victron:mppt", &vide), ["nb"]);
+        // Une série de `series.json` retire la clé.
+        assert_eq!(cles("lg:chauffe-eau", &vide), ["power_w"]);
+        let mut s = BTreeMap::new();
+        s.insert("lg:chauffe-eau/power_w".to_string(), Some("tasmota_power_w{id=\"6\"}".to_string()));
+        assert!(cles("lg:chauffe-eau", &s).is_empty());
     }
 
     #[test]

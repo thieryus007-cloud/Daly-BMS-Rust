@@ -1,5 +1,6 @@
-//! Historique des états des objets Matter et BLE (sans série dans daly-bms-server) et des appuis
-//! de boutons, pour le rejeu des automatismes (`rejeu.rs`). Fichier `historique.db` à côté de
+//! Historique des états sans série dans daly-bms-server (objets Matter et BLE ; clés des objets
+//! de la configuration que le registre décrit sans série, moyennes glissantes exclues), des
+//! appuis de boutons et des plans, pour le rejeu des automatismes (`rejeu.rs`). Fichier `historique.db` à côté de
 //! `home-rules.db` : il peut être effacé sans rien perdre d'autre.
 //!
 //! Seuls les changements sont gardés : seuil par grandeur pour les nombres, et une valeur qui
@@ -54,6 +55,7 @@ fn seuil(cle: &str, ancien: f64) -> f64 {
         "energy_kwh" => 0.01,
         "frequency_hz" => 0.1,
         "battery_v" => 0.05,
+        "time_to_go_s" | "autonomie_s" => relatif(0.05, 60.0),
         _ => relatif(0.01, 1e-9),
     }
 }

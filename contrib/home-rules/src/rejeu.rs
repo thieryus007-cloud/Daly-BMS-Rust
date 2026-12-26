@@ -14,7 +14,7 @@
 //! automatismes en service. Une évaluation à la fois est envoyée au moteur, à la suite des
 //! évaluations de production.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -500,17 +500,25 @@ pub(crate) async fn collecter(
         etats.valeurs.insert(o.id.clone(), valeurs);
     }
 
-    // Historique des objets Matter et BLE.
-    let historises: Vec<String> = objets.iter().filter(|o| o.historise).map(|o| o.id.clone()).collect();
+    // Historique des états : objets Matter et BLE, et clés sans série des objets de la
+    // configuration.
+    let ids: Vec<String> = objets.iter().map(|o| o.id.clone()).collect();
     let mut changements_par_objet: HashMap<String, usize> = HashMap::new();
     let mut depuis_par_objet: HashMap<String, i64> = HashMap::new();
-    if !historises.is_empty() {
+    let mut cles_historique: HashMap<String, BTreeSet<String>> = HashMap::new();
+    if !ids.is_empty() {
         match historique {
-            None => avertissements.push("historique des états Matter et BLE indisponible : leurs valeurs actuelles sont gardées".into()),
+            None if objets.iter().any(|o| o.historise) => {
+                avertissements.push("historique des états indisponible : les valeurs actuelles des objets Matter et BLE sont gardées".into())
+            }
+            None => {}
             Some(h) => {
-                let (initial, chg) = h.etats(&historises, periode.debut, periode.fin, historique::LIGNES_MAX).map_err(|e| format!("historique : {e}"))?;
+                let (initial, chg) = h.etats(&ids, periode.debut, periode.fin, historique::LIGNES_MAX).map_err(|e| format!("historique : {e}"))?;
                 if chg.len() >= historique::LIGNES_MAX {
                     avertissements.push(format!("plus de {} changements : rejeu tronqué", historique::LIGNES_MAX));
+                }
+                for l in initial.iter().chain(&chg) {
+                    cles_historique.entry(l.objet.clone()).or_default().insert(l.cle.clone());
                 }
                 for l in initial {
                     depuis_par_objet.entry(l.objet.clone()).and_modify(|x| *x = (*x).min(l.ts)).or_insert(l.ts);
@@ -573,12 +581,12 @@ pub(crate) async fn collecter(
     }
 
     for o in objets {
-        let source = if o.historise {
-            "historique des états de home-rules"
-        } else if lues_par_objet.contains_key(&o.id) {
-            "séries de daly-bms-server"
-        } else {
-            "aucune : valeurs actuelles"
+        let historique_lu = o.historise || cles_historique.contains_key(&o.id);
+        let source = match (lues_par_objet.contains_key(&o.id), historique_lu) {
+            (true, true) => "séries de daly-bms-server et historique des états de home-rules",
+            (true, false) => "séries de daly-bms-server",
+            (false, true) => "historique des états de home-rules",
+            (false, false) => "aucune : valeurs actuelles",
         };
         let mut x = json!({
             "role": o.role, "objet": o.id, "source": source,
@@ -586,6 +594,9 @@ pub(crate) async fn collecter(
         });
         if let Some(cles) = lues_par_objet.get(&o.id) {
             x["cles"] = json!(cles);
+        }
+        if let Some(cles) = cles_historique.get(&o.id).filter(|_| !o.historise) {
+            x["cles_historique"] = json!(cles);
         }
         match depuis_par_objet.get(&o.id) {
             Some(d) if *d > periode.debut + 3_600_000 => {
