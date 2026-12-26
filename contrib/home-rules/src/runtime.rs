@@ -43,6 +43,15 @@ const RELAIS_INCHANGE_MS: i64 = 60_000;
 
 /// Document comparé par un bloc `Publication` : nombres entiers sans décimale (`900.0` = `900`),
 /// clés à `null` retirées des objets (une valeur nulle vaut une valeur absente).
+/// Documents d'un programme reçus depuis moins de deux rappels du bloc `Publication`.
+fn documents_recents(docs: &HashMap<(String, String), (Value, i64)>, id: &str, maintenant: i64) -> Vec<(String, Value)> {
+    let limite = maintenant - 2 * programme::PERIODE_DECISION_MS as i64;
+    let mut r: Vec<(String, Value)> =
+        docs.iter().filter(|((a, _), (_, t))| a == id && *t >= limite).map(|((_, sujet), (v, _))| (sujet.clone(), v.clone())).collect();
+    r.sort_by(|a, b| a.0.cmp(&b.0));
+    r
+}
+
 fn normaliser_document(v: &Value) -> Value {
     match v {
         Value::Object(o) => Value::Object(
@@ -351,6 +360,9 @@ pub struct Runtime {
     documents_retenus: HashMap<String, Value>,
     /// Dernier constat journalisé par (programme, sujet) d'un bloc `Publication`.
     constats_publication: HashMap<(String, String), String>,
+    /// Dernier document reçu d'un bloc `Publication`, même en observation : (programme, sujet)
+    /// → (document, instant en ms). Publié dès le passage du programme à l'état actif.
+    documents_programmes: HashMap<(String, String), (Value, i64)>,
     catalogue: Catalogue,
     /// Objets MQTT de la configuration (énergie, chauffe-eau, Toshiba…), en lecture seule.
     sources: Sources,
@@ -414,6 +426,7 @@ impl Runtime {
             relais_publies: HashMap::new(),
             documents_retenus: HashMap::new(),
             constats_publication: HashMap::new(),
+            documents_programmes: HashMap::new(),
             catalogue: Catalogue::new(),
             sources,
             lieux,
@@ -453,8 +466,38 @@ impl Runtime {
         for (a, id, e) in r.journal.minuteries() {
             r.minuteries.insert((a, id), e);
         }
+        r.reprendre_moyennes();
         r.relire();
         Ok(r)
+    }
+
+    fn chemin_moyennes(&self) -> std::path::PathBuf {
+        self.config.donnees.dossier.join("moyennes.json")
+    }
+
+    /// Séries des moyennes glissantes écrites à l'arrêt : reprises si l'arrêt est plus court que
+    /// leur fenêtre (sinon la fenêtre de 300 s attendrait 270 s de relevés). Le fichier est lu
+    /// une fois.
+    fn reprendre_moyennes(&mut self) {
+        let chemin = self.chemin_moyennes();
+        let Ok(octets) = std::fs::read(&chemin) else { return };
+        let _ = std::fs::remove_file(&chemin);
+        match serde_json::from_slice::<Value>(&octets) {
+            Ok(v) => {
+                let n = self.sources.reprendre(&v, maintenant_ms());
+                let arret_s = v["arret_ms"].as_i64().map_or(0, |t| (maintenant_ms() - t) / 1000);
+                tracing::info!("moyennes glissantes : {n} série(s) reprise(s), arrêt de {arret_s} s");
+            }
+            Err(e) => tracing::warn!("moyennes glissantes non reprises ({}) : {e}", chemin.display()),
+        }
+    }
+
+    fn enregistrer_moyennes(&self) {
+        let chemin = self.chemin_moyennes();
+        let v = self.sources.instantane(maintenant_ms());
+        if let Err(e) = automatisme::ecrire_atomique(&chemin, v.to_string().as_bytes()) {
+            tracing::warn!("moyennes glissantes non enregistrées ({}) : {e}", chemin.display());
+        }
     }
 
     fn relire(&mut self) {
@@ -514,7 +557,8 @@ impl Runtime {
                 }
                 Message::Arret { reponse } => {
                     let n = self.enregistrer_etats_blocs(true);
-                    tracing::info!("arrêt : état de {n} bloc(s) enregistré");
+                    self.enregistrer_moyennes();
+                    tracing::info!("arrêt : état de {n} bloc(s) et moyennes glissantes enregistrés");
                     let _ = reponse.send(());
                 }
             }
@@ -1412,6 +1456,19 @@ impl Runtime {
     /// écart journalisé. Un constat n'est journalisé que s'il change ; une publication l'est
     /// toujours.
     async fn publication_programme(&mut self, id: &str, sujet: &str, valeur: Value, change: bool) {
+        self.documents_programmes.insert((id.to_string(), sujet.to_string()), (valeur.clone(), maintenant_ms()));
+        self.publier_document(id, sujet, valeur, change).await;
+    }
+
+    /// Au passage d'un programme à l'état actif, ses derniers documents (de moins de deux
+    /// rappels) sont publiés sans attendre le rappel suivant du bloc.
+    async fn publier_documents_du_programme(&mut self, id: &str) {
+        for (sujet, v) in documents_recents(&self.documents_programmes, id, maintenant_ms()) {
+            self.publier_document(id, &sujet, v, false).await;
+        }
+    }
+
+    async fn publier_document(&mut self, id: &str, sujet: &str, valeur: Value, change: bool) {
         let Some(aut) = self.auts.get(id) else { return };
         let etat = aut.a.meta.etat;
         if aut.a.genre != Genre::Programme || etat == Etat::Inactif || aut.suspendu.is_some() {
@@ -1928,11 +1985,16 @@ impl Runtime {
             }
             Requete::Brouillon { contenu, demande, explication, qui } => self.brouillon(contenu, demande, explication, &qui).await,
             Requete::ChangerEtat { id, etat, qui } => {
-                let mut contenu = self.auts.get(&id).map(|x| x.a.contenu.clone()).ok_or_else(|| introuvable(&id))?;
+                let x = self.auts.get(&id).ok_or_else(|| introuvable(&id))?;
+                let avant = x.a.meta.etat;
+                let mut contenu = x.a.contenu.clone();
                 contenu["santuario"]["etat"] = json!(etat.nom());
                 let r = self.enregistrer(contenu, "etat", &qui, None).await?;
                 if let Some(x) = self.auts.get_mut(&id) {
                     x.suspendu = None;
+                }
+                if etat == Etat::Actif && avant != Etat::Actif {
+                    self.publier_documents_du_programme(&id).await;
                 }
                 Ok(r)
             }
@@ -1966,6 +2028,7 @@ impl Runtime {
                     self.publier_changement(e);
                 }
                 self.auts.remove(&id);
+                self.documents_programmes.retain(|(a, _), _| a != &id);
                 self.minuteries.retain(|(a, _), _| a != &id);
                 self.persister_minuteries();
                 self.synchroniser_programmes().await;
@@ -2115,8 +2178,21 @@ enum Mode {
 
 #[cfg(test)]
 mod tests_relais {
-    use super::{normaliser_document, relais_du};
+    use super::{documents_recents, normaliser_document, relais_du};
     use serde_json::json;
+    use std::collections::HashMap;
+
+    #[test]
+    fn documents_publies_au_passage_en_actif() {
+        let mut docs = HashMap::new();
+        docs.insert(("p".to_string(), "s/b".to_string()), (json!({"x": 2}), 200_000));
+        docs.insert(("p".to_string(), "s/a".to_string()), (json!({"x": 1}), 100_000));
+        docs.insert(("p".to_string(), "s/vieux".to_string()), (json!({"x": 0}), 79_999));
+        docs.insert(("autre".to_string(), "s/a".to_string()), (json!({"x": 9}), 200_000));
+        let r = documents_recents(&docs, "p", 200_000);
+        assert_eq!(r, vec![("s/a".to_string(), json!({"x": 1})), ("s/b".to_string(), json!({"x": 2}))], "plus de deux rappels : non republié");
+        assert!(documents_recents(&docs, "absent", 200_000).is_empty());
+    }
 
     #[test]
     fn document_normalise_pour_la_comparaison() {

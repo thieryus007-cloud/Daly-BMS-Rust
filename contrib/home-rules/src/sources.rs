@@ -64,16 +64,21 @@ fn arrondi(x: f64, decimales: i32) -> Value {
 }
 
 /// Échantillons d'une valeur numérique, pour des moyennes glissantes pondérées par le temps
-/// (chaque valeur vaut jusqu'à la suivante, la dernière jusqu'à maintenant).
+/// (chaque valeur vaut jusqu'à la suivante, la dernière jusqu'à maintenant). Une valeur absente
+/// marque une coupure (service arrêté) : l'intervalle qui la suit ne compte pas.
 #[derive(Debug, Default)]
 struct Serie {
-    points: VecDeque<(i64, f64)>,
+    points: VecDeque<(i64, Option<f64>)>,
 }
 
 impl Serie {
     fn ajouter(&mut self, t_ms: i64, v: f64, garder_ms: i64) {
-        self.points.push_back((t_ms, v));
-        // Garder un point antérieur au début de la plus longue fenêtre : il couvre son début.
+        self.points.push_back((t_ms, Some(v)));
+        self.elaguer(t_ms, garder_ms);
+    }
+
+    /// Garder un point antérieur au début de la plus longue fenêtre : il couvre son début.
+    fn elaguer(&mut self, t_ms: i64, garder_ms: i64) {
         while self.points.len() >= 2 && self.points[1].0 <= t_ms - garder_ms {
             self.points.pop_front();
         }
@@ -84,6 +89,7 @@ impl Serie {
         let debut = maintenant - fenetre_ms;
         let (mut somme, mut couvert) = (0.0, 0i64);
         for (i, (t, v)) in self.points.iter().enumerate() {
+            let Some(v) = v else { continue };
             let fin = self.points.get(i + 1).map_or(maintenant, |p| p.0).min(maintenant);
             let a = (*t).max(debut);
             if fin > a {
@@ -92,6 +98,30 @@ impl Serie {
             }
         }
         (couvert > 0 && couvert * 10 >= fenetre_ms * 9).then(|| somme / couvert as f64)
+    }
+
+    fn instantane(&self) -> Value {
+        Value::Array(self.points.iter().map(|(t, v)| json!([t, v])).collect())
+    }
+
+    /// Reprend les points d'un instantané pris à `arret_ms` ; l'intervalle depuis l'arrêt est
+    /// une coupure. Rend vrai si au moins un point a été repris.
+    fn reprendre(&mut self, v: &Value, arret_ms: i64, maintenant: i64, garder_ms: i64) -> bool {
+        let mut points: VecDeque<(i64, Option<f64>)> = VecDeque::new();
+        for p in v.as_array().into_iter().flatten() {
+            let (Some(t), x) = (p.get(0).and_then(Value::as_i64), p.get(1).and_then(Value::as_f64)) else { return false };
+            if t > arret_ms || points.back().is_some_and(|b| b.0 > t) {
+                return false;
+            }
+            points.push_back((t, x));
+        }
+        if points.iter().all(|p| p.1.is_none()) {
+            return false;
+        }
+        points.push_back((arret_ms, None));
+        self.points = points;
+        self.elaguer(maintenant, garder_ms);
+        true
     }
 }
 
@@ -319,6 +349,44 @@ impl Sources {
         }
         r
     }
+
+    /// Séries des moyennes glissantes, pour les reprendre au redémarrage.
+    pub fn instantane(&self, t_ms: i64) -> Value {
+        let mut objets = Map::new();
+        for s in &self.simples {
+            let series: Map<String, Value> = s.series.iter().map(|(k, x)| (k.clone(), x.instantane())).collect();
+            if !series.is_empty() {
+                objets.insert(s.def.id.clone(), Value::Object(series));
+            }
+        }
+        json!({"arret_ms": t_ms, "objets": objets, "mppt": self.mppt.as_ref().map(|m| m.serie.instantane())})
+    }
+
+    /// Reprend un instantané pris il y a moins que la fenêtre de chaque série ; le temps
+    /// d'arrêt ne compte pas dans les moyennes. Rend le nombre de séries reprises.
+    pub fn reprendre(&mut self, v: &Value, maintenant: i64) -> usize {
+        let Some(arret_ms) = v.get("arret_ms").and_then(Value::as_i64) else { return 0 };
+        if arret_ms > maintenant {
+            return 0;
+        }
+        let mut n = 0;
+        for s in &mut self.simples {
+            for (cle, fs) in &s.def.moyennes {
+                let g = garder_ms(fs);
+                let Some(x) = v.get("objets").and_then(|o| o.get(&s.def.id)).and_then(|o| o.get(cle)) else { continue };
+                if maintenant - arret_ms < g && s.series.entry(cle.clone()).or_default().reprendre(x, arret_ms, maintenant, g) {
+                    n += 1;
+                }
+            }
+        }
+        if let (Some(m), Some(x)) = (&mut self.mppt, v.get("mppt")) {
+            let g = garder_ms(&m.def.moyennes);
+            if maintenant - arret_ms < g && m.serie.reprendre(x, arret_ms, maintenant, g) {
+                n += 1;
+            }
+        }
+        n
+    }
 }
 
 #[cfg(test)]
@@ -408,6 +476,54 @@ power_w = [60]
         assert_eq!(o[0].valeurs["power_w_moy_60s"], json!(0.0));
         let o = s.recu("N/p/battery/274/Dc/0/Power", br#"{"value": 100}"#, 90_000);
         assert_eq!(o[0].valeurs["power_w_moy_60s"], json!(100.0));
+    }
+
+    #[test]
+    fn moyennes_reprises_apres_un_redemarrage() {
+        let c = config(
+            r#"
+[[objets_mqtt]]
+id = "victron:smartshunt"
+nom = "SmartShunt"
+[objets_mqtt.valeurs]
+power_w = "N/+/battery/274/Dc/0/Power"
+[objets_mqtt.moyennes]
+power_w = [60, 300]
+
+[mppt]
+instances = [273]
+moyennes = [300]
+"#,
+        );
+        let mut s = Sources::new(&c);
+        for t in (0..=300).step_by(10) {
+            s.recu("N/p/battery/274/Dc/0/Power", br#"{"value": 100}"#, t * 1000);
+            s.recu("N/p/solarcharger/273/Yield/Power", b"800", t * 1000);
+        }
+        let instantane = s.instantane(300_000);
+        let v: Value = serde_json::from_str(&instantane.to_string()).unwrap();
+
+        // Sans reprise, la fenêtre de 300 s n'est couverte qu'au bout de 270 s.
+        let mut neuf = Sources::new(&c);
+        let o = neuf.recu("N/p/battery/274/Dc/0/Power", br#"{"value": 100}"#, 310_000);
+        assert_eq!(o[0].valeurs["power_w_moy_300s"], Value::Null);
+
+        // Reprise après 10 s d'arrêt : 290 s couvertes sur 300 ; la minute (50 s sur 60) attend.
+        let mut repris = Sources::new(&c);
+        assert_eq!(repris.reprendre(&v, 310_000), 2);
+        let o = repris.recu("N/p/battery/274/Dc/0/Power", br#"{"value": -200}"#, 310_000);
+        assert_eq!(o[0].valeurs["power_w_moy_300s"], json!(100.0));
+        assert_eq!(o[0].valeurs["power_w_moy_60s"], Value::Null, "l'arrêt ne compte pas dans la fenêtre");
+        let o = repris.recu("N/p/battery/274/Dc/0/Power", br#"{"value": -200}"#, 370_000);
+        assert_eq!(o[0].valeurs["power_w_moy_60s"], json!(-200.0));
+        let o = repris.recu("N/p/solarcharger/273/Yield/Power", b"800", 311_000);
+        assert_eq!(o[0].valeurs["pv_w_moy_300s"], json!(800.0));
+
+        // Instantané plus vieux que la fenêtre, ou daté du futur : rien n'est repris.
+        assert_eq!(Sources::new(&c).reprendre(&v, 600_000), 0);
+        assert_eq!(Sources::new(&c).reprendre(&v, 299_000), 0);
+        // Après 100 s d'arrêt, les séries reprennent encore (leur plus longue fenêtre : 300 s).
+        assert_eq!(Sources::new(&c).reprendre(&v, 400_000), 2);
     }
 
     #[test]
