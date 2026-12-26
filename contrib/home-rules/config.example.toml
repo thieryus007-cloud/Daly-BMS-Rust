@@ -279,6 +279,8 @@ sujet = "santuario/toshiba_rules/room/Shorai-32"
 # Publication : sujets où un bloc « Publication » d'un programme peut publier un document
 # (retenu). Le service suit le document retenu sur chacun : un programme actif ne publie que
 # s'il diffère ; en observation, l'écart est journalisé. Configuration des règles Toshiba lue
-# par energy-manager, composée par toshiba-reglages-programme (table toshiba-reglages).
+# par energy-manager, composée par toshiba-reglages-programme (table toshiba-reglages) ; seuils
+# du chauffe-eau (curseurs de chauffe-eau-programme), suivis par energy-manager si
+# water_heater.seuils_pilote = "automatismes".
 [publication]
-sujets = ["santuario/toshiba_rules/config"]
+sujets = ["santuario/toshiba_rules/config", "santuario/em/water_heater/seuils"]

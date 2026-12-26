@@ -774,6 +774,9 @@ vm_url                = "http://127.0.0.1:8080"  # daly-bms-server → metrics-s
 #                                         #     sinon retour automatique à ces règles ; garde-fous gardés (rechargeable)
 # decision_topic      = "santuario/home-rules/decision/lg:chauffe-eau"  # (redémarrage requis)
 # decision_max_age_secs = 180             # s — trois périodes de publication de home-rules
+# seuils_pilote       = "energy-manager"  # défaut ; "automatismes" : soc_min_pct, irradiance_min_wm2, temp_max_c
+#                                         #     et turbo_soc_*_pct = ceux publiés par home-rules (phase 9.3) sur
+#                                         #     santuario/em/water_heater/seuils, retenus (rechargeable)
 
 # --- Production solaire ---
 [energy_manager.solar]

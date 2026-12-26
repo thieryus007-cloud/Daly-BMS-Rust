@@ -10,7 +10,7 @@
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
           },
           "sorties": {
-            "value": "decision, raison_decision, ecart, voulu, plan_texte, note, mode_voulu, donnees_ok"
+            "value": "seuils, raison_decision, ecart, reglages_em, seuils_texte, note, mode_voulu, donnees_ok"
           },
           "table": {
             "value": "chauffe-eau-observation"
@@ -24,7 +24,11 @@
         },
         "label": "Chauffe-eau (table chauffe-eau-observation)",
         "lib": "santuario",
-        "name": "DecisionTable"
+        "name": "DecisionTable",
+        "position": {
+          "x": 461,
+          "y": -113
+        }
       },
       "aa000000-0000-4000-8000-000000000002": {
         "inputs": {
@@ -37,7 +41,11 @@
         },
         "label": "SOC",
         "lib": "santuario",
-        "name": "Entree"
+        "name": "Entree",
+        "position": {
+          "x": -415,
+          "y": -254
+        }
       },
       "aa000000-0000-4000-8000-000000000003": {
         "name": "Decision",
@@ -47,6 +55,10 @@
           "appareil": {
             "value": "chauffe_eau"
           }
+        },
+        "position": {
+          "x": 924,
+          "y": -239
         }
       },
       "aa000000-0000-4000-8000-000000000004": {
@@ -60,7 +72,11 @@
         },
         "label": "Plan du chauffe-eau (planificateur)",
         "lib": "santuario",
-        "name": "Plan"
+        "name": "Plan",
+        "position": {
+          "x": -1262,
+          "y": -42
+        }
       },
       "aa000000-0000-4000-8000-000000000010": {
         "name": "Slider",
@@ -77,6 +93,10 @@
               "unit": " %"
             }
           }
+        },
+        "position": {
+          "x": -1235,
+          "y": 223
         }
       },
       "aa000000-0000-4000-8000-000000000011": {
@@ -94,6 +114,10 @@
               "unit": " W/m²"
             }
           }
+        },
+        "position": {
+          "x": -925,
+          "y": 221
         }
       },
       "aa000000-0000-4000-8000-000000000012": {
@@ -111,6 +135,10 @@
               "unit": " °C"
             }
           }
+        },
+        "position": {
+          "x": -1233,
+          "y": 338
         }
       },
       "aa000000-0000-4000-8000-000000000013": {
@@ -128,6 +156,10 @@
               "unit": " %"
             }
           }
+        },
+        "position": {
+          "x": -924,
+          "y": 348
         }
       },
       "aa000000-0000-4000-8000-000000000014": {
@@ -145,6 +177,10 @@
               "unit": " %"
             }
           }
+        },
+        "position": {
+          "x": -580,
+          "y": 350
         }
       },
       "aa000000-0000-4000-8000-000000000015": {
@@ -159,6 +195,10 @@
               "label": "suivre le plan du planificateur"
             }
           }
+        },
+        "position": {
+          "x": -1229,
+          "y": 476
         }
       },
       "aa000000-0000-4000-8000-000000000016": {
@@ -172,6 +212,10 @@
           "cle": {
             "value": "temp_c"
           }
+        },
+        "position": {
+          "x": -157,
+          "y": -127
         }
       },
       "aa000000-0000-4000-8000-000000000017": {
@@ -185,6 +229,10 @@
           "cle": {
             "value": "irradiance_wm2"
           }
+        },
+        "position": {
+          "x": 636,
+          "y": -418
         }
       },
       "aa000000-0000-4000-8000-000000000018": {
@@ -200,6 +248,10 @@
               "unit": " %"
             }
           }
+        },
+        "position": {
+          "x": -99,
+          "y": -412
         }
       },
       "aa000000-0000-4000-8000-000000000019": {
@@ -215,6 +267,10 @@
               "unit": " °C"
             }
           }
+        },
+        "position": {
+          "x": 408,
+          "y": -409
         }
       },
       "aa000000-0000-4000-8000-00000000001a": {
@@ -229,6 +285,10 @@
               "unit": " W/m²"
             }
           }
+        },
+        "position": {
+          "x": 953,
+          "y": -428
         }
       },
       "aa000000-0000-4000-8000-00000000001b": {
@@ -250,6 +310,10 @@
               "duree_h": 12
             }
           }
+        },
+        "position": {
+          "x": 501,
+          "y": 484
         }
       },
       "aa000000-0000-4000-8000-00000000001c": {
@@ -264,6 +328,10 @@
               "color": "#f2c94c"
             }
           }
+        },
+        "position": {
+          "x": -831,
+          "y": -246
         }
       },
       "aa000000-0000-4000-8000-00000000001d": {
@@ -278,6 +346,10 @@
               "color": "#3ecf6b"
             }
           }
+        },
+        "position": {
+          "x": -516,
+          "y": 108
         }
       },
       "aa000000-0000-4000-8000-00000000001e": {
@@ -292,6 +364,10 @@
               "unit": ""
             }
           }
+        },
+        "position": {
+          "x": 926,
+          "y": 389
         }
       },
       "aa000000-0000-4000-8000-00000000001f": {
@@ -303,6 +379,10 @@
             "kind": "Label",
             "config": {}
           }
+        },
+        "position": {
+          "x": 1075,
+          "y": -79
         }
       },
       "aa000000-0000-4000-8000-000000000020": {
@@ -317,6 +397,10 @@
               "color": "#eb5757"
             }
           }
+        },
+        "position": {
+          "x": 920,
+          "y": 262
         }
       },
       "aa000000-0000-4000-8000-000000000021": {
@@ -328,6 +412,57 @@
             "kind": "Label",
             "config": {}
           }
+        },
+        "position": {
+          "x": 984,
+          "y": 91
+        }
+      },
+      "aa000000-0000-4000-8000-000000000022": {
+        "name": "Publication",
+        "lib": "santuario",
+        "label": "Seuils publiés pour energy-manager",
+        "inputs": {
+          "sujet": {
+            "value": "santuario/em/water_heater/seuils"
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": -239
+        }
+      },
+      "aa000000-0000-4000-8000-000000000023": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Seuils d'energy-manager identiques",
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "seuils d'energy-manager identiques aux curseurs",
+              "color": "#3ecf6b"
+            }
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 262
+        }
+      },
+      "aa000000-0000-4000-8000-000000000024": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Seuils d'energy-manager",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 389
         }
       }
     },
@@ -499,6 +634,27 @@
         "sourceBlockPinName": "out5",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000021",
         "targetBlockPinName": "in"
+      },
+      "aa000000-0000-4000-9000-000000000021": {
+        "id": "aa000000-0000-4000-9000-000000000021",
+        "sourceBlockPinName": "out0",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "valeur",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000022"
+      },
+      "aa000000-0000-4000-9000-000000000022": {
+        "id": "aa000000-0000-4000-9000-000000000022",
+        "sourceBlockPinName": "out3",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000023"
+      },
+      "aa000000-0000-4000-9000-000000000023": {
+        "id": "aa000000-0000-4000-9000-000000000023",
+        "sourceBlockPinName": "out4",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000024"
       }
     },
     "version": 1

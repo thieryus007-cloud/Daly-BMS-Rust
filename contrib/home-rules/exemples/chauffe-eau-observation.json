@@ -79,6 +79,11 @@
             "id": "mesures12",
             "key": "source_em",
             "value": "objets.chauffe_eau.regle.source"
+          },
+          {
+            "id": "mesures13",
+            "key": "seuils_em",
+            "value": "objets.chauffe_eau.regle.seuils"
           }
         ],
         "passThrough": true,
@@ -177,12 +182,17 @@
           {
             "id": "cond7",
             "key": "reglages_em",
-            "value": "soc_min == 90 and irr_min == 200 and cuve_max == 60 and turbo_entree == 95 and turbo_maintien == 92"
+            "value": "seuils_em != null ? (seuils_em.soc_min_pct == soc_min and seuils_em.irradiance_min_wm2 == irr_min and seuils_em.temp_max_c == cuve_max and seuils_em.turbo_soc_enter_pct == turbo_entree and seuils_em.turbo_soc_exit_pct == turbo_maintien) : (soc_min == 90 and irr_min == 200 and cuve_max == 60 and turbo_entree == 95 and turbo_maintien == 92)"
           },
           {
             "id": "cond8",
             "key": "reglages_texte",
             "value": "\"SOC \" + string(soc_min) + \" %, irradiance \" + string(irr_min) + \" W/m², cuve \" + string(cuve_max) + \" °C, TURBO \" + string(turbo_entree) + \" / \" + string(turbo_maintien) + \" %\""
+          },
+          {
+            "id": "cond9",
+            "key": "seuils",
+            "value": "{soc_min_pct: soc_min, irradiance_min_wm2: irr_min, temp_max_c: cuve_max, turbo_soc_enter_pct: turbo_entree, turbo_soc_exit_pct: turbo_maintien}"
           }
         ],
         "passThrough": true,
@@ -462,12 +472,17 @@
           {
             "id": "comparaison2",
             "key": "note",
-            "value": "(reglages_em ? \"\" : \"réglages du programme (\" + reglages_texte + \") ; \") + ((regle_em != null ? voulu_em != regle_em : voulu != mode_actuel) ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \")\" + (regle_em != null ? \", règle d'energy-manager \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][regle_em ?? 0] + \" (\" + (raison_em ?? \"\") + \")\" + (voulu_em != voulu ? \", verrou \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][plafond_em ?? 0] : \"\") : \"\") + \", relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + (source_em != null ? \" ; appliqué depuis \" + source_em : \"\") + \" ; plan : \" + plan_texte"
+            "value": "(reglages_em ? \"\" : \"seuils d'energy-manager différents (programme : \" + reglages_texte + \") ; \") + ((regle_em != null ? voulu_em != regle_em : voulu != mode_actuel) ? \"écart : \" : \"identique : \") + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][voulu] + \" voulu (\" + raison + \")\" + (regle_em != null ? \", règle d'energy-manager \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][regle_em ?? 0] + \" (\" + (raison_em ?? \"\") + \")\" + (voulu_em != voulu ? \", verrou \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][plafond_em ?? 0] : \"\") : \"\") + \", relu \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][mode_actuel] + (decision != voulu ? \" ; publié \" + [\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision] + \" (\" + raison_decision + \")\" : \"\") + (source_em != null ? \" ; appliqué depuis \" + source_em : \"\") + \" ; plan : \" + plan_texte"
           },
           {
             "id": "mode_voulu",
             "key": "mode_voulu",
             "value": "[\"VACATION\", \"HEAT_PUMP\", \"TURBO\"][decision]"
+          },
+          {
+            "id": "comparaison3",
+            "key": "seuils_texte",
+            "value": "(reglages_em ? \"identiques\" : \"différents\") + \" (\" + reglages_texte + \")\" + (seuils_em == null ? \" ; seuils d'energy-manager non publiés\" : (seuils_em.source == \"automatismes\" ? \" ; energy-manager applique ceux du programme\" : \" ; energy-manager applique ceux de son fichier\"))"
           }
         ],
         "passThrough": true,
@@ -1457,6 +1472,202 @@
           "actions": [],
           "voulu": 1,
           "ecart": true
+        }
+      },
+      {
+        "nom": "curseurs : document des seuils publié pour energy-manager",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "reglage": {
+            "soc_min": 95,
+            "irradiance_min": 200,
+            "cuve_max": 60,
+            "turbo_entree": 95,
+            "turbo_maintien": 92,
+            "suivre_plan": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "seuils": {
+            "soc_min_pct": 95,
+            "irradiance_min_wm2": 200,
+            "temp_max_c": 60,
+            "turbo_soc_enter_pct": 95,
+            "turbo_soc_exit_pct": 92
+          },
+          "reglages_em": false,
+          "seuils_texte": "différents (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %) ; seuils d'energy-manager non publiés"
+        }
+      },
+      {
+        "nom": "energy-manager applique les seuils du programme : identiques, note sans réserve",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480,
+              "regle": {
+                "mode": 0,
+                "pilote": "automatismes",
+                "plafond": null,
+                "raison": "SOC bas",
+                "regle_mode": 0,
+                "regle_raison": "SOC bas",
+                "retour": null,
+                "source": "automatismes",
+                "seuils": {
+                  "soc_min_pct": 95.0,
+                  "irradiance_min_wm2": 200.0,
+                  "temp_max_c": 60.0,
+                  "turbo_soc_enter_pct": 95.0,
+                  "turbo_soc_exit_pct": 92.0,
+                  "source": "automatismes"
+                }
+              }
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "reglage": {
+            "soc_min": 95,
+            "irradiance_min": 200,
+            "cuve_max": 60,
+            "turbo_entree": 95,
+            "turbo_maintien": 92,
+            "suivre_plan": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages_em": true,
+          "ecart": false,
+          "voulu": 0,
+          "note": "identique : VACATION voulu (SOC bas), règle d'energy-manager VACATION (SOC bas), relu HEAT_PUMP ; appliqué depuis automatismes ; plan : plan non relié",
+          "seuils_texte": "identiques (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %) ; energy-manager applique ceux du programme"
+        }
+      },
+      {
+        "nom": "seuils de son fichier chez energy-manager (SOC 90 %) : différents, signalés dans la note",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 93,
+              "power_w": 120,
+              "power_w_moy_300s": 150
+            },
+            "irradiance": {
+              "disponible": true,
+              "irradiance_wm2": 650
+            },
+            "chauffe_eau": {
+              "disponible": true,
+              "mode": 1,
+              "temp_c": 48,
+              "cible_c": 60,
+              "power_w": 480,
+              "regle": {
+                "mode": 0,
+                "pilote": "automatismes",
+                "plafond": null,
+                "raison": "SOC bas",
+                "regle_mode": 0,
+                "regle_raison": "SOC bas",
+                "retour": null,
+                "source": "automatismes",
+                "seuils": {
+                  "soc_min_pct": 90.0,
+                  "irradiance_min_wm2": 200.0,
+                  "temp_max_c": 60.0,
+                  "turbo_soc_enter_pct": 95.0,
+                  "turbo_soc_exit_pct": 92.0,
+                  "source": "energy-manager"
+                }
+              }
+            },
+            "mppt": {
+              "disponible": true,
+              "bridees": 0,
+              "pv_w": 3200
+            },
+            "multiplus": {
+              "disponible": true,
+              "ignore_ac_in": 1
+            }
+          },
+          "reglage": {
+            "soc_min": 95,
+            "irradiance_min": 200,
+            "cuve_max": 60,
+            "turbo_entree": 95,
+            "turbo_maintien": 92,
+            "suivre_plan": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "reglages_em": false,
+          "seuils_texte": "différents (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %) ; energy-manager applique ceux de son fichier"
         }
       }
     ],

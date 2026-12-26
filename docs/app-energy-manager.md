@@ -636,14 +636,37 @@ programme `chauffe-eau-programme` actif) :
   évaluées (`rule_target`, `rule_reason`) pour comparaison.
 - État de la règle publié pour home-rules, retenu, à chaque changement seulement (aucun
   horodatage dans le message) : `santuario/em/water_heater/regle` = `{pilote, source, mode,
-  raison, regle_mode, regle_raison, plafond, retour}`, modes en 0 VACATION, 1 HEAT_PUMP,
+  raison, regle_mode, regle_raison, plafond, retour, seuils}`, modes en 0 VACATION, 1 HEAT_PUMP,
   2 TURBO ; `mode`/`raison` = cible appliquée depuis `source`, `regle_mode`/`regle_raison` =
   cible des règles (verrou compris), `plafond` = mode maximal du verrou (null sans verrou),
-  `retour` = raison du retour aux règles (null sinon). home-rules (objet `lg:chauffe-eau`, clé
-  `regle`) y compare sa table : écart = mode voulu, plafonné par le verrou, différent de
-  `regle_mode`.
+  `retour` = raison du retour aux règles (null sinon), `seuils` = seuils de la règle en service
+  et leur `source` (voir ci-dessous). home-rules (objet `lg:chauffe-eau`, clé `regle`) y compare
+  sa table : écart = mode voulu, plafonné par le verrou, différent de `regle_mode` ; voyant
+  « seuils d'energy-manager identiques » = curseurs du programme égaux à `seuils`.
 
-**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`
+**Seuils de la règle** (`seuils_pilote`, rechargeable à chaud) : les cinq seuils réglés par
+les curseurs du programme `chauffe-eau-programme` (`soc_min_pct`, `irradiance_min_wm2`,
+`temp_max_c`, `turbo_soc_enter_pct`, `turbo_soc_exit_pct`) :
+- `energy-manager` (défaut) : ceux du fichier de configuration ;
+- `automatismes` : ceux que le programme publie (bloc `Publication`, retenu, seulement quand
+  ils changent) sur `santuario/em/water_heater/seuils` = `{soc_min_pct, irradiance_min_wm2,
+  temp_max_c, turbo_soc_enter_pct, turbo_soc_exit_pct}` ; ceux du fichier tant qu'aucun n'est
+  reçu. Ils remplacent ceux du fichier dans la configuration en service, donc partout : règle
+  (y compris le retour automatique quand la décision manque), état `regle`, `/api/rules-status`,
+  ancrage « cuve à température cible » du poller LG. Les autres réglages restent ceux du
+  fichier.
+- Document strict : un objet avec exactement ces cinq nombres, SOC et TURBO entre 0 et 100 %,
+  irradiance entre 0 et 1500 W/m², cuve entre 30 et 80 °C, `turbo_soc_exit_pct` ≤
+  `turbo_soc_enter_pct`. Document refusé : seuils en service inchangés, refus journalisé
+  (`seuils de home-rules refusés (raison)`) et donné dans `water_heater.seuils.refus`. Document
+  vide (retenu effacé) : seuils du fichier.
+- Le récepteur est créé avant la connexion MQTT : le document retenu n'est jamais manqué au
+  démarrage. Le rechargement à chaud relit les seuils du fichier puis réapplique ceux de
+  home-rules si l'interrupteur est sur `automatismes`.
+- `/api/rules-status` → `water_heater.seuils` = `{pilote, source, recus, recus_ts, refus,
+  fichier}` ; les seuils affichés par la carte (`soc_min_pct`…) sont ceux en service.
+
+**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`, `seuils_pilote="energy-manager"`
 
 **Rechargement à chaud** : après modification de `/etc/daly-bms/config.toml`,
 `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"water_heater"}'`
@@ -1285,6 +1308,7 @@ vm_url                 = "http://127.0.0.1:8080"  # URL daly-bms-server → metr
 pilote                 = "energy-manager"  # ou "automatismes" : décision de home-rules (fraîche, automatisme actif)
 decision_topic         = "santuario/home-rules/decision/lg:chauffe-eau"  # (redémarrage requis)
 decision_max_age_secs  = 180      # Décision plus vieille → retour aux règles d'energy-manager
+seuils_pilote          = "energy-manager"  # ou "automatismes" : seuils publiés par home-rules (rechargeable)
 
 [energy_manager.charge_current]
 offgrid_max_a          = 70.0    # Courant max en mode hors-réseau (A)
