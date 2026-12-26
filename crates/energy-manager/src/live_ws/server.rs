@@ -133,7 +133,7 @@ async fn wh_set_mode_handler(
 const RESTART_ONLY_KEYS: [&str; 3] = ["keepalive_secs", "vm_url", "decision_topic"];
 /// Seules clés de `[energy_manager.toshiba_ac]` rechargées à chaud (interrupteur de la phase 6) ;
 /// les autres exigent un redémarrage.
-const TOSHIBA_HOT_KEYS: [&str; 2] = ["pilotes", "decision_max_age_secs"];
+const TOSHIBA_HOT_KEYS: [&str; 3] = ["pilotes", "budget_pilote", "decision_max_age_secs"];
 
 #[derive(Deserialize, Default)]
 struct ReloadRequest {
@@ -155,7 +155,7 @@ fn config_changes(old: &serde_json::Value, new: &serde_json::Value) -> Vec<Strin
 /// POST /api/v1/em/rules/reload — relit et valide le fichier de config, puis remplace
 /// la section `[energy_manager.water_heater]` en mémoire (`{"name":"water_heater"}`, défaut).
 /// Le control_task en prend un clone à chaque tick → appliqué au prochain cycle (≤ 5 min).
-/// `{"name":"toshiba_ac"}` : seulement `pilotes` et `decision_max_age_secs` de
+/// `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de
 /// `[energy_manager.toshiba_ac]`, lus à chaque évaluation des règles Toshiba (≤ 10 s).
 /// Config invalide → 422, la config en service est conservée.
 async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::Bytes) -> Response {
@@ -196,13 +196,14 @@ async fn rules_reload_handler(State(srv): State<ServerState>, body: axum::body::
             .map(str::to_string)
             .collect();
         cur.pilotes = new.pilotes;
+        cur.budget_pilote = new.budget_pilote;
         cur.decision_max_age_secs = new.decision_max_age_secs;
         info!("Rules reload toshiba_ac : {} changement(s) {:?}", changes.len(), changes);
         return Json(serde_json::json!({
             "status": "ok",
             "name": "toshiba_ac",
             "changes": changes,
-            "applied": "pilotes et decision_max_age_secs à la prochaine évaluation des règles (≤ 10 s)",
+            "applied": "pilotes, budget_pilote et decision_max_age_secs à la prochaine évaluation des règles (≤ 10 s)",
             "restart_required": restart_required,
         }))
         .into_response();

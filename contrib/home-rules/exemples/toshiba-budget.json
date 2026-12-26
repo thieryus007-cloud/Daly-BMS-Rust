@@ -1,0 +1,1302 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 20,
+        "y": 30
+      },
+      "content": {}
+    },
+    {
+      "id": "statut",
+      "type": "expressionNode",
+      "name": "Statut d'energy-manager et réglages publiés",
+      "position": {
+        "x": 20,
+        "y": 140
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "statut1",
+            "key": "rb",
+            "value": "objets.budget.regle_budget"
+          },
+          {
+            "id": "statut2",
+            "key": "budget_w",
+            "value": "objets.budget.budget_w"
+          },
+          {
+            "id": "statut3",
+            "key": "seuil_w",
+            "value": "objets.budget.demarrage_sous_w"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "mesure",
+      "type": "expressionNode",
+      "name": "Unités et mesure (avant les commandes d'energy-manager)",
+      "position": {
+        "x": 20,
+        "y": 250
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "mesure1",
+            "key": "unites",
+            "value": "rb.unites ?? []"
+          },
+          {
+            "id": "mesure2",
+            "key": "moyenne_w",
+            "value": "rb.moyenne_w"
+          },
+          {
+            "id": "mesure3",
+            "key": "donnees_ok",
+            "value": "rb.donnees_ok == true"
+          },
+          {
+            "id": "mesure4",
+            "key": "stabilisation_s",
+            "value": "rb.stabilisation_s ?? 0"
+          },
+          {
+            "id": "mesure5",
+            "key": "valide",
+            "value": "rb != null and rb.unites != null and budget_w != null and seuil_w != null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "classes",
+      "type": "expressionNode",
+      "name": "En marche, en attente, stabilisation",
+      "position": {
+        "x": 20,
+        "y": 360
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "classes1",
+            "key": "en_marche",
+            "value": "filter(unites, #.etat == \"marche\")"
+          },
+          {
+            "id": "classes2",
+            "key": "en_attente",
+            "value": "filter(unites, #.etat == \"attente\" and #.auto == true)"
+          },
+          {
+            "id": "classes3",
+            "key": "stabilise",
+            "value": "stabilisation_s <= 0"
+          },
+          {
+            "id": "classes4",
+            "key": "au_dessus",
+            "value": "donnees_ok and moyenne_w != null and moyenne_w > budget_w"
+          },
+          {
+            "id": "classes5",
+            "key": "u31",
+            "value": "filter(unites, #.nom == \"Shorai-31\")"
+          },
+          {
+            "id": "classes6",
+            "key": "u32",
+            "value": "filter(unites, #.nom == \"Shorai-32\")"
+          },
+          {
+            "id": "classes7",
+            "key": "u33",
+            "value": "filter(unites, #.nom == \"Shorai-33\")"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "tete",
+      "type": "expressionNode",
+      "name": "Unité la plus prioritaire en marche (jamais délestée)",
+      "position": {
+        "x": 20,
+        "y": 470
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "tete1",
+            "key": "tete",
+            "value": "len(en_marche) > 0 ? en_marche[0].nom : null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "delestables",
+      "type": "expressionNode",
+      "name": "Unités délestables : automatiques, sauf la plus prioritaire en marche",
+      "position": {
+        "x": 20,
+        "y": 580
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "delestables1",
+            "key": "delestables",
+            "value": "filter(en_marche, #.auto == true and #.nom != tete)"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "delestage",
+      "type": "expressionNode",
+      "name": "Délestage : au-dessus du budget et stabilisé, la moins prioritaire",
+      "position": {
+        "x": 20,
+        "y": 690
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "delestage1",
+            "key": "delester",
+            "value": "valide and au_dessus and stabilise and len(delestables) > 0 ? delestables[len(delestables) - 1].nom : null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "attente",
+      "type": "expressionNode",
+      "name": "Démarrage permis ? (délestage, stabilisation, mesure, seuil)",
+      "position": {
+        "x": 400,
+        "y": 140
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "attente1",
+            "key": "attente",
+            "value": "delester != null or not stabilise ? \"stabilisation\" : (not donnees_ok ? \"mesure\" : (moyenne_w != null and moyenne_w >= seuil_w ? \"seuil\" : null))"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "demarrage",
+      "type": "expressionNode",
+      "name": "Démarrage : une seule unité, la plus prioritaire en attente",
+      "position": {
+        "x": 400,
+        "y": 250
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "demarrage1",
+            "key": "demarrer",
+            "value": "valide and attente == null and len(en_attente) > 0 ? en_attente[0].nom : null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "decision",
+      "type": "expressionNode",
+      "name": "Décision publiée et raison",
+      "position": {
+        "x": 400,
+        "y": 360
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "decision1",
+            "key": "decision",
+            "value": "valide ? {delester: delester, demarrer: demarrer} : null"
+          },
+          {
+            "id": "decision2",
+            "key": "raison",
+            "value": "not valide ? \"statut d'energy-manager indisponible\" : (delester != null ? \"budget dépassé : délester \" + delester + \" (la moins prioritaire en marche)\" : (demarrer != null ? \"démarrer \" + demarrer + \" (la plus prioritaire en attente)\" : (len(en_attente) == 0 ? (au_dessus ? (stabilise ? \"budget dépassé : aucune unité délestable\" : \"budget dépassé : attente de stabilisation\") : \"rien à démarrer\") : (attente == \"stabilisation\" ? \"démarrage en attente : stabilisation\" : (attente == \"mesure\" ? \"démarrage en attente : mesure de consommation indisponible\" : \"démarrage en attente : moyenne au-dessus du seuil de démarrage\")))))"
+          },
+          {
+            "id": "decision3",
+            "key": "decision_texte",
+            "value": "delester != null ? \"délester \" + delester : (demarrer != null ? \"démarrer \" + demarrer : \"rien\")"
+          },
+          {
+            "id": "decision4",
+            "key": "regle_texte",
+            "value": "rb.regle.delester != null ? \"délester \" + rb.regle.delester : (rb.regle.demarrer != null ? \"démarrer \" + rb.regle.demarrer : \"rien\")"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "comparaison",
+      "type": "expressionNode",
+      "name": "Comparaison avec le choix d'energy-manager",
+      "position": {
+        "x": 400,
+        "y": 470
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "comparaison1",
+            "key": "ecart",
+            "value": "valide and (delester != rb.regle.delester or demarrer != rb.regle.demarrer)"
+          },
+          {
+            "id": "comparaison2",
+            "key": "stabilisation",
+            "value": "valide and not stabilise"
+          },
+          {
+            "id": "comparaison3",
+            "key": "t31",
+            "value": "len(u31) == 0 ? \"non concernée\" : ((u31[0].etat == \"marche\" ? \"en marche\" : (u31[0].etat == \"attente\" ? \"en attente\" : \"délestée (arrêt minimal)\")) + (u31[0].auto == true ? \"\" : \" (observation)\"))"
+          },
+          {
+            "id": "comparaison4",
+            "key": "t32",
+            "value": "len(u32) == 0 ? \"non concernée\" : ((u32[0].etat == \"marche\" ? \"en marche\" : (u32[0].etat == \"attente\" ? \"en attente\" : \"délestée (arrêt minimal)\")) + (u32[0].auto == true ? \"\" : \" (observation)\"))"
+          },
+          {
+            "id": "comparaison5",
+            "key": "t33",
+            "value": "len(u33) == 0 ? \"non concernée\" : ((u33[0].etat == \"marche\" ? \"en marche\" : (u33[0].etat == \"attente\" ? \"en attente\" : \"délestée (arrêt minimal)\")) + (u33[0].auto == true ? \"\" : \" (observation)\"))"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "textes",
+      "type": "expressionNode",
+      "name": "Note, résumé et unités (affichages)",
+      "position": {
+        "x": 400,
+        "y": 580
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "textes1",
+            "key": "note",
+            "value": "not valide ? \"statut d'energy-manager indisponible : rien publié\" : ((ecart ? \"écart : \" : \"identique : \") + \"décision \" + decision_texte + \" ; energy-manager : \" + regle_texte + \" (appliqué : \" + (rb.source == \"automatismes\" ? \"décision de home-rules\" : \"règle d'energy-manager\") + \")\")"
+          },
+          {
+            "id": "textes2",
+            "key": "resume",
+            "value": "not valide ? \"statut d'energy-manager indisponible\" : (\"moyenne 15 min \" + (moyenne_w == null ? \"?\" : string(round(moyenne_w))) + \" W · budget \" + string(budget_w) + \" W · démarrage sous \" + string(seuil_w) + \" W · \" + (stabilise ? \"stabilisé\" : \"stabilisation \" + string(floor((stabilisation_s + 59) / 60)) + \" min\") + (donnees_ok ? \"\" : \" · mesure indisponible\"))"
+          },
+          {
+            "id": "textes3",
+            "key": "unites_texte",
+            "value": "\"31 \" + t31 + \" · 32 \" + t32 + \" · 33 \" + t33"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 400,
+        "y": 800
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "sourceId": "entree",
+      "targetId": "statut",
+      "type": "edge"
+    },
+    {
+      "id": "e2",
+      "sourceId": "statut",
+      "targetId": "mesure",
+      "type": "edge"
+    },
+    {
+      "id": "e3",
+      "sourceId": "mesure",
+      "targetId": "classes",
+      "type": "edge"
+    },
+    {
+      "id": "e4",
+      "sourceId": "classes",
+      "targetId": "tete",
+      "type": "edge"
+    },
+    {
+      "id": "e5",
+      "sourceId": "tete",
+      "targetId": "delestables",
+      "type": "edge"
+    },
+    {
+      "id": "e6",
+      "sourceId": "delestables",
+      "targetId": "delestage",
+      "type": "edge"
+    },
+    {
+      "id": "e7",
+      "sourceId": "delestage",
+      "targetId": "attente",
+      "type": "edge"
+    },
+    {
+      "id": "e8",
+      "sourceId": "attente",
+      "targetId": "demarrage",
+      "type": "edge"
+    },
+    {
+      "id": "e9",
+      "sourceId": "demarrage",
+      "targetId": "decision",
+      "type": "edge"
+    },
+    {
+      "id": "e10",
+      "sourceId": "decision",
+      "targetId": "comparaison",
+      "type": "edge"
+    },
+    {
+      "id": "e11",
+      "sourceId": "comparaison",
+      "targetId": "textes",
+      "type": "edge"
+    },
+    {
+      "id": "e12",
+      "sourceId": "textes",
+      "targetId": "sortie",
+      "type": "edge"
+    }
+  ],
+  "santuario": {
+    "id": "toshiba-budget",
+    "nom": "Toshiba : budget de l'unité extérieure (délestage et démarrages échelonnés)",
+    "description": "Table évaluée par le programme toshiba-budget-programme, inactive seule. Entrées : le statut d'energy-manager (objet toshiba:budget, valeur regle_budget = santuario/toshiba_rules/status#/budget : unités en marche, en attente d'un démarrage ou en arrêt minimal après délestage, par priorité puis nom, en automatique ou en observation ; moyenne 15 min de l'unité extérieure, mesure exploitable, stabilisation restante, toutes lues avant les commandes du tick) et les réglages publiés (budget, démarrage sous). Délestage : moyenne strictement au-dessus du budget, stabilisé, l'unité automatique en marche la moins prioritaire, jamais la plus prioritaire en marche. Démarrage : aucun délestage, stabilisé, mesure exploitable, moyenne sous le seuil de démarrage, une seule unité, la plus prioritaire en attente parmi les automatiques. Sortie « decision » : {delester, demarrer} publiée par le bloc Décision du programme (toshiba:budget) ; « raison » : texte stable (sans valeur mesurée) ; « ecart » : différent du choix d'energy-manager (regle) ; « note », « resume », « unites_texte » : affichages.",
+    "etat": "inactif",
+    "objets": {
+      "budget": "toshiba:budget"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "26/12 : Shorai-31 et 32 en marche ECO, moyenne 480 W : rien, identique à energy-manager",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 480.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "rien à démarrer",
+          "ecart": false,
+          "au_dessus": false,
+          "stabilisation": false,
+          "note": "identique : décision rien ; energy-manager : rien (appliqué : règle d'energy-manager)",
+          "resume": "moyenne 15 min 480 W · budget 900 W · démarrage sous 750 W · stabilisé",
+          "unites_texte": "31 en marche · 32 en marche · 33 non concernée"
+        }
+      },
+      {
+        "nom": "au-dessus du budget et stabilisé : délester la moins prioritaire en marche (Shorai-31)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 1200.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "attente stabilisation (0 min)"
+                },
+                "applique": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "attente stabilisation (0 min)"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": "Shorai-31",
+            "demarrer": null
+          },
+          "raison": "budget dépassé : délester Shorai-31 (la moins prioritaire en marche)",
+          "ecart": false,
+          "au_dessus": true
+        }
+      },
+      {
+        "nom": "au-dessus du budget, la plus prioritaire seule en marche : jamais délestée",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 1500.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "budget dépassé : aucune unité délestable",
+          "ecart": false
+        }
+      },
+      {
+        "nom": "au-dessus du budget pendant la stabilisation : rien",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 1200.0,
+                "donnees_ok": true,
+                "stabilisation_s": 300,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "budget dépassé : attente de stabilisation",
+          "stabilisation": true,
+          "resume": "moyenne 15 min 1200 W · budget 900 W · démarrage sous 750 W · stabilisation 5 min"
+        }
+      },
+      {
+        "nom": "unité en observation jamais délestée : la victime est la moins prioritaire des automatiques",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 1300.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-33",
+                    "priorite": 3,
+                    "auto": false,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "x"
+                },
+                "applique": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "x"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": "Shorai-31",
+            "demarrer": null
+          },
+          "ecart": false,
+          "unites_texte": "31 en marche · 32 en marche · 33 en marche (observation)"
+        }
+      },
+      {
+        "nom": "au-dessus du budget avec une unité en attente : délester, pas de démarrage dans le même temps",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 1000.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-33",
+                    "priorite": 3,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "x"
+                },
+                "applique": {
+                  "delester": "Shorai-31",
+                  "demarrer": null,
+                  "attente": "x"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": "Shorai-31",
+            "demarrer": null
+          },
+          "ecart": false
+        }
+      },
+      {
+        "nom": "démarrage échelonné : la plus prioritaire en attente d'abord (Shorai-32 avant 31)",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 13.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "attente"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": "Shorai-32",
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": "Shorai-32",
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": "Shorai-32"
+          },
+          "raison": "démarrer Shorai-32 (la plus prioritaire en attente)",
+          "ecart": false,
+          "unites_texte": "31 en attente · 32 en attente · 33 non concernée"
+        }
+      },
+      {
+        "nom": "démarrage en attente : moyenne au-dessus du seuil de démarrage",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 800.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "moyenne 800 W ≥ 750 W"
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "moyenne 800 W ≥ 750 W"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "démarrage en attente : moyenne au-dessus du seuil de démarrage",
+          "ecart": false
+        }
+      },
+      {
+        "nom": "moyenne égale au seuil : pas de démarrage ; égale au budget : pas de délestage",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 900.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-33",
+                    "priorite": 3,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "moyenne 900 W ≥ 750 W"
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "moyenne 900 W ≥ 750 W"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "au_dessus": false,
+          "ecart": false
+        }
+      },
+      {
+        "nom": "démarrage en attente : stabilisation",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 400.0,
+                "donnees_ok": true,
+                "stabilisation_s": 600,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "attente stabilisation (10 min)"
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "attente stabilisation (10 min)"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "démarrage en attente : stabilisation",
+          "ecart": false
+        }
+      },
+      {
+        "nom": "mesure indisponible : ni délestage ni démarrage",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": null,
+                "donnees_ok": false,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "mesure de consommation indisponible"
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": "mesure de consommation indisponible"
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "démarrage en attente : mesure de consommation indisponible",
+          "ecart": false,
+          "resume": "moyenne 15 min ? W · budget 900 W · démarrage sous 750 W · stabilisé · mesure indisponible"
+        }
+      },
+      {
+        "nom": "unité en observation en attente : ne bloque pas la suivante",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 100.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": false,
+                    "etat": "attente"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": "Shorai-31",
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": "Shorai-31",
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": "Shorai-31"
+          },
+          "ecart": false
+        }
+      },
+      {
+        "nom": "unité en arrêt minimal après délestage : ni délestée ni démarrée",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 500.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "delestee"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": null
+          },
+          "raison": "rien à démarrer",
+          "unites_texte": "31 délestée (arrêt minimal) · 32 en marche · 33 non concernée"
+        }
+      },
+      {
+        "nom": "écart : energy-manager choisit une autre unité",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "energy-manager",
+                "moyenne_w": 13.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "attente"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "attente"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": "Shorai-31",
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": "Shorai-31",
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "decision": {
+            "delester": null,
+            "demarrer": "Shorai-32"
+          },
+          "ecart": true,
+          "note": "écart : décision démarrer Shorai-32 ; energy-manager : démarrer Shorai-31 (appliqué : règle d'energy-manager)"
+        }
+      },
+      {
+        "nom": "décision appliquée par energy-manager : la note le dit",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750,
+              "regle_budget": {
+                "pilote": "energy-manager",
+                "source": "automatismes",
+                "moyenne_w": 480.0,
+                "donnees_ok": true,
+                "stabilisation_s": 0,
+                "unites": [
+                  {
+                    "nom": "Shorai-32",
+                    "priorite": 1,
+                    "auto": true,
+                    "etat": "marche"
+                  },
+                  {
+                    "nom": "Shorai-31",
+                    "priorite": 2,
+                    "auto": true,
+                    "etat": "marche"
+                  }
+                ],
+                "regle": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                },
+                "applique": {
+                  "delester": null,
+                  "demarrer": null,
+                  "attente": null
+                }
+              }
+            }
+          }
+        },
+        "attendu": {
+          "note": "identique : décision rien ; energy-manager : rien (appliqué : décision de home-rules)"
+        }
+      },
+      {
+        "nom": "statut d'energy-manager absent : rien à publier",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "objets": {
+            "budget": {
+              "budget_w": 900,
+              "demarrage_sous_w": 750
+            }
+          }
+        },
+        "attendu": {
+          "decision": null,
+          "raison": "statut d'energy-manager indisponible",
+          "ecart": false,
+          "note": "statut d'energy-manager indisponible : rien publié"
+        }
+      }
+    ]
+  }
+}

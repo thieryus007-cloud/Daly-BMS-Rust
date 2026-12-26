@@ -2839,6 +2839,64 @@ mod tests {
         lm.arreter("toshiba-reglages-lm").await;
     }
 
+    /// Exemple `toshiba-budget-programme` (phase 9.2) : la table choisit l'unité à démarrer puis
+    /// l'unité à délester à partir du statut d'energy-manager ; le bloc Décision les remet pour
+    /// l'objet du rôle `budget`.
+    #[tokio::test]
+    async fn exemple_toshiba_budget() {
+        fixer_demarrage_ms(0);
+        armer();
+        let zen = Moteur::demarrer().unwrap();
+        brancher_zen(zen);
+        let mut rx = canal().lock().await;
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
+        let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
+        let roles = json!({"budget": "test:budget"});
+        let mut ft = lire("toshiba-budget.json");
+        ft["santuario"]["objets"] = roles.clone();
+        let a = crate::automatisme::analyser(ft).unwrap();
+        let table = Arc::new(TableRef {
+            id: a.meta.id.clone(), version: 1, nom: a.meta.nom.clone(), etat: a.meta.etat.nom().into(),
+            contenu: Arc::new(a.contenu.clone()), empreinte: a.empreinte,
+        });
+        let mut f = lire("toshiba-budget-programme.json");
+        f["santuario"]["objets"] = roles;
+        let m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+        let p = f["programme"].take();
+        let dt = p["blocks"].as_object().unwrap().iter().find(|(_, b)| b["name"] == "DecisionTable").map(|(k, _)| k.clone()).unwrap();
+        let unite = |nom: &str, etat: &str, prio: u8| json!({"nom": nom, "priorite": prio, "auto": true, "etat": etat});
+        let statut = |unites: Json, moyenne: f64| json!({
+            "budget_w": 900, "demarrage_sous_w": 750,
+            "regle_budget": {"pilote": "energy-manager", "source": "energy-manager", "moyenne_w": moyenne, "donnees_ok": true,
+                "stabilisation_s": 0, "unites": unites, "regle": {"delester": null, "demarrer": null, "attente": null}}});
+        objet("test:budget", statut(json!([unite("Shorai-32", "attente", 1), unite("Shorai-31", "attente", 2)]), 13.0));
+        let blocs = analyser(&p, &m).unwrap();
+        let lm = MoteurLm::demarrer().unwrap();
+        lm.charger("toshiba-budget-lm", preparer(&p, &m.objets), blocs, vec![(Uuid::parse_str(&dt).unwrap(), table)], Vec::new()).await.unwrap();
+        let (appareil, valeur, raison, change) = decision(&mut rx, "toshiba-budget-lm", Duration::from_secs(10)).await.expect("décision au chargement");
+        assert_eq!(appareil, "test:budget");
+        assert!(change && crate::automatisme::egaux(&valeur, &json!({"delester": null, "demarrer": "Shorai-32"})), "{valeur}");
+        assert_eq!(raison.as_deref(), Some("démarrer Shorai-32 (la plus prioritaire en attente)"));
+        objet("test:budget", statut(json!([unite("Shorai-32", "marche", 1), unite("Shorai-31", "marche", 2)]), 1200.0));
+        let mut vu = None;
+        for _ in 0..3 {
+            match decision(&mut rx, "toshiba-budget-lm", Duration::from_secs(8)).await {
+                Some((_, v, r, _)) if v["delester"] == json!("Shorai-31") => {
+                    vu = Some((v, r));
+                    break;
+                }
+                Some(_) => continue,
+                None => break,
+            }
+        }
+        let (valeur, raison) = vu.expect("délestage décidé");
+        assert!(crate::automatisme::egaux(&valeur, &json!({"delester": "Shorai-31", "demarrer": null})), "{valeur}");
+        assert_eq!(raison.as_deref(), Some("budget dépassé : délester Shorai-31 (la moins prioritaire en marche)"));
+        let d = lm.lire("toshiba-budget-lm").await.unwrap();
+        assert_eq!(d["blocks"][&dt]["outputs"]["out5"]["value"], json!(true), "au-dessus du budget : {d}");
+        lm.arreter("toshiba-budget-lm").await;
+    }
+
     fn plan_essai(emis: i64, debut: i64, fin: i64, creneaux: Json) -> Json {
         json!({"schema": SCHEMA_PLAN, "appareil": "essai", "emis_ts": emis, "pas_s": 900, "debut_ts": debut, "fin_ts": fin, "creneaux": creneaux})
     }
@@ -3288,7 +3346,7 @@ mod tests {
         let lm = MoteurLm::demarrer().unwrap();
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let mut cas = 0;
-        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json", "toshiba-reglages.json"] {
+        for f in ["chauffe-eau-observation.json", "shorai-31-observation.json", "shorai-32-observation.json", "shorai-33-observation.json", "shorai-decision.json", "lave-linge-conseil.json", "toshiba-reglages.json", "toshiba-budget.json"] {
             let a = crate::automatisme::analyser(serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap()).unwrap();
             let table = Arc::new(TableRef {
                 id: a.meta.id.clone(),
@@ -3354,6 +3412,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 19 + 3 * 11 + 28 + 7 + 9, "cas de test rejoués");
+        assert_eq!(cas, 19 + 3 * 11 + 28 + 7 + 9 + 16, "cas de test rejoués");
     }
 }

@@ -1,0 +1,438 @@
+{
+  "santuario": {
+    "id": "toshiba-budget-programme",
+    "nom": "Toshiba : budget de l'unité extérieure (délestage et démarrages échelonnés) publié pour energy-manager",
+    "description": "Phase 9.2 : la table toshiba-budget choisit l'unité à délester (moyenne 15 min au-dessus du budget) et l'unité à démarrer (une à la fois, par priorité, sous le seuil de démarrage, après la stabilisation), à partir du statut d'energy-manager (entrées lues avant ses commandes) et des réglages publiés par toshiba-reglages-programme. Bloc Décision : publiée, retenue, sur <préfixe>/decision/toshiba:budget à chaque changement et toutes les 60 s ; appliquée par energy-manager si toshiba_ac.budget_pilote = automatismes et si le programme est actif (stabilisation, arrêt minimal, préparation, délai entre deux commandes gardés, jamais de démarrage au-dessus du budget), sinon son propre choix. Journal : raison, écart et note de comparaison avec le choix d'energy-manager. Budget et seuil se règlent dans toshiba-reglages-programme.",
+    "etat": "observation",
+    "prioritaire": true,
+    "objets": {
+      "budget": "toshiba:budget"
+    }
+  },
+  "programme": {
+    "version": 1,
+    "blocks": {
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01": {
+        "name": "DecisionTable",
+        "lib": "santuario",
+        "label": "Délestage et démarrage (table toshiba-budget)",
+        "inputs": {
+          "table": {
+            "value": "toshiba-budget"
+          },
+          "version": {
+            "value": 1
+          },
+          "objets": {
+            "value": "budget"
+          },
+          "sorties": {
+            "value": "decision, raison, ecart, note, resume, au_dessus, unites_texte, stabilisation"
+          },
+          "journal": {
+            "value": "raison, ecart, note"
+          }
+        },
+        "position": {
+          "x": 380,
+          "y": 0
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c02": {
+        "name": "Decision",
+        "lib": "santuario",
+        "label": "Décision publiée pour energy-manager (toshiba:budget)",
+        "inputs": {
+          "appareil": {
+            "value": "budget"
+          }
+        },
+        "position": {
+          "x": 760,
+          "y": 0
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c03": {
+        "name": "Display",
+        "lib": "santuario",
+        "label": "Décisions publiées (depuis le chargement)",
+        "inputs": {},
+        "position": {
+          "x": 760,
+          "y": 140
+        },
+        "editor": {
+          "widget": {
+            "kind": "Display",
+            "config": {
+              "label": "publications",
+              "unit": ""
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0a": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Décision",
+        "inputs": {},
+        "position": {
+          "x": 760,
+          "y": 260
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0b": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Comparaison avec energy-manager",
+        "inputs": {},
+        "position": {
+          "x": 760,
+          "y": 380
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0c": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Mesure et réglages",
+        "inputs": {},
+        "position": {
+          "x": 760,
+          "y": 500
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0d": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Unités",
+        "inputs": {},
+        "position": {
+          "x": 760,
+          "y": 620
+        },
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c14": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Au-dessus du budget",
+        "inputs": {},
+        "position": {
+          "x": 1100,
+          "y": 260
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "moyenne 15 min au-dessus du budget",
+              "color": "#eb5757"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c15": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Stabilisation en cours",
+        "inputs": {},
+        "position": {
+          "x": 1100,
+          "y": 380
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "stabilisation entre deux changements",
+              "color": "#f2994a"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c16": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Écart avec energy-manager",
+        "inputs": {},
+        "position": {
+          "x": 1100,
+          "y": 500
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "écart avec le choix d'energy-manager",
+              "color": "#eb5757"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c1e": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Moyenne 15 min (energy-manager)",
+        "inputs": {
+          "objet": {
+            "value": "budget"
+          },
+          "cle": {
+            "value": "moy15_regle_w"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c1f": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Budget publié",
+        "inputs": {
+          "objet": {
+            "value": "budget"
+          },
+          "cle": {
+            "value": "budget_w"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 120
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c20": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Démarrage sous (publié)",
+        "inputs": {
+          "objet": {
+            "value": "budget"
+          },
+          "cle": {
+            "value": "demarrage_sous_w"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 240
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c21": {
+        "name": "Entree",
+        "lib": "santuario",
+        "label": "Puissance de l'unité extérieure",
+        "inputs": {
+          "objet": {
+            "value": "budget"
+          },
+          "cle": {
+            "value": "power_w"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c28": {
+        "name": "Gauge",
+        "lib": "santuario",
+        "label": "Moyenne 15 min de l'unité extérieure",
+        "inputs": {},
+        "position": {
+          "x": 380,
+          "y": 260
+        },
+        "editor": {
+          "widget": {
+            "kind": "Gauge",
+            "config": {
+              "min": 0,
+              "max": 1500,
+              "unit": " W"
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c29": {
+        "name": "MultiChart",
+        "lib": "santuario",
+        "label": "Moyenne 15 min, budget et seuil de démarrage",
+        "inputs": {},
+        "position": {
+          "x": 380,
+          "y": 420
+        },
+        "editor": {
+          "widget": {
+            "kind": "MultiChart",
+            "config": {
+              "series": [
+                "Moyenne 15 min",
+                "Budget",
+                "Démarrage sous",
+                ""
+              ],
+              "min": 0,
+              "max": "",
+              "duree_h": 12
+            }
+          }
+        }
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c2a": {
+        "name": "Chart",
+        "lib": "santuario",
+        "label": "Puissance de l'unité extérieure",
+        "inputs": {},
+        "position": {
+          "x": 380,
+          "y": 640
+        },
+        "editor": {
+          "widget": {
+            "kind": "Chart",
+            "config": {
+              "min": 0,
+              "max": "",
+              "duree_h": 12
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c01": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c01",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c02",
+        "sourceBlockPinName": "out0",
+        "targetBlockPinName": "valeur"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c02": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c02",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c02",
+        "sourceBlockPinName": "out1",
+        "targetBlockPinName": "raison"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c03": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c03",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c02",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c03",
+        "sourceBlockPinName": "publications",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c04": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c04",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0a",
+        "sourceBlockPinName": "out1",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c05": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c05",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0b",
+        "sourceBlockPinName": "out3",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c06": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c06",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0c",
+        "sourceBlockPinName": "out4",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c07": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c07",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c0d",
+        "sourceBlockPinName": "out6",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c08": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c08",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c14",
+        "sourceBlockPinName": "out5",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c09": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c09",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c15",
+        "sourceBlockPinName": "out7",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0a": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0a",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c01",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c16",
+        "sourceBlockPinName": "out2",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0b": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0b",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c1e",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c28",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0c": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0c",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c1e",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c29",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0d": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0d",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c1f",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c29",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in1"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0e": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0e",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c20",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c29",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in2"
+      },
+      "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0f": {
+        "id": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f7c0f",
+        "sourceBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c21",
+        "targetBlockUuid": "5b1c7e40-3a2d-4f6b-9c11-7d0e2a6f6c2a",
+        "sourceBlockPinName": "valeur",
+        "targetBlockPinName": "in"
+      }
+    }
+  }
+}

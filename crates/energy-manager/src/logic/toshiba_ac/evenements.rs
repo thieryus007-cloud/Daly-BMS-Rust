@@ -4,7 +4,8 @@
 //! Chaque commande de la règle donne deux événements qui partagent une trace créée ici :
 //! - la décision : ce que la règle a décidé (entrée de son journal de ce tick, sinon le
 //!   texte d'état de l'unité) et ses entrées (température de référence et sa source, mode,
-//!   créneau, suspension, délestage, puissance et moyenne de l'unité extérieure, budget) ;
+//!   créneau, suspension, délestage, puissance et moyenne de l'unité extérieure, budget,
+//!   source du choix du budget) ;
 //! - la commande : la charge publiée sur `santuario/toshiba/<unité>/command`.
 //!
 //! Le collecteur (`contrib/collecteur`) rattache ensuite la relecture de l'unité à la trace.
@@ -52,6 +53,11 @@ pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>) -> Vec<String
     entrees.insert("budget_w".into(), json!(status.budget_w));
     entrees.insert("data_ok".into(), json!(status.data_ok));
     entrees.insert("season".into(), json!(status.season));
+    // Source du choix du budget (délestage, démarrage) : règle ou décision de home-rules.
+    entrees.insert("budget_source".into(), json!(status.budget.source));
+    if let Some(d) = &status.budget.decision {
+        entrees.insert("budget_decision".into(), json!(d));
+    }
 
     let point = charge.as_object().filter(|o| o.len() == 1).and_then(|o| o.keys().next()).map(|k| {
         let k = if k == "power_level" { "pwr_level" } else { k.as_str() };
@@ -92,7 +98,7 @@ pub fn pour_commande(c: &Cmd, status: &Status, now: DateTime<Utc>) -> Vec<String
 
 #[cfg(test)]
 mod tests {
-    use super::super::schedule::{Event, UnitMode, UnitStatus};
+    use super::super::schedule::{BudgetStatus, Event, UnitMode, UnitStatus};
     use super::*;
     use std::collections::BTreeMap;
 
@@ -126,6 +132,18 @@ mod tests {
             units,
             events: vec![Event { ts: now, node: "Shorai-31".into(), text: journal.into() }],
             config_error: None,
+            budget: BudgetStatus {
+                pilote: "energy-manager",
+                source: "energy-manager",
+                retour: None,
+                decision: None,
+                moyenne_w: Some(480.0),
+                donnees_ok: true,
+                stabilisation_s: 0,
+                unites: Vec::new(),
+                regle: Default::default(),
+                applique: Default::default(),
+            },
         }
     }
 
@@ -143,6 +161,7 @@ mod tests {
         assert_eq!(d.message, "Régulation : 12.0 °C < 16 °C → eco");
         assert_eq!(d.donnees.as_ref().unwrap()["room_temp_c"], json!(12.0));
         assert_eq!(d.donnees.as_ref().unwrap()["avg15_w"], json!(480.0));
+        assert_eq!(d.donnees.as_ref().unwrap()["budget_source"], json!("energy-manager"));
         assert_eq!(cmd.type_evenement, TypeEvenement::Commande);
         assert_eq!(cmd.point.as_deref(), Some("toshiba:Shorai-31/preset"));
         assert_eq!(cmd.donnees.as_ref().unwrap()["charge"], json!({"preset": "eco"}));

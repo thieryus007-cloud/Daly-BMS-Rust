@@ -229,6 +229,9 @@ genre = "energie"
 [objets_mqtt.valeurs]
 power_w = "santuario/tasmota/tongou_3BC764/power"
 moy15_regle_w = "santuario/toshiba_rules/status#/avg15_w"
+# Budget (phase 9.2) : entrées du choix d'energy-manager, avant ses commandes du tick (unités en
+# marche, en attente, délestées ; moyenne, mesure, stabilisation) et son choix ; lu par toshiba-budget.
+regle_budget = "santuario/toshiba_rules/status#/budget"
 saison = "santuario/toshiba_rules/status#/season"
 budget_w = "santuario/toshiba_rules/config#/budget_w"
 demarrage_sous_w = "santuario/toshiba_rules/config#/start_below_w"

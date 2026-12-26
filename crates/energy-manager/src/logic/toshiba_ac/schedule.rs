@@ -19,7 +19,13 @@
 //!   par priorité (un à la fois, `settle_min` entre deux changements, seulement si la
 //!   moyenne est sous `start_below_w`) ; au-delà de `budget_w`, arrêt de l'unité `eco50`
 //!   en marche la moins prioritaire — jamais la plus prioritaire en marche — puis
-//!   relance après `shed_min_off_min` quand la moyenne le permet.
+//!   relance après `shed_min_off_min` quand la moyenne le permet. Budget au pilote
+//!   `automatismes` (`toshiba_ac.budget_pilote`, phase 9.2) : l'unité à délester et l'unité à
+//!   démarrer viennent de la décision `toshiba:budget` de home-rules (programme
+//!   `toshiba-budget-programme`) ; stabilisation, arrêt minimal, préparation et délai entre
+//!   deux commandes gardés, et jamais de démarrage tant que la moyenne dépasse le budget. Le
+//!   statut publie les entrées du choix (avant les commandes du tick) et le choix
+//!   d'energy-manager, pour la comparaison en observation.
 //! - Démarrage : réglages (préréglage, puissance, consigne, ventilation) envoyés d'abord
 //!   (unité arrêtée), mise en marche une fois relus (le firmware applique `power` avant
 //!   `preset`/`power_level` dans une même commande) ; repli au bout de
@@ -714,6 +720,77 @@ pub enum Pilotage {
     Retour(String),
 }
 
+/// Décision de budget d'un automatisme (pilote `automatismes` du budget, décision fraîche
+/// d'un automatisme actif : cf. [`super::decision::choisir_budget`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BudgetApplied {
+    /// Unité à délester (appliquée si elle est en marche, en automatique, et stabilisé).
+    pub delester: Option<String>,
+    /// Unité à démarrer (appliquée si elle attend un démarrage, en automatique, et si les
+    /// garde-fous le permettent).
+    pub demarrer: Option<String>,
+    pub raison: String,
+    pub automatisme: Option<String>,
+}
+
+/// Pilotage du budget au tick.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum PilotageBudget {
+    /// Pilote `energy-manager` : son propre choix.
+    #[default]
+    EnergyManager,
+    /// Décision applicable : remplace le choix d'energy-manager.
+    Decision(BudgetApplied),
+    /// Pilote `automatismes` sans décision applicable : retour au choix d'energy-manager.
+    Retour(String),
+}
+
+/// Unité vue par le budget, avant les commandes du tick.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BudgetUnite {
+    pub nom: String,
+    pub priorite: u8,
+    /// Mode automatique (une unité en observation ne reçoit rien et n'est jamais délestée).
+    pub auto: bool,
+    /// `marche` (en marche dans un créneau de marche), `attente` (à démarrer) ou `delestee`
+    /// (arrêt minimal après délestage en cours).
+    pub etat: &'static str,
+}
+
+/// Choix du budget : unité à délester, unité à démarrer, raison de l'attente d'un démarrage.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct BudgetChoix {
+    pub delester: Option<String>,
+    pub demarrer: Option<String>,
+    pub attente: Option<String>,
+}
+
+/// Budget dans le statut : entrées du choix (avant les commandes du tick), choix de la règle
+/// d'energy-manager et choix appliqué.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BudgetStatus {
+    /// `energy-manager` ou `automatismes` (`toshiba_ac.budget_pilote`).
+    pub pilote: &'static str,
+    /// Source du choix appliqué : `automatismes` (décision de home-rules) ou `energy-manager`.
+    pub source: &'static str,
+    /// Raison du retour au choix d'energy-manager (pilote `automatismes`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retour: Option<String>,
+    /// Raison de la décision appliquée et automatisme qui l'a publiée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
+    pub moyenne_w: Option<f64>,
+    pub donnees_ok: bool,
+    /// Secondes de stabilisation restantes avant les commandes du tick.
+    pub stabilisation_s: i64,
+    /// Unités en marche, à démarrer ou délestées, par priorité puis nom.
+    pub unites: Vec<BudgetUnite>,
+    /// Choix de la règle d'energy-manager (appliqué ou non).
+    pub regle: BudgetChoix,
+    /// Choix appliqué à ce tick.
+    pub applique: BudgetChoix,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Event {
     pub ts: DateTime<Utc>,
@@ -735,6 +812,7 @@ pub struct Status {
     pub units: BTreeMap<String, UnitStatus>,
     pub events: Vec<Event>,
     pub config_error: Option<String>,
+    pub budget: BudgetStatus,
 }
 
 /// Commande à publier sur `santuario/toshiba/<node>/command`.
@@ -813,13 +891,28 @@ impl Engine {
         self.tick_pilote(cfg, obs, &BTreeMap::new(), now, local)
     }
 
-    /// Évalue toutes les règles. `pilotage` : unités au pilote `automatismes` (décision
-    /// applicable ou retour aux règles) ; les autres suivent leurs créneaux.
+    /// Comme [`Self::tick_complet`], budget au pilote `energy-manager`.
+    #[cfg(test)]
     pub fn tick_pilote(
         &mut self,
         cfg: &RulesConfig,
         obs: &BTreeMap<String, UnitObs>,
         pilotage: &BTreeMap<String, Pilotage>,
+        now: DateTime<Utc>,
+        local: NaiveDateTime,
+    ) -> (Vec<Cmd>, Status) {
+        self.tick_complet(cfg, obs, pilotage, &PilotageBudget::EnergyManager, now, local)
+    }
+
+    /// Évalue toutes les règles. `pilotage` : unités au pilote `automatismes` (décision
+    /// applicable ou retour aux règles) ; les autres suivent leurs créneaux. `budget` : choix
+    /// de l'unité à délester et de l'unité à démarrer (décision de home-rules ou règle).
+    pub fn tick_complet(
+        &mut self,
+        cfg: &RulesConfig,
+        obs: &BTreeMap<String, UnitObs>,
+        pilotage: &BTreeMap<String, Pilotage>,
+        budget: &PilotageBudget,
         now: DateTime<Utc>,
         local: NaiveDateTime,
     ) -> (Vec<Cmd>, Status) {
@@ -834,6 +927,7 @@ impl Engine {
         // commandes ; les unités en observation sont simulées sans peser sur les autres).
         let mut running: Vec<(u8, String, bool)> = Vec::new();
         let mut to_start: Vec<(u8, String, bool)> = Vec::new();
+        let mut delestees: Vec<(u8, String, bool)> = Vec::new();
         let mut settings: BTreeMap<String, RunSettings> = BTreeMap::new();
         let mut observed: Vec<String> = Vec::new();
 
@@ -1119,6 +1213,7 @@ impl Engine {
                         if let Some(left) = shed_left.filter(|l| *l > 0) {
                             st.shed = true;
                             st.text = format!("Délestée (budget) : relance possible dans {} min", (left + 59) / 60);
+                            delestees.push((rule.priority, node.clone(), auto));
                         } else {
                             st.shed = shed_left.is_some();
                             to_start.push((rule.priority, node.clone(), auto));
@@ -1131,48 +1226,105 @@ impl Engine {
             status.insert(node.clone(), st);
         }
 
-        // ---- Budget : délestage prioritaire sur tout démarrage ----
+        // ---- Budget : entrées du choix, avant les commandes de ce tick ----
         let settled = settle_left_s == 0;
         let over = data_ok && avg.is_some_and(|a| a > cfg.budget_w);
-        let mut changed = false;
         running.sort();
-        // Victime : l'unité automatique en marche la moins prioritaire, jamais la plus
-        // prioritaire de toutes celles en marche.
-        let victim = running
+        to_start.sort();
+        delestees.sort();
+        let mut unites_budget: Vec<BudgetUnite> = [("marche", &running), ("attente", &to_start), ("delestee", &delestees)]
+            .into_iter()
+            .flat_map(|(etat, l)| l.iter().map(move |(p, n, auto)| BudgetUnite { nom: n.clone(), priorite: *p, auto: *auto, etat }))
+            .collect();
+        unites_budget.sort_by(|a, b| (a.priorite, &a.nom).cmp(&(b.priorite, &b.nom)));
+        // Attente d'un démarrage selon la règle (délestage en cours, stabilisation, mesure, seuil).
+        let attente_regle = |delestage: bool| -> Option<String> {
+            if delestage || !settled {
+                Some(format!("attente stabilisation ({} min)", (settle_left_s + 59) / 60))
+            } else if !data_ok {
+                Some("mesure de consommation indisponible".to_string())
+            } else if avg.is_some_and(|a| a >= cfg.start_below_w) {
+                Some(format!("moyenne {:.0} W ≥ {:.0} W", avg.unwrap_or(0.0), cfg.start_below_w))
+            } else {
+                None
+            }
+        };
+        // Choix de la règle. Victime : l'unité automatique en marche la moins prioritaire,
+        // jamais la plus prioritaire de toutes celles en marche ; démarrage : une seule unité,
+        // la plus prioritaire en attente.
+        let victime = running
             .iter()
             .skip(1)
             .rev()
             .find(|(_, _, auto)| *auto)
-            .map(|(_, n, _)| n.clone());
-        if let Some(victim) = victim.filter(|_| over && settled) {
-            let st = status.get_mut(&victim).unwrap();
-            st.shed = true;
-            st.text = format!("Délestée : moyenne {:.0} W > {:.0} W", avg.unwrap_or(0.0), cfg.budget_w);
+            .map(|(_, n, _)| n.clone())
+            .filter(|_| over && settled);
+        let attente = attente_regle(victime.is_some());
+        let regle = BudgetChoix {
+            demarrer: if attente.is_none() {
+                to_start.iter().find(|(_, _, auto)| *auto).map(|(_, n, _)| n.clone())
+            } else {
+                None
+            },
+            delester: victime,
+            attente,
+        };
+        // Choix appliqué : décision de home-rules sous les garde-fous, sinon la règle.
+        let auto_dans = |l: &[(u8, String, bool)], n: &str| l.iter().any(|(_, r, a)| r == n && *a);
+        let applique = match budget {
+            PilotageBudget::Decision(d) => {
+                let delester = d.delester.clone().filter(|n| settled && auto_dans(&running, n));
+                let garde = if delester.is_some() || !settled {
+                    Some(format!("attente stabilisation ({} min)", (settle_left_s + 59) / 60))
+                } else if !data_ok {
+                    Some("mesure de consommation indisponible".to_string())
+                } else if avg.is_some_and(|a| a >= cfg.budget_w) {
+                    Some(format!("garde-fou : moyenne {:.0} W ≥ budget {:.0} W", avg.unwrap_or(0.0), cfg.budget_w))
+                } else {
+                    None
+                };
+                let demarrer = d.demarrer.clone().filter(|n| garde.is_none() && auto_dans(&to_start, n));
+                let attente = if demarrer.is_some() { None } else { Some(garde.unwrap_or_else(|| d.raison.clone())) };
+                BudgetChoix { delester, demarrer, attente }
+            }
+            _ => regle.clone(),
+        };
+
+        // ---- Délestage : prioritaire sur tout démarrage ----
+        let mut changed = false;
+        if let Some(victim) = applique.delester.clone() {
+            let (texte, ev) = match budget {
+                PilotageBudget::Decision(d) => (
+                    format!("Délestée : décision de home-rules ({})", d.raison),
+                    format!(
+                        "Délestage (décision de home-rules : {}) : moyenne 15 min {:.0} W, budget {:.0} W",
+                        d.raison,
+                        avg.unwrap_or(0.0),
+                        cfg.budget_w
+                    ),
+                ),
+                _ => (
+                    format!("Délestée : moyenne {:.0} W > {:.0} W", avg.unwrap_or(0.0), cfg.budget_w),
+                    format!("Délestage : moyenne 15 min {:.0} W > budget {:.0} W", avg.unwrap_or(0.0), cfg.budget_w),
+                ),
+            };
+            if let Some(st) = status.get_mut(&victim) {
+                st.shed = true;
+                st.text = texte;
+            }
             cmds.push(Cmd { node: victim.clone(), payload: CMD_OFF.into() });
             let rt = self.units.entry(victim.clone()).or_default();
             rt.last_cmd_at = Some(now);
             rt.shed_at = Some(now);
             self.last_change = Some(now);
             changed = true;
-            self.event(
-                now,
-                &victim,
-                format!("Délestage : moyenne 15 min {:.0} W > budget {:.0} W", avg.unwrap_or(0.0), cfg.budget_w),
-            );
+            self.event(now, &victim, ev);
         }
 
-        // ---- Démarrage échelonné : une seule unité, la plus prioritaire en attente ----
-        let gate_why = if changed || !settled {
-            Some(format!("attente stabilisation ({} min)", (settle_left_s + 59) / 60))
-        } else if !data_ok {
-            Some("mesure de consommation indisponible".to_string())
-        } else if avg.is_some_and(|a| a >= cfg.start_below_w) {
-            Some(format!("moyenne {:.0} W ≥ {:.0} W", avg.unwrap_or(0.0), cfg.start_below_w))
-        } else {
-            None
-        };
-        to_start.sort();
-        // Unités en observation : ce qu'elles feraient, sans bloquer les automatiques.
+        // ---- Démarrage échelonné : une seule unité ----
+        // Unités en observation : ce qu'elles feraient selon la règle, sans bloquer les
+        // automatiques.
+        let gate_why = attente_regle(changed);
         for (_, node, _) in to_start.iter().filter(|(_, _, auto)| !*auto) {
             let label = settings.get(node).map(RunSettings::label).unwrap_or_default();
             let text = match &gate_why {
@@ -1187,41 +1339,50 @@ impl Engine {
             }
         }
         let to_start: Vec<(u8, String, bool)> = to_start.into_iter().filter(|(_, _, auto)| *auto).collect();
-        if let Some((_, node, _)) = to_start.first().cloned() {
+        let cible = applique.demarrer.clone().or_else(|| to_start.first().map(|(_, n, _)| n.clone()));
+        if let Some(node) = cible {
             let o = obs.get(&node).cloned().unwrap_or_default();
             let rs = settings.get(&node).cloned().unwrap_or_default();
             let label = rs.label();
             let prep = rs.diff(&o);
-            let gate_why = gate_why.clone();
+            let demarrer = applique.demarrer.is_some();
+            let can = self.can_cmd(&node, now);
             let st = status.get_mut(&node).unwrap();
-            match gate_why {
-                Some(why) => st.text = format!("Démarrage en attente : {why}"),
-                None if self.can_cmd(&node, now) => {
-                    let prep_since = self.units.get(&node).and_then(|r| r.prep_since);
-                    let prep_timed_out = prep_since.is_some_and(|t| (now - t).num_seconds() >= PREP_TIMEOUT_S);
-                    if prep.is_empty() || prep_timed_out {
-                        cmds.push(Cmd { node: node.clone(), payload: rs.start_cmd() });
-                        let rt = self.units.entry(node.clone()).or_default();
-                        rt.last_cmd_at = Some(now);
-                        rt.prep_since = None;
-                        rt.shed_at = None;
-                        self.last_change = Some(now);
-                        st.text = format!("Mise en marche envoyée ({label})");
-                        self.event(now, &node, format!("Mise en marche {label}"));
-                    } else {
-                        cmds.push(Cmd { node: node.clone(), payload: serde_json::Value::Object(prep).to_string() });
-                        let rt = self.units.entry(node.clone()).or_default();
-                        rt.last_cmd_at = Some(now);
-                        rt.prep_since.get_or_insert(now);
-                        st.text = format!("Préparation des réglages avant mise en marche ({label})");
-                        self.event(now, &node, format!("Préparation avant mise en marche ({label})"));
-                    }
+            if !demarrer {
+                st.text = format!("Démarrage en attente : {}", applique.attente.clone().unwrap_or_default());
+            } else if can {
+                let prep_since = self.units.get(&node).and_then(|r| r.prep_since);
+                let prep_timed_out = prep_since.is_some_and(|t| (now - t).num_seconds() >= PREP_TIMEOUT_S);
+                let par = match budget {
+                    PilotageBudget::Decision(_) => " (décision de home-rules)",
+                    _ => "",
+                };
+                if prep.is_empty() || prep_timed_out {
+                    cmds.push(Cmd { node: node.clone(), payload: rs.start_cmd() });
+                    let rt = self.units.entry(node.clone()).or_default();
+                    rt.last_cmd_at = Some(now);
+                    rt.prep_since = None;
+                    rt.shed_at = None;
+                    self.last_change = Some(now);
+                    st.text = format!("Mise en marche envoyée ({label})");
+                    self.event(now, &node, format!("Mise en marche {label}{par}"));
+                } else {
+                    cmds.push(Cmd { node: node.clone(), payload: serde_json::Value::Object(prep).to_string() });
+                    let rt = self.units.entry(node.clone()).or_default();
+                    rt.last_cmd_at = Some(now);
+                    rt.prep_since.get_or_insert(now);
+                    st.text = format!("Préparation des réglages avant mise en marche ({label})");
+                    self.event(now, &node, format!("Préparation avant mise en marche ({label}){par}"));
                 }
-                None => st.text = "Mise en marche en cours".into(),
+            } else {
+                st.text = "Mise en marche en cours".into();
             }
-            for (_, other, _) in to_start.iter().skip(1) {
+            for (_, other, _) in to_start.iter().filter(|(_, n, _)| *n != node) {
                 if let Some(s) = status.get_mut(other) {
-                    s.text = "Démarrage en attente : une unité plus prioritaire démarre d'abord".into();
+                    s.text = match budget {
+                        PilotageBudget::Decision(d) => format!("Démarrage en attente : décision de home-rules ({})", d.raison),
+                        _ => "Démarrage en attente : une unité plus prioritaire démarre d'abord".into(),
+                    };
                 }
             }
         }
@@ -1239,6 +1400,27 @@ impl Engine {
             units: status,
             events: self.events.iter().cloned().collect(),
             config_error: None,
+            budget: BudgetStatus {
+                pilote: if *budget == PilotageBudget::EnergyManager { "energy-manager" } else { "automatismes" },
+                source: if matches!(budget, PilotageBudget::Decision(_)) { "automatismes" } else { "energy-manager" },
+                retour: match budget {
+                    PilotageBudget::Retour(why) => Some(why.clone()),
+                    _ => None,
+                },
+                decision: match budget {
+                    PilotageBudget::Decision(d) => Some(match &d.automatisme {
+                        Some(n) => format!("{} ({n})", d.raison),
+                        None => d.raison.clone(),
+                    }),
+                    _ => None,
+                },
+                moyenne_w: avg.map(|a| (a * 10.0).round() / 10.0),
+                donnees_ok: data_ok,
+                stabilisation_s: settle_left_s,
+                unites: unites_budget,
+                regle,
+                applique,
+            },
         };
         (cmds, status)
     }
@@ -2009,5 +2191,142 @@ mod tests {
         let mut bad = c.clone();
         bad.units.get_mut("Shorai-32").unwrap().slots[1].reg_sensor = Some("moyenne".into());
         assert!(bad.validate().is_err());
+    }
+
+    fn budget(delester: Option<&str>, demarrer: Option<&str>) -> PilotageBudget {
+        PilotageBudget::Decision(BudgetApplied {
+            delester: delester.map(String::from),
+            demarrer: demarrer.map(String::from),
+            raison: "décision d'essai".into(),
+            automatisme: Some("toshiba-budget-programme".into()),
+        })
+    }
+
+    #[test]
+    fn budget_status_gives_inputs_before_the_commands_and_the_rule_choice() {
+        let c = active(RulesConfig::default());
+        let mut e = Engine::default();
+        let t0 = utc("2026-12-12 20:00");
+        feed(&mut e, t0, 1200.0);
+        let both = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(true, "eco", 50, t0)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, t0)),
+        ]);
+        let (cmds, st) = e.tick(&c, &both, t0, local("2026-12-12 20:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-31".into(), payload: CMD_OFF.into() }]);
+        let b = &st.budget;
+        assert_eq!((b.pilote, b.source, b.retour.as_deref(), b.decision.as_deref()), ("energy-manager", "energy-manager", None, None));
+        assert_eq!(b.stabilisation_s, 0, "entrées d'avant les commandes du tick");
+        assert_eq!(st.settle_left_s, 900, "statut d'après les commandes");
+        assert_eq!((b.moyenne_w, b.donnees_ok), (Some(1200.0), true));
+        let vus: Vec<(&str, u8, bool, &str)> = b.unites.iter().map(|u| (u.nom.as_str(), u.priorite, u.auto, u.etat)).collect();
+        assert_eq!(vus, vec![("Shorai-32", 1, true, "marche"), ("Shorai-31", 2, true, "marche")]);
+        assert_eq!(b.regle.delester.as_deref(), Some("Shorai-31"));
+        assert_eq!(b.regle.demarrer, None);
+        assert!(b.regle.attente.as_deref().unwrap().contains("stabilisation"));
+        assert_eq!(b.applique, b.regle);
+        let json = serde_json::to_value(&st).unwrap();
+        assert_eq!(json["budget"]["unites"][0]["etat"], "marche");
+        assert!(json["budget"].get("retour").is_none());
+
+        // 20 min plus tard : la 31 est en arrêt minimal, la 32 tourne, sous le budget.
+        let t1 = t0 + Duration::minutes(20);
+        feed(&mut e, t1, 500.0);
+        let obs1 = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(false, "eco", 50, t1)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, t1)),
+        ]);
+        let (_, st) = e.tick(&c, &obs1, t1, local("2026-12-12 20:20"));
+        let etats: Vec<(&str, &str)> = st.budget.unites.iter().map(|u| (u.nom.as_str(), u.etat)).collect();
+        assert_eq!(etats, vec![("Shorai-32", "marche"), ("Shorai-31", "delestee")]);
+        assert_eq!((st.budget.regle.delester.clone(), st.budget.regle.demarrer.clone()), (None, None));
+    }
+
+    #[test]
+    fn budget_decision_names_the_units_and_the_guards_stay() {
+        let c = active(RulesConfig::default());
+        let t0 = utc("2026-12-12 20:00");
+        let both = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(true, "eco", 50, t0)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, t0)),
+        ]);
+        // La décision peut délester une autre unité que la règle (ici la plus prioritaire).
+        let mut e = Engine::default();
+        feed(&mut e, t0, 1200.0);
+        let (cmds, st) = e.tick_complet(&c, &both, &BTreeMap::new(), &budget(Some("Shorai-32"), None), t0, local("2026-12-12 20:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-32".into(), payload: CMD_OFF.into() }]);
+        assert!(st.units["Shorai-32"].shed);
+        assert!(st.units["Shorai-32"].text.contains("décision de home-rules"));
+        assert!(st.events[0].text.contains("décision de home-rules"));
+        assert_eq!((st.budget.pilote, st.budget.source), ("automatismes", "automatismes"));
+        assert_eq!(st.budget.decision.as_deref(), Some("décision d'essai (toshiba-budget-programme)"));
+        assert_eq!(st.budget.regle.delester.as_deref(), Some("Shorai-31"), "choix de la règle publié à côté");
+        assert_eq!(st.budget.applique.delester.as_deref(), Some("Shorai-32"));
+        // Garde-fou : stabilisation après un changement, aucun autre délestage.
+        let t1 = t0 + Duration::minutes(5);
+        feed(&mut e, t1, 1200.0);
+        let mut obs1 = both.clone();
+        obs1.insert("Shorai-32".into(), unit(false, "eco", 50, t1));
+        obs1.insert("Shorai-31".into(), unit(true, "eco", 50, t1));
+        let (cmds, _) = e.tick_complet(&c, &obs1, &BTreeMap::new(), &budget(Some("Shorai-31"), None), t1, local("2026-12-12 20:05"));
+        assert!(cmds.is_empty(), "stabilisation gardée");
+        // Une unité qui n'est pas en marche n'est jamais délestée.
+        let mut e = Engine::default();
+        feed(&mut e, t0, 1200.0);
+        let (cmds, _) = e.tick_complet(&c, &both, &BTreeMap::new(), &budget(Some("Shorai-33"), None), t0, local("2026-12-12 20:00"));
+        assert!(cmds.is_empty());
+
+        // Démarrage : l'unité nommée, même moins prioritaire.
+        let s0 = utc("2026-12-12 17:00");
+        let off = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(false, "eco", 50, s0)),
+            ("Shorai-32".to_string(), unit(false, "eco", 50, s0)),
+        ]);
+        let mut e = Engine::default();
+        feed(&mut e, s0, 13.0);
+        let (cmds, st) = e.tick_complet(&c, &off, &BTreeMap::new(), &budget(None, Some("Shorai-31")), s0, local("2026-12-12 17:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-31".into(), payload: CMD_START.into() }]);
+        assert!(st.units["Shorai-32"].text.contains("décision de home-rules"));
+        assert_eq!(st.budget.regle.demarrer.as_deref(), Some("Shorai-32"));
+        // Aucune unité à démarrer selon la décision : rien, même si la règle démarrerait.
+        let mut e = Engine::default();
+        feed(&mut e, s0, 13.0);
+        let (cmds, st) = e.tick_complet(&c, &off, &BTreeMap::new(), &budget(None, None), s0, local("2026-12-12 17:00"));
+        assert!(cmds.is_empty());
+        assert_eq!(st.units["Shorai-32"].text, "Démarrage en attente : décision d'essai");
+        // Garde-fou : jamais de démarrage au-dessus du budget.
+        let mut e = Engine::default();
+        feed(&mut e, s0, 950.0);
+        let (cmds, st) = e.tick_complet(&c, &off, &BTreeMap::new(), &budget(None, Some("Shorai-32")), s0, local("2026-12-12 17:00"));
+        assert!(cmds.is_empty());
+        assert!(st.units["Shorai-32"].text.contains("garde-fou : moyenne 950 W ≥ budget 900 W"));
+        // Garde-fou : mesure indisponible.
+        let mut e = Engine::default();
+        let (cmds, _) = e.tick_complet(&c, &off, &BTreeMap::new(), &budget(None, Some("Shorai-32")), s0, local("2026-12-12 17:00"));
+        assert!(cmds.is_empty());
+        // Préparation gardée : réglages d'abord, puis mise en marche.
+        let mut e = Engine::default();
+        feed(&mut e, s0, 13.0);
+        let prep = BTreeMap::from([("Shorai-32".to_string(), unit(false, "standard", 100, s0))]);
+        let (cmds, _) = e.tick_complet(&c, &prep, &BTreeMap::new(), &budget(None, Some("Shorai-32")), s0, local("2026-12-12 17:00"));
+        assert_eq!(cmds[0].payload, CMD_PREP);
+    }
+
+    #[test]
+    fn budget_retour_follows_the_rule() {
+        let c = active(RulesConfig::default());
+        let t0 = utc("2026-12-12 20:00");
+        let both = BTreeMap::from([
+            ("Shorai-31".to_string(), unit(true, "eco", 50, t0)),
+            ("Shorai-32".to_string(), unit(true, "eco", 50, t0)),
+        ]);
+        let mut e = Engine::default();
+        feed(&mut e, t0, 1200.0);
+        let retour = PilotageBudget::Retour("décision de home-rules absente".into());
+        let (cmds, st) = e.tick_complet(&c, &both, &BTreeMap::new(), &retour, t0, local("2026-12-12 20:00"));
+        assert_eq!(cmds, vec![Cmd { node: "Shorai-31".into(), payload: CMD_OFF.into() }]);
+        assert_eq!((st.budget.pilote, st.budget.source), ("automatismes", "energy-manager"));
+        assert_eq!(st.budget.retour.as_deref(), Some("décision de home-rules absente"));
+        assert_eq!(st.units["Shorai-31"].text, "Délestée : moyenne 1200 W > 900 W", "texte de la règle inchangé");
     }
 }

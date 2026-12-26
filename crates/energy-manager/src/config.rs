@@ -613,6 +613,12 @@ pub struct ToshibaAcConfig {
     /// automatique aux règles. Garde-fous gardés dans les deux cas. Rechargeable à chaud.
     #[serde(default)]
     pub pilotes: std::collections::BTreeMap<String, crate::logic::water_heater::decision::Pilote>,
+    /// Pilote du budget (phase 9.2) : `energy-manager` (son choix de l'unité à délester et de
+    /// l'unité à démarrer, défaut) ou `automatismes` (décision `toshiba:budget` de home-rules,
+    /// lue sur `decision_prefix` + `budget`, mêmes règles de fraîcheur, sinon retour automatique ;
+    /// garde-fous gardés). Rechargeable à chaud.
+    #[serde(default)]
+    pub budget_pilote: crate::logic::water_heater::decision::Pilote,
     /// Préfixe du sujet MQTT de la décision d'une unité (lu au démarrage : abonnement aux
     /// unités de `zones` et de `pilotes`).
     #[serde(default = "default_toshiba_decision_prefix")]
@@ -643,6 +649,12 @@ impl ToshibaAcConfig {
         Ok(())
     }
 
+    /// Sujet de la décision de budget de home-rules (`toshiba:budget`), lu dans tous les cas
+    /// (l'interrupteur `budget_pilote` se recharge à chaud).
+    pub fn budget_topic(&self) -> String {
+        format!("{}budget", self.decision_prefix)
+    }
+
     /// Sujets des décisions de home-rules : une par unité de `zones` et de `pilotes`.
     pub fn decision_topics(&self) -> Vec<String> {
         let mut unites: Vec<&String> = self.zones.iter().chain(self.pilotes.keys()).collect();
@@ -671,6 +683,7 @@ impl Default for ToshibaAcConfig {
             rules_enabled: false,
             tasmota_id: default_toshiba_tasmota_id(),
             pilotes: Default::default(),
+            budget_pilote: Default::default(),
             decision_prefix: default_toshiba_decision_prefix(),
             decision_max_age_secs: default_toshiba_decision_max_age_secs(),
         }
@@ -842,6 +855,11 @@ mod toshiba_pilotage_tests {
         assert_eq!(c.pilotes.get("Shorai-32"), Some(&Pilote::Automatismes));
         c.validate_pilotage().unwrap();
         assert!(parse("pilotes = { Shorai-33 = \"automatismes\" }").validate_pilotage().is_err(), "unité hors zones");
+        assert_eq!(c.budget_pilote, Pilote::EnergyManager, "budget : choix d'energy-manager par défaut");
+        let b = parse("budget_pilote = \"automatismes\"");
+        assert_eq!(b.budget_pilote, Pilote::Automatismes);
+        assert_eq!(b.budget_topic(), "santuario/home-rules/decision/toshiba:budget");
+        assert!(!b.decision_topics().contains(&b.budget_topic()), "le budget n'est pas une unité");
         assert!(parse("decision_max_age_secs = 30").validate_pilotage().is_err());
         assert!(parse("decision_prefix = \"santuario/+/toshiba:\"").validate_pilotage().is_err());
         assert!(toml::from_str::<ToshibaAcConfig>("pilotes = { Shorai-32 = \"auto\" }").is_err(), "valeur inconnue refusée");

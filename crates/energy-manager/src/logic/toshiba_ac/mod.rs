@@ -18,6 +18,10 @@
 //!   `santuario/home-rules/decision/toshiba:<unité>` ; appliquée à la place du créneau pour
 //!   les unités au pilote `automatismes` (`toshiba_ac.pilotes`, rechargeable à chaud), si elle
 //!   est fraîche et vient d'un automatisme actif, sinon retour automatique aux règles.
+//! - **Budget de home-rules** (phase 9.2) : décision `toshiba:budget` (unité à délester, unité
+//!   à démarrer) lue sur `santuario/home-rules/decision/toshiba:budget`, appliquée à la place
+//!   du choix d'energy-manager si `toshiba_ac.budget_pilote` = `automatismes` (rechargeable à
+//!   chaud), mêmes règles de fraîcheur, garde-fous gardés.
 //!
 //! La logique est **pure et testée** dans [`rules`] et [`schedule`] ; cette boucle ne
 //! fait que l'alimenter et publier. Modèle : `logic/deye_command` (tick + MQTT dans un
@@ -43,7 +47,7 @@ use rules::{
     parse_presence_zone, parse_zone, presence_command_json, snapshot_from_payload,
     PresenceControl, PresencePayload, ToshibaStatePayload,
 };
-use schedule::{Engine, Pilotage, RulesConfig, UnitObs};
+use schedule::{Engine, Pilotage, PilotageBudget, RulesConfig, UnitObs};
 
 /// Configuration des règles (retenue, écrite par la page /dashboard/toshiba).
 pub const RULES_CONFIG_TOPIC: &str = "santuario/toshiba_rules/config";
@@ -70,12 +74,14 @@ pub fn rules_subscriptions(cfg: &ToshibaAcConfig) -> Vec<String> {
     if !cfg.tasmota_id.is_empty() {
         v.push(format!("tele/{}/SENSOR", cfg.tasmota_id));
     }
-    // Décisions de home-rules (appliquées aux unités au pilote `automatismes`).
+    // Décisions de home-rules (appliquées aux unités au pilote `automatismes`) et décision de
+    // budget (appliquée si `budget_pilote` = `automatismes`).
     v.extend(cfg.decision_topics());
+    v.push(cfg.budget_topic());
     v
 }
 
-/// `partage` : la même section, rechargeable à chaud (`pilotes`, `decision_max_age_secs`),
+/// `partage` : la même section, rechargeable à chaud (`pilotes`, `budget_pilote`, `decision_max_age_secs`),
 /// lue à chaque évaluation des règles.
 pub async fn spawn(
     cfg: ToshibaAcConfig,
@@ -137,6 +143,20 @@ fn pilotage(
         .collect()
 }
 
+/// Pilotage du budget : décision de home-rules applicable, retour au choix d'energy-manager,
+/// ou pilote `energy-manager`.
+fn pilotage_budget(
+    cfg: &ToshibaAcConfig,
+    d: Option<&decision::DecisionBudget>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> PilotageBudget {
+    match decision::choisir_budget(cfg.budget_pilote, d, now, cfg.decision_max_age_secs) {
+        Ok(d) => PilotageBudget::Decision(d.applied()),
+        Err(Some(why)) => PilotageBudget::Retour(why),
+        Err(None) => PilotageBudget::EnergyManager,
+    }
+}
+
 async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
     let mut rx = bus.subscribe_mqtt();
     let mut control = PresenceControl::default();
@@ -158,6 +178,11 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
     let mut refusees: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     // Source de chaque unité au pilote `automatismes` au tick précédent : changement journalisé.
     let mut sources: BTreeMap<String, &'static str> = BTreeMap::new();
+    // Décision de budget de home-rules, refus déjà signalé, source au tick précédent.
+    let budget_topic = cfg.budget_topic();
+    let mut decision_budget: Option<decision::DecisionBudget> = None;
+    let mut budget_refusee = false;
+    let mut source_budget: &'static str = "energy-manager";
 
     loop {
         tokio::select! {
@@ -185,7 +210,28 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                 let Some(rc) = rules_cfg.as_ref() else { continue };
                 let now = chrono::Utc::now();
                 let local = chrono::Local::now().naive_local();
-                let pil = pilotage(&*partage.read().await, &decisions, now);
+                let (pil, pb) = {
+                    let partagee = partage.read().await;
+                    (pilotage(&partagee, &decisions, now), pilotage_budget(&partagee, decision_budget.as_ref(), now))
+                };
+                let src = match &pb {
+                    PilotageBudget::Decision(_) => "automatismes",
+                    PilotageBudget::Retour(_) => "retour",
+                    PilotageBudget::EnergyManager => "energy-manager",
+                };
+                if src != source_budget {
+                    match &pb {
+                        PilotageBudget::Decision(a) => info!(
+                            "toshiba_ac budget : pilote automatismes — décision de home-rules appliquée (automatisme {})",
+                            a.automatisme.as_deref().unwrap_or("?")
+                        ),
+                        PilotageBudget::Retour(why) => {
+                            warn!("toshiba_ac budget : pilote automatismes — retour au choix d'energy-manager ({why})")
+                        }
+                        PilotageBudget::EnergyManager => info!("toshiba_ac budget : pilote energy-manager — choix d'energy-manager"),
+                    }
+                    source_budget = src;
+                }
                 for unite in pil.keys().chain(sources.keys()).cloned().collect::<std::collections::BTreeSet<_>>() {
                     let source = match pil.get(&unite) {
                         Some(Pilotage::Decision(_)) => "automatismes",
@@ -210,7 +256,7 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                         sources.insert(unite, source);
                     }
                 }
-                let (cmds, mut status) = engine.tick_pilote(rc, &obs, &pil, now, local);
+                let (cmds, mut status) = engine.tick_complet(rc, &obs, &pil, &pb, now, local);
                 status.config_error = rules_cfg_error.clone();
                 for c in cmds {
                     info!("toshiba_ac[{}] règle → commande {}", c.node, c.payload);
@@ -263,6 +309,29 @@ async fn run(cfg: ToshibaAcConfig, partage: Arc<RwLock<ToshibaAcConfig>>, bus: A
                 }
 
                 if cfg.rules_enabled {
+                    // 1a) Décision de budget de home-rules : un message vide ou illisible efface
+                    //     la précédente (rien d'inconnu n'est appliqué).
+                    if msg.topic == budget_topic {
+                        if msg.payload.is_empty() {
+                            decision_budget = None;
+                        } else {
+                            match decision::parse_budget(&msg.payload, &cfg.zones) {
+                                Ok(d) => {
+                                    budget_refusee = false;
+                                    decision_budget = Some(d);
+                                }
+                                Err(e) => {
+                                    decision_budget = None;
+                                    // Une fois jusqu'à la prochaine décision lisible.
+                                    if !budget_refusee {
+                                        budget_refusee = true;
+                                        warn!("toshiba_ac budget : décision de home-rules ignorée ({e})");
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // 1b) Décision de home-rules : un message vide ou illisible efface la
                     //     précédente (rien d'inconnu n'est appliqué).
                     if decision_topics.contains(&msg.topic) {
