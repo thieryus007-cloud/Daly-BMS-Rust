@@ -644,7 +644,8 @@ programme `chauffe-eau-programme` actif) :
   sa table : écart = mode voulu, plafonné par le verrou, différent de `regle_mode` ; voyant
   « seuils d'energy-manager identiques » = curseurs du programme égaux à `seuils`.
 
-**Seuils de la règle** (`seuils_pilote`, rechargeable à chaud) : les cinq seuils réglés par
+**Seuils de la règle** (`seuils_pilote`, rechargeable à chaud ; en service : `automatismes`,
+programme `chauffe-eau-programme` actif) : les cinq seuils réglés par
 les curseurs du programme `chauffe-eau-programme` (`soc_min_pct`, `irradiance_min_wm2`,
 `temp_max_c`, `turbo_soc_enter_pct`, `turbo_soc_exit_pct`) :
 - `energy-manager` (défaut) : ceux du fichier de configuration ;
