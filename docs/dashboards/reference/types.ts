@@ -54,7 +54,7 @@ export interface Objet {
   protege: boolean;           // jamais d'arrêt depuis l'interface
   intermittent: boolean;      // souvent coupé à l'interrupteur : jamais une anomalie
   masque: boolean;            // caché des écrans, visible dans Appareils
-  page: string | null;        // page existante de l'appareil (URL complète)
+  page: string | null;        // page existante de l'appareil (« :8092/… », hôte ajouté par la page)
 }
 export interface PointDef {
   cle: string;                // « on »

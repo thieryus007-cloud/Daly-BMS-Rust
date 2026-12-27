@@ -543,7 +543,7 @@ manquent à 00:05, ils sont redemandés à 01:00 et à 06:00.
 | `points[].historique` | `serie` si `source.serie` existe ; `evenements` pour `matter:*`, `ble:*`, `toshiba:*/temp_piece_c`, `musique:enceinte/lecture` ; sinon `null` |
 | `objets[].protege` | configuration `[commandes] proteges` **ou** `protege` amont |
 | `objets[].intermittent`, `masque` | configuration, puis préférences |
-| `objets[].page` | `http://<hôte>:8092/#/appareils?appareil=<id>`, identifiant encodé |
+| `objets[].page` | `:8092/#/appareils?appareil=<id>`, identifiant encodé ; la page y ajoute son propre hôte |
 
 ### `points`
 

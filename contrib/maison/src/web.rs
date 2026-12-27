@@ -1,0 +1,316 @@
+//! Serveur HTTP : flux, routes de lecture, préférences, interface. En-têtes et règles d'écriture :
+//! docs/dashboards/01-architecture.md § 11 et 12.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use chrono::{Days, NaiveDate};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use tower::ServiceExt;
+use tower_http::compression::CompressionLayer;
+use tower_http::services::ServeDir;
+
+use crate::direct::{self, analyser};
+use crate::horloge::{jour, maintenant_ms};
+use crate::preferences::{self, Ecriture};
+use crate::releves::Maison;
+use crate::{energie, VERSION};
+
+const FLUX_MAX: usize = 24;
+const CORPS_MAX: usize = 32 * 1024;
+type Etat = State<Arc<Maison>>;
+
+/// Toute erreur est une phrase en français.
+pub struct Erreur(StatusCode, String);
+impl IntoResponse for Erreur {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"erreur": self.1}))).into_response()
+    }
+}
+fn erreur(code: StatusCode, message: impl Into<String>) -> Erreur {
+    Erreur(code, message.into())
+}
+fn interne(e: anyhow::Error) -> Erreur {
+    tracing::error!("{e:#}");
+    erreur(StatusCode::INTERNAL_SERVER_ERROR, "Le service a rencontré une erreur.")
+}
+
+pub fn routeur(m: Arc<Maison>) -> Router {
+    let api = Router::new()
+        .route("/direct", get(flux))
+        .route("/direct/{id}/sujets", post(sujets))
+        .route("/etat", get(etat))
+        .route("/instantane", get(instantane))
+        .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences()) }))
+        .route("/preferences/{cle}", put(ecrire_preference))
+        .route("/energie/jours", get(energie_jours));
+    Router::new()
+        .nest("/api/v1/maison", api)
+        .route("/socle/design-tokens.css", get(|| async { statique("text/css; charset=utf-8", socle::interface::JETONS_CSS.as_bytes()) }))
+        .route("/socle/inter.woff2", get(|| async { statique("font/woff2", socle::interface::POLICE_WOFF2) }))
+        .fallback(fichier)
+        .layer(CompressionLayer::new())
+        .layer(DefaultBodyLimit::max(CORPS_MAX))
+        .layer(middleware::from_fn(garder))
+        .with_state(m)
+}
+
+/// Hôte de la requête, sans le port, s'il a une forme normale.
+fn hote(h: &HeaderMap) -> Option<&str> {
+    let complet = h.get(header::HOST)?.to_str().ok()?;
+    let nom = complet.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(complet, |x| x.0);
+    (!nom.is_empty() && nom.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')).then_some(nom)
+}
+
+/// Une page d'un autre site ne peut rien écrire ici.
+fn ecriture_permise(h: &HeaderMap) -> Result<(), &'static str> {
+    let lire = |n: &str| h.get(n).and_then(|x| x.to_str().ok());
+    if lire("x-santuario") != Some("1") {
+        return Err("En-tête X-Santuario attendu.");
+    }
+    if let Some(o) = lire("origin") {
+        if o.split_once("://").map(|x| x.1) != lire("host") {
+            return Err("Demande venue d'un autre site : refusée.");
+        }
+    }
+    Ok(())
+}
+
+/// Règles d'écriture à l'entrée, en-têtes de sécurité à la sortie.
+async fn garder(r: Request, suite: Next) -> Response {
+    let cadre = hote(r.headers()).map_or("'none'".to_string(), |h| format!("http://{h}:8080"));
+    let refus = (!matches!(*r.method(), Method::GET | Method::HEAD)).then(|| ecriture_permise(r.headers()).err()).flatten();
+    let mut rep = match refus {
+        Some(e) => erreur(StatusCode::FORBIDDEN, e).into_response(),
+        None => suite.run(r).await,
+    };
+    let csp = format!(
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src {cadre}; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'"
+    );
+    let h = rep.headers_mut();
+    h.insert(header::CONTENT_SECURITY_POLICY, csp.parse().expect("CSP"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    h.insert("permissions-policy", HeaderValue::from_static("camera=(), geolocation=()"));
+    h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
+    rep
+}
+
+fn statique(genre: &'static str, octets: &'static [u8]) -> Response {
+    ([(header::CONTENT_TYPE, genre), (header::CACHE_CONTROL, "public, max-age=3600")], octets).into_response()
+}
+
+// ── Flux direct ───────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct Sujets {
+    #[serde(default)]
+    sujets: String,
+}
+
+async fn flux(State(m): Etat, Query(d): Query<Sujets>) -> Result<Response, Erreur> {
+    let s = analyser(&d.sujets).map_err(|e| erreur(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    if m.magasin.pages() >= FLUX_MAX {
+        return Err(erreur(StatusCode::SERVICE_UNAVAILABLE, "Trop d’écrans ouverts."));
+    }
+    let vie = KeepAlive::new().interval(Duration::from_secs(15)).event(Event::default().event("battement").data("{}"));
+    let mut r = Sse::new(direct::flux(m.magasin.clone(), s, VERSION)).keep_alive(vie).into_response();
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
+    Ok(r)
+}
+
+async fn sujets(State(m): Etat, Path(id): Path<u64>, Json(d): Json<Sujets>) -> Result<StatusCode, Erreur> {
+    let s = analyser(&d.sujets).map_err(|e| erreur(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    if m.magasin.changer(id, s) { Ok(StatusCode::NO_CONTENT) } else { Err(erreur(StatusCode::NOT_FOUND, "Flux inconnu : à rouvrir.")) }
+}
+
+async fn instantane(State(m): Etat, Query(d): Query<Sujets>) -> Result<Json<Value>, Erreur> {
+    let s = analyser(&d.sujets).map_err(|e| erreur(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    let doc = |s| m.magasin.dernier(s).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    Ok(Json(s.into_iter().map(|s| (s.to_string(), doc(s))).collect::<Map<_, _>>().into()))
+}
+
+// ── État, préférences, énergie ────────────────────────────────────────────────────────────
+
+async fn etat(State(m): Etat) -> Response {
+    let base = m.base.faire(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))).await.is_ok();
+    let code = if base && m.prete() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    let j = json!({
+        "service": "santuario-maison", "commit": VERSION, "demarre_ts": m.demarre_ts, "commandes": m.config.commandes.actives,
+        "pages": m.magasin.pages(), "sources": m.amont.resume(),
+    });
+    (code, Json(j)).into_response()
+}
+
+#[derive(Deserialize)]
+struct NouvellePreference {
+    version: i64,
+    valeur: Value,
+}
+
+async fn ecrire_preference(State(m): Etat, Path(cle): Path<String>, Json(n): Json<NouvellePreference>) -> Result<Response, Erreur> {
+    preferences::controler(&cle, &n.valeur).map_err(|e| erreur(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    match preferences::ecrire(&m.base, &cle, n.version, &n.valeur).await.map_err(interne)? {
+        Ecriture::Faite(v) => {
+            m.poser_preferences(preferences::lire(&m.base).await.map_err(interne)?);
+            Ok(Json(json!({"version": v})).into_response())
+        }
+        Ecriture::Conflit(p) => Ok((StatusCode::CONFLICT, Json(json!({"erreur": "La liste a changé sur un autre écran.", "version": p.version, "valeur": p.valeur}))).into_response()),
+    }
+}
+
+#[derive(Deserialize)]
+struct Periode {
+    debut: Option<NaiveDate>,
+    fin: Option<NaiveDate>,
+    format: Option<String>,
+}
+
+async fn energie_jours(State(m): Etat, Query(p): Query<Periode>) -> Result<Response, Erreur> {
+    let auj = jour(maintenant_ms());
+    let fin = p.fin.unwrap_or(auj).min(auj);
+    let debut = p.debut.unwrap_or(fin - Days::new(6));
+    if debut > fin || (fin - debut).num_days() > 366 {
+        return Err(erreur(StatusCode::UNPROCESSABLE_ENTITY, "Période attendue : 367 jours au plus, dans l’ordre."));
+    }
+    let mut jours = energie::lire(&m.base, debut, fin).await.map_err(interne)?;
+    if fin == auj {
+        // Un amont muet n'empêche pas de lire les jours gardés.
+        jours.extend(m.jour_en_cours().await.ok());
+    }
+    if p.format.as_deref() == Some("csv") {
+        let nom = format!("attachment; filename=\"{}\"", energie::nom_csv(minuit_ms(debut)));
+        return Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, nom)], energie::csv(&jours)).into_response());
+    }
+    Ok(Json(json!({"jours": jours})).into_response())
+}
+
+fn minuit_ms(j: NaiveDate) -> i64 {
+    crate::horloge::minuit(j) * 1000
+}
+
+// ── Interface ─────────────────────────────────────────────────────────────────────────────
+
+/// Fichier de l'interface ; toute autre adresse sans extension est un écran, donc `index.html`.
+async fn fichier(State(m): Etat, r: Request) -> Response {
+    let chemin = r.uri().path().to_string();
+    let absent = || erreur(StatusCode::NOT_FOUND, "Adresse inconnue.").into_response();
+    if !matches!(*r.method(), Method::GET | Method::HEAD) || chemin == "/api" || chemin.starts_with("/api/") || chemin.starts_with("/socle/") {
+        return absent();
+    }
+    let ui = &m.config.http.ui;
+    if !chemin.rsplit('/').next().unwrap_or("").contains('.') {
+        return match tokio::fs::read(ui.join("index.html")).await {
+            Ok(page) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], page).into_response(),
+            Err(_) => erreur(StatusCode::SERVICE_UNAVAILABLE, "Interface absente.").into_response(),
+        };
+    }
+    let mut rep = ServeDir::new(ui).append_index_html_on_directories(false).oneshot(r).await.into_response();
+    if rep.status() == StatusCode::NOT_FOUND {
+        return absent();
+    }
+    let duree = if chemin.starts_with("/assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+    rep.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(duree));
+    rep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::Base;
+    use std::future::IntoFuture;
+
+    async fn service(nom: &str) -> (String, Arc<Maison>, reqwest::Client) {
+        let ui = std::env::temp_dir().join(format!("maison-ui-{}-{nom}", std::process::id()));
+        std::fs::create_dir_all(ui.join("assets")).unwrap();
+        std::fs::write(ui.join("index.html"), "<!doctype html>écran").unwrap();
+        std::fs::write(ui.join("assets/a-1.js"), "x".repeat(4000)).unwrap();
+        let mut c = crate::config::essai();
+        c.http.ui = ui;
+        c.amont.daly = "http://127.0.0.1:9".into();
+        (c.amont.home_rules, c.amont.energy_manager) = (c.amont.daly.clone(), c.amont.daly.clone());
+        let m = Maison::nouvelle(c, Base::memoire()).await.unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(axum::serve(l, routeur(m.clone())).into_future());
+        (base, m, reqwest::Client::new())
+    }
+
+    #[tokio::test]
+    async fn fichiers_ecrans_et_en_tetes() {
+        let (b, _, c) = service("fichiers").await;
+        let lire = |p: &str| c.get(format!("{b}{p}")).header("accept-encoding", "gzip").send();
+        for p in ["/", "/pieces/etage-3-chambre-2", "/energie"] {
+            let r = lire(p).await.unwrap();
+            assert_eq!((r.status().as_u16(), &r.headers()["cache-control"]), (200, &HeaderValue::from_static("no-cache")), "{p}");
+            let csp = r.headers()["content-security-policy"].to_str().unwrap().to_string();
+            assert!(csp.contains("frame-src http://127.0.0.1:8080;") && csp.starts_with("default-src 'self'"), "{csp}");
+            assert_eq!((&r.headers()["x-content-type-options"], &r.headers()["referrer-policy"]), (&HeaderValue::from_static("nosniff"), &HeaderValue::from_static("same-origin")));
+        }
+        let r = lire("/assets/a-1.js").await.unwrap();
+        assert!(r.headers()["cache-control"].to_str().unwrap().contains("immutable") && r.headers()["content-encoding"] == "gzip");
+        assert_eq!(lire("/socle/inter.woff2").await.unwrap().headers()["content-type"], "font/woff2");
+        for p in ["/api/v1/maison/inconnu", "/api/x", "/absent.js", "/../../config.toml", "/socle/autre.css"] {
+            let r = lire(p).await.unwrap();
+            // Le client simplifie « /../.. » : reste une adresse inconnue.
+            assert_eq!(r.status(), 404, "{p}");
+            assert_eq!(r.headers()["content-type"], "application/json", "{p}");
+        }
+        assert_eq!(lire("/api/v1/maison/etat").await.unwrap().status(), 503, "aucun relevé n'a abouti");
+    }
+
+    #[tokio::test]
+    async fn flux_ni_compresse_ni_garde() {
+        let (b, m, c) = service("flux").await;
+        let ouvrir = || c.get(format!("{b}/api/v1/maison/direct?sujets=points")).header("accept-encoding", "gzip").send();
+        let r = ouvrir().await.unwrap();
+        assert_eq!((r.headers()["content-type"].to_str().unwrap(), r.headers()["cache-control"].to_str().unwrap()), ("text/event-stream", "no-store"));
+        assert!(!r.headers().contains_key("content-encoding"));
+        assert_eq!(c.get(format!("{b}/api/v1/maison/direct?sujets=x")).send().await.unwrap().status(), 422);
+        let mut ouverts = vec![r];
+        while ouverts.len() < FLUX_MAX {
+            ouverts.push(ouvrir().await.unwrap());
+        }
+        assert_eq!((m.magasin.pages(), ouvrir().await.unwrap().status().as_u16()), (FLUX_MAX, 503));
+    }
+
+    #[tokio::test]
+    async fn ecritures_protegees_et_preferences() {
+        let (b, m, c) = service("ecritures").await;
+        let u = format!("{b}/api/v1/maison/preferences/favoris");
+        let corps = json!({"version": 0, "valeur": ["matter:2"]});
+        assert_eq!(c.put(&u).json(&corps).send().await.unwrap().status(), 403, "sans en-tête");
+        assert_eq!(c.put(&u).header("x-santuario", "1").header("origin", "http://ailleurs").json(&corps).send().await.unwrap().status(), 403);
+        let ici = |v: Value| c.put(&u).header("x-santuario", "1").header("origin", &b).json(&v).send();
+        let r = ici(corps.clone()).await.unwrap();
+        assert_eq!((r.status().as_u16(), r.json::<Value>().await.unwrap()), (200, json!({"version": 1})));
+        let r = ici(corps).await.unwrap();
+        assert_eq!(r.status(), 409);
+        assert_eq!(r.json::<Value>().await.unwrap()["valeur"], json!(["matter:2"]));
+        assert_eq!(ici(json!({"version": 1, "valeur": "x"})).await.unwrap().status(), 422);
+        assert_eq!(ici(json!({"version": 1, "valeur": ["x".repeat(40_000)]})).await.unwrap().status(), 413);
+        assert_eq!(m.preferences()["favoris"].version, 1);
+    }
+
+    #[tokio::test]
+    async fn jours_d_energie() {
+        let (b, m, c) = service("jours").await;
+        m.base.faire(|c| c.execute("INSERT INTO energie_jour VALUES('2026-12-24','pv_kwh',22.47,1),('2026-12-24','perdu_kwh',NULL,1)", [])).await.unwrap();
+        let lire = |q: &str| c.get(format!("{b}/api/v1/maison/energie/jours?{q}")).send();
+        let j: Value = lire("debut=2026-12-01&fin=2026-12-25").await.unwrap().json().await.unwrap();
+        assert_eq!(j, json!({"jours": [{"jour": "2026-12-24", "complet": true, "valeurs": {"pv_kwh": 22.47, "perdu_kwh": null}}]}));
+        let r = lire("debut=2026-12-01&fin=2026-12-25&format=csv").await.unwrap();
+        assert!(r.headers()["content-disposition"].to_str().unwrap().contains("energie-2026-12.csv"));
+        assert!(r.text().await.unwrap().contains("2026-12-24;oui;;22,470"));
+        assert_eq!(lire("debut=2024-01-01&fin=2026-12-25").await.unwrap().status(), 422);
+    }
+}

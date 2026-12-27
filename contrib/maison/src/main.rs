@@ -1,0 +1,87 @@
+//! santuario-maison : tableaux de bord de la maison (docs/PLAN-dashboards-maison.md).
+//!
+//! Réunit ce que daly-bms-server, home-rules et energy-manager publient déjà, le met en forme pour les
+//! écrans et le pousse aux pages ouvertes. Ne décide de rien et n'écrit que dans sa propre base.
+
+mod amont;
+mod base;
+// Référence éprouvée, branchée au lot 3a.
+#[allow(dead_code)]
+mod commandes;
+mod config;
+mod direct;
+mod energie;
+mod eveil;
+mod horloge;
+mod preferences;
+mod releves;
+mod sujets;
+mod web;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Commit du binaire : une page ouverte le voit changer et propose de se recharger.
+pub const VERSION: &str = match option_env!("SANTUARIO_COMMIT") {
+    Some(c) => c,
+    None => "dev",
+};
+const AIDE: &str = "santuario-maison --config FICHIER\n  --config FICHIER   configuration TOML (différences avec config.example.toml)\n  --version          version";
+
+fn arguments() -> Result<PathBuf, String> {
+    let mut args = std::env::args().skip(1);
+    let mut config = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--config" => config = Some(PathBuf::from(args.next().ok_or("--config sans fichier")?)),
+            "--version" => {
+                println!("santuario-maison {} ({VERSION})", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "-h" | "--help" | "--aide" => {
+                println!("{AIDE}");
+                std::process::exit(0);
+            }
+            autre => return Err(format!("argument inconnu : {autre}")),
+        }
+    }
+    config.ok_or_else(|| "--config manquant".into())
+}
+
+async fn arret() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
+    let chemin = arguments().map_err(|e| anyhow::anyhow!("{e}\n{AIDE}"))?;
+    let config = config::Config::lire(&chemin)?;
+    let base = base::Base::ouvrir(&config.donnees.fichier)?;
+    let ecoute = tokio::net::TcpListener::bind(&config.http.ecoute).await?;
+    tracing::info!("version {VERSION}, écoute sur http://{}, commandes {}", config.http.ecoute, if config.commandes.actives { "actives" } else { "désactivées" });
+    let mqtt = config.mqtt.actif;
+    let m = releves::Maison::nouvelle(config, base).await?;
+    tokio::spawn(m.clone().tenir());
+    tokio::spawn(m.clone().tenir_energie());
+    if mqtt {
+        tokio::spawn(eveil::ecouter(m.clone()));
+    }
+    // Un flux ouvert ne finit jamais seul : l'arrêt ne l'attend pas plus d'une seconde.
+    let delai = async {
+        arret().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    tokio::select! {
+        r = async { axum::serve(ecoute, web::routeur(m)).with_graceful_shutdown(arret()).await } => r?,
+        _ = delai => {}
+    }
+    // Les écritures sont transactionnelles : rien à perdre.
+    std::process::exit(0);
+}

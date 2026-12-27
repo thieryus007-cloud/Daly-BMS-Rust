@@ -1,0 +1,38 @@
+[Unit]
+Description=santuario-maison : tableaux de bord de la maison
+After=network-online.target mosquitto-broker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=santuario-maison
+Group=santuario-maison
+ExecStart=/usr/local/bin/santuario-maison --config /etc/santuario-maison/config.toml
+Restart=on-failure
+RestartSec=10
+Environment=RUST_LOG=info
+# Seule écriture : la base, dans /var/lib/santuario-maison.
+StateDirectory=santuario-maison
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# Un écran ne doit jamais gêner les services de l'énergie.
+Nice=5
+CPUQuota=100%
+MemoryMax=300M
+OOMScoreAdjust=600
+
+[Install]
+WantedBy=multi-user.target

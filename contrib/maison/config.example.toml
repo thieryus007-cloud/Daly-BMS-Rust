@@ -1,0 +1,130 @@
+# santuario-maison : valeurs par défaut, embarquées dans le binaire (docs/dashboards/01-architecture.md § 4).
+# Le fichier du Pi5, /etc/santuario-maison/config.toml, ne contient que ce qui diffère.
+
+[http]
+ecoute = "0.0.0.0:8100"
+ui = "/usr/local/share/santuario-maison/ui"
+
+[donnees]
+fichier = "/var/lib/santuario-maison/maison.db"
+jours_commandes = 90
+
+[amont]
+daly = "http://127.0.0.1:8080"
+home_rules = "http://127.0.0.1:8092"
+energy_manager = "http://127.0.0.1:8081"
+delai_ms = 4000            # par requête
+jours_brut = 7             # profondeur des courbes ; 60 quand l'historique sera sur le NVMe
+
+[mqtt]                     # lecture seule : réveille les relevés, ne publie jamais
+actif = true               # faux : relevés à leur cadence, sans réveil
+hote = "127.0.0.1"
+port = 1883
+client_id = "santuario-maison"   # propre au service, jamais celui d'un autre
+
+[commandes]
+actives = false            # lecture seule ; vrai à partir du lot 3
+proteges = ["matter:8", "matter:25"]
+pausables = []             # identifiants d'automatismes ; rempli au lot 6
+reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-programme",
+             "shorai-31-programme", "shorai-32-programme", "shorai-33-programme",
+             "toshiba-reglages-programme"]
+
+[maison]
+intermittents = ["matter:6"]     # souvent coupée à l'interrupteur : jamais une anomalie
+favoris = ["matter:2", "matter:7", "toshiba:Shorai-32", "lg:chauffe-eau", "musique:enceinte", "matter:21"]
+masques = []
+capacite_wh = 66500
+reserve_pct = 20
+
+# Genre d'un objet quand celui de home-rules ne convient pas à l'écran (02-donnees.md § 2).
+[maison.genres]
+"matter:20" = "climat"           # Thingy:53 : home-rules y voit son voyant
+"et112:7" = "solaire"
+"toshiba:budget" = "energie"
+
+# Noms courts des zones (02-donnees.md § 3).
+[maison.zones]
+etage-4-cuisine = "Cuisine 4"
+etage-4-salle-de-bain = "Bain 4"
+etage-4-chambre-1 = "Chambre 4-1"
+etage-4-chambre-2 = "Chambre 4-2"
+etage-3-cuisine = "Cuisine 3"
+etage-3-salle-de-bain = "Bain 3"
+etage-3-couloir = "Couloir 3"
+etage-2-cuisine = "Cuisine 2"
+etage-2-salle-de-bain = "Bain 2"
+etage-2-chambre = "Chambre ét. 2"
+etage-1-sejour = "Séjour 1"
+etage-1-salle-de-bain = "Bain 1"
+cantina-sejour = "Cantina"
+
+# Étage à côté duquel la coupe place une zone extérieure.
+[maison.exterieurs]
+escalier-1 = "etage-1"
+escalier-2 = "etage-2"
+escalier-3 = "etage-3"
+jardin-4 = "etage-4"
+jardin-3 = "etage-3"
+jardin-2 = "etage-2"
+
+# Noms courts des objets, par identifiant ou par nom du registre (02-donnees.md § 4). Sans entrée :
+# nom court de la zone, ou nom du registre coupé à 14 caractères.
+[maison.courts]
+"matter:3" = "Lave-linge"
+"matter:25" = "Congélateur P3"
+"matter:28" = "Molette B2"
+"matter:26" = "Nanoleaf"
+"matter:21" = "Bouilloire"
+"matter:8" = "Frigo 3"
+"toshiba:Shorai-31" = "Shorai-31"
+"toshiba:Shorai-32" = "Shorai-32"
+"toshiba:Shorai-33" = "Shorai-33"
+"matter:5" = "Bouton ch. 1"
+"matter:27" = "Molette B1"
+"matter:20" = "Entrée"
+"matter:29" = "Molette B3"
+"XIAO-DOOR A6F1" = "Porte séjour 1"
+"XIAO-DOOR 499C" = "Porte ch. 2"
+"BTHome sensor E818 Unit # 01" = "Capteur E818"
+"lg:chauffe-eau" = "Eau chaude"
+"matter:24" = "P4"
+"matter:22" = "P1"
+"matter:23" = "P2"
+"bms:1" = "360 Ah"
+"bms:2" = "320 Ah"
+"bms:3" = "620 Ah"
+"victron:smartshunt" = "Batterie"
+"victron:mppt" = "Chargeurs"
+"victron:multiplus" = "MultiPlus"
+"victron:inverter-rs" = "Inverter RS"
+"energie:bilan" = "Bilan"
+"et112:7" = "Micro-ond."
+"et112:8" = "Compteur"
+"et112:9" = "Compteur AC-2"
+"ats:chint" = "Commutateur"
+"shelly:1" = "DEYE"
+"deye:relais" = "Coupure DEYE"
+"tasmota:2" = "Départ 2"
+"tasmota:3" = "Général"
+"tasmota:4" = "AC-4"
+"tasmota:5" = "Départ 5"
+"tasmota:7" = "Départ DEYE"
+"tasmota:8" = "Départ 8"
+"tasmota:9" = "Départ 9"
+"tasmota:10" = "Départ 10"
+"toshiba:budget" = "Clim, total"
+"capteur:irradiance" = "Ensoleillement"
+"matter:17" = "Escalier 3"
+"musique:enceinte" = "Enceinte"
+
+# Compteurs des agrégats journaliers (02-donnees.md § 7). `matter:` : numéros de nœud ; `tasmota` :
+# numéros de départ.
+[maison.energie]
+eau = 6                    # départ tasmota du chauffe-eau
+clim = 1                   # départ tasmota de l'unité extérieure
+electro = [3, 21]          # prises Matter : lave-linge, bouilloire
+froid = [8, 25]            # prises Matter : réfrigérateur, congélateur
+prises = [3, 8, 21, 22, 23, 24, 25]
+departs = [2, 3, 4, 5, 7, 8, 9, 10]
+champs = [273, 288, 290, 291, 292]   # chargeurs solaires qui ont des panneaux

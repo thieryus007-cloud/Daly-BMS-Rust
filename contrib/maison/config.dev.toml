@@ -1,0 +1,16 @@
+# Développement sur le PC : la vraie maison en lecture seule, sans MQTT. Ne jamais activer les commandes ici :
+# elles agiraient sur la vraie maison.
+[http]
+ecoute = "127.0.0.1:8100"
+ui = "ui/dist"
+
+[donnees]
+fichier = "dev-maison.db"
+
+[amont]
+daly = "http://192.168.1.141:8080"
+home_rules = "http://192.168.1.141:8092"
+energy_manager = "http://192.168.1.141:8081"
+
+[mqtt]
+actif = false

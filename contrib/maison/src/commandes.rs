@@ -1,0 +1,345 @@
+//! Commandes de l'interface : traduit la demande d'une page en requêtes vers le service qui
+//! possède l'appareil, et dit à quoi reconnaître que l'appareil a obéi. Aucune autre partie du
+//! service n'écrit vers un appareil.
+//!
+//! Fichier de référence éprouvé : à copier dans `contrib/maison/src/commandes.rs`.
+//! Déroulement d'une commande : docs/dashboards/01-architecture.md § 7.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Demande {
+    pub objet: String,
+    pub cle: String,
+    pub valeur: Value,
+    pub id_client: String,
+}
+
+/// Service amont, selon le propriétaire de l'appareil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Amont {
+    Daly,
+    HomeRules,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Requete {
+    pub amont: Amont,
+    pub methode: &'static str,
+    pub chemin: String,
+    pub corps: Value,
+}
+
+/// Relecture attendue ; sans aucune, la réponse 2xx du service amont vaut confirmation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attendu {
+    pub point: String,
+    /// Champ d'un point de type objet (« /suspended »).
+    pub pointeur: Option<&'static str>,
+    pub valeur: Value,
+    pub tolerance: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    /// Envoyées dans l'ordre ; la première qui échoue arrête tout.
+    pub requetes: Vec<Requete>,
+    pub attendus: Vec<Attendu>,
+    pub delai: Duration,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refus {
+    /// 403 : `commandes = false` dans la configuration.
+    Desactivees,
+    /// 403 : appareil toujours alimenté.
+    Protege(String),
+    /// 422 : commande inconnue ou valeur hors plage.
+    Invalide(String),
+}
+
+/// Ce que le service sait au moment de la demande (configuration et derniers relevés).
+#[derive(Default)]
+pub struct Contexte {
+    pub actives: bool,
+    pub proteges: HashSet<String>,
+    /// Points commandables d'après le registre : « matter:2/on ».
+    pub commandables: HashSet<String>,
+    /// Lampes en couleur : celles dont le registre a un point « hue_deg » (les autres n'ont que du blanc).
+    pub en_couleur: HashSet<String>,
+    /// Climatiseurs dont la règle est en service et non suspendue.
+    pub regle_active: HashSet<String>,
+    /// Automatismes que l'interface peut mettre en pause, et ceux dont elle change les réglages.
+    pub pausables: HashSet<String>,
+    pub reglables: HashSet<String>,
+    pub volume_max: f64,
+}
+
+fn invalide<T>(m: impl Into<String>) -> Result<T, Refus> {
+    Err(Refus::Invalide(m.into()))
+}
+fn nombre(v: &Value, min: f64, max: f64, quoi: &str) -> Result<f64, Refus> {
+    match v.as_f64().filter(|x| (min..=max).contains(x)) {
+        Some(x) => Ok(x),
+        None => invalide(format!("{quoi} : {v} refusé ({min} à {max})")),
+    }
+}
+fn booleen(v: &Value, quoi: &str) -> Result<bool, Refus> {
+    v.as_bool().map_or_else(|| invalide(format!("{quoi} : vrai ou faux attendu")), Ok)
+}
+fn texte<'a>(v: &'a Value, permis: &[&str], quoi: &str) -> Result<&'a str, Refus> {
+    match v.as_str().filter(|s| permis.contains(s)) {
+        Some(s) => Ok(s),
+        None => invalide(format!("{quoi} : {v} refusé ({})", permis.join(", "))),
+    }
+}
+fn egal(point: String, valeur: Value, tolerance: f64) -> Attendu {
+    Attendu { point, pointeur: None, valeur, tolerance }
+}
+fn poster(amont: Amont, chemin: String, corps: Value) -> Requete {
+    Requete { amont, methode: "POST", chemin, corps }
+}
+
+pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
+    if !c.actives {
+        return Err(Refus::Desactivees);
+    }
+    let (famille, id) = d.objet.split_once(':').unwrap_or((d.objet.as_str(), ""));
+    let point = format!("{}/{}", d.objet, d.cle);
+    let v = &d.valeur;
+    let s = Duration::from_secs;
+    match (famille, d.cle.as_str()) {
+        // ── Matter : lampes et prises. Marche et arrêt explicites, jamais « basculer ». ──
+        ("matter", "on" | "brightness_pct" | "color_temp_k" | "couleur") => {
+            let permise = if d.cle == "couleur" { c.en_couleur.contains(&d.objet) } else { c.commandables.contains(&point) };
+            if !permise {
+                return invalide(format!("{point} n'est pas commandable"));
+            }
+            let (corps, attendus) = match d.cle.as_str() {
+                "on" => {
+                    let marche = booleen(v, "marche")?;
+                    if !marche && c.proteges.contains(&d.objet) {
+                        return Err(Refus::Protege(d.objet.clone()));
+                    }
+                    (json!({"action": if marche { "on" } else { "off" }}), vec![egal(point, json!(marche), 0.0)])
+                }
+                "brightness_pct" => {
+                    let x = nombre(v, 1.0, 100.0, "luminosité")?;
+                    (json!({"action": "brightness", "value": x}), vec![egal(point, json!(x), 2.0)])
+                }
+                "color_temp_k" => {
+                    let x = nombre(v, 1000.0, 10_000.0, "teinte de blanc")?;
+                    (json!({"action": "color_temp", "value": x}), vec![egal(point, json!(x), 60.0)])
+                }
+                _ => {
+                    let hue = nombre(&v["hue"], 0.0, 360.0, "teinte")?;
+                    let saturation = nombre(&v["saturation"], 0.0, 100.0, "saturation")?;
+                    (json!({"action": "color", "hue": hue, "saturation": saturation}), vec![])
+                }
+            };
+            let requete = poster(Amont::Daly, format!("/api/v1/matter/nodes/{id}/command"), corps);
+            Ok(Plan { requetes: vec![requete], attendus, delai: s(8) })
+        }
+
+        // ── Climatiseurs : la règle est suspendue AVANT le réglage, sinon elle l'annule. ──
+        ("toshiba", "reglage") => {
+            let champs = v.as_object().filter(|o| !o.is_empty());
+            let Some(champs) = champs else { return invalide("réglage vide") };
+            let mut corps = Map::new();
+            let mut attendus = Vec::new();
+            for (k, x) in champs {
+                let champ = match k.as_str() {
+                    "power" => booleen(x, "marche").map(|_| "power")?,
+                    "target_temp" => nombre(x, 17.0, 30.0, "consigne").map(|_| "target_temp")?,
+                    "pwr_level" if [50, 75, 100].iter().any(|n| x.as_i64() == Some(*n)) => "power_level",
+                    "mode" | "preset" | "fan" | "swing" if x.is_string() => k.as_str(),
+                    _ => return invalide(format!("réglage {k} : {x} refusé")),
+                };
+                corps.insert(champ.to_string(), x.clone());
+                attendus.push(egal(format!("{}/{k}", d.objet), x.clone(), 0.0));
+            }
+            let mut requetes = Vec::new();
+            if c.regle_active.contains(&d.objet) {
+                requetes.push(poster(Amont::Daly, format!("/api/v1/toshiba/rules/{id}/suspend"), json!({"mode": "next_slot"})));
+            }
+            requetes.push(poster(Amont::Daly, format!("/api/v1/toshiba/{id}/command"), Value::Object(corps)));
+            Ok(Plan { requetes, attendus, delai: s(30) })
+        }
+        ("toshiba", "suspension") => {
+            let mode = texte(v, &["next_slot", "none"], "suspension")?;
+            let valeur = if mode == "none" { Value::Null } else { json!(mode) };
+            let attendu = Attendu { point: format!("{}/regle", d.objet), pointeur: Some("/suspended"), valeur, tolerance: 0.0 };
+            let requete = poster(Amont::Daly, format!("/api/v1/toshiba/rules/{id}/suspend"), json!({"mode": mode}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![attendu], delai: s(12) })
+        }
+
+        // ── Enceinte (relais de home-rules, en-tête X-Santuario ajouté à l'envoi). ──
+        ("musique", action) => {
+            let (nom, corps, attendus) = match action {
+                "lecture" => {
+                    let joue = booleen(v, "lecture")?;
+                    (if joue { "reprendre" } else { "pause" }, json!({}), vec![egal(point, json!(joue), 0.0)])
+                }
+                "volume" => {
+                    let x = nombre(v, 0.0, c.volume_max, "volume")?.round();
+                    ("volume", json!({"volume": x as i64}), vec![egal(point, json!(x as i64), 0.0)])
+                }
+                "piste" => (texte(v, &["suivant", "precedent"], "piste")?, json!({}), vec![]),
+                "jouer" | "ensuite" | "ajouter" if v.is_object() => (action, v.clone(), vec![]),
+                _ => return invalide(format!("musique : {action} refusé")),
+            };
+            let requete = poster(Amont::HomeRules, format!("/musique/api/v1/musique/lecteur/{nom}"), corps);
+            Ok(Plan { requetes: vec![requete], attendus, delai: s(8) })
+        }
+
+        // ── Automatismes : pause des graphes permis, réglages des programmes permis. ──
+        ("automatisme", "etat") => {
+            let etat = texte(v, &["actif", "inactif"], "état")?;
+            if !c.pausables.contains(id) {
+                return invalide(format!("{id} ne se met pas en pause d'ici"));
+            }
+            let requete = poster(Amont::HomeRules, format!("/api/automatismes/{id}/etat"), json!({"etat": etat}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
+        ("automatisme", cle) if cle.starts_with("consigne:") => {
+            let bloc = &cle["consigne:".len()..];
+            if !c.reglables.contains(id) || bloc.len() != 36 || !bloc.chars().all(|x| x.is_ascii_hexdigit() || x == '-') {
+                return invalide(format!("réglage {id} {bloc} refusé"));
+            }
+            let requete = Requete {
+                amont: Amont::HomeRules,
+                methode: "PUT",
+                chemin: format!("/api/automatismes/{id}/consignes/{bloc}"),
+                corps: json!({"valeur": v}),
+            };
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
+
+        // ── Alarmes : acquitter, mettre en sommeil pour une durée bornée, réveiller. ──
+        ("alarme", "reveiller") => {
+            let Some(silence) = v["silence"].as_i64().filter(|x| *x > 0) else { return invalide("alarme : silence attendu") };
+            let requete = poster(Amont::Daly, format!("/api/v1/alerts/silences/{silence}/expire"), json!({}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
+        ("alarme", "acquitter" | "sommeil") => {
+            let (Some(regle), Some(instance)) = (v["regle"].as_str(), v["instance"].as_str()) else {
+                return invalide("alarme : règle et instance attendues");
+            };
+            let corps = if d.cle == "acquitter" {
+                json!({"regle": regle, "instance": instance})
+            } else {
+                let duree = nombre(&v["duree_s"], 300.0, 604_800.0, "durée")? as i64;
+                json!({"regle": regle, "instance": instance, "duree_s": duree, "motif": "Mise en sommeil depuis le tableau de bord"})
+            };
+            let requete = poster(Amont::Daly, format!("/api/v1/alerts/etat/{}", d.cle), corps);
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
+
+        _ => invalide(format!("commande inconnue : {point}")),
+    }
+}
+
+/// L'appareil a-t-il obéi ? `relu` : dernière valeur du point.
+pub fn obei(a: &Attendu, relu: &Value) -> bool {
+    let relu = a.pointeur.map_or(Some(relu), |p| relu.pointer(p));
+    match (a.valeur.as_f64(), relu.and_then(Value::as_f64)) {
+        (Some(voulu), Some(x)) => (voulu - x).abs() <= a.tolerance + 1e-6,
+        _ => relu.unwrap_or(&Value::Null) == &a.valeur,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contexte() -> Contexte {
+        let l = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        Contexte {
+            actives: true,
+            proteges: l(&["matter:8", "matter:25"]),
+            commandables: l(&["matter:2/on", "matter:2/brightness_pct", "matter:2/color_temp_k", "matter:8/on", "matter:25/on"]),
+            en_couleur: l(&["matter:26"]),
+            regle_active: l(&["toshiba:Shorai-31"]),
+            pausables: l(&["veilleuse-nanoleaf"]),
+            reglables: l(&["chauffe-eau-programme"]),
+            volume_max: 15.0,
+        }
+    }
+    fn demander(objet: &str, cle: &str, valeur: Value) -> Result<Plan, Refus> {
+        preparer(&Demande { objet: objet.into(), cle: cle.into(), valeur, id_client: "t".into() }, &contexte())
+    }
+
+    #[test]
+    fn un_appareil_protege_ne_s_arrete_jamais() {
+        for o in ["matter:8", "matter:25"] {
+            assert_eq!(demander(o, "on", json!(false)), Err(Refus::Protege(o.into())));
+            assert!(demander(o, "on", json!(true)).is_ok());
+            for v in [json!("toggle"), json!("off"), json!(0), Value::Null] {
+                assert!(matches!(demander(o, "on", v), Err(Refus::Invalide(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn lampe() {
+        let p = demander("matter:2", "brightness_pct", json!(82)).unwrap();
+        assert_eq!(p.requetes, vec![poster(Amont::Daly, "/api/v1/matter/nodes/2/command".into(), json!({"action": "brightness", "value": 82.0}))]);
+        assert!(obei(&p.attendus[0], &json!(80.7)) && !obei(&p.attendus[0], &json!(60)) && !obei(&p.attendus[0], &Value::Null));
+        for v in [json!(0), json!(101), json!("82")] {
+            assert!(demander("matter:2", "brightness_pct", v).is_err());
+        }
+        let bleu = json!({"hue": 220, "saturation": 60});
+        assert_eq!(demander("matter:26", "couleur", bleu.clone()).unwrap().requetes[0].corps["action"], "color");
+        assert!(demander("matter:2", "couleur", bleu).is_err(), "lampe blanche");
+        assert!(demander("matter:19", "on", json!(true)).is_err(), "jamais vue : aucun point commandable");
+    }
+
+    #[test]
+    fn la_regle_est_suspendue_avant_le_reglage() {
+        let v = json!({"mode": "heat", "target_temp": 21, "pwr_level": 75});
+        let p = demander("toshiba:Shorai-31", "reglage", v.clone()).unwrap();
+        let chemins: Vec<_> = p.requetes.iter().map(|r| r.chemin.as_str()).collect();
+        assert_eq!(chemins, ["/api/v1/toshiba/rules/Shorai-31/suspend", "/api/v1/toshiba/Shorai-31/command"]);
+        assert_eq!(p.requetes[0].corps, json!({"mode": "next_slot"}));
+        assert_eq!(p.requetes[1].corps, json!({"mode": "heat", "target_temp": 21, "power_level": 75}));
+        assert_eq!(p.attendus.len(), 3);
+        assert_eq!(demander("toshiba:Shorai-33", "reglage", v).unwrap().requetes.len(), 1, "règle déjà suspendue ou absente");
+        for v in [json!({}), json!({"target_temp": 31}), json!({"pwr_level": 60}), json!({"ota": true}), json!(true)] {
+            assert!(demander("toshiba:Shorai-31", "reglage", v).is_err());
+        }
+        let p = demander("toshiba:Shorai-31", "suspension", json!("none")).unwrap();
+        assert!(obei(&p.attendus[0], &json!({"suspended": null})) && !obei(&p.attendus[0], &json!({"suspended": "next_slot"})));
+        assert!(demander("toshiba:Shorai-31", "suspension", json!("manual")).is_err(), "jamais sans limite de durée");
+    }
+
+    #[test]
+    fn automatismes_et_alarmes() {
+        assert!(demander("automatisme:veilleuse-nanoleaf", "etat", json!("inactif")).is_ok());
+        assert!(demander("automatisme:surveillance-froid", "etat", json!("inactif")).is_err());
+        let bloc = "0a1b2c3d-0000-4000-8000-0123456789ab";
+        let p = demander("automatisme:chauffe-eau-programme", &format!("consigne:{bloc}"), json!(60)).unwrap();
+        assert_eq!((p.requetes[0].methode, &p.requetes[0].corps), ("PUT", &json!({"valeur": 60})));
+        assert!(demander("automatisme:deye-reglages-programme", &format!("consigne:{bloc}"), json!(51)).is_err());
+        assert!(demander("automatisme:chauffe-eau-programme", "consigne:../etat", json!(1)).is_err());
+        let v = json!({"regle": "r", "instance": "i", "duree_s": 3600});
+        assert_eq!(demander("alarme", "sommeil", v).unwrap().requetes[0].corps["duree_s"], 3600);
+        assert!(demander("alarme", "sommeil", json!({"regle": "r", "instance": "i"})).is_err(), "durée obligatoire");
+        assert_eq!(demander("alarme", "reveiller", json!({"silence": 12})).unwrap().requetes[0].chemin, "/api/v1/alerts/silences/12/expire");
+        assert!(demander("alarme", "reveiller", json!({"silence": "../routage"})).is_err());
+    }
+
+    #[test]
+    fn rien_d_autre_ne_passe() {
+        for (o, k) in [("ats:chint", "source"), ("tasmota:3", "relais"), ("shelly:1", "canal1_relais"), ("bms:1", "charge_autorisee"), ("lg:chauffe-eau", "mode"), ("garage", "porte")] {
+            assert!(matches!(demander(o, k, json!(true)), Err(Refus::Invalide(_))), "{o}/{k}");
+        }
+        assert!(demander("musique:enceinte", "volume", json!(16)).is_err());
+        let eteint = Contexte { actives: false, ..contexte() };
+        let d = Demande { objet: "matter:2".into(), cle: "on".into(), valeur: json!(true), id_client: "t".into() };
+        assert_eq!(preparer(&d, &eteint), Err(Refus::Desactivees));
+    }
+}

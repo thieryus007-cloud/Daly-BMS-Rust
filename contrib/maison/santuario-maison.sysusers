@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-maison.conf — utilisateur système des tableaux de bord
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-maison - "santuario-maison (tableaux de bord)" - /usr/sbin/nologin

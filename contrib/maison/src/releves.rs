@@ -1,0 +1,298 @@
+//! Relevés des services actuels. Chaque route a deux cadences : rapide quand un écran affiche un de ses
+//! sujets, lente sinon. Un message MQTT avance le relevé suivant (docs/dashboards/01-architecture.md § 6).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use serde_json::json;
+
+use crate::amont::{Amont, Source, SOURCES};
+use crate::base::Base;
+use crate::config::Config;
+use crate::direct::{Magasin, Sujet};
+use crate::energie::{self, JourEnergie};
+use crate::horloge::maintenant_ms;
+use crate::preferences::Preferences;
+use crate::sujets::{self, Amonts, Doc};
+
+pub struct Route {
+    pub cle: &'static str,
+    source: Source,
+    chemin: &'static str,
+    /// Sujets qui en dépendent : (sujet, cadence affichée, cadence de repos), en secondes.
+    pour: &'static [(Sujet, i64, i64)],
+    /// Filtres MQTT qui réveillent ce relevé.
+    pub eveil: &'static [&'static str],
+}
+
+const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'static [(Sujet, i64, i64)], eveil: &'static [&'static str]) -> Route {
+    Route { cle, source, chemin, pour, eveil }
+}
+
+pub const ROUTES: &[Route] = &[
+    // `points` a besoin des définitions : le registre passe en premier.
+    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600)], &[]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
+    route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600)], &[]),
+    route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600)], &[]),
+    route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
+];
+
+const TIC_MS: u64 = 100;
+/// Le service amont doit avoir traité le même message avant qu'on le relise.
+const REBOND_MS: i64 = 200;
+const ECART_MIN_MS: i64 = 400;
+const REPRISE_MS: i64 = 5_000;
+const MUETTE_MS: i64 = 15_000;
+const JOUR_MS: i64 = 300_000;
+
+#[derive(Clone, Copy, Default)]
+struct Suivi {
+    essai: i64,
+    echec: bool,
+    en_cours: bool,
+    reveil: Option<i64>,
+}
+
+pub struct Maison {
+    pub config: Config,
+    pub amont: Amont,
+    pub magasin: Arc<Magasin>,
+    pub base: Base,
+    pub demarre_ts: i64,
+    amonts: RwLock<Amonts>,
+    suivis: Mutex<Vec<Suivi>>,
+    publication: Mutex<()>,
+    releve: AtomicBool,
+    jour: tokio::sync::Mutex<Option<(i64, JourEnergie)>>,
+}
+
+/// Faut-il relever cette route maintenant ?
+fn due(s: &Suivi, cadence_ms: i64, ts: i64) -> bool {
+    if s.en_cours {
+        return false;
+    }
+    let cadence = if s.echec { cadence_ms.min(REPRISE_MS) } else { cadence_ms };
+    ts - s.essai >= cadence || (s.reveil.is_some_and(|r| ts >= r) && ts - s.essai >= ECART_MIN_MS)
+}
+
+/// Filtre MQTT : « + » pour un niveau, « # » pour la suite.
+fn correspond(filtre: &str, sujet: &str) -> bool {
+    let (mut f, mut s) = (filtre.split('/'), sujet.split('/'));
+    loop {
+        match (f.next(), s.next()) {
+            (Some("#"), _) => return true,
+            (Some("+"), Some(_)) => {}
+            (Some(a), Some(b)) if a == b => {}
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
+impl Maison {
+    pub async fn nouvelle(config: Config, base: Base) -> anyhow::Result<Arc<Self>> {
+        let preferences = crate::preferences::lire(&base).await?;
+        Ok(Arc::new(Self {
+            amont: Amont::nouveau(&config.amont)?,
+            magasin: Magasin::nouveau(),
+            base,
+            demarre_ts: maintenant_ms(),
+            amonts: RwLock::new(Amonts { preferences, ..Amonts::default() }),
+            suivis: Mutex::new(vec![Suivi::default(); ROUTES.len()]),
+            publication: Mutex::default(),
+            releve: AtomicBool::new(false),
+            jour: tokio::sync::Mutex::new(None),
+            config,
+        }))
+    }
+
+    /// Un premier relevé a abouti.
+    pub fn prete(&self) -> bool {
+        self.releve.load(Ordering::Relaxed)
+    }
+
+    pub fn preferences(&self) -> Preferences {
+        self.amonts.read().unwrap().preferences.clone()
+    }
+
+    pub fn poser_preferences(&self, p: Preferences) {
+        self.amonts.write().unwrap().preferences = p;
+        self.publier("registre");
+    }
+
+    /// Reconstruit un sujet et l'envoie s'il a changé.
+    fn publier(&self, s: Sujet) {
+        let _un_seul = self.publication.lock().unwrap();
+        let (a, ts) = (self.amonts.read().unwrap().clone(), maintenant_ms());
+        if s == "points" {
+            if let Some(p) = sujets::points::construire(&a) {
+                self.magasin.poser_points(ts, p);
+            }
+        } else if let Some(d) = sujets::construire(s, &a, &self.config, ts) {
+            self.magasin.poser_document(s, ts, &d);
+        }
+    }
+
+    pub fn reveiller(&self, sujet_mqtt: &str) {
+        let ts = maintenant_ms();
+        for (r, s) in ROUTES.iter().zip(self.suivis.lock().unwrap().iter_mut()) {
+            if r.eveil.iter().any(|f| correspond(f, sujet_mqtt)) {
+                s.reveil.get_or_insert(ts + REBOND_MS);
+            }
+        }
+    }
+
+    /// Routes à relever maintenant, déjà marquées en cours.
+    fn dues(&self) -> Vec<usize> {
+        let (ts, mut suivis) = (maintenant_ms(), self.suivis.lock().unwrap());
+        let mut l = Vec::new();
+        for (i, r) in ROUTES.iter().enumerate() {
+            let cadence = r.pour.iter().map(|(s, a, repos)| if self.magasin.affiche(s) { *a } else { *repos }).min().unwrap_or(600) * 1000;
+            // Source muette : un seul essai à la fois, toutes les 15 s.
+            let muette = self.amont.muette(r.source).is_some();
+            let occupee = || ROUTES.iter().zip(suivis.iter()).any(|(x, s)| x.source == r.source && s.en_cours);
+            let voulue = if muette { ts - self.amont.essai(r.source) >= MUETTE_MS && !occupee() } else { due(&suivis[i], cadence, ts) };
+            if voulue {
+                suivis[i] = Suivi { essai: ts, en_cours: true, reveil: None, ..suivis[i] };
+                l.push(i);
+            }
+        }
+        l
+    }
+
+    async fn relever(self: Arc<Self>, i: usize) {
+        let r = &ROUTES[i];
+        let lu = self.amont.lire(r.source, r.chemin).await;
+        let echec = lu.is_err();
+        if let Ok(json) = lu {
+            self.amonts.write().unwrap().docs.insert(r.cle, Arc::new(Doc { json, ts: maintenant_ms() }));
+            r.pour.iter().for_each(|(s, ..)| self.publier(s));
+            self.releve.store(true, Ordering::Relaxed);
+        }
+        let mut suivis = self.suivis.lock().unwrap();
+        (suivis[i].en_cours, suivis[i].echec) = (false, echec);
+    }
+
+    /// Une source se tait ou revient : le dire, puis refaire les sujets qui en dépendent.
+    fn annoncer_bascules(&self) {
+        for (s, muette) in self.amont.bascules() {
+            let depuis = self.amont.muette(s);
+            {
+                let mut a = self.amonts.write().unwrap();
+                a.muettes.retain(|(x, _)| *x != s);
+                a.muettes.extend(depuis.map(|d| (s, d)));
+            }
+            if muette {
+                tracing::warn!("{} ne répond plus", s.nom());
+            } else {
+                tracing::info!("{} répond de nouveau", s.nom());
+                ROUTES.iter().zip(self.suivis.lock().unwrap().iter_mut()).filter(|(r, _)| r.source == s).for_each(|(_, x)| x.essai = 0);
+            }
+            self.magasin.annoncer("source", &json!({"nom": s.nom(), "etat": if muette { "muette" } else { "ok" }, "depuis": depuis}));
+            let mut faits: Vec<Sujet> = Vec::new();
+            for (sujet, ..) in ROUTES.iter().filter(|r| r.source == s).flat_map(|r| r.pour) {
+                if !faits.contains(sujet) {
+                    faits.push(sujet);
+                    self.publier(sujet);
+                }
+            }
+        }
+    }
+
+    /// Tourne jusqu'à l'arrêt du service.
+    pub async fn tenir(self: Arc<Self>) {
+        let mut tic = tokio::time::interval(Duration::from_millis(TIC_MS));
+        tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tic.tick().await;
+            self.annoncer_bascules();
+            for i in self.dues() {
+                tokio::spawn(self.clone().relever(i));
+            }
+            // Une source que rien n'interroge est tout de même surveillée.
+            for s in SOURCES {
+                if maintenant_ms() - self.amont.essai(s) >= MUETTE_MS && !self.occupee(s) {
+                    let m = self.clone();
+                    tokio::spawn(async move { m.amont.lire(s, s.pouls()).await.map(drop) });
+                    // Noté tout de suite : la réponse peut prendre plus d'un tic.
+                    self.amont.noter_essai(s);
+                }
+            }
+        }
+    }
+
+    fn occupee(&self, s: Source) -> bool {
+        ROUTES.iter().zip(self.suivis.lock().unwrap().iter()).any(|(r, x)| r.source == s && x.en_cours)
+    }
+
+    /// Agrégats : jours finis au passage de minuit, jour en cours toutes les 5 min si un écran est ouvert.
+    pub async fn tenir_energie(self: Arc<Self>) {
+        let mut prochain = 0;
+        loop {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            let ts = maintenant_ms();
+            if ts >= prochain && self.prete() {
+                prochain = match energie::rattraper(&self.amont, &self.base, &self.config.maison.energie, self.config.amont.jours_brut).await {
+                    Ok(n) => {
+                        tracing::info!("agrégats journaliers : {n} jour(s) écrit(s)");
+                        energie::echeance(ts)
+                    }
+                    Err(e) => {
+                        tracing::warn!("agrégats journaliers : {e} ; nouvel essai dans 10 min");
+                        ts + 600_000
+                    }
+                };
+            }
+            if self.magasin.pages() > 0 {
+                let _ = self.jour_en_cours().await;
+            }
+        }
+    }
+
+    /// Agrégats du jour en cours, vieux de 5 min au plus.
+    pub async fn jour_en_cours(&self) -> Result<JourEnergie, String> {
+        let mut place = self.jour.lock().await;
+        let ts = maintenant_ms();
+        if let Some((_, j)) = place.as_ref().filter(|(t, j)| ts - t < JOUR_MS && j.jour == crate::horloge::jour(ts).to_string()) {
+            return Ok(j.clone());
+        }
+        let j = energie::en_cours(&self.amont, &self.config.maison.energie).await?;
+        *place = Some((ts, j.clone()));
+        Ok(j)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cadence_reveil_et_reprise() {
+        let s = Suivi { essai: 10_000, ..Suivi::default() };
+        assert!(!due(&s, 2_000, 11_900) && due(&s, 2_000, 12_000));
+        let r = Suivi { reveil: Some(10_300), ..s };
+        assert!(!due(&r, 15_000, 10_250) && !due(&r, 15_000, 10_350) && due(&r, 15_000, 10_400), "au plus un relevé toutes les 400 ms");
+        assert!(!due(&Suivi { en_cours: true, ..r }, 2_000, 99_000));
+        assert!(due(&Suivi { echec: true, ..s }, 300_000, 15_000), "un échec se retente vite");
+    }
+
+    #[test]
+    fn filtres_mqtt() {
+        assert!(correspond("santuario/matter/node/+/state", "santuario/matter/node/2/state"));
+        assert!(!correspond("santuario/matter/node/+/state", "santuario/matter/node/2/event/x"));
+        assert!(correspond("santuario/em/water_heater/#", "santuario/em/water_heater/a/b") && !correspond("santuario/ats/+", "santuario/ats"));
+    }
+
+    #[test]
+    fn chaque_route_a_un_nom_et_un_sujet() {
+        let mut cles: Vec<_> = ROUTES.iter().map(|r| r.cle).collect();
+        cles.sort_unstable();
+        cles.dedup();
+        assert_eq!(cles.len(), ROUTES.len());
+        for r in ROUTES {
+            assert!(!r.pour.is_empty() && r.pour.iter().all(|(s, a, repos)| crate::direct::SUJETS.contains(s) && a <= repos), "{}", r.cle);
+        }
+    }
+}

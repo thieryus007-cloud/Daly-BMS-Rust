@@ -106,7 +106,7 @@ contrib/maison/
 **Rust** (versions déjà utilisées dans le dépôt) : `tokio` 1, `axum` 0.8 (`http1`, `json`, `tokio`,
 `query`), `reqwest` 0.12 (`rustls-tls`, `json`, `stream`, sans défauts), `rumqttc` 0.25 (sans
 défauts), `rusqlite` 0.31 `bundled`, `tower-http` ≥ 0.6.8 (`fs`, `compression-gzip`,
-`set-header`), `chrono` 0.4 (`clock`, `std`), `serde`, `serde_json`, `toml` 0.8, `tracing`,
+avec `tower` 0.5 `util`), `chrono` 0.4 (`clock`, `std`, `serde`), `serde`, `serde_json`, `toml` 0.8, `tracing`,
 `tracing-subscriber`, `anyhow`, `futures-util` 0.3, `socle = { path = "../../crates/socle" }`.
 `rust-version = "1.88"`, `[workspace]` vide, profil `release` de `contrib/musique/Cargo.toml`.
 
@@ -119,7 +119,8 @@ d'antd, de routeur, de gestionnaire d'état ni de bibliothèque CSS. Versions ex
 
 ## 4. Configuration
 
-`config.example.toml` (valeurs par défaut du code identiques) :
+`config.example.toml`, embarqué dans le binaire, donne toutes les valeurs par défaut ; le fichier passé en
+argument ne contient que ce qui diffère (une table se complète, toute autre valeur remplace) :
 
 ```toml
 [http]
@@ -137,7 +138,8 @@ energy_manager = "http://127.0.0.1:8081"
 delai_ms = 4000            # par requête
 jours_brut = 7             # profondeur des courbes ; 60 quand l'historique sera sur le NVMe
 
-[mqtt]                     # section absente : relevés seuls, sans réveil
+[mqtt]
+actif = true               # faux : relevés à leur cadence, sans réveil
 hote = "127.0.0.1"
 port = 1883
 client_id = "santuario-maison"   # propre au service, jamais celui d'un autre
@@ -497,7 +499,7 @@ cd ui && npm ci && npm run dev                                         # relais 
 npm run build                                                          # tsc, vitest, vite, budget
 ```
 
-`config.dev.toml` : amont `http://192.168.1.141:…`, pas de section `[mqtt]`,
+`config.dev.toml` : amont `http://192.168.1.141:…`, `[mqtt] actif = false`,
 `[commandes] actives = false` **toujours** (une commande depuis le PC agirait sur la vraie maison).
 
 **Sur le Pi5**, compilation (vérifier avant : `df -h /`, au moins 3 Go libres) :
@@ -533,8 +535,8 @@ de la configuration avec `ecoute = "0.0.0.0:8101"`, `ui` et `fichier` dans ce do
 `client_id = "santuario-maison-essai"`, `[commandes] actives = false`. Lancer en tâche de fond,
 noter le PID, arrêter **ce PID** seulement.
 
-**Première installation** (le script commun suppose un binaire déjà en place). `config.toml` est
-`config.example.toml` complété sur le Pi5 ; les fichiers viennent de `contrib/maison/` :
+**Première installation** (le script commun suppose un binaire déjà en place). `config.toml` ne
+contient que les différences avec `config.example.toml` ; les fichiers viennent de `contrib/maison/` :
 
 ```bash
 sudo install -m 644 santuario-maison.sysusers /usr/lib/sysusers.d/santuario-maison.conf && sudo systemd-sysusers

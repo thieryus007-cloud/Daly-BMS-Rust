@@ -1,0 +1,176 @@
+//! Configuration : `config.example.toml`, embarqué, donne toutes les valeurs par défaut ; le fichier
+//! passé en argument ne contient que ce qui diffère. Une clé inconnue est une erreur.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+
+const DEFAUT: &str = include_str!("../config.example.toml");
+/// Identifiants MQTT des autres services : deux clients de même nom se chassent l'un l'autre.
+const CLIENTS_PRIS: &[&str] = &["home-rules", "santuario-collecteur", "santuario-planificateur", "santuario-musique", "energy-manager", "daly-bms"];
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub http: Http,
+    pub donnees: Donnees,
+    pub amont: Amonts,
+    pub mqtt: Mqtt,
+    pub commandes: Commandes,
+    pub maison: Maison,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Http {
+    pub ecoute: String,
+    pub ui: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Donnees {
+    pub fichier: PathBuf,
+    pub jours_commandes: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Amonts {
+    pub daly: String,
+    pub home_rules: String,
+    pub energy_manager: String,
+    pub delai_ms: u64,
+    pub jours_brut: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mqtt {
+    pub actif: bool,
+    pub hote: String,
+    pub port: u16,
+    pub client_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Commandes {
+    pub actives: bool,
+    pub proteges: Vec<String>,
+    pub pausables: Vec<String>,
+    pub reglables: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Maison {
+    pub intermittents: Vec<String>,
+    pub favoris: Vec<String>,
+    pub masques: Vec<String>,
+    pub capacite_wh: f64,
+    pub reserve_pct: f64,
+    pub genres: BTreeMap<String, String>,
+    pub zones: BTreeMap<String, String>,
+    pub exterieurs: BTreeMap<String, String>,
+    pub courts: BTreeMap<String, String>,
+    pub energie: Energie,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Energie {
+    pub eau: u32,
+    pub clim: u32,
+    pub electro: Vec<u32>,
+    pub froid: Vec<u32>,
+    pub prises: Vec<u32>,
+    pub departs: Vec<u32>,
+    pub champs: Vec<u32>,
+}
+
+/// Les tables se complètent, toute autre valeur remplace.
+fn fusionner(base: &mut toml::Table, plus: toml::Table) {
+    for (k, v) in plus {
+        match (base.get_mut(&k), v) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(p)) => fusionner(b, p),
+            (_, v) => {
+                base.insert(k, v);
+            }
+        }
+    }
+}
+
+impl Config {
+    pub fn analyser(texte: &str) -> Result<Self> {
+        let mut t: toml::Table = DEFAUT.parse()?;
+        fusionner(&mut t, texte.parse()?);
+        Ok(t.try_into()?)
+    }
+
+    pub fn lire(chemin: &Path) -> Result<Self> {
+        let texte = std::fs::read_to_string(chemin).with_context(|| format!("lecture de {}", chemin.display()))?;
+        let c = Self::analyser(&texte).with_context(|| format!("configuration {}", chemin.display()))?;
+        c.controler()?;
+        Ok(c)
+    }
+
+    fn controler(&self) -> Result<()> {
+        if self.http.ecoute.parse::<std::net::SocketAddr>().is_err() {
+            bail!("[http] ecoute : adresse invalide « {} »", self.http.ecoute);
+        }
+        if !self.http.ui.join("index.html").is_file() {
+            bail!("[http] ui : pas d'index.html dans {}", self.http.ui.display());
+        }
+        self.controler_regles()
+    }
+
+    fn controler_regles(&self) -> Result<()> {
+        let id = &self.mqtt.client_id;
+        if id.is_empty() || CLIENTS_PRIS.contains(&id.as_str()) {
+            bail!("[mqtt] client_id « {id} » : il faut un nom propre à ce service");
+        }
+        if self.commandes.actives {
+            for p in ["matter:8", "matter:25"] {
+                if !self.commandes.proteges.iter().any(|x| x == p) {
+                    bail!("[commandes] proteges doit contenir {p} : cette prise reste toujours alimentée");
+                }
+            }
+        }
+        if !(1..=400).contains(&self.amont.jours_brut) || self.amont.delai_ms < 200 {
+            bail!("[amont] jours_brut (1 à 400) ou delai_ms (200 au moins) hors plage");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub fn essai() -> Config {
+    Config::analyser("").unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_differences_completent_les_valeurs_par_defaut() {
+        let c = Config::analyser("[http]\necoute = \"127.0.0.1:8101\"\n[maison.courts]\n\"matter:2\" = \"Lit\"").unwrap();
+        assert_eq!((c.http.ecoute.as_str(), c.amont.jours_brut, c.commandes.actives), ("127.0.0.1:8101", 7, false));
+        assert_eq!((c.maison.courts["matter:2"].as_str(), c.maison.courts["matter:8"].as_str()), ("Lit", "Frigo 3"));
+        assert!(c.maison.courts.values().chain(c.maison.zones.values()).all(|n| n.chars().count() <= 14));
+        assert!(Config::analyser("[http]\nport = 3").is_err(), "clé inconnue");
+        assert!(!Config::analyser(include_str!("../config.dev.toml")).unwrap().commandes.actives);
+    }
+
+    #[test]
+    fn demarrages_refuses() {
+        let refuse = |t: &str| Config::analyser(t).unwrap().controler_regles().unwrap_err().to_string();
+        assert!(refuse("[mqtt]\nclient_id = \"home-rules\"").contains("client_id"));
+        assert!(refuse("[commandes]\nactives = true\nproteges = [\"matter:8\"]").contains("matter:25"));
+        assert!(essai().controler_regles().is_ok());
+        assert!(Config::analyser("[commandes]\nactives = true").unwrap().controler_regles().is_ok());
+    }
+}
