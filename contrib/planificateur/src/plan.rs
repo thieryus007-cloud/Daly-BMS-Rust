@@ -38,14 +38,6 @@ pub struct Parametres {
     pub chauffe_w: f64,
     /// Quarts d'heure de chauffe à faire par jour.
     pub chauffe_quarts: usize,
-    /// Règle du chauffe-eau d'energy-manager : une chauffe n'est placée que sur un quart d'heure
-    /// qui commence à ce SOC au moins (%)…
-    #[serde(default)]
-    pub chauffe_soc_min_pct: f64,
-    /// … et dont le PV couvre la consommation et la chauffe, à cette décharge près (W) : la
-    /// règle ne prend pas d'énergie à la batterie pour le chauffe-eau.
-    #[serde(default)]
-    pub chauffe_decharge_max_w: f64,
 }
 
 /// Un quart d'heure du plan (fin du quart : `ts`).
@@ -58,6 +50,12 @@ pub struct Pas {
     /// Chauffe permise sur ce quart d'heure (fenêtre de la journée, irradiance du site au seuil
     /// de la règle).
     pub chauffe_permise: bool,
+    /// Règle du chauffe-eau d'energy-manager en vigueur sur ce quart d'heure : une chauffe n'y
+    /// est placée que s'il commence à ce SOC au moins (%)…
+    pub chauffe_soc_min_pct: f64,
+    /// … et si le PV couvre la consommation et la chauffe, à cette décharge près (W) : la règle
+    /// ne prend pas d'énergie à la batterie pour le chauffe-eau. Sans règle : 0 % et 1e9 W.
+    pub chauffe_decharge_max_w: f64,
     /// Dernier quart d'heure de la fenêtre de chauffe : la chauffe due est comptée après lui.
     pub echeance: bool,
     /// Dernier quart d'heure de la journée locale : le compte de chauffe repart de zéro.
@@ -208,7 +206,7 @@ pub fn planifier_depuis(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, e
 /// Chauffe que la règle d'energy-manager laisserait faire sur ce quart d'heure : SOC au seuil au
 /// début du quart, et PV prévu qui couvre la consommation et la chauffe (décharge tolérée près).
 fn chauffe_admise(p: &Parametres, x: &Pas, soc: f64) -> bool {
-    soc + 1e-9 >= p.chauffe_soc_min_pct && x.pv_w - x.conso_w - p.chauffe_w >= -p.chauffe_decharge_max_w
+    soc + 1e-9 >= x.chauffe_soc_min_pct && x.pv_w - x.conso_w - p.chauffe_w >= -x.chauffe_decharge_max_w
 }
 
 fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, en_marche: bool, actif: bool, suivante: &[Vec<Vec<f64>>]) -> (bool, f64) {
@@ -404,14 +402,12 @@ mod tests {
             usure_eur_kwh: 0.03,
             chauffe_w: 2000.0,
             chauffe_quarts: 4,
-            // Seuils de la règle neutres : les tests qui suivent portent sur les coûts seuls.
-            chauffe_soc_min_pct: 0.0,
-            chauffe_decharge_max_w: 1e9,
         }
     }
 
     /// Une journée : PV en cloche de 08:00 à 16:00 (pic 6 kW), talon 500 W, chauffe permise
-    /// de 08:00 à 18:00, soir à 21:00.
+    /// de 08:00 à 18:00, soir à 21:00 ; seuils de la règle neutres (les tests portent sur les
+    /// coûts seuls, sauf `la_chauffe_suit_la_regle`).
     fn journee() -> Vec<Pas> {
         (1..=96)
             .map(|i| {
@@ -422,6 +418,8 @@ mod tests {
                     pv_w: pv,
                     conso_w: 500.0,
                     chauffe_permise: (32..72).contains(&(i - 1)),
+                    chauffe_soc_min_pct: 0.0,
+                    chauffe_decharge_max_w: 1e9,
                     echeance: i - 1 == 71,
                     minuit: i == 96,
                     soir: i == 84,
@@ -492,9 +490,9 @@ mod tests {
     #[test]
     fn la_chauffe_suit_la_regle() {
         // Seuils en service le 27/12 : SOC 95 %, décharge tolérée 50 W ; batterie de 30 kWh.
-        let neutre = Parametres { capacite_wh: 30_000.0, ..params() };
-        let p = Parametres { chauffe_soc_min_pct: 95.0, chauffe_decharge_max_w: 50.0, ..neutre.clone() };
-        let pas = journee();
+        let p = Parametres { capacite_wh: 30_000.0, ..params() };
+        let sans = journee();
+        let pas: Vec<Pas> = sans.iter().map(|x| Pas { chauffe_soc_min_pct: 95.0, chauffe_decharge_max_w: 50.0, ..x.clone() }).collect();
         let admise = |r: &Resultat, i: usize, soc0: f64| {
             let soc = if i == 0 { soc0 } else { r.lignes[i - 1].soc_pct };
             soc + 1e-9 >= 95.0 && r.lignes[i].pv_w - r.lignes[i].conso_w - 2000.0 >= -50.0
@@ -507,7 +505,7 @@ mod tests {
         assert!(r.echeances_manquees.is_empty() && r.chauffe_manquante == 0);
         // Cas du 27/12 : 16:00, 88 %, plus de soleil, chauffe du jour pas faite. Sans les seuils,
         // le plan chauffe sur la batterie ; avec eux, rien, et l'échéance de 18:00 est manquée.
-        assert!(planifier(&neutre, &pas[64..], 88.0, 0).lignes.iter().any(|l| l.chauffe_w > 0.0));
+        assert!(planifier(&p, &sans[64..], 88.0, 0).lignes.iter().any(|l| l.chauffe_w > 0.0));
         let r = planifier(&p, &pas[64..], 88.0, 0);
         assert!(r.lignes.iter().all(|l| l.chauffe_w == 0.0));
         assert_eq!((r.chauffe_manquante, r.echeances_manquees.clone()), (4, vec![pas[71].ts]));
