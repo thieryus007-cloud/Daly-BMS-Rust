@@ -28,14 +28,14 @@ const LOT: usize = 16;
 pub const AJOUT_MAX: usize = 1000;
 
 #[derive(Debug, Clone)]
-struct Avant {
+pub(crate) struct Avant {
     adresse: String,
     donnees: String,
     piste: usize,
     adresse_piste: String,
     position: String,
-    volume: String,
-    jouait: bool,
+    pub(crate) volume: String,
+    pub(crate) jouait: bool,
 }
 
 pub struct Lecteur {
@@ -54,11 +54,14 @@ pub struct Lecteur {
     images: tokio::sync::Semaphore,
     sans_image: Mutex<HashSet<i64>>,
     /// Verrou des commandes : une seule modifie la file à la fois.
-    avant: tokio::sync::Mutex<Option<Avant>>,
+    pub(crate) avant: tokio::sync::Mutex<Option<Avant>>,
     /// Numéro de la variation progressive du volume en cours : une autre valeur l'abandonne.
     pub(crate) fondu: std::sync::atomic::AtomicU64,
     /// Panne du dernier ordre d'automatisme.
     erreur_ordre: Mutex<Option<String>>,
+    pub(crate) voix: crate::annonce::Voix,
+    /// Tenu pendant une annonce : la variation progressive du volume attend.
+    pub(crate) annonce: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -195,6 +198,8 @@ impl Lecteur {
             avant: tokio::sync::Mutex::new(None),
             fondu: Default::default(),
             erreur_ordre: Mutex::new(None),
+            voix: crate::annonce::Voix::nouvelle(&c.annonces, c.stockage.base.with_file_name("annonces"), l.cible_lufs),
+            annonce: Default::default(),
             coeur: coeur.clone(),
         }))
     }
@@ -333,7 +338,7 @@ impl Lecteur {
     }
 
     /// Adresse de base de cette machine, vue de l'enceinte.
-    async fn base_flux(&self) -> anyhow::Result<String> {
+    pub(crate) async fn base_flux(&self) -> anyhow::Result<String> {
         let s = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
         s.connect((self.hote.as_str(), 1400)).await?;
         Ok(format!("http://{}:{}/flux", s.local_addr()?.ip(), self.port))
@@ -376,7 +381,7 @@ impl Lecteur {
             .collect()
     }
 
-    async fn photographier(&self) -> anyhow::Result<Avant> {
+    pub(crate) async fn photographier(&self) -> anyhow::Result<Avant> {
         let (m, p, t) = tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]))?;
         let v = |x: &str, n: &str| valeur(x, n).unwrap_or_default();
         Ok(Avant {
@@ -386,7 +391,7 @@ impl Lecteur {
             adresse_piste: v(&p, "TrackURI"),
             position: v(&p, "RelTime"),
             volume: self.lire_volume().await?.to_string(),
-            jouait: v(&t, "CurrentTransportState") == "PLAYING",
+            jouait: matches!(v(&t, "CurrentTransportState").as_str(), "PLAYING" | "TRANSITIONING"),
         })
     }
 
@@ -559,20 +564,75 @@ impl Lecteur {
             let rangs = file.iter().enumerate().filter(|(_, e)| e.adresse == a.adresse_piste).map(|(i, _)| i + 1);
             piste = rangs.min_by_key(|r| r.abs_diff(a.piste)).ok_or_else(|| anyhow::anyhow!("la piste d'avant n'est plus dans la file"))?;
         }
+        self.replacer(&a, piste).await?;
+        self.son("SetVolume", &[("DesiredVolume", &a.volume)]).await?;
+        if a.jouait { self.reprendre().await? } else { self.pause().await.unwrap_or(()) }
+        *garde = None;
+        self.lances.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(())
+    }
+
+    /// Remet la source, la piste et la position ; ni le volume ni la lecture.
+    async fn replacer(&self, a: &Avant, piste: usize) -> anyhow::Result<()> {
         if self.photographier().await?.adresse != a.adresse {
             self.av("SetAVTransportURI", &[("CurrentURI", &a.adresse), ("CurrentURIMetaData", &a.donnees)]).await?;
         }
-        if a.adresse.starts_with("x-rincon-queue:") {
+        if a.adresse.starts_with("x-rincon-queue:") && piste > 0 {
             self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &piste.to_string())]).await?;
             // Position perdue si le service ne sait pas s'y placer : la piste reprend au début.
             if let Err(e) = self.av("Seek", &[("Unit", "REL_TIME"), ("Target", &a.position)]).await {
                 tracing::warn!("position non remise : {e:#}");
             }
         }
-        self.son("SetVolume", &[("DesiredVolume", &a.volume)]).await?;
-        if a.jouait { self.reprendre().await? } else { self.pause().await.unwrap_or(()) }
-        *garde = None;
-        self.lances.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(())
+    }
+
+    /// Donne à l'enceinte une adresse à jouer hors de la file, sans la lancer.
+    pub(crate) async fn jouer_adresse(&self, adresse: &str, nom: &str, duree: std::time::Duration) -> anyhow::Result<()> {
+        let d = format!(
+            "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" \
+             xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\"><item id=\"annonce\" parentID=\"-1\" restricted=\"true\">\
+             <res protocolInfo=\"http-get:*:audio/flac:*\" duration=\"{}\">{}</res><dc:title>{}</dc:title>\
+             <upnp:class>object.item.audioItem.musicTrack</upnp:class></item></DIDL-Lite>",
+            duree_upnp(duree.as_millis() as i64), echapper(adresse), echapper(nom)
+        );
+        self.av("SetAVTransportURI", &[("CurrentURI", adresse), ("CurrentURIMetaData", &d)]).await.map(drop)
+    }
+
+    /// (état, adresse jouée) selon l'enceinte.
+    pub(crate) async fn transport(&self) -> anyhow::Result<(String, String)> {
+        let (t, p) = tokio::try_join!(self.av("GetTransportInfo", &[]), self.av("GetPositionInfo", &[]))?;
+        Ok((valeur(&t, "CurrentTransportState").unwrap_or_default(), valeur(&p, "TrackURI").unwrap_or_default()))
+    }
+
+    pub(crate) async fn mode_lu(&self) -> anyhow::Result<String> {
+        Ok(valeur(&self.av("GetTransportSettings", &[]).await?, "PlayMode").unwrap_or_default())
+    }
+
+    /// Après une annonce : remet la source, la piste, la position, le mode et le volume, et relance
+    /// si la musique jouait. Rien si quelqu'un a lancé autre chose entre-temps.
+    pub(crate) async fn reprendre_apres(&self, annonce: &str, a: &Avant, mode: &str, volume: u8) -> anyhow::Result<()> {
+        let (etat, joue) = self.transport().await?;
+        let volume_touche = self.lire_volume().await? != volume;
+        if joue != annonce {
+            return Ok(());
+        }
+        if matches!(etat.as_str(), "PLAYING" | "TRANSITIONING") {
+            self.pause().await.unwrap_or(());
+        }
+        if !a.adresse.is_empty() {
+            self.replacer(a, a.piste).await?;
+            if a.adresse.starts_with("x-rincon-queue:") && self.mode_lu().await? != mode {
+                self.av("SetPlayMode", &[("NewPlayMode", mode)]).await?;
+            }
+        }
+        // Volume changé à la main pendant l'annonce : il est gardé.
+        if !volume_touche {
+            self.son("SetVolume", &[("DesiredVolume", &a.volume)]).await?;
+        }
+        if a.jouait && !a.adresse.is_empty() && etat != "PAUSED_PLAYBACK" {
+            self.reprendre().await?;
+        }
         Ok(())
     }
 
@@ -671,7 +731,8 @@ impl Lecteur {
             position_ms: duree_ms(&v(&p, "RelTime")).unwrap_or(0),
             duree_ms: duree_ms(&v(&p, "TrackDuration")).filter(|d| *d > 0).or(titre.as_ref().map(|t| t.duree_ms)).unwrap_or(0),
             titre,
-            a_restaurer: self.avant.lock().await.is_some(),
+            // Une commande longue ou une annonce tient le verrou : l'état ne l'attend pas.
+            a_restaurer: self.avant.try_lock().is_ok_and(|a| a.is_some()),
             aleatoire,
             repetition,
             erreur_ordre: self.erreur_ordre.lock().unwrap_or_else(|e| e.into_inner()).clone(),
@@ -722,8 +783,20 @@ async fn flux(
     }
 }
 
+async fn annonce(
+    State(l): State<Service>, ConnectInfo(de): ConnectInfo<std::net::SocketAddr>, Path(nom): Path<String>, r: Request,
+) -> Response {
+    if !vient_de_l_enceinte(&l, de) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !crate::annonce::nom_correct(&nom) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    ServeFile::new(l.voix.dossier.join(nom)).oneshot(r).await.into_response()
+}
+
 pub fn routeur_flux(l: Service) -> Router {
-    Router::new().route("/flux/{nom}", get(flux)).route("/evenement", any(evenement)).with_state(l)
+    Router::new().route("/flux/{nom}", get(flux)).route("/annonce/{nom}", get(annonce)).route("/evenement", any(evenement)).with_state(l)
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ pub struct Morceau {
     pub empreinte: Option<String>,
 }
 
-fn plat(s: &str) -> String {
+pub fn plat(s: &str) -> String {
     s.nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }
 

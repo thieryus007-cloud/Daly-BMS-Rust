@@ -956,9 +956,14 @@ mod tests {
         let mut noms = Vec::new();
         for f in std::fs::read_dir(&dossier).unwrap().flatten() {
             let nom = f.file_name().to_string_lossy().to_string();
-            let Some(m) = nom.strip_prefix("modele-").and_then(|n| n.strip_suffix(".json")) else { continue };
+            // Avec les modèles, les automatismes musicaux livrés avec eux.
+            let musical = nom.starts_with("annonce-") || nom == "molette-b2-musique.json";
+            let m = nom.strip_prefix("modele-").and_then(|n| n.strip_suffix(".json"));
+            if m.is_none() && !musical {
+                continue;
+            }
             let a = analyser(serde_json::from_slice(&std::fs::read(f.path()).unwrap()).unwrap()).unwrap();
-            noms.push(m.to_string());
+            noms.extend(m.map(String::from));
             if a.genre == Genre::Programme {
                 continue;
             }

@@ -118,7 +118,13 @@ pub async fn suivre(l: Arc<Lecteur>, c: Partage) {
     let mut s = Suivi::default();
     let mut premier = true;
     loop {
-        match l.etat().await.and_then(|e| releve(&c, e)) {
+        // Une annonce interrompt un titre sans finir son écoute.
+        let etat = l.etat().await;
+        if etat.as_ref().is_ok_and(|e| e.adresse.contains("/annonce/")) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        match etat.and_then(|e| releve(&c, e)) {
             Ok(r) => {
                 let finie = s.relever(origine.elapsed().as_millis() as i64, maintenant(), r);
                 let b = c.base();

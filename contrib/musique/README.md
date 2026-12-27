@@ -23,6 +23,9 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST titres/{id}/favori` `{"favori": true}` | Pose ou retire le cœur du morceau ; liste automatique `coeur` (« Mes favoris ») |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
 | `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
+| `POST listes` `{"nom": "…", "titres": [id…]}` | Crée une liste ; 409 si le nom est pris |
+| `POST listes/{id}` `{"action": "ajouter", "titres": [id…]}`, `retirer` `{"rang", "titre"}`, `deplacer` `{"rang", "titre", "vers"}`, `renommer` `{"nom"}`, `supprimer` | Modifie une liste ; rangs à partir de 0 ; 409 si elle a changé depuis sa lecture |
+| `GET sans-copie-locale` | Titres YouTube Music sans fichier, par album, favoris et plus écoutés d'abord |
 | `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
 | `GET historique/bilan?mois=2026-12` | Bilan du mois : en plus, temps par jour et par heure, découvertes, mois précédent |
 | `POST historique/retirer` `{"id": n}` | Enlever une écoute |
@@ -37,9 +40,14 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
 
 `POST ordre` `{"action", "liste", "volume", "duree_min"}` sert aux automatismes : `jouer`, `arreter`,
-`volume`, `pause`, `reprendre`, `basculer`, `suivant`, `precedent`. `liste` : nom d'une liste ou d'une
+`volume`, `pause`, `reprendre`, `basculer`, `suivant`, `precedent`, `annoncer` (`texte`, `volume`). `liste` : nom d'une liste ou d'une
 liste automatique. `duree_min` (60 au plus) : montée ou baisse progressive, abandonnée dès que le
 volume est changé ailleurs. Réponse 202 aussitôt ; un échec se lit dans `erreur_ordre` de `GET lecteur`.
+
+Annonces : la phrase (300 caractères au plus) est calculée sur la machine par
+[Piper](https://github.com/rhasspy/piper), sans service extérieur, puis jouée à la place de la
+musique, qui reprend à la même piste, à la même position, avec son volume et son mode. Enceinte à
+zéro : rien n'est dit. Installation de la voix : `docs/PLAN-musique.md` § 12.
 
 La file est celle de l'enceinte, visible dans l'application Sonos ; aucune commande ne la vide.
 Pour YouTube Music, il faut au moins un favori de ce service dans l'application Sonos : le compte
@@ -58,7 +66,7 @@ accord tenu coupé en trois pistes : aucune coupure ne doit s'entendre.
 L'historique suit l'enceinte, quelle que soit la commande (page, application Sonos, touches). Le
 temps écouté exclut les pauses ; les statistiques retiennent une écoute à partir de la moitié du
 titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre changé de dossier.
-Un arrêt du service peut perdre 20 s au plus. Avec les favoris, c'est la seule donnée de la base qu'un nouveau
+Un arrêt du service peut perdre 20 s au plus. Avec les favoris et les listes, c'est la seule donnée de la base qu'un nouveau
 passage ne sait pas refaire : emporter `musique.db` au moment de changer de machine. Une copie est
 faite chaque jour dans `sauvegardes/`, à côté de la base (3 gardées).
 

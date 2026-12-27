@@ -4,6 +4,7 @@
 //! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans son propre dossier. Avec
 //! `[lecteur]` dans la configuration, joue un titre local sur l'enceinte (phase M2).
 
+mod annonce;
 mod audio;
 mod auto;
 mod config;
@@ -12,6 +13,7 @@ mod groupes;
 mod historique;
 mod http;
 mod lecteur;
+mod listes;
 mod ordres;
 mod paroles;
 mod scan;

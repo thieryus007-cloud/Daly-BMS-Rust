@@ -18,6 +18,7 @@ const MODELES: &[(&str, &str)] = &[
     ("molette-lampe", include_str!("../exemples/molette-b1-canal1.json")),
     ("muet", include_str!("../exemples/modele-muet.json")),
     ("musique-ambiance", include_str!("../exemples/modele-musique-ambiance.json")),
+    ("musique-annonce", include_str!("../exemples/modele-musique-annonce.json")),
     ("musique-arret", include_str!("../exemples/modele-musique-arret.json")),
     ("musique-montee", include_str!("../exemples/modele-musique-montee.json")),
     ("musique-pause", include_str!("../exemples/modele-musique-pause.json")),

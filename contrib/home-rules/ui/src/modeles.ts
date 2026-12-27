@@ -10,6 +10,7 @@ import injoignable from '../../exemples/modele-injoignable.json';
 import maisonVide from '../../exemples/modele-maison-vide.json';
 import muet from '../../exemples/modele-muet.json';
 import musiqueAmbiance from '../../exemples/modele-musique-ambiance.json';
+import musiqueAnnonce from '../../exemples/modele-musique-annonce.json';
 import musiqueArret from '../../exemples/modele-musique-arret.json';
 import musiqueMontee from '../../exemples/modele-musique-montee.json';
 import musiquePause from '../../exemples/modele-musique-pause.json';
@@ -469,6 +470,7 @@ export const MODELES: Modele[] = [
   { id: 'musique-arret', nom: 'Musique : arrêt en douceur', description: descr(musiqueArret), roles: ENCEINTE, creer: depuisExemple(musiqueArret) },
   { id: 'musique-volume', nom: 'Musique : volume limité selon l’heure', description: descr(musiqueVolume), roles: ENCEINTE, creer: depuisExemple(musiqueVolume) },
   { id: 'musique-pause', nom: 'Musique : pause, puis reprise', description: descr(musiquePause), roles: ENCEINTE, creer: depuisExemple(musiquePause) },
+  { id: 'musique-annonce', nom: 'Musique : annonce à voix haute', description: descr(musiqueAnnonce), roles: ENCEINTE, creer: depuisExemple(musiqueAnnonce) },
   { id: 'musique-telecommande', nom: 'Musique : télécommande (bouton ou molette)', description: descr(musiqueTelecommande), roles: ENCEINTE, creer: depuisExemple(musiqueTelecommande) },
 ];
 

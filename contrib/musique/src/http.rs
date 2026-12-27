@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::listes::Modification;
 use crate::lecteur::{Lecteur, Ou, Repetition, AJOUT_MAX};
 use crate::ordres::Ordre as OrdreAuto;
 use crate::paroles::{Chercheur, DECALAGE_MAX_MS};
@@ -150,6 +151,35 @@ async fn retirer_ecoute(State(p): State<Partage>, h: HeaderMap, Json(l): Json<Li
         return Err(erreur(StatusCode::NOT_FOUND, "écoute inconnue"));
     }
     Ok(Json(json!({"retiree": l.id})))
+}
+
+/// Refus à montrer tel quel (409), ou panne.
+fn refus(r: Result<Value, String>) -> Result<Json<Value>, Response> {
+    r.map(Json).map_err(|e| erreur(StatusCode::CONFLICT, e))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NouvelleListe {
+    nom: String,
+    #[serde(default)]
+    titres: Vec<i64>,
+}
+
+async fn creer_liste(State(p): State<Partage>, h: HeaderMap, Json(l): Json<NouvelleListe>) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    refus(lire(p, move |b| b.creer_liste(&l.nom, l.titres, maintenant())).await?)
+}
+
+async fn modifier_liste(
+    State(p): State<Partage>, Path(id): Path<i64>, h: HeaderMap, Json(m): Json<Modification>,
+) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    refus(lire(p, move |b| b.modifier_liste(id, m, maintenant())).await?)
+}
+
+async fn sans_copie_locale(State(p): State<Partage>) -> Result<Json<Value>, Response> {
+    Ok(Json(json!({"albums": lire(p, |b| b.sans_copie_locale()).await?})))
 }
 
 #[derive(Deserialize)]
@@ -398,7 +428,9 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -
         .route("/api/v1/musique/titres", get(titres))
         .route("/api/v1/musique/titres/{id}/favori", post(marquer_favori))
         .route("/api/v1/musique/albums", get(albums))
-        .route("/api/v1/musique/listes", get(listes))
+        .route("/api/v1/musique/listes", get(listes).post(creer_liste))
+        .route("/api/v1/musique/listes/{id}", post(modifier_liste))
+        .route("/api/v1/musique/sans-copie-locale", get(sans_copie_locale))
         .route("/api/v1/musique/doublons", get(doublons))
         .route("/api/v1/musique/historique", get(historique))
         .route("/api/v1/musique/historique/bilan", get(bilan_ecoutes))

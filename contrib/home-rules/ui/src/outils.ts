@@ -137,7 +137,7 @@ export function actionsPour(o?: Pick<Objet, 'genre' | 'genres'>): string[] {
 export const ACTIONS = ['on', 'off', 'toggle', 'brightness', 'color_temp', 'color'];
 
 /** Ordres à l'enceinte (musique.rs du service). */
-export const ACTIONS_MUSIQUE = ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent'];
+export const ACTIONS_MUSIQUE = ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent', 'annoncer'];
 
 export const NOMS_ACTIONS: Record<string, string> = {
   on: 'allumer',
@@ -154,6 +154,7 @@ export const NOMS_ACTIONS: Record<string, string> = {
   basculer: 'lecture ou pause',
   suivant: 'titre suivant',
   precedent: 'titre précédent',
+  annoncer: 'annoncer à voix haute',
 };
 
 export const GESTES = [

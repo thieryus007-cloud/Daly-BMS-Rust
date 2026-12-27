@@ -26,6 +26,8 @@ pub struct Ordre {
     pub volume: Option<u8>,
     /// Montée ou baisse progressive ; 0 ou absente : tout de suite.
     pub duree_min: Option<f64>,
+    /// Phrase à dire (`annoncer`).
+    pub texte: Option<String>,
 }
 
 impl Ordre {
@@ -40,6 +42,7 @@ impl Ordre {
         match self.action.as_str() {
             "jouer" if self.liste.as_deref().is_none_or(|l| l.trim().is_empty()) => Err("liste manquante".into()),
             "volume" if self.volume.is_none() => Err("volume manquant".into()),
+            "annoncer" => crate::annonce::verifier(self.texte.as_deref().unwrap_or("")),
             "jouer" | "volume" | "arreter" | "pause" | "reprendre" | "basculer" | "suivant" | "precedent" => Ok(()),
             a => Err(format!("action « {a} » inconnue")),
         }
@@ -75,6 +78,8 @@ impl Lecteur {
         let mut pose = depart;
         for v in volumes {
             tokio::time::sleep(attente).await;
+            // Une annonce en cours change le volume, puis le remet.
+            let _annonce = self.annonce.lock().await;
             if self.fondu.load(Ordering::SeqCst) != tour {
                 return Ok(());
             }
@@ -142,6 +147,7 @@ impl Lecteur {
             "basculer" => self.reprendre().await,
             "suivant" => self.suivant().await,
             "precedent" => self.precedent().await,
+            "annoncer" => self.annoncer(o.texte.as_deref().unwrap_or(""), o.volume).await,
             a => anyhow::bail!("action « {a} » inconnue"),
         }
     }
@@ -179,6 +185,7 @@ mod tests {
             json!({"action": "arreter", "duree_min": 61}),
             json!({"action": "arreter", "duree_min": -1}),
             json!({"action": "vider"}),
+            json!({"action": "annoncer", "texte": " "}),
         ] {
             assert!(o(v.clone()).verifier(15).is_err(), "{v}");
         }

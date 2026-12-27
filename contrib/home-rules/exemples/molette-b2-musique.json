@@ -1,0 +1,398 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "geste",
+      "type": "decisionTableNode",
+      "name": "Ordre selon le geste",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Geste",
+            "field": "declencheur.geste"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Ordre",
+            "field": "ordre"
+          },
+          {
+            "id": "o1",
+            "name": "Volume par cran",
+            "field": "pas"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "\"appui\"",
+            "o0": "\"basculer\"",
+            "o1": "0"
+          },
+          {
+            "_id": "r1",
+            "i0": "\"double_appui\"",
+            "o0": "\"suivant\"",
+            "o1": "0"
+          },
+          {
+            "_id": "r2",
+            "i0": "\"appui_long\"",
+            "o0": "\"arreter\"",
+            "o1": "0"
+          },
+          {
+            "_id": "r3",
+            "i0": "\"rotation_horaire\"",
+            "o0": "\"volume\"",
+            "o1": "1"
+          },
+          {
+            "_id": "r4",
+            "i0": "\"rotation_antihoraire\"",
+            "o0": "\"volume\"",
+            "o1": "-1"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "niveau",
+      "type": "expressionNode",
+      "name": "Volume visé",
+      "position": {
+        "x": 680,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "n",
+            "key": "niveau",
+            "value": "max([0, min([objets.enceinte.volume_max ?? 15, (objets.enceinte.volume ?? 0) + (pas ?? 0) * (declencheur.crans ?? 1)])])"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "aiguillage",
+      "type": "switchNode",
+      "name": "Aiguillage",
+      "position": {
+        "x": 960,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "volume",
+            "condition": "ordre == \"volume\"",
+            "isDefault": false
+          },
+          {
+            "id": "arreter",
+            "condition": "ordre == \"arreter\"",
+            "isDefault": false
+          },
+          {
+            "id": "autre",
+            "condition": "ordre != null",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "regler",
+      "type": "customNode",
+      "name": "Régler le volume",
+      "position": {
+        "x": 1240,
+        "y": 40
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "volume",
+          "valeur": "{{ niveau }}"
+        }
+      }
+    },
+    {
+      "id": "arreter",
+      "type": "customNode",
+      "name": "Arrêt en 30 s",
+      "position": {
+        "x": 1240,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "arreter",
+          "valeur": "{{ {duree_min: 0.5} }}"
+        }
+      }
+    },
+    {
+      "id": "commander",
+      "type": "customNode",
+      "name": "Lecture, pause ou suivant",
+      "position": {
+        "x": 1240,
+        "y": 280
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "{{ ordre }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1520,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "geste"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "geste",
+      "targetId": "niveau"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "niveau",
+      "targetId": "aiguillage"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "aiguillage",
+      "targetId": "regler",
+      "sourceHandle": "volume"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "aiguillage",
+      "targetId": "arreter",
+      "sourceHandle": "arreter"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "aiguillage",
+      "targetId": "commander",
+      "sourceHandle": "autre"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "regler",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e8",
+      "type": "edge",
+      "sourceId": "arreter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e9",
+      "type": "edge",
+      "sourceId": "commander",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "molette-b2-musique",
+    "nom": "Molette B2 vert, canal 2 → musique",
+    "description": "Canal 2 de la molette B2 vert (le canal 1 garde l'éclairage SDB2) : rotation = volume (1 par cran, limite du service), appui = lecture ou pause, double appui = titre suivant, appui long = arrêt en douceur en 30 s, puis volume d'avant remis.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte",
+      "molette": "matter:28"
+    },
+    "declencheurs": [
+      {
+        "type": "evenement",
+        "objet": "molette",
+        "canal": 2
+      }
+    ],
+    "tests": [
+      {
+        "nom": "appui : lecture ou pause",
+        "entree": {
+          "declencheur": {
+            "geste": "appui"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "basculer"
+            }
+          ]
+        }
+      },
+      {
+        "nom": "double appui : titre suivant",
+        "entree": {
+          "declencheur": {
+            "geste": "double_appui"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "suivant"
+            }
+          ]
+        }
+      },
+      {
+        "nom": "appui long : arrêt en 30 s",
+        "entree": {
+          "declencheur": {
+            "geste": "appui_long"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "arreter",
+              "valeur": {
+                "duree_min": 0.5
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "3 crans : volume + 3",
+        "entree": {
+          "declencheur": {
+            "geste": "rotation_horaire",
+            "crans": 3
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "volume",
+              "valeur": 9
+            }
+          ]
+        }
+      },
+      {
+        "nom": "molette au maximum : limite du service",
+        "entree": {
+          "declencheur": {
+            "geste": "rotation_horaire",
+            "crans": 9
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 12,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "volume",
+              "valeur": 15
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

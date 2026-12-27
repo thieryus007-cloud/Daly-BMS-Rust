@@ -807,7 +807,7 @@ impl Block for Action {
 
 /// Un ordre à l'enceinte, remis au service sur un front de `declencher` comme par `Action`.
 /// `action` : `jouer` (avec `liste`), `arreter`, `volume`, `pause`, `reprendre`, `basculer`,
-/// `suivant` ou `precedent`. `liste` : nom d'une liste, ou `mix`, `favoris`, `heure`, `redecouvrir`,
+/// `suivant`, `precedent` ou `annoncer` (dit `texte`, puis reprend la musique). `liste` : nom d'une liste, ou `mix`, `favoris`, `heure`, `redecouvrir`,
 /// `jamais`. `volume` : 0 à la limite du service. `duree_min` : montée ou baisse progressive (min).
 #[block]
 #[derive(BlockProps, Debug)]
@@ -822,6 +822,8 @@ pub struct Musique {
     pub action: InputImpl,
     #[input(kind = "Str")]
     pub liste: InputImpl,
+    #[input(kind = "Str")]
+    pub texte: InputImpl,
     #[input(kind = "Number")]
     pub volume: InputImpl,
     #[input(kind = "Number")]
@@ -861,7 +863,7 @@ impl Block for Musique {
             return;
         }
         let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
-        let action = json!({
+        let mut action = json!({
             "objet": chaine(self.objet.value()),
             "action": chaine(self.action.value()),
             "valeur": {
@@ -871,6 +873,9 @@ impl Block for Musique {
             },
             "forcer": false,
         });
+        if let Some(t) = chaine(self.texte.value()) {
+            action["valeur"]["texte"] = json!(t);
+        }
         let declencheur = json!({
             "type": "programme", "bloc": self.id().to_string(),
             "front": if descendant { "descendant" } else { "montant" },

@@ -1,0 +1,189 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "heures",
+      "type": "decisionTableNode",
+      "name": "Volume selon l'heure",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Volume (0 = silence)",
+            "field": "volume_annonce"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "[8..21)",
+            "o0": "8"
+          },
+          {
+            "_id": "r1",
+            "i0": "",
+            "o0": "0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "permis",
+      "type": "switchNode",
+      "name": "Heure permise ?",
+      "position": {
+        "x": 680,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "volume_annonce > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "annoncer",
+      "type": "customNode",
+      "name": "Annoncer",
+      "position": {
+        "x": 960,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "annoncer",
+          "valeur": "{{ {texte: \"Le repas est prêt.\", volume: volume_annonce} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1240,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "heures"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "heures",
+      "targetId": "permis"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "permis",
+      "targetId": "annoncer",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "annoncer",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-musique-annonce",
+    "nom": "Musique : annonce à voix haute",
+    "description": "Le déclencheur fait dire une phrase par l'enceinte : la musique s'interrompt, puis reprend au même endroit. La table donne le volume selon l'heure ; 0 = silence (de 21 h à 8 h). Enceinte à volume zéro : rien n'est dit. La phrase est dans le nœud « Annoncer ». Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "10 h : annonce au volume 8",
+        "entree": {
+          "maintenant": {
+            "heure": 10
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "annoncer",
+              "valeur": {
+                "texte": "Le repas est prêt.",
+                "volume": 8
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "22 h : silence",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

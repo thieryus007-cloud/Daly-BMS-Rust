@@ -331,11 +331,12 @@ export const NOMS_ACTIONS: Record<string, string> = {
   basculer: 'lecture ou pause',
   suivant: 'titre suivant',
   precedent: 'titre précédent',
+  annoncer: 'annoncer à voix haute',
 };
 
 /** Actions admises par le service pour un objet (garde-fous de runtime.rs) ; vide : lecture seule. */
 export function actionsPour(o: Objet | undefined): string[] {
-  if (o?.source === 'musique') return ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent'];
+  if (o?.source === 'musique') return ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent', 'annoncer'];
   if (!o || o.source !== 'matter') return [];
   const g = [o.genre, ...(o.genres ?? [])];
   if (g.includes('lampe')) return ['on', 'off', 'toggle', 'brightness', 'color_temp', 'color'];

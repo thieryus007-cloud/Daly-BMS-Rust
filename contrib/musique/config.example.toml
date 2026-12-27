@@ -35,3 +35,9 @@ chemin = "/mnt/nvme/musique"
 # puis gardées dans la base. Sans ce bloc, elles sont actives.
 # [paroles]
 # actives = false
+
+# Annonces parlées. Sans ce bloc : Piper et sa voix dans /usr/local/lib/piper, volume 8.
+# [annonces]
+# programme = "/usr/local/lib/piper/piper"
+# modele = "/usr/local/lib/piper/voix.onnx"
+# volume = 8

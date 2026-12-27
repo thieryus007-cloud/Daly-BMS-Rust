@@ -562,7 +562,7 @@ impl Contexte<'_> {
                 }
                 "musique" => {
                     let actions: &[&str] = match cle.as_str() {
-                        "lecture" => &["jouer", "arreter", "pause", "reprendre", "basculer", "suivant", "precedent"],
+                        "lecture" => &["jouer", "arreter", "pause", "reprendre", "basculer", "suivant", "precedent", "annoncer"],
                         "volume" => &["volume"],
                         _ => &[],
                     };

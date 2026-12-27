@@ -1,0 +1,386 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Début ou fin ?",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "debut",
+            "condition": "declencheur.valeur > 50",
+            "isDefault": false
+          },
+          {
+            "id": "fin",
+            "condition": "declencheur.valeur < 3 and variables.en_cycle == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Cycle en cours",
+      "position": {
+        "x": 680,
+        "y": 20
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_cycle",
+          "valeur": true
+        }
+      }
+    },
+    {
+      "id": "oublier",
+      "type": "customNode",
+      "name": "Cycle terminé",
+      "position": {
+        "x": 680,
+        "y": 320
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_cycle",
+          "valeur": false
+        }
+      }
+    },
+    {
+      "id": "heures",
+      "type": "decisionTableNode",
+      "name": "Volume selon l'heure",
+      "position": {
+        "x": 600,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Volume (0 = silence)",
+            "field": "volume_annonce"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "[8..21)",
+            "o0": "8"
+          },
+          {
+            "_id": "r1",
+            "i0": "",
+            "o0": "0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "permis",
+      "type": "switchNode",
+      "name": "Heure permise ?",
+      "position": {
+        "x": 980,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "volume_annonce > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "annoncer",
+      "type": "customNode",
+      "name": "Annoncer",
+      "position": {
+        "x": 1260,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "annoncer",
+          "valeur": "{{ {texte: \"Le lave-linge a terminé.\", volume: volume_annonce} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1540,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "noter",
+      "sourceHandle": "debut"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "oublier",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "oublier",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "heures",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "heures",
+      "targetId": "permis"
+    },
+    {
+      "id": "e8",
+      "type": "edge",
+      "sourceId": "permis",
+      "targetId": "annoncer",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e9",
+      "type": "edge",
+      "sourceId": "annoncer",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "annonce-lave-linge",
+    "nom": "Annonce : lave-linge terminé",
+    "description": "Même détection que lave-linge-fin : après un passage au-dessus de 50 W, moins de 3 W pendant 3 min. L'enceinte dit « Le lave-linge a terminé. », de 8 h à 21 h (table), puis reprend la musique. Enceinte à volume zéro : rien n'est dit. Les messages Telegram ne changent pas.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "lave_linge": "matter:3",
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "lave_linge",
+        "cle": "power_w",
+        "au_dessus": 50
+      },
+      {
+        "type": "etat",
+        "objet": "lave_linge",
+        "cle": "power_w",
+        "en_dessous": 3,
+        "pendant_s": 180
+      }
+    ],
+    "tests": [
+      {
+        "nom": "début de cycle : retenu",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 180
+          },
+          "maintenant": {
+            "heure": 15
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 180
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "variables": {
+            "en_cycle": true
+          }
+        }
+      },
+      {
+        "nom": "fin de cycle à 15 h : annonce",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0.3
+          },
+          "maintenant": {
+            "heure": 15
+          },
+          "variables": {
+            "en_cycle": true
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.3
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "annoncer",
+              "valeur": {
+                "texte": "Le lave-linge a terminé.",
+                "volume": 8
+              }
+            }
+          ],
+          "variables": {
+            "en_cycle": false
+          }
+        }
+      },
+      {
+        "nom": "fin de cycle à 22 h : silence, cycle oublié",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0.3
+          },
+          "maintenant": {
+            "heure": 22
+          },
+          "variables": {
+            "en_cycle": true
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.3
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "variables": {
+            "en_cycle": false
+          }
+        }
+      },
+      {
+        "nom": "veille sans cycle : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "power_w",
+            "valeur": 0.3
+          },
+          "maintenant": {
+            "heure": 15
+          },
+          "objets": {
+            "lave_linge": {
+              "disponible": true,
+              "on": true,
+              "power_w": 0.3
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

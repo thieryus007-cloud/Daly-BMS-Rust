@@ -1,0 +1,341 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "passage",
+      "type": "switchNode",
+      "name": "Sous 25 %, pas dit depuis 6 h ?",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "dire",
+            "condition": "(objets.batterie.soc_pct ?? 100) < 25 and maintenant.heure >= 8 and maintenant.heure < 21 and maintenant.ts - (variables.derniere_annonce_ts ?? 0) > 21600",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "noter",
+      "type": "customNode",
+      "name": "Noter l'heure",
+      "position": {
+        "x": 680,
+        "y": 320
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "derniere_annonce_ts",
+          "valeur": "{{ maintenant.ts }}"
+        }
+      }
+    },
+    {
+      "id": "heures",
+      "type": "decisionTableNode",
+      "name": "Volume selon l'heure",
+      "position": {
+        "x": 600,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Volume (0 = silence)",
+            "field": "volume_annonce"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "[8..21)",
+            "o0": "8"
+          },
+          {
+            "_id": "r1",
+            "i0": "",
+            "o0": "0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "permis",
+      "type": "switchNode",
+      "name": "Heure permise ?",
+      "position": {
+        "x": 980,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "volume_annonce > 0",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "annoncer",
+      "type": "customNode",
+      "name": "Annoncer",
+      "position": {
+        "x": 1260,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "annoncer",
+          "valeur": "{{ {texte: \"Attention, batterie à \" + string(round(objets.batterie.soc_pct)) + \" %.\", volume: volume_annonce} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1540,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "passage"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "noter",
+      "sourceHandle": "dire"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "noter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "passage",
+      "targetId": "heures",
+      "sourceHandle": "dire"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "heures",
+      "targetId": "permis"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "permis",
+      "targetId": "annoncer",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "annoncer",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "annonce-batterie",
+    "nom": "Annonce : batterie basse",
+    "description": "SmartShunt sous 25 % pendant 5 min (l'alerte Telegram vient à 20 %) : l'enceinte dit la charge restante, de 8 h à 21 h (table), puis reprend la musique ; au plus une annonce en 6 h. Enceinte à volume zéro : rien n'est dit. Une batterie déjà sous 25 % avant 8 h est annoncée à 8 h.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "batterie": "victron:smartshunt",
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "batterie",
+        "cle": "soc_pct",
+        "en_dessous": 25,
+        "pendant_s": 300
+      },
+      {
+        "type": "heure",
+        "a": "08:00"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "24 % à 18 h : annonce",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "soc_pct",
+            "valeur": 24.4
+          },
+          "maintenant": {
+            "heure": 18,
+            "ts": 1766700600
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 24.4
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "annoncer",
+              "valeur": {
+                "texte": "Attention, batterie à 24 %.",
+                "volume": 8
+              }
+            }
+          ],
+          "variables": {
+            "derniere_annonce_ts": 1766700600
+          }
+        }
+      },
+      {
+        "nom": "déjà dit il y a 1 h : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "soc_pct",
+            "valeur": 22
+          },
+          "maintenant": {
+            "heure": 18,
+            "ts": 1766700600
+          },
+          "variables": {
+            "derniere_annonce_ts": 1766697000
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 22
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "24 % à 23 h : silence, rien de noté",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "soc_pct",
+            "valeur": 24
+          },
+          "maintenant": {
+            "heure": 23,
+            "ts": 1766700600
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 24
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "8 h, 80 % : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "cle": "soc_pct",
+            "valeur": 80
+          },
+          "maintenant": {
+            "heure": 8,
+            "ts": 1766700600
+          },
+          "objets": {
+            "batterie": {
+              "disponible": true,
+              "soc_pct": 80
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

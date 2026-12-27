@@ -20,6 +20,24 @@ pub struct Config {
     pub lecteur: Option<Lecteur>,
     #[serde(default)]
     pub paroles: Paroles,
+    #[serde(default)]
+    pub annonces: Annonces,
+}
+
+/// Voix des annonces (Piper). Programme absent : une annonce est refusée, le reste fonctionne.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Annonces {
+    pub programme: PathBuf,
+    pub modele: PathBuf,
+    /// Volume d'une annonce qui n'en donne pas ; jamais au-dessus de `lecteur.volume_max`.
+    pub volume: u8,
+}
+
+impl Default for Annonces {
+    fn default() -> Self {
+        Self { programme: "/usr/local/lib/piper/piper".into(), modele: "/usr/local/lib/piper/voix.onnx".into(), volume: 8 }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

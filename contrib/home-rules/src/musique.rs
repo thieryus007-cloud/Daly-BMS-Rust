@@ -23,6 +23,8 @@ pub const ID: &str = "musique:enceinte";
 pub const GENRE: &str = "enceinte";
 /// Montée ou baisse progressive la plus longue (min), comme le service.
 const DUREE_MAX_MIN: f64 = 60.0;
+/// Annonce la plus longue (caractères), comme le service.
+const TEXTE_MAX: usize = 300;
 
 /// En-têtes transmis ; `x-santuario` est exigé par le service sur les actions.
 const ALLER: [&str; 4] = ["x-santuario", "content-type", "accept", "last-event-id"];
@@ -101,7 +103,8 @@ pub fn objet(etat: &Value, maintenant_s: i64) -> Option<Objet> {
 
 /// Valeur d'un ordre, remise en forme et ramenée dans les limites ; message si elle ne convient
 /// pas. `jouer` : `{liste, volume, duree_min}` ou le nom de la liste ; `volume` : un nombre ou
-/// `{volume, duree_min}` ; `arreter` : rien, une durée (min) ou `{duree_min}`.
+/// `{volume, duree_min}` ; `arreter` : rien, une durée (min) ou `{duree_min}` ; `annoncer` : la phrase,
+/// ou `{texte, volume}`.
 pub fn valeur_ordre(action: &str, v: &Value, volume_max: f64) -> Result<Value, String> {
     let nombre = |c: &str| v.get(c).and_then(Value::as_f64);
     let volume = |x: f64| json!(x.round().clamp(0.0, volume_max) as i64);
@@ -122,6 +125,17 @@ pub fn valeur_ordre(action: &str, v: &Value, volume_max: f64) -> Result<Value, S
             let x = v.as_f64().or_else(|| nombre("volume")).ok_or("volume absent")?;
             m.insert("volume".into(), volume(x));
             nombre("duree_min")
+        }
+        "annoncer" => {
+            let texte = v.as_str().or_else(|| v.get("texte").and_then(Value::as_str)).unwrap_or("").trim();
+            if texte.is_empty() {
+                return Err("texte à annoncer absent".into());
+            }
+            m.insert("texte".into(), json!(texte.chars().take(TEXTE_MAX).collect::<String>()));
+            if let Some(x) = nombre("volume") {
+                m.insert("volume".into(), volume(x));
+            }
+            None
         }
         "arreter" => v.as_f64().or_else(|| nombre("duree_min")),
         "pause" | "reprendre" | "basculer" | "suivant" | "precedent" => None,
@@ -206,6 +220,9 @@ mod tests {
         assert!(v("volume", Value::Null).is_err());
         assert_eq!(v("arreter", json!(5)).unwrap(), json!({"duree_min": 5.0}));
         assert_eq!(v("arreter", Value::Null).unwrap(), Value::Null);
+        assert_eq!(v("annoncer", json!({"texte": " Fini ", "volume": 40, "liste": "x"})).unwrap(), json!({"texte": "Fini", "volume": 15}));
+        assert_eq!(v("annoncer", json!("Fini")).unwrap(), json!({"texte": "Fini"}));
+        assert!(v("annoncer", json!({"texte": " "})).is_err());
         assert!(v("off", Value::Null).is_err());
         let en_pause = json!({"lecture": false, "volume": 7}).as_object().unwrap().clone();
         assert!(deja("arreter", &Value::Null, &en_pause) && deja("volume", &json!({"volume": 7}), &en_pause));

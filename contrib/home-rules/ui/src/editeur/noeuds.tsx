@@ -244,7 +244,7 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
       <Select
         size="small"
         value={action}
-        onChange={(v) => maj({ action: v, valeur: ['brightness', 'color_temp', 'color', 'jouer', 'volume', 'arreter'].includes(v) ? config.valeur : undefined })}
+        onChange={(v) => maj({ action: v, valeur: ['brightness', 'color_temp', 'color', 'jouer', 'volume', 'arreter', 'annoncer'].includes(v) ? config.valeur : undefined })}
         disabled={disabled}
         style={{ width: '100%' }}
         placeholder="choisir"
@@ -261,14 +261,16 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
           />
         </>
       )}
-      {(action === 'jouer' || action === 'volume' || action === 'arreter') && (
+      {action && ['jouer', 'volume', 'arreter', 'annoncer'].includes(action) && (
         <>
           <Etiquette>
             {action === 'jouer'
               ? 'Liste (mix, favoris, heure, redecouvrir, jamais, ou son nom), ou ordre complet'
               : action === 'volume'
                 ? 'Volume, ou volume et durée'
-                : 'Durée de la baisse en minutes (vide : tout de suite)'}
+                : action === 'annoncer'
+                  ? 'Phrase à dire (300 caractères au plus), ou phrase et volume'
+                  : 'Durée de la baisse en minutes (vide : tout de suite)'}
           </Etiquette>
           <ChampTexte
             value={config.valeur}
@@ -279,7 +281,9 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
                 ? 'mix ou {{ {liste: "mix", volume: 8, duree_min: 10} }}'
                 : action === 'volume'
                   ? '8 ou {{ {volume: 8, duree_min: 5} }}'
-                  : '5'
+                  : action === 'annoncer'
+                    ? 'Le repas est prêt ou {{ {texte: "Le repas est prêt", volume: 8} }}'
+                    : '5'
             }
           />
         </>

@@ -16,7 +16,7 @@ use crate::paroles::Gardees;
 use crate::sonos::TitreService;
 
 pub struct Stockage {
-    c: Connection,
+    pub(crate) c: Connection,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,8 +81,10 @@ const COLONNES: &str = concat!(
     coeur!(),
     " IS NOT NULL"
 );
+/// Date du cœur du morceau `t`, ou NULL.
+pub(crate) const COLONNE_COEUR: &str = coeur!();
 /// Une ligne par morceau.
-const PRINCIPAL: &str = concat!("t.id = ", meilleur!());
+pub(crate) const PRINCIPAL: &str = concat!("t.id = ", meilleur!());
 
 /// Copie retenue parmi celles du même son : disponible d'abord, puis la plus ancienne en base.
 const RETENU: &str = "(t.empreinte IS NULL OR t.id = (SELECT d.id FROM titres d WHERE d.empreinte = t.empreinte \
@@ -184,6 +186,17 @@ impl Stockage {
             std::fs::create_dir_all(d)?;
         }
         Self::preparer(Connection::open(chemin)?)
+    }
+
+    /// Fichier local analysé, pour les essais.
+    #[cfg(test)]
+    pub fn fichier_essai(&mut self, titre: &str, artiste: &str, duree_ms: i64) {
+        let e = Etiquettes { titre: titre.into(), artiste: Some(artiste.into()), duree_ms, ..Default::default() };
+        self.poser_fichier("x", titre, 10, 1, "flac", &e, None, 1).unwrap();
+        let id = self.id_de("x", titre).unwrap().unwrap();
+        let s = Son { lufs: Some(-9.0), pic_db: Some(0.1), empreinte: titre.into(), duree_ms, trames: 48_000, erreurs: 0 };
+        self.poser_son(id, &Ok(s), 1).unwrap();
+        self.regrouper().unwrap();
     }
 
     #[cfg(test)]
@@ -726,6 +739,16 @@ impl Stockage {
             |r| Ok(json!({"artiste": r.get::<_, String>(0)?, "ecoutes": r.get::<_, i64>(1)?, "ecoute_ms": r.get::<_, i64>(2)?})),
         )?;
         Ok(json!({"depuis_ts": depuis, "ecoute_ms": ms, "ecoutes": comptees, "titres": titres, "artistes": artistes}))
+    }
+
+    /// Nombre d'écoutes retenues de chaque morceau (numéro de groupe).
+    pub(crate) fn ecoutes_par_morceau(&self) -> anyhow::Result<HashMap<i64, i64>> {
+        let mut s = self.c.prepare(&format!(
+            "SELECT (SELECT coalesce(g.groupe, g.id) FROM titres g WHERE g.id = e.titre_id), count(*)
+             FROM (SELECT {TITRE_DU_SON} AS titre_id FROM ecoutes WHERE {VRAIE}) e WHERE titre_id IS NOT NULL GROUP BY 1"
+        ))?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(r.collect::<Result<_, _>>()?)
     }
 
     /// Morceaux disponibles et leurs écoutes, et le moment présent, pour les listes automatiques.
