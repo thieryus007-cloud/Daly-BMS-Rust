@@ -62,14 +62,14 @@ export async function demarrer(nom, ports = PORTS) {
   const courbe = q => {
     const texte = q.searchParams.get('query'); if (texte.includes('tasmota_power_w{id="6"}')) return jeu.docs.eau;
     const [a, b, pas] = ['start', 'end', 'step'].map(k => Number(q.searchParams.get(k))), p = jeu.docs.prevision.passe, n = p.ts.length, der = p.ts[n - 1];
-    const lire = l => t => { return l[n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)]; };
+    const lire = l => t => l[t > der && t - der < 1800 ? n - 1 : n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)];
     const pv = lire(p.pv_reel), conso = lire(p.conso_reel), soc = lire(p.soc), champ = { 273: .32, 288: .26, 290: .14, 291: .14, 292: .14 }[texte.match(/venus_mppt_power_w\{instance="(\d+)"/)?.[1]];
     const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : null;
     const debut = new Date(2026, 11, 22, 9).getTime() / 1000, l = [];
     if (f) for (let t = a; t <= b; t += pas) if (t >= debut && t <= jeu.maintenant() / 1000) { const x = f(t); if (x !== null && x !== undefined) l.push([t, String(x)]); }
     return { status: 'success', data: { resultType: 'matrix', result: l.length ? [{ metric: {}, values: l }] : [] } };
   };
-  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), e = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N] * (t < veille ? ALLURE[Math.round((veille - t) / 86400) % 7] : 1); return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
+  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), lu = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N], e = typeof lu === 'number' && t < veille ? lu * ALLURE[Math.round((veille - t) / 86400) % 7] : lu; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
   const historique = q => {
     const [, no] = q.searchParams.get('objet').split(':'), cle = q.searchParams.get('cle'), a = Number(q.searchParams.get('debut') ?? 0), b = Number(q.searchParams.get('fin') ?? Infinity);
     const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : [];

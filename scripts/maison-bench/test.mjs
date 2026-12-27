@@ -23,8 +23,9 @@ async function essai(nom) {
     const amont = await demarrer(jeu, ports); nettoyer.push(() => amont.arreter());
     const service = await lancer({ port: n, ports, horloge: amont.jeu.maintenant }); nettoyer.push(() => service.fermer());
     const contexte = await navigateur.createBrowserContext(), erreurs = []; nettoyer.push(() => contexte.close());
-    const ouvrir = async (chemin, { largeur = 1440, hauteur = 900 } = {}) => {
-      const page = await contexte.newPage(); await page.setViewport({ width: largeur, height: hauteur, isMobile: largeur < 768, hasTouch: largeur < 768 });
+    /** `isole` : la page a son propre navigateur ; à six pages ouvertes, le direct de chacune prendrait toutes les connexions permises vers un serveur. */
+    const ouvrir = async (chemin, { largeur = 1440, hauteur = 900, isole = false } = {}) => {
+      const page = await (isole ? await navigateur.createBrowserContext().then(c => (nettoyer.push(() => c.close()), c)) : contexte).newPage(); await page.setViewport({ width: largeur, height: hauteur, isMobile: largeur < 768, hasTouch: largeur < 768 });
       page.on('pageerror', e => erreurs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/ERR_CONNECTION|ERR_INCOMPLETE_CHUNKED|net::ERR/.test(m.text())) erreurs.push(m.text()); });
       await page.goto(service.base + chemin, { waitUntil: 'load' }); return page;
     };

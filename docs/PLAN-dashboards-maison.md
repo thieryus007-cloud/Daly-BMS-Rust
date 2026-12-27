@@ -173,7 +173,8 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Documents, maquette, références de code | prêts |
 | Lot 0 : service, contrat, banc | **en service** sur le Pi5, port 8100 |
 | Lot 1 : Accueil | **en service** (`a3fde30`) ; vérifié au banc (calme, nuit, alarme, dégradé ; 360 à 1 920 px ; 81,6 Ko sur 120 ; alarme à l’écran en 3,9 s) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; reste la validation à l’usage, sur téléphone |
-| Lot 2 et suivants | à faire, un lot par conversation (`dashboards/06-lots.md`) |
+| Lot 2 : Énergie | construit et vérifié au banc (sept onglets, 360 à 1 920 px, flux de nuit, bridé et sans mesure, CSV) ; Accueil à 84,7 Ko sur 120, graphiques chargés à part ; installation en cours |
+| Lot 3a et suivants | à faire, un lot par conversation (`dashboards/06-lots.md`) |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
 Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261227-lot1 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261227-lot1 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
