@@ -5,8 +5,8 @@
       "type": "inputNode",
       "name": "Entrée",
       "position": {
-        "x": 30,
-        "y": 160
+        "x": 20,
+        "y": 170
       },
       "content": {}
     },
@@ -15,8 +15,8 @@
       "type": "switchNode",
       "name": "Début ou fin ?",
       "position": {
-        "x": 300,
-        "y": 160
+        "x": 280,
+        "y": 170
       },
       "content": {
         "hitPolicy": "first",
@@ -39,7 +39,7 @@
       "type": "customNode",
       "name": "Cycle en cours",
       "position": {
-        "x": 680,
+        "x": 540,
         "y": 20
       },
       "content": {
@@ -55,8 +55,8 @@
       "type": "customNode",
       "name": "Cycle terminé",
       "position": {
-        "x": 680,
-        "y": 320
+        "x": 540,
+        "y": 450
       },
       "content": {
         "kind": "variable",
@@ -71,8 +71,8 @@
       "type": "decisionTableNode",
       "name": "Volume selon l'heure",
       "position": {
-        "x": 600,
-        "y": 160
+        "x": 540,
+        "y": 170
       },
       "content": {
         "hitPolicy": "first",
@@ -113,8 +113,8 @@
       "type": "switchNode",
       "name": "Heure permise ?",
       "position": {
-        "x": 980,
-        "y": 160
+        "x": 540,
+        "y": 280
       },
       "content": {
         "hitPolicy": "first",
@@ -132,8 +132,8 @@
       "type": "customNode",
       "name": "Annoncer",
       "position": {
-        "x": 1260,
-        "y": 160
+        "x": 800,
+        "y": 280
       },
       "content": {
         "kind": "appareil.commande",
@@ -149,8 +149,8 @@
       "type": "outputNode",
       "name": "Sortie",
       "position": {
-        "x": 1540,
-        "y": 160
+        "x": 800,
+        "y": 120
       },
       "content": {}
     }

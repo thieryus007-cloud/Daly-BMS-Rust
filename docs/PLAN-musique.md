@@ -247,6 +247,21 @@ coupure du son, cœur ; paroles et file s'ouvrent dans la carte. Le cœur marque
 réunies (table `favoris` de `musique.db`) ; filtre « Mes favoris », liste automatique `coeur`, utilisable
 aussi par un automatisme sous le nom « Mes favoris ». Sa couleur vient de la pochette. En lecture
 aléatoire, les pochettes voisines sont cachées : l'enceinte ne dit pas quel titre vient ensuite.
+Chaque ligne de la liste a aussi son cœur, sans avoir à jouer le titre.
+
+**Listes de l'utilisateur** (`src/listes.rs`) : « ＋ Nouvelle liste » à la fin des filtres ; le bouton de
+liste d'une ligne ou de la carte ajoute un titre. Dans une liste, « Modifier » permet de monter,
+descendre, glisser ou retirer un titre, de renommer et de supprimer la liste (avec confirmation ;
+les titres restent dans la bibliothèque). Une demande donne le rang et le titre vus par la page :
+elle est refusée si la liste a changé entre-temps. Un nom ne sert qu'une fois, car un automatisme
+désigne une liste par son nom.
+
+**Passer en local** : filtre qui réunit par album les titres YouTube Music sans fichier, favoris et
+plus écoutés d'abord, avec un lien de recherche chez Qobuz et chez Bandcamp, qui vendent des
+fichiers sans verrou. Une fois les fichiers déposés dans le dossier de musique, le passage suivant
+(toutes les heures) les réunit à leur version YouTube Music et les joue à sa place. Les titres
+YouTube Music ne sont pas téléchargés : les conditions du service l'interdisent. Le nom de l'album
+et de l'artiste ne part chez le vendeur qu'au clic.
 
 **Bilan mensuel** : en tête de la vue « Historique », avec un bouton pour chaque sens : temps
 d'écoute, nombre d'écoutes, jours avec musique, découvertes, titres et artistes en tête, temps par
@@ -267,8 +282,12 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   9 copies identiques. Volume limité à 15, cache de 1 Go.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
-- Version installée : `255184e` (27/12), avec home-rules `267ed1b`. Retour :
-  `santuario-musique.bak-20261227-avant-favoris`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
+- Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
+  `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
+  dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
+- Version installée : `f1bc971` (27/12), avec home-rules `f1bc971`. Retour :
+  `santuario-musique.bak-20261227-avant-listes` et `home-rules.bak-20261227-avant-annonces`, à côté des
+  binaires. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
@@ -278,7 +297,7 @@ n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter 
 
 L'enceinte est l'objet `musique:enceinte` de home-rules : lecture, titre, artiste et volume en
 direct, et les ordres jouer, arrêter en douceur, volume, pause, reprendre, lecture ou pause,
-suivant, précédent. home-rules les transmet à `POST /api/v1/musique/ordre`.
+suivant, précédent, annoncer à voix haute. home-rules les transmet à `POST /api/v1/musique/ordre`.
 
 **Modèles**, dans Automatismes → Nouveau. Chacun est créé en observation et **sans déclencheur** :
 
@@ -290,6 +309,7 @@ suivant, précédent. home-rules les transmet à `POST /api/v1/musique/ordre`.
 | Volume limité selon l'heure | table | Ramène le volume sous la limite du moment, ne le monte jamais |
 | Pause, puis reprise | table | Pause, reprise 2 min après ; ne relance pas une musique déjà arrêtée |
 | Télécommande | table | Appui, double appui, appui long, molette |
+| Annonce à voix haute | table | Dit une phrase, puis reprend la musique ; volume selon l'heure, silence de 21 h à 8 h |
 | Départ progressif | programme | Liste, volume et durée réglés par curseurs, bouton « Lancer » |
 | Minuterie de sommeil | programme | Laisse jouer, puis arrête en douceur ; bouton « Démarrer » |
 
@@ -298,6 +318,13 @@ types servent aux tables et aux programmes : événement (bouton, molette), éta
 puissance…, avec une durée si besoin), heure, soleil, intervalle ; plusieurs à la fois si on veut.
 Dans un programme, c'est le bloc « Déclencheur » qui les reçoit ; il peut n'en garder qu'un type
 ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
+
+**Annonces** (`contrib/musique/src/annonce.rs`) : action « annoncer » (phrase de 300 caractères au plus,
+volume facultatif), depuis une table ou le bloc « Ordre à l'enceinte » (entrée `texte`). La voix est
+calculée sur le Pi5 par Piper, sans service extérieur (1,8 s pour une phrase de 6 s), et la phrase
+gardée pour la fois suivante. La musique s'arrête, l'annonce est dite, puis piste, position, mode et
+volume sont remis ; une musique en pause reste en pause. Rien n'est dit si l'enceinte est à zéro, et
+rien n'est relancé si quelqu'un a mis en pause ou lancé autre chose pendant l'annonce.
 
 **Limites** :
 - volume plafonné par `volume_max` du service (15), quel que soit l'automatisme ;
@@ -312,13 +339,22 @@ ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
 semaine d'observation prévue au § 4. Du lundi au vendredi à 7 h : mix du jour, départ très bas,
 volume 9 atteint en 10 min ; rien si la musique joue déjà. Premier déclenchement : lundi 28/12.
 
+| Automatisme | État | Ce qu'il fait |
+|---|---|---|
+| `molette-b2-musique` | actif depuis le 27/12, à la demande de l'utilisateur | Canal 2 de la molette B2 (le canal 1 garde la lumière SDB2) : rotation = volume, 1 par cran ; appui = lecture ou pause ; double appui = titre suivant ; appui long = arrêt en douceur |
+| `annonce-lave-linge` | observation | « Le lave-linge a terminé. », même détection que le message Telegram, de 8 h à 21 h |
+| `annonce-batterie` | observation | SmartShunt sous 25 % pendant 5 min, ou à 8 h : dit la charge restante, au plus une fois en 6 h, de 8 h à 21 h ; l'alerte Telegram vient à 20 % |
+
+Leurs fichiers sont dans `contrib/home-rules/exemples/`.
+
 **Avant de clôturer** :
+- entendre une première annonce, puis activer `annonce-lave-linge` et `annonce-batterie` ;
 - contrôler le premier réveil (28/12) : première montée progressive sur la vraie enceinte ;
 - déplacer la musique sur le NVMe (§ 12), attendu les 29-30/12 ;
 - juger à l'oreille la synchronisation des paroles (§ 11) ;
 - autres modèles : l'utilisateur choisit lesquels et leurs déclencheurs.
 
-Facultatif : ListenBrainz (§ 11), listes composées par l'utilisateur avec des tables (§ 3, point 4).
+Facultatif : ListenBrainz (§ 11), listes décrites par des tables (§ 3, point 4).
 
 ## 14. Outils de l'assistant (MCP, 27/12/2026)
 
