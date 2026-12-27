@@ -89,7 +89,7 @@ commits.
 | Élément | Emplacement |
 |---|---|
 | Unité | `/etc/systemd/system/home-rules.service` (= `contrib/home-rules/home-rules.service`) + `home-rules.service.d/telegram.conf` (`LoadCredential=telegram:/etc/home-rules/telegram.secret`) ; utilisateur système `home-rules` |
-| Binaire | `/usr/local/bin/home-rules` (empreinte `2e1a3d4325d3e1a2…`, e190fbf, installé le 26/12 17:14 UTC : historique des clés sans série des objets de la configuration, rejeu des programmes plus rapide et avertissement des plans partiels ; avant : 26e03ab : rejeu des programmes Logic-Mesh ; avant : 4597fe6 : traces des décisions reprises après un arrêt de moins de 10 min ; avant : 1da0c8e : `trace_id` dans chaque décision ; avant : 7ba704c : moyennes glissantes reprises au redémarrage, dernier document `Publication` publié au passage en actif ; avant : dff4df7 : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
+| Binaire | `/usr/local/bin/home-rules` (empreinte `32bdf2e43b82784f…`, a1311a7, installé le 26/12 20:50 UTC depuis la conversation de la musique : page `/musique/` relayée vers santuario-musique, `[socle] musique` ; avant : e190fbf, installé le 26/12 17:14 UTC : historique des clés sans série des objets de la configuration, rejeu des programmes plus rapide et avertissement des plans partiels ; avant : 26e03ab : rejeu des programmes Logic-Mesh ; avant : 4597fe6 : traces des décisions reprises après un arrêt de moins de 10 min ; avant : 1da0c8e : `trace_id` dans chaque décision ; avant : 7ba704c : moyennes glissantes reprises au redémarrage, dernier document `Publication` publié au passage en actif ; avant : dff4df7 : une table n'est évaluée qu'une fois son programme chargé ; avant : 0baa853 : bloc `Publication` et `[publication] sujets`, objets sur les sujets Matter et BLE, `[[relais]]` ; avant : eb6c67d : programmes Logic-Mesh, phases 1 à 7, éditeur graphique des programmes F14 et F15, page « Automatismes » sur deux onglets, page « Appareils » avec noms choisis et onglet « Registre des points », bloc `Decision` et règles prioritaires, registre du socle avec les points de daly-bms-server et l'âge réel de leurs sources, export `/api/v1/socle/…`, blocs `Plan` et `Notification`, courbes sur 24 h, consignes publiées comme changements, modèles à copier, icônes dans la barre du socle, historique des états Matter et BLE, rejeu des graphes, brouillons de l'IA, pré-listes de la fenêtre « Nouveau » et besoins en direct, déclencheurs du soleil au bon jour, bilan du jour `/api/bilan` et verdict d'observation des brouillons), compilé sur le Pi5 (`~/emmc-rust`, sources `git archive` de `contrib/home-rules` et `crates/socle`), installé le 25/12 20:31 UTC ; migration de la base faite au démarrage (colonne `trace`, table `etats_blocs`) |
 | Configuration | `/etc/home-rules/config.toml` = `config.example.toml` (sections `[[objets_mqtt]]` et `[mppt]` comprises, ajoutées en fin de fichier) + 16 objets de daly-bms-server et d'energy-manager en fin de fichier (`bms:1` à `3`, `et112:7` à `9`, 8 prises `tasmota:<id>`, `ats:chint`, `energie:bilan` ; identifiants Tasmota seulement sur le Pi, modèle dans `config.example.toml`) + `[lieu]` (repris de `energy_manager.open_meteo`) + `[telegram] fichier_secret = "/run/credentials/home-rules.service/telegram"` ; aucun secret dans ce fichier |
 | Secret Telegram | `/etc/home-rules/telegram.secret` (root 0600 : `jeton`, `conversation`, recopiés de `alerts.telegram_*` de `/etc/daly-bms/config.toml`) ; validé par `getChat` |
 | Données | `/var/lib/home-rules/` : `automatismes/*.json` (+ `corbeille/`), `lieux.json`, `series.json` (séries des prises Tasmota du registre, `tasmota_*{id}` : chauffe-eau id 6, climatisation id 1 et les 8 objets `tasmota:<id>`, 28 entrées), `home-rules.db` (journal, versions, variables, minuteries, état des blocs à mémoire), `historique.db` (états des objets Matter et BLE, clés sans série des objets de la configuration, appuis et plans reçus sur `santuario/plan/<appareil>` (objet `plan:<appareil>`, clé `plan`, tenus depuis le 26/12), 14 jours, pour le rejeu) |
@@ -569,8 +569,14 @@ trace), moyennes recalculées toutes les 30 s.
    **Phase 4** : les programmes remplacent les graphes (§ 3.2) — `bouilloire-programme`
    et `shorai-31/32/33-programme` actifs (`energy-manager` applique la décision des Shorai
    avec ses garde-fous), `chauffe-eau-programme` actif (même principe ; décisions publiées :
-   point 7). Reste : relevés des écarts avec `energy-manager`, les
-   métriques vers Grafana (quand le nouvel ordinateur sera là) et le passage à l'heure d'été. Éditeur graphique des programmes (F14,
+   point 7). Reste : les métriques vers Grafana (quand le nouvel ordinateur
+   sera là). Heure d'été (vérifié dans le code le 27/12) : aucun programme n'a de bloc
+   `Schedule` (décalage UTC fixe) ; les tables lisent `maintenant`, à l'heure locale du Pi5
+   (base des fuseaux du système), comme les créneaux du retour d'`energy-manager` ; un
+   déclencheur horaire ne part qu'une fois dans une minute répétée à l'automne (clé
+   date-heure-minute) et ne part pas, ce jour-là, dans l'heure absente du printemps
+   (02:00–02:59 le dernier dimanche de mars) : aucun déclencheur en service dans cette plage
+   (22:00, 23:30, coucher du soleil). Éditeur graphique des programmes (F14,
    `docs/PLAN-F14-editeur-graphique.md`) en production depuis le 22/12 16:04 UTC : prise en
    main par l'utilisateur, ajustements ensuite d'après l'usage. F15 (palette complète,
    affichages et commandes, barre d'outils, icône d'onglet ; PLAN-F14 § 4) en production
@@ -601,7 +607,13 @@ trace), moyennes recalculées toutes les 30 s.
    relevé de parité, 3 jours sans écart inexpliqué par appareil (journal des programmes :
    `ecart` ; un écart de régulation de moins de 20 min vient de la durée minimale entre deux
    bascules d'`energy-manager`) ; chauffe-eau et Shorai : 7 jours actifs sans écart inexpliqué, consommation suivie
-   (palier compris) ; règles d'`energy-manager` gardées en secours. Consigne des Shorai : le firmware
+   (palier compris) ; règles d'`energy-manager` gardées en secours. Relevé du 26/12 00:00 au
+   27/12 09:00 : aucun écart durable ; chauffe-eau 5 écarts brefs (seuil du SOC ou de
+   l'irradiance franchi entre deux relevés, les deux règles comparant de la même façon ;
+   données manquantes aux redémarrages d'installation, avant la reprise des moyennes de
+   7ba704c), Shorai-31 et Shorai-32 2 chacun (délai d'un cycle au début et à la fin du
+   préchauffage du plan, 13:00 et 16:00), Shorai-33, budget, réglages Toshiba, DEYE,
+   bouilloire et lave-linge aucun. Consigne des Shorai : le firmware
    `toshiba-suzumi-rs` relisait un réglage 100 ms après l'avoir écrit, trop tôt pour l'unité
    (pas de réponse) : la consigne publiée restait celle lue au démarrage de la carte.
    Correctif 1b42166 (relecture 500 ms après l'écriture, réglages relus toutes les 30 s)
@@ -673,6 +685,17 @@ trace), moyennes recalculées toutes les 30 s.
   ou si le lave-linge tourne, PID avant et après, empreinte, avertissements du journal,
   commande de retour ; `--essai` ne change rien (boutons sans effet ≈ 5 s après un
   redémarrage de home-rules ; déclencheurs armés 5 s après la connexion MQTT).
+- Relevé des critères de sortie :
+  - phases 6 et 9 (7 jours sans écart inexpliqué) : `curl -s
+    '127.0.0.1:8092/api/bilan?debut=<ms Unix>'`, par programme `comparaisons`, `ecarts` et
+    `ecarts_brefs` (suivis d'une comparaison identique du même bloc en moins de 5 min : délai
+    d'application d'une nouvelle décision, seuil franchi entre deux relevés) ; écarts durables =
+    `ecarts` − `ecarts_brefs`, à expliquer un par un dans
+    `/api/journal?automatisme=<id>&debut=<ms>&details=true&limite=5000` (`sortie.note`) ;
+  - phase 3 : `expliquer_decision` de santuario-mcp pour `toshiba:Shorai-31` à des minutes
+    prises au hasard sur les 7 jours (contexte et traces) ;
+  - phases 4 et 5 : `prevision` (`jours_qualite` 14 : `mae_w`, `biais_w` du PV et de la
+    consommation) et `plan_energie` (`jours_ombre` 14 : `sous_reserve` toujours faux).
 - Éditeurs (PC) : `cd contrib/home-rules/ui && npm ci && npm --prefix ../editeur-programmes ci
   && npm run build` (les deux éditeurs, `dist/` et `dist/programmes/`), puis copie de `dist/`
   (commande dans `contrib/home-rules/README.md`) ; pas de redémarrage.
