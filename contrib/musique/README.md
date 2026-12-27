@@ -34,6 +34,11 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
 | `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
 
+`POST ordre` `{"action", "liste", "volume", "duree_min"}` sert aux automatismes : `jouer`, `arreter`,
+`volume`, `pause`, `reprendre`, `basculer`, `suivant`, `precedent`. `liste` : nom d'une liste ou d'une
+liste automatique. `duree_min` (60 au plus) : montée ou baisse progressive, abandonnée dès que le
+volume est changé ailleurs. Réponse 202 aussitôt ; un échec se lit dans `erreur_ordre` de `GET lecteur`.
+
 La file est celle de l'enceinte, visible dans l'application Sonos ; aucune commande ne la vide.
 Pour YouTube Music, il faut au moins un favori de ce service dans l'application Sonos : le compte
 y est lu à chaque ajout, sans être enregistré.

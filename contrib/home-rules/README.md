@@ -16,6 +16,9 @@ bloc `Publication` publie un document composé par une table (exemple
 `exemples/toshiba-reglages-programme.json` : la configuration des règles Toshiba lue par
 energy-manager).
 
+L'enceinte (`musique:enceinte`, service `contrib/musique`) se commande comme un objet ; modèles
+`exemples/modele-musique-*.json`, sans déclencheur (docs/PLAN-musique.md § 13).
+
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)
 - Exemples avec leurs cas de test : `exemples/`

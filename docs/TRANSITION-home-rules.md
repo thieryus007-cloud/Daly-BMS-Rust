@@ -276,7 +276,7 @@ simulation de `chauffe-eau-observation` correcte, note comprise).
 | `lieux.rs` | étages, zones (`piece`/`exterieur`), affectations, noms choisis des appareils ; `lieux.json` |
 | `automatisme.rs` | format (JDM + clé `santuario`), validation (Function et sous-graphes refusés), comparaison des tests |
 | `moteur.rs` | zen-engine 2.1.8 sur un thread dédié ; nœuds personnalisés `appareil.commande`, `appareil.etat`, `minuterie`, `variable`, `notification` (effets relevés dans la trace) |
-| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Plan`, `Action`, `Notification` (remise au service : `Message::Notification`), `Decision`, `Publication` (`Message::Publication`, document comparé au document retenu dans `runtime.rs`), `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur ; évaluée seulement une fois le programme chargé, ses broches fixes écrites), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
+| `programme.rs` | programmes Logic-Mesh 2.1.1 sur le thread `moteur-lm` (un moteur par programme) ; blocs `santuario` : `Entree`, `Plan`, `Action`, `Notification` (remise au service : `Message::Notification`), `Declencheur`, `Musique`, `Decision`, `Publication` (`Message::Publication`, document comparé au document retenu dans `runtime.rs`), `OnDelayP`, `OffDelayP`, `OneShotP`, `IntegratorP`, `DeadbandP`, `FlipFlopP` (état enregistré, rendu au chargement), `DecisionTable` (requête au thread de `moteur.rs`, jamais attendue dans le moteur ; évaluée seulement une fois le programme chargé, ses broches fixes écrites), affichages et commandes (`mod ui`, consignes : `ecrire_consigne`, `verifier_consigne`) ; analyse (blocs admis : `admis`, `BLOCS_CORE_ECARTES`), préparation (rôles résolus, entrées reliées vidées, valeur de départ des commandes) |
 | `runtime.rs` | déclencheurs, contexte, garde-fous, envoi, journal, requêtes de l'API ; tests comparés à la sortie et aux effets |
 | `executeur.rs` | commandes Matter par l'API de `matter-gateway` (:8091) ; Telegram |
 | `journal.rs` | SQLite : exécutions (avec la trace des tables), versions, variables, minuteries, état des blocs à mémoire (`etats_blocs`) |
@@ -475,6 +475,14 @@ les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau` (créne
 conseillées, `marche` = bon moment pour lancer un cycle) et `santuario/plan/shorai`
 (`nature = "prechauffage"` : créneaux de préchauffage des Shorai, au plus un par jour ; un
 préchauffage commencé reste dans le plan jusqu'à sa fin, PLAN-socle-supervision.md § Shorai).
+
+**Bloc `Declencheur`** : transmet à un programme les `declencheurs` de sa section `santuario`
+(mêmes types que pour un graphe) ; impulsion d'une seconde, avec le type, le geste, les crans et la
+valeur ; filtre facultatif. Un programme actif qui a des déclencheurs sans ce bloc est refusé.
+
+**Bloc `Musique`** : ordre à l'enceinte sur un front de `declencher` : `objet`, `action`, `liste`,
+`volume`, `duree_min`. `musique:enceinte` doit être dans `[controle] proprietaire`. Voir
+PLAN-musique § 13.
 
 **Bloc `Notification`** : sur un front de `declencher` (`front` `montant` par défaut ou
 `descendant` ; un passage d'« inconnu » n'est pas un front), remet `message` au service, lu

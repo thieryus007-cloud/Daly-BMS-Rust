@@ -7,8 +7,10 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : M0 à M2 et M4 sont faites et tournent sur le Pi5 (§ 8 à 12). Travaille
-dans `C:\Daly-musique` (branche `feat/musique`). Reste : le NVMe (§ 12), puis M5. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : M0 à M2, M4 et les automatismes (M5) sont faits et
+tournent sur le Pi5 (§ 8 à 13). Travaille
+dans `C:\Daly-musique` (branche `feat/musique`). Reste : le NVMe (§ 12), les déclencheurs
+choisis par l'utilisateur et les outils MCP (§ 13). L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -47,7 +49,7 @@ Un service Rust `santuario-musique` sur le Pi5, comme les autres services du soc
 | Lecteur Sonos | Commande locale UPnP (port 1400 : lecture d'une adresse, pause, volume, file), abonnements aux événements de l'enceinte pour son état |
 | YouTube Music | Selon la décision du § 5 : voir la phase M3 |
 | API et interface | Lecture et commande sur la boucle locale, relayées par home-rules ; page « Musique » dans la barre commune |
-| Maison | Objet `sonos:era-300` dans le catalogue de home-rules (commandable), bloc Logic-Mesh « Musique », outils MCP |
+| Maison | Objet `musique:enceinte` dans le catalogue de home-rules (commandable), bloc Logic-Mesh « Musique », outils MCP |
 
 Contraintes reprises du socle : aucune commande sans l'accord de l'utilisateur dans les
 phases d'essai ; identifiants (compte, enceinte, adresse) seulement dans la configuration du
@@ -85,7 +87,7 @@ Pi5 ; le service ne touche ni à la charge des batteries ni aux autres services.
 | **M2. Lecture sur la Sonos** | Lecture d'un titre local, pause, volume, file, état en direct | Un album joué en entier sans blanc, volume normalisé, état juste dans la page | Faible ; premier son avec l'accord de l'utilisateur |
 | **M3. YouTube Music** | Selon la décision du § 5 | Une liste de lecture du compte jouée sur la Sonos | Moyen (voir § 5) |
 | **M4. Bibliothèque unifiée** | Dédoublonnage, choix de la source, listes intelligentes, historique, paroles | Un titre présent dans deux sources n'apparaît qu'une fois et joue en local | Faible |
-| **M5. Maison** | Objet `sonos:era-300`, bloc Logic-Mesh « Musique », outils MCP, premiers automatismes en observation | Réveil progressif en observation 7 jours, puis activé par l'utilisateur | Faible ; un automatisme à la fois |
+| **M5. Maison** (modèles faits le 27/12, § 13) | Objet `musique:enceinte`, bloc Logic-Mesh « Ordre à l'enceinte », outils MCP, premiers automatismes en observation | Réveil progressif en observation 7 jours, puis activé par l'utilisateur | Faible ; un automatisme à la fois |
 
 ## 5. YouTube Music : voie A retenue (utilisateur, 26/12/2026)
 
@@ -260,3 +262,39 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
 n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter `cache_mo`.
+
+## 13. Automatismes musicaux (phase M5, 27/12/2026)
+
+L'enceinte est l'objet `musique:enceinte` de home-rules : lecture, titre, artiste et volume en
+direct, et les ordres jouer, arrêter en douceur, volume, pause, reprendre, lecture ou pause,
+suivant, précédent. home-rules les transmet à `POST /api/v1/musique/ordre`.
+
+**Modèles**, dans Automatismes → Nouveau. Chacun est créé en observation et **sans déclencheur** :
+
+| Modèle | Forme | Ce qu'il fait |
+|---|---|---|
+| Ambiance selon l'heure | table | Liste, volume et durée de montée selon l'heure ; rien de 22 h à 7 h |
+| Réveil progressif | table | Départ très bas, puis montée ; semaine et week-end |
+| Arrêt en douceur | table | Baisse jusqu'au silence, pause, puis volume d'avant remis |
+| Volume limité selon l'heure | table | Ramène le volume sous la limite du moment, ne le monte jamais |
+| Pause, puis reprise | table | Pause, reprise 2 min après ; ne relance pas une musique déjà arrêtée |
+| Télécommande | table | Appui, double appui, appui long, molette |
+| Départ progressif | programme | Liste, volume et durée réglés par curseurs, bouton « Lancer » |
+| Minuterie de sommeil | programme | Laisse jouer, puis arrête en douceur ; bouton « Démarrer » |
+
+**Ajouter un déclencheur** : ouvrir l'automatisme, roue dentée, carte « Déclencheurs ». Les mêmes
+types servent aux tables et aux programmes : événement (bouton, molette), état (présence, porte,
+puissance…, avec une durée si besoin), heure, soleil, intervalle ; plusieurs à la fois si on veut.
+Dans un programme, c'est le bloc « Déclencheur » qui les reçoit ; il peut n'en garder qu'un type
+ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
+
+**Limites** :
+- volume plafonné par `volume_max` du service (15), quel que soit l'automatisme ;
+- montée ou baisse de 60 min au plus, abandonnée dès que quelqu'un change le volume ou met en
+  pause ; un arrêt du service l'abandonne aussi ;
+- un ordre sur une pièce entière (« tout éteindre ») ne touche pas l'enceinte, sauf si le genre
+  enceinte est choisi ;
+- en observation, l'ordre est seulement journalisé ; les boutons « Lancer » et « Démarrer » aussi ;
+- le rejeu d'un programme sur l'historique ne rejoue pas ses déclencheurs (avertissement affiché).
+
+**À faire, sur demande** : choisir les déclencheurs, observer puis activer ; outils MCP.
