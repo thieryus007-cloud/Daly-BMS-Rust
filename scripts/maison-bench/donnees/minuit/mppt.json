@@ -1,0 +1,6 @@
+{"mppts":[{"instance":273,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":3.39,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"},
+{"instance":288,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":1,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"},
+{"instance":289,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":0.02,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"},
+{"instance":290,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":0.68,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"},
+{"instance":291,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":0.71,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"},
+{"instance":292,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":0.68,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T23:08:30.381Z"}]}

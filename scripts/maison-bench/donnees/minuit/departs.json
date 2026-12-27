@@ -1,0 +1,10 @@
+{"tasmota":[{"id":3,"network":"AC-1","snapshot":{"power_w":78,"energy_today_kwh":0.012,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":4,"network":"AC-1","snapshot":{"power_w":7,"energy_today_kwh":0.001,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":6,"network":"AC-1","snapshot":{"power_w":3,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":1,"network":"AC-1","snapshot":{"power_w":478,"energy_today_kwh":0.063,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":7,"network":"AC-2","snapshot":{"power_w":2,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":8,"network":"AC-2","snapshot":{"power_w":55,"energy_today_kwh":0.008,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":9,"network":"AC-2","snapshot":{"power_w":0,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":10,"network":"AC-2","snapshot":{"power_w":0,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":5,"network":"AC-2","snapshot":{"power_w":0,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"id":2,"network":"AC-2","snapshot":{"power_w":0,"energy_today_kwh":0,"power_on":true,"timestamp":"2026-12-27T23:08:30.381Z"}}]}

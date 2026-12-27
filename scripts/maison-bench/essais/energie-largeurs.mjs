@@ -1,4 +1,4 @@
-// Énergie : aucun débordement, de 360 à 1 920 px, sur chaque onglet et chaque feuille.
+// Énergie : aucun débordement ni graphique vide, de 360 à 1 920 px, sur chaque onglet et chaque feuille.
 const PAGES = ['', '/jour', '/jour?jour=2026-12-26', '/historique', '/historique?periode=mois', '/batteries', '/solaire', '/usages', '/synoptique', '?feuille=plan', '/solaire?champ=288', '/usages?appareil=matter:3'], LARGEURS = [360, 390, 768, 820, 1200, 1440, 1920];
 export default async ({ ouvrir, texte, assert, pause }) => {
   await Promise.all([0, 1, 2, 3].map(async k => {
@@ -13,6 +13,7 @@ export default async ({ ouvrir, texte, assert, pause }) => {
           return l.filter(x => x[0] === 'page' ? x[1] > 0 : true);
         });
         assert.deepEqual(trop, [], `/energie${chemin} à ${largeur} px`);
+        await p.waitForFunction(() => [...document.querySelectorAll('.graphique canvas')].every(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0)), { timeout: 3000, polling: 100 }).catch(() => assert.fail(`graphique vide : /energie${chemin} à ${largeur} px`));
       }
       await p.close();
     }

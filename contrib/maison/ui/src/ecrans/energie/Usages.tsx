@@ -41,7 +41,7 @@ export default function Usages() {
       </Carte>
       <Carte classe="g-5" titre="Consommation de fond">
         {!lu.donnees ? (lu.erreur ? <Vide icone="cloud-off" texte={lu.erreur} /> : <Silhouette hauteur={220} />) : talon === null ? <Vide texte="Connue après une journée complète de relevés." /> : <div style={{ marginBottom: 12 }}><span className="grand tab">{puissance(talon)}</span> <span className="att">en permanence hier, soit {kwh((talon * 24) / 1000)} par jour</span></div>}
-        {lu.donnees && <Barres cles={cles} jours={jours.slice(0, 7)} aujourdhui={auj} cle="talon_w" couleur="--m-maison" format={puissance} libelle="Consommation de fond" />}
+        {lu.donnees && <Barres cles={cles} jours={jours.slice(0, 7)} aujourdhui={auj} cle="talon_w" couleur="--m-maison" mini={200} format={puissance} libelle="Consommation de fond" />}
       </Carte>
       <Carte classe="g-7" titre="Réseaux et départs">{reseaux ? <Departs r={reseaux} /> : <Silhouette hauteur={320} />}</Carte>
       {ouvert && <FeuilleAppareil a={ouvert} />}
@@ -50,14 +50,14 @@ export default function Usages() {
 }
 
 function Liste({ e }: { e: Energie }) {
-  const l = USAGES.map((u) => ({ ...u, ...(e.usages.find((x) => x.id === u.id) ?? { w: null, jour_kwh: null }) })), total = e.maison_jour_kwh;
+  const l = USAGES.map((u) => ({ ...u, ...(e.usages.find((x) => x.id === u.id) ?? { w: null, jour_kwh: null }) })), total = e.maison_jour_kwh, tout = l.reduce((s, u) => s + (u.jour_kwh ?? 0), 0);
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="ligne" style={{ alignItems: 'baseline' }}><span className="grand tab">{puissance(e.maison_w)}</span><span className="att">maintenant · {kwh(total)} depuis minuit</span></div>
       <Empile libelle="Part de chaque usage depuis minuit" parts={l.map((u) => ({ cle: u.id, couleur: u.couleur, v: u.jour_kwh ?? 0 }))} />
       <div className="liste">
         {l.map((u) => (
-          <div key={u.id} className="rang usage"><i className="cle" style={{ background: `var(${u.couleur})` }} /><span>{u.nom}</span><span className="tab att">{puissance(u.w)}</span><span className="tab fort">{kwh(u.jour_kwh)}</span><span className="tab att petit part">{u.jour_kwh !== null && total ? pourcent((100 * u.jour_kwh) / total) : ''}</span></div>
+          <div key={u.id} className="rang usage"><i className="cle" style={{ background: `var(${u.couleur})` }} /><span>{u.nom}</span><span className="tab att">{puissance(u.w)}</span><span className="tab fort">{kwh(u.jour_kwh)}</span><span className="tab att petit part">{u.jour_kwh !== null && tout ? pourcent((100 * u.jour_kwh) / tout) : ''}</span></div>
         ))}
       </div>
     </div>

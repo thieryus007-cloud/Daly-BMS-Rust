@@ -61,7 +61,7 @@ export default function Historique() {
                 <div className="petit att">Température dehors, du plus bas au plus haut</div>
                 <MinMax cles={p.jours} jours={jours} aujourdhui={auj} min="ext_min_c" max="ext_max_c" couleur="--m-frais" format={temperature} libelle="Température dehors par jour" />
                 <div className="petit att" style={{ marginTop: 14 }}>Climatisation, en kWh</div>
-                <Barres cles={p.jours} jours={jours} aujourdhui={auj} cle="clim_kwh" couleur="--m-clim" format={kwh} libelle="Climatisation" />
+                <Barres cles={p.jours} jours={jours} aujourdhui={auj} cle="clim_kwh" couleur="--m-clim" mini={4} format={kwh} libelle="Climatisation" />
               </Carte>
             </>
           )}

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Bloc, Ruban } from '../types';
-import { avenir, bande, depuis, domaine, graduations, HEURE, jusqua, lecture, libelle, lignes, lumiere, morceaux, palier, QUART, rangees, serie, trait } from './echelles';
+import { avenir, bande, depuis, domaine, graduations, HEURE, jusqua, lecture, libelle, lignes, lumiere, morceaux, palier, QUART, rangees, serie, trait, encadrer, plafond } from './echelles';
 
 const H = (h: number) => new Date(2026, 11, 27).getTime() + h * HEURE, T = H(13.3);
 const NOMS = ['Lave-linge conseillé', 'Lave-linge', 'Linge'];
@@ -55,4 +55,9 @@ test('lecture et lumière', () => {
   expect(lecture(r, H(13.6), T)).toMatchObject({ prevu: true, soleil: 10, maison: 4 });
   expect(lecture(r, H(20), T)).toBeNull();
   expect(lumiere(r)).toEqual([[H(12.75), H(13.5)]]);
+});
+
+test('axes : un début de journée garde une échelle lisible', () => {
+  expect([plafond([0.05, null], 4), plafond([], 4), plafond([12, 3], 4)]).toEqual([4, 4, undefined]);
+  expect([encadrer([11.5, 11.7], 5), encadrer([3.4, 16.6], 5), encadrer([-2.1, null, 4], 5), encadrer([], 5)]).toEqual([[10, 20], [0, 20], [-5, 5], [0, 10]]);
 });

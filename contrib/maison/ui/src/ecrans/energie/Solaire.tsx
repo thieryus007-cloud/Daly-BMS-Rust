@@ -7,6 +7,7 @@ import { Silhouette } from '../../composants/Silhouette';
 import { Vide } from '../../composants/Vide';
 import { useHistorique, useMaintenant, useSujet } from '../../crochets';
 import { Courbe, Courbes, type Trace } from '../../dessins/Courbe';
+import { plafond } from '../../dessins/echelles';
 import { Etincelle } from '../../dessins/Etincelle';
 import { courant, energie as kwh, irradiance, joindre, minuit, nombre, puissance, puissancePaire, tensionPack } from '../../format';
 import { Lien, remplacer, useRoute } from '../../routes';
@@ -43,15 +44,15 @@ export default function Solaire() {
   );
 }
 
-/** Produit et prévu la veille, de minuit à minuit. */
+/** De minuit à minuit : produit et prévu la veille, puis prévu. */
 function Journee({ r, maintenant }: { r: Ruban; maintenant: number }) {
   const a = minuit(maintenant), b = minuit(maintenant, 1);
   const traces = useMemo<Trace[]>(() => {
-    const lire = (v: Nombre[]) => r.passe.ts.map((t, i): [number, Nombre] => [t - 450000, v[i] ?? null]).filter(([t]) => t >= a);
-    const prevu = lire(r.passe.soleil_prevu_w);
-    return [{ nom: 'Produit', couleur: '--m-solaire', aire: true, valeurs: lire(r.passe.soleil_w) }, ...(prevu.some((x) => x[1] !== null) ? [{ nom: 'Prévu la veille', couleur: '--s-proc-normal', pointille: true, valeurs: prevu }] : [])];
-  }, [r, a]);
-  return <Courbes traces={traces} de={a} a={b} hauteur={260} format={puissance} axeY={kw} libelle="Soleil produit aujourd’hui et prévu la veille" />;
+    const lire = (v: Nombre[], ts = r.passe.ts) => ts.map((t, i): [number, Nombre] => [t - 450000, v[i] ?? null]).filter(([t]) => t >= a && t < b);
+    const prevu = lire(r.passe.soleil_prevu_w), suite = lire(r.futur.soleil_w, r.futur.ts);
+    return [{ nom: 'Produit', couleur: '--m-solaire', aire: true, valeurs: lire(r.passe.soleil_w) }, ...(prevu.some((x) => x[1] !== null) ? [{ nom: 'Prévu la veille', couleur: '--s-proc-normal', pointille: true, valeurs: prevu }] : []), ...(suite.length ? [{ nom: 'Prévu', couleur: '--m-solaire', pointille: true, valeurs: suite }] : [])];
+  }, [r, a, b]);
+  return <Courbes traces={traces} de={a} a={b} hauteur={260} max={plafond(traces.flatMap((x) => x.valeurs.map((v) => v[1])), 1000)} format={puissance} axeY={kw} libelle="Soleil produit et prévu aujourd’hui" />;
 }
 
 /** Rose des vents réduite à un trait : le haut est le nord. */

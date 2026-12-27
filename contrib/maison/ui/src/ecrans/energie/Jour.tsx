@@ -21,9 +21,9 @@ const adresse = (ts: number) => `/energie/jour?jour=${cleJour(ts)}`;
 
 export default function Jour() {
   const { parametres } = useRoute(), maintenant = useMaintenant(60000), auj = minuit(maintenant), voulu = jourDe(parametres.get('jour')) ?? auj, a = Math.min(voulu, auj);
-  const direct = useSujet('ruban'), e = useSujet('synthese')!.energie, enCours = a === auj, loin = a < minuit(auj, -JOURS_DETAILLES);
+  const direct = useSujet('ruban'), e = useSujet('synthese')!.energie, enCours = a === auj, bientot = a === minuit(auj, -1) && maintenant < auj + 6 * 3600000, loin = a < minuit(auj, -JOURS_DETAILLES);
   const passe = useLecture<Donnees>(enCours || loin ? null : `ruban?jour=${cleJour(a)}`, 60), r = enCours ? direct : passe.donnees;
-  const jours = useJours(cleJour(a), cleJour(a)), v = jours.donnees?.jours[0]?.valeurs ?? {}, x = (k: string) => v[k] ?? null, entre = (bas: number | null, haut: number | null, f: (n: number | null) => string) => (bas === null || haut === null ? ABSENT : `${nombre(bas, f === temperature ? 1 : 0)} à ${f(haut)}`);
+  const jours = useJours(cleJour(a), cleJour(a)), v = jours.donnees?.jours[0]?.valeurs ?? {}, x = (k: string) => v[k] ?? null, entre = (bas: number | null, haut: number | null, f: (n: number | null) => string) => (bas === null || haut === null ? ABSENT : nombre(bas, f === temperature ? 1 : 0) === nombre(haut, f === temperature ? 1 : 0) ? f(haut) : `${nombre(bas, f === temperature ? 1 : 0)} à ${f(haut)}`);
   return (
     <>
       <div className="ligne outils-periode">
@@ -47,7 +47,7 @@ export default function Jour() {
         <Carte classe="g-4" titre="Bilan">
           {!jours.donnees ? (jours.erreur ? <Vide icone="cloud-off" texte={jours.erreur} /> : <Silhouette hauteur={340} />) : x('maison_kwh') === null ? <Vide texte="Pas de relevé ce jour-là." /> : (
             <Paires liste={[
-              ['Production', kwh(x('pv_kwh'))], ['Consommation', kwh(x('maison_kwh'))], ['Autonomie solaire', pourcent(autonomieSolaire(x('pv_kwh'), x('maison_kwh')))], ['Soleil sans emploi', x('perdu_kwh') === null && enCours ? 'connu demain' : kwh(x('perdu_kwh'))],
+              ['Production', kwh(x('pv_kwh'))], ['Consommation', kwh(x('maison_kwh'))], ['Autonomie solaire', pourcent(autonomieSolaire(x('pv_kwh'), x('maison_kwh')))], ['Soleil sans emploi', x('perdu_kwh') === null && (enCours || bientot) ? (enCours ? 'connu demain' : 'connu dans la nuit') : kwh(x('perdu_kwh'))],
               ['Batterie', entre(x('soc_min_pct'), x('soc_max_pct'), pourcent)], ['Pointe', puissance(x('pointe_w'))], ['Consommation de fond', puissance(x('talon_w'))], ['Dehors', entre(x('ext_min_c'), x('ext_max_c'), temperature)],
             ]} />
           )}
@@ -56,7 +56,7 @@ export default function Jour() {
           {loin ? <Vide texte="Le détail de ce jour n’est plus gardé." /> : !r ? <Silhouette hauteur={200} /> : <Chronologie r={r} a={a} maintenant={maintenant} />}
         </Carte>
         <Carte classe="g-4" titre="La prévision de la veille">
-          {x('note_prevu_kwh') === null || x('note_reel_kwh') === null ? <Vide texte={enCours ? 'La comparaison sera prête après minuit.' : 'Aucune prévision gardée pour ce jour.'} /> : (
+          {x('note_prevu_kwh') === null || x('note_reel_kwh') === null ? <Vide texte={enCours ? 'La comparaison sera prête après minuit.' : bientot ? 'La comparaison sera prête dans la nuit, vers 1 h.' : 'Aucune prévision gardée pour ce jour.'} /> : (
             <div className="col" style={{ gap: 10, '--c': 'var(--m-solaire)' } as CSSProperties}>
               <div><span className="grand tab">{nombre(x('note_reel_kwh'), 1)}</span> <span className="att">kWh produits, {nombre(x('note_prevu_kwh'), 1)} annoncés</span></div>
               <Jauge classe="large" libelle="Soleil produit sur le soleil annoncé" valeur={x('note_reel_kwh')!} max={Math.max(x('note_reel_kwh')!, x('note_prevu_kwh')!)} repere={x('note_prevu_kwh')!} />

@@ -144,7 +144,7 @@ santé (`soh_pct`), cycles ; températures (« 10 à 11 °C, électronique 12 °
 
 | Carte | Largeur | Contenu |
 |---|---|---|
-| Le soleil | 8 | `total_w` ; « 10,6 kWh sur 20 prévus » et jauge ; courbe du jour (réel, prévu la veille) |
+| Le soleil | 8 | `total_w` ; « 10,6 kWh sur 20 prévus » et jauge ; courbe de minuit à minuit (produit, prévu la veille, puis prévu) |
 | Demain | 4 | « 19 kWh », « entre 13 et 24 kWh » ; ensoleillement actuel (`irradiance_wm2`) |
 | Un champ (5 cartes, `Etincelle` pour la petite courbe) | 4 | nom, boussole (cercle de 28 px et trait orienté selon `azimut`), « 1,92 kW », barre `puissance_w / crete_w` ; « 7,8 kWh aujourd’hui · au plus 4,31 kW » ; petite courbe du jour (`champ:<id>/power_w`) ; état en mots |
 | Micro-onduleurs | 4 | `micro_w`, les 2 canaux, et l'état : « En service », ou « Coupés : batterie pleine », « Coupés : fréquence trop haute (51,1 Hz) » |

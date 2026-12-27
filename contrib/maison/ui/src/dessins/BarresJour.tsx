@@ -5,6 +5,7 @@ import { energie as kwh, nombre } from '../format';
 import type { JourEnergie } from '../lecture';
 import type { Nombre } from '../types';
 import { USAGES } from '../usages';
+import { encadrer, plafond } from './echelles';
 import { axe, axeY, bulle, Graphique, socle, type Options, type Teinte } from './Graphique';
 
 type Jours = (JourEnergie | undefined)[];
@@ -27,13 +28,15 @@ const absents = (t: Teinte, cles: string[], jours: Jours, aujourdhui: string, ec
   data: cles.filter((c, i) => !jours[i] && c < aujourdhui).map((c) => [{ name: 'Pas de relevé', xAxis: c }, { xAxis: c }]) as never,
 });
 
+const graduation = (t: Teinte) => ({ ...axe(t).axisLabel, formatter: (v: number) => nombre(v, Number.isInteger(v) ? 0 : 1) });
+
 /** Production à gauche, consommation empilée à droite, un groupe par jour. */
 export function BarresJour({ cles, jours, aujourdhui, surJour, libelle }: { cles: string[]; jours: Jours; aujourdhui: string; surJour: (cle: string) => void; libelle: string }) {
   const [ref, { l }] = useTaille<HTMLDivElement>(), pas = l / cles.length;
   const options = useMemo<Options>(() => (t) => {
     const dernier = jours.map((j) => USAGES.reduce((d, u, k) => ((val(j, `${u.id}_kwh`) ?? 0) > 0.05 ? k : d), -1)), opacite = (i: number) => (cles[i] === aujourdhui ? 0.62 : 1), etiquette = { show: pas > 62, position: 'top' as const, color: t('--s-texte'), fontSize: 11.5 };
     return {
-      ...socle(t), grid: { left: 2, right: 0, top: 26, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, pas > 62), yAxis: { type: 'value', name: 'kWh', nameTextStyle: { color: t('--s-texte-attenue'), align: 'left', padding: [0, 0, 0, -22], fontSize: 11 }, nameGap: 12, ...axeY(t) },
+      ...socle(t), grid: { left: 2, right: 0, top: 26, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, pas > 62), yAxis: { type: 'value', name: 'kWh', nameTextStyle: { color: t('--s-texte-attenue'), align: 'left', padding: [0, 0, 0, -14], fontSize: 11 }, nameGap: 12, ...axeY(t), axisLabel: graduation(t), max: plafond(jours.flatMap((j) => [val(j, 'pv_kwh'), val(j, 'maison_kwh')]), 4) },
       tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => {
         const i = (p as { dataIndex: number }[])[0].dataIndex, j = jours[i], titre = jourLong(jourDe(cles[i])!);
         if (!j) return bulle(titre, [{ nom: cles[i] > aujourdhui ? 'À venir' : 'Pas de relevé', valeur: '' }]);
@@ -54,25 +57,26 @@ export function BarresJour({ cles, jours, aujourdhui, surJour, libelle }: { cles
 
 /** Par jour, un trait du plus bas au plus haut (charge, température), repère facultatif. */
 export function MinMax({ cles, jours, aujourdhui, min, max, couleur, format, libelle, repere, bornes }: { cles: string[]; jours: Jours; aujourdhui: string; min: string; max: string; couleur: string; format: (v: Nombre) => string; libelle: string; repere?: { v: number; nom: string }; bornes?: [number, number] }) {
+  const [bas, haut] = bornes ?? encadrer(jours.flatMap((j) => [val(j, min), val(j, max)]), 5);
   const options = useMemo<Options>(() => (t) => ({
-    ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, false), yAxis: { type: 'value', ...axeY(t), splitNumber: 3, ...(bornes ? { min: bornes[0], max: bornes[1], interval: (bornes[1] - bornes[0]) / 4 } : { scale: true }) },
+    ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, false), yAxis: { type: 'value', ...axeY(t), axisLabel: graduation(t), min: bas, max: haut, interval: bornes ? (haut - bas) / 4 : haut - bas > 25 ? 10 : 5 },
     tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => { const i = (p as { dataIndex: number }[])[0].dataIndex, j = jours[i]; return bulle(jourLong(jourDe(cles[i])!), j ? [{ nom: 'Au plus haut', valeur: format(val(j, max)) }, { nom: 'Au plus bas', valeur: format(val(j, min)) }] : [{ nom: 'Pas de relevé', valeur: '' }]); } },
     // Un support invisible porte le trait : les deux s'additionnent, même sous zéro.
     series: [
       { type: 'bar', stack: 'm', stackStrategy: 'all', barMaxWidth: 12, silent: true, itemStyle: { color: 'transparent' }, data: jours.map((j) => val(j, min)), markArea: absents(t, cles, jours, aujourdhui, false),
         ...(repere && { markLine: { silent: true, symbol: 'none', lineStyle: { color: t('--s-texte-attenue'), type: 'dashed' as const, width: 1.5 }, label: { color: t('--s-texte-attenue'), fontSize: 11.5, position: 'insideEndTop' as const, formatter: repere.nom }, data: [{ yAxis: repere.v }] } }) },
-      { type: 'bar', stack: 'm', stackStrategy: 'all', barMaxWidth: 12, itemStyle: { color: t(couleur), borderRadius: 4 }, data: jours.map((j) => { const a = val(j, min), b = val(j, max); return a === null || b === null ? null : Math.max(b - a, 0.2); }) },
+      { type: 'bar', stack: 'm', stackStrategy: 'all', barMaxWidth: 12, barMinHeight: 4, itemStyle: { color: t(couleur), borderRadius: 4 }, data: jours.map((j) => { const a = val(j, min), b = val(j, max); return a === null || b === null ? null : b - a; }) },
     ],
-  }), [cles, jours, aujourdhui, min, max, couleur, format, repere, bornes]);
+  }), [cles, jours, aujourdhui, min, max, couleur, format, repere, bornes, bas, haut]);
   return <Graphique options={options} hauteur={172} libelle={libelle} />;
 }
 
-/** Une valeur par jour. */
-export function Barres({ cles, jours, aujourdhui, cle, couleur, format, libelle, hauteur = 172 }: { cles: string[]; jours: Jours; aujourdhui: string; cle: string; couleur: string; format: (v: Nombre) => string; libelle: string; hauteur?: number }) {
+/** Une valeur par jour ; l'axe monte au moins à `mini`. */
+export function Barres({ cles, jours, aujourdhui, cle, couleur, format, libelle, mini, hauteur = 172 }: { cles: string[]; jours: Jours; aujourdhui: string; cle: string; couleur: string; format: (v: Nombre) => string; libelle: string; mini: number; hauteur?: number }) {
   const options = useMemo<Options>(() => (t) => ({
-    ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, false), yAxis: { type: 'value', ...axeY(t), splitNumber: 3 },
+    ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, false), yAxis: { type: 'value', ...axeY(t), splitNumber: 3, axisLabel: graduation(t), max: plafond(jours.map((j) => val(j, cle)), mini) },
     tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => { const i = (p as { dataIndex: number }[])[0].dataIndex; return bulle(jourLong(jourDe(cles[i])!), [{ nom: jours[i] ? libelle : 'Pas de relevé', valeur: jours[i] ? format(val(jours[i], cle)) : '' }]); } },
     series: [{ type: 'bar', barMaxWidth: 24, markArea: absents(t, cles, jours, aujourdhui, false), data: jours.map((j, i) => ({ value: val(j, cle), itemStyle: { color: t(couleur), opacity: cles[i] === aujourdhui ? 0.62 : 1, borderRadius: [4, 4, 0, 0] } })) }],
-  }), [cles, jours, aujourdhui, cle, couleur, format, libelle]);
+  }), [cles, jours, aujourdhui, cle, couleur, format, libelle, mini]);
   return <Graphique options={options} hauteur={hauteur} libelle={libelle} />;
 }

@@ -81,6 +81,14 @@ export function lumiere(r: Ruban): [number, number][] {
   return s;
 }
 
+/** Haut d'un axe qui part de 0 : au moins `mini`, pour qu'un début de journée ne grossisse pas des miettes. */
+export const plafond = (v: Nombre[], mini: number): number | undefined => (Math.max(0, ...v.map((x) => x ?? 0)) < mini ? mini : undefined);
+/** Bornes d'un axe libre, sur des multiples de `pas`, écartées d'au moins deux pas. */
+export function encadrer(v: Nombre[], pas: number): [number, number] {
+  const l = v.filter((x): x is number => x !== null), bas = Math.floor(Math.min(...(l.length ? l : [0])) / pas) * pas;
+  return [bas, Math.max(bas + 2 * pas, Math.ceil(Math.max(...(l.length ? l : [0])) / pas) * pas)];
+}
+
 /** Le plus long nom qui tient dans la largeur, sinon aucun. */
 export const libelle = (noms: string[], largeur: number): string => noms.find((n) => largeur > n.length * 6.5 + 14) ?? '';
 /** Blocs visibles, avec leur rangée : la deuxième seulement s'ils se chevauchent. */

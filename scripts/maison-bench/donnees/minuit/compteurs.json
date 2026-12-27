@@ -1,0 +1,3 @@
+{"et112":[{"mqtt_index":7,"snapshot":{"power_w":2.4,"voltage_v":230,"current_a":0.013,"energy_import_wh":2191800,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"mqtt_index":8,"snapshot":{"power_w":565.2,"voltage_v":230.7,"current_a":2.999,"energy_import_wh":6371700,"timestamp":"2026-12-27T23:08:30.381Z"}},
+{"mqtt_index":9,"snapshot":{"power_w":59.1,"voltage_v":230.1,"current_a":0.279,"energy_import_wh":273400,"timestamp":"2026-12-27T23:08:30.381Z"}}]}

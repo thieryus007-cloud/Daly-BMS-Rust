@@ -50,7 +50,7 @@ export default function Maintenant() {
 }
 
 function Repartition({ e }: { e: Energie }) {
-  const parts = USAGES.map((u) => ({ ...u, v: e.usages.find((x) => x.id === u.id)?.jour_kwh ?? null })), total = e.maison_jour_kwh;
+  const parts = USAGES.map((u) => ({ ...u, v: e.usages.find((x) => x.id === u.id)?.jour_kwh ?? null })), total = e.maison_jour_kwh, tout = parts.reduce((s, p) => s + (p.v ?? 0), 0);
   return (
     <Carte classe="g-5" titre="Où est partie l’énergie" lien={{ texte: 'Usages', vers: '/energie/usages' }}>
       <div className="col" style={{ gap: 10, marginBottom: 8 }}>
@@ -61,7 +61,7 @@ function Repartition({ e }: { e: Energie }) {
         {parts.map((p) => (
           <div key={p.id} className="rang court">
             <i className="cle" style={{ background: `var(${p.couleur})` } as CSSProperties} /><span>{p.nom}</span><span className="tab fort">{kwh(p.v)}</span>
-            <span className="tab att petit part">{p.v !== null && total ? pourcent((100 * p.v) / total) : ''}</span>
+            <span className="tab att petit part">{p.v !== null && tout ? pourcent((100 * p.v) / tout) : ''}</span>
           </div>
         ))}
       </div>
