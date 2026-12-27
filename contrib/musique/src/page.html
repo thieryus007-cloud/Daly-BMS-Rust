@@ -71,7 +71,7 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <label>Volume <input id="vol" type="range" min="0" step="1"></label><button id="bp" aria-expanded="false" aria-controls="paroles">Paroles</button><button id="bf" aria-expanded="false" aria-controls="file">File</button><button id="rest">Remettre la lecture d'avant</button></footer>
 <script>
 const A='api/v1/musique/',$=i=>document.getElementById(i),PAS=100;
-let peut=false,arret=false,filtre='',decalage=0,tour=0;
+let autos={},peut=false,arret=false,filtre='',decalage=0,tour=0;
 const lire=async u=>{const r=await fetch(A+u);const j=await r.json();if(!r.ok)throw Error(j.erreur);return j};
 const el=(n,c,t)=>{const e=document.createElement(n);if(c)e.className=c;if(t!=null)e.textContent=t;return e};
 const duree=ms=>{const s=Math.round(ms/1000),h=s/3600|0,m=(s%3600)/60|0,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
@@ -133,8 +133,10 @@ async function charger(suite){
     $('titres').append(...r.titres.map(ligne));decalage+=r.titres.length;
     $('compte').textContent=r.total?`${r.total} titre${r.total>1?'s':''}`:'Aucun titre trouvé';
     $('plus').hidden=decalage>=r.total;
-    const [quoi]=filtre.split('=');$('tout').hidden=!(peut&&(quoi==='liste'||quoi==='album')&&r.total);$('lire').hidden=!(peut&&quoi==='album'&&r.total);
+    const [quoi,cle]=filtre.split('='),ens=['liste','album','auto'].includes(quoi);$('tout').hidden=$('lire').hidden=!(peut&&ens&&r.total);
+    $('lire').textContent=quoi==='album'?"Jouer l'album":'Jouer la liste';
     $('tout').textContent=quoi==='album'?'Ajouter à la file':'Ajouter cette liste à la file';
+    if(quoi==='auto'&&autos[cle]&&r.total)$('compte').textContent+=' · '+autos[cle];
     if(quoi==='album'&&r.titres[0])$('compte').textContent=`${r.titres[0].album} · ${r.total} titre${r.total>1?'s':''}`;
   }catch(e){if(n===tour)$('compte').textContent='Lecture impossible : '+e.message}}
 function puce(nom,f){const b=el('button','',nom);b.setAttribute('aria-pressed',f===filtre);
@@ -144,7 +146,8 @@ async function etat(){
     const n=e.sources.reduce((a,s)=>a+s.titres,0),h=e.sources.reduce((a,s)=>a+s.duree_ms,0)/36e5,r=e.sources.reduce((a,s)=>a+s.a_analyser,0);
     $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
     $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
-    $('filtres').replaceChildren(puce('Tout',''),puce('Albums','albums'),puce('Historique','historique'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
+    autos=Object.fromEntries(l.auto.map(a=>[a.cle,a.contenu]));
+    $('filtres').replaceChildren(puce('Tout',''),...l.auto.map(a=>puce(a.nom,'auto='+a.cle)),puce('Albums','albums'),puce('Historique','historique'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
     setTimeout(etat,e.passage_en_cours?3000:60000);
   }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
 async function ordre(a,o={},b){if(b)b.disabled=true;
@@ -215,8 +218,9 @@ $('pav').onclick=()=>decaler(-500);$('par').onclick=()=>decaler(500);
 function volet(q){for(const [b,v,f] of [['bf','file',file],['bp','paroles',paroles]]){const o=v===q&&$(v).hidden;$(v).hidden=!o;$(b).setAttribute('aria-expanded',o);if(o)f()}}
 $('bf').onclick=()=>volet('file');$('bp').onclick=()=>volet('paroles');
 $('prec').onclick=e=>ordre('precedent',{},e.target);$('suiv').onclick=e=>ordre('suivant',{},e.target);
-$('lire').onclick=e=>ordre('jouer',{album:+filtre.split('=')[1]},e.target);
-$('tout').onclick=async e=>{const b=e.target;const [k,v]=filtre.split('=');if(await ordre('ajouter',{[k]:+v},b)){const n=b.textContent;b.textContent='Ajoutée';setTimeout(()=>b.textContent=n,1500)}};
+const ensemble=()=>{const [k,v]=filtre.split('=');return {[k]:k==='auto'?v:+v}};
+$('lire').onclick=e=>ordre('jouer',ensemble(),e.target);
+$('tout').onclick=async e=>{const b=e.target;if(await ordre('ajouter',ensemble(),b)){const n=b.textContent;b.textContent='Ajoutée';setTimeout(()=>b.textContent=n,1500)}};
 $('pp').onclick=e=>ordre(arret?'reprendre':'pause',{},e.target);$('rest').onclick=e=>ordre('restaurer',{},e.target);
 $('vol').onchange=e=>{ordre('volume',{volume:+e.target.value});e.target.blur()};
 let attente;$('q').oninput=()=>{clearTimeout(attente);attente=setTimeout(charger,120)};

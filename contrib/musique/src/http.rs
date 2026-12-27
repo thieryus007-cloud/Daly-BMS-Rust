@@ -57,12 +57,29 @@ struct Params {
     source: Option<String>,
     liste: Option<i64>,
     album: Option<i64>,
+    /// Liste automatique.
+    auto: Option<String>,
     doublons: bool,
     limite: Option<i64>,
     decalage: Option<i64>,
 }
 
 async fn titres(State(p): State<Partage>, Query(q): Query<Params>) -> Result<Json<Value>, Response> {
+    if let Some(cle) = q.auto {
+        let (texte, debut) = (q.q.trim().to_lowercase(), q.decalage.unwrap_or(0).max(0) as usize);
+        let n = q.limite.unwrap_or(100).clamp(1, 500) as usize;
+        let lus = lire(p, move |b| {
+            let Some(ids) = b.liste_auto(&cle, maintenant())? else { return Ok(None) };
+            let mut v = vec![];
+            for id in ids {
+                v.extend(b.un(id)?.filter(|t| format!("{} {}", t.titre, t.artiste.as_deref().unwrap_or("")).to_lowercase().contains(&texte)));
+            }
+            Ok(Some(v))
+        });
+        let v = lus.await?.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "liste inconnue"))?;
+        let total = v.len();
+        return Ok(Json(json!({"total": total, "titres": v.into_iter().skip(debut).take(n).collect::<Vec<_>>()})));
+    }
     let d = Demande {
         texte: q.q,
         source: q.source.filter(|s| !s.is_empty()),
@@ -81,7 +98,8 @@ async fn albums(State(p): State<Partage>) -> Result<Json<Value>, Response> {
 }
 
 async fn listes(State(p): State<Partage>) -> Result<Json<Value>, Response> {
-    Ok(Json(json!({"listes": lire(p, |b| b.listes()).await?})))
+    let (listes, auto) = lire(p, |b| Ok((b.listes()?, b.listes_auto(maintenant())?))).await?;
+    Ok(Json(json!({"listes": listes, "auto": auto})))
 }
 
 async fn doublons(State(p): State<Partage>) -> Result<Json<Value>, Response> {
@@ -214,6 +232,8 @@ struct Ordre {
     liste: Option<i64>,
     /// Un titre de l'album : l'album entier, enchaîné sans blanc.
     album: Option<i64>,
+    /// Liste automatique.
+    auto: Option<String>,
     volume: Option<u8>,
     /// Élément de la file : son rang et son adresse, tels que lus.
     piste: Option<usize>,
@@ -250,6 +270,10 @@ async fn lire_file(State(c): State<Commande>) -> Result<Json<Value>, Response> {
 
 /// Titres désignés par l'ordre, dans l'ordre de la liste ou de l'album.
 async fn designes(p: Partage, o: &Ordre) -> Result<Vec<i64>, Response> {
+    if let Some(cle) = o.auto.clone() {
+        let ids = lire(p, move |b| b.liste_auto(&cle, maintenant())).await?;
+        return ids.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "liste inconnue"));
+    }
     if o.liste.is_none() && o.album.is_none() {
         return Ok(o.titres.clone());
     }

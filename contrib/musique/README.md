@@ -19,7 +19,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | API (`/api/v1/musique/…`) | Rôle |
 |---|---|
 | `GET etat` | Titres par source, analyse restante, dossiers injoignables |
-| `GET titres?q=&source=&liste=&album=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
+| `GET titres?q=&source=&liste=&album=&auto=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
 | `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
 | `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
@@ -29,7 +29,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET lecteur` | État de l'enceinte, titre en cours, position, volume |
 | `GET lecteur/direct` | Le même état, envoyé à chaque changement annoncé par l'enceinte (`text/event-stream`) |
 | `GET lecteur/file` | File de l'enceinte : rang, adresse, titre |
-| `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"album": id}` (un titre de l'album ; `id` dans `GET albums`) | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
+| `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"auto": "mix"}`, ou `{"album": id}` (un titre de l'album ; `id` dans `GET albums`) | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
 | `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
 | `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
 
@@ -53,6 +53,10 @@ titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre cha
 Un arrêt du service peut perdre 20 s au plus. C'est la seule donnée de la base qu'un nouveau
 passage ne sait pas refaire : emporter `musique.db` au moment de changer de machine. Une copie est
 faite chaque jour dans `sauvegardes/`, à côté de la base (3 gardées).
+
+Listes automatiques (`GET listes`, champ `auto`), recalculées à chaque lecture d'après
+l'historique : `mix` (40 titres), `favoris`, `heure`, `redecouvrir`, `jamais`. Une liste vide n'est
+pas montrée. Le tirage au sort change chaque jour.
 
 Les paroles viennent de LRCLIB (base ouverte, sans compte). Le titre et l'artiste n'y sont envoyés
 que si le volet « Paroles » est ouvert, une demande par seconde au plus ; le résultat est gardé en

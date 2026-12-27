@@ -5,6 +5,7 @@
 //! `[lecteur]` dans la configuration, joue un titre local sur l'enceinte (phase M2).
 
 mod audio;
+mod auto;
 mod config;
 mod conversion;
 mod groupes;

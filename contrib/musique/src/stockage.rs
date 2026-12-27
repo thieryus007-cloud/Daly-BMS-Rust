@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::audio::{Etiquettes, Son};
+use crate::auto::{self, Moment, Trace};
 use crate::groupes::{grouper, Morceau};
 use crate::historique::{Ecoute, Fiche, REPRISE_S};
 use crate::paroles::Gardees;
@@ -690,6 +691,44 @@ impl Stockage {
         Ok(json!({"depuis_ts": depuis, "ecoute_ms": ms, "ecoutes": comptees, "titres": titres, "artistes": artistes}))
     }
 
+    /// Morceaux disponibles et leurs écoutes, et le moment présent, pour les listes automatiques.
+    fn morceaux_ecoutes(&self, ts: i64) -> anyhow::Result<(Vec<auto::Morceau>, Moment)> {
+        let mut par_groupe: HashMap<i64, Vec<Trace>> = HashMap::new();
+        let mut s = self.c.prepare(&format!(
+            "SELECT (SELECT coalesce(g.groupe, g.id) FROM titres g WHERE g.id = e.titre_id), debut_ts,
+                    CAST(strftime('%H', debut_ts, 'unixepoch', 'localtime') AS INTEGER), vraie, duree_ms > 0 AND ecoute_ms * 3 < duree_ms AND NOT vraie
+             FROM (SELECT *, {VRAIE} AS vraie, {TITRE_DU_SON} AS titre_id FROM ecoutes) e WHERE titre_id IS NOT NULL"
+        ))?;
+        let lues = s.query_map([], |r| Ok((r.get(0)?, Trace { ts: r.get(1)?, heure: r.get(2)?, vraie: r.get(3)?, passee: r.get(4)? })))?;
+        for l in lues {
+            let (g, t) = l?;
+            par_groupe.entry(g).or_default().push(t);
+        }
+        let mut s = self.c.prepare(&format!(
+            "SELECT t.id, coalesce(t.groupe, t.id), coalesce(t.artiste, ''), t.duree_ms FROM titres t WHERE t.disponible AND {PRINCIPAL} ORDER BY t.id"
+        ))?;
+        let titres = s.query_map([], |r| {
+            Ok(auto::Morceau { id: r.get(0)?, artiste: r.get(2)?, duree_ms: r.get(3)?, ecoutes: par_groupe.remove(&r.get(1)?).unwrap_or_default() })
+        })?;
+        let sql = "SELECT CAST(strftime('%H', ?1, 'unixepoch', 'localtime') AS INTEGER), CAST(strftime('%Y%j', ?1, 'unixepoch', 'localtime') AS INTEGER)";
+        let (heure, jour) = self.c.query_row(sql, [ts], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok((titres.collect::<Result<_, _>>()?, Moment { ts, heure, jour }))
+    }
+
+    /// Titres d'une liste automatique, dans l'ordre. `None` : liste inconnue.
+    pub fn liste_auto(&self, cle: &str, ts: i64) -> anyhow::Result<Option<Vec<i64>>> {
+        let (titres, m) = self.morceaux_ecoutes(ts)?;
+        Ok(auto::calculer(cle, &titres, m))
+    }
+
+    /// Listes automatiques qui ont au moins un titre.
+    pub fn listes_auto(&self, ts: i64) -> anyhow::Result<Vec<Value>> {
+        let (titres, m) = self.morceaux_ecoutes(ts)?;
+        let compte = |cle| auto::calculer(cle, &titres, m).map_or(0, |v| v.len());
+        let v = auto::LISTES.iter().map(|(cle, nom, contenu)| json!({"cle": cle, "nom": nom, "contenu": contenu, "titres": compte(cle)}));
+        Ok(v.filter(|l| l["titres"] != 0).collect())
+    }
+
     pub fn bilan(&self) -> anyhow::Result<Vec<Value>> {
         self.valeurs(
             "SELECT source, count(*), sum(disponible), sum(duree_ms), sum(coalesce(taille, 0)),
@@ -831,6 +870,32 @@ mod tests {
         assert_eq!((&bilan["ecoutes"], &bilan["titres"][0]["titre_id"], &bilan["artistes"][0]["artiste"]), (&json!(1), &json!(b), &json!("Y")));
         assert_eq!(s.bilan_ecoutes(101).unwrap()["ecoutes"], 0);
         assert!(s.oublier_ecoute(1).unwrap() && s.ecoutes(10, 0).unwrap().1 == 0);
+    }
+
+    #[test]
+    fn listes_automatiques_toutes_copies_reunies() {
+        let mut s = Stockage::memoire();
+        let a = poser(&mut s, "x", "a", "Un", "A");
+        let b = poser(&mut s, "x", "b", "Deux", "B");
+        s.poser_son(a, &son("ha"), 1).unwrap();
+        s.poser_son(b, &son("hb"), 1).unwrap();
+        s.regrouper().unwrap();
+        let ts = 1_800_000_000;
+        let noter = |s: &Stockage, son: &str, j: i64, ms: i64| {
+            let sql = "INSERT INTO ecoutes (debut_ts, fin_ts, ecoute_ms, duree_ms, son, titre, source) VALUES (?1, ?1, ?2, 1000, ?3, 't', 'x')";
+            s.c.execute(sql, params![ts - j * 86_400, ms, son]).unwrap();
+        };
+        noter(&s, "ha", 1, 900);
+        noter(&s, "ha", 2, 900);
+        noter(&s, "hb", 1, 100);
+        noter(&s, "inconnu", 1, 900);
+        assert_eq!(s.liste_auto("favoris", ts).unwrap().unwrap(), [a]);
+        assert_eq!(s.liste_auto("jamais", ts).unwrap().unwrap(), [b]);
+        assert!(s.liste_auto("?", ts).unwrap().is_none());
+        let noms: Vec<Value> = s.listes_auto(ts).unwrap().into_iter().map(|l| l["cle"].clone()).collect();
+        assert_eq!(noms, ["mix", "favoris", "heure", "jamais"]);
+        s.marquer_source("x", false).unwrap();
+        assert!(s.listes_auto(ts).unwrap().is_empty());
     }
 
     #[test]

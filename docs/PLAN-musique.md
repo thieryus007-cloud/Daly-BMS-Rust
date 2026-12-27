@@ -229,9 +229,14 @@ donne sa position à la seconde près : la page l'affine en l'interrogeant au ch
 Music tirés au hasard, 8 ont des paroles synchronisées et 1 un texte seul : beaucoup de remix et
 de morceaux instrumentaux, les autres sont absents de LRCLIB.
 
+**Listes automatiques** (`src/auto.rs`), dans les filtres de la page, à jouer ou à ajouter à la file :
+« Mix du jour » (40 titres : goûts et découvertes, sans les mix de plus de 15 min), « Les plus
+écoutés » (2 écoutes en 90 jours), « À cette heure-ci » (à une heure près), « À redécouvrir » (rien
+depuis 30 jours), « Jamais écoutés ». Un titre quitté deux fois avant le tiers n'est plus proposé au
+hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jamais écoutés » sont là.
+
 **Reste à faire** :
-1. Listes intelligentes, à partir de l'historique.
-2. Bilan mensuel ; envoi vers ListenBrainz en option.
+1. Bilan mensuel ; envoi vers ListenBrainz en option.
 
 ## 12. Installation sur le Pi5
 
