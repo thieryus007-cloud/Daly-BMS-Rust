@@ -305,8 +305,9 @@ ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
 `musique_historique`. Exemples de questions : « qu'est-ce qui jouait hier soir ? », « quels albums
 de Louane avons-nous ? », « qu'avons-nous le plus écouté en décembre ? ».
 
-`commander_musique` (« mets l'album X ») est installé mais **désactivé** : ce serveur ne commande
-aucun appareil, règle posée par l'utilisateur. Pour l'activer, dans `/etc/santuario-mcp/config.toml` :
+`commander_musique` (« mets l'album X ») est **activé** depuis le 27/12, avec l'accord de
+l'utilisateur : seule exception à la règle « l'assistant ne commande aucun appareil », et seulement
+à sa demande. Réglage dans `/etc/santuario-mcp/config.toml`, `false` pour le couper :
 
 ```toml
 [musique]
