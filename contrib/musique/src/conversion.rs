@@ -196,6 +196,19 @@ pub fn convertir(entree: &Path, sortie: &Path, gain_db: f64, voisins: &Voisins) 
     ecrire_flac(&pistes, vers, 10f64.powf(gain_db / 20.0), sortie)
 }
 
+/// Convertit une voix de synthèse (22 050 Hz, une voie) au format des titres : 48 kHz, deux voies.
+pub fn convertir_voix(entree: &Path, sortie: &Path, gain_db: f64) -> anyhow::Result<()> {
+    let (hz, mut pistes) = voies_de(entree, None)?;
+    anyhow::ensure!(pistes.first().is_some_and(|p| !p.is_empty()), "voix vide");
+    if hz != HZ_MAX {
+        pistes = reechantillonner(&pistes, hz, HZ_MAX)?;
+    }
+    if pistes.len() == 1 {
+        pistes.push(pistes[0].clone());
+    }
+    ecrire_flac(&pistes, HZ_MAX, 10f64.powf(gain_db / 20.0), sortie)
+}
+
 pub struct Cache {
     pub dossier: PathBuf,
     pub max: u64,
@@ -272,6 +285,20 @@ mod tests {
         assert!(x.iter().zip(&y).all(|(x, y)| (x * g - y).abs() < 1e-6));
         let e = audio::etiquettes(&b).unwrap();
         assert_eq!((e.hz, e.bits, e.duree_ms), (Some(48_000), Some(24), 2000));
+    }
+
+    #[test]
+    fn voix_au_format_des_titres() {
+        let d = crate::essai::dossier("voix48");
+        let (a, b) = (d.join("v.wav"), d.join("v.flac"));
+        let x: Vec<f32> = (0..22_050).map(|i| 0.3 * (i as f32 * 0.1).sin()).collect();
+        wav_f32(&a, 22_050, &vec![x]);
+        convertir_voix(&a, &b, 0.0).unwrap();
+        let e = audio::etiquettes(&b).unwrap();
+        assert_eq!((e.hz, e.bits, e.duree_ms), (Some(48_000), Some(24), 1000));
+        let (hz, v) = voies_de(&b, None).unwrap();
+        assert_eq!((hz, v.len(), v[0].len()), (48_000, 2, 48_000));
+        assert_eq!(v[0], v[1]);
     }
 
     #[test]

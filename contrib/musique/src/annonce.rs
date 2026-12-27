@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::io::AsyncWriteExt;
 
 use crate::config::Annonces;
-use crate::conversion::{convertir, gain_db, Voisins};
+use crate::conversion::{convertir_voix, gain_db};
 use crate::lecteur::Lecteur;
 use crate::audio;
 
@@ -55,7 +55,7 @@ impl Voix {
     pub async fn dire(&self, texte: &str) -> anyhow::Result<(PathBuf, Duration)> {
         let _tour = self.tour.lock().await;
         let texte = nettoyer(texte);
-        let cle = blake3::hash(format!("{}|{texte}", self.config.modele.display()).as_bytes()).to_hex();
+        let cle = blake3::hash(format!("48k|{}|{texte}", self.config.modele.display()).as_bytes()).to_hex();
         let sortie = self.dossier.join(format!("{cle}.flac"));
         if !sortie.exists() {
             std::fs::create_dir_all(&self.dossier)?;
@@ -65,7 +65,7 @@ impl Voix {
             let r = match r {
                 Ok(()) => tokio::task::spawn_blocking(move || {
                     let son = audio::analyser(&b)?;
-                    convertir(&b, &s, gain_db(son.lufs, son.pic_db, cible), &Voisins::default())
+                    convertir_voix(&b, &s, gain_db(son.lufs, son.pic_db, cible))
                 })
                 .await?,
                 e => e,
