@@ -1,0 +1,6 @@
+{"mppts":[{"instance":273,"power_w":1769.14,"yield_today_kwh":3.27,"max_power_today_w":3095.3,"pv_voltage_v":142,"dc_current_a":33.38,"state":"Bulk","timestamp":"2026-12-27T12:59:55.000Z"},
+{"instance":288,"power_w":2396.8,"yield_today_kwh":3.16,"max_power_today_w":2929.37,"pv_voltage_v":142,"dc_current_a":45.223,"state":"Bulk","timestamp":"2026-12-27T12:59:55.000Z"},
+{"instance":289,"power_w":0,"yield_today_kwh":0,"max_power_today_w":0,"pv_voltage_v":0.02,"dc_current_a":0,"state":"Off","timestamp":"2026-12-27T12:59:55.000Z"},
+{"instance":290,"power_w":498.12,"yield_today_kwh":0.78,"max_power_today_w":759.22,"pv_voltage_v":142,"dc_current_a":9.398,"state":"Bulk","timestamp":"2026-12-27T12:59:55.000Z"},
+{"instance":291,"power_w":511,"yield_today_kwh":0.85,"max_power_today_w":768,"pv_voltage_v":142,"dc_current_a":9.642,"state":"Bulk","timestamp":"2026-12-27T12:59:55.000Z"},
+{"instance":292,"power_w":505.23,"yield_today_kwh":0.85,"max_power_today_w":768,"pv_voltage_v":142,"dc_current_a":9.533,"state":"Bulk","timestamp":"2026-12-27T12:59:55.000Z"}]}

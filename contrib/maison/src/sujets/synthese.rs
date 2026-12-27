@@ -5,19 +5,10 @@ use serde_json::{json, Value};
 use super::a_traiter::{self, Element};
 use super::pieces::{self, nombre, Points};
 use super::registre::{self, Registre};
-use super::{automatismes, frais, points, texte, Amonts};
+use super::{automatismes, centieme, frais, pire, points, solaire, texte, Amonts};
 use crate::config::Config;
 use crate::horloge;
 use crate::synthese::{self as calcul, en_lettres, entier, heure, virgule, Etat, Fenetre, Plan, Reperes};
-
-const QUALITES: [&str; 5] = ["absente", "perimee", "prevue", "estimee", "mesuree"];
-
-fn pire<'a>(l: impl IntoIterator<Item = &'a str>) -> &'a str {
-    l.into_iter().min_by_key(|q| QUALITES.iter().position(|x| x == q)).unwrap_or("absente")
-}
-fn centieme(x: f64) -> f64 {
-    (x * 100.0).round() / 100.0
-}
 
 /// « 13:18 », « hier 18:20 », « lun. 18:20 », « 15/07 ».
 fn heure_relative(ts_ms: i64, maintenant: i64) -> String {
@@ -46,11 +37,7 @@ fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Ener
     let niveau = etat.zip(plan).map(|(e, x)| calcul::disponible(e, mesure("victron:mppt/bridees").unwrap_or(0.0), x, s));
 
     let jour_kwh = mesure("energie:bilan/rendement_jour_kwh");
-    let prevu = a.json("prevision").filter(|x| frais(&x["futur"]["emise_ts"], maintenant)).zip(jour_kwh).map(|(x, deja)| {
-        let ts: Vec<i64> = x["futur"]["ts"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-        let pv: Vec<f64> = x["futur"]["pv"]["p50"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-        centieme(deja + calcul::production_restante(&ts, &pv, s, horloge::bornes(horloge::jour(maintenant)).1))
-    });
+    let prevu = solaire::prevu(a, jour_kwh, maintenant);
     // Après minuit, les totaux de la veille ne valent plus rien.
     let du_jour = a.jour.as_ref().filter(|j| j.jour == horloge::jour(maintenant).to_string());
     let jour = |cle: &str| du_jour.and_then(|j| j.valeurs.get(cle).copied().flatten()).map(centieme);

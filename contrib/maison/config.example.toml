@@ -119,6 +119,15 @@ jardin-2 = "etage-2"
 "matter:17" = "Escalier 3"
 "musique:enceinte" = "Enceinte"
 
+# Champs de panneaux, par numéro de chargeur (02-donnees.md § 6) ; azimut en degrés de boussole. Le chargeur 289
+# n'a pas de panneaux : il n'apparaît pas.
+[maison.champs]
+273 = { nom = "Est-sud-est", crete_w = 5580, azimut = 106, inclinaison = 18 }
+288 = { nom = "Sud, pente forte", crete_w = 3720, azimut = 180, inclinaison = 33 }
+290 = { nom = "Sud, à plat A", crete_w = 1470, azimut = 180, inclinaison = 10 }
+291 = { nom = "Sud, à plat B", crete_w = 1470, azimut = 180, inclinaison = 10 }
+292 = { nom = "Sud, à plat C", crete_w = 1470, azimut = 180, inclinaison = 10 }
+
 # Compteurs des agrégats journaliers (02-donnees.md § 7). `matter:` : numéros de nœud ; `tasmota` :
 # numéros de départ.
 [maison.energie]

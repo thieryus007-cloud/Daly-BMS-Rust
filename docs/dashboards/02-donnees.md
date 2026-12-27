@@ -154,8 +154,10 @@ Raison (`EM:/api/rules-status#/water_heater/rule/reason`), affichée en phrase :
 | chargeur `External control` | Piloté par le Cerbo |
 | onduleur `Inverting` / `Off` / `Fault` | Alimente la maison / Arrêté / Défaut |
 | onduleur `Passthru` / `Bulk` / `Absorption` / `Float` | Passe le réseau / Charge / Absorption / Maintien |
+| défaut de l'Inverter RS `HighTemperature` / `HighVoltage` / `LowVoltage` / `LowSoc` | Température haute / Tension de batterie haute / Tension de batterie basse / Batterie trop basse |
+| `HighVoltageAcOut` / `LowVoltageAcOut` / `Overload` / `Ripple` / `ShortCircuit` | Tension de sortie haute / Tension de sortie basse / Surcharge / Ondulation de la tension / Court-circuit |
 | ATS `AC-1 MultiPlus`, `AC-2 …` | « MultiPlus (AC-1) », « Inverter RS (AC-2) » |
-| plan `Batterie` / `Solaire` / `Chauffe-eau` / `Écrêtage` / `Écrêtage évité` | Sur la batterie / Au soleil / Chauffe l’eau / Soleil sans emploi / Soleil récupéré |
+| plan `Batterie` / `Solaire` / `Charge` / `Chauffe-eau` / `Écrêtage` / `Écrêtage évité` | Sur la batterie / Au soleil / Charge la batterie / Chauffe l’eau / Soleil sans emploi / Soleil récupéré |
 | usages `eau` `clim` `electro` `froid` `autres` | Eau chaude / Climatisation / Électroménager / Froid / Autres |
 
 **« Écrêtage » se dit « soleil sans emploi »** dans tous les écrans (« perdu » dans les tableaux).
@@ -506,6 +508,9 @@ baisse est une remise à zéro (la nouvelle valeur compte). Fonction `delta_matt
 
 **`note_*`** compare la prévision de la veille au réel **sur les seuls quarts d'heure de jour sans
 bridage** : les deux nombres vont ensemble, et jamais avec `pv_kwh`.
+
+**Jour relevé en partie** (coupure de l'historique) : les moyennes s'étendent à la journée entière. Le
+22/12/2026 n'a que 15 h de relevé : 18,0 kWh pour la maison, 11,5 réellement mesurés.
 
 **Le jour du calcul** : `perdu_kwh` et `note_*` sont prêts quelques minutes après minuit ; s'ils
 manquent à 00:05, ils sont redemandés à 01:00 et à 06:00.

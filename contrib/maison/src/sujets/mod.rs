@@ -4,13 +4,17 @@
 pub mod a_traiter;
 pub mod alarmes;
 pub mod automatismes;
+pub mod batteries;
 #[cfg(test)]
 pub mod contrat;
 pub mod memoire;
 pub mod pieces;
+pub mod plan;
 pub mod points;
 pub mod registre;
+pub mod reseaux;
 pub mod ruban;
+pub mod solaire;
 pub mod synthese;
 
 use std::collections::HashMap;
@@ -27,7 +31,7 @@ use crate::preferences::Preferences;
 /// Dernier document reçu d'une route amont, et son heure (ms).
 pub struct Doc {
     pub json: Value,
-    #[allow(dead_code)] // âge d'un document : lot 2
+    #[allow(dead_code)] // âge d'un document : lot 4
     pub ts: i64,
 }
 
@@ -71,6 +75,10 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "ruban" => ruban::construire(a, maintenant),
         "alarmes" => alarmes::construire(a),
         "automatismes" => automatismes::construire(a, c),
+        "batteries" => batteries::construire(a, c, maintenant),
+        "solaire" => solaire::construire(a, c, maintenant),
+        "reseaux" => reseaux::construire(a, c, maintenant),
+        "plan" => plan::construire(a, maintenant),
         _ => None,
     }
 }
@@ -78,6 +86,27 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
 /// Document du planificateur (secondes Unix) émis il y a moins de 2 h.
 pub fn frais(emis_ts: &Value, maintenant: i64) -> bool {
     emis_ts.as_i64().is_some_and(|t| maintenant / 1000 - t < 7200)
+}
+
+/// Heure d'un relevé amont (ISO 8601) en ms, et s'il a plus de `age_max`. Sans heure lisible, il est vieux.
+pub fn vieux(horodatage: &Value, maintenant: i64, age_max: i64) -> (Option<i64>, bool) {
+    let ts = horodatage.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|d| d.timestamp_millis());
+    (ts, ts.is_none_or(|t| maintenant - t > age_max))
+}
+
+const QUALITES: [&str; 5] = ["absente", "perimee", "prevue", "estimee", "mesuree"];
+/// La plus mauvaise qualité d'une liste.
+pub fn pire<'a>(l: impl IntoIterator<Item = &'a str>) -> &'a str {
+    l.into_iter().min_by_key(|q| QUALITES.iter().position(|x| x == q)).unwrap_or("absente")
+}
+pub fn dixieme(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+pub fn centieme(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+pub fn millieme(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
 }
 
 pub fn texte<'a>(v: &'a Value, cle: &str) -> &'a str {

@@ -77,7 +77,18 @@ pub struct Maison {
     pub zones: BTreeMap<String, String>,
     pub exterieurs: BTreeMap<String, String>,
     pub courts: BTreeMap<String, String>,
+    pub champs: BTreeMap<String, Champ>,
     pub energie: Energie,
+}
+
+/// Un champ de panneaux et son chargeur ; orientation en degrés de boussole.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Champ {
+    pub nom: String,
+    pub crete_w: f64,
+    pub azimut: Option<f64>,
+    pub inclinaison: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

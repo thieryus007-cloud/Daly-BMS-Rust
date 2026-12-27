@@ -9,6 +9,7 @@ use super::{construire, points, Amonts, Doc};
 
 const CLES: &[&str] = &[
     "registre", "valeurs", "objets", "lieux", "matter", "automatismes", "alertes", "temperatures", "plan", "prevision", "linge", "eau",
+    "bms1", "bms2", "bms3", "mppt", "multiplus", "rs", "ats", "compteurs", "departs", "shelly", "regles",
 ];
 
 /// Jeu enregistré, complété par sa base et ses changements ; rend aussi son heure (ms).

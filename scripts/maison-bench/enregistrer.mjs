@@ -2,6 +2,7 @@
 //
 //   node enregistrer.mjs nuit --base=calme              état présent
 //   node enregistrer.mjs calme --instant=2026-12-27T14:00   état passé, reconstitué avec l'historique
+//   … --cles=bms1,mppt                                 ces documents seulement ; le reste du jeu ne change pas
 //
 // Un jeu = donnees/<nom>/<clé>.json, avec les clés de `releves.rs` ; jeu.json donne l'heure et la base. Un fichier
 // identique à celui de la base n'est pas écrit. Relire le résultat avant de le commiter.
@@ -74,14 +75,42 @@ for (const [quoi, a, b] of [['veille', minuit(-1), minuit(0)], ['jour', minuit(0
   await parLots(requetes, async q => { energie[quoi][q] = await promql(q.replaceAll('[N', `[${b - a}`), b); });
 await parLots(prises, async n => { energie.compteurs[n] = (await lire(`${HR}/api/historique?objet=matter:${n}&cle=energy_kwh&debut=${(minuit(-1) - 86400) * 1000}&fin=${T}&limite=20000`)).valeurs.map(x => [x.ts, x.valeur]); });
 
-const jeu = { registre, valeurs: v, objets, lieux, matter, automatismes, alertes: al, temperatures: te, plan: pl, prevision: pr, ombre, qualite, linge, eau };
+// Batteries, chargeurs, réseaux : à l'instant T, les mesures présentes sont remplacées par celles d'alors.
+const PRESENT = { mppt: 'venus/mppt', multiplus: 'venus/inverter', rs: 'venus/inverter-rs', ats: 'ats/status', compteurs: 'et112', departs: 'tasmota', shelly: 'shelly' };
+const plus = Object.fromEntries(await Promise.all([...[1, 2, 3].map(async n => [`bms${n}`, await lire(`${D}/api/v1/bms/${n}/status`)]), ...Object.entries(PRESENT).map(async ([k, u]) => [k, await lire(`${D}/api/v1/${u}`)])]));
+plus.regles = await lire(`${HOTE}:8081/api/rules-status`);
+if (PASSE) {
+  const g = id => v.valeurs.find(x => x.point === id)?.valeur, mettre = (o, k, x) => { if (x !== null && x !== undefined) o[k] = x; }, avant = q => promql(q);
+  for (const n of [1, 2, 3]) {
+    const b = plus[`bms${n}`], p = k => g(`bms:${n}/${k}`);
+    mettre(b, 'Soc', p('soc_pct')); mettre(b, 'Capacity', p('capacite_ah')); mettre(b.Dc, 'Voltage', p('voltage_v')); mettre(b.Dc, 'Current', p('current_a')); mettre(b.Dc, 'Power', p('power_w'));
+    mettre(b.System, 'MinCellTemperature', p('temp_min_c')); mettre(b.System, 'MaxCellTemperature', p('temp_max_c')); mettre(b.System, 'MOSTemperature', p('temp_mos_c'));
+    // Seuls le minimum et le maximum sont gardés en historique : les autres cellules suivent le même décalage.
+    const [bas, haut] = [p('cellule_min_v'), p('cellule_max_v')], S0 = b.System, etendue = S0.MaxCellVoltage - S0.MinCellVoltage || 1, vers = x => Math.round((bas + (haut - bas) * (x - S0.MinCellVoltage) / etendue) * 1000) / 1000;
+    if (bas && haut) { b.Voltages = Object.fromEntries(Object.entries(b.Voltages).map(([k, x]) => [k, vers(x)])); S0.MinCellVoltage = bas; S0.MaxCellVoltage = haut; }
+  }
+  await parLots(plus.mppt.mppts, async m => {
+    const [w, k, max] = await Promise.all([`venus_mppt_power_w{instance="${m.instance}"}`, `venus_mppt_yield_today_kwh{instance="${m.instance}"}`, `max_over_time(venus_mppt_power_w{instance="${m.instance}"}[${S - minuit(0)}s])`].map(avant));
+    mettre(m, 'power_w', w); mettre(m, 'yield_today_kwh', k); mettre(m, 'max_power_today_w', max); m.dc_current_a = (w ?? 0) / 53; if (w > 5) { m.state = 'Bulk'; m.pv_voltage_v = 142; }
+  });
+  mettre(plus.multiplus.inverter, 'ac_output_power_w', g('victron:multiplus/power_w')); mettre(plus.rs.inverter_rs, 'ac_output_power_w', g('victron:inverter-rs/power_w'));
+  for (const x of plus.compteurs.et112) mettre(x.snapshot, 'power_w', g(`et112:${x.mqtt_index}/power_w`));
+  await parLots(plus.departs.tasmota, async x => { mettre(x.snapshot, 'power_w', await promql(`tasmota_power_w{id="${x.id}"}`)); mettre(x.snapshot, 'energy_today_kwh', await promql(`tasmota_energy_today_kwh{id="${x.id}"}`)); });
+  for (const [c, n] of [['channel_0', 1], ['channel_1', 2]]) mettre(plus.shelly.shelly[0].snapshot[c], 'power_w', g(`shelly:1/canal${n}_power_w`));
+}
+const dater = o => { if (o && typeof o === 'object') for (const k of Object.keys(o)) { if (k === 'timestamp') o[k] = new Date(T - 5000).toISOString(); else dater(o[k]); } };
+dater(plus);
+
+const jeu = { registre, valeurs: v, objets, lieux, matter, automatismes, alertes: al, temperatures: te, plan: pl, prevision: pr, ombre, qualite, linge, eau, ...plus };
 const dossier = new URL(`donnees/${nomJeu}/`, import.meta.url), sortie = Object.fromEntries(Object.entries(jeu).map(([k, d]) => [k, documents[k](d)]));
 mkdirSync(dossier, { recursive: true });
 const sansPrenom = prenoms(objets);
 // Une ligne par élément de liste, trois décimales : relecture et comparaisons lisibles.
 const ecrire = d => JSON.stringify(d, (_, x) => typeof x === 'number' && !Number.isInteger(x) ? Math.round(x * 1000) / 1000 : x).replace(/\},\{"/g, '},\n{"') + '\n';
 let faute = 0;
+const cles = opt.cles?.split(',');
 for (const [k, d] of Object.entries({ jeu: { ts: T, base: opt.base ?? null }, ...sortie, energie })) {
+  if (cles && !cles.includes(k)) continue;
   const texte = sansPrenom(identifiant(ecrire(d))), l = fautes(texte), base = opt.base && k !== 'jeu' && new URL(`donnees/${opt.base}/${k}.json`, import.meta.url);
   if (l.length) { faute = 1; console.error(`${k} : NON ÉCRIT, ${l.join(' ; ')}`); continue; }
   if (base && existsSync(base) && readFileSync(base, 'utf8') === texte) continue;

@@ -1,0 +1,132 @@
+//! Sujet `reseaux` : les deux réseaux de sortie, le commutateur, les compteurs, les départs et les
+//! micro-onduleurs (02-donnees.md § 6 et 8). Aucun nom amont ne passe : certains portent un identifiant matériel.
+
+use serde_json::{json, Value};
+
+use super::{centieme, dixieme, texte, vieux, Amonts};
+use crate::amont::Source;
+use crate::config::Config;
+
+const AGE_MAX_MS: i64 = 120_000;
+
+/// État d'un onduleur en mots.
+fn etat(amont: &str) -> &str {
+    match amont {
+        "Inverting" => "Alimente la maison",
+        "Off" => "Arrêté",
+        "Fault" => "Défaut",
+        "Passthru" => "Passe le réseau",
+        "Bulk" => "Charge",
+        "Absorption" => "Absorption",
+        "Float" => "Maintien",
+        "" => "Inconnu",
+        autre => autre,
+    }
+}
+
+/// Première alarme levée de l'Inverter RS.
+fn defaut(alarmes: &Value) -> Option<&str> {
+    let (nom, _) = alarmes.as_object()?.iter().find(|(_, v)| v.as_f64().is_some_and(|x| x != 0.0))?;
+    Some(match nom.as_str() {
+        "HighTemperature" => "Température haute",
+        "HighVoltage" => "Tension de batterie haute",
+        "HighVoltageAcOut" => "Tension de sortie haute",
+        "LowSoc" => "Batterie trop basse",
+        "LowVoltage" => "Tension de batterie basse",
+        "LowVoltageAcOut" => "Tension de sortie basse",
+        "Overload" => "Surcharge",
+        "Ripple" => "Ondulation de la tension",
+        "ShortCircuit" => "Court-circuit",
+        autre => autre,
+    })
+}
+
+fn source(amont: &str) -> Option<String> {
+    match amont {
+        "" | "None" => None,
+        x if x.starts_with("AC-1") => Some("MultiPlus (AC-1)".into()),
+        x if x.starts_with("AC-2") => Some("Inverter RS (AC-2)".into()),
+        x => Some(x.into()),
+    }
+}
+
+pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
+    // Les deux onduleurs d'abord : sans eux, l'écran n'a rien à dire.
+    let (multiplus, rs) = (&a.json("multiplus")?["inverter"], &a.json("rs")?["inverter_rs"]);
+    let muette = a.muette(Source::Daly);
+    let qualite = |ts: &Value| if ts.is_null() { "absente" } else if muette || vieux(ts, maintenant, AGE_MAX_MS).1 { "perimee" } else { "mesuree" };
+    let nombre = |x: &Value, f: fn(f64) -> f64| x.as_f64().map(f);
+    let onduleur = |nom: &str, d: &Value, defaut: Option<&str>| json!({
+        "nom": nom, "puissance_w": nombre(&d["ac_output_power_w"], f64::round), "tension_v": nombre(&d["ac_output_voltage_v"], dixieme), "courant_a": nombre(&d["ac_output_current_a"], dixieme),
+        "frequence_hz": nombre(&d["ac_out_frequency_hz"], dixieme), "etat": etat(texte(d, "state")), "defaut": defaut, "q": qualite(&d["timestamp"]),
+    });
+    let rien = Value::Null;
+    let ats = a.json("ats").map_or(&rien, |x| &x["data"]);
+    let nom = |id: String, defaut: &str| c.maison.courts.get(&id).cloned().unwrap_or_else(|| defaut.into());
+    let compteurs: Vec<_> = a.liste("compteurs", "/et112").iter().filter_map(|x| {
+        let (n, s) = (x["mqtt_index"].as_i64()?, &x["snapshot"]);
+        Some(json!({
+            "id": format!("et112:{n}"), "nom": nom(format!("et112:{n}"), &format!("Compteur {n}")), "puissance_w": nombre(&s["power_w"], f64::round), "tension_v": nombre(&s["voltage_v"], dixieme),
+            "courant_a": nombre(&s["current_a"], dixieme), "importee_kwh": s["energy_import_wh"].as_f64().map(|x| dixieme(x / 1000.0)), "q": qualite(&s["timestamp"]),
+        }))
+    }).collect();
+    let mut departs: Vec<(i64, Value)> = a.liste("departs", "/tasmota").iter().filter_map(|x| {
+        let (n, s) = (x["id"].as_i64()?, &x["snapshot"]);
+        let defaut = if n == i64::from(c.maison.energie.clim) { "Climatisation".into() } else if n == i64::from(c.maison.energie.eau) { "Eau chaude".into() } else { format!("Départ {n}") };
+        Some((n, json!({
+            "id": format!("tasmota:{n}"), "nom": nom(format!("tasmota:{n}"), &defaut), "reseau": if texte(x, "network") == "AC-1" { 1 } else { 2 },
+            "puissance_w": nombre(&s["power_w"], f64::round), "jour_kwh": nombre(&s["energy_today_kwh"], centieme), "ferme": s["power_on"], "q": qualite(&s["timestamp"]),
+        })))
+    }).collect();
+    departs.sort_by_key(|x| x.0);
+    let deye = a.json("regles").map_or(&rien, |x| &x["deye"]);
+    let coupee = match (deye["on"].as_bool(), deye["mppt_full"].as_bool()) {
+        (Some(false), Some(true)) => Some("batterie pleine"),
+        (Some(false), _) => Some("fréquence"),
+        _ => None,
+    };
+    let canal = |nom: &str, cle: &str| {
+        let x = &a.liste("shelly", "/shelly").first().unwrap_or(&rien)["snapshot"][cle];
+        json!({"nom": nom, "puissance_w": nombre(&x["power_w"], |w| w.abs().round()), "ferme": x["output"].as_bool()})
+    };
+    Some(json!({
+        "ac1": onduleur("MultiPlus", multiplus, None), "ac2": onduleur("Inverter RS", rs, defaut(&rs["alarms"])),
+        "ats": {
+            "source": source(texte(ats, "active_source")), "defaut": Some(texte(ats, "fault")).filter(|x| !matches!(*x, "" | "None")), "fermes": [ats["sw1_closed"].as_bool(), ats["sw2_closed"].as_bool()],
+            "tensions_v": [nombre(&ats["v1a"], f64::round), nombre(&ats["v2a"], f64::round)], "bascules": [ats["cnt1"].as_i64(), ats["cnt2"].as_i64()], "q": qualite(&ats["timestamp"]),
+        },
+        "compteurs": compteurs, "departs": departs.into_iter().map(|x| x.1).collect::<Vec<_>>(),
+        "micro": {
+            "en_service": deye["on"].as_bool(), "coupee_par": coupee, "frequence_hz": nombre(&deye["freq_hz"], dixieme), "seuil_hz": nombre(&deye["reglages"]["en_service"]["freq_high_hz"], dixieme),
+            "canaux": [canal("DEYE-1", "channel_1"), canal("DEYE-2", "channel_0")],
+        },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::contrat::jeu;
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn reseaux_du_jeu_calme() {
+        let ((mut a, t), c) = (jeu("calme"), crate::config::essai());
+        let d = construire(&a, &c, t).unwrap();
+        assert_eq!((&d["ac1"]["etat"], &d["ac2"]["defaut"], &d["ats"]["source"], &d["ats"]["defaut"]), (&json!("Alimente la maison"), &Value::Null, &json!("MultiPlus (AC-1)"), &Value::Null));
+        let noms: Vec<_> = d["departs"].as_array().unwrap().iter().map(|x| (x["nom"].as_str().unwrap(), x["reseau"].as_u64().unwrap())).collect();
+        assert_eq!(noms, [("Climatisation", 1), ("Départ 2", 2), ("Général", 1), ("AC-4", 1), ("Départ 5", 2), ("Eau chaude", 1), ("Départ DEYE", 2), ("Départ 8", 2), ("Départ 9", 2), ("Départ 10", 2)]);
+        assert_eq!((d["compteurs"].as_array().unwrap().len(), &d["micro"]["en_service"], &d["micro"]["coupee_par"], &d["micro"]["seuil_hz"]), (3, &json!(true), &Value::Null, &json!(51.0)));
+        let mut modifier = |cle: &'static str, chemin: &str, v: Value| {
+            let mut j = a.json(cle).unwrap().clone();
+            *j.pointer_mut(chemin).unwrap() = v;
+            a.docs.insert(cle, Arc::new(super::super::Doc { json: j, ts: t }));
+        };
+        modifier("rs", "/inverter_rs/alarms/Overload", 2.into());
+        modifier("regles", "/deye/on", false.into());
+        let d = construire(&a, &c, t + 130_000).unwrap();
+        assert_eq!((&d["ac2"]["defaut"], &d["micro"]["coupee_par"], &d["ac1"]["q"]), (&json!("Surcharge"), &json!("fréquence"), &json!("perimee")));
+        a.docs.remove("rs");
+        assert!(construire(&a, &c, t).is_none());
+    }
+}

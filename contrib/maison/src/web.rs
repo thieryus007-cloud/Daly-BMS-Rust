@@ -11,7 +11,6 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use chrono::{Days, NaiveDate};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tower::ServiceExt;
@@ -19,10 +18,9 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::ServeDir;
 
 use crate::direct::{self, analyser};
-use crate::horloge::{jour, maintenant_ms};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{energie, VERSION};
+use crate::{lectures, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -35,10 +33,10 @@ impl IntoResponse for Erreur {
         (self.0, Json(json!({"erreur": self.1}))).into_response()
     }
 }
-fn erreur(code: StatusCode, message: impl Into<String>) -> Erreur {
+pub fn erreur(code: StatusCode, message: impl Into<String>) -> Erreur {
     Erreur(code, message.into())
 }
-fn interne(e: anyhow::Error) -> Erreur {
+pub fn interne(e: anyhow::Error) -> Erreur {
     tracing::error!("{e:#}");
     erreur(StatusCode::INTERNAL_SERVER_ERROR, "Le service a rencontré une erreur.")
 }
@@ -51,7 +49,9 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/instantane", get(instantane))
         .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences_ou_defaut()) }))
         .route("/preferences/{cle}", put(ecrire_preference))
-        .route("/energie/jours", get(energie_jours));
+        .route("/energie/jours", get(lectures::energie_jours))
+        .route("/historique", get(lectures::courbes))
+        .route("/ruban", get(lectures::ruban_jour));
     Router::new()
         .nest("/api/v1/maison", api)
         .route("/socle/design-tokens.css", get(|| async { statique("text/css; charset=utf-8", socle::interface::JETONS_CSS.as_bytes()) }))
@@ -139,7 +139,7 @@ async fn instantane(State(m): Etat, Query(d): Query<Sujets>) -> Result<Json<Valu
     Ok(Json(s.into_iter().map(|s| (s.to_string(), doc(s))).collect::<Map<_, _>>().into()))
 }
 
-// ── État, préférences, énergie ────────────────────────────────────────────────────────────
+// ── État, préférences ─────────────────────────────────────────────────────────────────────
 
 async fn etat(State(m): Etat) -> Response {
     let base = m.base.faire(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))).await.is_ok();
@@ -166,36 +166,6 @@ async fn ecrire_preference(State(m): Etat, Path(cle): Path<String>, Json(n): Jso
         }
         Ecriture::Conflit(p) => Ok((StatusCode::CONFLICT, Json(json!({"erreur": "La liste a changé sur un autre écran.", "version": p.version, "valeur": p.valeur}))).into_response()),
     }
-}
-
-#[derive(Deserialize)]
-struct Periode {
-    debut: Option<NaiveDate>,
-    fin: Option<NaiveDate>,
-    format: Option<String>,
-}
-
-async fn energie_jours(State(m): Etat, Query(p): Query<Periode>) -> Result<Response, Erreur> {
-    let auj = jour(maintenant_ms());
-    let fin = p.fin.unwrap_or(auj).min(auj);
-    let debut = p.debut.unwrap_or(fin - Days::new(6));
-    if debut > fin || (fin - debut).num_days() > 366 {
-        return Err(erreur(StatusCode::UNPROCESSABLE_ENTITY, "Période attendue : 367 jours au plus, dans l’ordre."));
-    }
-    let mut jours = energie::lire(&m.base, debut, fin).await.map_err(interne)?;
-    if fin == auj {
-        // Un amont muet n'empêche pas de lire les jours gardés.
-        jours.extend(m.jour_en_cours().await.ok());
-    }
-    if p.format.as_deref() == Some("csv") {
-        let nom = format!("attachment; filename=\"{}\"", energie::nom_csv(minuit_ms(debut)));
-        return Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, nom)], energie::csv(&jours)).into_response());
-    }
-    Ok(Json(json!({"jours": jours})).into_response())
-}
-
-fn minuit_ms(j: NaiveDate) -> i64 {
-    crate::horloge::minuit(j) * 1000
 }
 
 // ── Interface ─────────────────────────────────────────────────────────────────────────────
@@ -309,10 +279,21 @@ mod tests {
         m.base.faire(|c| c.execute("INSERT INTO energie_jour VALUES('2026-12-24','pv_kwh',22.47,1),('2026-12-24','perdu_kwh',NULL,1)", [])).await.unwrap();
         let lire = |q: &str| c.get(format!("{b}/api/v1/maison/energie/jours?{q}")).send();
         let j: Value = lire("debut=2026-12-01&fin=2026-12-25").await.unwrap().json().await.unwrap();
-        assert_eq!(j, json!({"jours": [{"jour": "2026-12-24", "complet": true, "valeurs": {"pv_kwh": 22.47, "perdu_kwh": null}}]}));
+        assert_eq!(j, json!({"jours": [{"jour": "2026-12-24", "complet": true, "valeurs": {"pv_kwh": 22.47, "perdu_kwh": null}}], "premier": "2026-12-24"}));
         let r = lire("debut=2026-12-01&fin=2026-12-25&format=csv").await.unwrap();
         assert!(r.headers()["content-disposition"].to_str().unwrap().contains("energie-2026-12.csv"));
         assert!(r.text().await.unwrap().contains("2026-12-24;oui;;22,470"));
         assert_eq!(lire("debut=2024-01-01&fin=2026-12-25").await.unwrap().status(), 422);
+    }
+    #[tokio::test]
+    async fn demandes_de_courbes_refusees() {
+        let (b, _, c) = service("courbes").await;
+        let t = crate::horloge::maintenant_ms();
+        let code = |q: String| { let r = c.get(format!("{b}/api/v1/maison/{q}")).send(); async { r.await.unwrap().status().as_u16() } };
+        assert_eq!(code(format!("historique?points=champ:273/power_w&debut={}&fin={t}", t - 3_600_000)).await, 502, "amont muet");
+        assert_eq!(code(format!("historique?points=champ:289/power_w&debut={}&fin={t}", t - 3_600_000)).await, 422, "chargeur sans panneaux");
+        assert_eq!(code(format!("historique?points=&debut={}&fin={t}", t - 3_600_000)).await, 422);
+        assert_eq!(code(format!("historique?points=champ:273/power_w&debut={}&fin={t}", t - 20 * 86_400_000)).await, 422, "trop ancien");
+        assert_eq!((code("ruban?jour=2020-01-01".into()).await, code("ruban?jour=hier".into()).await), (422, 400));
     }
 }

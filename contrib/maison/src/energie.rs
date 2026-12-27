@@ -136,6 +136,11 @@ pub async fn lire(b: &Base, debut: NaiveDate, fin: NaiveDate) -> anyhow::Result<
     .await
 }
 
+/// Premier jour gardé qui porte au moins une mesure.
+pub async fn premier(b: &Base) -> anyhow::Result<Option<String>> {
+    b.faire(|c| c.query_row("SELECT min(jour) FROM energie_jour WHERE valeur IS NOT NULL", [], |l| l.get(0))).await
+}
+
 /// Calcule les jours finis qui manquent, et redemande les clés tardives absentes. Rend le nombre de jours écrits.
 pub async fn rattraper(a: &Amont, b: &Base, e: &Energie, jours_brut: u32) -> anyhow::Result<usize> {
     let auj = jour(maintenant_ms());

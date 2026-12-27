@@ -22,6 +22,7 @@ export function prenoms(objets) {
   return t => l.filter(([a]) => a !== 'Lumière').reduce((t, [a, b]) => t.replaceAll(a, b), t);
 }
 
+const SORTIE = ['ac_output_power_w', 'ac_output_voltage_v', 'ac_output_current_a', 'ac_out_frequency_hz', 'state', 'timestamp'];
 const REGLES = ['suspended', 'decision', 'until', 'action', 'mode', 'shed', 'room_temp_c', 'room_src', 'raison'];
 export const documents = {
   registre: d => ({ points: d.points.map(p => ({
@@ -45,6 +46,17 @@ export const documents = {
   ombre: d => ({ jours: d.jours.map(j => ({ jour: j.jour, energie: garder(j.energie, ['ecrete_estime_kwh']) })) }),
   qualite: d => ({ notes: d.notes.filter(n => n.serie === 'pv').map(n => garder(n, ['jour', 'serie', 'prevue_kwh', 'reelle_kwh', 'quarts'])) }),
   linge: d => ({ valeurs: d.valeurs.map(v => garder(v, ['ts', 'valeur'])) }),
+  ...Object.fromEntries([1, 2, 3].map(n => [`bms${n}`, d => ({
+    ...garder(d, ['Name', 'timestamp', 'InstalledCapacity', 'Capacity', 'Soc', 'Soh', 'Balancing', 'Voltages']), AlarmDetails: d.AlarmDetails.map(x => garder(x, ['Label', 'Level'])), Dc: garder(d.Dc, ['Power', 'Voltage', 'Current']), History: garder(d.History, ['ChargeCycles']),
+    System: garder(d.System, ['MinVoltageCellId', 'MinCellVoltage', 'MaxVoltageCellId', 'MaxCellVoltage', 'MinCellTemperature', 'MaxCellTemperature', 'MOSTemperature']), Io: garder(d.Io, ['AllowToCharge', 'AllowToDischarge']) })])),
+  mppt: d => ({ mppts: d.mppts.map(m => garder(m, ['instance', 'power_w', 'yield_today_kwh', 'max_power_today_w', 'pv_voltage_v', 'dc_current_a', 'state', 'timestamp'])) }),
+  multiplus: d => ({ inverter: garder(d.inverter, SORTIE) }),
+  rs: d => ({ inverter_rs: garder(d.inverter_rs, [...SORTIE, 'alarms']) }),
+  ats: d => ({ data: garder(d.data, ['active_source', 'fault', 'sw1_closed', 'sw2_closed', 'v1a', 'v2a', 'cnt1', 'cnt2', 'timestamp']) }),
+  compteurs: d => ({ et112: d.et112.map(x => ({ mqtt_index: x.mqtt_index, snapshot: garder(x.snapshot, ['power_w', 'voltage_v', 'current_a', 'energy_import_wh', 'timestamp']) })) }),
+  departs: d => ({ tasmota: d.tasmota.map(x => ({ ...garder(x, ['id', 'network']), snapshot: garder(x.snapshot, ['power_w', 'energy_today_kwh', 'power_on', 'timestamp']) })) }),
+  shelly: d => ({ shelly: d.shelly.map(x => ({ id: x.id, snapshot: { channel_0: garder(x.snapshot.channel_0, ['power_w', 'output']), channel_1: garder(x.snapshot.channel_1, ['power_w', 'output']), timestamp: x.snapshot.timestamp } })) }),
+  regles: d => ({ deye: { ...garder(d.deye, ['on', 'mppt_full', 'freq_hz']), reglages: { en_service: garder(d.deye.reglages.en_service, ['freq_high_hz']) } } }),
   eau: d => ({ data: { result: d.data.result.map(r => ({ values: r.values })) } }),
 };
 
@@ -57,7 +69,9 @@ export function fautes(texte) {
   chercher('identifiant matériel', /"(?:[^"]*[^0-9A-Fa-f"])?(?!0{8})(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{12,}/);
   chercher('fin de MAC', /Tongou [0-9A-F]{6}/i);
   chercher('adresse IP', /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
-  chercher('champ interdit', /"(?:ext_?address|extended_address|scope_id|bssid|mac|ip|serial|custom_name|tasmota_id|shelly_id|sujet|label)"/i);
+  chercher('champ interdit', /"(?:ext_?address|extended_address|scope_id|bssid|mac|ip|serial|custom_name|tasmota_id|shelly_id|sujet)"/i);
+  // « Label » avec une capitale : texte d'une alarme du BMS, sans identifiant.
+  chercher('champ interdit', /"label"/);
   return l;
 }
 

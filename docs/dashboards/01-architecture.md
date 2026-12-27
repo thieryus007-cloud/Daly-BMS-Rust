@@ -366,7 +366,8 @@ l'historique commence au plus tôt.
 
 `GET /api/v1/maison/energie/jours?debut=2026-12-21&fin=2026-12-27` →
 `{"jours":[{"jour":"2026-12-26","complet":true,"valeurs":{"pv_kwh":27.76,"maison_kwh":21.09,…}}]}`
-(`JourEnergie` ; 367 jours au plus, jour en cours compris avec `"complet":false`).
+(`JourEnergie` ; 367 jours au plus, jour en cours compris avec `"complet":false` ; `premier` : premier
+jour gardé qui porte une mesure).
 `GET /api/v1/maison/energie/mois?debut=2026-01&fin=2026-12` → sommes par mois, avec
 `jours` (nombre de jours présents) et `jours_du_mois`.
 Les deux acceptent `&format=csv` : séparateur `;`, virgule décimale, UTF-8 avec BOM, première ligne

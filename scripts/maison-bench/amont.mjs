@@ -10,11 +10,14 @@ import { pathToFileURL } from 'node:url';
 
 export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
 
+/** Jours d'avant la veille : la même journée, plus ou moins forte. */
+const ALLURE = [1, 1, 0.92, 1.08, 0.45, 0.97, 0.8];
+const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles'];
 /** Un jeu, complété par sa base, puis modifié par ses `changements` ({cle, chemin, valeur}). */
 export function lireJeu(nom) {
   const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
   const jeu = json(nom, 'jeu'), base = jeu.base ? lireJeu(jeu.base) : { docs: {} }, docs = structuredClone(base.docs);
-  for (const k of ['registre', 'valeurs', 'objets', 'lieux', 'matter', 'automatismes', 'alertes', 'temperatures', 'plan', 'prevision', 'ombre', 'qualite', 'linge', 'eau', 'energie']) if (existsSync(f(nom, k))) docs[k] = json(nom, k);
+  for (const k of ['registre', 'valeurs', 'objets', 'lieux', 'matter', 'automatismes', 'alertes', 'temperatures', 'plan', 'prevision', 'ombre', 'qualite', 'linge', 'eau', 'energie', ...NOUVEAUX]) if (existsSync(f(nom, k))) docs[k] = json(nom, k);
   const r = { ts: jeu.ts ?? base.ts, docs };
   for (const c of jeu.changements ?? []) changer(r, c);
   return r;
@@ -52,7 +55,21 @@ export async function demarrer(nom, ports = PORTS) {
   const jeu = lireJeu(nom), debut = Date.now(), recu = [], pannes = {}, comptes = {}, mqtt = courtier(ports.mqtt);
   jeu.maintenant = () => jeu.ts + Date.now() - debut;
   const veille = (() => { const d = new Date(jeu.ts); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; })();
-  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), e = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N]; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
+  /** Un document garde l'âge qu'il avait à l'enregistrement. */
+  const rajeunir = (d, ecart = jeu.maintenant() - jeu.ts) => JSON.parse(JSON.stringify(d, (k, x) => (k === 'timestamp' && typeof x === 'string' ? new Date(new Date(x).getTime() + ecart).toISOString() : x)));
+  const frais = k => () => rajeunir(jeu.docs[k]);
+  /** Courbes : les 48 h enregistrées au quart d'heure, répétées chaque jour ; rien avant le 22/12, 9 h (début de l'historique). */
+  const courbe = q => {
+    const texte = q.searchParams.get('query'); if (texte.includes('tasmota_power_w{id="6"}')) return jeu.docs.eau;
+    const [a, b, pas] = ['start', 'end', 'step'].map(k => Number(q.searchParams.get(k))), p = jeu.docs.prevision.passe, n = p.ts.length, der = p.ts[n - 1];
+    const lire = l => t => { return l[n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)]; };
+    const pv = lire(p.pv_reel), conso = lire(p.conso_reel), soc = lire(p.soc), champ = { 273: .32, 288: .26, 290: .14, 291: .14, 292: .14 }[texte.match(/venus_mppt_power_w\{instance="(\d+)"/)?.[1]];
+    const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : null;
+    const debut = new Date(2026, 11, 22, 9).getTime() / 1000, l = [];
+    if (f) for (let t = a; t <= b; t += pas) if (t >= debut && t <= jeu.maintenant() / 1000) { const x = f(t); if (x !== null && x !== undefined) l.push([t, String(x)]); }
+    return { status: 'success', data: { resultType: 'matrix', result: l.length ? [{ metric: {}, values: l }] : [] } };
+  };
+  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), e = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N] * (t < veille ? ALLURE[Math.round((veille - t) / 86400) % 7] : 1); return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
   const historique = q => {
     const [, no] = q.searchParams.get('objet').split(':'), cle = q.searchParams.get('cle'), a = Number(q.searchParams.get('debut') ?? 0), b = Number(q.searchParams.get('fin') ?? Infinity);
     const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : [];
@@ -62,8 +79,10 @@ export async function demarrer(nom, ports = PORTS) {
   const routes = {
     hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
       '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/api/historique': historique },
-    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': 'eau' },
-    em: { '/api/rules-status': () => ({}) },
+    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
+      ...Object.fromEntries([1, 2, 3].map(n => [`/api/v1/bms/${n}/status`, frais(`bms${n}`)])), '/api/v1/venus/mppt': frais('mppt'), '/api/v1/venus/inverter': frais('multiplus'), '/api/v1/venus/inverter-rs': frais('rs'),
+      '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly') },
+    em: { '/api/rules-status': 'regles' },
   };
   /** `genre` : muette (ne répond pas), 500, coupe (connexion fermée), lente (3 s) ; absent : fin de panne. */
   const pilote = {

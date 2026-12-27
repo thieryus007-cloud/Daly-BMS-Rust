@@ -9,6 +9,12 @@ use crate::synthese::{Fenetre, QUART};
 
 const EAU_W: f64 = 150.0;
 const LINGE_W: f64 = 10.0;
+const EAU: &[&str] = &["Eau chaude", "Eau"];
+const LINGE: &[&str] = &["Lave-linge", "Linge"];
+
+fn bloc(usage: &str, (debut, fin): (i64, i64), prevu: bool, noms: &[&str]) -> Value {
+    json!({"usage": usage, "debut_ts": debut * 1000, "fin_ts": fin * 1000, "prevu": prevu, "noms": noms})
+}
 
 fn liste<'a>(v: &'a Value, chemin: &str) -> &'a [Value] {
     v.pointer(chemin).and_then(Value::as_array).map_or(&[], Vec::as_slice)
@@ -24,7 +30,7 @@ fn ms(l: &[Value]) -> Vec<i64> {
 }
 
 /// Réunit des intervalles triés séparés de moins de `trou`.
-fn reunir(l: impl IntoIterator<Item = (i64, i64)>, trou: i64) -> Vec<(i64, i64)> {
+pub fn reunir(l: impl IntoIterator<Item = (i64, i64)>, trou: i64) -> Vec<(i64, i64)> {
     let mut r: Vec<(i64, i64)> = Vec::new();
     for (a, b) in l {
         match r.last_mut() {
@@ -42,6 +48,29 @@ fn cycles(valeurs: &[Value], maintenant: i64) -> Vec<(i64, i64)> {
     let fins = v.iter().skip(1).map(|x| x.0).chain([maintenant]);
     let marche: Vec<_> = v.iter().zip(fins).filter(|(x, _)| x.1 >= LINGE_W).map(|(x, fin)| (x.0, fin)).collect();
     reunir(marche, 599).into_iter().filter(|(a, b)| b - a >= 300).collect()
+}
+
+/// Mesures d'un jour, à la fin de chaque quart (secondes Unix).
+pub struct Mesures {
+    pub soleil: Vec<(i64, Option<f64>)>,
+    pub maison: Vec<(i64, Option<f64>)>,
+    pub soc: Vec<(i64, Option<f64>)>,
+    pub eau: Vec<(i64, Option<f64>)>,
+}
+
+/// Ruban d'un jour passé `[debut, fin[` ; `veille` : partie passée de la prévision, dont `pv_veille`.
+pub fn passe(m: &Mesures, linge: &Value, veille: &Value, (debut, fin): (i64, i64)) -> Value {
+    let nombres = |l: &[(i64, Option<f64>)]| l.iter().map(|x| x.1.into()).collect::<Vec<Value>>();
+    let annonce: HashMap<i64, &Value> = liste(veille, "/ts").iter().filter_map(Value::as_i64).zip(liste(veille, "/pv_veille/p50")).collect();
+    let prevu: Vec<Value> = m.soleil.iter().map(|x| annonce.get(&x.0).map_or(Value::Null, |v| (*v).clone())).collect();
+    let eau = m.eau.iter().filter(|x| x.1.is_some_and(|w| w >= EAU_W)).map(|x| (x.0 - QUART, x.0));
+    let blocs: Vec<Value> = reunir(eau, 0).into_iter().map(|x| bloc("eau", x, false, EAU))
+        .chain(cycles(linge.as_array().map_or(&[], Vec::as_slice), fin).into_iter().map(|x| bloc("electro", x, false, LINGE))).collect();
+    json!({
+        "pas_s": QUART, "debut_ts": debut * 1000, "blocs": blocs,
+        "passe": {"ts": m.soleil.iter().map(|x| x.0 * 1000).collect::<Vec<_>>(), "soleil_w": watts(&nombres(&m.soleil)), "soleil_prevu_w": watts(&prevu), "maison_w": watts(&nombres(&m.maison)), "soc_pct": dixiemes(&nombres(&m.soc))},
+        "futur": {"ts": [], "soleil_w": [], "soleil_bas_w": [], "soleil_haut_w": [], "maison_w": [], "soc_pct": []},
+    })
 }
 
 pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
@@ -75,26 +104,23 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     }
 
     let mut blocs = Vec::new();
-    let mut bloc = |usage: &str, (debut, fin): (i64, i64), prevu: bool, noms: &[&str]| {
-        blocs.push(json!({"usage": usage, "debut_ts": debut * 1000, "fin_ts": fin * 1000, "prevu": prevu, "noms": noms}));
-    };
+    let mut poser = |usage: &str, x: (i64, i64), prevu: bool, noms: &[&str]| blocs.push(bloc(usage, x, prevu, noms));
     // Un créneau prévu commence au plus tôt maintenant.
     let a_venir = |l: Vec<(i64, i64)>| l.into_iter().filter(|x| x.1 > minute).map(|(a, b)| (a.max(minute), b)).collect::<Vec<_>>();
-    let eau = &["Eau chaude", "Eau"];
     let chauffe_en_cours = a.point("lg:chauffe-eau/power_w").is_some_and(|w| w >= EAU_W);
     let quarts = a.json("eau").map_or(&[][..], |e| liste(e, "/data/result/0/values")).iter()
         .filter(|v| v[1].as_str().and_then(|w| w.parse::<f64>().ok()).is_some_and(|w| w >= EAU_W)).filter_map(|v| v[0].as_f64()).map(|t| (t as i64 - QUART, t as i64));
     for (a, b) in reunir(quarts, 0) {
-        bloc("eau", (a, if chauffe_en_cours && minute - b < 2 * QUART { minute } else { b }), false, eau);
+        poser("eau", (a, if chauffe_en_cours && minute - b < 2 * QUART { minute } else { b }), false, EAU);
     }
     let chauffe = du_plan("ts").iter().zip(du_plan("chauffe_w")).filter(|(_, w)| w.as_f64().is_some_and(|w| w > 0.0)).filter_map(|(t, _)| t.as_i64()).map(|t| (t - QUART, t));
-    a_venir(reunir(chauffe, 0)).into_iter().for_each(|x| bloc("eau", x, true, eau));
+    a_venir(reunir(chauffe, 0)).into_iter().for_each(|x| poser("eau", x, true, EAU));
     let passes = cycles(a.liste("linge", "/valeurs"), minute);
     let tourne = passes.last().is_some_and(|c| c.1 >= minute);
-    passes.into_iter().for_each(|x| bloc("electro", x, false, &["Lave-linge", "Linge"]));
+    passes.into_iter().for_each(|x| poser("electro", x, false, LINGE));
     let fenetres = |cle: &str| a_venir(plan.map_or_else(Vec::new, |p| Fenetre::lire(&p[cle]).iter().map(|f| (f.debut, f.fin)).collect()));
-    fenetres("lave_linge").into_iter().take(usize::from(!tourne)).for_each(|x| bloc("electro", x, true, &["Lave-linge conseillé", "Lave-linge", "Linge"]));
-    fenetres("shorai").into_iter().for_each(|x| bloc("clim", x, true, &["Préchauffage", "Chauffer", "Clim"]));
+    fenetres("lave_linge").into_iter().take(usize::from(!tourne)).for_each(|x| poser("electro", x, true, &["Lave-linge conseillé", "Lave-linge", "Linge"]));
+    fenetres("shorai").into_iter().for_each(|x| poser("clim", x, true, &["Préchauffage", "Chauffer", "Clim"]));
 
     let [f_ts, soleil, bas, haut, maison, soc] = futur;
     Some(json!({
@@ -115,6 +141,21 @@ mod tests {
         let l = v(&[(9000, 0.0), (4000, 0.5), (1000, 400.0), (2000, 3.0), (2500, 60.0), (5000, 900.0), (5100, 0.0)]);
         assert_eq!(cycles(&l, 10_000), [(1000, 4000)], "trou de 500 s réuni, marche de 100 s écartée");
         assert_eq!(cycles(&v(&[(1000, 400.0)]), 2000), [(1000, 2000)], "cycle en cours");
+    }
+
+    #[test]
+    fn jour_de_changement_d_heure() {
+        // 29/03/2026 : 23 h, donc 92 quarts qui se suivent, sans trou ni doublon.
+        let b = crate::horloge::bornes(chrono::NaiveDate::from_ymd_opt(2026, 3, 29).unwrap());
+        let serie = |w: f64| (1..=(b.1 - b.0) / QUART).map(|i| (b.0 + i * QUART, Some(w))).collect::<Vec<_>>();
+        let mut eau = serie(0.0);
+        (eau[8].1, eau[9].1) = (Some(900.0), Some(900.0));
+        let r = passe(&Mesures { soleil: serie(400.0), maison: serie(500.0), soc: serie(81.26), eau }, &json!([]), &json!({"ts": [b.0 + QUART], "pv_veille": {"p50": [321.4]}}), b);
+        let ts: Vec<i64> = r["passe"]["ts"].as_array().unwrap().iter().map(|t| t.as_i64().unwrap()).collect();
+        assert!(ts.len() == 92 && ts.windows(2).all(|w| w[1] - w[0] == 900_000) && ts[91] == b.1 * 1000);
+        assert_eq!((&r["passe"]["soleil_prevu_w"][0], &r["passe"]["soleil_prevu_w"][1], &r["passe"]["soc_pct"][3]), (&json!(321), &Value::Null, &json!(81.3)));
+        // Quarts 9 et 10 : de 2 h à 2 h 30 au soleil, que l'heure d'été saute.
+        assert_eq!((r["blocs"][0]["debut_ts"].as_i64().unwrap(), r["blocs"][0]["fin_ts"].as_i64().unwrap()), ((b.0 + 8 * QUART) * 1000, (b.0 + 10 * QUART) * 1000));
     }
 
     #[test]

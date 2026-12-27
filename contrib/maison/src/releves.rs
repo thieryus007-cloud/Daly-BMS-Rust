@@ -33,19 +33,30 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 
 pub const ROUTES: &[Route] = &[
     // `points` a besoin des définitions : le registre passe en premier.
-    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600)], &[]),
-    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
+    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600)], &[]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
     route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
     route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),
     route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60)], &[]),
-    route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300)], &["santuario/plan/energie"]),
-    route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300)], &["santuario/plan/energie"]),
+    route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300)], &["santuario/plan/energie"]),
+    route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300)], &["santuario/plan/energie"]),
     // Chauffe-eau (départ 6) et lave-linge (prise 3) : les blocs passés du ruban.
     route("eau", Source::Daly, "/api/v1/query_range?query=avg_over_time(tasmota_power_w%7Bid%3D%226%22%7D%5B900s%5D)&start={debut}&end={quart}&step=900", &[("ruban", 60, 600)], &[]),
     route("linge", Source::HomeRules, "/api/historique?objet=matter:3&cle=power_w&debut={debut}000&fin={maintenant}000&limite=20000", &[("ruban", 60, 600)], &[]),
+    route("bms1", Source::Daly, "/api/v1/bms/1/status", &[("batteries", 5, 60)], &[]),
+    route("bms2", Source::Daly, "/api/v1/bms/2/status", &[("batteries", 5, 60)], &[]),
+    route("bms3", Source::Daly, "/api/v1/bms/3/status", &[("batteries", 5, 60)], &[]),
+    route("mppt", Source::Daly, "/api/v1/venus/mppt", &[("solaire", 5, 60)], &[]),
+    route("multiplus", Source::Daly, "/api/v1/venus/inverter", &[("reseaux", 5, 60)], &[]),
+    route("rs", Source::Daly, "/api/v1/venus/inverter-rs", &[("reseaux", 5, 60)], &[]),
+    route("ats", Source::Daly, "/api/v1/ats/status", &[("reseaux", 5, 60)], &["santuario/ats/+"]),
+    route("compteurs", Source::Daly, "/api/v1/et112", &[("reseaux", 5, 60)], &[]),
+    route("departs", Source::Daly, "/api/v1/tasmota", &[("reseaux", 5, 60)], &[]),
+    route("shelly", Source::Daly, "/api/v1/shelly", &[("reseaux", 5, 60)], &[]),
+    route("regles", Source::EnergyManager, "/api/rules-status", &[("reseaux", 5, 60)], &[]),
 ];
 
 fn chemin(modele: &str, ts_ms: i64) -> String {
@@ -78,6 +89,7 @@ pub struct Maison {
     amonts: RwLock<Amonts>,
     suivis: Mutex<Vec<Suivi>>,
     publication: Mutex<()>,
+    pub garde: crate::historique::Garde,
     releve: AtomicBool,
     jour: tokio::sync::Mutex<Option<(i64, JourEnergie)>>,
 }
@@ -116,6 +128,7 @@ impl Maison {
             amonts: RwLock::new(Amonts { preferences, ..Amonts::default() }),
             suivis: Mutex::new(vec![Suivi::default(); ROUTES.len()]),
             publication: Mutex::default(),
+            garde: Default::default(),
             releve: AtomicBool::new(false),
             jour: tokio::sync::Mutex::new(None),
             config,
@@ -125,6 +138,11 @@ impl Maison {
     /// Un premier relevé a abouti.
     pub fn prete(&self) -> bool {
         self.releve.load(Ordering::Relaxed)
+    }
+
+    /// Derniers documents reçus ; la copie ne coûte que des compteurs.
+    pub fn amonts(&self) -> Amonts {
+        self.amonts.read().unwrap().clone()
     }
 
     pub fn preferences(&self) -> Preferences {
