@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::lecteur::{Lecteur, Ou, AJOUT_MAX};
+use crate::paroles::{Chercheur, DECALAGE_MAX_MS};
 use crate::scan::{maintenant, Partage};
 use crate::sonos;
 use crate::stockage::{Demande, Stockage};
@@ -124,6 +125,32 @@ async fn retirer_ecoute(State(p): State<Partage>, h: HeaderMap, Json(l): Json<Li
         return Err(erreur(StatusCode::NOT_FOUND, "écoute inconnue"));
     }
     Ok(Json(json!({"retiree": l.id})))
+}
+
+type Mots = (Partage, Option<Arc<Chercheur>>);
+
+async fn paroles(State((p, c)): State<Mots>, Path(id): Path<i64>) -> Result<Response, Response> {
+    let c = c.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "paroles désactivées dans la configuration"))?;
+    let lues = c.de(&p, id).await.map_err(|e| erreur(StatusCode::BAD_GATEWAY, format!("paroles : {e:#}")))?;
+    Ok(Json(lues.ok_or_else(|| erreur(StatusCode::NOT_FOUND, "titre inconnu"))?).into_response())
+}
+
+#[derive(Deserialize)]
+struct Decalage {
+    decalage_ms: i64,
+}
+
+async fn decaler(
+    State((p, _)): State<Mots>, Path(id): Path<i64>, h: HeaderMap, Json(d): Json<Decalage>,
+) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    if d.decalage_ms.abs() > DECALAGE_MAX_MS {
+        return Err(erreur(StatusCode::BAD_REQUEST, "décalage : 30 s au plus"));
+    }
+    if !lire(p, move |b| b.decaler_paroles(id, d.decalage_ms)).await? {
+        return Err(erreur(StatusCode::NOT_FOUND, "aucune parole gardée pour ce titre"));
+    }
+    Ok(Json(json!({"decalage_ms": d.decalage_ms})))
 }
 
 fn autoriser(h: &HeaderMap) -> Result<(), Response> {
@@ -282,7 +309,8 @@ async fn commander(
     Ok(Json(json!({"fait": action})))
 }
 
-pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
+pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -> Router {
+    let mots = Router::new().route("/api/v1/musique/titres/{id}/paroles", get(paroles).post(decaler)).with_state((p.clone(), c));
     let commandes = Router::new()
         .route("/api/v1/musique/titres/{id}/pochette", get(pochette))
         .route("/api/v1/musique/lecteur", get(etat_lecteur))
@@ -304,4 +332,5 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>) -> Router {
         .route("/api/v1/musique/listes/import-sonos", post(importer))
         .with_state(p)
         .merge(commandes)
+        .merge(mots)
 }

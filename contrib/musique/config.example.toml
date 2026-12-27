@@ -30,3 +30,8 @@ chemin = "/mnt/nvme/musique"
 # volume_max = 25                # jamais dépassé
 # cible_lufs = -16.0
 # cache_mo = 2000
+
+# Paroles : cherchées sur LRCLIB quand le volet « Paroles » est ouvert (titre et artiste envoyés),
+# puis gardées dans la base. Sans ce bloc, elles sont actives.
+# [paroles]
+# actives = false

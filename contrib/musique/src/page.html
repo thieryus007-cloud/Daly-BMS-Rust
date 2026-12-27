@@ -29,8 +29,14 @@ ol{list-style:none;margin:0;padding:0}
 #albums .im{width:100%;height:auto;aspect-ratio:1;font-size:34px;margin-bottom:8px}
 .acts{display:flex;gap:6px}.acts button{padding:4px 10px;font-size:13px}
 .cmd{display:flex;gap:6px}#pp{min-width:104px}
-#file{position:fixed;right:0;bottom:var(--barre,64px);width:min(460px,100%);max-height:60vh;overflow:auto;background:var(--surface);border:1px solid var(--bord);border-radius:12px 0 0 0;padding:0 14px 10px}
-#file h2{font-size:16px;margin:0;padding:12px 0;position:sticky;top:0;background:var(--surface)}
+.volet{position:fixed;z-index:1;right:0;bottom:var(--barre,64px);width:min(460px,100%);max-height:60vh;overflow:auto;background:var(--surface);border:1px solid var(--bord);border-radius:12px 0 0 0;padding:0 14px 10px}
+.volet h2{font-size:16px;margin:0;padding:12px 0;position:sticky;top:0;background:var(--surface)}
+#paroles{width:min(620px,100%);height:70vh;max-height:none;padding:0;display:flex;flex-direction:column;overflow:hidden}
+#ph{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px;padding:0 18px;border-bottom:1px solid var(--bord)}
+#ph .acts{align-items:center;padding:6px 0}#pv{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#pl{flex:1;overflow-y:auto;padding:16px 18px;position:relative;overflow-wrap:anywhere}#pl.temps{padding-block:26vh}
+#pl.temps p{font-size:21px;line-height:1.35;margin:0 0 14px;color:var(--doux);transition:color .2s}#pl.temps p[aria-current]{color:var(--texte);text-shadow:0 0 .4px}
+#pl.libre{white-space:pre-wrap;font-size:17px}
 #file li{grid-template-columns:minmax(0,1fr) auto;gap:8px}#file li.ici{box-shadow:inset 3px 0 var(--accent);padding-left:10px}
 #file .aller{border:0;background:none;padding:0;text-align:left;min-width:0;width:100%}
 li{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:8px 4px;border-top:1px solid var(--bord)}
@@ -57,10 +63,12 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <ul id="albums" hidden></ul><div id="histo" hidden></div>
 <ol id="titres"></ol><button id="plus" hidden>Afficher la suite</button>
 </main>
-<section id="file" hidden aria-label="File d'attente"><h2>File d'attente <span id="fn" class="doux"></span></h2><ol id="fl"></ol></section>
+<section id="paroles" class="volet" hidden aria-label="Paroles"><div id="ph"><h2>Paroles <span class="doux">LRCLIB</span></h2>
+<div id="pd" class="acts" hidden><button id="pav" aria-label="Paroles plus tôt de 0,5 s">Plus tôt</button><span id="pv" class="doux" aria-live="polite"></span><button id="par" aria-label="Paroles plus tard de 0,5 s">Plus tard</button></div></div><div id="pl" tabindex="0" role="region" aria-label="Texte"></div></section>
+<section id="file" class="volet" hidden aria-label="File d'attente"><h2>File d'attente <span id="fn" class="doux"></span></h2><ol id="fl"></ol></section>
 <footer id="lecteur" hidden><div id="lt"><div class="t" id="l1"></div><div class="t doux" id="l2"></div></div>
 <div class="cmd"><button id="prec" aria-label="Précédent">⏮</button><button id="pp"></button><button id="suiv" aria-label="Suivant">⏭</button></div>
-<label>Volume <input id="vol" type="range" min="0" step="1"></label><button id="bf" aria-expanded="false" aria-controls="file">File</button><button id="rest">Remettre la lecture d'avant</button></footer>
+<label>Volume <input id="vol" type="range" min="0" step="1"></label><button id="bp" aria-expanded="false" aria-controls="paroles">Paroles</button><button id="bf" aria-expanded="false" aria-controls="file">File</button><button id="rest">Remettre la lecture d'avant</button></footer>
 <script>
 const A='api/v1/musique/',$=i=>document.getElementById(i),PAS=100;
 let peut=false,arret=false,filtre='',decalage=0,tour=0;
@@ -144,18 +152,29 @@ async function ordre(a,o={},b){if(b)b.disabled=true;
     if(!r.ok)throw Error((await r.json()).erreur);$('alerte').textContent='';return true}
   catch(e){$('alerte').textContent='Enceinte : '+e.message;scrollTo(0,0);return false}
   finally{if(b)b.disabled=false;lecteur();if(!$('file').hidden)file()}}
-let prochain,piste=0,vu=null,recu=0;
-function montrer(e){vu=e;recu=Date.now();const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;
+let prochain,piste=0,vu=null;
+// L'enceinte donne sa position à la seconde près : chaque lecture resserre l'écart possible entre
+// cette position et l'horloge, jusqu'à une lecture qui le contredit (saut, autre titre).
+let bas=0,haut=0,cale=0;
+function caler(e,envoi){const a=e.position_ms-Date.now(),b=e.position_ms+1000-envoi;
+  if(!vu||vu.etat!=='lecture'||e.etat!=='lecture'||vu.adresse!==e.adresse||vu.piste!==e.piste||a>haut||b<bas){bas=a;haut=b;cale=0}else{bas=Math.max(a,bas);haut=Math.min(b,haut);cale++}}
+const position=()=>vu.etat==='lecture'?Math.max(0,Date.now()+(bas+haut)/2):vu.position_ms;
+function montrer(e,envoi=Date.now()-1000){caler(e,envoi);vu=e;const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;
   if(!peut){peut=true;charger()}
   $('l1').textContent=x?x.titre:e.autre||'Rien en lecture';temps();
   $('pp').textContent=arret?'Reprendre':'Pause';$('vol').max=e.volume_max;if(document.activeElement!==$('vol'))$('vol').value=e.volume;
   $('rest').hidden=!e.a_restaurer;document.documentElement.style.setProperty('--barre',$('lecteur').offsetHeight+'px');
-  if(piste!==e.piste){piste=e.piste;if(!$('file').hidden)file()}}
-function temps(){if(!vu)return;const p=Math.min(vu.position_ms+(vu.etat==='lecture'?Date.now()-recu:0),vu.duree_ms||1/0);
+  if(piste!==e.piste){piste=e.piste;if(!$('file').hidden)file()}
+  if(!$('paroles').hidden)paroles()}
+function temps(){if(!vu)return;const p=Math.min(position(),vu.duree_ms||1/0);
   $('l2').textContent=[vu.titre&&vu.titre.artiste,vu.duree_ms?duree(p)+' / '+duree(vu.duree_ms):''].filter(Boolean).join(' · ')}
 async function lecteur(){clearTimeout(prochain);
-  try{montrer(await lire('lecteur'))}catch(e){if(!peut)return}
-  prochain=setTimeout(lecteur,direct&&direct.readyState===1?30000:5000)}
+  const envoi=Date.now();
+  try{montrer(await lire('lecteur'),envoi)}catch(e){if(!peut)return}
+  clearTimeout(prochain);let d=direct&&direct.readyState===1?30000:5000;
+  // Paroles ouvertes : lecture suivante au moment où la seconde doit changer, ce qui partage l'écart en deux.
+  if(motsDe&&mots&&mots.lignes.length&&vu.etat==='lecture'&&haut-bas>250&&cale<8){d=1000-position()%1000;if(d<150)d+=1000}
+  prochain=setTimeout(lecteur,d)}
 // L'enceinte annonce ses changements ; la relecture périodique ne sert que de secours.
 const direct=new EventSource(A+'lecteur/direct');direct.onmessage=m=>montrer(JSON.parse(m.data));
 setInterval(()=>{if(vu&&vu.etat==='lecture'&&!document.hidden)temps()},1000);
@@ -169,7 +188,32 @@ const VUE=100;async function file(){
       m.disabled=e.piste===1;m.onclick=()=>ordre('deplacer',{...o,devant:e.piste-1},m);x.onclick=()=>ordre('retirer',o,x);
       a.append(m,x);l.append(b,a);return l}),...(f.length>d+VUE?[el('p','doux',`et ${f.length-d-VUE} autres`)]:[]));
   }catch(e){$('fn').textContent='lecture impossible'}}
-$('bf').onclick=()=>{const o=$('file').hidden;$('file').hidden=!o;$('bf').setAttribute('aria-expanded',o);if(o)file()};
+let mots=null,motsDe=null,ici=-1,main_a=0;
+const dire=(t,b)=>{$('pl').className='';$('pd').hidden=true;$('pl').replaceChildren(el('p','doux',t),...(b?[b]:[]))};
+async function paroles(){
+  const id=vu&&vu.titre?vu.titre.id:0;if(id===motsDe)return;
+  motsDe=id;mots=null;ici=-1;
+  if(!id)return dire('Aucun titre de la bibliothèque en lecture.');
+  dire('Recherche des paroles…');let m;
+  try{m=await lire(`titres/${id}/paroles`)}catch(e){if(motsDe!==id)return;const b=el('button','','Réessayer');b.onclick=()=>{motsDe=null;paroles()};return dire('Recherche impossible. '+e.message,b)}
+  if(motsDe!==id)return;mots=m;
+  if(m.etat==='texte'){dire('');$('pl').className='libre';$('pl').textContent=m.texte;$('pl').scrollTop=0;return}
+  if(m.etat!=='synchro')return dire({instrumental:'Titre instrumental.',inconnu:'Artiste inconnu : les paroles ne peuvent pas être cherchées.'}[m.etat]||'Pas de paroles trouvées pour ce titre.');
+  $('pl').className='temps';$('pl').replaceChildren(...m.lignes.map(l=>el('p','',l.texte||'♪')));$('pl').scrollTop=0;main_a=0;$('pd').hidden=false;ecart();avancer();lecteur()}
+function ecart(){const s=mots.decalage_ms/1000;$('pv').textContent=(s>0?'+':s<0?'−':'')+virgule(Math.abs(s),1)+' s'}
+function avancer(){if(!mots||!mots.lignes.length||$('paroles').hidden)return;
+  // Un cinquième de seconde d'avance : le temps de lire la ligne.
+  const p=position()-mots.decalage_ms+200;let n=-1;while(n+1<mots.lignes.length&&mots.lignes[n+1].ms<=p)n++;
+  if(n===ici)return;const z=$('pl');z.children[ici]?.removeAttribute('aria-current');ici=n;const l=z.children[n];if(!l)return;l.setAttribute('aria-current','true');
+  // Défilement laissé à la main pendant 5 s après un geste.
+  if(Date.now()-main_a>5000)z.scrollTo({top:l.offsetTop-(z.clientHeight-l.offsetHeight)/2,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+setInterval(avancer,100);
+for(const g of ['wheel','touchmove','keydown'])$('pl').addEventListener(g,()=>main_a=Date.now(),{passive:true});
+async function decaler(d){const m=mots,id=motsDe,n=m.decalage_ms+d;if(Math.abs(n)>30000)return;m.decalage_ms=n;ecart();$('pl').children[ici]?.removeAttribute('aria-current');ici=-2;avancer();
+  try{const r=await fetch(`${A}titres/${id}/paroles`,{method:'POST',headers:{'X-Santuario':'1','Content-Type':'application/json'},body:JSON.stringify({decalage_ms:n})});if(!r.ok)throw 0}catch{$('pv').textContent='non gardé'}}
+$('pav').onclick=()=>decaler(-500);$('par').onclick=()=>decaler(500);
+function volet(q){for(const [b,v,f] of [['bf','file',file],['bp','paroles',paroles]]){const o=v===q&&$(v).hidden;$(v).hidden=!o;$(b).setAttribute('aria-expanded',o);if(o)f()}}
+$('bf').onclick=()=>volet('file');$('bp').onclick=()=>volet('paroles');
 $('prec').onclick=e=>ordre('precedent',{},e.target);$('suiv').onclick=e=>ordre('suivant',{},e.target);
 $('lire').onclick=e=>ordre('jouer',{album:+filtre.split('=')[1]},e.target);
 $('tout').onclick=async e=>{const b=e.target;const [k,v]=filtre.split('=');if(await ordre('ajouter',{[k]:+v},b)){const n=b.textContent;b.textContent='Ajoutée';setTimeout(()=>b.textContent=n,1500)}};

@@ -18,6 +18,22 @@ pub struct Config {
     pub sonos: Option<Sonos>,
     /// Absent : le service ne commande pas l'enceinte.
     pub lecteur: Option<Lecteur>,
+    #[serde(default)]
+    pub paroles: Paroles,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Paroles {
+    /// Faux : aucune demande n'est faite sur Internet.
+    pub actives: bool,
+    pub adresse: String,
+}
+
+impl Default for Paroles {
+    fn default() -> Self {
+        Self { actives: true, adresse: "https://lrclib.net".into() }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

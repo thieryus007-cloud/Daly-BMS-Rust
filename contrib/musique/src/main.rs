@@ -11,6 +11,7 @@ mod groupes;
 mod historique;
 mod http;
 mod lecteur;
+mod paroles;
 mod scan;
 mod sonos;
 mod stockage;
@@ -87,7 +88,9 @@ async fn main() -> anyhow::Result<()> {
             tokio::time::sleep(Duration::from_secs(intervalle * 60)).await;
         }
     });
-    axum::serve(ecoute, http::routeur(coeur, lecteur)).with_graceful_shutdown(arret()).await?;
+    let p = &coeur.config.paroles;
+    let paroles = p.actives.then(|| paroles::Chercheur::nouveau(&p.adresse)).transpose()?.map(Arc::new);
+    axum::serve(ecoute, http::routeur(coeur, lecteur, paroles)).with_graceful_shutdown(arret()).await?;
     // Un décodage en cours n'a rien d'irréversible : la base est transactionnelle.
     std::process::exit(0);
 }

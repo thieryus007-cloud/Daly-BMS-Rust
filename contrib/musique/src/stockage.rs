@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use crate::audio::{Etiquettes, Son};
 use crate::groupes::{grouper, Morceau};
 use crate::historique::{Ecoute, Fiche, REPRISE_S};
+use crate::paroles::Gardees;
 use crate::sonos::TitreService;
 
 pub struct Stockage {
@@ -200,6 +201,9 @@ impl Stockage {
                ecoute_ms INTEGER NOT NULL, duree_ms INTEGER NOT NULL,
                son TEXT NOT NULL, titre TEXT NOT NULL, artiste TEXT, album TEXT, source TEXT NOT NULL);
              CREATE INDEX IF NOT EXISTS ecoutes_debut ON ecoutes(debut_ts);
+             CREATE TABLE IF NOT EXISTS paroles (
+               titre INTEGER PRIMARY KEY REFERENCES titres(id) ON DELETE CASCADE, demande TEXT NOT NULL,
+               synchro TEXT, texte TEXT, instrumental INTEGER NOT NULL, decalage_ms INTEGER NOT NULL, ts INTEGER NOT NULL);
              CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
                titre, artiste, album, content='titres', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
              CREATE TRIGGER IF NOT EXISTS titres_ai AFTER INSERT ON titres BEGIN
@@ -475,6 +479,37 @@ impl Stockage {
     pub fn un(&self, id: i64) -> anyhow::Result<Option<Titre>> {
         let sql = format!("SELECT {COLONNES} FROM titres t WHERE t.id = ?1");
         Ok(self.c.query_row(&sql, [id], titre).optional()?)
+    }
+
+    pub fn paroles(&self, id: i64) -> anyhow::Result<Option<Gardees>> {
+        let sql = "SELECT demande, synchro, texte, instrumental, decalage_ms, ts FROM paroles WHERE titre = ?1";
+        let lire = |r: &Row| {
+            Ok(Gardees {
+                demande: r.get(0)?, synchro: r.get(1)?, texte: r.get(2)?, instrumental: r.get(3)?, decalage_ms: r.get(4)?,
+                ts: r.get(5)?,
+            })
+        };
+        Ok(self.c.query_row(sql, [id], lire).optional()?)
+    }
+
+    pub fn poser_paroles(&self, id: i64, g: &Gardees) -> anyhow::Result<()> {
+        self.c.execute(
+            "INSERT OR REPLACE INTO paroles (titre, demande, synchro, texte, instrumental, decalage_ms, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, g.demande, g.synchro, g.texte, g.instrumental, g.decalage_ms, g.ts],
+        )?;
+        Ok(())
+    }
+
+    pub fn decaler_paroles(&self, id: i64, ms: i64) -> anyhow::Result<bool> {
+        Ok(self.c.execute("UPDATE paroles SET decalage_ms = ?2 WHERE titre = ?1", [id, ms])? > 0)
+    }
+
+    #[cfg(test)]
+    pub fn essai_titre(&mut self, titre: &str, artiste: Option<&str>, duree_ms: i64) -> i64 {
+        let sql = "INSERT INTO titres (source, cle, titre, artiste, duree_ms, format, ajoute_ts)
+             VALUES ('essai', (SELECT count(*) FROM titres), ?1, ?2, ?3, 'flac', 0)";
+        self.c.execute(sql, params![titre, artiste, duree_ms]).unwrap();
+        self.c.last_insert_rowid()
     }
 
     /// Pistes disponibles de l'album de ce titre, dans l'ordre (vide : titre sans album).

@@ -46,13 +46,26 @@ fn sans_invites(s: &str) -> &str {
     &s[..fin.unwrap_or(s.len())]
 }
 
-fn premier_artiste(a: &str) -> String {
+fn artiste_utile(a: &str) -> String {
     let a = plat(a);
     let a = sans_invites(&a);
-    serrer(a.split([',', '&', ';', '/']).next().unwrap_or("").split(" x ").next().unwrap_or(""))
+    a.split([',', '&', ';', '/']).next().unwrap_or("").split(" x ").next().unwrap_or("").to_string()
 }
 
-fn cle_titre(titre: &str, artiste: &str) -> String {
+pub fn premier_artiste(a: &str) -> String {
+    serrer(&artiste_utile(a))
+}
+
+pub fn cle_titre(titre: &str, artiste: &str) -> String {
+    serrer(&titre_utile(titre, artiste))
+}
+
+/// Titre et premier artiste en mots simples, pour chercher ailleurs.
+pub fn pour_recherche(titre: &str, artiste: &str) -> (String, String) {
+    (mots(&titre_utile(titre, &premier_artiste(artiste))).join(" "), mots(&artiste_utile(artiste)).join(" "))
+}
+
+fn titre_utile(titre: &str, artiste: &str) -> String {
     let t = plat(titre);
     // Parenthèses de simple mention retirées ; les autres (versions) sont gardées.
     let (mut garde, mut reste) = (String::new(), t.as_str());
@@ -77,7 +90,7 @@ fn cle_titre(titre: &str, artiste: &str) -> String {
     // Ce qui suit l'invité peut nommer une version (« feat. X - Remix ») : on garde alors tout.
     let court = sans_invites(g);
     let version = mots(&g[court.len()..]).iter().any(|x| VERSIONS.contains(x));
-    serrer(if version { g } else { court })
+    if version { g } else { court }.to_string()
 }
 
 /// Numéro de groupe de chaque titre : le plus petit identifiant du groupe.

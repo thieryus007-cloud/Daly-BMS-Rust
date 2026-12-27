@@ -21,6 +21,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET etat` | Titres par source, analyse restante, dossiers injoignables |
 | `GET titres?q=&source=&liste=&album=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
+| `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
 | `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
 | `POST historique/retirer` `{"id": n}` | Enlever une écoute |
 | `POST passage` | Relire les dossiers |
@@ -52,6 +53,11 @@ titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre cha
 Un arrêt du service peut perdre 20 s au plus. C'est la seule donnée de la base qu'un nouveau
 passage ne sait pas refaire : emporter `musique.db` au moment de changer de machine. Une copie est
 faite chaque jour dans `sauvegardes/`, à côté de la base (3 gardées).
+
+Les paroles viennent de LRCLIB (base ouverte, sans compte). Le titre et l'artiste n'y sont envoyés
+que si le volet « Paroles » est ouvert, une demande par seconde au plus ; le résultat est gardé en
+base, une absence est redemandée après 30 jours. Le temps des lignes n'est utilisé que si la durée
+concorde à 3 s près. `[paroles] actives = false` coupe toute demande.
 
 Les `POST` exigent l'en-tête `X-Santuario: 1`. Importer une liste : la lancer dans l'application
 Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.

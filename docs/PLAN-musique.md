@@ -222,10 +222,16 @@ perte avant MP3), c'est elle qui est jouée, même depuis une liste YouTube Musi
 en entier garde ses propres pistes. Sur la bibliothèque du 26/12 : 511 lignes pour 523 titres,
 dont 2 morceaux présents des deux côtés.
 
+**Paroles** (`src/paroles.rs`) : bouton « Paroles » du lecteur. La ligne chantée est mise en avant et
+suivie ; « Plus tôt » et « Plus tard » décalent de 0,5 s, réglage gardé pour le titre. L'enceinte
+donne sa position à la seconde près : la page l'affine en l'interrogeant au changement de seconde
+(63 ms d'écart avec une fausse enceinte ; à juger à l'oreille sur la vraie). Sur 27 titres YouTube
+Music tirés au hasard, 8 ont des paroles synchronisées et 1 un texte seul : beaucoup de remix et
+de morceaux instrumentaux, les autres sont absents de LRCLIB.
+
 **Reste à faire** :
-1. Paroles synchronisées (LRCLIB).
-2. Listes intelligentes, à partir de l'historique.
-3. Bilan mensuel ; envoi vers ListenBrainz en option.
+1. Listes intelligentes, à partir de l'historique.
+2. Bilan mensuel ; envoi vers ListenBrainz en option.
 
 ## 12. Installation sur le Pi5
 
