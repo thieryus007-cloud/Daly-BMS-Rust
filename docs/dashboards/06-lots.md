@@ -128,7 +128,8 @@ s'accumuler.
 03 § 5 à 7 et § 10 ; 04 § 3, § 5, § 6 (`Ruban`, `Coupe`). Maquette : `ruban`, `coupe`, `tuile`, `chiffre`,
 `traiter`.
 
-**Fichiers** : `src/sujets/{ruban,alarmes,automatismes}.rs`, `src/synthese.rs` ;
+**Fichiers** : `src/sujets/{ruban,alarmes,automatismes,synthese,a_traiter,pieces,memoire}.rs`,
+`src/synthese.rs` (calculs) ;
 `composants/{Tuile,Chiffre,Jauge,Puce,Age,Rang,ATraiter}.tsx`, `dessins/{Ruban,Coupe}.tsx`,
 `ecrans/Accueil.tsx` ; jeux `alarme` et `degrade`.
 

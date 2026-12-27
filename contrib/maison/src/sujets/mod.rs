@@ -1,10 +1,17 @@
 //! Un sujet = une fonction pure « documents amont → document du contrat », sans réseau ni horloge cachée.
 //! Formes : docs/dashboards/reference/types.ts ; origine de chaque champ : docs/dashboards/02-donnees.md § 8.
 
+pub mod a_traiter;
+pub mod alarmes;
+pub mod automatismes;
 #[cfg(test)]
 pub mod contrat;
+pub mod memoire;
+pub mod pieces;
 pub mod points;
 pub mod registre;
+pub mod ruban;
+pub mod synthese;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,12 +21,13 @@ use serde_json::Value;
 use crate::amont::Source;
 use crate::config::Config;
 use crate::direct::Sujet;
+use crate::energie::JourEnergie;
 use crate::preferences::Preferences;
 
 /// Dernier document reçu d'une route amont, et son heure (ms).
 pub struct Doc {
     pub json: Value,
-    #[allow(dead_code)] // âge d'un document : lot 1
+    #[allow(dead_code)] // âge d'un document : lot 2
     pub ts: i64,
 }
 
@@ -30,6 +38,9 @@ pub struct Amonts {
     /// Sources muettes, avec la date de leur dernière réponse.
     pub muettes: Vec<(Source, i64)>,
     pub preferences: Preferences,
+    pub memoire: Arc<memoire::Memoire>,
+    /// Agrégats du jour en cours.
+    pub jour: Option<Arc<JourEnergie>>,
 }
 
 impl Amonts {
@@ -39,6 +50,13 @@ impl Amonts {
     pub fn muette(&self, s: Source) -> bool {
         self.muettes.iter().any(|(x, _)| *x == s)
     }
+    /// Valeur brute d'un point de home-rules, même de type objet.
+    pub fn brut(&self, point: &str) -> Option<&Value> {
+        self.liste("valeurs", "/valeurs").iter().find(|v| v["point"] == point).map(|v| &v["valeur"])
+    }
+    pub fn point(&self, point: &str) -> Option<f64> {
+        self.brut(point)?.as_f64()
+    }
     /// Éléments d'une liste à la racine du document, ou sous `pointeur`.
     pub fn liste(&self, cle: &str, pointeur: &str) -> &[Value] {
         self.json(cle).and_then(|j| j.pointer(pointeur)).and_then(Value::as_array).map_or(&[], Vec::as_slice)
@@ -46,11 +64,20 @@ impl Amonts {
 }
 
 /// `None` tant qu'il manque un document indispensable.
-pub fn construire(s: Sujet, a: &Amonts, c: &Config, _maintenant: i64) -> Option<Value> {
+pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     match s {
         "registre" => serde_json::to_value(registre::construire(a, c)?).ok(),
+        "synthese" => synthese::construire(a, c, maintenant),
+        "ruban" => ruban::construire(a, maintenant),
+        "alarmes" => alarmes::construire(a),
+        "automatismes" => automatismes::construire(a, c),
         _ => None,
     }
+}
+
+/// Document du planificateur (secondes Unix) émis il y a moins de 2 h.
+pub fn frais(emis_ts: &Value, maintenant: i64) -> bool {
+    emis_ts.as_i64().is_some_and(|t| maintenant / 1000 - t < 7200)
 }
 
 pub fn texte<'a>(v: &'a Value, cle: &str) -> &'a str {

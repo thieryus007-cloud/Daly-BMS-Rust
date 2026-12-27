@@ -70,6 +70,7 @@ pub struct Maison {
     pub intermittents: Vec<String>,
     pub favoris: Vec<String>,
     pub masques: Vec<String>,
+    pub hors_piece: Vec<String>,
     pub capacite_wh: f64,
     pub reserve_pct: f64,
     pub genres: BTreeMap<String, String>,

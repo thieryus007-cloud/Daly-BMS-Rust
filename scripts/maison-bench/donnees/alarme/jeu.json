@@ -1,0 +1,9 @@
+{"ts": 1798376400000, "base": "calme", "changements": [{"cle": "alertes", "chemin": "/resume/active_non_acquittee", "valeur": 2},
+{"cle": "alertes", "chemin": "/resume/a_traiter", "valeur": 2},
+{"cle": "alertes", "chemin": "/resume/critiques_a_traiter", "valeur": 1},
+{"cle": "alertes", "chemin": "/alarmes/-", "valeur": {"regle": "bms_ecart_cellules", "description": "Écart de cellules élevé", "severite": "warning", "origine": "bms", "instance": "{\"bms_id\":\"0x01\"}", "etiquettes": "bms_id=0x01", "etat": "active_non_acquittee", "active": true, "acquittee": false, "non_acquittes": 1, "depuis_ms": 1798375680000, "valeur": 84, "sommeil": null, "masquee_par": null}},
+{"cle": "alertes", "chemin": "/alarmes/-", "valeur": {"regle": "batterie_basse", "description": "Batterie très basse", "severite": "critical", "origine": "promql", "instance": "{}", "etiquettes": "", "etat": "active_non_acquittee", "active": true, "acquittee": false, "non_acquittes": 1, "depuis_ms": 1798376220000, "valeur": 18.4, "sommeil": null, "masquee_par": null}},
+{"point": "victron:smartshunt/soc_pct", "valeur": 18.4},
+{"point": "victron:smartshunt/power_w", "valeur": -640},
+{"point": "energie:bilan/solaire_w", "valeur": 0},
+{"point": "energie:bilan/maison_w", "valeur": 590}]}

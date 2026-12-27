@@ -16,6 +16,7 @@ mod horloge;
 mod preferences;
 mod releves;
 mod sujets;
+mod synthese;
 mod web;
 
 use std::path::PathBuf;

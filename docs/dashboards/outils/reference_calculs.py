@@ -7,15 +7,19 @@ Lecture seule : interroge les API en service et affiche la synthèse que le serv
     python -X utf8 docs/dashboards/outils/reference_calculs.py               synthèse de l'instant
     python -X utf8 docs/dashboards/outils/reference_calculs.py --jour 2026-12-26   agrégats d'un jour
     python -X utf8 docs/dashboards/outils/reference_calculs.py --tests        cas de test, sans réseau
+
+Banc d'essai : `MAISON` (http://127.0.0.1), `DECALAGE` (ajouté aux ports) et `HORLOGE` (ms Unix) visent le faux
+amont et l'heure d'un jeu enregistré.
 """
 import argparse
 import datetime as dt
 import json
 import math
+import os
 import urllib.parse
 import urllib.request
 
-HOTE = "http://192.168.1.141"
+HOTE, DECALAGE = os.environ.get("MAISON", "http://192.168.1.141"), int(os.environ.get("DECALAGE", 0))
 LAMPES = [2, 6, 7, 18, 19, 26]
 INTERMITTENTS = {"matter:6"}  # souvent coupée à l'interrupteur : jamais une anomalie
 PRESENCES = {12: "cantina", 13: "séjour 1", 14: "escalier 1", 10: "cuisine 2", 11: "salle de bain 2", 9: "chambre 2ᵉ étage",
@@ -24,7 +28,7 @@ QUART = 900  # le planificateur date chaque quart d'heure par sa fin : [ts - QUA
 
 
 def lire(port, chemin, **q):
-    url = f"{HOTE}:{port}{chemin}" + ("?" + urllib.parse.urlencode(q) if q else "")
+    url = f"{HOTE}:{port + DECALAGE}{chemin}" + ("?" + urllib.parse.urlencode(q) if q else "")
     with urllib.request.urlopen(url, timeout=8) as r:
         return json.load(r)
 
@@ -212,7 +216,7 @@ def agregats(debut, fin):
 
 
 def instant():
-    maintenant = int(dt.datetime.now().timestamp())
+    maintenant = int(os.environ.get("HORLOGE") or dt.datetime.now().timestamp() * 1000) // 1000
     p = {v["point"]: v for v in lire(8092, "/api/v1/socle/valeurs")["valeurs"]}
     val = lambda k, defaut=None: p[k]["valeur"] if k in p and p[k]["valeur"] is not None and p[k]["qualite"] != "absente" else defaut
     plan = lire(8092, "/api/v1/plan/energie")
@@ -225,7 +229,7 @@ def instant():
     reste = production_restante(prev["ts"], prev["pv"]["p50"], maintenant, demain)
     pv = float(val("energie:bilan/rendement_jour_kwh", 0))
     texte = phrase_energie(soc, S, M, B, pleine, bas, haut, maintenant)
-    if niveau == "abondante" and 7 <= dt.datetime.now().hour < 21:
+    if niveau == "abondante" and 7 <= dt.datetime.fromtimestamp(maintenant).hour < 21:
         texte += " C’est le moment de lancer une machine."
     print(titre(al["critiques_a_traiter"], al["a_traiter"], 0))
     print(texte)

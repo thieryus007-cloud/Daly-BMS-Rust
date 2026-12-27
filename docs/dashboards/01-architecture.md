@@ -85,8 +85,10 @@ contrib/maison/
     sujets/        un fichier par sujet : fonction pure « documents amont → document du contrat »
       points.rs registre.rs ruban.rs alarmes.rs batteries.rs solaire.rs clim.rs eau.rs reseaux.rs
       plan.rs automatismes.rs musique.rs acces.rs cameras.rs systeme.rs
+      synthese.rs a_traiter.rs pieces.rs   l'Accueil et ses pastilles
+      memoire.rs   derniers changements et débuts d'absence, que l'amont ne date pas
       contrat.rs   tests : champs de types.ts, aucun identifiant matériel, sur les jeux du banc
-    synthese.rs    phrases, énergie disponible, à traiter, conseil, pièces
+    synthese.rs    calculs purs : flux, énergie disponible, phrases, conseil (reference_calculs.py)
     energie.rs     flux, usages, agrégats journaliers
     historique.rs  courbes à la demande (lot 2)
     reglages.rs    réglages d'un programme (lot 4)

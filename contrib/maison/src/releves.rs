@@ -19,6 +19,7 @@ use crate::sujets::{self, Amonts, Doc};
 pub struct Route {
     pub cle: &'static str,
     source: Source,
+    /// `{debut}`, `{quart}`, `{maintenant}` : 48 h avant, dernier quart d'heure, à l'instant (secondes Unix).
     chemin: &'static str,
     /// Sujets qui en dépendent : (sujet, cadence affichée, cadence de repos), en secondes.
     pour: &'static [(Sujet, i64, i64)],
@@ -33,11 +34,24 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 pub const ROUTES: &[Route] = &[
     // `points` a besoin des définitions : le registre passe en premier.
     route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600)], &[]),
-    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
+    route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
+    route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),
+    route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60)], &[]),
+    route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300)], &["santuario/plan/energie"]),
+    route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300)], &["santuario/plan/energie"]),
+    // Chauffe-eau (départ 6) et lave-linge (prise 3) : les blocs passés du ruban.
+    route("eau", Source::Daly, "/api/v1/query_range?query=avg_over_time(tasmota_power_w%7Bid%3D%226%22%7D%5B900s%5D)&start={debut}&end={quart}&step=900", &[("ruban", 60, 600)], &[]),
+    route("linge", Source::HomeRules, "/api/historique?objet=matter:3&cle=power_w&debut={debut}000&fin={maintenant}000&limite=20000", &[("ruban", 60, 600)], &[]),
 ];
+
+fn chemin(modele: &str, ts_ms: i64) -> String {
+    let (s, quart) = (ts_ms / 1000, ts_ms / 900_000 * 900);
+    modele.replace("{debut}", &(quart - 172_800).to_string()).replace("{quart}", &quart.to_string()).replace("{maintenant}", &s.to_string())
+}
 
 const TIC_MS: u64 = 100;
 /// Le service amont doit avoir traité le même message avant qu'on le relise.
@@ -120,6 +134,7 @@ impl Maison {
     pub fn poser_preferences(&self, p: Preferences) {
         self.amonts.write().unwrap().preferences = p;
         self.publier("registre");
+        self.publier("synthese");
     }
 
     /// Reconstruit un sujet et l'envoie s'il a changé.
@@ -164,10 +179,16 @@ impl Maison {
 
     async fn relever(self: Arc<Self>, i: usize) {
         let r = &ROUTES[i];
-        let lu = self.amont.lire(r.source, r.chemin).await;
+        let lu = self.amont.lire(r.source, &chemin(r.chemin, maintenant_ms())).await;
         let echec = lu.is_err();
         if let Ok(json) = lu {
-            self.amonts.write().unwrap().docs.insert(r.cle, Arc::new(Doc { json, ts: maintenant_ms() }));
+            {
+                let (mut a, ts) = (self.amonts.write().unwrap(), maintenant_ms());
+                if r.cle == "valeurs" {
+                    Arc::make_mut(&mut a.memoire).noter(json["valeurs"].as_array().map_or(&[], Vec::as_slice), ts);
+                }
+                a.docs.insert(r.cle, Arc::new(Doc { json, ts }));
+            }
             r.pour.iter().for_each(|(s, ..)| self.publier(s));
             self.releve.store(true, Ordering::Relaxed);
         }
@@ -203,11 +224,16 @@ impl Maison {
 
     /// Tourne jusqu'à l'arrêt du service.
     pub async fn tenir(self: Arc<Self>) {
-        let mut tic = tokio::time::interval(Duration::from_millis(TIC_MS));
+        let (mut tic, mut refait) = (tokio::time::interval(Duration::from_millis(TIC_MS)), 0);
         tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tic.tick().await;
             self.annoncer_bascules();
+            // Aucun relevé ne date plus la synthèse quand une source se tait.
+            if maintenant_ms() - refait >= REPRISE_MS && self.muettes() {
+                refait = maintenant_ms();
+                self.publier("synthese");
+            }
             for i in self.dues() {
                 tokio::spawn(self.clone().relever(i));
             }
@@ -221,6 +247,10 @@ impl Maison {
                 }
             }
         }
+    }
+
+    fn muettes(&self) -> bool {
+        !self.amonts.read().unwrap().muettes.is_empty()
     }
 
     fn occupee(&self, s: Source) -> bool {
@@ -260,6 +290,8 @@ impl Maison {
         }
         let j = energie::en_cours(&self.amont, &self.config.maison.energie).await?;
         *place = Some((ts, j.clone()));
+        self.amonts.write().unwrap().jour = Some(Arc::new(j.clone()));
+        self.publier("synthese");
         Ok(j)
     }
 }
@@ -276,6 +308,12 @@ mod tests {
         assert!(!due(&r, 15_000, 10_250) && !due(&r, 15_000, 10_350) && due(&r, 15_000, 10_400), "au plus un relevé toutes les 400 ms");
         assert!(!due(&Suivi { en_cours: true, ..r }, 2_000, 99_000));
         assert!(due(&Suivi { echec: true, ..s }, 300_000, 15_000), "un échec se retente vite");
+    }
+
+    #[test]
+    fn chemins_dates() {
+        assert_eq!(chemin("/a?debut={debut}000&fin={quart}&m={maintenant}", 1_798_376_460_123), "/a?debut=1798203600000&fin=1798376400&m=1798376460");
+        assert_eq!(chemin("/api/lieux", 0), "/api/lieux");
     }
 
     #[test]

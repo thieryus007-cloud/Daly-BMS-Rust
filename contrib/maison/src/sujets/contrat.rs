@@ -97,7 +97,7 @@ fn identifiant_materiel(texte: &str) -> Option<String> {
 #[test]
 fn chaque_document_respecte_le_contrat() {
     let contrat: Value = serde_json::from_str(include_str!("../../ui/contrat.json")).unwrap();
-    for nom in ["calme", "nuit"] {
+    for nom in ["calme", "nuit", "alarme", "degrade"] {
         for (sujet, d) in documents(nom) {
             conforme(&d, &contrat["Sujets"]["champs"][sujet], &contrat, sujet).unwrap_or_else(|e| panic!("{nom} : {e}"));
         }
@@ -110,7 +110,7 @@ fn chaque_document_respecte_le_contrat() {
 
 #[test]
 fn aucun_identifiant_materiel() {
-    for nom in ["calme", "nuit"] {
+    for nom in ["calme", "nuit", "alarme", "degrade"] {
         for (sujet, d) in documents(nom) {
             assert_eq!(identifiant_materiel(&d.to_string()), None, "{nom}, {sujet}");
         }
@@ -119,4 +119,13 @@ fn aucun_identifiant_materiel() {
     let (mac, suite) = (["a1", "b2", "c3", "d4", "e5", "f6"].join(":"), ["a1b2c3", "d4e5f6"].concat());
     assert!(identifiant_materiel(&mac).is_some() && identifiant_materiel(&format!("shelly-{suite}")).is_some());
     assert_eq!(identifiant_materiel(&format!("ble:{suite}/motion 1798398561004 appareil=ble%3A{suite}")), None);
+}
+
+/// Affiche la synthèse d'un jeu : `JEU=calme cargo test -- --ignored --nocapture montrer`.
+#[test]
+#[ignore = "aide à la lecture"]
+fn montrer() {
+    let nom = std::env::var("JEU").unwrap_or_else(|_| "calme".into());
+    let d = documents(&nom).into_iter().find(|d| d.0 == "synthese").unwrap().1;
+    println!("{}", serde_json::to_string_pretty(&d).unwrap());
 }

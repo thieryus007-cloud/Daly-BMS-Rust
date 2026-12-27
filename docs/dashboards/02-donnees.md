@@ -360,10 +360,14 @@ si `connected`. Sinon la plus basse des sondes extérieures des Shorai
 |---|---|---|---|---|---|
 | `alarme` | alarme non acquittée (active ou revenue), sans sommeil ni masquage | `critical` → critique, `warning` → haute | description de la règle | étiquettes lisibles, puis « revenue à la normale » si `active = false` | `acquitter`, `sommeil` |
 | `source` | source amont muette depuis 2 min | haute | « home-rules ne répond plus » | « Dernières valeurs connues : 18:42. » | — |
-| `pause` | automatisme `prioritaire` qui n'est pas `actif`, ou `suspendu`, ou en erreur ; unité Shorai avec `suspended = manual` | moyenne | « {nom} est en pause » ; en erreur « {nom} est en erreur » | la raison amont | `reprendre` pour une unité Shorai (`suspension` = `none`) et pour un automatisme de `[commandes] pausables` ; sinon aucune, le lien mène à la page de l'automatisme |
-| `injoignable` | objet déjà vu, tous ses points `disponible = false` depuis 15 min (2 h si l'appareil dort : `sleepy`) et moins de 7 jours ; ni intermittent, ni masqué | basse ; moyenne si protégé | « {court} ne répond plus » | « Étage 3, Salle de bain · depuis 17:33 » | `normal` |
-| `pile` | `battery_pct` < 15 ou `battery_low` vrai | basse ; moyenne sous 5 % | « {nom} : pile à 14 % » | « À remplacer dans les prochains jours. » | — |
+| `pause` | automatisme en service mais `suspendu` ou en erreur ; automatisme `prioritaire` à l'arrêt ou en observation dont un objet n'est porté par aucun autre prioritaire en service ; unité Shorai avec `suspended = manual` | moyenne | « Chauffe-eau LG : automatisme en pause », « … en erreur » (nom coupé avant « : » ou « ( ») ; « Shorai-31 est en pause » | la raison amont ; « Il observe, sans commander. », « Il est à l’arrêt. », « Manuel, sans fin. » | `reprendre` pour une unité Shorai (`suspension` = `none`) et pour un automatisme de `[commandes] pausables` ; sinon aucune, le lien mène à la page de l'automatisme |
+| `injoignable` | objet déjà vu, tous ses points `disponible = false` depuis 15 min (2 h si l'appareil dort : `sleepy`, ou capteur Bluetooth) et moins de 7 jours ; ni intermittent, ni masqué | basse ; moyenne si protégé | « {appellation} ne répond plus » | « Étage 3, Salle de bain » (l'âge s'affiche à droite) | `normal` |
+| `pile` | `battery_pct` < 15 ou `battery_low` vrai | basse ; moyenne sous 5 % | « {appellation} : pile à 14 % » | « À remplacer dans les prochains jours. » | — |
 
+- **Appellation** : nom court, précédé du genre s'il n'est que celui de la pièce (« Présence Bain 3 »).
+- **Automatisme remplacé** : l'ancien reste `prioritaire` et à l'arrêt (`chauffe-eau-observation`,
+  `shorai-decision`) ; ses objets sont servis par un autre, ce n'est pas une pause.
+- **Alarme d'un BMS** : l'étiquette `bms_id=0x01` s'affiche « Batterie 360 Ah ».
 - **Ordre** : gravité, puis le plus récent. L'interface montre 3 éléments et « et 2 autres ».
 - **Fatigue d'alarme** : au-delà de 7 jours, un appareil injoignable quitte « À traiter » et reste
   dans Appareils › Injoignables. C'est le cas du boîtier du garage.
@@ -399,7 +403,7 @@ Un seul à la fois, le premier qui s'applique :
 | `securite` | « Rien à signaler · » (ou « 2 points à regarder · » si `a_traiter` contient des éléments de l'écran Sécurité), puis « quelqu’un : cuisine 3, chambre 2 » si une présence est en cours, sinon « dernier passage 13:18, cuisine 3 » |
 | `confort` | « 14,8 à 17,9 °C · deux pièces chauffées » : extrêmes des températures de pièce, nombre d'unités en marche en mode Chaud (« rafraîchies » en mode Froid), « aucune pièce chauffée » |
 | `lumieres` | « Deux lampes allumées », « Aucune lampe allumée » ; « · une injoignable » hors intermittentes |
-| `automatismes` | « 24 en service · prochain : préchauffage à 14:30 » : le plus proche, dans les 24 h, parmi le créneau d'eau chaude et de préchauffage du plan et les déclencheurs `heure` des automatismes actifs (`a`, `jours` : 1 = lundi) |
+| `automatismes` | « 24 en service · prochain : préchauffage à 14:30 » : le plus proche, dans les 24 h, parmi les créneaux d'eau chaude et de préchauffage du plan et les déclencheurs `heure` (`a`, `jours` : 1 = lundi) des automatismes actifs qui n'ont pas de déclencheur `etat` (une surveillance n'est pas un rendez-vous) |
 
 Nombres en toutes lettres jusqu'à dix, noms de pièce en minuscules dans une phrase.
 
@@ -407,7 +411,7 @@ Nombres en toutes lettres jusqu'à dix, noms de pièce en minuscules dans une ph
 
 | Champ | Règle |
 |---|---|
-| `temperature_c`, `humidite_pct` | capteur de climat de la zone : `P:matter:31/temperature_c`, `P:matter:30/temperature_c` (qualité du point) ; sinon la sonde de l'unité Shorai (`P:toshiba:Shorai-33/current_temp`, qualité `estimee`) ; sinon `null`. **Jamais** la température d'un capteur de porte ni du Thingy:53 |
+| `temperature_c`, `humidite_pct` | capteur de climat de la zone : `P:matter:31/temperature_c`, `P:matter:30/temperature_c` (qualité du point) ; sinon la sonde de l'unité Shorai (`P:toshiba:Shorai-33/current_temp`, qualité `estimee`) ; sinon `null`. **Jamais** la température d'un capteur de porte ni d'un objet de `[maison] hors_piece` (Thingy:53) |
 | `presence` | un capteur de présence de la zone est à vrai ; `null` sans capteur joignable |
 | `dernier_passage` | dernier passage à faux d'un capteur de présence |
 | `lumiere` | une lampe joignable allumée : `froide` si > 4 500 K ou teinte bleue (180–270°), sinon `chaude` ; `eteinte` ; `null` sans lampe joignable |
@@ -548,7 +552,8 @@ manquent à 00:05, ils sont redemandés à 01:00 et à 06:00.
 ### `points`
 
 `HR:/api/v1/socle/valeurs#/valeurs`, un élément par point : `v` = `valeur`, `q` = `qualite`, `ts`,
-`d` = `disponible`. Booléens numériques convertis (§ 1), points de bruit écartés (01 § 6).
+`d` = `disponible`. Pour un point à deux états et à jour, `ts` est l'instant du dernier **changement** vu par
+le service (l'amont date le dernier message) ; au démarrage, celui du dernier message. Booléens numériques convertis (§ 1), points de bruit écartés (01 § 6).
 
 ### `ruban`
 

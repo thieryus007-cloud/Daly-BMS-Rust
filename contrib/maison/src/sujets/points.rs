@@ -21,8 +21,12 @@ pub fn ecarte(cle: &str, r#type: &str) -> bool {
     r#type == "objet" || cle.starts_with("accel_") || ECARTES.contains(&cle)
 }
 
+pub fn a_deux_etats(cle: &str) -> bool {
+    BOOLEENS.contains(&cle)
+}
+
 pub fn type_affiche<'a>(cle: &str, r#type: &'a str) -> &'a str {
-    if BOOLEENS.contains(&cle) { "booleen" } else { r#type }
+    if a_deux_etats(cle) { "booleen" } else { r#type }
 }
 
 pub fn construire(a: &Amonts) -> Option<BTreeMap<String, Valeur>> {
@@ -48,7 +52,10 @@ pub fn construire(a: &Amonts) -> Option<BTreeMap<String, Valeur>> {
             _ if muette => "perimee",
             q => q,
         };
-        Some((id.to_string(), Valeur { v, q: q.into(), ts: x["ts"].as_i64(), d: x["disponible"].as_bool().unwrap_or(false) }))
+        // « Personne depuis 13:18 » : heure du changement, pas celle du dernier message ; pour une valeur trop vieille,
+        // c'est l'âge du dernier message qui compte.
+        let change = a.memoire.change(id).filter(|_| v.is_boolean() && matches!(q, "mesuree" | "estimee"));
+        Some((id.to_string(), Valeur { v, q: q.into(), ts: change.or(x["ts"].as_i64()), d: x["disponible"].as_bool().unwrap_or(false) }))
     });
     Some(points.collect())
 }
