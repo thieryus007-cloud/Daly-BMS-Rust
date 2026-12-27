@@ -10,7 +10,8 @@
 # commit  : celui que la construction a écrit dans SOURCE-COMMIT (refus s'il diffère, ou si le
 #           binaire est plus ancien que ce fichier : construction pas faite ou échouée).
 # suffixe : nom des sauvegardes, *.bak-AAAAMMJJ-<suffixe> ; refus si l'une existe déjà (une
-#           sauvegarde n'est jamais écrasée).
+#           sauvegarde n'est jamais écrasée). Une fois la nouvelle version vérifiée (service
+#           actif, empreinte, santé), seule cette sauvegarde est gardée pour chaque fichier.
 # --ui    : home-rules seulement, installe aussi l'interface ~/emmc-rust/hr-ui.
 # --essai : contrôles et affichage de ce qui serait fait, sans rien changer.
 #
@@ -37,6 +38,7 @@ for a in "$@"; do
 done
 D=$(date +%Y%m%d)
 SANTE=""
+code=200
 GARDE=1
 case $SERVICE in
   home-rules)
@@ -75,6 +77,14 @@ o = [x for x in json.load(sys.stdin) if x['id'] == sys.argv[1]]
 print((o[0]['etat'].get('power_w') or 0) if o else 0)" "$1"
 }
 
+# Anciennes sauvegardes du fichier $1 : toutes sauf $1.$B. Rien si celle-ci manque.
+anciennes() {
+  sudo test -e "$1.$B" || [ $ESSAI = 1 ] || return 0
+  for v in $(sudo sh -c 'ls -1d "$1".bak-* 2>/dev/null' sh "$1"); do
+    [ "$v" = "$1.$B" ] || echo "$v"
+  done
+}
+
 # ── Contrôles ────────────────────────────────────────────────────────────────────────────
 test -x "$CONSTRUIT" || { echo "binaire absent : $CONSTRUIT"; exit 3; }
 test -f "$SRC" || { echo "SOURCE-COMMIT absent : $SRC"; exit 3; }
@@ -97,7 +107,10 @@ if [ $GARDE = 1 ]; then
 fi
 echo "service $SERVICE ($UNITE) : $(sha256sum "$BIN" | cut -c1-16) → $(sha256sum "$CONSTRUIT" | cut -c1-16) (commit $R)"
 echo "sauvegardes : *.$B$( [ "$SERVICE" = home-rules ] && echo " (binaire, lieux.json, home-rules.db$( [ $UI = 1 ] && echo ", interface"))")"
-if [ $ESSAI = 1 ]; then echo "essai : rien n'est changé"; exit 0; fi
+if [ $ESSAI = 1 ]; then
+  for f in $ECRITES; do anciennes "${f%.$B}" | sed 's/^/serait effacée après vérification : /'; done
+  echo "essai : rien n'est changé"; exit 0
+fi
 
 # ── Installation ─────────────────────────────────────────────────────────────────────────
 echo "avant : $(pids)"
@@ -127,9 +140,19 @@ sha256sum "$BIN" | cut -c1-16
 sudo journalctl -u "$UNITE" --since "$debut" -o cat --no-pager | grep -E "WARN|ERROR" \
   | grep -v -E "N/[0-9a-f]{12}|device=|portal|token|jeton|secret" | cut -c1-170 | tail -6 || true
 if [ -n "$SANTE" ]; then
-  curl -s -m 5 -o /dev/null -w "santé $SANTE : HTTP %{http_code}\n" "$SANTE"
+  code=$(curl -s -m 5 -o /dev/null -w "%{http_code}" "$SANTE" || true)
+  echo "santé $SANTE : HTTP $code"
 fi
 if [ $UI = 1 ]; then
   for p in / /programmes/ /socle/barre.js; do curl -s -o /dev/null -w "$p HTTP %{http_code} %{size_download} o\n" "http://127.0.0.1:8092$p"; done
 fi
 echo "retour : sudo install -m 755 $BIN.$B $BIN && sudo systemctl restart $UNITE"
+
+# ── Ménage : seule la sauvegarde de cette installation est gardée ────────────────────────
+if [ "$code" = 200 ] && systemctl is-active -q "$UNITE" && sudo cmp -s "$CONSTRUIT" "$BIN"; then
+  for f in $ECRITES; do
+    for v in $(anciennes "${f%.$B}"); do sudo rm -rf -- "$v"; echo "effacée : $v"; done
+  done
+else
+  echo "nouvelle version non vérifiée : anciennes sauvegardes gardées"
+fi
