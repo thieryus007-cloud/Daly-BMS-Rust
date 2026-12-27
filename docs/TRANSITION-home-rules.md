@@ -40,12 +40,22 @@ seulement). Avant de pousser vers `main` : `git fetch` puis `git rebase origin/m
 Dépôt : `main` contient tout le travail (branche `feat/home-rules` fusionnée par avance
 rapide, avec l'accord de l'utilisateur). Travailler dans `C:\Daly-home-rules` (arbre de
 travail git séparé, branche `feat/home-rules`) ; `C:\Daly-BMS-Rust` reste sur `main` pour les
-autres sessions. Toute fusion ou tout envoi sur `main`, et tout déploiement, avec l'accord de
-l'utilisateur ; avant d'envoyer, `git log origin/main..` ne doit contenir que ses propres
-commits.
+autres sessions. Fusion, envoi sur `main` et déploiement suivent la règle d'accord du § 1 ;
+avant d'envoyer, `git log origin/main..` ne doit contenir que ses propres commits.
 
 ## 1. Règles de travail (résumé ; le § 0 du plan fait foi)
 
+- **Accord : un par tâche, pas par étape** (méthode de `~/.claude/CLAUDE.md`, décision de
+  l'utilisateur du 27/12). L'accord sur une tâche vaut pour toute sa chaîne. Une demande comme
+  « corrige, installe et pousse » couvre le code, les tests et la compilation sur le Pi,
+  l'installation (`installer-binaire.sh`, sauvegarde et commande de retour) et le push sur
+  `main`. Chaque étape est annoncée en une ligne, sans redemander.
+  - Accord à redemander : sortie du périmètre ; action destructrice ou irréversible ; OTA ou
+    action physique sur un appareil ; résultat qui change le plan (tests en échec,
+    production dégradée). Une installation qui dégrade la production est défaite tout de
+    suite avec sa commande de retour, puis signalée.
+  - Contrôles toujours faits, sans demande : `git log origin/main..` ne contient que ses
+    propres commits, recherche de secrets dans ce qui part, PID avant et après.
 - Réponses en français. Tests uniquement sur le Pi5 (`pi5compute@192.168.1.141`, clé
   `~/.ssh/id_ed25519_pi5`), dans la copie de travail `/mnt/nvme/pi5-home/home-rules`.
 - Services de production à ne jamais casser : `daly-bms`, `energy-manager`,
@@ -681,7 +691,7 @@ trace), moyennes recalculées toutes les 30 s.
   `/etc/home-rules/config.toml` et de `/usr/local/share/home-rules/ui`, ajout des sections,
   `install -m 755`, copie de l'éditeur, `systemctl restart home-rules`, PID relevés avant et
   après. Retour arrière : remettre les sauvegardes et redémarrer.
-- Installer un binaire compilé dans `~/emmc-rust` (accord de l'utilisateur) : `sh
+- Installer un binaire compilé dans `~/emmc-rust` (règle d'accord du § 1) : `sh
   ~/emmc-rust/installer-binaire.sh <service> <commit> <suffixe> [--ui] [--essai]`
   (`scripts/installer-binaire-pi5.sh` ; home-rules, daly-bms-server, energy-manager,
   santuario-planificateur, santuario-mcp, santuario-musique) : SOURCE-COMMIT et date du binaire vérifiés,
@@ -709,7 +719,7 @@ trace), moyennes recalculées toutes les 30 s.
   (commande dans `contrib/home-rules/README.md`) ; pas de redémarrage.
 - Bancs : relancer l'instance d'essai, copier `dist/` dans `essai/ui`, `node test.mjs shots`,
   `node programmes.mjs shots` (`scripts/home-rules-page-bench/README.md`) ; l'arrêter après.
-- Déployer `daly-bms-server` (accord de l'utilisateur, depuis `main`) : sur le Pi5,
+- Déployer `daly-bms-server` (règle d'accord du § 1, depuis `main`) : sur le Pi5,
   `cd ~/Daly-BMS-Rust && bash scripts/deploy-pi5.sh --dry-run`, puis sans `--dry-run`, détaché
   (`setsid nohup … < /dev/null &`, journal dans `~/`). `energy-manager` redémarre avec
   `daly-bms` (`PartOf`) ; le script s'arrête à l'étape Grafana (401, connu) après le

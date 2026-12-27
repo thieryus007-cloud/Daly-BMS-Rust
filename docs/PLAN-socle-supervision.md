@@ -28,7 +28,7 @@ production du Pi5.
 > l'utilisateur ne sont pas nécessaires pour le moment (utilisateur, 27/12). Appuie-toi sur
 > ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
-> toute mise en production, tout push et toute OTA attendent mon accord explicite.
+> mon accord vaut pour toute une tâche, pas pour chaque étape (§ 8 ; une OTA le redemande).
 
 ---
 
@@ -896,9 +896,11 @@ moment :
 - Production sur le Pi5 (`pi5compute@192.168.1.141`, clé `~/.ssh/id_ed25519_pi5`) : ne jamais
   la casser ; relever les PID avant et après chaque intervention ; arrêter seulement les
   programmes qu'on a lancés soi-même (par PID).
-- **Accord explicite de l'utilisateur** pour : push, fusion, installation en production,
-  déploiement, OTA. Avant un push, vérifier que `git log origin/main..` ne contient que ses
-  propres commits.
+- **Accord : un par tâche, pas par étape** (méthode de `~/.claude/CLAUDE.md`, utilisateur,
+  27/12). L'accord sur une tâche couvre push, fusion, installation en production et
+  déploiement. Accord à redemander : sortie du périmètre, action destructrice ou
+  irréversible, OTA ou action physique sur un appareil, résultat qui change le plan. Avant un
+  push, vérifier que `git log origin/main..` ne contient que ses propres commits.
 - Ne jamais lancer `deploy-pi5.sh --apply-config` ni un second `daly-bms-server`. Déployer
   `daly-bms-server` seulement depuis `main`.
 - home-rules ne redémarre jamais `matter-gateway`. Ne jamais utiliser le `client_id`
