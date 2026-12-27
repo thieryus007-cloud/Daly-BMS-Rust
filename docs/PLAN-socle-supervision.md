@@ -22,7 +22,8 @@ production du Pi5.
 > service avec leur essai de retour (§ 6, « État de la phase … »). Il reste les relevés
 > datés (commandes : `docs/TRANSITION-home-rules.md` § 7) : phase 3 à partir du 31/12 ;
 > phases 6 et 9, 7 jours actifs sans écart durable, vers le 02/01 ; phases 4-5 le 08/01, avec
-> la décision sur le biais du P50 du PV (« État des phases 4 et 5 »). L'assistant intégré
+> l'effet du masque d'horizon sur le PV et la décision sur le biais de la consommation
+> (« État des phases 4 et 5 »). L'assistant intégré
 > attend le crédit Anthropic ; lieux, prises Matter, canaux 2-3 de B1 et autres choix de
 > l'utilisateur ne sont pas nécessaires pour le moment (utilisateur, 27/12). Appuie-toi sur
 > ces contrats. Les décisions du § 7 sont prises.
@@ -573,13 +574,32 @@ Premières mesures (24/12, sur 2,5 jours d'historique) :
   PV au quart d'heure (29 à 50 % selon le champ, avec les orientations réelles).
 - **Énergie du jour et biais.** Ce sont les grandeurs utiles au plan. Elles se mesurent à
   partir du 26/12 dans les notes de chaque nuit (prévision de la veille contre réel).
-- **Biais du jour** (notes du 25 et du 26/12, quarts comparés) : PV prévu la veille trop
-  haut de 19 et 22 % (25,5 contre 21,5 kWh ; 19,4 contre 15,9 kWh), sur les cinq champs ;
-  consommation prévue trop basse de 23 et 17 % (14,3 contre 18,6 kWh ; 17,6 contre
-  21,1 kWh). Le rapport réel / prévision de la veille (`rapport_veille_pv`) n'élargit que la
-  bande P10-P90 ; le P50 n'en est pas corrigé (`contrib/planificateur/src/coeur.rs`,
-  `prevoir`). À trancher au relevé du 08/01 sur les 14 notes : rapport médian du PV sous
-  0,9, ou consommation sous-estimée de plus de 10 %, → corriger le P50 par ce rapport, en
+- **Biais du PV : relief.** Les notes du 25 et du 26/12 donnaient un PV prévu la veille trop
+  haut de 19 et 22 %, sur les cinq champs. Cause : le soleil d'hiver n'atteint le site
+  qu'entre 10:30-11:00 et 15:00-15:30, à cause des montagnes (utilisateur, 27/12 ; mêmes
+  fronts sur le capteur PRALRAN et les cinq MPPT, état 252 toute la journée). Sans horizon,
+  le modèle surestimait le matin et le soir. Recalé sur ces quarts d'heure, il
+  sous-estimait aussi le milieu de journée. Décision (27/12) : un masque d'horizon appris
+  par champ, et non un facteur global sur le P50, qui aurait aggravé le milieu de journée.
+  Description : `contrib/planificateur/README.md`.
+  Rejeu du 27/12 sur les 6 jours d'historique (météo observée, SOC sous 95 %) :
+
+  | | sans masque | avec masque |
+  |---|---|---|
+  | MAE, chaque jour jugé hors apprentissage : 273 / 288 / 290-292 | 143 / 130 / 26-27 W | 55 / 69 / 14 W |
+  | Énergie avant 11 h (réel 17,2 kWh) | 36,5 kWh | 18,8 kWh |
+  | Énergie 11-14 h (réel 71,7 kWh) | 59,0 kWh | 67,0 kWh |
+  | Énergie après 14 h (réel 9,8 kWh) | 11,0 kWh | 10,7 kWh |
+
+  L'énergie est celle du modèle appris sur tous les jours, comme en service. L'après-midi ne
+  s'apprend que sur les jours où la batterie n'est pas pleine (deux jours sur six).
+  Horizon appris : caché sous 6 à 18° de l'azimut −55 à −25° le matin, sous 12 à 14° vers
+  35-45° le soir. Facteur du diffus : 0,64 à 0,87. Au 08/01 : MAE et biais des 14 notes, et
+  rejeu. La bande P10-P90 reste large tant que les rapports réel / veille viennent de
+  prévisions faites sans masque (14 jours).
+- **Biais de la consommation** (notes du 25 et du 26/12) : prévue trop basse de 23 et 17 %
+  (14,3 contre 18,6 kWh ; 17,6 contre 21,1 kWh). À trancher au relevé du 08/01 sur les
+  14 notes : sous-estimée de plus de 10 % → corriger son P50 par le rapport médian, en
   gardant la valeur brute dans `veille` (le rapport du lendemain se calculerait sinon sur une
   valeur déjà corrigée).
 - **Ressources.** Un cycle complet (reprise, recalage, prévision, plan) prend 73 ms de CPU.

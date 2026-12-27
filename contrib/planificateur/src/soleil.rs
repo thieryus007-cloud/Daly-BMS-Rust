@@ -14,6 +14,13 @@ pub struct Position {
     pub azimut: f64,
 }
 
+impl Position {
+    /// Hauteur du soleil au-dessus de l'horizon, en degrés.
+    pub fn hauteur(self) -> f64 {
+        90.0 - self.zenith
+    }
+}
+
 /// Orientation d'un champ PV.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Orientation {

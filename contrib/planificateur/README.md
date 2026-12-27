@@ -32,6 +32,22 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      - À partir de 48 quarts d'heure de jour exploitables, elle est estimée sur une grille si elle
        réduit l'écart de plus de 10 %.
      - Elle peut aussi être saisie dans la configuration.
+     - **Masque d'horizon**, appris par champ. Il tient compte du relief, qui cache le
+       soleil d'hiver avant 10:30-11:00 et après 15:00-15:30.
+       - Une case de position du soleil (azimut 5°, hauteur 2°) passe à l'ombre quand le réel y
+         reste plus près du diffus seul que du modèle complet, au moins deux jours et deux fois
+         plus souvent qu'au soleil. Elle passe au soleil, vue ainsi deux fois, plus souvent
+         qu'à l'ombre. Sinon, elle garde son état d'une nuit à l'autre : le masque suit la
+         course du soleil au fil des saisons.
+       - Derrière une montagne, le soleil caché l'après-midi le reste jusqu'au coucher, et
+         celui caché le matin l'était depuis le lever. Une case à l'ombre cache donc aussi les
+         positions plus basses et plus loin du sud, du même côté, sur 30° d'azimut. Les cases
+         vues au soleil font exception.
+       - Soleil caché : diffus du ciel seul, multiplié par un facteur appris (médiane du réel
+         sur le diffus modélisé, entre 0,2 et 1,5), puisque le relief cache aussi une part du
+         ciel.
+       - `k` est recalé sur les quarts d'heure au soleil. Le masque sert au recalage, à la
+         prévision et au potentiel du compte rendu d'ombre.
    - **Consommation.**
      - Le talon non pilotable suit un profil par quart d'heure local, distinct selon le jour
        de la semaine quand l'historique le permet.
@@ -98,7 +114,9 @@ avec les outils `prevision` et `plan_energie`.
 
 - `GET /api/v1/plan/etat` :
   - version et heures de collecte, de météo, de prévision, de plan et de recalage ;
-  - modèles PV (`k`, orientation et sa source, points, erreur relative) ;
+  - modèles PV (`k`, orientation et sa source, points, erreur relative ; horizon : hauteur
+    sous laquelle le soleil est caché par azimut, cases jugées au dernier recalage, facteur
+    du diffus) ;
   - chauffe-eau appris ;
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
@@ -125,6 +143,7 @@ pour quelques watts, en prévision du jour où des panneaux y seront branchés.
 ## Installation (Pi5)
 
 ```sh
+cargo test --release             # tests unitaires
 cargo build --release            # binaire target/release/santuario-planificateur
 sudo install -m 755 target/release/santuario-planificateur /usr/local/bin/
 sudo install -m 644 santuario-planificateur.sysusers /usr/lib/sysusers.d/santuario-planificateur.conf
@@ -139,6 +158,16 @@ sudo systemctl daemon-reload && sudo systemctl enable --now santuario-planificat
 Pour revenir en arrière : `sudo systemctl disable --now santuario-planificateur`. Aucun
 service n'en dépend pour fonctionner. La page Énergie et les outils MCP indiquent alors que
 le planificateur est injoignable.
+
+Rejeu du modèle PV sans et avec masque d'horizon, sur une **copie** de la base (rien n'est
+écrit). Chaque jour est jugé par un apprentissage qui l'exclut, puis le modèle est appris sur
+tous les jours, comme en service. Le rejeu affiche par champ, par tranche horaire et par
+demi-heure le réel, le modèle sans masque et le modèle avec masque :
+
+```sh
+PLANIF_CONFIG=copie-config.toml PLANIF_BASE=copie.sqlite \
+  cargo test --release -- --ignored rejeu --nocapture
+```
 
 Le `client_id` MQTT est propre au planificateur. Une instance d'essai en prend un autre, et
 la faire pointer sur un port fermé l'empêche de publier sur le broker de production.

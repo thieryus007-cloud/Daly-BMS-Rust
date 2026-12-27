@@ -2,12 +2,12 @@
 //! température de cellule, coefficient recalé), talon et charges pilotées (profils par quart
 //! d'heure local), bandes P10/P50/P90.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
-use crate::soleil::{self, Orientation};
+use crate::soleil::{self, Orientation, Position};
 use crate::sources::{PasMeteo, QUART};
 
 /// Coefficient de température des modules (par °C au-dessus de 25 °C).
@@ -20,6 +20,20 @@ const MIN_POINTS_ORIENTATION: usize = 48;
 pub const ORIENTATION_DEFAUT: Orientation = Orientation { inclinaison: 30.0, azimut: 0.0 };
 /// Une orientation estimée remplace celle par défaut si elle réduit l'écart de plus de 10 %.
 const GAIN_ORIENTATION: f64 = 0.9;
+/// Case du masque d'horizon : azimut et hauteur du soleil, en degrés.
+const CASE_AZIMUT: f64 = 5.0;
+const CASE_HAUTEUR: f64 = 2.0;
+/// Une case passe à l'ombre vue ainsi au moins deux jours distincts (une matinée de brouillard
+/// ne fait pas un relief) et au moins deux fois plus souvent qu'au soleil ; elle passe au soleil
+/// vue au soleil au moins deux fois et plus souvent qu'à l'ombre. Sinon elle garde son état.
+const JOURS_OMBRE: usize = 2;
+/// Direct attendu minimal pour juger un quart d'heure : 50 W/m² dans le plan et 30 % du total.
+const DIRECT_MIN_WM2: f64 = 50.0;
+const DIRECT_MIN_PART: f64 = 0.3;
+/// Étendue de la fermeture d'une case à l'ombre vers le lever ou le coucher (cases d'azimut).
+const CLOTURE_CASES: i32 = 6;
+/// Facteur du diffus : au moins 20 quarts d'heure cachés avec 30 W/m² de diffus dans le plan.
+const MIN_POINTS_DIFFUS: usize = 20;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bande {
@@ -51,13 +65,88 @@ pub struct ModeleChamp {
     /// Quantiles du rapport réel / modèle (météo observée), pour la bande.
     pub rapport: Bande,
     pub recale_ts: i64,
+    /// Masque d'horizon appris (vide avant le premier apprentissage).
+    #[serde(default)]
+    pub horizon: Horizon,
 }
 
-/// Irradiance dans le plan d'un champ et température de cellule pour un quart d'heure.
-pub fn irradiance(m: &PasMeteo, o: Orientation, latitude: f64, longitude: f64) -> f64 {
-    // Position du soleil au milieu du quart d'heure.
-    let p = soleil::position((m.ts - QUART / 2) as f64, latitude, longitude);
+/// Masque d'horizon d'un champ (relief, obstacles), appris sur l'historique : cases (azimut,
+/// hauteur du soleil) où le rayonnement direct ne l'atteint pas, et part du diffus qu'il reçoit
+/// alors. Il suit la position du soleil, donc la saison. Comme derrière une montagne, le soleil
+/// caché l'après-midi le reste jusqu'au coucher, et celui caché le matin l'était depuis le
+/// lever : une case à l'ombre cache aussi les positions plus basses et plus loin du sud du même
+/// côté (sur 30° d'azimut au plus), sauf les cases vues au soleil.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Horizon {
+    /// Cases à l'ombre : (azimut / 5°, hauteur / 2°), arrondis vers le bas.
+    pub ombre: BTreeSet<(i32, i32)>,
+    /// Cases vues au soleil.
+    #[serde(default)]
+    pub soleil: BTreeSet<(i32, i32)>,
+    /// Facteur du diffus quand le soleil est caché (part du ciel que le relief laisse voir).
+    #[serde(default = "un")]
+    pub diffus: f64,
+    /// Cases jugées au dernier apprentissage (à l'ombre ou au soleil).
+    pub jugees: usize,
+}
+
+fn un() -> f64 {
+    1.0
+}
+
+impl Default for Horizon {
+    fn default() -> Self {
+        Self { ombre: BTreeSet::new(), soleil: BTreeSet::new(), diffus: 1.0, jugees: 0 }
+    }
+}
+
+fn case(p: Position) -> (i32, i32) {
+    ((p.azimut / CASE_AZIMUT).floor() as i32, (p.hauteur() / CASE_HAUTEUR).floor() as i32)
+}
+
+impl Horizon {
+    /// Soleil levé mais caché par le relief.
+    pub fn cache(&self, p: Position) -> bool {
+        if p.zenith >= 90.0 {
+            return false;
+        }
+        let (a, h) = case(p);
+        if self.soleil.contains(&(a, h)) {
+            return false;
+        }
+        self.ombre.iter().any(|&(ao, ho)| ho >= h && if ao >= 0 { (ao..=ao + CLOTURE_CASES).contains(&a) } else { (ao - CLOTURE_CASES..=ao).contains(&a) })
+    }
+
+    /// Profil lisible : pour chaque azimut (degrés, début de case), hauteur sous laquelle le
+    /// soleil est caché (haut de la plus haute case à l'ombre).
+    pub fn profil(&self) -> Vec<(f64, f64)> {
+        let mut v: BTreeMap<i32, i32> = BTreeMap::new();
+        for (a, h) in &self.ombre {
+            let e = v.entry(*a).or_insert(*h);
+            *e = (*e).max(*h);
+        }
+        v.into_iter().map(|(a, h)| (f64::from(a) * CASE_AZIMUT, f64::from(h + 1) * CASE_HAUTEUR)).collect()
+    }
+}
+
+/// Position du soleil au milieu du quart d'heure qui finit à `m.ts`.
+fn soleil_du_quart(m: &PasMeteo, latitude: f64, longitude: f64) -> Position {
+    soleil::position((m.ts - QUART / 2) as f64, latitude, longitude)
+}
+
+/// Irradiance dans le plan d'un champ pour un quart d'heure ; soleil derrière le relief :
+/// diffus du ciel seul (ni direct ni circumsolaire), sol à l'ombre, par le facteur du diffus.
+pub fn irradiance(m: &PasMeteo, o: Orientation, latitude: f64, longitude: f64, horizon: &Horizon) -> f64 {
+    let p = soleil_du_quart(m, latitude, longitude);
+    if horizon.cache(p) {
+        return horizon.diffus * soleil::plan_du_champ(m.dhi, 0.0, m.dhi, p, o, soleil::jour_annee(m.ts));
+    }
     soleil::plan_du_champ(m.ghi, m.dni, m.dhi, p, o, soleil::jour_annee(m.ts))
+}
+
+/// Irradiance dans le plan d'un champ avec le diffus seul (soleil supposé caché).
+fn irradiance_diffuse(m: &PasMeteo, o: Orientation, latitude: f64, longitude: f64) -> f64 {
+    soleil::plan_du_champ(m.dhi, 0.0, m.dhi, soleil_du_quart(m, latitude, longitude), o, soleil::jour_annee(m.ts))
 }
 
 fn effective(poa: f64, m: &PasMeteo) -> f64 {
@@ -67,7 +156,7 @@ fn effective(poa: f64, m: &PasMeteo) -> f64 {
 
 impl ModeleChamp {
     pub fn puissance(&self, m: &PasMeteo, latitude: f64, longitude: f64) -> f64 {
-        let p = self.k * effective(irradiance(m, self.orientation, latitude, longitude), m);
+        let p = self.k * effective(irradiance(m, self.orientation, latitude, longitude, &self.horizon), m);
         let p = p.max(0.0);
         self.puissance_max_w.map_or(p, |x| p.min(x))
     }
@@ -84,10 +173,101 @@ pub struct PointPv {
     pub reel: f64,
 }
 
+/// Apprend le masque d'horizon d'un champ à partir d'un premier modèle sans masque (pente `k`,
+/// orientation `o`) : un quart d'heure où le direct attendu compte est à l'ombre si le réel reste
+/// plus près du diffus seul que du modèle complet. Les cases non tranchées gardent leur état de
+/// `precedent`.
+pub fn apprendre_horizon(points: &[PointPv], k: f64, o: Orientation, latitude: f64, longitude: f64, precedent: &Horizon) -> Horizon {
+    let mut cases: BTreeMap<(i32, i32), (BTreeSet<i64>, usize, usize)> = BTreeMap::new();
+    for p in points {
+        let s = soleil_du_quart(&p.meteo, latitude, longitude);
+        if s.zenith >= 90.0 {
+            continue;
+        }
+        let complet = effective(irradiance(&p.meteo, o, latitude, longitude, &Horizon::default()), &p.meteo);
+        let diffus = effective(irradiance_diffuse(&p.meteo, o, latitude, longitude), &p.meteo);
+        let direct = complet - diffus;
+        if direct < DIRECT_MIN_WM2 || direct < DIRECT_MIN_PART * complet {
+            continue;
+        }
+        let c = cases.entry(case(s)).or_default();
+        if p.reel < k * (diffus + 0.5 * direct) {
+            c.0.insert(p.meteo.ts.div_euclid(86_400));
+            c.1 += 1;
+        } else {
+            c.2 += 1;
+        }
+    }
+    let mut h = precedent.clone();
+    h.jugees = 0;
+    for (c, (jours, ombre, soleil)) in cases {
+        if jours.len() >= JOURS_OMBRE && ombre >= 2 * soleil {
+            h.ombre.insert(c);
+            h.soleil.remove(&c);
+            h.jugees += 1;
+        } else if soleil >= 2 && soleil > ombre {
+            h.soleil.insert(c);
+            h.ombre.remove(&c);
+            h.jugees += 1;
+        }
+    }
+    h
+}
+
+/// Facteur du diffus d'un champ quand le soleil est caché : médiane du réel sur le diffus
+/// modélisé (pente `k`) des quarts d'heure cachés, borné à [0,2 ; 1,5].
+pub fn apprendre_diffus(points: &[PointPv], k: f64, o: Orientation, latitude: f64, longitude: f64, h: &Horizon) -> Option<f64> {
+    if k <= 0.0 {
+        return None;
+    }
+    let mut r: Vec<f64> = points
+        .iter()
+        .filter(|p| h.cache(soleil_du_quart(&p.meteo, latitude, longitude)))
+        .filter_map(|p| {
+            let d = effective(irradiance_diffuse(&p.meteo, o, latitude, longitude), &p.meteo);
+            (d >= 30.0).then(|| p.reel / (k * d))
+        })
+        .collect();
+    if r.len() < MIN_POINTS_DIFFUS {
+        return None;
+    }
+    mediane(&mut r).map(|x| x.clamp(0.2, 1.5))
+}
+
+/// Médiane (au moins une valeur).
+pub fn mediane(v: &mut [f64]) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    Some(v[v.len() / 2])
+}
+
+/// Recalage d'un champ avec son masque d'horizon : recalage avec le masque précédent, nouveau
+/// masque appris sur ses écarts, recalage avec ce masque, puis facteur du diffus.
+#[allow(clippy::too_many_arguments)]
+pub fn recaler_avec_horizon(
+    id: &str,
+    points: &[PointPv],
+    latitude: f64,
+    longitude: f64,
+    orientation: Option<Orientation>,
+    puissance_max_w: Option<f64>,
+    maintenant: i64,
+    precedent: &Horizon,
+) -> Option<ModeleChamp> {
+    let m0 = recaler(id, points, latitude, longitude, orientation, puissance_max_w, maintenant, precedent)?;
+    let mut h = apprendre_horizon(points, m0.k, m0.orientation, latitude, longitude, precedent);
+    let mut m = recaler(id, points, latitude, longitude, orientation, puissance_max_w, maintenant, &h).unwrap_or(m0);
+    h.diffus = apprendre_diffus(points, m.k, m.orientation, latitude, longitude, &h).unwrap_or(precedent.diffus);
+    m.horizon = h;
+    Some(m)
+}
+
 /// Recalage d'un champ : orientation (donnée ou cherchée sur une grille) et coefficient `k`
-/// par moindres carrés, puis une passe robuste qui écarte les points à plus de 2,5 écarts
-/// absolus médians. Les points doivent exclure les quarts d'heure où les chargeurs peuvent
-/// être bridés (batterie presque pleine).
+/// par moindres carrés sur les quarts d'heure où `horizon` ne cache pas le soleil, puis une
+/// passe robuste qui écarte les points à plus de 2,5 écarts absolus médians. Les points doivent
+/// exclure les quarts d'heure où les chargeurs peuvent être bridés (batterie presque pleine).
 pub fn recaler(
     id: &str,
     points: &[PointPv],
@@ -96,6 +276,7 @@ pub fn recaler(
     orientation: Option<Orientation>,
     puissance_max_w: Option<f64>,
     maintenant: i64,
+    horizon: &Horizon,
 ) -> Option<ModeleChamp> {
     let limite = puissance_max_w.map_or(f64::INFINITY, |x| 0.97 * x);
     // Quarts d'heure de jour exploitables, indépendamment de l'orientation essayée.
@@ -113,8 +294,8 @@ pub fn recaler(
     for o in candidates {
         let xy: Vec<(f64, f64)> = points
             .iter()
-            .filter(|p| p.reel < limite)
-            .map(|p| (effective(irradiance(&p.meteo, o, latitude, longitude), &p.meteo), p.reel))
+            .filter(|p| p.reel < limite && !horizon.cache(soleil_du_quart(&p.meteo, latitude, longitude)))
+            .map(|p| (effective(irradiance(&p.meteo, o, latitude, longitude, horizon), &p.meteo), p.reel))
             .filter(|(x, _)| *x > 50.0)
             .collect();
         let Some((k, retenus, erreur)) = moindres_carres_robustes(&xy) else { continue };
@@ -144,6 +325,7 @@ pub fn recaler(
                 erreur_relative: erreur,
                 rapport: quantiles(&rapports).unwrap_or(Bande { p10: 0.6, p50: 1.0, p90: 1.2 }),
                 recale_ts: maintenant,
+                horizon: horizon.clone(),
             });
         }
     }
@@ -285,27 +467,103 @@ mod tests {
         let mut points = Vec::new();
         for j in 0..5 {
             for m in journee(1_797_984_000 + j * 86_400) {
-                let reel = 4.2 * effective(irradiance(&m, vraie, LAT, LON), &m);
+                let reel = 4.2 * effective(irradiance(&m, vraie, LAT, LON, &Horizon::default()), &m);
                 if reel > 0.0 {
                     points.push(PointPv { meteo: m, reel: reel * if m.ts % 7 == 0 { 0.98 } else { 1.01 } });
                 }
             }
         }
-        let m = recaler("pv:essai", &points, LAT, LON, None, None, 0).unwrap();
+        let m = recaler("pv:essai", &points, LAT, LON, None, None, 0, &Horizon::default()).unwrap();
         assert!((m.k - 4.2).abs() < 0.2, "{m:?}");
         assert!((m.orientation.inclinaison - 30.0).abs() <= 10.0 && (m.orientation.azimut + 15.0).abs() <= 15.0, "{m:?}");
         assert!(m.erreur_relative < 0.05);
         assert_eq!(m.orientation_source, "estimee");
         // Moins de 48 quarts d'heure de jour : orientation par défaut.
-        let peu = recaler("pv:essai", &points[..40], LAT, LON, None, None, 0).unwrap();
+        let peu = recaler("pv:essai", &points[..40], LAT, LON, None, None, 0, &Horizon::default()).unwrap();
         assert_eq!((peu.orientation, peu.orientation_source.as_str()), (ORIENTATION_DEFAUT, "defaut"));
         // Orientation imposée : seule candidate.
-        let f = recaler("pv:essai", &points, LAT, LON, Some(vraie), Some(3000.0), 0).unwrap();
+        let f = recaler("pv:essai", &points, LAT, LON, Some(vraie), Some(3000.0), 0, &Horizon::default()).unwrap();
         assert!(f.orientation_source == "saisie" && (f.k - 4.2).abs() < 0.1);
         let midi = journee(1_797_984_000)[48];
         assert!(f.puissance(&midi, LAT, LON) <= 3000.0);
         // Trop peu de points.
-        assert!(recaler("pv:essai", &points[..10], LAT, LON, None, None, 0).is_none());
+        assert!(recaler("pv:essai", &points[..10], LAT, LON, None, None, 0, &Horizon::default()).is_none());
+    }
+
+    /// Production d'un champ dont le relief cache le soleil sous 15° de hauteur et laisse voir
+    /// 60 % du ciel diffus.
+    fn derriere_le_relief(m: &PasMeteo, o: Orientation, k: f64) -> f64 {
+        let p = soleil::position((m.ts - QUART / 2) as f64, LAT, LON);
+        let poa = if p.zenith < 90.0 && p.hauteur() < 15.0 {
+            0.6 * soleil::plan_du_champ(m.dhi, 0.0, m.dhi, p, o, soleil::jour_annee(m.ts))
+        } else {
+            irradiance(m, o, LAT, LON, &Horizon::default())
+        };
+        k * effective(poa, m)
+    }
+
+    #[test]
+    fn horizon_appris_coupe_le_direct() {
+        let vraie = Orientation { inclinaison: 30.0, azimut: -15.0 };
+        let debut = 1_797_984_000;
+        // Six jours ; l'après-midi (après 13:00 UTC), seulement les deux premiers (batterie
+        // pleine les autres jours).
+        // Diffus d'un matin clair d'hiver : au moins 30 W/m².
+        let ciel = |j: i64| journee(debut + j * 86_400).into_iter().map(|m| if m.ghi > 0.0 { PasMeteo { ghi: m.ghi + 30.0, dhi: m.dhi + 30.0, ..m } } else { m });
+        let points: Vec<PointPv> = (0..6)
+            .flat_map(ciel)
+            .filter(|m| m.ts < debut + 2 * 86_400 || (m.ts - QUART).rem_euclid(86_400) < 13 * 3600)
+            .map(|m| PointPv { meteo: m, reel: derriere_le_relief(&m, vraie, 4.2) })
+            .filter(|p| p.reel > 0.0)
+            .collect();
+        let h0 = Horizon::default();
+        // Orientation saisie, comme les champs du site.
+        let sans = recaler("pv:essai", &points, LAT, LON, Some(vraie), None, 0, &h0).unwrap();
+        let avec = recaler_avec_horizon("pv:essai", &points, LAT, LON, Some(vraie), None, 0, &h0).unwrap();
+        let h = &avec.horizon;
+        assert!((avec.k - 4.2).abs() < 0.2 && avec.erreur_relative < 0.05, "sans {sans:?}\navec {avec:?}");
+        assert!(avec.erreur_relative < sans.erreur_relative && sans.k < 4.0, "sans {sans:?}\navec {avec:?}");
+        assert!((h.diffus - 0.6).abs() < 0.1, "{h:?}");
+        // Sur la course du soleil (six jours entiers) : caché entre 5° et 13° de hauteur, au
+        // soleil au-dessus de 17°.
+        let course: Vec<Position> = (0..6)
+            .flat_map(|j| journee(debut + j * 86_400))
+            .map(|m| soleil::position((m.ts - QUART / 2) as f64, LAT, LON))
+            .filter(|p| p.zenith < 90.0)
+            .collect();
+        let hors: Vec<(i32, i32)> = course.iter().filter(|p| (5.0..13.0).contains(&p.hauteur()) && !h.cache(**p)).map(|p| case(*p)).collect();
+        assert!(hors.is_empty(), "{hors:?} {h:?}");
+        assert!(course.iter().filter(|p| p.hauteur() > 17.0).all(|p| !h.cache(*p)), "{h:?}");
+        assert!(h.profil().iter().all(|(_, haut)| *haut <= 16.0), "{:?}", h.profil());
+        // Le matin, le modèle suit le réel.
+        let matin = points.iter().find(|p| soleil::position((p.meteo.ts - QUART / 2) as f64, LAT, LON).hauteur() < 8.0).unwrap();
+        assert!((avec.puissance(&matin.meteo, LAT, LON) - matin.reel).abs() < 0.15 * matin.reel + 5.0, "{} {}", avec.puissance(&matin.meteo, LAT, LON), matin.reel);
+        // Une seule journée d'ombre (brouillard) ne fait pas de relief.
+        let un_jour: Vec<PointPv> = points.iter().filter(|p| p.meteo.ts < debut + 86_400).map(|p| PointPv { meteo: p.meteo, reel: p.reel }).collect();
+        assert!(apprendre_horizon(&un_jour, sans.k, sans.orientation, LAT, LON, &h0).ombre.is_empty());
+        // Fusion : une case jamais revue garde son état, une case vue au soleil est retirée.
+        let midi = *course.iter().max_by(|a, b| a.hauteur().total_cmp(&b.hauteur())).unwrap();
+        let precedent = Horizon { ombre: [(30, 1), case(midi)].into_iter().collect(), ..Horizon::default() };
+        let fusion = apprendre_horizon(&points, sans.k, sans.orientation, LAT, LON, &precedent);
+        assert!(fusion.ombre.contains(&(30, 1)) && !fusion.cache(midi) && fusion.soleil.contains(&case(midi)), "{fusion:?}");
+        assert!(fusion.jugees > 0);
+    }
+
+    #[test]
+    fn fermeture_du_masque() {
+        let pos = |az: f64, haut: f64| Position { zenith: 90.0 - haut, azimut: az };
+        // Ombre à 40-45° d'azimut, 12-14° de hauteur.
+        let mut h = Horizon { ombre: [(8, 6)].into_iter().collect(), ..Horizon::default() };
+        assert!(h.cache(pos(42.0, 13.0)) && h.cache(pos(42.0, 3.0)) && h.cache(pos(55.0, 8.0)) && h.cache(pos(74.0, 1.0)));
+        assert!(!h.cache(pos(42.0, 15.0)) && !h.cache(pos(35.0, 8.0)) && !h.cache(pos(76.0, 1.0)) && !h.cache(pos(-50.0, 8.0)));
+        assert!(!h.cache(pos(42.0, -1.0)));
+        // Une case vue au soleil lève la fermeture pour elle seule.
+        h.soleil.insert(case(pos(55.0, 8.0)));
+        assert!(!h.cache(pos(55.0, 8.0)) && h.cache(pos(60.0, 8.0)));
+        // Côté est, vers le lever.
+        let e = Horizon { ombre: [(-9, 5)].into_iter().collect(), ..Horizon::default() };
+        assert!(e.cache(pos(-43.0, 11.0)) && e.cache(pos(-60.0, 4.0)) && !e.cache(pos(-38.0, 8.0)) && !e.cache(pos(-43.0, 12.5)));
+        assert_eq!(e.profil(), vec![(-45.0, 12.0)]);
     }
 
     #[test]

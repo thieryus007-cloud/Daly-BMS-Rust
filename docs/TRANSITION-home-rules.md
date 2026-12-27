@@ -700,7 +700,10 @@ trace), moyennes recalculées toutes les 30 s.
   - phase 3 : `expliquer_decision` de santuario-mcp pour `toshiba:Shorai-31` à des minutes
     prises au hasard sur les 7 jours (contexte et traces) ;
   - phases 4 et 5 : `prevision` (`jours_qualite` 14 : `mae_w`, `biais_w` du PV et de la
-    consommation) et `plan_energie` (`jours_ombre` 14 : `sous_reserve` toujours faux).
+    consommation) et `plan_energie` (`jours_ombre` 14 : `sous_reserve` toujours faux) ;
+    masque d'horizon : rejeu sur une copie de la base (`contrib/planificateur/README.md`,
+    test ignoré `rejeu_masque_horizon`, sources dans `~/emmc-rust/src-plan/planificateur`,
+    cible `~/emmc-rust/target-plan`).
 - Éditeurs (PC) : `cd contrib/home-rules/ui && npm ci && npm --prefix ../editeur-programmes ci
   && npm run build` (les deux éditeurs, `dist/` et `dist/programmes/`), puis copie de `dist/`
   (commande dans `contrib/home-rules/README.md`) ; pas de redémarrage.

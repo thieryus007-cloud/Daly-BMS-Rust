@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::Config;
-use crate::modele::{self, Bande, ModeleChamp, PointPv, Profil};
+use crate::modele::{self, mediane, Bande, ModeleChamp, PointPv, Profil};
 use crate::plan::{self, Ligne, Parametres, Pas, Resultat};
 use crate::sources::{PasMeteo, QUART};
 use crate::stockage::{Qualite, Stockage};
@@ -207,15 +207,6 @@ fn creneaux(lignes: &[Ligne]) -> Vec<Value> {
     v
 }
 
-/// Médiane (au moins une valeur).
-fn mediane(v: &mut [f64]) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(f64::total_cmp);
-    Some(v[v.len() / 2])
-}
-
 impl Coeur {
     pub fn new(cfg: Config, stockage: Stockage, maintenant: i64) -> Self {
         let appris = stockage.etat("appris").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -300,7 +291,9 @@ impl Coeur {
                 .filter(|(ts, _)| soc.get(ts).is_some_and(|s| *s < bridage))
                 .filter_map(|(ts, v)| Some(PointPv { meteo: *meteo.get(ts)?, reel: *v }))
                 .collect();
-            match modele::recaler(&c.id, &points, lat, lon, c.orientation(), c.puissance_max_w, maintenant) {
+            // Masque d'horizon : cases non revues sur la période, état précédent gardé.
+            let precedent = self.appris.modeles.iter().find(|m| m.id == c.id).map(|m| m.horizon.clone()).unwrap_or_default();
+            match modele::recaler_avec_horizon(&c.id, &points, lat, lon, c.orientation(), c.puissance_max_w, maintenant, &precedent) {
                 Some(m) => modeles.push(m),
                 None => {
                     let garde = self.appris.modeles.iter().find(|m| m.id == c.id).cloned();
@@ -850,6 +843,8 @@ impl Coeur {
                 "id": m.id, "k": arrondi(m.k), "inclinaison": m.orientation.inclinaison, "azimut": m.orientation.azimut,
                 "orientation_source": m.orientation_source, "points": m.points, "erreur_relative_pct": arrondi(m.erreur_relative * 100.0),
                 "rapport": m.rapport, "puissance_max_w": m.puissance_max_w,
+                "horizon": m.horizon.profil().iter().map(|(a, h)| json!({"azimut": a, "hauteur": h})).collect::<Vec<_>>(),
+                "horizon_cases_jugees": m.horizon.jugees, "horizon_diffus": arrondi(m.horizon.diffus),
             })).collect::<Vec<_>>(),
             "profils_jours": a.talon.as_ref().map(|p| p.jours),
             "dh_moyens": arrondi(a.dh_moyens),
@@ -1008,7 +1003,7 @@ mod tests {
                 continue; // météo prévue seulement
             }
             for ch in &c.cfg.champs {
-                let poa = modele::irradiance(&m, ch.orientation().unwrap_or(o), 45.0, 7.0);
+                let poa = modele::irradiance(&m, ch.orientation().unwrap_or(o), 45.0, 7.0, &modele::Horizon::default());
                 series.entry(ch.id.clone()).or_default().insert(ts, 5.0 * poa);
             }
             let h = ((ts - QUART).rem_euclid(86_400)) / 3600; // UTC ; le fuseau des tests est UTC
@@ -1135,5 +1130,91 @@ mod tests {
         assert_eq!(c.json_ombre(&tz, 7, soir).unwrap()["jours"].as_array().unwrap().len(), 1);
         assert!(c.json_etat().unwrap()["modeles"].as_array().unwrap().len() == 5);
         assert!(c.json_prevision(24, maintenant).unwrap()["passe"]["pv_reel"].as_array().unwrap().len() == 96);
+    }
+
+    /// Rejeu sur une copie de la base du site (jamais la base en service) : écart du modèle PV
+    /// avec la météo observée, sans et avec masque d'horizon ; chaque jour est jugé par un
+    /// apprentissage qui l'exclut. N'écrit rien.
+    /// `PLANIF_CONFIG=… PLANIF_BASE=copie.sqlite cargo test --release -- --ignored rejeu --nocapture`
+    #[test]
+    #[ignore]
+    fn rejeu_masque_horizon() {
+        use std::collections::BTreeSet;
+        let cfg = Config::lire(std::path::Path::new(&std::env::var("PLANIF_CONFIG").unwrap())).unwrap();
+        let st = Stockage::ouvrir(std::path::Path::new(&std::env::var("PLANIF_BASE").unwrap())).unwrap();
+        let (lat, lon, tz) = (cfg.lieu.latitude, cfg.lieu.longitude, chrono::Local);
+        let fin = fin_de_quart(chrono::Utc::now().timestamp());
+        let debut = fin - JOURS_RECALAGE * 86_400;
+        let meteo = st.meteo(debut, fin).unwrap();
+        let soc = st.reels("soc", debut, fin).unwrap();
+        let tranche = |ts: i64| match modele::quart_local(&tz, ts).0 {
+            q if q < 44 => 0,
+            q if q < 56 => 1,
+            _ => 2,
+        };
+        let mut site = [[0.0f64; 3]; 3]; // réel, sans, avec, par tranche
+        // Par demi-heure locale : réel, sans, avec (kWh), quarts jugés, quarts écartés (SOC haut).
+        let mut demi: BTreeMap<usize, [f64; 5]> = BTreeMap::new();
+        for c in &cfg.champs {
+            let tous = st.reels(&c.id, debut, fin).unwrap();
+            for (ts, v) in &tous {
+                if *v > 0.0 && soc.get(ts).is_some_and(|s| *s >= cfg.batterie.soc_bridage_pct) {
+                    demi.entry(modele::quart_local(&tz, *ts).0 / 2).or_default()[4] += 1.0;
+                }
+            }
+            let points: Vec<PointPv> = tous
+                .iter()
+                .filter(|(ts, _)| soc.get(ts).is_some_and(|s| *s < cfg.batterie.soc_bridage_pct))
+                .filter_map(|(ts, v)| Some(PointPv { meteo: *meteo.get(ts)?, reel: *v }))
+                .collect();
+            let jours: BTreeSet<NaiveDate> = points.iter().map(|p| date_locale(&tz, p.meteo.ts)).collect();
+            let (mut ea_sans, mut ea_avec, mut e) = (0.0, 0.0, [[0.0f64; 3]; 3]);
+            for j in &jours {
+                let (appr, juges): (Vec<&PointPv>, Vec<&PointPv>) = points.iter().partition(|p| date_locale(&tz, p.meteo.ts) != *j);
+                let appr: Vec<PointPv> = appr.iter().map(|p| PointPv { meteo: p.meteo, reel: p.reel }).collect();
+                let h0 = modele::Horizon::default();
+                let Some(sans) = modele::recaler(&c.id, &appr, lat, lon, c.orientation(), c.puissance_max_w, 0, &h0) else { continue };
+                let avec = modele::recaler_avec_horizon(&c.id, &appr, lat, lon, c.orientation(), c.puissance_max_w, 0, &h0).unwrap();
+                for p in juges {
+                    let (s, a) = (sans.puissance(&p.meteo, lat, lon), avec.puissance(&p.meteo, lat, lon));
+                    ea_sans += (s - p.reel).abs();
+                    ea_avec += (a - p.reel).abs();
+                    let t = tranche(p.meteo.ts);
+                    let d = demi.entry(modele::quart_local(&tz, p.meteo.ts).0 / 2).or_default();
+                    for (i, v) in [p.reel, s, a].into_iter().enumerate() {
+                        e[i][t] += v * 0.25 / 1000.0;
+                        site[i][t] += v * 0.25 / 1000.0;
+                        d[i] += v * 0.25 / 1000.0;
+                    }
+                    d[3] += 1.0;
+                }
+            }
+            let tout = modele::recaler(&c.id, &points, lat, lon, c.orientation(), c.puissance_max_w, 0, &modele::Horizon::default()).unwrap();
+            let avec = modele::recaler_avec_horizon(&c.id, &points, lat, lon, c.orientation(), c.puissance_max_w, 0, &modele::Horizon::default()).unwrap();
+            let h = &avec.horizon;
+            // En échantillon (comme en service : appris sur tous les jours).
+            let mut ech = [[0.0f64; 3]; 2];
+            for p in &points {
+                ech[0][tranche(p.meteo.ts)] += p.reel * 0.25 / 1000.0;
+                ech[1][tranche(p.meteo.ts)] += avec.puissance(&p.meteo, lat, lon) * 0.25 / 1000.0;
+            }
+            let n = points.len().max(1) as f64;
+            println!(
+                "{} : {} jours, {} quarts ; k {:.2} -> {:.2} ; erreur relative {:.0} % -> {:.0} % ; MAE hors échantillon {:.0} W -> {:.0} W",
+                c.id, jours.len(), points.len(), tout.k, avec.k, tout.erreur_relative * 100.0, avec.erreur_relative * 100.0, ea_sans / n, ea_avec / n
+            );
+            for (t, nom) in ["avant 11 h", "11-14 h", "après 14 h"].iter().enumerate() {
+                println!("    {nom} : réel {:.1} kWh, modèle sans {:.1}, avec {:.1}", e[0][t], e[1][t], e[2][t]);
+            }
+            println!("    en échantillon : réel {:.1} / {:.1} / {:.1} kWh, avec {:.1} / {:.1} / {:.1}", ech[0][0], ech[0][1], ech[0][2], ech[1][0], ech[1][1], ech[1][2]);
+            println!("    horizon (azimut, hauteur) : {:?} ; {} cases jugées ; facteur du diffus {:.2}", h.profil(), h.jugees, h.diffus);
+            println!("    au soleil : {:?}", h.soleil.iter().map(|(a, b)| (a * 5, b * 2)).collect::<Vec<_>>());
+        }
+        for (t, nom) in ["avant 11 h", "11-14 h", "après 14 h"].iter().enumerate() {
+            println!("site {nom} : réel {:.1} kWh, modèle sans {:.1}, avec {:.1}", site[0][t], site[1][t], site[2][t]);
+        }
+        for (k, d) in demi.iter().filter(|(_, d)| d[0] + d[1] > 0.05 || d[4] > 0.0) {
+            println!("  {:02}:{:02} réel {:5.2} sans {:5.2} avec {:5.2} kWh ; {:3} quarts jugés, {:3} écartés (SOC haut)", k / 2, k % 2 * 30, d[0], d[1], d[2], d[3], d[4]);
+        }
     }
 }
