@@ -315,3 +315,6 @@ commandes = true
 
 puis `sudo systemctl restart santuario-mcp`, et rouvrir la conversation de l'assistant. Le volume
 reste plafonné par `volume_max`.
+
+Version installée : `6d28ca7` (27/12, 24 outils). Retour à la version d'avant la musique :
+`santuario-mcp.bak-20261227-avant-musique`, à côté du binaire.
