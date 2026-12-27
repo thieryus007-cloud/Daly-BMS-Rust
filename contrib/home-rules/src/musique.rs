@@ -1,5 +1,8 @@
 //! Page et API de santuario-musique, qui n'écoute que sur la boucle locale, relayées sous
 //! `/musique/`. Le corps est transmis au fil de l'eau : l'état de l'enceinte est un flux sans fin.
+//!
+//! L'enceinte est aussi un objet du catalogue (`musique:enceinte`), tenu à jour par ce même flux
+//! et commandé par `POST /api/v1/musique/ordre`.
 
 use std::time::Duration;
 
@@ -9,7 +12,17 @@ use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use serde_json::json;
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+
+use crate::objets::Objet;
+use crate::runtime::Message;
+
+pub const FAMILLE: &str = "musique:";
+pub const ID: &str = "musique:enceinte";
+pub const GENRE: &str = "enceinte";
+/// Montée ou baisse progressive la plus longue (min), comme le service.
+const DUREE_MAX_MIN: f64 = 60.0;
 
 /// En-têtes transmis ; `x-santuario` est exigé par le service sur les actions.
 const ALLER: [&str; 4] = ["x-santuario", "content-type", "accept", "last-event-id"];
@@ -59,9 +72,145 @@ async fn relayer(client: reqwest::Client, m: Method, url: String, h: HeaderMap, 
     reponse
 }
 
+/// Objet de l'enceinte d'après l'état donné par le service.
+pub fn objet(etat: &Value, maintenant_s: i64) -> Option<Objet> {
+    let texte = etat.get("etat")?.as_str()?;
+    let titre = etat.pointer("/titre/titre").filter(|t| !t.is_null()).or_else(|| etat.get("autre")).cloned();
+    let valeurs = json!({
+        "lecture": matches!(texte, "lecture" | "chargement"),
+        "etat": texte,
+        "volume": etat.get("volume"),
+        "volume_max": etat.get("volume_max"),
+        "titre": titre,
+        "artiste": etat.pointer("/titre/artiste"),
+        "erreur": etat.get("erreur_ordre"),
+    });
+    Some(Objet {
+        id: ID.into(),
+        nom: "Enceinte (musique)".into(),
+        genre: GENRE.into(),
+        genres: vec![GENRE.into()],
+        source: "musique",
+        disponible: true,
+        valeurs: valeurs.as_object().cloned().unwrap_or_default(),
+        maj_s: maintenant_s,
+        vendor_id: None,
+        product_id: None,
+    })
+}
+
+/// Valeur d'un ordre, remise en forme et ramenée dans les limites ; message si elle ne convient
+/// pas. `jouer` : `{liste, volume, duree_min}` ou le nom de la liste ; `volume` : un nombre ou
+/// `{volume, duree_min}` ; `arreter` : rien, une durée (min) ou `{duree_min}`.
+pub fn valeur_ordre(action: &str, v: &Value, volume_max: f64) -> Result<Value, String> {
+    let nombre = |c: &str| v.get(c).and_then(Value::as_f64);
+    let volume = |x: f64| json!(x.round().clamp(0.0, volume_max) as i64);
+    let mut m = serde_json::Map::new();
+    let duree = match action {
+        "jouer" => {
+            let liste = v.as_str().or_else(|| v.get("liste").and_then(Value::as_str)).unwrap_or("").trim();
+            if liste.is_empty() {
+                return Err("liste à jouer absente".into());
+            }
+            m.insert("liste".into(), json!(liste));
+            if let Some(x) = nombre("volume") {
+                m.insert("volume".into(), volume(x));
+            }
+            nombre("duree_min")
+        }
+        "volume" => {
+            let x = v.as_f64().or_else(|| nombre("volume")).ok_or("volume absent")?;
+            m.insert("volume".into(), volume(x));
+            nombre("duree_min")
+        }
+        "arreter" => v.as_f64().or_else(|| nombre("duree_min")),
+        "pause" | "reprendre" | "basculer" | "suivant" | "precedent" => None,
+        _ => return Err(format!("action « {action} » impossible sur l'enceinte")),
+    };
+    if let Some(d) = duree.map(|d| d.clamp(0.0, DUREE_MAX_MIN)).filter(|d| *d > 0.0) {
+        m.insert("duree_min".into(), json!(d));
+    }
+    Ok(if m.is_empty() { Value::Null } else { Value::Object(m) })
+}
+
+/// L'enceinte est-elle déjà dans l'état demandé ? (`v` : valeur remise en forme.)
+pub fn deja(action: &str, v: &Value, valeurs: &serde_json::Map<String, Value>) -> bool {
+    let lecture = valeurs.get("lecture").and_then(Value::as_bool);
+    match action {
+        "pause" | "arreter" => lecture == Some(false),
+        "reprendre" => lecture == Some(true),
+        "volume" => valeurs.get("volume").and_then(Value::as_f64) == v.get("volume").and_then(Value::as_f64),
+        _ => false,
+    }
+}
+
+/// Suit l'état de l'enceinte et le remet au service ; `None` : musique injoignable.
+pub async fn suivre(base: String, tx: mpsc::Sender<Message>) {
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(3)).no_proxy().build().unwrap_or_default();
+    let url = format!("{}/api/v1/musique/lecteur/direct", base.trim_end_matches('/'));
+    loop {
+        if let Ok(mut r) = client.get(&url).send().await.and_then(|r| r.error_for_status()) {
+            let mut lu: Vec<u8> = Vec::new();
+            // Le service écrit au moins toutes les 15 s.
+            while let Ok(Ok(Some(b))) = tokio::time::timeout(Duration::from_secs(60), r.chunk()).await {
+                lu.extend_from_slice(&b);
+                while let Some(i) = lu.windows(2).position(|w| w == b"\n\n") {
+                    let bloc: Vec<u8> = lu.drain(..i + 2).collect();
+                    let Some(etat) = evenement(&bloc) else { continue };
+                    if tx.send(Message::Musique(etat)).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        if tx.send(Message::Musique(None)).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+/// Un événement du flux : l'état, ou `Some(None)` si l'enceinte ne répond pas ; `None` pour un
+/// simple signe de vie.
+fn evenement(bloc: &[u8]) -> Option<Option<Value>> {
+    let texte = String::from_utf8_lossy(bloc);
+    let donnees: String = texte.lines().filter_map(|l| l.strip_prefix("data:")).collect();
+    (!donnees.is_empty()).then(|| {
+        let panne = texte.lines().any(|l| l.trim() == "event: panne" || l.trim() == "event:panne");
+        (!panne).then(|| serde_json::from_str(donnees.trim()).ok()).flatten()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etat_du_flux_en_objet() {
+        assert_eq!(evenement(b":\n\n"), None);
+        assert_eq!(evenement("event: panne\ndata: délai\n\n".as_bytes()), Some(None));
+        let e = evenement(br#"data: {"etat":"lecture","volume":6,"volume_max":15,"titre":{"titre":"T","artiste":"A"},"autre":null}"#).unwrap().unwrap();
+        let o = objet(&e, 5).unwrap();
+        assert_eq!((o.valeurs["lecture"].clone(), o.valeurs["titre"].clone(), o.valeurs["volume_max"].clone()), (json!(true), json!("T"), json!(15)));
+        let o = objet(&json!({"etat": "pause", "volume": 6, "titre": null, "autre": "Radio"}), 5).unwrap();
+        assert_eq!((o.valeurs["lecture"].clone(), o.valeurs["titre"].clone()), (json!(false), json!("Radio")));
+    }
+
+    #[test]
+    fn ordres_remis_en_forme() {
+        let v = |a: &str, v: Value| valeur_ordre(a, &v, 15.0);
+        assert_eq!(v("jouer", json!({"liste": "mix", "volume": 40, "duree_min": 90, "x": 1})).unwrap(), json!({"liste": "mix", "volume": 15, "duree_min": 60.0}));
+        assert_eq!(v("jouer", json!("mix")).unwrap(), json!({"liste": "mix"}));
+        assert!(v("jouer", json!({"liste": ""})).is_err());
+        assert_eq!(v("volume", json!(7.4)).unwrap(), json!({"volume": 7}));
+        assert!(v("volume", Value::Null).is_err());
+        assert_eq!(v("arreter", json!(5)).unwrap(), json!({"duree_min": 5.0}));
+        assert_eq!(v("arreter", Value::Null).unwrap(), Value::Null);
+        assert!(v("off", Value::Null).is_err());
+        let en_pause = json!({"lecture": false, "volume": 7}).as_object().unwrap().clone();
+        assert!(deja("arreter", &Value::Null, &en_pause) && deja("volume", &json!({"volume": 7}), &en_pause));
+        assert!(!deja("reprendre", &Value::Null, &en_pause) && !deja("jouer", &json!({"liste": "mix"}), &en_pause));
+    }
     use axum::routing::post;
 
     async fn servir(r: Router) -> String {

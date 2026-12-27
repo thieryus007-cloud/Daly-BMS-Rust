@@ -11,6 +11,9 @@
 //!   créneau en cours, prochain créneau, âge ; plan absent ou trop vieux → `valide` faux ;
 //! - `Action` : sur un front de son entrée `declencher`, une action remise au service, qui
 //!   applique les garde-fous et l'état de l'automatisme (en observation, rien n'est envoyé) ;
+//! - `Declencheur` : impulsion à chaque déclencheur de l'automatisme (bouton, valeur d'un objet,
+//!   heure, soleil, intervalle), les mêmes que ceux des graphes, réglés sur sa page ;
+//! - `Musique` : comme `Action`, un ordre à l'enceinte avec sa liste, son volume et sa durée ;
 //! - `OnDelayP`, `OffDelayP`, `OneShotP` : délais dont l'état (échéances UTC) est gardé hors
 //!   du bloc et repris à son premier passage. Logique reprise des blocs d'origine `OnDelay`,
 //!   `OffDelay` et `OneShot` de Logic-Mesh (Copyright (c) 2022-2026, Radu Racariu, licence
@@ -80,7 +83,7 @@ fn admis(lib: &str, nom: &str) -> bool {
 const COMPARAISONS: &[&str] = &["GreaterThan", "GreaterThanEq", "LessThan", "LessThanEq", "Equal", "NotEqual"];
 /// Blocs du service.
 pub const BLOCS_SANTUARIO: &[&str] = &[
-    "Entree", "Plan", "Action", "Notification", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
+    "Entree", "Plan", "Declencheur", "Action", "Musique", "Notification", "Decision", "OnDelayP", "OffDelayP", "OneShotP", "IntegratorP", "DeadbandP", "FlipFlopP",
     "DecisionTable", "Publication",
 ];
 /// Période de publication d'une décision inchangée (bloc `Decision`) : energy-manager la
@@ -143,6 +146,9 @@ static TABLES: OnceLock<Mutex<HashMap<Uuid, Arc<TableRef>>>> = OnceLock::new();
 /// encore vides : valeurs par défaut de la table publiées un instant).
 static PRETS: OnceLock<Mutex<HashSet<Uuid>>> = OnceLock::new();
 static SOLEIL: RwLock<Json> = RwLock::new(Json::Null);
+/// Numéro du dernier déclencheur, et derniers reçus : (numéro, programme, déclencheur).
+type Declenchements = (u64, VecDeque<(u64, String, Json)>);
+static DECLENCHEMENTS: Mutex<Declenchements> = Mutex::new((0, VecDeque::new()));
 static PLANS: OnceLock<RwLock<HashMap<String, Json>>> = OnceLock::new();
 static COURBES: OnceLock<Mutex<HashMap<Uuid, VecDeque<PointCourbe>>>> = OnceLock::new();
 
@@ -632,6 +638,83 @@ impl Block for Plan {
     }
 }
 
+/// Remet un déclencheur aux blocs `Declencheur` du programme.
+pub fn declencher(programme: &str, declencheur: Json) {
+    let mut d = verrou(&DECLENCHEMENTS);
+    d.0 += 1;
+    let n = d.0;
+    d.1.push_back((n, programme.to_string(), declencheur));
+    if d.1.len() > 64 {
+        d.1.pop_front();
+    }
+}
+
+/// Impulsion d'une seconde à chaque déclencheur de l'automatisme (page de ses réglages, carte
+/// « Déclencheurs » : appui de bouton, valeur d'un objet comme une présence, heure, soleil,
+/// intervalle). `filtre` : vide pour tous, sinon seulement ceux de ce type (`evenement`, `etat`,
+/// `heure`, `soleil`, `intervalle`), de ce rôle ou de ce geste. `type`, `geste`, `crans` et
+/// `valeur` décrivent le dernier.
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Declencheur {
+    #[input(kind = "Str")]
+    pub filtre: InputImpl,
+    #[output(kind = "Bool")]
+    pub impulsion: OutputImpl,
+    #[output(name = "type", kind = "Str")]
+    pub genre: OutputImpl,
+    #[output(kind = "Str")]
+    pub geste: OutputImpl,
+    #[output(kind = "Number")]
+    pub crans: OutputImpl,
+    #[output(kind = "Str")]
+    pub valeur: OutputImpl,
+    /// Numéro du dernier déclencheur vu ; ceux d'avant le chargement ne comptent pas.
+    vu: Option<u64>,
+    fin_ms: u64,
+}
+
+impl Block for Declencheur {
+    async fn execute(&mut self) {
+        let Some(vu) = self.vu else {
+            self.vu = Some(verrou(&DECLENCHEMENTS).0);
+            self.impulsion.set(false.into());
+            return;
+        };
+        self.wait_on_inputs(scrutation(SCRUTATION / 2)).await;
+        if self.fin_ms > 0 {
+            if maintenant_ms() >= self.fin_ms {
+                self.fin_ms = 0;
+                self.impulsion.set(false.into());
+            }
+            // Le suivant attend un passage à faux : chacun fait un front.
+            return;
+        }
+        let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
+        let filtre = chaine(self.filtre.value()).unwrap_or_default().trim().to_string();
+        let suivant = verrou(&DECLENCHEMENTS).1.iter().find(|(n, p, d)| {
+            *n > vu
+                && *p == programme
+                && (filtre.is_empty() || ["type", "objet", "geste"].iter().any(|c| d.get(c).and_then(Json::as_str) == Some(filtre.as_str())))
+        }).cloned();
+        let Some((n, _, d)) = suivant else { return };
+        self.vu = Some(n);
+        let texte = |c: &str| d.get(c).and_then(Json::as_str).map_or(Value::Null, Value::from);
+        self.genre.set(texte("type"));
+        self.geste.set(texte("geste"));
+        self.crans.set(d.get("crans").and_then(Json::as_f64).map_or(Value::Null, Value::from));
+        self.valeur.set(match d.get("valeur") {
+            None | Some(Json::Null) => Value::Null,
+            Some(Json::String(s)) => Value::from(s.as_str()),
+            Some(v) => Value::from(v.to_string()),
+        });
+        self.fin_ms = maintenant_ms() + APPUI_MS;
+        self.impulsion.set(true.into());
+    }
+}
+
 /// Une action remise au service sur un front de `declencher` (`front` : `montant`, par
 /// défaut, ou `descendant`). `objet` : rôle de l'automatisme ou identifiant ; `action` et
 /// `valeur` comme dans les graphes ; `forcer` : envoyer même si l'objet est déjà dans l'état
@@ -706,6 +789,87 @@ impl Block for Action {
             "action": chaine(self.action.value()),
             "valeur": self.valeur.value().map_or(Json::Null, vers_json),
             "forcer": booleen(self.forcer.value()).unwrap_or(false),
+        });
+        let declencheur = json!({
+            "type": "programme", "bloc": self.id().to_string(),
+            "front": if descendant { "descendant" } else { "montant" },
+        });
+        let m = Message::Programme { id: programme.clone(), actions: vec![action], declencheur };
+        match remettre(m) {
+            Ok(()) => {
+                self.n += 1;
+                self.envois.set((self.n as f64).into());
+            }
+            Err(e) => tracing::warn!("programme {programme} : action non remise au service ({e})"),
+        }
+    }
+}
+
+/// Un ordre à l'enceinte, remis au service sur un front de `declencher` comme par `Action`.
+/// `action` : `jouer` (avec `liste`), `arreter`, `volume`, `pause`, `reprendre`, `basculer`,
+/// `suivant` ou `precedent`. `liste` : nom d'une liste, ou `mix`, `favoris`, `heure`, `redecouvrir`,
+/// `jamais`. `volume` : 0 à la limite du service. `duree_min` : montée ou baisse progressive (min).
+#[block]
+#[derive(BlockProps, Debug)]
+#[library = "santuario"]
+#[category = "santuario"]
+pub struct Musique {
+    #[input(kind = "Bool")]
+    pub declencher: InputImpl,
+    #[input(kind = "Str")]
+    pub objet: InputImpl,
+    #[input(kind = "Str")]
+    pub action: InputImpl,
+    #[input(kind = "Str")]
+    pub liste: InputImpl,
+    #[input(kind = "Number")]
+    pub volume: InputImpl,
+    #[input(kind = "Number")]
+    pub duree_min: InputImpl,
+    #[input(kind = "Str")]
+    pub front: InputImpl,
+    #[output(kind = "Number")]
+    pub envois: OutputImpl,
+    prev: Option<bool>,
+    debut_ms: u64,
+    n: u64,
+}
+
+impl Block for Musique {
+    async fn execute(&mut self) {
+        if self.debut_ms == 0 {
+            self.debut_ms = maintenant_ms();
+            self.envois.set(0.0.into());
+            if let Some(EtatBloc::Front { prev }) = lire_etat(self.id()) {
+                self.prev = prev;
+            }
+        }
+        let fin_demarrage = self.debut_ms + DEMARRAGE_MS.load(Ordering::Relaxed);
+        let reste_ms = fin_demarrage.saturating_sub(maintenant_ms());
+        let attente = if reste_ms > 0 { Duration::from_millis(reste_ms.clamp(50, 5_000)) } else { Duration::from_secs(5) };
+        self.wait_on_inputs(attente).await;
+        if maintenant_ms() < fin_demarrage || !ARME.load(Ordering::Relaxed) {
+            return;
+        }
+        let descendant = chaine(self.front.value()).as_deref() == Some("descendant");
+        let (front, prev) = front_action(self.prev, booleen(self.declencher.value()), descendant);
+        if prev != self.prev {
+            self.prev = prev;
+            ecrire_etat(self.id(), EtatBloc::Front { prev });
+        }
+        if !front {
+            return;
+        }
+        let Some(programme) = verrou(proprietaires()).get(self.id()).cloned() else { return };
+        let action = json!({
+            "objet": chaine(self.objet.value()),
+            "action": chaine(self.action.value()),
+            "valeur": {
+                "liste": chaine(self.liste.value()),
+                "volume": nombre(self.volume.value()),
+                "duree_min": nombre(self.duree_min.value()),
+            },
+            "forcer": false,
         });
         let declencheur = json!({
             "type": "programme", "bloc": self.id().to_string(),
@@ -1787,6 +1951,8 @@ pub(crate) fn enregistrer_blocs() -> Result<(), String> {
         e("Entree", registry::register::<Entree>())?;
         e("Plan", registry::register::<Plan>())?;
         e("Action", registry::register::<Action>())?;
+        e("Declencheur", registry::register::<Declencheur>())?;
+        e("Musique", registry::register::<Musique>())?;
         e("Notification", registry::register::<Notification>())?;
         e("Decision", registry::register::<Decision>())?;
         e("Publication", registry::register::<Publication>())?;
@@ -1879,6 +2045,7 @@ const ENTREES_REQUISES: &[(&str, &str, &[&str])] = &[
     ("santuario", "OneShotP", &["in", "width"]),
     ("santuario", "DeadbandP", &["in", "high", "low"]),
     ("santuario", "Action", &["declencher"]),
+    ("santuario", "Musique", &["declencher"]),
     ("santuario", "Notification", &["declencher", "message"]),
     ("santuario", "Decision", &["valeur"]),
     ("santuario", "Publication", &["valeur"]),
@@ -1915,7 +2082,7 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
                 }
             }
         }
-        if lib == "santuario" && (nom == "Entree" || nom == "Action") {
+        if lib == "santuario" && matches!(nom, "Entree" | "Action" | "Musique") {
             if cibles.iter().any(|(t, broche)| t == k && broche == "objet") {
                 return Err(format!("bloc « {} » : « objet » doit être fixe, pas relié", nom_bloc(b, k)));
             }
@@ -1979,6 +2146,10 @@ pub fn analyser(p: &Json, meta: &Meta) -> Result<Vec<Uuid>, String> {
                 }
             }
         }
+    }
+    let ecoute = |b: &Json| b.get("name").and_then(Json::as_str) == Some("Declencheur");
+    if meta.etat == Etat::Actif && !meta.declencheurs.is_empty() && !blocs.values().any(ecoute) {
+        return Err("l'automatisme a des déclencheurs, mais le programme n'a pas de bloc « Déclencheur » pour les recevoir".into());
     }
     for l in prog.links.values() {
         for (u, sens) in [(&l.source_block_uuid, "source"), (&l.target_block_uuid, "cible")] {
@@ -3308,6 +3479,67 @@ mod tests {
         objet("matter:94", json!({"occupied": false, "illuminance_lx": 250.0}));
         assert_eq!(suivante(&mut rx, Duration::from_secs(6)).await, off(), "départ : extinction");
         lm.arreter("modele-presence").await;
+    }
+
+    /// Modèles musicaux : muets au chargement ; un déclencheur ou le bouton de l'éditeur part
+    /// une fois avec les réglages des curseurs ; la minuterie arrête à sa fin.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn modeles_musique_en_service() {
+        async fn suivante(rx: &mut mpsc::Receiver<Message>, prog: &str, duree: Duration) -> Option<Json> {
+            let fin = tokio::time::Instant::now() + duree;
+            loop {
+                match tokio::time::timeout_at(fin, rx.recv()).await.ok()? {
+                    Some(Message::Programme { id, actions, .. }) if id == prog => return Some(actions[0].clone()),
+                    Some(_) => continue,
+                    None => return None,
+                }
+            }
+        }
+        fixer_demarrage_ms(0);
+        armer();
+        let mut rx = canal().lock().await;
+        let lm = MoteurLm::demarrer().unwrap();
+        let charger = |texte: &str| {
+            let f: Json = serde_json::from_str(texte).unwrap();
+            let mut m: Meta = serde_json::from_value(f["santuario"].clone()).unwrap();
+            m.objets.insert("enceinte".into(), "musique:essai".into());
+            m.etat = Etat::Actif;
+            (f["programme"].clone(), m)
+        };
+        objet("musique:essai", json!({"lecture": false, "volume": 5}));
+        let (p, m) = charger(include_str!("../exemples/modele-musique-montee.json"));
+        let blocs = analyser(&p, &m).unwrap();
+        lm.charger("essai-montee", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        assert_eq!(suivante(&mut rx, "essai-montee", Duration::from_millis(2000)).await, None, "rien au chargement");
+        declencher("autre-programme", json!({"type": "heure", "a": "07:00"}));
+        declencher("essai-montee", json!({"type": "evenement", "objet": "bouton", "geste": "appui"}));
+        let a = suivante(&mut rx, "essai-montee", Duration::from_secs(4)).await.expect("déclencheur");
+        assert_eq!((a["action"].as_str(), a["valeur"].clone()), (Some("jouer"), json!({"liste": "mix", "volume": 8.0, "duree_min": 10.0})));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        objet("musique:essai", json!({"lecture": true, "volume": 5}));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        declencher("essai-montee", json!({"type": "heure", "a": "07:00"}));
+        assert_eq!(suivante(&mut rx, "essai-montee", Duration::from_millis(2500)).await, None, "musique déjà en cours");
+        lm.arreter("essai-montee").await;
+
+        let (mut p, m) = charger(include_str!("../exemples/modele-musique-sommeil.json"));
+        let mut bouton = None;
+        for (k, b) in p["blocks"].as_object_mut().unwrap() {
+            if b["label"] == "Arrêter après" {
+                b["editor"]["widget"]["config"]["value"] = json!(1500.0 / 60_000.0); // 1,5 s pour l'essai
+            }
+            if b["name"] == "Button" {
+                bouton = Uuid::parse_str(k).ok();
+            }
+        }
+        let blocs = analyser(&p, &m).unwrap();
+        lm.charger("essai-sommeil", preparer(&p, &m.objets), blocs, Vec::new(), Vec::new()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        ecrire_consigne(&bouton.unwrap(), "Button", json!(true));
+        assert_eq!(suivante(&mut rx, "essai-sommeil", Duration::from_millis(1200)).await, None, "minuterie en cours");
+        let a = suivante(&mut rx, "essai-sommeil", Duration::from_secs(5)).await.expect("fin de la minuterie");
+        assert_eq!((a["action"].as_str(), a["valeur"]["duree_min"].clone()), (Some("arreter"), json!(5.0)));
+        lm.arreter("essai-sommeil").await;
     }
 
     #[test]

@@ -26,6 +26,7 @@ describe('catalogue des objets', () => {
     expect(actionsPour({ id: 'matter:21', nom: 'B', genre: 'prise', source: 'matter', etat: {} })).toEqual(['on', 'off', 'toggle']);
     expect(actionsPour({ id: 'matter:2', nom: 'L', genre: 'lampe', source: 'matter', etat: {} })).toContain('brightness');
     expect(actionsPour({ id: 'toshiba:x', nom: 'T', genre: 'climat', source: 'mqtt', etat: {} })).toEqual([]);
+    expect(actionsPour({ id: 'musique:enceinte', nom: 'E', genre: 'enceinte', source: 'musique', etat: {} })).toContain('jouer');
     expect(actionsPour({ id: 'x:y', nom: 'P', genre: 'prise', source: 'mqtt', etat: {} })).toEqual([]);
   });
 });

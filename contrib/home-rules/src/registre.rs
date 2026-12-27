@@ -183,6 +183,14 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
             m("Irradiance", N, Some(WattParM2), &["sensor", "irradiance", "weather", "outside"])
         }
 
+        ("musique", "lecture") => m("Musique en cours", B, None, &["sensor"]),
+        ("musique", "etat") => m("État de l'enceinte", T, None, &["sensor"]),
+        ("musique", "volume") => m("Volume", N, None, &["sensor"]),
+        ("musique", "volume_max") => m("Volume maximal", N, None, &["sensor", "diag"]),
+        ("musique", "titre") => m("Titre en cours", T, None, &["sensor"]),
+        ("musique", "artiste") => m("Artiste en cours", T, None, &["sensor"]),
+        ("musique", "erreur") => m("Panne du dernier ordre", T, None, &["sensor", "diag"]),
+
         // Toutes familles (Matter surtout).
         (_, "power_w") => m("Puissance", N, Some(Watt), &["sensor", "power", "elec"]),
         (_, "energy_kwh") => m("Énergie cumulée", N, Some(KilowattHeure), &["sensor", "energy", "elec", "meter"]),
@@ -492,7 +500,7 @@ impl Contexte<'_> {
         let commandable = self.config.controle.proprietaire.contains(&o.id);
         let protege = self.config.controle.proteges.contains(&o.id);
         let (maj, fraicheur_s) = match o.source {
-            "matter" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
+            "matter" | "musique" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
             "ble" => (ModeMaj::Periodique, FRAICHEUR_BLE_S),
             _ => (ModeMaj::Periodique, FRAICHEUR_MQTT_S),
         };
@@ -545,6 +553,22 @@ impl Contexte<'_> {
                         let role = if cle == "on" { "cmd" } else { "sp" };
                         etiquettes.retain(|e| e != "sensor");
                         etiquettes.insert(0, role.into());
+                        commande = Some(Commande {
+                            proprietaire: Service::HomeRules,
+                            protege,
+                            actions: actions.iter().map(|a| a.to_string()).collect(),
+                        });
+                    }
+                }
+                "musique" => {
+                    let actions: &[&str] = match cle.as_str() {
+                        "lecture" => &["jouer", "arreter", "pause", "reprendre", "basculer", "suivant", "precedent"],
+                        "volume" => &["volume"],
+                        _ => &[],
+                    };
+                    if commandable && !actions.is_empty() {
+                        etiquettes.retain(|e| e != "sensor");
+                        etiquettes.insert(0, if cle == "volume" { "sp" } else { "cmd" }.into());
                         commande = Some(Commande {
                             proprietaire: Service::HomeRules,
                             protege,

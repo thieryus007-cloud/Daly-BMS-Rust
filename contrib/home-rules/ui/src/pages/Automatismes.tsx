@@ -1047,7 +1047,6 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           },
           {
             title: 'Déclencheurs',
-            hidden: programmes,
             render: (_, a) =>
               a.declencheurs.length ? (
                 <ul className="hr-liste">

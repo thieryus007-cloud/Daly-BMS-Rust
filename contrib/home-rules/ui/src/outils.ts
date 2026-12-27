@@ -118,6 +118,7 @@ export const GENRES: Record<string, { nom: string; icone: string }> = {
   irradiance: { nom: 'Irradiance', icone: '🌤️' },
   'chauffe-eau': { nom: 'Chauffe-eau', icone: '🚿' },
   energie: { nom: 'Énergie', icone: '⚡' },
+  enceinte: { nom: 'Enceinte', icone: '🎵' },
   autre: { nom: 'Autre', icone: '•' },
 };
 
@@ -127,12 +128,16 @@ export const genre = (g: string) => GENRES[g] ?? { nom: g, icone: '•' };
 export function actionsPour(o?: Pick<Objet, 'genre' | 'genres'>): string[] {
   if (!o) return ACTIONS;
   const g = [o.genre, ...(o.genres ?? [])];
+  if (g.includes('enceinte')) return ACTIONS_MUSIQUE;
   if (g.includes('lampe')) return ACTIONS;
   if (g.includes('prise')) return ['on', 'off', 'toggle'];
   return [];
 }
 
 export const ACTIONS = ['on', 'off', 'toggle', 'brightness', 'color_temp', 'color'];
+
+/** Ordres à l'enceinte (musique.rs du service). */
+export const ACTIONS_MUSIQUE = ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent'];
 
 export const NOMS_ACTIONS: Record<string, string> = {
   on: 'allumer',
@@ -141,6 +146,14 @@ export const NOMS_ACTIONS: Record<string, string> = {
   brightness: 'luminosité (%)',
   color_temp: 'température (K)',
   color: 'couleur',
+  jouer: 'jouer une liste',
+  arreter: 'arrêter en douceur',
+  volume: 'volume',
+  pause: 'pause',
+  reprendre: 'reprendre',
+  basculer: 'lecture ou pause',
+  suivant: 'titre suivant',
+  precedent: 'titre précédent',
 };
 
 export const GESTES = [

@@ -25,6 +25,7 @@ passerelle = "http://127.0.0.1:8091"   # API locale de matter-gateway
 proprietaire = [
   "matter:2", "matter:6", "matter:7", "matter:18", "matter:19", "matter:26",   # lampes
   "matter:3", "matter:8", "matter:21", "matter:22", "matter:23", "matter:24", "matter:25",  # prises
+  "musique:enceinte",   # enceinte (contrib/musique) : volume limité par ce service
 ]
 # Jamais éteints par un automatisme (off, toggle refusés) : Frigo 3, P3 congélateur.
 proteges = ["matter:8", "matter:25"]

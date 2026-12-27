@@ -104,7 +104,7 @@
   // ── Choix dans une liste : objet (rôle), clé, action, front, appareil ──────────────
   const estObjet = $derived(
     block.desc.lib === 'santuario' &&
-      (block.desc.name === 'Entree' || block.desc.name === 'Action' || block.desc.name === 'Decision'),
+      ['Entree', 'Action', 'Musique', 'Decision'].includes(block.desc.name),
   );
 
   /** Objet du catalogue désigné par la broche `objet` (rôle, ou identifiant direct). */
@@ -141,7 +141,11 @@
       });
       const pris = new Set(Object.values(model.roles));
       const autres = catalogue.objets
-        .filter((o) => !pris.has(o.id) && (block.desc.name === 'Entree' || actionsPour(o).length))
+        .filter(
+          (o) =>
+            !pris.has(o.id) &&
+            (block.desc.name === 'Entree' || (actionsPour(o).length && (block.desc.name !== 'Musique' || o.source === 'musique'))),
+        )
         .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
         .map((o) => ({ valeur: `@${o.id}`, libelle: `${genreObjet(o.genre).icone} ${o.nom}`, detail: 'nouveau rôle' }));
       return { titre: 'Rôle (objet) du bloc', options: [...roles, ...autres] };
@@ -153,14 +157,14 @@
         options: o ? composants(o.etat).map((c) => ({ valeur: c.cle, libelle: c.cle, detail: court(c.valeur) })) : [],
       };
     }
-    if (nom === 'action' && block.desc.name === 'Action') {
+    if (nom === 'action' && (block.desc.name === 'Action' || block.desc.name === 'Musique')) {
       const a = o ? actionsPour(o) : Object.keys(NOMS_ACTIONS);
       return {
         titre: o && !a.length ? `${o.nom} : lecture seule` : 'Action',
         options: a.map((x) => ({ valeur: x, libelle: x, detail: NOMS_ACTIONS[x] })),
       };
     }
-    if (nom === 'front' && block.desc.name === 'Action') {
+    if (nom === 'front' && (block.desc.name === 'Action' || block.desc.name === 'Musique')) {
       return {
         titre: 'Front de « declencher »',
         options: [

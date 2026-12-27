@@ -301,8 +301,8 @@ impl Config {
         let ids = self.objets_mqtt.iter().map(|o| o.id.as_str()).chain(self.mppt.as_ref().map(|m| m.id.as_str()));
         for id in ids {
             anyhow::ensure!(
-                !id.is_empty() && !id.starts_with("matter:") && !id.starts_with("ble:"),
-                "objet MQTT « {id} » : identifiant vide ou réservé aux passerelles (matter:, ble:)"
+                !id.is_empty() && !id.starts_with("matter:") && !id.starts_with("ble:") && !id.starts_with(crate::musique::FAMILLE),
+                "objet MQTT « {id} » : identifiant vide ou réservé aux passerelles (matter:, ble:, musique:)"
             );
             anyhow::ensure!(vus.insert(id), "objet MQTT « {id} » décrit deux fois");
         }

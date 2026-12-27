@@ -543,6 +543,9 @@ pub async fn rejouer(p: Preparation, daly: &str, periode: Periode) -> Result<Val
     if let Some(a) = r.get_mut("avertissements").and_then(Value::as_array_mut) {
         avertissements.extend(a.drain(..).filter_map(|x| x.as_str().map(str::to_string)));
     }
+    if !p.a.meta.declencheurs.is_empty() {
+        avertissements.push("déclencheurs du programme (bouton, heure…) non rejoués : ses blocs « Déclencheur » sont restés muets".into());
+    }
     r["avertissements"] = json!(avertissements);
     r["couverture"] = json!(couverture);
     r["objets_partages"] = json!(p.autres);

@@ -123,7 +123,7 @@ export function usagesRole(role: string): number {
   let n = 0;
   for (const { value: b } of blockInstances.values()) {
     if (b.desc.lib !== 'santuario') continue;
-    if ((b.desc.name === 'Entree' || b.desc.name === 'Action') && b.inputs['objet']?.value === role) n++;
+    if (['Entree', 'Action', 'Musique'].includes(b.desc.name) && b.inputs['objet']?.value === role) n++;
     if (b.desc.name === 'Decision' && b.inputs['appareil']?.value === role) n++;
     if (b.desc.name === 'DecisionTable') {
       const l = String(b.inputs['objets']?.value ?? '').split(',').map((x) => x.trim());

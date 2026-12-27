@@ -239,8 +239,8 @@ pub fn analyser(contenu: Value) -> Result<Automatisme, String> {
         if o.contains_key("nodes") || o.contains_key("edges") {
             return Err("un fichier contient un graphe (« nodes », « edges ») ou un programme, pas les deux".into());
         }
-        if !meta.declencheurs.is_empty() {
-            return Err("un programme tourne en continu : pas de « declencheurs »".into());
+        for d in &meta.declencheurs {
+            verifier_declencheur(&meta, d)?;
         }
         if !meta.tests.is_empty() {
             return Err("cas de test d'un programme : pas encore pris en charge (horloge simulée, F13)".into());
@@ -500,7 +500,11 @@ mod tests {
         assert_ne!(analyser(g).unwrap().empreinte, a.empreinte);
         let mut g = f.clone();
         g["santuario"]["declencheurs"] = json!([{"type": "intervalle", "secondes": 5}]);
-        assert!(analyser(g).unwrap_err().contains("continu"));
+        assert_eq!(analyser(g.clone()).unwrap().empreinte, a.empreinte, "un déclencheur ne recharge pas le programme");
+        g["santuario"]["etat"] = json!("actif");
+        assert!(analyser(g.clone()).unwrap_err().contains("bloc « Déclencheur »"));
+        g["santuario"]["declencheurs"] = json!([{"type": "evenement", "objet": "bouton"}]);
+        assert!(analyser(g).unwrap_err().contains("non défini"));
         let mut g = f;
         g["nodes"] = json!([]);
         assert!(analyser(g).unwrap_err().contains("pas les deux"));

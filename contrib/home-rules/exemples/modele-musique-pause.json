@@ -1,0 +1,352 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "cas",
+      "type": "switchNode",
+      "name": "Que faire ?",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "reprise",
+            "condition": "declencheur.type == \"minuterie\"",
+            "isDefault": false
+          },
+          {
+            "id": "pause",
+            "condition": "objets.enceinte.lecture == true",
+            "isDefault": false
+          },
+          {
+            "id": "prolonger",
+            "condition": "variables.en_pause == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "attendue",
+      "type": "switchNode",
+      "name": "Reprise attendue ?",
+      "position": {
+        "x": 580,
+        "y": 40
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "variables.en_pause == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "oublier",
+      "type": "customNode",
+      "name": "Pause finie",
+      "position": {
+        "x": 860,
+        "y": 40
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_pause",
+          "valeur": false
+        }
+      }
+    },
+    {
+      "id": "reprendre",
+      "type": "customNode",
+      "name": "Reprendre",
+      "position": {
+        "x": 1140,
+        "y": 40
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "reprendre"
+        }
+      }
+    },
+    {
+      "id": "retenir",
+      "type": "customNode",
+      "name": "Retenir la pause",
+      "position": {
+        "x": 580,
+        "y": 160
+      },
+      "content": {
+        "kind": "variable",
+        "config": {
+          "nom": "en_pause",
+          "valeur": true
+        }
+      }
+    },
+    {
+      "id": "attendre",
+      "type": "customNode",
+      "name": "Reprise dans 2 min",
+      "position": {
+        "x": 860,
+        "y": 160
+      },
+      "content": {
+        "kind": "minuterie",
+        "config": {
+          "id": "reprise",
+          "dans_s": 120
+        }
+      }
+    },
+    {
+      "id": "pause",
+      "type": "customNode",
+      "name": "Pause",
+      "position": {
+        "x": 1140,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "pause"
+        }
+      }
+    },
+    {
+      "id": "attendre2",
+      "type": "customNode",
+      "name": "Encore 2 min",
+      "position": {
+        "x": 580,
+        "y": 280
+      },
+      "content": {
+        "kind": "minuterie",
+        "config": {
+          "id": "reprise",
+          "dans_s": 120
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1420,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "cas"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "cas",
+      "targetId": "attendue",
+      "sourceHandle": "reprise"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "attendue",
+      "targetId": "oublier",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "oublier",
+      "targetId": "reprendre"
+    },
+    {
+      "id": "e5",
+      "type": "edge",
+      "sourceId": "reprendre",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e6",
+      "type": "edge",
+      "sourceId": "cas",
+      "targetId": "retenir",
+      "sourceHandle": "pause"
+    },
+    {
+      "id": "e7",
+      "type": "edge",
+      "sourceId": "retenir",
+      "targetId": "attendre"
+    },
+    {
+      "id": "e8",
+      "type": "edge",
+      "sourceId": "attendre",
+      "targetId": "pause"
+    },
+    {
+      "id": "e9",
+      "type": "edge",
+      "sourceId": "pause",
+      "targetId": "sortie"
+    },
+    {
+      "id": "e10",
+      "type": "edge",
+      "sourceId": "cas",
+      "targetId": "attendre2",
+      "sourceHandle": "prolonger"
+    },
+    {
+      "id": "e11",
+      "type": "edge",
+      "sourceId": "attendre2",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-musique-pause",
+    "nom": "Musique : pause, puis reprise",
+    "description": "Le déclencheur met la musique en pause ; elle reprend 2 min après (délai à changer dans les deux minuteries). Un nouveau déclencheur pendant l'attente la prolonge. Une musique déjà arrêtée n'est jamais relancée. Par exemple : sonnette, portail, appel. Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "musique en cours : pause",
+        "entree": {
+          "declencheur": {
+            "type": "etat"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "pause"
+            }
+          ],
+          "variables": {
+            "en_pause": true
+          }
+        }
+      },
+      {
+        "nom": "fin de l'attente : reprise",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "reprise"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          },
+          "variables": {
+            "en_pause": true
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "reprendre"
+            }
+          ],
+          "variables": {
+            "en_pause": false
+          }
+        }
+      },
+      {
+        "nom": "nouveau déclencheur pendant l'attente : prolongée",
+        "entree": {
+          "declencheur": {
+            "type": "etat"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          },
+          "variables": {
+            "en_pause": true
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "silence au départ : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat"
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

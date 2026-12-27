@@ -1,0 +1,220 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "duree",
+      "type": "decisionTableNode",
+      "name": "Durée de la baisse",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Baisse (min)",
+            "field": "baisse_min"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": ">= 21",
+            "o0": "10"
+          },
+          {
+            "_id": "r1",
+            "i0": "< 7",
+            "o0": "10"
+          },
+          {
+            "_id": "r2",
+            "i0": "",
+            "o0": "0.5"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "en_cours",
+      "type": "switchNode",
+      "name": "Musique en cours ?",
+      "position": {
+        "x": 680,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "objets.enceinte.lecture == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "arreter",
+      "type": "customNode",
+      "name": "Baisser puis arrêter",
+      "position": {
+        "x": 960,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "arreter",
+          "valeur": "{{ {duree_min: baisse_min} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1240,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "duree"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "duree",
+      "targetId": "en_cours"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "en_cours",
+      "targetId": "arreter",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "arreter",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-musique-arret",
+    "nom": "Musique : arrêt en douceur",
+    "description": "Le déclencheur baisse le volume jusqu'au silence, met en pause, puis remet le volume d'avant pour la fois suivante. La table donne la durée selon l'heure. Par exemple : maison vide, coucher, porte qui se ferme. Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "en journée : 30 s",
+        "entree": {
+          "maintenant": {
+            "heure": 15
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "arreter",
+              "valeur": {
+                "duree_min": 0.5
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "le soir : 10 min",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "arreter",
+              "valeur": {
+                "duree_min": 10
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "silence : rien",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

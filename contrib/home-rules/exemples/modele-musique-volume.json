@@ -1,0 +1,246 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "limite",
+      "type": "decisionTableNode",
+      "name": "Limite du moment",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Volume limite",
+            "field": "limite"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "[7..9)",
+            "o0": "8"
+          },
+          {
+            "_id": "r1",
+            "i0": "[9..21)",
+            "o0": "15"
+          },
+          {
+            "_id": "r2",
+            "i0": "[21..23)",
+            "o0": "7"
+          },
+          {
+            "_id": "r3",
+            "i0": "",
+            "o0": "4"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "trop",
+      "type": "switchNode",
+      "name": "Trop fort ?",
+      "position": {
+        "x": 680,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "objets.enceinte.lecture == true and (objets.enceinte.volume ?? 0) > limite",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "baisser",
+      "type": "customNode",
+      "name": "Ramener à la limite",
+      "position": {
+        "x": 960,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "volume",
+          "valeur": "{{ {volume: limite, duree_min: 1} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1240,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "limite"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "limite",
+      "targetId": "trop"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "trop",
+      "targetId": "baisser",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "baisser",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-musique-volume",
+    "nom": "Musique : volume limité selon l'heure",
+    "description": "Le déclencheur compare le volume à la limite du moment, donnée par la table, et le ramène doucement dessous s'il la dépasse. Il ne monte jamais le volume. Par exemple : à 21 h, puis à chaque changement de volume. Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "22 h, volume 12 : ramené à 7",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 12,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "volume",
+              "valeur": {
+                "volume": 7,
+                "duree_min": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "22 h, volume 5 : rien",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 5,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "minuit, volume 6 : ramené à 4",
+        "entree": {
+          "maintenant": {
+            "heure": 0
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 6,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "volume",
+              "valeur": {
+                "volume": 4,
+                "duree_min": 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "silence : rien",
+        "entree": {
+          "maintenant": {
+            "heure": 22
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 12,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

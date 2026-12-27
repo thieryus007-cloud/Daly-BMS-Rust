@@ -185,7 +185,7 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
   else if (!modeZone && cible.objet?.protege && (action === 'off' || action === 'toggle'))
     alerte = 'objet protégé : off et toggle refusés';
   else if (!modeZone && config.objet && !cible.id && !String(config.objet).includes('{{')) alerte = `rôle « ${config.objet} » non défini`;
-  else if (action && !actions.includes(action)) alerte = `action « ${action} » impossible sur cet objet`;
+  else if (action && !action.includes('{{') && !actions.includes(action)) alerte = `action « ${action} » impossible sur cet objet`;
 
   return (
     <Coquille
@@ -230,6 +230,7 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
             options={[
               { value: 'lampe', label: '💡 lampes' },
               { value: 'prise', label: '🔌 prises' },
+              { value: 'enceinte', label: '🎵 enceintes' },
             ]}
           />
         </>
@@ -243,7 +244,7 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
       <Select
         size="small"
         value={action}
-        onChange={(v) => maj({ action: v, valeur: v === 'brightness' || v === 'color_temp' || v === 'color' ? config.valeur : undefined })}
+        onChange={(v) => maj({ action: v, valeur: ['brightness', 'color_temp', 'color', 'jouer', 'volume', 'arreter'].includes(v) ? config.valeur : undefined })}
         disabled={disabled}
         style={{ width: '100%' }}
         placeholder="choisir"
@@ -257,6 +258,29 @@ const NoeudCommande: React.FC<PropsNoeud> = (p) => {
             onChange={(v) => maj({ valeur: v })}
             disabled={disabled}
             placeholder={action === 'brightness' ? '{{ niveau }} ou 50' : '2700'}
+          />
+        </>
+      )}
+      {(action === 'jouer' || action === 'volume' || action === 'arreter') && (
+        <>
+          <Etiquette>
+            {action === 'jouer'
+              ? 'Liste (mix, favoris, heure, redecouvrir, jamais, ou son nom), ou ordre complet'
+              : action === 'volume'
+                ? 'Volume, ou volume et durée'
+                : 'Durée de la baisse en minutes (vide : tout de suite)'}
+          </Etiquette>
+          <ChampTexte
+            value={config.valeur}
+            onChange={(v) => maj({ valeur: v })}
+            disabled={disabled}
+            placeholder={
+              action === 'jouer'
+                ? 'mix ou {{ {liste: "mix", volume: 8, duree_min: 10} }}'
+                : action === 'volume'
+                  ? '8 ou {{ {volume: 8, duree_min: 5} }}'
+                  : '5'
+            }
           />
         </>
       )}

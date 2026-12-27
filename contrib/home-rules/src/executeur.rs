@@ -13,6 +13,7 @@ use crate::config::Config;
 pub struct Executeur {
     http: reqwest::Client,
     passerelle: String,
+    musique: String,
     telegram: Option<SecretTelegram>,
 }
 
@@ -37,6 +38,7 @@ impl Executeur {
         Ok(Self {
             http: reqwest::Client::builder().timeout(Duration::from_secs(8)).build()?,
             passerelle: config.matter.passerelle.trim_end_matches('/').to_string(),
+            musique: config.socle.musique.trim_end_matches('/').to_string(),
             telegram,
         })
     }
@@ -60,17 +62,18 @@ impl Executeur {
     }
 
     pub async fn commander(&self, objet: &str, action: &str, valeur: &Value) -> Result<(), String> {
+        if objet.starts_with(crate::musique::FAMILLE) {
+            let mut corps = valeur.as_object().cloned().unwrap_or_default();
+            corps.insert("action".into(), json!(action));
+            let url = format!("{}/api/v1/musique/ordre", self.musique);
+            let r = self.http.post(url).header("X-Santuario", "1").json(&corps).send().await.map_err(|e| format!("musique : {e}"))?;
+            return verifier_reponse("musique", r).await;
+        }
         let node = objet.strip_prefix("matter:").ok_or_else(|| format!("{objet} : pas un appareil Matter"))?;
         let corps = Self::corps_matter(action, valeur)?;
         let url = format!("{}/api/nodes/{node}/command", self.passerelle);
         let r = self.http.post(url).json(&corps).send().await.map_err(|e| format!("passerelle : {e}"))?;
-        let statut = r.status();
-        if statut.is_success() {
-            Ok(())
-        } else {
-            let texte = r.text().await.unwrap_or_default();
-            Err(format!("passerelle : {statut} {}", texte.chars().take(300).collect::<String>()))
-        }
+        verifier_reponse("passerelle", r).await
     }
 
     pub async fn notifier(&self, message: &str) -> Result<(), String> {
@@ -90,6 +93,15 @@ impl Executeur {
             Err(format!("Telegram : {}", r.status()))
         }
     }
+}
+
+async fn verifier_reponse(qui: &str, r: reqwest::Response) -> Result<(), String> {
+    let statut = r.status();
+    if statut.is_success() {
+        return Ok(());
+    }
+    let texte = r.text().await.unwrap_or_default();
+    Err(format!("{qui} : {statut} {}", texte.chars().take(300).collect::<String>()))
 }
 
 #[cfg(test)]

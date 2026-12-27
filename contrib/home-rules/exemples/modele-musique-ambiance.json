@@ -1,0 +1,303 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 30,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "moment",
+      "type": "decisionTableNode",
+      "name": "Ambiance du moment",
+      "position": {
+        "x": 300,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Heure",
+            "field": "maintenant.heure"
+          },
+          {
+            "id": "i1",
+            "name": "Jour (1 = lundi)",
+            "field": "maintenant.jour"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "o0",
+            "name": "Liste",
+            "field": "liste"
+          },
+          {
+            "id": "o1",
+            "name": "Volume",
+            "field": "volume"
+          },
+          {
+            "id": "o2",
+            "name": "Montée (min)",
+            "field": "montee_min"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r0",
+            "i0": "[7..9)",
+            "i1": "[1..5]",
+            "o0": "\"mix\"",
+            "o1": "7",
+            "o2": "3"
+          },
+          {
+            "_id": "r1",
+            "i0": "[7..10)",
+            "i1": "[6..7]",
+            "o0": "\"favoris\"",
+            "o1": "6",
+            "o2": "5"
+          },
+          {
+            "_id": "r2",
+            "i0": "[7..12)",
+            "i1": "",
+            "o0": "\"mix\"",
+            "o1": "8",
+            "o2": "1"
+          },
+          {
+            "_id": "r3",
+            "i0": "[12..14)",
+            "i1": "",
+            "o0": "\"favoris\"",
+            "o1": "7",
+            "o2": "1"
+          },
+          {
+            "_id": "r4",
+            "i0": "[14..19)",
+            "i1": "",
+            "o0": "\"redecouvrir\"",
+            "o1": "8",
+            "o2": "1"
+          },
+          {
+            "_id": "r5",
+            "i0": "[19..22)",
+            "i1": "",
+            "o0": "\"favoris\"",
+            "o1": "6",
+            "o2": "2"
+          },
+          {
+            "_id": "r6",
+            "i0": "",
+            "i1": "",
+            "o0": "null",
+            "o1": "null",
+            "o2": "null"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "lancer",
+      "type": "switchNode",
+      "name": "À lancer ?",
+      "position": {
+        "x": 680,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "oui",
+            "condition": "liste != null and objets.enceinte.lecture != true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "jouer",
+      "type": "customNode",
+      "name": "Jouer la liste",
+      "position": {
+        "x": 960,
+        "y": 160
+      },
+      "content": {
+        "kind": "appareil.commande",
+        "config": {
+          "objet": "enceinte",
+          "action": "jouer",
+          "valeur": "{{ {liste: liste, volume: volume, duree_min: montee_min} }}"
+        }
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1240,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "moment"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "moment",
+      "targetId": "lancer"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "lancer",
+      "targetId": "jouer",
+      "sourceHandle": "oui"
+    },
+    {
+      "id": "e4",
+      "type": "edge",
+      "sourceId": "jouer",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-musique-ambiance",
+    "nom": "Musique : ambiance selon l'heure",
+    "description": "Le déclencheur lance la musique qui convient au moment : la table donne la liste, le volume et la durée de montée selon l'heure. Rien entre 22 h et 7 h, ni si la musique joue déjà. Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [],
+    "tests": [
+      {
+        "nom": "mardi 8 h : mix, montée de 3 min",
+        "entree": {
+          "maintenant": {
+            "heure": 8,
+            "jour": 2
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "jouer",
+              "valeur": {
+                "liste": "mix",
+                "volume": 7,
+                "duree_min": 3
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "dimanche 9 h : favoris, plus doux",
+        "entree": {
+          "maintenant": {
+            "heure": 9,
+            "jour": 7
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "jouer",
+              "valeur": {
+                "liste": "favoris",
+                "volume": 6,
+                "duree_min": 5
+              }
+            }
+          ]
+        }
+      },
+      {
+        "nom": "musique déjà en cours : rien",
+        "entree": {
+          "maintenant": {
+            "heure": 15,
+            "jour": 3
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": true,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      },
+      {
+        "nom": "nuit : rien",
+        "entree": {
+          "maintenant": {
+            "heure": 23,
+            "jour": 3
+          },
+          "objets": {
+            "enceinte": {
+              "disponible": true,
+              "lecture": false,
+              "volume": 8,
+              "volume_max": 15
+            }
+          }
+        },
+        "attendu": {
+          "actions": []
+        }
+      }
+    ]
+  }
+}

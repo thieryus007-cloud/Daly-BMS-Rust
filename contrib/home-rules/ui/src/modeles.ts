@@ -9,6 +9,14 @@ import humidite from '../../exemples/modele-humidite.json';
 import injoignable from '../../exemples/modele-injoignable.json';
 import maisonVide from '../../exemples/modele-maison-vide.json';
 import muet from '../../exemples/modele-muet.json';
+import musiqueAmbiance from '../../exemples/modele-musique-ambiance.json';
+import musiqueArret from '../../exemples/modele-musique-arret.json';
+import musiqueMontee from '../../exemples/modele-musique-montee.json';
+import musiquePause from '../../exemples/modele-musique-pause.json';
+import musiqueReveil from '../../exemples/modele-musique-reveil.json';
+import musiqueSommeil from '../../exemples/modele-musique-sommeil.json';
+import musiqueTelecommande from '../../exemples/modele-musique-telecommande.json';
+import musiqueVolume from '../../exemples/modele-musique-volume.json';
 import passage from '../../exemples/modele-passage.json';
 import pileFaible from '../../exemples/modele-pile-faible.json';
 import presenceLampe from '../../exemples/modele-presence-lampe.json';
@@ -80,6 +88,20 @@ const descr = (ex: { santuario: { description?: string } }) => ex.santuario.desc
 
 const entree = (x: number, y: number) => ({ id: 'entree', type: 'inputNode', name: 'Entrée', position: { x, y }, content: {} });
 const sortie = (x: number, y: number) => ({ id: 'sortie', type: 'outputNode', name: 'Sortie', position: { x, y }, content: {} });
+
+/** Modèles musicaux : créés sans déclencheur, à ajouter ensuite dans les réglages. */
+const ENCEINTE: RoleModele[] = [{ role: 'enceinte', libelle: 'Enceinte', genre: 'enceinte' }];
+
+/** Programme tiré d'un exemple du dépôt : nouveaux identifiants de blocs, état observation. */
+const depuisProgramme =
+  (ex: unknown): Modele['creer'] =>
+  ({ id, nom, objets }) => {
+    const e = ex as Contenu;
+    return {
+      santuario: { ...e.santuario, id, nom, etat: 'observation', objets },
+      programme: renouvelerUuids(e.programme as ProgrammeLm),
+    } as unknown as Contenu;
+  };
 
 export const MODELES: Modele[] = [
   {
@@ -442,6 +464,12 @@ export const MODELES: Modele[] = [
     liste: true,
     creer: depuisExemple(surplus),
   },
+  { id: 'musique-ambiance', nom: 'Musique : ambiance selon l’heure', description: descr(musiqueAmbiance), roles: ENCEINTE, creer: depuisExemple(musiqueAmbiance) },
+  { id: 'musique-reveil', nom: 'Musique : réveil progressif', description: descr(musiqueReveil), roles: ENCEINTE, creer: depuisExemple(musiqueReveil) },
+  { id: 'musique-arret', nom: 'Musique : arrêt en douceur', description: descr(musiqueArret), roles: ENCEINTE, creer: depuisExemple(musiqueArret) },
+  { id: 'musique-volume', nom: 'Musique : volume limité selon l’heure', description: descr(musiqueVolume), roles: ENCEINTE, creer: depuisExemple(musiqueVolume) },
+  { id: 'musique-pause', nom: 'Musique : pause, puis reprise', description: descr(musiquePause), roles: ENCEINTE, creer: depuisExemple(musiquePause) },
+  { id: 'musique-telecommande', nom: 'Musique : télécommande (bouton ou molette)', description: descr(musiqueTelecommande), roles: ENCEINTE, creer: depuisExemple(musiqueTelecommande) },
 ];
 
 /** Rôle d'une liste d'objets (capteur1…N, prise1…N) d'un modèle à plusieurs objets. */
@@ -477,4 +505,6 @@ export const MODELES_PROGRAMMES: Modele[] = [
         programme: renouvelerUuids(presenceLampe.programme as unknown as ProgrammeLm),
       }) as unknown as Contenu,
   },
+  { id: 'musique-montee', nom: 'Musique : départ progressif (curseurs)', description: descr(musiqueMontee), roles: ENCEINTE, creer: depuisProgramme(musiqueMontee) },
+  { id: 'musique-sommeil', nom: 'Musique : minuterie de sommeil (curseurs)', description: descr(musiqueSommeil), roles: ENCEINTE, creer: depuisProgramme(musiqueSommeil) },
 ];

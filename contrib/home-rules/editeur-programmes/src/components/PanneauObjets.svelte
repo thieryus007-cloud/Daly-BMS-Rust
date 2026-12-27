@@ -55,8 +55,9 @@
   }
 
   function commander(o: Objet, action: string) {
-    const d = descDe('Action');
-    if (!d) return void toast.error('Bloc « Action » absent de la palette du service');
+    const bloc = o.source === 'musique' ? 'Musique' : 'Action';
+    const d = descDe(bloc);
+    if (!d) return void toast.error('Bloc « ' + bloc + ' » absent de la palette du service');
     const role = roleDe(o, roleLibre);
     model
       .addBlock(d, { inputs: { objet: role, action }, label: `${o.nom} : ${NOMS_ACTIONS[action] ?? action}` })

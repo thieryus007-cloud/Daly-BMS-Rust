@@ -1,0 +1,224 @@
+{
+  "programme": {
+    "version": 1,
+    "name": "Musique : minuterie de sommeil (curseurs)",
+    "blocks": {
+      "e2000000-0000-4000-8000-000000000001": {
+        "name": "Declencheur",
+        "lib": "santuario",
+        "label": "Déclencheurs de l'automatisme",
+        "inputs": {
+          "filtre": {
+            "value": null
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "e2000000-0000-4000-8000-000000000002": {
+        "name": "Button",
+        "lib": "santuario",
+        "label": "Démarrer",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 300
+        },
+        "editor": {
+          "widget": {
+            "kind": "Button",
+            "config": {
+              "label": "Démarrer"
+            }
+          }
+        }
+      },
+      "e2000000-0000-4000-8000-000000000003": {
+        "name": "Or",
+        "lib": "core",
+        "label": "Départ demandé",
+        "inputs": {},
+        "position": {
+          "x": 330,
+          "y": 120
+        }
+      },
+      "e2000000-0000-4000-8000-000000000004": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Arrêter après",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 420
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 30,
+              "min": 1,
+              "max": 120,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "e2000000-0000-4000-8000-000000000005": {
+        "name": "Mul",
+        "lib": "core",
+        "label": "minutes → ms",
+        "inputs": {
+          "in1": {
+            "value": 60000
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 420
+        }
+      },
+      "e2000000-0000-4000-8000-000000000006": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Durée de la baisse",
+        "inputs": {},
+        "position": {
+          "x": 0,
+          "y": 540
+        },
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 5,
+              "min": 0,
+              "max": 30,
+              "step": 1,
+              "unit": " min"
+            }
+          }
+        }
+      },
+      "e2000000-0000-4000-8000-000000000007": {
+        "name": "OneShotP",
+        "lib": "santuario",
+        "label": "Minuterie",
+        "inputs": {},
+        "position": {
+          "x": 660,
+          "y": 200
+        }
+      },
+      "e2000000-0000-4000-8000-000000000008": {
+        "name": "Musique",
+        "lib": "santuario",
+        "label": "Baisser puis arrêter",
+        "inputs": {
+          "objet": {
+            "value": "enceinte"
+          },
+          "action": {
+            "value": "arreter"
+          },
+          "front": {
+            "value": "descendant"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 240
+        }
+      },
+      "e2000000-0000-4000-8000-000000000009": {
+        "name": "Led",
+        "lib": "santuario",
+        "label": "Minuterie en cours",
+        "inputs": {},
+        "position": {
+          "x": 990,
+          "y": 60
+        },
+        "editor": {
+          "widget": {
+            "kind": "Led",
+            "config": {
+              "label": "minuterie en cours",
+              "color": "#f2c94c"
+            }
+          }
+        }
+      }
+    },
+    "links": {
+      "e2000000-0000-4000-9000-000000000001": {
+        "id": "e2000000-0000-4000-9000-000000000001",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "impulsion",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in1"
+      },
+      "e2000000-0000-4000-9000-000000000002": {
+        "id": "e2000000-0000-4000-9000-000000000002",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000002",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000003",
+        "targetBlockPinName": "in2"
+      },
+      "e2000000-0000-4000-9000-000000000003": {
+        "id": "e2000000-0000-4000-9000-000000000003",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000004",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000005",
+        "targetBlockPinName": "in2"
+      },
+      "e2000000-0000-4000-9000-000000000004": {
+        "id": "e2000000-0000-4000-9000-000000000004",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000003",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000007",
+        "targetBlockPinName": "in"
+      },
+      "e2000000-0000-4000-9000-000000000005": {
+        "id": "e2000000-0000-4000-9000-000000000005",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000005",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000007",
+        "targetBlockPinName": "width"
+      },
+      "e2000000-0000-4000-9000-000000000006": {
+        "id": "e2000000-0000-4000-9000-000000000006",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000008",
+        "targetBlockPinName": "declencher"
+      },
+      "e2000000-0000-4000-9000-000000000007": {
+        "id": "e2000000-0000-4000-9000-000000000007",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000006",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000008",
+        "targetBlockPinName": "duree_min"
+      },
+      "e2000000-0000-4000-9000-000000000008": {
+        "id": "e2000000-0000-4000-9000-000000000008",
+        "sourceBlockUuid": "e2000000-0000-4000-8000-000000000007",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "e2000000-0000-4000-8000-000000000009",
+        "targetBlockPinName": "in"
+      }
+    }
+  },
+  "santuario": {
+    "id": "modele-musique-sommeil",
+    "nom": "Musique : minuterie de sommeil (curseurs)",
+    "description": "Au déclencheur, ou au bouton « Démarrer » de l'éditeur, laisse la musique jouer pendant le premier curseur, puis baisse le volume pendant le second et met en pause ; le volume d'avant est remis pour la fois suivante. La minuterie continue après un redémarrage du service. Voyant : minuterie en cours. Créé sans déclencheur : ajouter un bouton, une présence, une heure, le soleil ou toute autre valeur dans ses réglages (carte « Déclencheurs »).",
+    "etat": "observation",
+    "objets": {
+      "enceinte": "musique:enceinte"
+    }
+  }
+}

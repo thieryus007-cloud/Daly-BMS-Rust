@@ -178,7 +178,9 @@ const BLOCS: Record<string, Fiche> = {
   // Maison et blocs à mémoire du service (description en français côté service)
   'santuario/Entree': { nom: 'Valeur d’un objet' },
   'santuario/Plan': { nom: 'Plan d’un appareil' },
+  'santuario/Declencheur': { nom: 'Déclencheur' },
   'santuario/Action': { nom: 'Commande d’un objet' },
+  'santuario/Musique': { nom: 'Ordre à l’enceinte' },
   'santuario/Notification': { nom: 'Notification Telegram' },
   'santuario/Decision': { nom: 'Décision publiée' },
   'santuario/DecisionTable': { nom: 'Table de décision' },
@@ -309,6 +311,7 @@ const GENRES: Record<string, { nom: string; icone: string }> = {
   irradiance: { nom: 'Irradiance', icone: '🌤️' },
   'chauffe-eau': { nom: 'Chauffe-eau', icone: '🚿' },
   energie: { nom: 'Énergie', icone: '⚡' },
+  enceinte: { nom: 'Enceinte', icone: '🎵' },
 };
 
 export const genreObjet = (g: string) => GENRES[g] ?? { nom: g, icone: '•' };
@@ -320,10 +323,19 @@ export const NOMS_ACTIONS: Record<string, string> = {
   brightness: 'luminosité (%)',
   color_temp: 'température (K)',
   color: 'couleur',
+  jouer: 'jouer une liste',
+  arreter: 'arrêter en douceur',
+  volume: 'volume',
+  pause: 'pause',
+  reprendre: 'reprendre',
+  basculer: 'lecture ou pause',
+  suivant: 'titre suivant',
+  precedent: 'titre précédent',
 };
 
 /** Actions admises par le service pour un objet (garde-fous de runtime.rs) ; vide : lecture seule. */
 export function actionsPour(o: Objet | undefined): string[] {
+  if (o?.source === 'musique') return ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent'];
   if (!o || o.source !== 'matter') return [];
   const g = [o.genre, ...(o.genres ?? [])];
   if (g.includes('lampe')) return ['on', 'off', 'toggle', 'brightness', 'color_temp', 'color'];

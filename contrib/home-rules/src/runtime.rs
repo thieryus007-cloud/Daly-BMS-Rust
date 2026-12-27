@@ -123,6 +123,8 @@ pub enum Message {
     Mqtt { sujet: String, charge: Vec<u8> },
     Connecte,
     Deconnecte,
+    /// État de l'enceinte donné par santuario-musique ; `None` : injoignable.
+    Musique(Option<Value>),
     Seconde,
     Api { requete: Requete, reponse: oneshot::Sender<Result<Value, ErreurApi>> },
     /// Actions d'un bloc `Action` d'un programme Logic-Mesh (thread `moteur-lm`).
@@ -591,6 +593,7 @@ impl Runtime {
         while let Some(m) = rx.recv().await {
             match m {
                 Message::Mqtt { sujet, charge } => self.mqtt_recu(&sujet, &charge).await,
+                Message::Musique(etat) => self.musique_recue(etat).await,
                 Message::Connecte => {
                     self.connecte_ms = Some(maintenant_ms());
                     tracing::info!("MQTT connecté");
@@ -701,6 +704,27 @@ impl Runtime {
             if self.arme {
                 self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
             }
+        }
+    }
+
+    /// État de l'enceinte (`None` : musique injoignable ; ses dernières valeurs sont gardées).
+    async fn musique_recue(&mut self, etat: Option<Value>) {
+        let maintenant_s = maintenant_ms() / 1000;
+        let connu = self.catalogue.get(crate::musique::ID);
+        let o = match etat.as_ref().and_then(|e| crate::musique::objet(e, maintenant_s)) {
+            Some(o) => o,
+            None => match connu.filter(|o| o.disponible) {
+                Some(o) => Objet { disponible: false, ..o.clone() },
+                None => return,
+            },
+        };
+        let ancien = connu.map(|o| o.vue(&self.lieux, maintenant_s));
+        let nouveau = o.vue(&self.lieux, maintenant_s);
+        let oid = o.id.clone();
+        self.inserer(o);
+        self.noter_historique(&oid, &nouveau);
+        if self.arme {
+            self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
         }
     }
 
@@ -1282,6 +1306,17 @@ impl Runtime {
         } else {
             declencheur
         };
+        // Programme : l'impulsion est remise à ses blocs `Declencheur`, qui décident de la suite.
+        if self.auts.get(id).is_some_and(|a| a.a.genre == Genre::Programme) {
+            self.compteurs.evaluations += 1;
+            if let Some(x) = self.auts.get_mut(id) {
+                x.dernier_ms = Some(maintenant);
+                x.evaluations += 1;
+            }
+            self.journal.execution(id, etat.nom(), &declencheur, None, None, &json!([]), Some("déclencheur remis au programme"), None, None);
+            programme::declencher(id, declencheur);
+            return;
+        }
         let a = self.auts.get(id).map(|a| (a.a.clone(), a.contenu.clone()));
         let Some((a, contenu)) = a else { return };
         let entree = self.contexte(&a, declencheur.clone());
@@ -1394,6 +1429,8 @@ impl Runtime {
                     .values()
                     .filter(|o| self.lieux.contient(z, &o.id) && genre.is_none_or(|g| o.a_genre(g)))
                     .filter(|o| self.config.controle.proprietaire.contains(&o.id))
+                    // « Tout éteindre » dans une pièce ne vise pas la musique, sauf demande.
+                    .filter(|o| o.source != "musique" || genre == Some(crate::musique::GENRE))
                     .map(|o| (o.id.clone(), o.id.clone()))
                     .collect()
             } else {
@@ -1418,7 +1455,8 @@ impl Runtime {
         let c = &self.config.controle;
         let refus = |r: &str| ("refusee", json!(r), valeur.clone());
         let Some(o) = self.catalogue.get(id) else { return refus("objet inconnu") };
-        if o.source != "matter" {
+        let musique = o.source == "musique";
+        if o.source != "matter" && !musique {
             return refus("famille non pilotable : lecture seule");
         }
         if !c.proprietaire.contains(&id.to_string()) {
@@ -1429,6 +1467,13 @@ impl Runtime {
         }
         let lampe = o.a_genre("lampe");
         let valeur = match action {
+            _ if musique => {
+                let max = o.valeurs.get("volume_max").and_then(Value::as_f64).unwrap_or(0.0);
+                match crate::musique::valeur_ordre(action, valeur, max) {
+                    Ok(v) => v,
+                    Err(e) => return refus(&e),
+                }
+            }
             "on" | "off" | "toggle" if lampe || o.a_genre("prise") => Value::Null,
             "brightness" if lampe => match valeur.as_f64() {
                 Some(v) => json!(v.round().clamp(1.0, 100.0)),
@@ -1452,6 +1497,7 @@ impl Runtime {
         if !forcer {
             let allume = o.valeurs.get("on").and_then(Value::as_bool);
             let deja = match action {
+                _ if musique => crate::musique::deja(action, &valeur, &o.valeurs),
                 "on" => allume == Some(true),
                 "off" => allume == Some(false),
                 "brightness" => {
@@ -1756,7 +1802,7 @@ impl Runtime {
                     .get(id)
                     .map_or_else(|| json!({"id": id, "disponible": false, "inconnu": true}), |o| o.vue(&self.lieux, maintenant / 1000)),
                 series: reg.points.iter().filter(|p| &p.objet == id).filter_map(|p| p.source.serie.clone().map(|s| (p.cle.clone(), s))).collect(),
-                historise: id.starts_with("matter:") || id.starts_with("ble:"),
+                historise: ["matter:", "ble:", crate::musique::FAMILLE].iter().any(|f| id.starts_with(f)),
                 commandable: c.proprietaire.contains(id),
                 protege: c.proteges.contains(id),
             })

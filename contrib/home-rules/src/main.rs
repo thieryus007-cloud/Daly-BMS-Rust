@@ -163,6 +163,7 @@ async fn service(chemin: PathBuf) -> anyhow::Result<()> {
     programme::brancher(tx.clone());
     programme::brancher_zen(moteur.clone());
     let client = mqtt::demarrer(&config, tx.clone());
+    tokio::spawn(musique::suivre(config.socle.musique.clone(), tx.clone()));
     let moteur_api = moteur.clone();
     let runtime = Runtime::new(config.clone(), moteur, lm, journal, executeur, Some(client.clone()))?;
     tokio::spawn(runtime.executer(rx));

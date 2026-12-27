@@ -25,6 +25,7 @@ export function resumeEtat(o: Objet): string {
   if (typeof e.current_temp === 'number') p.push(`unité ${e.current_temp} °C`);
   if (typeof e.temp_piece_c === 'number') p.push(`pièce ${n(e.temp_piece_c)} °C`);
   if (typeof e.on === 'boolean') p.push(e.on ? 'allumé' : 'éteint');
+  if (o.genre === 'enceinte' && typeof e.etat === 'string') p.push(`${e.etat}${e.titre ? ` : ${e.titre}` : ''}`, `volume ${e.volume ?? '?'}`);
   if (typeof e.brightness_pct === 'number' && e.on) p.push(`${Math.round(e.brightness_pct)} %`);
   if (typeof e.color_temp_k === 'number' && e.on && e.color_mode === 'ct') p.push(`${Math.round(e.color_temp_k)} K`);
   if (typeof e.power_w === 'number') p.push(`${n(e.power_w)} W`);
