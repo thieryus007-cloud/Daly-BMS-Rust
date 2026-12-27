@@ -1,0 +1,3 @@
+# Appliqué tel quel sur le Pi5 ou copié dans le projet : toujours en LF.
+reference/* text eol=lf
+outils/* text eol=lf

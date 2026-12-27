@@ -1,0 +1,286 @@
+/**
+ * Contrat entre le service `santuario-maison` et son interface : forme de chaque sujet.
+ * Source unique : à copier dans `contrib/maison/ui/src/types.ts` ; les structures Rust ont les mêmes noms.
+ *
+ * Unités : W, kWh, °C, %, V, A, Hz. Horodatages : ms Unix. `null` = inconnu, affiché « — », jamais 0.
+ * Origine et calcul de chaque champ : docs/dashboards/02-donnees.md.
+ */
+
+export type Nombre = number | null;
+export type Instant = number | null;
+export type Qualite = 'mesuree' | 'estimee' | 'prevue' | 'perimee' | 'absente';
+
+/** Forme de chaque sujet du flux direct. */
+export interface Sujets {
+  registre: Registre;
+  points: Record<string, Valeur>;
+  synthese: Synthese;
+  ruban: Ruban;
+  alarmes: Alarmes;
+  batteries: Batteries;
+  solaire: Solaire;
+  clim: Clim;
+  eau: Eau;
+  reseaux: Reseaux;
+  plan: Plan;
+  automatismes: Automatisme[];
+  musique: Lecteur;
+  acces: Acces;
+  cameras: Camera[];
+  systeme: Systeme;
+}
+export type Sujet = keyof Sujets;
+
+// ── Points et registre ──────────────────────────────────────────────────────────────────
+
+/** Valeur d'un point (« matter:2/on »). `d` : appareil joignable. */
+export interface Valeur { v: number | string | boolean | null; q: Qualite; ts: Instant; d: boolean }
+
+export type Genre =
+  | 'lampe' | 'prise' | 'presence' | 'climat' | 'bouton' | 'mouvement' | 'enceinte'
+  | 'clim' | 'eau' | 'batterie' | 'solaire' | 'energie' | 'acces' | 'camera';
+
+export interface Registre { etages: Etage[]; zones: Zone[]; objets: Objet[] }
+export interface Etage { id: string; nom: string; niveau: number }
+export interface Zone { id: string; nom: string; court: string; etage: string | null; exterieur: boolean }
+
+export interface Objet {
+  id: string;                 // « matter:2 »
+  nom: string;                // nom choisi par l'utilisateur (registre)
+  court: string;              // nom court, pour une tuile (≤ 14 caractères)
+  lieu: string | null;        // id de zone
+  genre: Genre;
+  points: PointDef[];         // vide pour un appareil jamais vu
+  protege: boolean;           // jamais d'arrêt depuis l'interface
+  intermittent: boolean;      // souvent coupé à l'interrupteur : jamais une anomalie
+  masque: boolean;            // caché des écrans, visible dans Appareils
+  page: string | null;        // page existante de l'appareil (URL complète)
+}
+export interface PointDef {
+  cle: string;                // « on »
+  nom: string;                // « Marche »
+  type: 'booleen' | 'nombre' | 'enum' | 'texte' | 'objet';
+  unite: string | null;
+  libelles: Record<string, string> | null; // enum : valeur → libellé
+  actions: string[];          // vide : lecture seule
+  min: Nombre; max: Nombre;   // bornes d'une commande (curseur), sinon null
+  historique: 'serie' | 'evenements' | null;
+}
+
+// ── Synthèse ────────────────────────────────────────────────────────────────────────────
+
+export interface Synthese {
+  titre: string;              // « Tout va bien. »
+  ton: 'calme' | 'attention' | 'critique';
+  phrase: string;
+  dehors: { temperature_c: Nombre; humidite_pct: Nombre; q: Qualite };
+  energie: Energie;
+  a_traiter: ATraiter[];      // déjà trié ; l'interface en montre 3
+  conseil: Conseil | null;
+  resumes: Record<'securite' | 'confort' | 'lumieres' | 'automatismes', string>;
+  pieces: Record<string, Piece>; // par id de zone
+  sources: { nom: string; muette_depuis: number }[];
+}
+
+export type Usage = 'eau' | 'clim' | 'electro' | 'froid' | 'autres';
+export interface Energie {
+  q: Qualite;                 // la plus mauvaise des quatre mesures
+  soleil_w: Nombre; maison_w: Nombre; batterie_w: Nombre; soc_pct: Nombre; // batterie_w > 0 : charge
+  soleil_jour_kwh: Nombre; soleil_prevu_kwh: Nombre;                       // prévu : total attendu ce soir
+  maison_jour_kwh: Nombre; charge_jour_kwh: Nombre; decharge_jour_kwh: Nombre;
+  pleine_ts: Instant; bas: { soc_pct: number; ts: number } | null;         // d'après le plan, 24 h
+  niveau: 'abondante' | 'suffisante' | 'a_economiser' | null; niveau_detail: string;
+  flux: { soleil_maison: number; soleil_batterie: number; batterie_maison: number; pertes: number } | null;
+  usages: { id: Usage; w: Nombre; jour_kwh: Nombre }[];                    // toujours les 5, ordre fixe
+}
+
+export interface ATraiter {
+  id: string;                 // stable : « alarme:<regle>:<instance> », « pile:matter:16 »…
+  genre: 'alarme' | 'injoignable' | 'pause' | 'pile' | 'source';
+  gravite: 'critique' | 'haute' | 'moyenne' | 'basse';
+  titre: string; detail: string; depuis: Instant;
+  lien: string | null;        // route de l'interface
+  actions: ('acquitter' | 'sommeil' | 'reprendre' | 'normal')[]; // normal : « c'est habituel pour cet appareil »
+  alarme: { regle: string; instance: string } | null;
+  automatisme: string | null;
+}
+export interface Conseil { genre: 'lave_linge' | 'aerer'; titre: string; detail: string; pourquoi: string[]; fin_ts: number }
+
+export interface Piece {
+  temperature_c: Nombre; humidite_pct: Nombre; q: Qualite | null;
+  presence: boolean | null; dernier_passage: Instant;
+  lumiere: 'chaude' | 'froide' | 'eteinte' | null; // null : aucune lampe joignable
+  clim: 'chauffe' | 'refroidit' | 'arret' | null;
+  icone: string | null; texte: string | null;      // complément de la case (« 94 % », « Prêt »)
+  vide: boolean;                                   // aucun appareil : case en filigrane
+}
+
+// ── Énergie ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Au quart d'heure : 48 h passées et 48 h prévues. `ts` = FIN du quart ; une puissance est la moyenne
+ * des 15 min qui précèdent (à dessiner à `ts - pas_s * 500`), le SOC est la valeur à `ts`.
+ */
+export interface Ruban {
+  pas_s: number; debut_ts: number;
+  passe: { ts: number[]; soleil_w: Nombre[]; soleil_prevu_w: Nombre[]; maison_w: Nombre[]; soc_pct: Nombre[] }; // prevu : annoncé la veille
+  futur: { ts: number[]; soleil_w: number[]; soleil_bas_w: number[]; soleil_haut_w: number[]; maison_w: number[]; soc_pct: number[] };
+  blocs: Bloc[];
+}
+export interface Bloc { usage: Usage; debut_ts: number; fin_ts: number; prevu: boolean; noms: string[] } // du plus long au plus court
+
+export interface Batteries {
+  soc_pct: Nombre; tension_v: Nombre; courant_a: Nombre; puissance_w: Nombre; q: Qualite;
+  autonomie_min: Nombre; capacite_wh: number; reserve_pct: number;
+  packs: Pack[];
+}
+export interface Pack {
+  id: number; nom: string; court: string; q: Qualite; ts: Instant;
+  capacite_ah: Nombre; reste_ah: Nombre; soc_pct: Nombre; soh_pct: Nombre;
+  tension_v: Nombre; courant_a: Nombre; puissance_w: Nombre; cycles: Nombre;
+  temp_min_c: Nombre; temp_max_c: Nombre; temp_mos_c: Nombre;
+  cellules_v: Nombre[]; cellule_min: Nombre; cellule_max: Nombre; ecart_mv: Nombre; // n° de cellule 1-16
+  equilibrage: boolean | null; charge_autorisee: boolean | null; decharge_autorisee: boolean | null;
+  alertes: { libelle: string; niveau: number }[];  // signalées par le BMS lui-même
+}
+
+export interface Solaire {
+  q: Qualite; total_w: Nombre; mppt_w: Nombre; micro_w: Nombre; irradiance_wm2: Nombre;
+  jour_kwh: Nombre; prevu_kwh: Nombre; bridees: Nombre;
+  demain: { kwh: number; bas_kwh: number; haut_kwh: number } | null;
+  chargeurs: Chargeur[];
+}
+export interface Chargeur {
+  id: number; nom: string; crete_w: number; azimut: Nombre; inclinaison: Nombre;
+  puissance_w: Nombre; jour_kwh: Nombre; max_jour_w: Nombre; tension_v: Nombre; courant_a: Nombre;
+  etat: string; q: Qualite;
+}
+
+export interface Reseaux {
+  ac1: Onduleur; ac2: Onduleur;
+  ats: { source: string | null; defaut: string | null; fermes: [boolean | null, boolean | null]; tensions_v: [Nombre, Nombre]; bascules: [Nombre, Nombre]; q: Qualite };
+  compteurs: { id: string; nom: string; puissance_w: Nombre; tension_v: Nombre; courant_a: Nombre; importee_kwh: Nombre; q: Qualite }[];
+  departs: { id: string; nom: string; reseau: 1 | 2; puissance_w: Nombre; jour_kwh: Nombre; ferme: boolean | null; q: Qualite }[];
+  micro: { en_service: boolean | null; coupee_par: string | null; frequence_hz: Nombre; seuil_hz: Nombre; canaux: { nom: string; puissance_w: Nombre; ferme: boolean | null }[] };
+}
+export interface Onduleur { nom: string; puissance_w: Nombre; tension_v: Nombre; courant_a: Nombre; frequence_hz: Nombre; etat: string; defaut: string | null; q: Qualite }
+
+/** Plan de santuario-planificateur (prévision : jamais présentée comme une mesure). `ts` = fin de chaque quart d'heure. */
+export interface Plan {
+  emis_ts: number;
+  ts: number[]; soleil_w: number[]; maison_w: number[]; batterie_w: number[]; soc_pct: number[]; perdu_w: number[]; chauffe_w: number[]; etat: string[];
+  chauffe: Creneau[]; lave_linge: CreneauConseille[]; prechauffage: CreneauConseille[];
+  resume: { soc_min_pct: number; soc_min_ts: number; perdu_kwh: number; chauffe_kwh: number; cout_eur: number; sous_reserve: boolean };
+  jours: { jour: string; soleil_kwh: number; soleil_bas_kwh: number; soleil_haut_kwh: number; maison_kwh: number }[];
+}
+export interface Creneau { debut_ts: number; fin_ts: number }
+export interface CreneauConseille extends Creneau { depart_ts: number; solaire_pct: number; economise_wh: number }
+
+// ── Confort ─────────────────────────────────────────────────────────────────────────────
+
+export interface Clim {
+  exterieur_c: Nombre;
+  unites: UniteClim[];
+  budget: { puissance_w: Nombre; moyenne_w: Nombre; budget_w: Nombre; depart_sous_w: Nombre; attente_s: Nombre; decision: string | null; saison: boolean | null; q: Qualite };
+}
+export interface UniteClim {
+  id: string; lieu: string | null; en_ligne: boolean; q: Qualite;
+  marche: boolean | null; mode: 'off' | 'heat_cool' | 'cool' | 'heat' | 'dry' | 'fan_only' | null;
+  consigne_c: Nombre; unite_c: Nombre; piece_c: Nombre; piece_source: string | null; // capteur de la pièce, sinon sonde de l'unité
+  preset: string | null; niveau_pct: Nombre; ventilation: string | null; balayage: string | null; autonettoyage: boolean | null;
+  regle: {
+    pilotage: 'auto' | 'observation' | 'manuel' | null; texte: string | null; jusqua: string | null; // « 00:00 »
+    suspendue: 'next_slot' | 'manual' | null; delestee: boolean; relance_sous_c: Nombre; arret_a_c: Nombre; priorite: Nombre;
+  };
+}
+export interface Eau {
+  q: Qualite; temperature_c: Nombre; cible_c: Nombre; mode: 'VACATION' | 'HEAT_PUMP' | 'TURBO' | null;
+  puissance_w: Nombre; jour_kwh: Nombre; relais_ferme: boolean | null;
+  raison: string | null; soc_min_pct: Nombre; irradiance_min_wm2: Nombre; plafond_c: Nombre;
+  repli: boolean;             // energy-manager décide à la place des automatismes
+  prochain: Creneau | null;
+}
+
+// ── Alarmes, automatismes, musique, accès, caméras, système ─────────────────────────────
+
+export interface Alarmes {
+  resume: { a_traiter: number; critiques_a_traiter: number; active_acquittee: number; en_sommeil: number; masquees: number };
+  liste: Alarme[];
+}
+export interface Alarme {
+  regle: string; instance: string; description: string; gravite: 'critique' | 'haute' | 'moyenne' | 'basse'; origine: string;
+  active: boolean; acquittee: boolean; depuis: number; valeur: Nombre;
+  sommeil: { silence: number; jusqu_ms: number; motif: string } | null; masquee_par: string | null;
+}
+
+export interface Automatisme {
+  id: string; nom: string; description: string; genre: 'graphe' | 'programme'; etat: 'actif' | 'observation' | 'inactif';
+  prioritaire: boolean; brouillon: boolean; suspendu: string | null; erreur: string | null;
+  dernier: Instant; objets: string[]; reglages: boolean; // réglages modifiables par curseur
+}
+
+export interface Lecteur {
+  etat: 'lecture' | 'pause' | 'arret' | 'absente'; volume: Nombre; volume_max: Nombre;
+  titre: { id: number | null; titre: string; artiste: string | null; album: string | null; pochette: boolean; favori: boolean } | null;
+  position_ms: Nombre; duree_ms: Nombre; aleatoire: boolean; repetition: 'non' | 'tout' | 'titre';
+}
+
+export interface Acces {
+  porte: { etat: 'injoignable' | 'inconnu' | 'pret'; dernier: Instant };  // porte du garage : position jamais connue
+  gache: { etat: 'injoignable' | 'inconnu' | 'pret'; dernier: Instant };
+  commande: boolean;          // vrai seulement après le préalable de sécurité (05-cameras-portier.md § 6)
+  appel: Appel | null;        // appel au portier en cours ou terminé depuis moins de 10 s (lot 11)
+}
+export interface Appel { id: number; ts: number; camera: string; nom: string; etat: 'sonne' | 'repondu' | 'ignore' | 'manque'; par: string | null }
+
+export interface Camera {
+  id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant;
+  direct: 'mjpeg' | 'webrtc' | null; portier: boolean; parole: boolean; gache: boolean;
+}
+
+export interface Systeme {
+  pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; charge: number[]; depuis_s: Nombre };
+  services: { nom: string; actif: boolean }[];
+  sources: { nom: string; age_s: Nombre; etat: 'ok' | 'lente' | 'muette'; detail: string }[];
+  radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; en_ligne: boolean; detail: string }[];
+}
+
+// ── Réponses des autres routes (01-architecture.md § 9 à 11) ────────────────────────────
+
+/** Clés de `valeurs` : 02-donnees.md § 7 (« pv_kwh », « obj:matter:3_kwh »…). */
+export interface JourEnergie { jour: string; complet: boolean; valeurs: Record<string, Nombre> }
+export interface MoisEnergie { mois: string; jours: number; jours_du_mois: number; valeurs: Record<string, Nombre> }
+
+/** Un réglage d'un programme : curseur ou case à cocher (ecrans/09-automatismes.md § 4). */
+export interface Reglage {
+  bloc: string; libelle: string; genre: 'curseur' | 'case'; valeur: number | boolean;
+  min: Nombre; max: Nombre; pas: Nombre; unite: string | null;
+}
+export interface EntreeJournal { ts: number; texte: string; actions: string[]; erreur: string | null }
+
+/** Chaîne de décision mise en phrases (ecrans/06-appareils.md § 5). */
+export interface Pourquoi {
+  objet: string; instant: number; question: string;
+  etapes: { ts: Instant; icone: string; texte: string }[]; // de la plus ancienne à la plus récente
+  note: string | null;                                     // ce que la maison ne sait pas dire
+}
+export interface Evenement {
+  id: string; ts: number; type: string; gravite: 'critique' | 'haute' | 'moyenne' | 'basse' | 'info';
+  objet: string | null; texte: string; par: string | null; // par : « page /dashboard/toshiba, Safari »
+}
+export interface EtatService {
+  service: string; commit: string; demarre_ts: number; commandes: boolean; pages: number;
+  sources: { nom: string; etat: 'ok' | 'lente' | 'muette'; age_s: Nombre; latence_ms: Nombre; echecs: number }[];
+}
+
+// ── Messages du flux et des commandes ───────────────────────────────────────────────────
+
+export interface Enveloppe<S extends Sujet = Sujet> { sujet: S; ts?: number; donnees: Sujets[S] }
+export interface Bonjour { id: number; version: string; ts: number }
+
+export interface Commande { objet: string; cle: string; valeur: number | string | boolean | Record<string, unknown>; id_client: string }
+export interface Suivi {
+  id: number; id_client: string; objet: string; cle: string;
+  etat: 'envoyee' | 'confirmee' | 'refusee' | 'sans_confirmation';
+  message: string | null; delai_ms: Nombre; relu: number | string | boolean | null;
+}

@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="fr" data-theme="clair">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maison : maquette de référence</title>
+<!-- Icônes : Lucide 1.96.0, licence ISC. Données d'exemple : aucune requête, aucune commande. -->
+<style>
+/* Maquette de référence — « Lumière du jour ».
+   Les couleurs --s-* viennent de crates/socle/interface/design-tokens.css (valeurs recopiées ici
+   pour que le fichier s'ouvre seul). Les couleurs --m-* sont l'extension du tableau de bord. */
+@font-face {
+  font-family: "Socle Inter";
+  src: url("../../../crates/socle/interface/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --s-fond: #eef1f4; --s-surface: #ffffff; --s-surface-2: #f6f8fa; --s-bordure: #d4dae1;
+  --s-texte: #1c2430; --s-texte-attenue: #5d6878; --s-accent: #2a5fb8;
+  --s-proc-normal: #8a94a3; --s-proc-marche: #3c4858; --s-proc-arret: #b9c1cc;
+  --s-alarme-critique: #d32f2f; --s-alarme-haute: #ef6c00; --s-alarme-moyenne: #f2b705;
+  --s-alarme-basse: #1e88c8; --s-alarme-sommeil: #7e57c2;
+  --s-qualite-estimee: #6c8fb3; --s-qualite-prevue: #8e7cc3; --s-qualite-perimee: #c98a12; --s-qualite-absente: #9aa3ae;
+
+  /* Énergie : une couleur par entité, partout la même (ordre validé, voir 03-systeme-visuel.md) */
+  --m-solaire: #f2a600; --m-batterie: #00b894; --m-maison: #257de0;
+  --m-eau: #f47230; --m-clim: #6a4ce2; --m-electro: #ee7fac; --m-froid: #008a17; --m-autres: #8a94a3;
+  --m-chaud: #f47230; --m-frais: #257de0;
+  --m-lueur: 255 188 92;            /* halo d'une lampe allumée */
+  --m-marche-fond: #1c2430; --m-marche-encre: #ffffff;
+  --m-sur-alarme: #231a08; --m-sur-critique: #ffffff;   /* texte posé sur une couleur d'alarme */
+  --m-ombre: 0 1px 2px rgb(28 36 48 / .05), 0 6px 20px -12px rgb(28 36 48 / .18);
+  --m-ombre-feuille: 0 24px 64px -16px rgb(28 36 48 / .38);
+  --m-r-tuile: 16px; --m-r-carte: 20px; --m-r-feuille: 28px;
+  --m-police: "Socle Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+[data-theme="sombre"] {
+  color-scheme: dark;
+  --s-fond: #12161c; --s-surface: #1a2028; --s-surface-2: #212833; --s-bordure: #313a47;
+  --s-texte: #e3e8ee; --s-texte-attenue: #929dad; --s-accent: #7fb0ff;
+  --s-proc-normal: #6f7a89; --s-proc-marche: #c2cad5; --s-proc-arret: #4a5462;
+  --s-alarme-critique: #f05454; --s-alarme-haute: #ff8a3d; --s-alarme-moyenne: #f5c542;
+  --s-alarme-basse: #4fb3f0; --s-alarme-sommeil: #a58bdc;
+  --s-qualite-estimee: #86a8cc; --s-qualite-prevue: #a896d8; --s-qualite-perimee: #e0a63a; --s-qualite-absente: #6e7886;
+  --m-solaire: #d28e05; --m-batterie: #00a888; --m-maison: #338ced;
+  --m-eau: #e76624; --m-clim: #9887ef; --m-electro: #e24d8b; --m-froid: #0aac23; --m-autres: #6f7a89;
+  --m-chaud: #e76624; --m-frais: #338ced;
+  --m-lueur: 255 176 72;
+  --m-marche-fond: #e3e8ee; --m-marche-encre: #12161c;
+  --m-sur-critique: #12161c;
+  --m-ombre: 0 0 0 1px rgb(255 255 255 / .03);
+  --m-ombre-feuille: 0 24px 64px -8px rgb(0 0 0 / .7);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 400 15px/22px var(--m-police); color: var(--s-texte); background: var(--s-fond);
+  -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss03";
+}
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+:focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; }
+svg.i { width: 20px; height: 20px; flex: none; display: block; }
+.tab { font-variant-numeric: tabular-nums; }
+.att { color: var(--s-texte-attenue); }
+.petit { font-size: 13px; line-height: 18px; }
+.mini { font-size: 12px; line-height: 16px; }
+.fort { font-weight: 600; }
+.pousse { margin-left: auto; }
+.ligne { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.coupe-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Structure ─────────────────────────────────────────────────────────── */
+.app { display: grid; grid-template-columns: 88px minmax(0, 1fr); min-height: 100%; }
+.rail {
+  position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; align-items: center;
+  gap: 4px; padding: 16px 8px; border-right: 1px solid var(--s-bordure); background: var(--s-surface);
+}
+.rail .marque { width: 40px; height: 40px; margin-bottom: 12px; }
+.rail .en-bas { margin-top: auto; }
+.rail a, .bas a {
+  display: grid; justify-items: center; align-content: center; gap: 4px; width: 72px; height: 56px;
+  border-radius: 14px; text-decoration: none; color: var(--s-texte-attenue); font-size: 11px; line-height: 14px; font-weight: 500;
+  position: relative;
+}
+.rail a:hover { background: var(--s-surface-2); color: var(--s-texte); }
+.rail a[aria-current], .bas a[aria-current] { color: var(--s-texte); font-weight: 650; }
+.rail a[aria-current] svg, .bas a[aria-current] svg { color: var(--s-surface); }
+.rail a[aria-current]::before, .bas a[aria-current]::before {
+  content: ""; position: absolute; top: 5px; width: 44px; height: 28px; border-radius: 14px; background: var(--m-marche-fond); z-index: 0;
+}
+.rail a svg, .bas a svg { position: relative; z-index: 1; }
+.rail a .pastille-n { position: absolute; top: 2px; right: 12px; z-index: 2; }
+.pastille-n {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--s-alarme-haute); color: var(--m-sur-alarme);
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+main { padding: 24px 28px 48px; max-width: 1560px; width: 100%; margin: 0 auto; }
+.bas { display: none; }
+
+.grille { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.g-8 { grid-column: span 8; } .g-4 { grid-column: span 4; } .g-6 { grid-column: span 6; } .g-12 { grid-column: span 12; }
+.g-5 { grid-column: span 5; } .g-7 { grid-column: span 7; } .g-3 { grid-column: span 3; }
+.pile { display: grid; gap: 20px; align-content: start; }
+.pile > *, .grille > * { min-width: 0; }
+
+.entete { display: flex; align-items: flex-end; gap: 24px; margin: 4px 0 20px; }
+.entete h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 640; letter-spacing: -.022em; text-wrap: balance; }
+.entete p { margin: 6px 0 0; color: var(--s-texte-attenue); max-width: 68ch; }
+.entete .dehors { margin-left: auto; text-align: right; white-space: nowrap; }
+.entete .dehors b { font-size: 26px; line-height: 30px; font-weight: 600; letter-spacing: -.02em; }
+
+h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; }
+.titre { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 14px; }
+.titre .lien { margin-left: auto; }
+.lien { color: var(--s-texte-attenue); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 2px; min-height: 28px; }
+.lien:hover { color: var(--s-texte); }
+.lien svg { width: 16px; height: 16px; }
+
+.carte { background: var(--s-surface); border-radius: var(--m-r-carte); box-shadow: var(--m-ombre); padding: 18px 20px 20px; min-width: 0; }
+.carte.plate { background: transparent; box-shadow: none; padding: 0; }
+
+/* ── À traiter : n'existe que s'il y a quelque chose à faire ───────────── */
+.traiter { border-left: 4px solid var(--c, var(--s-alarme-haute)); }
+.traiter .item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; }
+.traiter .item + .item { border-top: 1px solid var(--s-bordure); }
+.traiter .item > svg { color: var(--c); margin-top: 1px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+.btn { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--s-surface-2); border: 1px solid var(--s-bordure); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn:hover { border-color: var(--s-proc-normal); }
+.btn.plein { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; }
+.btn.danger { background: var(--s-alarme-critique); color: var(--m-sur-critique); border-color: transparent; }
+
+/* ── Chiffres ──────────────────────────────────────────────────────────── */
+.chiffres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.chiffre { background: var(--s-surface); border-radius: var(--m-r-tuile); box-shadow: var(--m-ombre); padding: 14px 16px 16px; display: grid; gap: 2px; align-content: start; min-width: 0; }
+.chiffre .nom { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--s-texte-attenue); }
+.chiffre .cle { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+.chiffre .val { font-size: 30px; line-height: 38px; font-weight: 620; letter-spacing: -.025em; white-space: nowrap; }
+.chiffre .val small { font-size: 16px; font-weight: 550; letter-spacing: 0; color: var(--s-texte-attenue); margin-left: 3px; }
+.jauge { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c) 20%, transparent); margin-top: 8px; position: relative; }
+.jauge > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--c); border-radius: 3px; }
+.jauge > b { position: absolute; top: -3px; height: 12px; width: 2px; background: var(--s-texte); left: var(--r); }
+
+/* ── Tuile ─────────────────────────────────────────────────────────────── */
+.tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+.tuiles.deux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tuiles.trois { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.tuile {
+  --c: var(--m-marche-fond);
+  position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  min-height: 72px; padding: 12px; border-radius: var(--m-r-tuile); background: var(--s-surface); box-shadow: var(--m-ombre); overflow: hidden; width: 100%;
+}
+.tuile .disque { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--s-surface-2); color: var(--s-texte-attenue); box-shadow: inset 0 0 0 1px var(--s-bordure); }
+.tuile .nom { font-weight: 600; font-size: 14px; line-height: 19px; }
+.tuile .etat { font-size: 13px; line-height: 18px; color: var(--s-texte-attenue); }
+.tuile.marche .disque { background: var(--c); color: var(--m-marche-encre); box-shadow: none; }
+.tuile.marche .etat { color: var(--s-texte); }
+.tuile.lampe.marche { background: linear-gradient(120deg, rgb(var(--l, var(--m-lueur)) / .24), rgb(var(--l, var(--m-lueur)) / .07) 70%), var(--s-surface); }
+.tuile.lampe.marche .disque { background: rgb(var(--l, var(--m-lueur))); color: #231a08; }
+.tuile .bas-tuile { grid-column: 1 / -1; margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.tuile.demande::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 40%; background: var(--s-accent); animation: balaye 1.1s ease-in-out infinite alternate; }
+@keyframes balaye { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
+.tuile.perime { background: repeating-linear-gradient(135deg, var(--s-surface) 0 8px, color-mix(in srgb, var(--s-qualite-perimee) 9%, var(--s-surface)) 8px 16px); }
+.tuile.perime .etat { color: var(--s-texte-attenue); }
+.tuile.absent { background: transparent; box-shadow: inset 0 0 0 1.5px var(--s-bordure); }
+.tuile.echec { box-shadow: inset 0 0 0 2px var(--s-alarme-haute); }
+
+.inter { width: 52px; height: 32px; border-radius: 16px; background: var(--s-proc-arret); position: relative; flex: none; transition: background .18s; }
+.inter::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 13px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .18s; }
+.inter[aria-checked="true"] { background: var(--m-marche-fond); }
+.inter[aria-checked="true"]::after { transform: translateX(20px); background: var(--s-surface); }
+
+.glisse { position: relative; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--g, var(--s-proc-normal)) 18%, transparent); overflow: hidden; touch-action: none; }
+.glisse > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--g, var(--s-proc-normal)); border-radius: 12px 6px 6px 12px; }
+.glisse > i::after { content: ""; position: absolute; right: 7px; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: rgb(255 255 255 / .85); }
+.glisse.haut { height: 56px; border-radius: 16px; }
+.glisse.haut > i { border-radius: 16px 8px 8px 16px; } .glisse.haut > i::after { top: 16px; bottom: 16px; }
+.glisse.teinte { background: linear-gradient(90deg, #ffb25e, #ffe9cf 38%, #ffffff 58%, #cfe0ff); box-shadow: inset 0 0 0 1px var(--s-bordure); }
+.glisse.teinte > b { position: absolute; top: 6px; bottom: 6px; width: 44px; border-radius: 12px; background: #ffc078; box-shadow: 0 0 0 3px #fff, 0 2px 8px rgb(0 0 0 / .35); }
+
+.puce { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 600; background: var(--s-surface-2); border: 1px solid var(--s-bordure); white-space: nowrap; }
+.puce svg { width: 14px; height: 14px; }
+.puce.q-estimee { border-color: var(--s-qualite-estimee); } .puce.q-prevue { border-style: dashed; border-color: var(--s-qualite-prevue); }
+.puce.q-perimee { border-color: var(--s-qualite-perimee); }
+.segments { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--s-surface-2); border: 1px solid var(--s-bordure); gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.segments button { min-height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); white-space: nowrap; }
+.segments button[aria-selected="true"] { background: var(--s-surface); color: var(--s-texte); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+
+/* ── Ruban du jour ─────────────────────────────────────────────────────── */
+.ruban svg, .kiosque svg[role] { display: block; width: 100%; overflow: visible; }
+[data-dessin] { position: relative; }
+.bulle { position: absolute; top: 6px; width: 164px; padding: 10px 12px; border-radius: 12px; background: var(--s-surface); box-shadow: var(--m-ombre-feuille), 0 0 0 1px var(--s-bordure); font-size: 13px; line-height: 20px; pointer-events: none; display: grid; gap: 3px; z-index: 3; }
+.bulle[hidden] { display: none; }
+.bulle i { width: 9px; height: 9px; border-radius: 3px; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; line-height: 16px; color: var(--s-texte-attenue); margin-top: 10px; }
+.legende span { display: inline-flex; align-items: center; gap: 6px; }
+.legende i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.legende i.pt { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 6px); }
+.legende i.carre { height: 10px; width: 10px; border-radius: 3px; }
+
+/* ── Coupe de la maison ────────────────────────────────────────────────── */
+.coupe { display: grid; gap: 6px; }
+.etage { display: grid; grid-template-columns: 60px minmax(0, 1fr) 116px; gap: 6px; }
+.etage .niveau { font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); align-self: center; }
+.pieces { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.piece {
+  position: relative; min-height: 74px; padding: 9px 10px; border-radius: 10px; background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure);
+  display: grid; align-content: space-between; text-decoration: none; color: inherit; min-width: 0; transition: box-shadow .15s;
+}
+.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
+.piece .nom { font-size: 12px; line-height: 16px; font-weight: 600; }
+.piece .bas-piece { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; line-height: 18px; min-height: 18px; }
+.piece svg { width: 15px; height: 15px; color: var(--s-texte-attenue); }
+.piece.eclairee { background: radial-gradient(120% 130% at 78% 0%, rgb(var(--m-lueur) / .58), rgb(var(--m-lueur) / .14) 62%), var(--s-surface-2); }
+.piece .presence { position: absolute; right: 10px; top: 13px; width: 9px; height: 9px; border-radius: 50%; background: var(--s-texte); }
+.piece .presence::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--s-texte); opacity: .35; }
+.piece.eclairee.froide { background: radial-gradient(120% 130% at 78% 0%, rgb(150 184 255 / .5), rgb(150 184 255 / .12) 62%), var(--s-surface-2); }
+.piece.vide { background: transparent; color: var(--s-texte-attenue); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-bordure) 60%, transparent); }
+.dehors-c { display: grid; gap: 6px; }
+.dehors-c .piece { background: transparent; box-shadow: none; border: 1.5px dashed var(--s-bordure); min-height: 0; }
+.sol { height: 4px; border-radius: 2px; background: var(--s-proc-arret); margin-left: 66px; }
+
+/* ── Règle thermique ───────────────────────────────────────────────────── */
+.thermo svg { display: block; width: 100%; overflow: visible; touch-action: none; }
+
+/* ── Listes ────────────────────────────────────────────────────────────── */
+.liste { display: grid; }
+.liste > .rang { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--s-bordure); }
+.liste > .rang:first-child { border-top: 0; }
+.liste .rang > svg { color: var(--s-texte-attenue); }
+.liste a.rang { color: inherit; text-decoration: none; }
+.liste > .rang.court { grid-template-columns: 12px minmax(0, 1fr) auto auto; min-height: 40px; }
+.liste > .rang.trace { grid-template-columns: 22px minmax(0, 1fr) auto; min-height: 44px; padding: 8px 0; }
+.rang .cle { width: 10px; height: 10px; border-radius: 3px; }
+.grand { font-size: 30px; line-height: 38px; font-weight: 620; letter-spacing: -.025em; }
+.geant { font-size: 40px; line-height: 46px; font-weight: 600; letter-spacing: -.03em; }
+.mesures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; }
+.cuve { width: 92px; flex: none; border-radius: 26px; border: 2px solid var(--s-bordure); position: relative; overflow: hidden; min-height: 168px; }
+.cuve i { position: absolute; inset: 0; background: linear-gradient(var(--m-chaud), color-mix(in srgb, var(--m-chaud) 30%, var(--m-frais)) 58%, var(--m-frais)); opacity: .85; }
+.cuve b { position: absolute; left: 0; right: 0; top: 42%; text-align: center; color: #fff; font-size: 24px; }
+.outils-periode { flex-wrap: wrap; margin-bottom: 18px; }
+.tel-seul { display: none; }
+.flux-cote { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; }
+.btn.carre { width: 40px; padding: 0; } .btn:disabled { opacity: .4; cursor: default; }
+.barre-h { height: 8px; border-radius: 4px; background: var(--c); min-width: 3px; }
+.empile { display: flex; gap: 2px; height: 28px; }
+.empile > i { background: var(--c); border-radius: 4px; flex: var(--v); min-width: 3px; }
+
+/* ── Batterie ──────────────────────────────────────────────────────────── */
+.packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.pack { display: grid; gap: 12px; }
+.cellules { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; height: 40px; align-items: end; }
+.cellules i { background: color-mix(in srgb, var(--m-batterie) 55%, transparent); border-radius: 2px; height: var(--h); }
+.cellules i.c-max { background: var(--m-batterie); } .cellules i.c-min { background: var(--s-proc-marche); }
+
+/* ── Caméras ───────────────────────────────────────────────────────────── */
+.cams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cam { position: relative; aspect-ratio: 4 / 3; border-radius: var(--m-r-tuile); overflow: hidden; background: #10151b; color: #fff; }
+.cam .img { position: absolute; inset: 0; }
+.cam .bandeau { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 12px 10px; background: linear-gradient(transparent, rgb(0 0 0 / .72)); display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.cam .direct { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; background: rgb(0 0 0 / .55); font-size: 12px; font-weight: 600; }
+.cam .direct i { width: 7px; height: 7px; border-radius: 50%; background: #ff5b5b; }
+
+/* ── Feuille et appel ──────────────────────────────────────────────────── */
+.voile { position: fixed; inset: 0; background: rgb(10 14 20 / .5); display: grid; place-items: center; padding: 24px; z-index: 20; }
+.appel { width: min(980px, 100%); background: #10151b; color: #fff; border-radius: var(--m-r-feuille); overflow: hidden; box-shadow: var(--m-ombre-feuille); display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.appel .vue { position: relative; aspect-ratio: 4 / 3; }
+.appel .cote { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.appel .btn { min-height: 52px; background: #232b36; border-color: transparent; color: #fff; }
+.appel .btn.repondre { background: #fff; color: #10151b; }
+.appel .direct { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; background: rgb(0 0 0 / .5); font-size: 13px; font-weight: 600; }
+.appel .direct i { width: 8px; height: 8px; border-radius: 50%; background: #ff5b5b; }
+.verrou { position: relative; height: 60px; border-radius: 16px; background: #232b36; display: grid; place-items: center; font-weight: 600; font-size: 14px; color: #c5cdd8; }
+.verrou span { padding-left: 50px; }
+.verrou i { position: absolute; left: 5px; top: 5px; width: 50px; height: 50px; border-radius: 12px; background: #fff; color: #10151b; display: grid; place-items: center; }
+
+.voile.cote { place-items: stretch end; padding: 12px; }
+.feuille { width: min(440px, 100%); background: var(--s-surface); border-radius: var(--m-r-feuille); box-shadow: var(--m-ombre-feuille); padding: 22px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+.disque-l { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: rgb(var(--m-lueur)); color: #231a08; flex: none; }
+.bandeau-jour { position: relative; height: 14px; border-radius: 5px; background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure); overflow: hidden; }
+.bandeau-jour i { position: absolute; top: 0; bottom: 0; background: rgb(var(--m-lueur)); }
+
+/* ── Kiosque ───────────────────────────────────────────────────────────── */
+.kiosque { position: fixed; inset: 0; background: #0b0e12; color: #e3e8ee; z-index: 15; padding: clamp(20px, 3.2vw, 48px); display: grid; grid-template-rows: auto 1fr auto; gap: clamp(16px, 2.4vw, 32px); }
+.kiosque .heure { font-size: clamp(64px, 11vw, 168px); line-height: .9; font-weight: 560; letter-spacing: -.05em; }
+.kiosque .sous { font-size: clamp(18px, 2.2vw, 30px); line-height: 1.3; color: var(--s-texte-attenue); margin-top: 14px; }
+.kiosque .soc { font-size: clamp(44px, 6.4vw, 96px); font-weight: 600; letter-spacing: -.04em; line-height: 1; } .kiosque .soc span { font-size: .45em; color: var(--s-texte-attenue); }
+.kiosque .pied { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.kiosque .pied > div { background: #161c24; border-radius: 20px; padding: 20px 22px; display: grid; gap: 6px; }
+.kiosque .pied .n { color: var(--s-texte-attenue); font-size: 15px; } .kiosque .pied .v { font-size: clamp(18px, 2vw, 28px); line-height: 1.25; font-weight: 620; letter-spacing: -.02em; }
+
+/* ── Panneau de la maquette (n'existe pas dans le produit) ─────────────── */
+.outils { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: #1d2430; color: #d7dde6; font-size: 12px; box-shadow: var(--m-ombre-feuille); align-items: center; }
+.outils button, .outils a { min-height: 30px; padding: 0 10px; border-radius: 9px; background: #2b3442; color: #d7dde6; text-decoration: none; display: inline-flex; align-items: center; }
+.outils b { padding: 0 6px; color: #8f9aab; font-weight: 600; }
+
+/* ── Tablette ──────────────────────────────────────────────────────────── */
+@media (max-width: 1199px) {
+  main { padding: 20px 20px 48px; }
+  .g-8, .g-4, .g-6, .g-5, .g-7 { grid-column: span 12; }
+  .g-3 { grid-column: span 6; }
+  .chiffre.dispo .val { font-size: 25px; } .chiffre { padding: 14px 14px 16px; }
+  .piece { padding: 9px 8px; }
+  .accueil > .pile { display: contents; }
+  .accueil > .pile > * { grid-column: span 12; }
+}
+/* ── Téléphone ─────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+  main { padding: 14px 16px 100px; }
+  .bas { display: flex; justify-content: space-around; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--s-surface); border-top: 1px solid var(--s-bordure); }
+  .entete { align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+  .entete h1 { font-size: 27px; line-height: 32px; }
+  .entete .dehors b { font-size: 20px; line-height: 26px; }
+  .grille, .pile { gap: 14px; }
+  .g-3 { grid-column: span 12; }
+  .carte { padding: 14px 16px 16px; }
+  .chiffres { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .chiffre { padding: 11px 12px 12px; } .chiffre .petit { font-size: 12px; line-height: 16px; } .chiffre.dispo { display: none; }
+  .chiffre .val { font-size: 21px; line-height: 28px; } .chiffre .val small { font-size: 13px; }
+  .packs { grid-template-columns: minmax(0, 1fr); }
+  /* Tuile compacte : l'action passe dans le disque, le curseur prend toute la largeur. */
+  .tuile { grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; padding: 10px; min-height: 64px; }
+  .tuile .disque { width: 36px; height: 36px; }
+  .tuile .etat { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tuiles.deux .inter { display: none; } .tuiles.deux .bas-tuile { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+  .tuiles.deux .tuile:has(.action) > .disque:first-child { display: none; } .tuiles.deux .action { order: -1; }
+  .avenir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .avenir i { width: 9px; height: 9px; border-radius: 3px; }
+  .tel-seul { display: inline-flex; } .bascule { display: none; }
+  .outils-periode .segments, .outils-periode .navig { width: 100%; } .outils-periode .segments button { flex: 1; text-align: center; } .outils-periode .navig { justify-content: space-between; }
+  .titre .segments { width: 100%; } .titre .segments button { flex: 1; text-align: center; padding: 0 8px; }
+  .titre { flex-wrap: wrap; }
+  .etage { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
+  .etage .niveau { align-self: end; }
+  .etage { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; } .etage .niveau { grid-column: 1 / -1; } .pieces, .dehors-c { display: contents; }
+  .piece, .dehors-c .piece { min-height: 62px; } .piece .bas-piece { white-space: nowrap; font-size: 12.5px; gap: 5px; }
+  .piece.vide { display: none; }
+  .sol { display: none; }
+  .voile { padding: 0; place-items: stretch; } .voile.cote { padding: 0; place-items: end stretch; }
+  .appel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; border-radius: 0; }
+  .feuille { width: 100%; max-height: 92dvh; border-radius: var(--m-r-feuille) var(--m-r-feuille) 0 0; }
+  .kiosque .pied { grid-template-columns: repeat(2, 1fr); }
+  .outils { bottom: 78px; right: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<script>
+const ICONES = {"battery-charging": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m11 7-3 5h4l-3 5\" /><path d=\"M14.856 6H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.935\" /><path d=\"M22 14v-4\" /><path d=\"M5.14 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.936\" /></svg>", "battery-medium": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10 14v-4\" /><path d=\"M22 14v-4\" /><path d=\"M6 14v-4\" /><rect x=\"2\" y=\"6\" width=\"16\" height=\"12\" rx=\"2\" /></svg>", "bell": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /></svg>", "bell-ring": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /><path d=\"M22 8c0-2.3-.8-4.3-2-6\" /><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /><path d=\"M4 2C2.8 3.7 2 5.7 2 8\" /></svg>", "check": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M20 6 9 17l-5-5\" /></svg>", "chevron-right": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m9 18 6-6-6-6\" /></svg>", "circle-help": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /><path d=\"M12 17h.01\" /></svg>", "clock-3": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 6v6h4\" /></svg>", "cloud-off": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057\" /><path d=\"M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78\" /><path d=\"m2 2 20 20\" /></svg>", "coffee": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10 2v2\" /><path d=\"M14 2v2\" /><path d=\"M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1\" /><path d=\"M6 2v2\" /></svg>", "door-closed": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16\" /><path d=\"M2 21h20\" /><path d=\"M9 12h.01\" /></svg>", "droplets": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05\" /><path d=\"M12.56 6.6A11 11 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97\" /></svg>", "ellipsis": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"12\" r=\"1\" /><circle cx=\"19\" cy=\"12\" r=\"1\" /><circle cx=\"5\" cy=\"12\" r=\"1\" /></svg>", "flame": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4\" /></svg>", "gauge": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m12 14 4-4\" /><path d=\"M3.34 19a10 10 0 1 1 17.32 0\" /></svg>", "hand": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2\" /><path d=\"M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2\" /><path d=\"M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8\" /><path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" /></svg>", "house": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" /></svg>", "info": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 16v-4\" /><path d=\"M12 8h.01\" /></svg>", "key-round": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" /><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /></svg>", "layers": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /></svg>", "lightbulb": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\" /><path d=\"M9 18h6\" /><path d=\"M10 22h4\" /></svg>", "lock": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\" /><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" /></svg>", "mic": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M12 19v3\" /><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\" /></svg>", "moon": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" /></svg>", "music-2": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m19 6-5.2-3.9a.5.5 0 0 0-.8.4V18\" /><circle cx=\"9\" cy=\"18\" r=\"4\" /></svg>", "phone-off": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272\" /><path d=\"M22 2 2 22\" /><path d=\"M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473\" /></svg>", "play": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /></svg>", "plug": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M12 22v-5\" /><path d=\"M15 8V2\" /><path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\" /><path d=\"M9 8V2\" /></svg>", "power": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M12 2v10\" /><path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\" /></svg>", "refrigerator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M5 6a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z\" /><path d=\"M5 10h14\" /><path d=\"M15 7v6\" /></svg>", "shield": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /></svg>", "snowflake": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m10 20-1.25-2.5L6 18\" /><path d=\"M10 4 8.75 6.5 6 6\" /><path d=\"m14 20 1.25-2.5L18 18\" /><path d=\"m14 4 1.25 2.5L18 6\" /><path d=\"m17 21-3-6h-4\" /><path d=\"m17 3-3 6 1.5 3\" /><path d=\"M2 12h6.5L10 9\" /><path d=\"m20 10-1.5 2 1.5 2\" /><path d=\"M22 12h-6.5L14 15\" /><path d=\"m4 10 1.5 2L4 14\" /><path d=\"m7 21 3-6-1.5-3\" /><path d=\"m7 3 3 6h4\" /></svg>", "sun": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.93 4.93 1.41 1.41\" /><path d=\"m17.66 17.66 1.41 1.41\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.34 17.66-1.41 1.41\" /><path d=\"m19.07 4.93-1.41 1.41\" /></svg>", "thermometer": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0\" /></svg>", "triangle-alert": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /><path d=\"M12 9v4\" /><path d=\"M12 17h.01\" /></svg>", "volume-2": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z\" /><path d=\"M16 9a5 5 0 0 1 0 6\" /><path d=\"M19.364 18.364a9 9 0 0 0 0-12.728\" /></svg>", "warehouse": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11\" /><path d=\"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z\" /><path d=\"M6 13h12\" /><path d=\"M6 17h12\" /></svg>", "washing-machine": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M3 6h3\" /><path d=\"M17 6h.01\" /><rect width=\"18\" height=\"20\" x=\"3\" y=\"2\" rx=\"2\" /><circle cx=\"12\" cy=\"13\" r=\"5\" /><path d=\"M12 18a2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5\" /></svg>", "workflow": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M7 11v4a2 2 0 0 0 2 2h4\" /><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" /></svg>", "x": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M18 6 6 18\" /><path d=\"m6 6 12 12\" /></svg>", "zap": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z\" /></svg>"};
+/* Maquette de référence : données d'exemple, aucune requête, aucune commande. */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const ic = n => (ICONES[n] || ICONES['circle-help']).replace('<svg', '<svg class="i" aria-hidden="true"');
+const NB = '\u00a0', FIN = '\u202f';
+const nf = (v, d = 0) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const puis = w => Math.abs(w) >= 1000 ? [nf(w / 1000, 2), 'kW'] : [nf(Math.round(w / 10) * 10), 'W'];
+const h2t = h => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const etat = { theme: 'clair', cas: 'normal', heure: 13 + 1 / 3 };
+
+/* ── Journée d'exemple : 96 quarts d'heure, valeurs inventées mais cohérentes ── */
+const T = [...Array(97)].map((_, i) => i / 4), idx = h => Math.round(h * 4), N = idx(etat.heure), CAPA = 66500;
+const cloche = (h, a, b, s) => h <= a || h >= b ? 0 : Math.pow(Math.sin(Math.PI * (h - a) / (b - a)), s);
+const base = T.map(h => cloche(h, 9.9, 15.9, .72)), brut = base.map((v, i) => v * (1 + .05 * Math.sin(i * 1.9) - (T[i] > 11.4 && T[i] < 11.9 ? .32 : 0)));
+const pvModele = base.map(v => v * 4820 / base[N]), pvReel = brut.map(v => v * 4820 / brut[N]);
+const conso = T.map((h, i) => 430 + 90 * Math.sin(i * .9) + (h > 6.4 && h < 8.6 ? 520 : 0) + (h > 11.8 && h < 12.8 ? 640 : 0) + (h > 12.7 && h < 14.3 ? 640 : 0) + (h > 18.4 && h < 21.4 ? 520 : 0)); conso[N] = 1240;
+const socDe = s => { const r = []; T.forEach((h, i) => { r.push(s); s = Math.min(100, s + ((i < N ? pvReel[i] : pvModele[i]) * .96 - conso[i]) * .25 / CAPA * 100); }); return r; };
+const soc = socDe(80 + 94 - socDe(80)[N]), kwh = (a, i0, i1) => a.slice(i0, i1).reduce((s, v) => s + v, 0) * .25 / 1000;
+const plein = T[soc.findIndex((v, i) => i > N && v >= 99.7)], pvJour = kwh(pvReel, 0, N), pvTotal = pvJour + kwh(pvModele, N, 97), consoJour = kwh(conso, 0, N);
+const USAGES = [['Eau chaude', 438, '--m-eau', 'droplets', .06], ['Climatisation', 510, '--m-clim', 'snowflake', .52], ['Électroménager', 92, '--m-electro', 'washing-machine', .09], ['Froid', 64, '--m-froid', 'refrigerator', .12], ['Autres', 136, '--m-autres', 'plug', .21]];
+
+/* ── Ruban du jour ─────────────────────────────────────────────────────── */
+function ruban(el) {
+  const W = el.clientWidth, tel = W < 560, H = 262, g = 36, d = 14, X = h => g + (W - g - d) * h / 24, now = etat.heure, n = N;
+  const y0 = 134, yh = 12, Y = w => y0 - (y0 - yh) * w / 6000, s0 = 192, S = v => s0 - 36 * (v - 40) / 60, yb = 208, pas = tel ? 6 : 3;
+  const chem = (a, i0, i1, f) => a.slice(i0, i1 + 1).map((v, k) => `${k ? 'L' : 'M'}${X(k || i0 !== n ? T[i0 + k] : now).toFixed(1)} ${f(v).toFixed(1)}`).join('');
+  const passe = (a, i0, f) => `${chem(a, i0, n - 1, f)}L${X(now)} ${f(a[n])}`, aire = (a, i0, f, b) => `${passe(a, i0, f)}L${X(now)} ${b}L${X(T[i0])} ${b}Z`;
+  const p90 = pvModele.map((v, i) => v * (1 + .16 * Math.min(1, (i - n) / 4))), p10 = pvModele.map((v, i) => v * (1 - .4 * Math.min(1, (i - n) / 4)));
+  const bande = `${chem(p90, n, 96, Y)}${p10.slice(n).map((v, k) => [k ? T[n + k] : now, v]).reverse().map(([h, v]) => `L${X(h).toFixed(1)} ${Y(v).toFixed(1)}`).join('')}Z`;
+  const bloc = (a, b, c, noms, prevu) => {
+    const w = X(b) - X(a), t = noms.find(x => w > x.length * 6.5 + 14) || '';
+    return `<g><title>${noms[0]}, ${h2t(a)} à ${h2t(b)}${prevu ? ' (prévu)' : ''}</title><rect x="${X(a)}" y="${yb}" width="${w}" height="20" rx="6" fill="color-mix(in srgb, var(${c}) ${prevu ? 12 : 30}%, var(--s-surface))" stroke="var(${c})" stroke-width="1.5" ${prevu ? 'stroke-dasharray="4 3"' : ''}/>${t ? `<text x="${X(a) + w / 2}" y="${yb + 14}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--s-texte)">${t}</text>` : ''}</g>`;
+  };
+  const min = soc.indexOf(Math.min(...soc.slice(0, n)));
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Soleil, maison et batterie de la journée, avec la prévision jusqu'à minuit">
+    <defs><linearGradient id="soleil" x1="0" x2="1"><stop offset="0" stop-color="var(--m-solaire)" stop-opacity="0"/><stop offset=".5" stop-color="var(--m-solaire)" stop-opacity=".15"/><stop offset="1" stop-color="var(--m-solaire)" stop-opacity="0"/></linearGradient></defs>
+    <rect x="${X(9.7)}" y="0" width="${X(16.1) - X(9.7)}" height="${s0}" fill="url(#soleil)"/>
+    ${[0, 2000, 4000, 6000].map(w => `<line x1="${g}" x2="${W - d}" y1="${Y(w)}" y2="${Y(w)}" stroke="var(--s-bordure)"/><text x="${g - 8}" y="${Y(w) + 4}" text-anchor="end" font-size="11" fill="var(--s-texte-attenue)">${w / 1000}${w === 6000 ? ' kW' : ''}</text>`).join('')}
+    <path d="${aire(pvReel, idx(9.75), Y, y0)}" fill="var(--m-solaire)" opacity=".26"/><path d="${passe(pvReel, idx(9.75), Y)}" fill="none" stroke="var(--m-solaire)" stroke-width="2.25" stroke-linejoin="round"/>
+    <path d="${bande}" fill="var(--m-solaire)" opacity=".14"/><path d="${chem(pvModele, n, idx(16), Y)}" fill="none" stroke="var(--m-solaire)" stroke-width="2" stroke-dasharray="1.5 5" stroke-linecap="round"/>
+    <path d="${passe(conso, 0, Y)}" fill="none" stroke="var(--m-maison)" stroke-width="2" stroke-linejoin="round"/><path d="${chem(conso, n, 96, Y)}" fill="none" stroke="var(--m-maison)" stroke-width="2" stroke-dasharray="1.5 5" stroke-linecap="round"/>
+    <line x1="${g}" x2="${W - d}" y1="${s0}" y2="${s0}" stroke="var(--s-bordure)"/><path d="${aire(soc, 0, S, s0)}" fill="var(--m-batterie)" opacity=".26"/><path d="${passe(soc, 0, S)}" fill="none" stroke="var(--m-batterie)" stroke-width="2.25"/>
+    <path d="${chem(soc, n, 96, S)}" fill="none" stroke="var(--m-batterie)" stroke-width="2" stroke-dasharray="1.5 5" stroke-linecap="round"/>
+    <text x="${g + 6}" y="${s0 - 8}" font-size="11.5" font-weight="600" fill="var(--s-texte)">Batterie</text>
+    <text x="${X(T[min])}" y="${S(soc[min]) + 16}" text-anchor="middle" font-size="11.5" fill="var(--s-texte)" font-weight="600">${nf(soc[min])} %</text>
+    <text x="${W - d}" y="${S(soc[96]) + 17}" text-anchor="end" font-size="11.5" fill="var(--s-texte-attenue)">${nf(soc[96])} % à minuit</text>
+    ${bloc(9.9, 12.55, '--m-electro', ['Lave-linge conseillé', 'Lave-linge', 'Linge'], true)}${bloc(12.75, 14.25, '--m-eau', ['Eau chaude', 'Eau'], false)}${bloc(14.5, 17, '--m-clim', ['Préchauffage', 'Chauffer', 'Clim'], true)}
+    ${[...Array(24 / pas + 1)].map((_, k) => k * pas).filter(h => Math.abs(X(h) - X(now)) > 40).map(h => `<text x="${X(h)}" y="${H - 8}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}" font-size="11.5" fill="var(--s-texte-attenue)">${h} h</text>`).join('')}
+    <line x1="${X(now)}" x2="${X(now)}" y1="4" y2="${H - 22}" stroke="var(--s-texte)" stroke-width="1.5"/>
+    ${[[Y(pvReel[n]), '--m-solaire'], [Y(conso[n]), '--m-maison'], [S(soc[n]), '--m-batterie']].map(([y, c]) => `<circle cx="${X(now)}" cy="${y}" r="5" fill="var(${c})" stroke="var(--s-surface)" stroke-width="2"/>`).join('')}
+    <g transform="translate(${X(now)} ${H - 12})"><rect x="-23" y="-10" width="46" height="20" rx="10" fill="var(--m-marche-fond)"/><text y="4" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--m-marche-encre)">${h2t(now)}</text></g>
+    <g class="lecture" style="display:none"><line y1="4" y2="${s0}" stroke="var(--s-texte)" stroke-width="1" stroke-dasharray="3 3"/></g></svg><div class="bulle" hidden></div>${tel ? `<div class="avenir"><span class="puce"><i style="background:var(--m-eau)"></i>Eau chaude jusqu’à 14:15</span><span class="puce q-prevue"><i style="background:var(--m-clim)"></i>Préchauffage 14:30</span></div>` : ''}`;
+  /* Lecture à un instant : la croix suit le pointeur, l'infobulle donne les trois valeurs. */
+  const svg = $('svg', el), lec = $('.lecture', el), bul = $('.bulle', el), fin = () => { lec.style.display = 'none'; bul.hidden = true; };
+  svg.onpointermove = e => {
+    const h = Math.max(0, Math.min(24, (e.clientX - svg.getBoundingClientRect().left - g) / (W - g - d) * 24)), i = idx(h), prevu = i > n;
+    lec.style.display = ''; lec.firstChild.setAttribute('x1', X(T[i])); lec.firstChild.setAttribute('x2', X(T[i])); bul.hidden = false;
+    bul.innerHTML = `<div class="ligne"><b class="tab">${h2t(T[i])}</b>${prevu ? '<span class="puce q-prevue">Prévu</span>' : ''}</div>${[['Soleil', puis((prevu ? pvModele : pvReel)[i]).join(NB), '--m-solaire'], ['Maison', puis(conso[i]).join(NB), '--m-maison'], ['Batterie', nf(soc[i]) + NB + '%', '--m-batterie']].map(([a, v, c]) => `<div class="ligne"><i style="background:var(${c})"></i>${a}<b class="pousse tab">${v}</b></div>`).join('')}`;
+    bul.style.left = Math.max(0, Math.min(W - 168, X(T[i]) + (X(T[i]) > W - 190 ? -180 : 12))) + 'px';
+  };
+  svg.onpointerleave = fin;
+}
+
+/* ── Flux d'énergie ────────────────────────────────────────────────────── */
+function flux(el) {
+  const L0 = el.clientWidth, tel = L0 < 860, W = L0 >= 560 && tel ? L0 / 2 : L0; el.classList.toggle('flux-cote', L0 >= 560 && tel);
+  const ep = w => Math.min(8, 1.5 + 6 * Math.sqrt(Math.abs(w) / 3000)), du = w => Math.max(.9, 6 - 5 * Math.min(1, Math.abs(w) / 3000));
+  const lien = (dd, w, c) => {
+    const on = w >= 15, pts = on ? [0, 1, 2].map(k => `<circle r="${(ep(w) * .62 + 1).toFixed(1)}" fill="var(${c})"><animateMotion dur="${du(w).toFixed(1)}s" begin="${(-du(w) * k / 3).toFixed(2)}s" repeatCount="indefinite" path="${dd}"/></circle>`).join('') : '';
+    return `<path d="${dd}" fill="none" stroke="var(${on ? c : '--s-bordure'})" stroke-opacity="${on ? .3 : 1}" stroke-width="${on ? ep(w).toFixed(1) : 1.5}" stroke-linecap="round"/>${pts}`;
+  };
+  const noeud = (x, y, r, c, icone, [v, u], nom, p) => {
+    const C = 2 * Math.PI * (r - 4);
+    return `<g transform="translate(${x} ${y})"><circle r="${r}" fill="var(--s-surface)"/><circle r="${r - 4}" fill="none" stroke="var(${c})" stroke-opacity="${p === undefined ? 1 : .22}" stroke-width="5"/>${p === undefined ? '' : `<circle r="${r - 4}" fill="none" stroke="var(${c})" stroke-width="5" stroke-dasharray="${C * p} ${C}" transform="rotate(-90)" stroke-linecap="round"/>`}
+      <g transform="translate(-10 ${-r + 16})" color="var(${c})">${ic(icone)}</g><text y="9" text-anchor="middle" font-size="24" font-weight="640" letter-spacing="-.6" fill="var(--s-texte)">${v}<tspan font-size="13" font-weight="600" fill="var(--s-texte-attenue)"> ${u}</tspan></text>
+      <text y="28" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--s-texte-attenue)">${nom}</text></g>`;
+  };
+  const txt = (x, y, t, fort, a = 'start') => `<text x="${x}" y="${y}" text-anchor="${a}" font-size="${fort ? 13.5 : 12.5}" font-weight="${fort ? 650 : 400}" fill="var(${fort ? '--s-texte' : '--s-texte-attenue'})">${t}</text>`;
+  const alt = `role="img" aria-label="Le soleil donne 4,82 kilowatts : 3,38 vers la batterie, 1,24 vers la maison. 0,2 de pertes."`; let s = '';
+  if (tel) {
+    const x = W / 2, a = 70, b = 266, L = x - 92, R = x + 92;
+    s += lien(`M${x - 34} ${a + 40} C${x - 60} ${a + 100} ${L} ${b - 120} ${L} ${b - 58}`, 3380, '--m-solaire') + lien(`M${x + 34} ${a + 40} C${x + 60} ${a + 100} ${R} ${b - 120} ${R} ${b - 58}`, 1240, '--m-solaire') + lien(`M${L + 60} ${b} L${R - 60} ${b}`, 0, '--m-batterie');
+    s += noeud(x, a, 58, '--m-solaire', 'sun', ['4,82', 'kW'], 'Soleil') + noeud(L, b, 58, '--m-batterie', 'battery-charging', ['94', '%'], 'Batterie', .94) + noeud(R, b, 58, '--m-maison', 'house', ['1,24', 'kW'], 'Maison');
+    s += txt(L - 34, a + 92, '3,38 kW', 1, 'middle') + txt(R + 34, a + 92, '1,24 kW', 1, 'middle') + txt(L, b + 78, `pleine vers ${h2t(plein)}`, 0, 'middle') + txt(R, b + 78, '5 usages', 0, 'middle');
+    el.innerHTML = `<svg viewBox="0 0 ${W} 352" height="352" width="100%" style="display:block" ${alt}>${s}</svg><div class="liste">${USAGES.map(([n, w, c, i]) => `<div class="rang" style="min-height:44px"><span style="color:var(${c})">${ic(i)}</span><span>${n}</span><span class="tab fort">${w} W</span></div>`).join('')}</div>`;
+    return;
+  }
+  const H = 392, sx = 92, mx = W * .57, by = 300, bx = W * .335, ux = W - 218;
+  s += lien(`M${sx + 58} 104 L${mx - 60} 104`, 1240, '--m-solaire') + lien(`M${sx + 40} 148 C${sx + 80} 236 ${bx - 170} ${by} ${bx - 64} ${by}`, 3380, '--m-solaire') + lien(`M${bx + 64} ${by} C${mx - 50} ${by} ${mx} 250 ${mx} 164`, 0, '--m-batterie');
+  USAGES.forEach(([, w, c], k) => { const y = 36 + k * 76; s += lien(`M${mx + 58} 104 C${mx + 130} 104 ${ux - 90} ${y} ${ux - 4} ${y}`, w, c); });
+  USAGES.forEach(([n, w, c, i], k) => { const y = 36 + k * 76; s += `<g transform="translate(${ux} ${y - 26})"><rect x="1" y="1" width="214" height="52" rx="14" fill="var(--s-surface-2)" stroke="var(--s-bordure)"/><g transform="translate(15 17)" color="var(${c})">${ic(i)}</g><text x="47" y="32" font-size="13.5" font-weight="600" fill="var(--s-texte)">${n}</text><text x="201" y="32" text-anchor="end" font-size="13.5" fill="var(--s-texte)" style="font-variant-numeric:tabular-nums">${w} W</text></g>`; });
+  s += noeud(sx, 104, 62, '--m-solaire', 'sun', ['4,82', 'kW'], 'Soleil') + noeud(bx, by, 66, '--m-batterie', 'battery-charging', ['94', '%'], 'Batterie', .94) + noeud(mx, 104, 62, '--m-maison', 'house', ['1,24', 'kW'], 'Maison');
+  s += txt(sx, 26, `${nf(pvJour, 1)} kWh aujourd’hui`, 0, 'middle') + txt(mx, 26, `${nf(consoJour, 1)} kWh aujourd’hui`, 0, 'middle') + txt((sx + mx) / 2, 92, '1,24 kW', 1, 'middle') + txt(sx + 108, by - 62, '3,38 kW', 1) + txt(bx + 82, by + 24, `pleine vers ${h2t(plein)}`, 1) + txt(bx + 82, by + 43, '0,20 kW de pertes', 0);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" width="100%" style="display:block" ${alt}>${s}</svg>`;
+}
+
+/* ── Règle thermique ───────────────────────────────────────────────────── */
+function thermo(el) {
+  const o = JSON.parse(el.dataset.o), W = el.clientWidth, H = 100, a = 10, b = 30, X = t => 14 + (W - 28) * (t - a) / (b - a), y = 46;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="slider" tabindex="0" aria-label="Consigne ${o.nom}" aria-valuemin="17" aria-valuemax="30" aria-valuenow="${o.consigne}" aria-valuetext="${o.consigne} degrés, pièce à ${nf(o.piece, 1)} degrés">
+    <rect x="14" y="${y - 7}" width="${W - 28}" height="14" rx="7" fill="var(--s-surface-2)" stroke="var(--s-bordure)"/>
+    ${o.marche ? `<rect x="${X(o.piece)}" y="${y - 7}" width="${Math.max(0, X(o.consigne) - X(o.piece))}" height="14" fill="var(--m-chaud)" opacity=".85"/>` : ''}
+    ${o.bas ? `<path d="M${X(o.bas)} ${y + 13}v6H${X(o.haut)}v-6" fill="none" stroke="var(--s-texte-attenue)" stroke-width="1.5"/><text x="${(X(o.bas) + X(o.haut)) / 2}" y="${y + 33}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--s-texte)">règle ${o.bas}–${o.haut}°</text>` : ''}
+    ${[10, 15, 20, 25, 30].map(t => `<text x="${X(t)}" y="${H - 4}" text-anchor="middle" font-size="11" fill="var(--s-texte-attenue)">${t}°</text>`).join('')}
+    <g transform="translate(${X(o.piece)} ${y})"><circle r="8" fill="var(--s-texte)" stroke="var(--s-surface)" stroke-width="3"/><text y="-17" text-anchor="middle" font-size="12.5" font-weight="650" fill="var(--s-texte)">pièce ${nf(o.piece, 1)}°</text></g>
+    <g transform="translate(${X(o.consigne)} ${y})"><rect x="-17" y="-17" width="34" height="34" rx="12" fill="var(--s-surface)" stroke="var(${o.marche ? '--m-chaud' : '--s-proc-normal'})" stroke-width="2.5"/><text y="5" text-anchor="middle" font-size="14" font-weight="700" fill="var(--s-texte)">${o.consigne}</text></g></svg>`;
+}
+
+/* ── Courbe, barres empilées, bandes de présence ───────────────────────── */
+function courbeT(el) {
+  const W = el.clientWidth, H = 172, g = 32, d = 10, X = h => g + (W - g - d) * h / 24, Y = t => 138 - (t - 12) * 126 / 8, n = N;
+  const p = T.map(h => h < 5.5 ? 15.6 - h * .22 : h < 8.25 ? 14.4 + (h - 5.5) * 1.05 : Math.max(14.5, 17.3 - (h - 8.25) * .62)).map((v, i) => v + .07 * Math.sin(i * 1.7)); p[n] = 14.8;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" width="100%" style="display:block" role="img" aria-label="Température de la pièce depuis minuit, de 14,4 à 17,3 degrés">
+    ${[12, 14, 16, 18, 20].map(t => `<line x1="${g}" x2="${W - d}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--s-bordure)"/><text x="${g - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--s-texte-attenue)">${t}°</text>`).join('')}
+    ${[[5.5, 8.25], [12.17, etat.heure]].map(([a, b]) => `<rect x="${X(a)}" y="${Y(20)}" width="${X(b) - X(a)}" height="${138 - Y(20)}" fill="var(--m-chaud)" opacity=".12"/>`).join('')}<text x="${X(5.5) + 6}" y="${Y(20) + 14}" font-size="11.5" fill="var(--s-texte-attenue)">chauffe</text>
+    <line x1="${g}" x2="${W - d}" y1="${Y(16)}" y2="${Y(16)}" stroke="var(--s-texte-attenue)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - d}" y="${Y(16) - 6}" text-anchor="end" font-size="11.5" fill="var(--s-texte-attenue)">relance sous 16°</text>
+    <path d="${p.slice(0, n + 1).map((v, i) => `${i ? 'L' : 'M'}${X(T[i]).toFixed(1)} ${Y(v).toFixed(1)}`).join('')}" fill="none" stroke="var(--m-chaud)" stroke-width="2.25" stroke-linejoin="round"/><circle cx="${X(T[n])}" cy="${Y(p[n])}" r="5" fill="var(--m-chaud)" stroke="var(--s-surface)" stroke-width="2"/>
+    ${[0, 6, 12, 18, 24].map(h => `<text x="${X(h)}" y="${H - 8}" text-anchor="${h === 24 ? 'end' : h ? 'middle' : 'start'}" font-size="11.5" fill="var(--s-texte-attenue)">${h} h</text>`).join('')}</svg>`;
+}
+const SEM = [['lun. 21', 2.6, 9.8, 1.9, 1.6, 4.1, 22.4], ['mar. 22', 2.9, 10.9, .6, 1.6, 4.6, 25.8], ['mer. 23', .8, 11.6, 2.4, 1.6, 4.9, 9.1], ['jeu. 24', 2.7, 10.2, 3.1, 1.6, 5.8, 23.6], ['ven. 25', 2.8, 11.1, 2.2, 1.6, 6.0, 26.2], ['sam. 26', 2.7, 11.7, .4, 1.6, 4.7, 27.4]];
+function semaine(el) {
+  const W = el.clientWidth, H = 250, g = 34, d = 6, y0 = 214, max = 28, Y = v => y0 - (y0 - 20) * v / max, l = [...SEM, ['auj.', ...USAGES.map(u => +(consoJour * u[4]).toFixed(1)), pvJour]], pas = (W - g - d) / l.length, b = Math.min(24, pas * .34);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" width="100%" style="display:block" role="img" aria-label="Production et consommation par jour, en kilowattheures">
+    ${[0, 10, 20].map(v => `<line x1="${g}" x2="${W - d}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--s-bordure)"/><text x="${g - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--s-texte-attenue)">${v}</text>`).join('')}<text x="0" y="12" font-size="11" fill="var(--s-texte-attenue)">kWh</text>
+    ${l.map(([j, ...v], k) => {
+    const cx = g + pas * (k + .5), pv = v[5]; let bas = y0; const t = v.slice(0, 5).reduce((a, x) => a + x, 0), haut = k === l.length - 1;
+    const seg = USAGES.map((u, q) => { const h = y0 - Y(v[q]); bas -= h; const dernier = q === 4; return h < 1 ? '' : `<path d="M${cx + 2} ${bas + h - (q ? 2 : 0)}v${-(h - (q ? 2 : 0) - (dernier ? 4 : 0))}${dernier ? `q0 -4 4 -4h${b - 8}q4 0 4 4` : `h${b}`}v${h - (q ? 2 : 0) - (dernier ? 4 : 0)}z" fill="var(${u[2]})"/>`; }).join('');
+    return `<g opacity="${haut ? .62 : 1}"><path d="M${cx - 2 - b} ${y0}V${Y(pv) + 4}q0 -4 4 -4h${b - 8}q4 0 4 4V${y0}z" fill="var(--m-solaire)"/>${seg}</g>${pas > 62 ? `<text x="${cx - 2 - b / 2}" y="${Y(pv) - 6}" text-anchor="middle" font-size="11.5" fill="var(--s-texte)">${nf(pv, 0)}</text><text x="${cx + 2 + b / 2}" y="${Y(t) - 6}" text-anchor="middle" font-size="11.5" fill="var(--s-texte)">${nf(t, 0)}</text>` : ''}<text x="${cx}" y="${H - 12}" text-anchor="middle" font-size="11.5" font-weight="${haut ? 650 : 400}" fill="var(${haut ? '--s-texte' : '--s-texte-attenue'})">${pas < 62 ? j.replace(/\D+/, '') || 'auj.' : j}</text>`;
+  }).join('')}</svg>`;
+}
+function passages(el) {
+  const R = [['3', 'Escalier', [[10.0, 10.1]]], ['3', 'Cuisine', [[6.4, 6.6], [10.1, 10.7], [13.1, 13.33]]], ['3', 'Salle de bain', [[6.2, 6.4]]], ['2', 'Escalier', [[7.1, 7.2], [8.7, 8.8]]], ['2', 'Cuisine', [[8.8, 9.6], [12.0, 12.2]]], ['2', 'Salle de bain', [[6.9, 7.1], [9.7, 9.8]]], ['2', 'Chambre', [[0, .2], [6.6, 6.9]]], ['1', 'Escalier', [[7.9, 8.0], [8.5, 8.6], [11.5, 11.6]]], ['1', 'Séjour', [[7.2, 7.9], [12.2, 12.9]]], ['C', 'Séjour', [[8.1, 8.4], [11.0, 11.4]]]];
+  const W = el.clientWidth, g = 116, d = 8, rh = 26, H = R.length * rh + 26, X = h => g + (W - g - d) * h / 24;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" width="100%" style="display:block" role="img" aria-label="Présence par pièce depuis minuit">
+    ${[0, 6, 12, 18, 24].map(h => `<line x1="${X(h)}" x2="${X(h)}" y1="0" y2="${R.length * rh}" stroke="var(--s-bordure)"/><text x="${X(h)}" y="${H - 6}" text-anchor="${h === 24 ? 'end' : h ? 'middle' : 'start'}" font-size="11.5" fill="var(--s-texte-attenue)">${h} h</text>`).join('')}
+    ${R.map(([e, n, l], k) => `${k && R[k - 1][0] !== e ? `<line x1="0" x2="${W - d}" y1="${k * rh}" y2="${k * rh}" stroke="var(--s-bordure)"/>` : ''}${!k || R[k - 1][0] !== e ? `<text x="0" y="${k * rh + 17}" font-size="12.5" font-weight="700" fill="var(--s-texte)">${e}</text>` : ''}<text x="20" y="${k * rh + 17}" font-size="12.5" fill="var(--s-texte)">${n}</text>${l.map(([a, b]) => `<rect x="${X(a)}" y="${k * rh + 7}" width="${Math.max(4, X(b) - X(a))}" height="12" rx="4" fill="var(${b >= 13.3 ? '--s-texte' : '--s-proc-normal'})"/>`).join('')}`).join('')}
+    <line x1="${X(etat.heure)}" x2="${X(etat.heure)}" y1="0" y2="${R.length * rh}" stroke="var(--s-texte)" stroke-width="1.5"/></svg>`;
+}
+
+/* ── Morceaux ──────────────────────────────────────────────────────────── */
+const chiffre = (c, nom, v, u, sous, p, cl = '') => `<div class="chiffre ${cl}" style="--c:var(${c});--p:${p || 0}%"><div class="nom">${c ? '<i class="cle"></i>' : ''}${nom}</div><div class="val tab">${v}${u ? `<small>${u}</small>` : ''}</div><div class="petit att">${sous}</div>${p === undefined ? '' : '<div class="jauge"><i></i></div>'}</div>`;
+const inter = (o) => `<button class="inter" role="switch" aria-checked="${o.sw}" aria-label="${o.n}"></button>`;
+const tuile = o => `<div class="tuile ${o.cl || ''}" style="${o.st || ''}"><span class="disque">${ic(o.i)}</span><span class="col" style="gap:0"><span class="nom coupe-txt">${o.n}</span><span class="etat coupe-txt">${o.e}</span></span>${o.p === undefined ? (o.sw === undefined ? (o.d || '') : inter(o)) : `<div class="bas-tuile"><div class="glisse" style="--p:${o.p}%;--g:${o.p ? 'rgb(var(--l, var(--m-lueur)))' : 'var(--s-proc-normal)'}"><i></i></div>${inter(o)}</div>`}</div>`;
+const titre = (t, l, plus = '', cl = '') => `<div class="titre"><h2>${t}</h2>${plus}${l ? `<a class="lien ${cl}" href="#${l[1]}">${l[0]}${ic('chevron-right')}</a>` : ''}</div>`;
+const seg = (l, k = 0, cl = '') => `<div class="segments ${cl}" role="tablist">${l.map((t, i) => `<button role="tab" aria-selected="${i === k}">${t}</button>`).join('')}</div>`;
+const traiter = () => etat.cas === 'normal' ? '' : `<section class="carte traiter" style="--c:var(--s-alarme-haute);order:1">${titre('À traiter')}
+  <div class="item">${ic('triangle-alert')}<div><div class="fort">Congélateur P3 : aucun courant depuis 47 min</div><div class="petit att">Étage 2, Cuisine · la prise répond, l’appareil ne consomme plus</div><div class="actions"><button class="btn plein">Voir</button><button class="btn">J’ai vu</button><button class="btn">Plus tard</button></div></div><span class="petit att tab">12:33</span></div>
+  <div class="item" style="--c:var(--s-alarme-basse)">${ic('battery-medium')}<div><div class="fort">Présence, salle de bain 3 : pile à 14 %</div><div class="petit att">À remplacer dans les prochains jours</div></div><span class="petit att">hier</span></div></section>`;
+const carteRuban = o => `<section class="carte ruban" style="order:${o}">${titre('Le ruban du jour', null, seg(['Aujourd’hui', '48 h'], 0, 'pousse'))}<div data-dessin="ruban"></div>
+  <div class="legende"><span><i style="--c:var(--m-solaire)"></i>Soleil</span><span><i style="--c:var(--m-maison)"></i>Maison</span><span><i style="--c:var(--m-batterie)"></i>Batterie</span><span><i class="pt" style="--c:var(--s-texte-attenue)"></i>Prévu</span><span><i class="carre" style="--c:color-mix(in srgb, var(--m-solaire) 24%, transparent)"></i>Fourchette probable</span></div></section>`;
+
+/* ── Écrans ────────────────────────────────────────────────────────────── */
+const E = {
+  accueil: () => `
+    <header class="entete"><div><h1>${etat.cas === 'normal' ? 'Tout va bien.' : 'Deux points à regarder.'}</h1><p>La batterie se remplit : pleine vers ${h2t(plein)}. C’est le moment de lancer une machine.</p></div><div class="dehors"><b>9,4 °C</b><div class="petit att">dehors · 13:20</div></div></header>
+    <div class="grille accueil"><div class="g-8 pile">${carteRuban(5)}
+      <div class="chiffres" style="order:2">${chiffre('--m-solaire', 'Soleil', '4,82', 'kW', `${nf(pvJour, 1)} kWh sur ${nf(pvTotal)} prévus`, pvJour / pvTotal * 100)}${chiffre('--m-maison', 'Maison', '1,24', 'kW', `${nf(consoJour, 1)} kWh aujourd’hui`)}${chiffre('--m-batterie', 'Batterie', '94', '%', '+3,38 kW', 94)}${chiffre('', 'Énergie disponible', 'Abondante', '', 'jusqu’à 15:30 environ', undefined, 'dispo')}</div>
+      <section class="carte" style="order:7">${titre('La maison', null, seg(['Tout', 'Température', 'Lumières'], 0, 'pousse'))}${coupe()}</section></div>
+    <div class="g-4 pile">${traiter()}
+      <section class="carte" style="display:grid;gap:10px;order:4"><div class="ligne">${ic('washing-machine')}<h2>Lave-linge : partez maintenant</h2></div><div class="petit att">Départ conseillé avant 14:10. Le cycle serait entièrement solaire et éviterait de perdre 0,7 kWh de production.</div><div class="ligne"><span class="puce q-prevue">Prévision</span><a class="lien pousse" href="#accueil">Pourquoi ?${ic('chevron-right')}</a></div></section>
+      <section style="order:3">${titre('Favoris', ['Modifier', 'accueil'])}<div class="tuiles deux">
+        ${tuile({ cl: 'lampe marche', i: 'lightbulb', n: 'Chambre 1', e: '82 %', sw: true, p: 82 })}${tuile({ i: 'lightbulb', n: 'Bain 2', e: 'Éteinte', sw: false, p: 0 })}
+        ${tuile({ cl: 'marche', st: '--c:var(--m-chaud)', i: 'flame', n: 'Shorai-32', e: 'Chauffe · 20°' })}${tuile({ cl: 'marche', st: '--c:var(--m-eau)', i: 'droplets', n: 'Eau chaude', e: 'Chauffe · 52°' })}
+        ${tuile({ i: 'music-2', n: 'Enceinte', e: 'En pause', d: `<button class="disque action" aria-label="Lire">${ic('play')}</button>` })}${tuile({ cl: 'marche', i: 'coffee', n: 'Bouilloire', e: 'Prête', sw: true })}</div></section>
+      <section class="carte" style="order:6"><div class="liste">
+        ${[['securite', 'shield', 'Sécurité', 'Rien à signaler · dernier passage 13:18, cuisine 3'], ['confort', 'thermometer', 'Confort', '14,8 à 17,9 °C · deux pièces chauffées'], ['lumieres', 'lightbulb', 'Lumières', 'Deux lampes allumées'], ['accueil', 'workflow', 'Automatismes', '24 en service · prochain : préchauffage à 14:30']].map(([h, i, n, t]) => `<a class="rang" href="#${h}">${ic(i)}<span class="col" style="gap:0"><span class="fort">${n}</span><span class="petit att">${t}</span></span>${ic('chevron-right')}</a>`).join('')}</div></section></div></div>`,
+
+  energie: () => `
+    <header class="entete"><div><h1>Énergie</h1><p>Le soleil couvre toute la maison et remplit la batterie.</p></div></header>${ongletsEnergie(0)}
+    <div class="grille"><section class="carte g-12">${titre('Où va l’énergie', ['Synoptique détaillé', 'energie'])}<div data-dessin="flux"></div></section>
+      <div class="g-7 pile"><section class="carte">${titre('Batteries', ['Détail', 'energie'])}<div class="packs">${[['360 Ah', 97, 11, 1, 65], ['320 Ah', 97, 10, 10, 55], ['620 Ah', 91, 10, 10, 23]].map(([n, p, t, ec, c]) => `<div class="pack"><div class="ligne"><span class="fort">${n}</span><span class="pousse fort tab">${p} %</span></div><div class="jauge" style="--c:var(--m-batterie);--p:${p}%;height:10px;margin:0;border-radius:5px"><i style="border-radius:5px"></i></div><div class="cellules" role="img" aria-label="16 cellules, écart ${ec} millivolts">${[...Array(16)].map((_, i) => `<i class="${i === 3 ? 'c-max' : i === 9 ? 'c-min' : ''}" style="--h:${62 + ((i * 37) % 11) * 3}%"></i>`).join('')}</div><div class="petit att tab">Écart ${ec} mV · ${t} °C · ${c} cycles</div></div>`).join('')}</div></section>
+        <section class="carte">${titre('Les prochaines 48 heures', ['Plan complet', 'energie'], '<span class="puce q-prevue">Prévision</span>')}<div class="liste">${[['battery-charging', 'Batterie pleine vers ' + h2t(plein), 'puis environ ' + nf(kwh(pvModele, idx(plein), 97) - kwh(conso, idx(plein), 64), 1) + ' kWh de soleil sans emploi'], ['moon', 'Au plus bas : 78 %', 'demain vers 09:45, loin de la réserve de 20 %'], ['sun', 'Demain : 19 kWh', 'entre 13 et 24 kWh selon les nuages'], ['droplets', 'Eau chaude : 12:30 – 14:00', 'prochain créneau choisi par le plan']].map(([i, a, b]) => `<div class="rang">${ic(i)}<span class="col" style="gap:0"><span class="fort">${a}</span><span class="petit att">${b}</span></span></div>`).join('')}</div></section></div>
+      <section class="carte g-5">${titre('Où est partie l’énergie', ['Usages', 'historique'])}<div class="ligne" style="align-items:baseline"><span class="grand tab">${nf(consoJour, 1)}</span><span class="att">kWh depuis minuit</span></div>
+        <div class="empile" style="margin:12px 0">${USAGES.map(u => `<i style="--c:var(${u[2]});--v:${u[4] * 100}"></i>`).join('')}</div>
+        <div class="liste">${USAGES.map(([n, , c, , p]) => `<div class="rang court"><i class="cle" style="background:var(${c})"></i><span>${n}</span><span class="tab fort">${nf(consoJour * p, 1)} kWh</span><span class="tab att petit" style="width:38px;text-align:right">${nf(p * 100)} %</span></div>`).join('')}</div></section></div>`,
+
+  historique: () => `
+    <header class="entete"><div><h1>Énergie</h1><p>Cette semaine, le soleil a produit plus que la maison n’a consommé.</p></div></header>${ongletsEnergie(2)}
+    <div class="ligne outils-periode">${seg(['Jour', 'Semaine', 'Mois', 'Année'], 1)}<div class="ligne navig"><button class="btn carre" aria-label="Semaine précédente"><span style="transform:rotate(180deg)">${ic('chevron-right')}</span></button><span class="fort">21 – 27 décembre</span><button class="btn carre" aria-label="Semaine suivante" disabled>${ic('chevron-right')}</button></div><span class="pousse bascule">${seg(['Graphique', 'Tableau'])}</span></div>
+    <div class="grille"><section class="carte g-8">${titre('Production et consommation', ['Tableau', 'historique'], '', 'tel-seul')}<div data-dessin="semaine"></div><div class="legende"><span><i class="carre" style="--c:var(--m-solaire)"></i>Production</span>${USAGES.map(u => `<span><i class="carre" style="--c:var(${u[2]})"></i>${u[0]}</span>`).join('')}</div></section>
+      <div class="g-4 pile"><section class="carte">${titre('La semaine')}<div class="liste">${[['Production', nf(SEM.reduce((s, j) => s + j[6], 0) + pvJour) + ' kWh'], ['Consommation', nf(SEM.reduce((s, j) => s + j.slice(1, 6).reduce((a, v) => a + v, 0), 0) + consoJour) + ' kWh'], ['Soleil sans emploi', '9 kWh'], ['Équivalent sur le réseau', nf((SEM.reduce((s, j) => s + j.slice(1, 6).reduce((a, v) => a + v, 0), 0) + consoJour) * .4) + ' €'], ['Batterie au plus bas', '61 %, le 24 à 09:50']].map(([a, b]) => `<div class="rang" style="grid-template-columns:1fr auto;min-height:44px"><span>${a}</span><span class="fort tab">${b}</span></div>`).join('')}</div></section>
+      <section class="carte">${titre('Ce qui a changé')}<div class="petit att">La climatisation a pris 12 % de plus que la semaine précédente. Il a fait 3 °C de moins dehors.</div></section></div></div>`,
+
+  piece: () => `
+    <header class="entete"><div><div class="petit att">Étage 3</div><h1>Chambre 2</h1><p>Chauffage en marche. La règle relance sous 16 °C et s’arrête à 18 °C.</p></div><div class="dehors"><b>14,8 °C</b><div class="petit att">70 % d’humidité</div></div></header>
+    <div class="grille"><div class="g-7 pile">
+      <section class="carte">${titre('Shorai-32', null, `<span class="puce">${ic('flame')}Chauffe</span><span class="petit att pousse">Automatique</span>`)}<div class="thermo" data-dessin="thermo" data-o='{"nom":"Shorai-32","piece":14.8,"consigne":20,"bas":16,"haut":18,"marche":true}'></div>
+        <div class="ligne" style="margin-top:14px;flex-wrap:wrap">${seg(['Arrêt', 'Chaud', 'Froid', 'Sec'], 1)}${seg(['Éco', 'Standard', 'Fort'])}</div><div class="petit att" style="margin-top:12px">Un réglage manuel tient jusqu’au prochain créneau, à minuit. L’automatique reprend ensuite.</div></section>
+      <section class="carte">${titre('Température', null, seg(['24 h', '3 j', '7 j'], 0, 'pousse'))}<div data-dessin="courbe"></div></section></div>
+    <div class="g-5 pile">
+      <section>${titre('Lumière')}<div class="tuiles" style="grid-template-columns:1fr">${tuile({ cl: 'absent', i: 'lightbulb', n: 'Lampe de la chambre 2', e: 'Coupée à l’interrupteur' })}</div></section>
+      <section class="carte">${titre('Pourquoi chauffe-t-elle ?')}${pourquoi([['thermometer', '12:10', 'La pièce est passée sous 16 °C.'], ['workflow', '12:10', 'Le programme Shorai-32 a demandé : chauffage Éco 50 %, 20 °C.'], ['gauge', '12:11', 'Budget de l’unité extérieure respecté : 519 W sur 900 W.'], ['check', '12:11', 'La Shorai a confirmé le réglage.']])}</section>
+      <section>${titre('Capteurs')}<div class="tuiles deux">${tuile({ i: 'thermometer', n: 'Climat', e: '14,8 °C · pile 100 %' })}${tuile({ i: 'door-closed', n: 'Porte', e: 'Calme depuis 11:42' })}</div></section></div></div>`,
+
+  confort: () => `
+    <header class="entete"><div><h1>Confort</h1><p>Deux pièces sont chauffées. L’unité extérieure reste sous son budget.</p></div><div class="dehors"><b>9,4 °C</b><div class="petit att">dehors · 59 %</div></div></header>
+    <div class="grille">${[['Chambre 1', 'Shorai-31', 15.6, 20, 16, 18, true, 'Chauffe · Éco 50 %'], ['Chambre 2', 'Shorai-32', 14.8, 20, 16, 18, true, 'Chauffe · Éco 50 %'], ['Cuisine', 'Shorai-33', 14, 17, 0, 0, false, 'Arrêtée jusqu’à minuit']].map(([p, n, t, c, b, h, m, e]) => `<section class="carte g-4">${titre(p, null, `<span class="petit att pousse">Étage 3 · ${n}</span>`)}<div class="ligne" style="align-items:baseline"><span class="geant tab">${nf(t, 1)}°</span><span class="petit att">${e}</span></div><div class="thermo" data-dessin="thermo" data-o='${JSON.stringify({ nom: n, piece: t, consigne: c, bas: b, haut: h, marche: m })}'></div><div class="ligne" style="margin-top:12px"><button class="btn">Régler</button><button class="btn">Pourquoi ?</button></div></section>`).join('')}
+      <section class="carte g-6">${titre('Eau chaude', null, '<span class="petit att pousse">Étage 4</span>')}<div class="ligne" style="gap:22px;align-items:stretch"><div class="cuve"><i></i><b>52°</b></div><div class="col" style="gap:10px;flex:1"><div><div class="fort">Pompe à chaleur en marche</div><div class="petit att">Cible 60 °C · 438 W · ${nf(consoJour * .06, 1)} kWh aujourd’hui</div></div><div class="liste">${[['Créneau du plan', '12:45 – 14:15'], ['Batterie minimum pour chauffer', '95 %'], ['Raison', 'Créneau du plan en cours']].map(([a, b]) => `<div class="rang" style="grid-template-columns:1fr auto;min-height:42px"><span class="petit">${a}</span><span class="petit fort tab">${b}</span></div>`).join('')}</div></div></div></section>
+      <section class="carte g-6">${titre('Budget de l’unité extérieure')}<div class="ligne" style="align-items:baseline"><span class="grand tab">519</span><span class="att">W sur 900 W, moyenne de 15 min</span></div><div class="jauge" style="--c:var(--m-clim);--p:58%;--r:83%;height:12px;border-radius:6px;margin-top:12px"><i style="border-radius:6px"></i><b style="top:-4px;height:20px"></b></div><div class="petit att" style="margin-top:10px">Repère à 750 W : au-dessus, aucune unité ne démarre.</div><div class="ligne" style="margin-top:18px"><button class="btn">Régler le budget</button><button class="btn">Créneaux de nuit</button></div></section>
+      <section class="carte g-12">${titre('Toutes les pièces mesurées', null, seg(['Maintenant', '24 h'], 0, 'pousse'))}<div class="mesures">${[['Chambre 1', 'Étage 3', '15,6', '78'], ['Chambre 2', 'Étage 3', '14,8', '70'], ['Entrée', 'Étage 3', '17,9', '64'], ['Cuisine', 'Étage 3', '14,0', '—'], ['Dehors', 'Station', '9,4', '59']].map(([n, e, t, h]) => `<div><div class="petit att">${e}</div><div class="fort">${n}</div><div class="grand tab">${t}°</div><div class="petit att">${h === '—' ? 'humidité non mesurée' : h + ' % d’humidité'}</div></div>`).join('')}</div></section></div>`,
+
+  lumieres: () => `
+    <header class="entete"><div><h1>Lumières</h1><p>Deux lampes allumées.</p></div><div class="dehors"><button class="btn">${ic('power')}Tout éteindre</button></div></header>
+    ${[['Étage 3', [{ cl: 'lampe marche', i: 'lightbulb', n: 'Chambre 1', e: '82 % · 2 700 K', sw: true, p: 82 }, { cl: 'absent', i: 'lightbulb', n: 'Chambre 2', e: 'Coupée à l’interrupteur' }, { i: 'lightbulb', n: 'Salle de bain', e: 'Éteinte', sw: false, p: 0 }]], ['Étage 2', [{ cl: 'lampe marche', st: '--l:150 184 255', i: 'moon', n: 'Nanoleaf', e: '30 % · blanc froid', sw: true, p: 30 }, { i: 'lightbulb', n: 'Salle de bain', e: 'Éteinte · automatique', sw: false, p: 0 }, { cl: 'absent', i: 'lightbulb', n: 'Cuisine', e: 'Jamais vue' }]]].map(([e, l]) => `<section style="margin-bottom:26px">${titre(e)}<div class="tuiles trois">${l.map(tuile).join('')}</div></section>`).join('')}`,
+
+  feuille: () => `${E.lumieres()}<div class="voile cote"><aside class="feuille" role="dialog" aria-modal="true" aria-label="Lampe de la chambre 1"><div class="ligne"><span class="disque-l">${ic('lightbulb')}</span><div class="col" style="gap:0"><h2 style="font-size:20px;line-height:26px">Chambre 1</h2><span class="petit att">Étage 3 · allumée depuis 12:58</span></div><button class="btn carre pousse" aria-label="Fermer">${ic('x')}</button></div>
+    <div class="ligne"><span class="fort">Marche</span><span class="pousse">${inter({ sw: true, n: 'Chambre 1' })}</span></div>
+    <div class="col" style="gap:8px"><div class="ligne petit"><span class="fort">Luminosité</span><span class="pousse tab">82 %</span></div><div class="glisse haut" style="--p:82%;--g:rgb(var(--m-lueur))"><i></i></div></div>
+    <div class="col" style="gap:8px"><div class="ligne petit"><span class="fort">Teinte</span><span class="pousse tab">2 700 K</span></div><div class="glisse haut teinte"><b style="left:16%"></b></div><div class="ligne">${seg(['Chaud', 'Neutre', 'Froid', 'Couleur'])}</div></div>
+    <div class="col" style="gap:8px"><span class="petit fort">Aujourd’hui</span><div class="bandeau-jour"><i style="left:0;width:2%"></i><i style="left:27%;width:6%"></i><i style="left:54%;width:1.6%"></i></div><div class="ligne mini att"><span>0 h</span><span class="pousse">12 h</span><span class="pousse">24 h</span></div></div>
+    <div><div class="titre" style="margin-bottom:2px"><h2>Pourquoi est-elle allumée ?</h2></div>${pourquoi([['hand', '12:58', 'Allumée à la molette B1.'], ['check', '12:58', 'La lampe a confirmé en 0,4 s.']])}</div>
+    <div class="liste"><a class="rang" href="#feuille">${ic('workflow')}<span>Automatismes liés</span><span class="petit att">Molette B1, canal 1</span></a><a class="rang" href="#feuille">${ic('info')}<span>Détails techniques</span>${ic('chevron-right')}</a></div></aside></div>`,
+
+  securite: () => `
+    <header class="entete"><div><h1>Sécurité</h1><p>Rien à signaler. Dernier passage à 13:18, cuisine de l’étage 3.</p></div><div class="dehors"><button class="btn">${ic('bell-ring')}Tester l’appel</button></div></header>
+    <div class="grille"><section class="g-7">${titre('Caméras', ['Mur d’images', 'securite'])}<div class="cams">${[['Caméra 1', 1, 208], ['Caméra 2', 0, 28], ['Caméra 3', 0, 150], ['Caméra 4', 0, 260]].map(([n, dir, t]) => `<div class="cam"><div class="img" style="background:radial-gradient(90% 70% at 60% 18%, hsl(${t} 18% 44%), transparent 70%), linear-gradient(${t}deg, hsl(${t} 14% 22%), hsl(${t + 30} 12% 11%))"></div>${dir ? '<span class="direct"><i></i>En direct</span>' : ''}<div class="bandeau"><span>${n}</span><span class="pousse mini" style="opacity:.85;font-weight:500">${dir ? '12 images/s' : 'il y a 4 s'}</span></div></div>`).join('')}</div><div class="petit att" style="margin-top:10px">Aucun enregistrement. Les noms viendront avec les emplacements.</div></section>
+      <div class="g-5 pile"><section class="carte">${titre('Passages', ['7 jours', 'securite'])}<div data-dessin="passages"></div></section>
+      <section>${titre('Portes et accès')}<div class="tuiles deux">${tuile({ i: 'door-closed', n: 'Séjour', e: 'Calme depuis 09:12' })}${tuile({ i: 'door-closed', n: 'Chambre 2', e: 'A bougé à 11:42' })}${tuile({ cl: 'absent', i: 'warehouse', n: 'Garage', e: 'Boîtier injoignable' })}${tuile({ cl: 'absent', i: 'lock', n: 'Gâche', e: 'Boîtier injoignable' })}</div></section></div></div>`,
+
+  appel: () => `${E.securite()}<div class="voile"><div class="appel" role="dialog" aria-modal="true" aria-label="On sonne à la porte"><div class="vue"><div style="position:absolute;inset:0;background:radial-gradient(60% 60% at 50% 40%, #5c6b7a, transparent 70%), linear-gradient(#2a3440, #141a21)"></div><span class="direct"><i></i>En direct</span></div>
+    <div class="cote"><div><div style="font-size:24px;line-height:30px;font-weight:640;letter-spacing:-.02em">On sonne à la porte</div><div class="petit" style="color:#9aa6b5">13:20 · il y a 6 s</div></div><button class="btn repondre">${ic('mic')}Répondre</button><button class="btn">${ic('volume-2')}Dire « J’arrive »</button><div class="verrou"><i>${ic('key-round')}</i><span>Glisser pour ouvrir</span></div><button class="btn" style="margin-top:auto">${ic('phone-off')}Ignorer</button></div></div></div>`,
+
+  kiosque: () => `<div class="kiosque" data-theme="sombre"><div class="ligne" style="align-items:flex-start"><div><div class="heure tab">13:20</div><div class="sous">Dimanche 27 décembre · 9 °C dehors</div></div><div class="pousse" style="text-align:right"><div class="soc tab">94<span> %</span></div><div class="sous" style="font-size:clamp(15px,1.6vw,22px);margin-top:6px">pleine vers ${h2t(plein)}</div></div></div><div data-dessin="ruban" style="align-self:center;position:relative"></div>
+    <div class="pied">${[['sun', 'Soleil', '4,82 kW', '--m-solaire'], ['house', 'Maison', '1,24 kW', '--m-maison'], ['droplets', 'Eau chaude', '52 °C', '--m-eau'], ['washing-machine', 'Lave-linge', 'Avant 14:10', '--m-electro']].map(([i, n, v, c]) => `<div><span style="color:var(${c})">${ic(i)}</span><span class="n">${n}</span><span class="v tab">${v}</span></div>`).join('')}</div></div>`,
+
+  composants: () => `
+    <header class="entete"><div><h1>États d’une tuile</h1><p>Chaque appareil est dans l’un de ces états. Aucun ne dépend de la couleur seule.</p></div></header>
+    <div class="tuiles" style="grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:18px 16px">${[
+      ['Arrêt', { i: 'lightbulb', n: 'Salle de bain 2', e: 'Éteinte', sw: false }],
+      ['Marche', { cl: 'lampe marche', i: 'lightbulb', n: 'Chambre 1', e: '82 % · 2 700 K', sw: true }],
+      ['Marche, couleur réelle de la lampe', { cl: 'lampe marche', st: '--l:150 184 255', i: 'lightbulb', n: 'Nanoleaf', e: '30 % · blanc froid', sw: true }],
+      ['Commande envoyée, pas encore confirmée', { cl: 'lampe marche demande', i: 'lightbulb', n: 'Chambre 1', e: 'Allumage…', sw: true }],
+      ['Sans confirmation de l’appareil', { cl: 'echec', i: 'lightbulb', n: 'Chambre 1', e: 'Pas de réponse', d: '<button class="btn">Réessayer</button>' }],
+      ['Valeur périmée', { cl: 'perime', i: 'lightbulb', n: 'Salle de bain 3', e: 'Éteinte, vue il y a 34 min', d: `<span class="att">${ic('clock-3')}</span>` }],
+      ['Jamais reçue', { cl: 'absent', i: 'gauge', n: 'Molette B3', e: '—' }],
+      ['Appareil injoignable', { cl: 'absent', i: 'warehouse', n: 'Garage', e: 'Injoignable depuis le 15/07', d: `<span class="att">${ic('cloud-off')}</span>` }],
+      ['Protégé : ne se coupe pas d’ici', { cl: 'marche', i: 'refrigerator', n: 'Frigo 3', e: '47 W · toujours alimenté', d: `<span class="att">${ic('lock')}</span>` }],
+      ['Manuel, avec fin connue', { cl: 'marche', st: '--c:var(--m-chaud)', i: 'flame', n: 'Shorai-31', e: 'Jusqu’à 00:00', d: `<span class="puce">${ic('hand')}Manuel</span>` }],
+      ['Valeur calculée', { i: 'gauge', n: 'Budget extérieur', e: '519 W', d: '<span class="puce q-estimee">Calcul</span>' }],
+      ['Valeur prévue', { i: 'sun', n: 'Demain', e: '19 kWh', d: '<span class="puce q-prevue">Prévu</span>' }],
+      ['En alarme', { cl: 'marche', st: '--c:var(--s-alarme-haute)', i: 'triangle-alert', n: 'Congélateur P3', e: 'Aucun courant depuis 47 min' }]
+    ].map(([t, o]) => `<div class="col" style="gap:8px"><span class="petit att">${t}</span>${tuile(o)}</div>`).join('')}</div>`
+};
+function ongletsEnergie(k) { return `<div style="margin-bottom:18px">${seg(['Maintenant', 'Aujourd’hui', 'Historique', 'Batteries', 'Solaire', 'Usages', 'Synoptique'], k)}</div>`; }
+function pourquoi(l) { return `<div class="liste">${l.map(([i, h, t]) => `<div class="rang trace">${ic(i)}<span class="petit">${t.replace(/ (°C|W|%|kWh)/g, NB + '$1')}</span><span class="mini att tab">${h}</span></div>`).join('')}</div>`; }
+
+function coupe() {
+  const p = (n, o = {}) => `<a href="#piece" class="piece ${o.cl || ''}"><span class="nom coupe-txt">${n}</span>${o.pr ? '<i class="presence" title="Quelqu’un"></i>' : ''}<span class="bas-piece">${o.b || ''}</span></a>`;
+  const et = [
+    ['Étage 4', [p('Cuisine', { cl: 'vide' }), p('Bain', { b: ic('droplets') + '52°' }), p('Ch. 1', { cl: 'vide' }), p('Ch. 2', { b: ic('plug') + '0 W' }), p('Terrasse', { b: ic('plug') + '0 W' }), p('Technique', { b: ic('battery-charging') + '94 %' })], [p('Jardin 4', { b: ic('sun') + '540 W/m²' })]],
+    ['Étage 3', [p('Cuisine', { b: '14,0°', pr: 1 }), p('Bain', { b: ic('lightbulb') }), p('Chambre 1', { cl: 'eclairee', b: '15,6°' + ic('flame') }), p('Chambre 2', { b: '14,8°' + ic('flame') }), p('Couloir', { cl: 'vide' })], [p('Escalier 3', { b: '10:06' })]],
+    ['Étage 2', [p('Cuisine', { b: ic('refrigerator') + 'P3' }), p('Bain', { b: ic('lightbulb') }), p('Chambre', { cl: 'eclairee froide', b: ic('moon') + '30 %' })], [p('Escalier 2', { b: '08:46' })]],
+    ['Étage 1', [p('Séjour', { b: ic('door-closed') }), p('Bain', { cl: 'vide' })], [p('Escalier 1', { b: '11:34' })]],
+    ['Cantina', [p('Séjour', { b: ic('washing-machine') + 'Prêt' })], []]];
+  return `<div class="coupe">${et.map(([n, l, x]) => `<div class="etage"><span class="niveau">${n}</span><div class="pieces">${l.join('')}</div><div class="dehors-c">${x.join('')}</div></div>`).join('')}<div class="sol"></div></div>`;
+}
+
+/* Un nombre et son unité ne se séparent jamais en fin de ligne. */
+const insecables = h => h.replace(/(\d) (°C|kWh|kW|Ah|mV|W|K|%|€|min)(?![\w])/g, '$1' + NB + '$2');
+const NAV = [['accueil', 'house', 'Accueil'], ['energie', 'zap', 'Énergie'], ['piece', 'layers', 'Pièces'], ['confort', 'thermometer', 'Confort'], ['lumieres', 'lightbulb', 'Lumières'], ['securite', 'shield', 'Sécurité'], ['m', 'music-2', 'Musique'], ['alarmes', 'bell', 'Alarmes'], ['plus', 'ellipsis', 'Plus']];
+const DESSINS = { ruban, flux, thermo, courbe: courbeT, passages, semaine };
+const dessiner = () => $$('[data-dessin]').forEach(e => DESSINS[e.dataset.dessin](e));
+function rendre() {
+  const q = new URLSearchParams(location.search); if (q.get('theme')) etat.theme = q.get('theme'); if (q.get('cas')) etat.cas = q.get('cas');
+  const s = (location.hash || '#accueil').slice(1), nom = E[s] ? s : 'accueil', actif = { appel: 'securite', historique: 'energie', feuille: 'lumieres', composants: '' }[nom] ?? nom;
+  document.documentElement.dataset.theme = etat.theme;
+  const lien = ([h, i, t]) => `<a href="#${E[h] ? h : 'accueil'}" ${h === actif ? 'aria-current="page"' : ''} ${h === 'alarmes' ? 'class="en-bas"' : ''}>${ic(i)}<span>${t}</span>${h === 'alarmes' && etat.cas !== 'normal' ? '<b class="pastille-n">2</b>' : ''}</a>`;
+  document.body.innerHTML = `<div class="app"><nav class="rail" aria-label="Navigation principale"><svg class="marque" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="11" fill="var(--m-marche-fond)"/><path d="M9 28h22M11 23h18M13 18h14" stroke="var(--m-marche-encre)" stroke-width="2.4" stroke-linecap="round"/><circle cx="20" cy="11.5" r="3.2" fill="var(--m-solaire)"/></svg>${NAV.map(lien).join('')}</nav><main>${insecables(E[nom]())}</main><nav class="bas" aria-label="Navigation">${[NAV[0], NAV[1], NAV[2], NAV[5], NAV[8]].map(lien).join('')}</nav></div>${q.get('outils') === '0' ? '' : `<div class="outils"><b>Maquette</b><button id="ot">Thème</button><button id="oc">${etat.cas === 'normal' ? 'Avec alarme' : 'Sans alarme'}</button><a href="#historique">Historique</a><a href="#feuille">Feuille</a><a href="#appel">Portier</a><a href="#kiosque">Kiosque</a><a href="#composants">États</a></div>`}`;
+  const net = () => history.replaceState(null, '', location.pathname + location.hash), t = $('#ot'), c = $('#oc');
+  if (t) t.onclick = () => { net(); etat.theme = etat.theme === 'clair' ? 'sombre' : 'clair'; rendre(); };
+  if (c) c.onclick = () => { net(); etat.cas = etat.cas === 'normal' ? 'alarme' : 'normal'; rendre(); };
+  $$('.tuile').forEach(u => { const b = $('.inter', u), k = $('.disque', u); if (b && k) k.onclick = () => b.click(); });
+  $$('.inter').forEach(b => b.onclick = () => { const x = b.getAttribute('aria-checked') !== 'true', u = b.closest('.tuile'); b.setAttribute('aria-checked', x); if (!u) return; u.classList.add('demande'); setTimeout(() => { u.classList.remove('demande'); u.classList.toggle('marche', x); }, 900); });
+  dessiner();
+}
+addEventListener('hashchange', () => { rendre(); scrollTo(0, 0); });
+let att; addEventListener('resize', () => { clearTimeout(att); att = setTimeout(dessiner, 80); });
+rendre();
+</script>
+</body>
+</html>
