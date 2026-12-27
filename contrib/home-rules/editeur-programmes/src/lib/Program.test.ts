@@ -123,7 +123,9 @@ describe('modifications', () => {
 
 describe('disposition', () => {
   it('recale les colonnes sur la taille mesurée, sans chevauchement', () => {
+    // Programme écrit à la main : aucun bloc n'a de position.
     const p = lire('shorai-32-programme');
+    for (const b of Object.values(p.blocks)) delete b.position;
     const { nodes, places } = prepare(p);
     expect(Object.keys(places).length).toBe(nodes.length);
     expect(recaler(nodes, places)).toBeNull(); // pas encore mesurés
@@ -135,10 +137,13 @@ describe('disposition', () => {
       boites.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
     );
     expect(chevauchements).toEqual([]);
-    // Ordre des colonnes gardé (T1 → DeadbandP → T2).
-    const x = r.map((n) => n.position.x);
-    expect(x[0]).toBeLessThan(x[1]);
-    expect(x[1]).toBeLessThan(x[2]);
+    // Ordre des colonnes gardé : chaque bloc reste à droite de ceux qui l'alimentent.
+    const x = new Map(r.map((n) => [n.id, n.position.x]));
+    const liens = Object.values(p.links);
+    expect(liens.length).toBeGreaterThan(0);
+    for (const l of liens) {
+      expect(x.get(l.sourceBlockUuid)!).toBeLessThan(x.get(l.targetBlockUuid)!);
+    }
   });
 });
 
