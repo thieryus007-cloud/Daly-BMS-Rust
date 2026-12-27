@@ -33,6 +33,10 @@ docs/PLAN-decision-et-regulation.md, phase 0 sur accord de l'utilisateur) ;
 Document de transition à 85 % du contexte (local et GitHub).
 ```
 
+**Travail en parallèle** : home-rules se développe dans `C:\Daly-home-rules` (`feat/home-rules`), la
+musique dans `C:\Daly-musique` (`feat/musique`, `contrib/musique` et `docs/PLAN-musique.md`
+seulement). Avant de pousser vers `main` : `git fetch` puis `git rebase origin/main`.
+
 Dépôt : `main` contient tout le travail (branche `feat/home-rules` fusionnée par avance
 rapide, avec l'accord de l'utilisateur). Travailler dans `C:\Daly-home-rules` (arbre de
 travail git séparé, branche `feat/home-rules`) ; `C:\Daly-BMS-Rust` reste sur `main` pour les
