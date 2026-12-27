@@ -19,8 +19,13 @@ export interface Point { t: number; v: Nombre }
 /** Une puissance est la moyenne de son quart d'heure : elle se dessine au milieu. */
 export const serie = (ts: number[], v: Nombre[], decalage = QUART / 2): Point[] => ts.map((t, i) => ({ t: t - decalage, v: v[i] ?? null }));
 
-/** Passé jusqu'à maintenant, où il rejoint la valeur directe. */
-export const jusqua = (l: Point[], maintenant: number, direct: Nombre): Point[] => [...l.filter((p) => p.t < maintenant), { t: maintenant, v: direct }];
+/** Passé jusqu'à maintenant, où il rejoint la valeur directe. Le dernier quart, relevé quelques instants après
+ *  sa fin, manque un moment : ce n'est pas un trou. Au-delà de deux quarts, c'en est un. */
+export function jusqua(l: Point[], maintenant: number, direct: Nombre): Point[] {
+  const p = l.filter((q) => q.t < maintenant);
+  while (p.length && p[p.length - 1].v === null && p[p.length - 1].t > maintenant - 2 * QUART) p.pop();
+  return [...p, { t: maintenant, v: direct }];
+}
 /** Avenir depuis maintenant, qui repart de la valeur directe ; vide sans prévision. */
 export function depuis(l: Point[], maintenant: number, direct: Nombre): Point[] {
   const f = l.filter((p) => p.t > maintenant);

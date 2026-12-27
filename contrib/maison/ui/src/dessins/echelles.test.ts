@@ -20,6 +20,9 @@ test('un trou ne se relie jamais, le passé rejoint le direct', () => {
   expect(l[0].t).toBe(H(1) - QUART / 2);
   expect(morceaux(l).map((m) => m.map((p) => p.v))).toEqual([[10], [30, 40]]);
   expect(jusqua(l, H(3.5), 35).map((p) => p.v)).toEqual([10, null, 30, 35]);
+  const retard = [{ t: H(1), v: 10 }, { t: H(1.25), v: null }];
+  expect(jusqua(retard, H(1.4), 12).map((p) => p.v)).toEqual([10, 12]);
+  expect(jusqua(retard, H(2), 12).map((p) => p.v)).toEqual([10, null, 12]);
   expect(depuis(l, H(3.5), 35).map((p) => p.v)).toEqual([35, 40]);
   expect(depuis(l, H(9), 35)).toEqual([]);
   expect(trait([{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 2, v: null }, { t: 3, v: 4 }], (x) => x, (y) => y)).toBe('M0.0 1.0L1.0 2.0');
