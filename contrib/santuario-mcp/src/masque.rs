@@ -33,7 +33,7 @@ pub struct Masque {
     paires: Vec<(String, String)>,
 }
 
-fn slug(nom: &str) -> String {
+pub(crate) fn slug(nom: &str) -> String {
     let mut s = String::new();
     for c in nom.to_lowercase().chars() {
         let c = match c {

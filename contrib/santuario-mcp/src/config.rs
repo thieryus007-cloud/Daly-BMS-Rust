@@ -10,6 +10,15 @@ use serde::Deserialize;
 pub struct Config {
     pub sources: Sources,
     pub http: Http,
+    pub musique: Musique,
+}
+
+/// Commande de l'enceinte par l'assistant.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct Musique {
+    /// Annonce l'outil `commander_musique` ; décision de l'utilisateur, désactivé par défaut.
+    pub commandes: bool,
 }
 
 /// Services lus, en HTTP local.
@@ -24,6 +33,8 @@ pub struct Sources {
     pub collecteur: String,
     /// santuario-planificateur : prévision PV et consommation, plan énergie en ombre.
     pub planificateur: String,
+    /// santuario-musique : enceinte, bibliothèque, écoutes.
+    pub musique: String,
 }
 
 impl Default for Sources {
@@ -33,6 +44,7 @@ impl Default for Sources {
             historique: "http://127.0.0.1:8080".into(),
             collecteur: "http://127.0.0.1:8095".into(),
             planificateur: "http://127.0.0.1:8096".into(),
+            musique: "http://127.0.0.1:8097".into(),
         }
     }
 }
@@ -79,6 +91,7 @@ mod tests {
         let c: Config = toml::from_str("").unwrap();
         assert_eq!(c.sources.home_rules, "http://127.0.0.1:8092");
         assert_eq!(c.http.ecoute, "0.0.0.0:8094");
+        assert!(!c.musique.commandes, "désactivé par défaut");
         let c: Config = toml::from_str("[http]\necoute = \"0.0.0.0:9000\"\nhotes = [\"192.168.1.141\"]\n").unwrap();
         assert_eq!((c.http.ecoute.as_str(), c.http.hotes.len()), ("0.0.0.0:9000", 1));
         assert!(toml::from_str::<Config>("[http]\nport = 1\n").is_err());
@@ -89,6 +102,7 @@ mod tests {
     fn exemple() {
         let c: Config = toml::from_str(include_str!("../config.example.toml")).unwrap();
         assert_eq!((c.http.ecoute.as_str(), c.http.hotes.len()), ("0.0.0.0:8094", 3));
+        assert!(!c.musique.commandes);
         assert!(c.http.jeton_fichier.is_some_and(|f| f.starts_with("/run/credentials/santuario-mcp.service")));
     }
 }

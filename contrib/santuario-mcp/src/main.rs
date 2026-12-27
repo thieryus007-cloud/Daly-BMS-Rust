@@ -1,8 +1,8 @@
 //! santuario-mcp : serveur MCP en lecture seule du Pi5 (plan socle, phase 2).
 //!
 //! Il lit home-rules (registre, valeurs qualifiées, export, automatismes, journal, lieux) et
-//! daly-bms-server (historique PromQL, alertes) en HTTP local. Aucun outil n'écrit : pas de
-//! commande d'appareil, pas d'activation, pas de configuration (plan § 5.7 A et C).
+//! daly-bms-server (historique PromQL, alertes) en HTTP local, et santuario-musique. Pas de
+//! commande d'appareil (sauf l'enceinte, si `[musique] commandes = true`), pas d'activation, pas de configuration (plan § 5.7 A et C).
 //!
 //! `--stdio` : un client MCP local (Claude Code par `ssh pi5 santuario-mcp --stdio`).
 //! `--http`  : réseau local, `/mcp`, jeton porteur (fichier `[http] jeton_fichier`).
@@ -10,6 +10,7 @@
 mod config;
 mod http;
 mod masque;
+mod musique;
 mod outils;
 mod sources;
 mod temps;
@@ -68,7 +69,7 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let config = config::Config::lire(chemin.as_deref())?;
-    let outils = outils::Outils::new(sources::Sources::new(&config.sources)?);
+    let outils = outils::Outils::new(sources::Sources::new(&config.sources)?, config.musique.commandes);
     match mode {
         Mode::Stdio => {
             let service = outils.serve(rmcp::transport::stdio()).await?;

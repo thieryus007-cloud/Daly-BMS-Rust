@@ -5,14 +5,17 @@ maison : registre des points, valeurs qualifiées, historique, automatismes, jou
 évaluations, alertes, lieux. Il lit home-rules (:8092) et daly-bms-server (:8080) en HTTP local
 (GET). Seules écritures (phase 8) : créer un brouillon, toujours en observation, et simuler
 (`POST /api/brouillons`, `/api/rejeu`, `/api/v1/alerts/rules/drafts`, `/rules/simulate`) ;
-jamais une activation, une commande ou une configuration. Plan : [docs/PLAN-socle-supervision.md](../../docs/PLAN-socle-supervision.md)
+jamais une activation, une configuration, ni une commande d'appareil. Seule exception, coupée par
+défaut : l'enceinte (`[musique] commandes = true`). Plan : [docs/PLAN-socle-supervision.md](../../docs/PLAN-socle-supervision.md)
 § 5.7 et phase 2 ; contrats : [docs/contrats-socle.md](../../docs/contrats-socle.md).
 
 ## Garde-fous
 
 - Pas de commande d'appareil, pas d'activation, pas de déploiement, pas de configuration.
   Les outils sont annoncés `readOnlyHint`, sauf les deux `creer_brouillon_*`, qui n'écrivent
-  qu'un brouillon en observation, contrôlé par le service qui le reçoit.
+  qu'un brouillon en observation, contrôlé par le service qui le reçoit, et `commander_musique`.
+- `commander_musique` n'est annoncé que si l'utilisateur a mis `commandes = true` ; le volume reste
+  limité par santuario-musique. Les adresses de la file (enceinte, compte) ne sont jamais données.
 - Masquage avant tout envoi : un objet `ble:<identifiant>` devient `ble:<nom de l'appareil>`
   (alias réversible pour les paramètres des outils). Les adresses MAC, les sujets `tongou_…`
   et `shellypro2pm-…` et l'identifiant du portail Venus sont masqués.
@@ -47,6 +50,10 @@ jamais une activation, une commande ou une configuration. Plan : [docs/PLAN-socl
 | `simuler_brouillon` | Rejeu d'un graphe ou d'un programme Logic-Mesh (contenu ou automatisme enregistré) sur 7 à 14 jours : pour un graphe, déclenchements, actions et leur décision par les garde-fous, par heure et par jour ; pour un programme, changements de chaque décision, publications, actions, notifications et tables ; ou simulation d'une règle d'alerte : épisodes et notifications. N'écrit rien ; attente de 600 s au plus pour un rejeu |
 | `creer_brouillon_automatisme` | Brouillon d'automatisme home-rules, toujours en observation ; refusé si un objet est inconnu ou protégé, un cas de test en échec, ou l'identifiant celui d'un automatisme en service. Activation par l'utilisateur, page Automatismes |
 | `creer_brouillon_alerte` | Brouillon de règle d'alerte PromQL, toujours en observation (jamais de notification). Activation par l'utilisateur, page Alertes |
+| `musique_en_cours` | Ce qui joue sur l'enceinte, volume, suite de la file |
+| `musique_bibliotheque` | Recherche de titres et d'albums ; titres d'un album ou d'une liste ; listes |
+| `musique_historique` | Écoutes d'une période, ou bilan d'un mois |
+| `commander_musique` | Désactivé par défaut. Jouer un titre, un album ou une liste, mettre à la suite, pause, volume, arrêt en douceur |
 
 Brouillons : 20 par jour au plus (les deux outils ensemble) ; demande de l'utilisateur et
 explication gardées avec la version ; identifiants BLE donnés par alias remplacés par les vrais

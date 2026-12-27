@@ -10,7 +10,7 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 « Lis `docs/PLAN-musique.md` : M0 à M2, M4 et les automatismes (M5) sont faits et
 tournent sur le Pi5 (§ 8 à 13). Travaille
 dans `C:\Daly-musique` (branche `feat/musique`). Reste : le NVMe (§ 12), les déclencheurs
-choisis par l'utilisateur et les outils MCP (§ 13). L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+choisis par l'utilisateur (§ 13). L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -297,4 +297,21 @@ ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
 - en observation, l'ordre est seulement journalisé ; les boutons « Lancer » et « Démarrer » aussi ;
 - le rejeu d'un programme sur l'historique ne rejoue pas ses déclencheurs (avertissement affiché).
 
-**À faire, sur demande** : choisir les déclencheurs, observer puis activer ; outils MCP.
+**À faire, sur demande** : choisir les déclencheurs, observer puis activer.
+
+## 14. Outils de l'assistant (MCP, 27/12/2026)
+
+`santuario-mcp` lit santuario-musique : `musique_en_cours`, `musique_bibliotheque`,
+`musique_historique`. Exemples de questions : « qu'est-ce qui jouait hier soir ? », « quels albums
+de Louane avons-nous ? », « qu'avons-nous le plus écouté en décembre ? ».
+
+`commander_musique` (« mets l'album X ») est installé mais **désactivé** : ce serveur ne commande
+aucun appareil, règle posée par l'utilisateur. Pour l'activer, dans `/etc/santuario-mcp/config.toml` :
+
+```toml
+[musique]
+commandes = true
+```
+
+puis `sudo systemctl restart santuario-mcp`, et rouvrir la conversation de l'assistant. Le volume
+reste plafonné par `volume_max`.

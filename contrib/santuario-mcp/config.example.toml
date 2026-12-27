@@ -7,6 +7,12 @@ home_rules = "http://127.0.0.1:8092"   # registre, valeurs, export, automatismes
 historique = "http://127.0.0.1:8080"   # daly-bms-server : PromQL, alertes
 collecteur = "http://127.0.0.1:8095"   # santuario-collecteur : événements, traces de décision
 planificateur = "http://127.0.0.1:8096" # santuario-planificateur : prévision, plan énergie en ombre
+musique = "http://127.0.0.1:8097"      # santuario-musique : enceinte, bibliothèque, écoutes
+
+[musique]
+# true : annonce l'outil commander_musique (jouer, pause, volume). L'assistant peut alors faire
+# sonner l'enceinte ; c'est la seule commande d'appareil du serveur.
+commandes = false
 
 [http]
 # Réseau local seulement ; jeton porteur obligatoire sur chaque requête.

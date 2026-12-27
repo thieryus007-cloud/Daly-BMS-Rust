@@ -1,5 +1,6 @@
 //! Lecture des API locales (GET), et quatre écritures permises : brouillons et
-//! simulations (plan § 5.7 A) ; jamais une activation, une commande ou une configuration.
+//! simulations (plan § 5.7 A) ; jamais une activation ou une configuration. Seule commande
+//! possible : l'enceinte, si l'utilisateur l'a permise (`[musique] commandes`).
 
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ pub struct Sources {
     historique: String,
     collecteur: String,
     planificateur: String,
+    musique: String,
 }
 
 impl Sources {
@@ -28,6 +30,7 @@ impl Sources {
             historique: c.historique.trim_end_matches('/').to_string(),
             collecteur: c.collecteur.trim_end_matches('/').to_string(),
             planificateur: c.planificateur.trim_end_matches('/').to_string(),
+            musique: c.musique.trim_end_matches('/').to_string(),
         })
     }
 
@@ -55,10 +58,15 @@ impl Sources {
         if !ECRITURES.contains(&chemin) {
             return Err(format!("écriture refusée : {chemin}"));
         }
+        self.poster(service, base, chemin, corps).await
+    }
+
+    async fn poster(&self, service: &str, base: &str, chemin: &str, corps: &Value) -> Result<Value, String> {
         let rep = self
             .client
             .post(format!("{base}{chemin}"))
             .timeout(Duration::from_secs(if chemin == "/api/rejeu" { 600 } else { 120 }))
+            .header("X-Santuario", "1")
             .json(corps)
             .send()
             .await
@@ -108,5 +116,15 @@ impl Sources {
     /// santuario-planificateur (prévision, plan énergie en ombre, qualité, comptes rendus).
     pub async fn planificateur(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
         self.lire("santuario-planificateur", &self.planificateur, chemin, requete).await
+    }
+
+    /// santuario-musique (enceinte, bibliothèque, écoutes) ; `chemin` relatif à `/api/v1/musique/`.
+    pub async fn musique(&self, chemin: &str, requete: &[(&str, String)]) -> Result<Value, String> {
+        self.lire("santuario-musique", &self.musique, &format!("/api/v1/musique/{chemin}"), requete).await
+    }
+
+    /// Commande de l'enceinte : appelée seulement par `commander_musique`.
+    pub async fn musique_commander(&self, chemin: &str, corps: &Value) -> Result<Value, String> {
+        self.poster("santuario-musique", &self.musique, chemin, corps).await
     }
 }
