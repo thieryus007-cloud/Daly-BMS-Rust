@@ -1,0 +1,60 @@
+/** Écrans et adresses. Des chemins, jamais « # » : le navigateur l'enlève du `Referer`, et le journal des commandes
+ *  ne dirait plus de quelle page elles viennent. Seuls les écrans livrés figurent ici, donc dans la navigation. */
+import { createElement, lazy, useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ComponentType, type LazyExoticComponent, type MouseEvent } from 'react';
+import type { NomIcone } from './composants/Icone';
+
+export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 'haut' | 'bas'; barre?: boolean; page: ComponentType | LazyExoticComponent<ComponentType> }
+export const ECRANS: Ecran[] = [
+  { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },
+  { chemin: '/composants', titre: 'Composants', icone: 'gauge', page: lazy(() => import('./ecrans/Composants')) },
+];
+const PREMIER = '/plus';
+
+/** Écran d'une adresse : le plus long chemin qui la commence, sur un nom entier. */
+export function ecranDe(chemin: string, ecrans: Ecran[] = ECRANS): Ecran | undefined {
+  const c = chemin === '/' && !ecrans.some((e) => e.chemin === '/') ? PREMIER : chemin.replace(/(.)\/+$/, '$1');
+  return ecrans.filter((e) => c === e.chemin || (e.chemin !== '/' && c.startsWith(`${e.chemin}/`))).sort((a, b) => b.chemin.length - a.chemin.length)[0];
+}
+
+const ecouteurs = new Set<() => void>();
+const abonner = (f: () => void) => { ecouteurs.add(f); return () => { ecouteurs.delete(f); }; };
+const prevenir = () => ecouteurs.forEach((f) => f());
+const adresse = () => location.pathname + location.search;
+
+/** Une fois, dans `main.tsx`. La position de la page est gardée avec chaque entrée de l'historique. */
+export function demarrerRoutes() {
+  history.scrollRestoration = 'manual';
+  window.addEventListener('popstate', (e) => {
+    prevenir();
+    const y = (e.state as { y?: number } | null)?.y ?? 0;
+    // L'écran peut encore se charger : on réessaie tant que la page est trop courte.
+    let n = 0; const placer = () => { window.scrollTo(0, y); if (Math.abs(window.scrollY - y) > 2 && n++ < 30) requestAnimationFrame(placer); };
+    requestAnimationFrame(placer);
+  });
+}
+export function aller(vers: string) {
+  if (vers === adresse()) { window.scrollTo(0, 0); return; }
+  const autre = new URL(vers, location.origin).pathname !== location.pathname;
+  history.replaceState({ y: window.scrollY }, '');
+  history.pushState({ y: 0 }, '', vers);
+  prevenir();
+  if (autre) window.scrollTo(0, 0);
+}
+export function useRoute(): { chemin: string; parametres: URLSearchParams } {
+  const a = useSyncExternalStore(abonner, adresse), u = new URL(a, location.origin);
+  return { chemin: u.pathname, parametres: u.searchParams };
+}
+export function useTitre(titre: string) { useEffect(() => { document.title = titre ? `${titre} · Maison` : 'Maison'; }, [titre]); }
+
+/** Page actuelle d'un autre service (« :8092/… ») : même hôte que cette page. */
+export const pageExistante = (p: string) => (p.startsWith(':') ? `http://${location.hostname}${p}` : p);
+
+/** Lien interne : le clic du milieu, Ctrl et « ouvrir dans un onglet » restent ceux du navigateur. */
+export function Lien({ vers, onClick, ...reste }: { vers: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+  const clic = (e: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(e);
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); aller(vers);
+  };
+  return createElement('a', { ...reste, href: vers, onClick: clic });
+}

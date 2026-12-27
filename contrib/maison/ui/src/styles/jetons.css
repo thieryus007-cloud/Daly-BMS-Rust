@@ -1,0 +1,45 @@
+/* Couleurs et mesures propres à ces écrans (docs/dashboards/03-systeme-visuel.md § 2). Les jetons --s-* viennent du
+   socle, servis par /socle/design-tokens.css : ne jamais les recopier ici. */
+:root {
+  color-scheme: light;
+  --m-solaire: #f2a600;
+  --m-batterie: #00b894;
+  --m-maison: #257de0;
+  --m-eau: #f47230;
+  --m-clim: #6a4ce2;
+  --m-electro: #ee7fac;
+  --m-froid: #008a17;
+  --m-autres: #8a94a3;
+  --m-chaud: #f47230;
+  --m-frais: #257de0;
+  --m-lueur: 255 188 92;            /* halo d'une lampe allumée */
+  --m-marche-fond: #1c2430;
+  --m-marche-encre: #ffffff;
+  --m-sur-alarme: #231a08;
+  --m-sur-critique: #ffffff;   /* texte posé sur une couleur d'alarme */
+  --m-ombre: 0 1px 2px rgb(28 36 48 / .05), 0 6px 20px -12px rgb(28 36 48 / .18);
+  --m-ombre-feuille: 0 24px 64px -16px rgb(28 36 48 / .38);
+  --m-r-tuile: 16px;
+  --m-r-carte: 20px;
+  --m-r-feuille: 28px;
+  --m-police: "Socle Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+[data-theme="sombre"] {
+  color-scheme: dark;
+  --m-solaire: #d28e05;
+  --m-batterie: #00a888;
+  --m-maison: #338ced;
+  --m-eau: #e76624;
+  --m-clim: #9887ef;
+  --m-electro: #e24d8b;
+  --m-froid: #0aac23;
+  --m-autres: #6f7a89;
+  --m-chaud: #e76624;
+  --m-frais: #338ced;
+  --m-lueur: 255 176 72;
+  --m-marche-fond: #e3e8ee;
+  --m-marche-encre: #12161c;
+  --m-sur-critique: #12161c;
+  --m-ombre: 0 0 0 1px rgb(255 255 255 / .03);
+  --m-ombre-feuille: 0 24px 64px -8px rgb(0 0 0 / .7);
+}

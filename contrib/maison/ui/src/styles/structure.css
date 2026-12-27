@@ -1,0 +1,60 @@
+/* ── Structure ─────────────────────────────────────────────────────────── */
+.app { display: grid; grid-template-columns: 88px minmax(0, 1fr); min-height: 100%; }
+.rail {
+  position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; align-items: center;
+  gap: 4px; padding: 16px 8px; border-right: 1px solid var(--s-bordure); background: var(--s-surface);
+}
+.rail .marque { width: 40px; height: 40px; margin-bottom: 12px; }
+.rail .en-bas { margin-top: auto; }
+.rail a, .bas a {
+  display: grid; justify-items: center; align-content: center; gap: 4px; width: 72px; height: 56px;
+  border-radius: 14px; text-decoration: none; color: var(--s-texte-attenue); font-size: 11px; line-height: 14px; font-weight: 500;
+  position: relative;
+}
+.rail a:hover { background: var(--s-surface-2); color: var(--s-texte); }
+.rail a[aria-current], .bas a[aria-current] { color: var(--s-texte); font-weight: 650; }
+.rail a[aria-current] svg, .bas a[aria-current] svg { color: var(--s-surface); }
+.rail a[aria-current]::before, .bas a[aria-current]::before {
+  content: ""; position: absolute; top: 5px; width: 44px; height: 28px; border-radius: 14px; background: var(--m-marche-fond); z-index: 0;
+}
+.rail a svg, .bas a svg { position: relative; z-index: 1; }
+.rail a .pastille-n { position: absolute; top: 2px; right: 12px; z-index: 2; }
+.pastille-n {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--s-alarme-haute); color: var(--m-sur-alarme);
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+main { padding: 24px 28px 48px; max-width: 1560px; width: 100%; margin: 0 auto; }
+.bas { display: none; }
+
+.grille { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.g-8 { grid-column: span 8; } .g-4 { grid-column: span 4; } .g-6 { grid-column: span 6; } .g-12 { grid-column: span 12; }
+.g-5 { grid-column: span 5; } .g-7 { grid-column: span 7; } .g-3 { grid-column: span 3; }
+.pile { display: grid; gap: 20px; align-content: start; }
+.pile > *, .grille > * { min-width: 0; }
+
+.entete { display: flex; align-items: flex-end; gap: 24px; margin: 4px 0 20px; }
+.entete h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 640; letter-spacing: -.022em; text-wrap: balance; }
+.entete p { margin: 6px 0 0; color: var(--s-texte-attenue); max-width: 68ch; }
+.entete .dehors { margin-left: auto; text-align: right; white-space: nowrap; }
+.entete .dehors b { font-size: 26px; line-height: 30px; font-weight: 600; letter-spacing: -.02em; }
+
+h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; }
+.titre { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 14px; }
+.titre .lien { margin-left: auto; }
+.lien { color: var(--s-texte-attenue); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 2px; min-height: 28px; }
+.lien:hover { color: var(--s-texte); }
+.lien svg { width: 16px; height: 16px; }
+
+.carte { background: var(--s-surface); border-radius: var(--m-r-carte); box-shadow: var(--m-ombre); padding: 18px 20px 20px; min-width: 0; }
+.carte.plate { background: transparent; box-shadow: none; padding: 0; }
+
+
+/* ── Ajouts à la maquette : lien d'évitement, bandeaux de liaison et de version ─ */
+.evite { position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 16px; border-radius: 12px; background: var(--m-marche-fond); color: var(--m-marche-encre); }
+.evite:focus { top: 12px; }
+.hors-vue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bandeau { position: sticky; top: 0; z-index: 9; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 6px 20px; background: var(--m-marche-fond); color: var(--m-marche-encre); font-size: 14px; font-weight: 550; }
+.bandeau button { min-height: 32px; padding: 0 14px; border-radius: 10px; background: var(--m-marche-encre); color: var(--m-marche-fond); font-weight: 650; }
+.vide { display: grid; justify-items: start; gap: 10px; color: var(--s-texte-attenue); }
+.silhouette { border-radius: var(--m-r-tuile); background: color-mix(in srgb, var(--s-bordure) 45%, var(--s-surface)); }
+.etats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
