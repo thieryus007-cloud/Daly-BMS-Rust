@@ -91,7 +91,16 @@ async fn main() -> anyhow::Result<()> {
     });
     let p = &coeur.config.paroles;
     let paroles = p.actives.then(|| paroles::Chercheur::nouveau(&p.adresse)).transpose()?.map(Arc::new);
-    axum::serve(ecoute, http::routeur(coeur, lecteur, paroles)).with_graceful_shutdown(arret()).await?;
+    // Une page ouverte garde sa liaison en direct : l'arrêt ne l'attend pas plus de 2 s.
+    let delai = async {
+        arret().await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    };
+    let serveur = axum::serve(ecoute, http::routeur(coeur, lecteur, paroles)).with_graceful_shutdown(arret());
+    tokio::select! {
+        r = serveur => r?,
+        _ = delai => {}
+    }
     // Un décodage en cours n'a rien d'irréversible : la base est transactionnelle.
     std::process::exit(0);
 }
