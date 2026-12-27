@@ -152,6 +152,19 @@ async fn retirer_ecoute(State(p): State<Partage>, h: HeaderMap, Json(l): Json<Li
     Ok(Json(json!({"retiree": l.id})))
 }
 
+#[derive(Deserialize)]
+struct Coeur {
+    favori: bool,
+}
+
+async fn marquer_favori(State(p): State<Partage>, Path(id): Path<i64>, h: HeaderMap, Json(c): Json<Coeur>) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    if !lire(p, move |b| b.marquer_favori(id, c.favori, maintenant())).await? {
+        return Err(erreur(StatusCode::NOT_FOUND, "titre inconnu"));
+    }
+    Ok(Json(json!({"titre": id, "favori": c.favori})))
+}
+
 type Mots = (Partage, Option<Arc<Chercheur>>);
 
 async fn paroles(State((p, c)): State<Mots>, Path(id): Path<i64>) -> Result<Response, Response> {
@@ -383,6 +396,7 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -
         .route("/", get(|| async { Html(include_str!("page.html")) }))
         .route("/api/v1/musique/etat", get(etat))
         .route("/api/v1/musique/titres", get(titres))
+        .route("/api/v1/musique/titres/{id}/favori", post(marquer_favori))
         .route("/api/v1/musique/albums", get(albums))
         .route("/api/v1/musique/listes", get(listes))
         .route("/api/v1/musique/doublons", get(doublons))

@@ -124,7 +124,7 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <div id="pd" class="acts" hidden><button id="pav" aria-label="Paroles plus tôt de 0,5 s">Plus tôt</button><span id="pv" class="doux" aria-live="polite"></span><button id="par" aria-label="Paroles plus tard de 0,5 s">Plus tard</button></div></div><div id="pl" tabindex="0" role="region" aria-label="Texte"></div></section>
 <section id="file" class="volet" hidden aria-label="File d'attente"><h2>File d'attente <span id="fn" class="doux"></span></h2><ol id="fl"></ol></section>
 <div id="lt"><div id="l1"></div><div class="t" id="l2"></div></div>
-<div class="ronds"><button id="bp" class="rond" title="Paroles" aria-label="Paroles" aria-expanded="false" aria-controls="paroles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 7h12v2H6zm8 7H6v-2h8z"/></svg></button><button id="bf" class="rond" title="File d'attente" aria-label="File d'attente" aria-expanded="false" aria-controls="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zm12-1.5v7l6-3.5z"/></svg></button><button id="rest" class="rond" title="Remettre la lecture d'avant" aria-label="Remettre la lecture d'avant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></button></div>
+<div class="ronds"><button id="coeur" class="rond" title="Favori" aria-label="Favori" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 10.6 19.7C5.4 15 2 11.9 2 8.1 2 5 4.4 2.6 7.5 2.6c1.7 0 3.4.8 4.5 2.1 1.1-1.3 2.8-2.1 4.5-2.1C19.6 2.6 22 5 22 8.1c0 3.8-3.4 6.9-8.6 11.6z"/></svg></button><button id="bp" class="rond" title="Paroles" aria-label="Paroles" aria-expanded="false" aria-controls="paroles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 7h12v2H6zm8 7H6v-2h8z"/></svg></button><button id="bf" class="rond" title="File d'attente" aria-label="File d'attente" aria-expanded="false" aria-controls="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zm12-1.5v7l6-3.5z"/></svg></button><button id="rest" class="rond" title="Remettre la lecture d'avant" aria-label="Remettre la lecture d'avant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></button></div>
 <div id="avance"><span id="t1"></span><input id="pos" type="range" min="0" step="1000" aria-label="Position dans le titre"><span id="t2"></span></div>
 <div class="cmd"><button id="alea" class="rond pt" title="Lecture aléatoire" aria-label="Lecture aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z"/></svg></button><button id="prec" class="rond" title="Précédent" aria-label="Précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button><button id="pp" class="rond"></button><button id="suiv" class="rond" title="Suivant" aria-label="Suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></svg></button><button id="rep" class="rond pt"></button></div>
 <div id="son"><button id="muet" class="rond pt"></button><input id="vol" type="range" min="0" step="1" aria-label="Volume"><span id="vv"></span></div>
@@ -221,7 +221,7 @@ async function charger(suite){
   try{const r=await lire('titres?'+p);if(n!==tour)return;
     if(!suite)$('titres').replaceChildren();
     $('titres').append(...r.titres.map(ligne));decalage+=r.titres.length;
-    $('compte').textContent=r.total?`${r.total} titre${r.total>1?'s':''}`:'Aucun titre trouvé';
+    $('compte').textContent=r.total?`${r.total} titre${r.total>1?'s':''}`:filtre==='auto=coeur'&&!$('q').value?'Aucun favori : touchez le cœur de la carte pendant un titre':'Aucun titre trouvé';
     $('plus').hidden=decalage>=r.total;
     const [quoi,cle]=filtre.split('='),ens=['liste','album','auto'].includes(quoi);$('tout').hidden=$('lire').hidden=!(peut&&ens&&r.total);
     $('lire').textContent=quoi==='album'?"Jouer l'album":'Jouer la liste';
@@ -237,7 +237,7 @@ async function etat(){
     $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
     $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
     autos=Object.fromEntries(l.auto.map(a=>[a.cle,a.contenu]));
-    $('filtres').replaceChildren(puce('Tout',''),...l.auto.map(a=>puce(a.nom,'auto='+a.cle)),puce('Albums','albums'),puce('Historique','historique'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
+    $('filtres').replaceChildren(puce('Tout',''),puce('♥ Mes favoris','auto=coeur'),...l.auto.filter(a=>a.cle!=='coeur').map(a=>puce(a.nom,'auto='+a.cle)),puce('Albums','albums'),puce('Historique','historique'),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)));
     setTimeout(etat,e.passage_en_cours?3000:60000);
   }catch(e){$('resume').textContent='Service injoignable';setTimeout(etat,10000)}}
 async function ordre(a,o={},b){if(b)b.disabled=true;
@@ -250,17 +250,19 @@ let prochain,piste=0,vu=null;
 // cette position et l'horloge, jusqu'à une lecture qui le contredit (saut, autre titre).
 let bas=0,haut=0,cale=0;
 function caler(e,envoi){const a=e.position_ms-Date.now(),b=e.position_ms+1000-envoi;
-  if(!vu||vu.etat!=='lecture'||e.etat!=='lecture'||vu.adresse!==e.adresse||vu.piste!==e.piste||a>haut||b<bas){bas=a;haut=b;cale=0}else{bas=Math.max(a,bas);haut=Math.min(b,haut);cale++}}
+  if(!vu||vu.etat!=='lecture'||e.etat!=='lecture'||morceau(vu)!==morceau(e)||a>haut||b<bas){bas=a;haut=b;cale=0}else{bas=Math.max(a,bas);haut=Math.min(b,haut);cale++}}
 const position=()=>vu.etat==='lecture'?Math.max(0,Date.now()+(bas+haut)/2):vu.position_ms;
 const ICONES={lire:'M8 5v14l11-7z',pause:'M6 5h4v14H6zm8 0h4v14h-4z',tout:'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z',titre:'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z',
   son:'M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
   muet:'M3 9v6h4l5 5V4L7 9zm18.4.9L20 8.5l-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z'};
 function icone(b,i,nom){if(b.dataset.i===i+nom)return;b.dataset.i=i+nom;b.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[i]}"/></svg>`;b.title=nom;b.setAttribute('aria-label',nom)}
 const jauge=(r,v,max)=>{r.max=max;r.value=v;r.style.setProperty('--p',(max?Math.min(v/max,1)*100:0)+'%')};
-function montrer(e,envoi=Date.now()-1000){caler(e,envoi);const neuf=!vu||vu.adresse!==e.adresse;vu=e;const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;document.body.classList.add('carte');
+// Ce qui joue ; l'adresse chez l'enceinte n'est pas envoyée à la page.
+const morceau=e=>[e.piste,e.titre?e.titre.id:e.autre].join();
+function montrer(e,envoi=Date.now()-1000){caler(e,envoi);const neuf=!vu||morceau(vu)!==morceau(e);vu=e;const x=e.titre;arret=e.etat!=='lecture'&&e.etat!=='chargement';$('lecteur').hidden=false;document.body.classList.add('carte');
   if(!peut){peut=true;charger()}
   $('l1').textContent=x?x.titre:e.autre||'Rien en lecture';$('l2').textContent=x?[x.artiste,x.album!==x.titre&&x.album].filter(Boolean).join(' · '):'';
-  $('src').textContent=x?qualite(x):'';$('src').hidden=!x;if(neuf)pochette(x);
+  $('src').textContent=x?qualite(x):'';$('src').hidden=!x;$('coeur').disabled=!x;$('coeur').setAttribute('aria-pressed',!!x&&x.favori);if(neuf)pochette(x);
   icone($('pp'),arret?'lire':'pause',arret?'Reprendre':'Pause');
   const file_en_cours=e.piste!=null;for(const b of ['alea','rep','pos'])$(b).disabled=!file_en_cours;if(!e.duree_ms)$('pos').disabled=true;
   $('alea').setAttribute('aria-pressed',e.aleatoire);$('rep').setAttribute('aria-pressed',e.repetition!=='non');
@@ -335,6 +337,10 @@ function volet(q){for(const [b,v,f] of [['bf','file',file],['bp','paroles',parol
   $('lecteur').classList.toggle('v',!$('file').hidden||!$('paroles').hidden)}
 $('bf').onclick=()=>volet('file');$('bp').onclick=()=>volet('paroles');
 for(const [b,a] of [['prec','precedent'],['cprec','precedent'],['suiv','suivant'],['csuiv','suivant']])$(b).onclick=()=>ordre(a,{},$(b));
+$('coeur').onclick=async()=>{const x=vu.titre,b=$('coeur');b.disabled=true;
+  try{const r=await fetch(`${A}titres/${x.id}/favori`,{method:'POST',headers:{'X-Santuario':'1','Content-Type':'application/json'},body:JSON.stringify({favori:!x.favori})});
+    if(!r.ok)throw Error((await r.json()).erreur);$('cer').textContent='';if(filtre==='auto=coeur')charger()}
+  catch(e){$('cer').textContent='Favori non enregistré : '+e.message}finally{b.disabled=false;lecteur()}};
 $('alea').onclick=()=>ordre('mode',{aleatoire:!vu.aleatoire,repetition:vu.repetition},$('alea')).then(()=>file());
 $('rep').onclick=()=>ordre('mode',{aleatoire:vu.aleatoire,repetition:{non:'tout',tout:'titre',titre:'non'}[vu.repetition]},$('rep'));
 $('pos').oninput=e=>{posTenue=true;avancee(+e.target.value,vu.duree_ms)};

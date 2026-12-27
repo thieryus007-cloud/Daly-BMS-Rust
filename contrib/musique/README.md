@@ -20,6 +20,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 |---|---|
 | `GET etat` | Titres par source, analyse restante, dossiers injoignables |
 | `GET titres?q=&source=&liste=&album=&auto=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
+| `POST titres/{id}/favori` `{"favori": true}` | Pose ou retire le cœur du morceau ; liste automatique `coeur` (« Mes favoris ») |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
 | `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
 | `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
@@ -57,12 +58,12 @@ accord tenu coupé en trois pistes : aucune coupure ne doit s'entendre.
 L'historique suit l'enceinte, quelle que soit la commande (page, application Sonos, touches). Le
 temps écouté exclut les pauses ; les statistiques retiennent une écoute à partir de la moitié du
 titre ou de 4 minutes. Il est lié au son, pas au fichier : il suit un titre changé de dossier.
-Un arrêt du service peut perdre 20 s au plus. C'est la seule donnée de la base qu'un nouveau
+Un arrêt du service peut perdre 20 s au plus. Avec les favoris, c'est la seule donnée de la base qu'un nouveau
 passage ne sait pas refaire : emporter `musique.db` au moment de changer de machine. Une copie est
 faite chaque jour dans `sauvegardes/`, à côté de la base (3 gardées).
 
 Listes automatiques (`GET listes`, champ `auto`), recalculées à chaque lecture d'après
-l'historique : `mix` (40 titres), `favoris`, `heure`, `redecouvrir`, `jamais`. Une liste vide n'est
+l'historique : `mix` (40 titres), `favoris`, `heure`, `redecouvrir`, `jamais` ; `coeur` réunit les favoris. Une liste vide n'est
 pas montrée. Le tirage au sort change chaque jour.
 
 Les paroles viennent de LRCLIB (base ouverte, sans compte). Le titre et l'artiste n'y sont envoyés

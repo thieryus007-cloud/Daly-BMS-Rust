@@ -8,8 +8,12 @@ const JOUR_S: i64 = 86_400;
 /// Au-delà, c'est un mix d'une heure : il prendrait toute la place dans une liste tirée au sort.
 const LONG_MS: i64 = 15 * 60_000;
 
+/// Clé de la liste des titres marqués d'un cœur : la seule qui vienne de l'auditeur, lue en base.
+pub const COEUR: &str = "coeur";
+
 /// (clé, nom, ce que contient la liste).
-pub const LISTES: [(&str, &str, &str); 5] = [
+pub const LISTES: [(&str, &str, &str); 6] = [
+    (COEUR, "Mes favoris", "Titres marqués d'un cœur"),
     ("mix", "Mix du jour", "Vos goûts et des découvertes, renouvelé chaque jour"),
     ("favoris", "Les plus écoutés", "Écoutés au moins deux fois en 90 jours"),
     ("heure", "À cette heure-ci", "Ce que vous écoutez d'habitude à ce moment de la journée"),

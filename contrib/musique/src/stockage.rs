@@ -46,6 +46,8 @@ pub struct Titre {
     pub aussi: Vec<String>,
     /// Titre joué à la place de celui-ci : la meilleure copie du morceau (lui-même si c'est lui).
     pub joue: i64,
+    /// Morceau marqué d'un cœur, sur n'importe laquelle de ses copies.
+    pub favori: bool,
 }
 
 /// Meilleure copie du morceau `t` : jouable, sans défaut, puis fichier local, sans perte, débit.
@@ -54,6 +56,13 @@ macro_rules! meilleur {
         "coalesce((SELECT d.id FROM titres d WHERE d.groupe = t.groupe \
          ORDER BY d.disponible DESC, d.source = 'youtube' OR (d.lufs IS NOT NULL AND d.erreur IS NULL) DESC, \
          d.source <> 'youtube' DESC, d.bits IS NOT NULL DESC, d.debit_kbps DESC, length(d.titre), d.id LIMIT 1), t.id)"
+    };
+}
+
+/// Date du cœur posé sur le morceau `t` ; NULL s'il n'en a pas.
+macro_rules! coeur {
+    () => {
+        "(SELECT max(f.ts) FROM favoris f JOIN titres d ON d.id = f.titre WHERE d.id = t.id OR d.groupe = t.groupe)"
     };
 }
 
@@ -67,7 +76,10 @@ const COLONNES: &str = concat!(
      t.disponible, t.analyse_ts IS NOT NULL, t.erreur, \
      CASE WHEN t.empreinte IS NULL THEN 1 ELSE (SELECT count(*) FROM titres d WHERE d.empreinte = t.empreinte) END, \
      (SELECT json_group_array(DISTINCT d.source) FROM titres d WHERE d.groupe = t.groupe AND d.source <> t.source AND d.disponible), ",
-    meilleur!()
+    meilleur!(),
+    ", ",
+    coeur!(),
+    " IS NOT NULL"
 );
 /// Une ligne par morceau.
 const PRINCIPAL: &str = concat!("t.id = ", meilleur!());
@@ -100,6 +112,7 @@ fn titre(r: &Row) -> rusqlite::Result<Titre> {
         copies: r.get(19)?,
         aussi: serde_json::from_str(&r.get::<_, String>(20)?).unwrap_or_default(),
         joue: r.get(21)?,
+        favori: r.get(22)?,
     })
 }
 
@@ -210,6 +223,7 @@ impl Stockage {
              CREATE TABLE IF NOT EXISTS paroles (
                titre INTEGER PRIMARY KEY REFERENCES titres(id) ON DELETE CASCADE, demande TEXT NOT NULL,
                synchro TEXT, texte TEXT, instrumental INTEGER NOT NULL, decalage_ms INTEGER NOT NULL, ts INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS favoris (titre INTEGER PRIMARY KEY REFERENCES titres(id) ON DELETE CASCADE, ts INTEGER NOT NULL);
              CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
                titre, artiste, album, content='titres', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
              CREATE TRIGGER IF NOT EXISTS titres_ai AFTER INSERT ON titres BEGIN
@@ -487,6 +501,28 @@ impl Stockage {
         Ok(self.c.query_row(&sql, [id], titre).optional()?)
     }
 
+    /// Pose ou retire le cœur d'un morceau, toutes copies réunies. Faux si le titre est inconnu.
+    pub fn marquer_favori(&self, id: i64, favori: bool, ts: i64) -> anyhow::Result<bool> {
+        if self.un(id)?.is_none() {
+            return Ok(false);
+        }
+        if favori {
+            self.c.execute("INSERT OR IGNORE INTO favoris (titre, ts) VALUES (?1, ?2)", [id, ts])?;
+        } else {
+            let sql = "DELETE FROM favoris WHERE titre = ?1 OR titre IN (SELECT id FROM titres WHERE groupe = (SELECT groupe FROM titres WHERE id = ?1))";
+            self.c.execute(sql, [id])?;
+        }
+        Ok(true)
+    }
+
+    /// Morceaux disponibles marqués d'un cœur, le dernier d'abord.
+    fn favoris(&self) -> anyhow::Result<Vec<i64>> {
+        let sql = concat!("SELECT id FROM (SELECT t.id, ", coeur!(), " AS coeur FROM titres t WHERE t.disponible AND t.id = ", meilleur!(), ") WHERE coeur IS NOT NULL ORDER BY coeur DESC, id");
+        let mut s = self.c.prepare(sql)?;
+        let r = s.query_map([], |r| r.get(0))?;
+        Ok(r.collect::<Result<_, _>>()?)
+    }
+
     pub fn paroles(&self, id: i64) -> anyhow::Result<Option<Gardees>> {
         let sql = "SELECT demande, synchro, texte, instrumental, decalage_ms, ts FROM paroles WHERE titre = ?1";
         let lire = |r: &Row| {
@@ -718,6 +754,9 @@ impl Stockage {
 
     /// Titres d'une liste automatique, dans l'ordre. `None` : liste inconnue.
     pub fn liste_auto(&self, cle: &str, ts: i64) -> anyhow::Result<Option<Vec<i64>>> {
+        if cle == auto::COEUR {
+            return Ok(Some(self.favoris()?));
+        }
         let (titres, m) = self.morceaux_ecoutes(ts)?;
         Ok(auto::calculer(cle, &titres, m))
     }
@@ -742,7 +781,8 @@ impl Stockage {
     /// Listes automatiques qui ont au moins un titre.
     pub fn listes_auto(&self, ts: i64) -> anyhow::Result<Vec<Value>> {
         let (titres, m) = self.morceaux_ecoutes(ts)?;
-        let compte = |cle| auto::calculer(cle, &titres, m).map_or(0, |v| v.len());
+        let coeurs = self.favoris()?.len();
+        let compte = |cle| if cle == auto::COEUR { coeurs } else { auto::calculer(cle, &titres, m).map_or(0, |v| v.len()) };
         let v = auto::LISTES.iter().map(|(cle, nom, contenu)| json!({"cle": cle, "nom": nom, "contenu": contenu, "titres": compte(cle)}));
         Ok(v.filter(|l| l["titres"] != 0).collect())
     }
@@ -959,6 +999,27 @@ mod tests {
         for faux in ["2026-13", "2026-1", "x", "2026-02-01", "'; --"] {
             assert!(s.bilan_mois(faux, 0).unwrap().is_none(), "{faux}");
         }
+    }
+
+    #[test]
+    fn favoris_toutes_copies_reunies() {
+        let mut s = Stockage::memoire();
+        let a = poser(&mut s, "x", "a", "Un", "A");
+        let copie = poser(&mut s, "x", "a2", "Un", "A");
+        let b = poser(&mut s, "x", "b", "Deux", "B");
+        s.poser_son(a, &son("ha"), 1).unwrap();
+        s.poser_son(copie, &son("ha"), 1).unwrap();
+        s.regrouper().unwrap();
+        let liste = |s: &Stockage| s.liste_auto("coeur", 9).unwrap().unwrap();
+        assert!(liste(&s).is_empty());
+        assert!(s.marquer_favori(copie, true, 1).unwrap() && s.marquer_favori(b, true, 2).unwrap());
+        assert!(!s.marquer_favori(999, true, 1).unwrap());
+        assert_eq!(liste(&s), [b, a], "une ligne par morceau, le dernier cœur d'abord");
+        assert!(s.un(a).unwrap().unwrap().favori);
+        assert_eq!(s.titres_de_liste("Mes favoris", 9).unwrap(), [b, a]);
+        s.marquer_favori(a, false, 3).unwrap();
+        assert!(!s.un(copie).unwrap().unwrap().favori);
+        assert_eq!(liste(&s), [b]);
     }
 
     #[test]
