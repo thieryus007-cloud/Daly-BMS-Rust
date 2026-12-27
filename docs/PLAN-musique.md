@@ -256,8 +256,8 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   9 copies identiques. Volume limité à 15, cache de 1 Go.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
-- Version installée : `267ed1b` (27/12), avec home-rules de la même version. Retour :
-  `santuario-musique.bak-20261227-avant-ordres`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
+- Version installée : `ffb7323` (27/12), avec home-rules `267ed1b`. Retour :
+  `santuario-musique.bak-20261227-avant-traits`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
