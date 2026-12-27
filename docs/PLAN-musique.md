@@ -343,13 +343,12 @@ volume 9 atteint en 10 min ; rien si la musique joue déjà. Premier déclenchem
 | Automatisme | État | Ce qu'il fait |
 |---|---|---|
 | `molette-b2-musique` | actif depuis le 27/12, à la demande de l'utilisateur | Canal 2 de la molette B2 (le canal 1 garde la lumière SDB2) : rotation = volume, 1 par cran ; appui = lecture ou pause ; double appui = titre suivant ; appui long = arrêt en douceur |
-| `annonce-lave-linge` | observation | « Le lave-linge a terminé. », même détection que le message Telegram, de 8 h à 21 h |
-| `annonce-batterie` | observation | SmartShunt sous 25 % pendant 5 min, ou à 8 h : dit la charge restante, au plus une fois en 6 h, de 8 h à 21 h ; l'alerte Telegram vient à 20 % |
+| `annonce-lave-linge` | actif depuis le 27/12, première annonce entendue par l'utilisateur | « Le lave-linge a terminé. », même détection que le message Telegram, de 8 h à 21 h |
+| `annonce-batterie` | actif depuis le 27/12, première annonce entendue par l'utilisateur | SmartShunt sous 25 % pendant 5 min, ou à 8 h : dit la charge restante, au plus une fois en 6 h, de 8 h à 21 h ; l'alerte Telegram vient à 20 % |
 
 Leurs fichiers sont dans `contrib/home-rules/exemples/`.
 
 **Avant de clôturer** :
-- entendre une première annonce, puis activer `annonce-lave-linge` et `annonce-batterie` ;
 - contrôler le premier réveil (28/12) : première montée progressive sur la vraie enceinte ;
 - déplacer la musique sur le NVMe (§ 12), attendu les 29-30/12 ;
 - juger à l'oreille la synchronisation des paroles (§ 11) ;
