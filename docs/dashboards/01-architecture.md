@@ -78,12 +78,14 @@ contrib/maison/
   src/
     main.rs        démarrage, tâches, arrêt propre
     config.rs      lecture et contrôle de la configuration
+    horloge.rs     heure du service, jours locaux (23, 24 ou 25 h)
     amont.rs       client HTTP des services actuels, délais, état de chaque source
     releves.rs     cadence de chaque sujet, réveil, rafraîchissement accéléré après une commande
     eveil.rs       abonnements MQTT (lecture seule) → sujet à relever
     sujets/        un fichier par sujet : fonction pure « documents amont → document du contrat »
       points.rs registre.rs ruban.rs alarmes.rs batteries.rs solaire.rs clim.rs eau.rs reseaux.rs
       plan.rs automatismes.rs musique.rs acces.rs cameras.rs systeme.rs
+      contrat.rs   tests : champs de types.ts, aucun identifiant matériel, sur les jeux du banc
     synthese.rs    phrases, énergie disponible, à traiter, conseil, pièces
     energie.rs     flux, usages, agrégats journaliers
     historique.rs  courbes à la demande (lot 2)
@@ -95,7 +97,9 @@ contrib/maison/
     suivi.rs       envoi, relecture, journal des commandes
     preferences.rs base.rs web.rs
   ui/
-    index.html  package.json  package-lock.json  tsconfig.json  vite.config.ts
+    index.html  package.json  package-lock.json  tsconfig.json  vite.config.ts  contrat.json (engendré)
+    scripts/       contrat.mjs budget.mjs
+    public/        manifest.webmanifest, icônes
     src/main.tsx  App.tsx  routes.ts  types.ts  direct.ts  commande.ts  crochets.ts  api.ts  format.ts
     src/styles/    jetons.css base.css structure.css composants.css ecrans.css
     src/composants/  src/dessins/  src/ecrans/
@@ -496,7 +500,7 @@ cd /c/Daly-maison/contrib/maison
 CARGO_TARGET_DIR=C:/t/maison cargo test && CARGO_TARGET_DIR=C:/t/maison cargo clippy --all-targets -- -D warnings
 CARGO_TARGET_DIR=C:/t/maison cargo run -- --config config.dev.toml     # 127.0.0.1:8100, amont = Pi5, lecture seule
 cd ui && npm ci && npm run dev                                         # relais /api et /socle vers 127.0.0.1:8100
-npm run build                                                          # tsc, vitest, vite, budget
+npm run build                                                          # contrat, tsc, vitest, vite, budget
 ```
 
 `config.dev.toml` : amont `http://192.168.1.141:…`, `[mqtt] actif = false`,
@@ -506,26 +510,14 @@ npm run build                                                          # tsc, vi
 
 ```bash
 R=$(git -C /c/Daly-maison rev-parse --short HEAD)
-git -C /c/Daly-maison -c core.autocrlf=false archive --format=tgz -o C:/t/ma-$R.tgz $R contrib/maison crates/socle
+git -C /c/Daly-maison -c core.autocrlf=false archive --format=tgz -o C:/t/ma-$R.tgz $R contrib/maison crates/socle scripts/maison-bench/donnees
 scp -i ~/.ssh/id_ed25519_pi5 C:/t/ma-$R.tgz pi5compute@192.168.1.141:/tmp/
 scp -r -i ~/.ssh/id_ed25519_pi5 contrib/maison/ui/dist pi5compute@192.168.1.141:emmc-rust/maison-ui.neuf
 ssh -i ~/.ssh/id_ed25519_pi5 pi5compute@192.168.1.141 "cd ~/emmc-rust && rm -rf maison-ui && mv maison-ui.neuf maison-ui && sh construire-maison.sh $R"
 ```
 
-`~/emmc-rust/construire-maison.sh` (à créer au lot 0, sur le modèle de `construire-musique.sh`) :
-
-```sh
-#!/bin/sh
-# santuario-maison (tests puis release) depuis /tmp/ma-$1.tgz. N'installe rien.
-R=${1:?commit}
-S=$HOME/emmc-rust
-export RUSTUP_HOME=$S/rustup CARGO_HOME=$S/cargo RUSTUP_TOOLCHAIN=1.94.1 CARGO_TARGET_DIR=$S/target-maison SANTUARIO_COMMIT=$R
-rm -rf $S/src-maison && mkdir $S/src-maison && tar -xzf /tmp/ma-$R.tgz -C $S/src-maison && echo $R > $S/src-maison/SOURCE-COMMIT || exit 2
-cd $S/src-maison/contrib/maison
-echo "== tests $(date +%T)"; nice -n 15 $CARGO_HOME/bin/cargo test --release --locked -j 3 2>&1 | grep -E "^error|^warning|test result|FAILED|panicked"
-echo "== release $(date +%T)"; nice -n 15 $CARGO_HOME/bin/cargo build --release --locked -j 3 2>&1 | tail -2
-echo "fin $(date +%T)"; sha256sum $CARGO_TARGET_DIR/release/santuario-maison | cut -c1-16
-```
+`~/emmc-rust/construire-maison.sh` est une copie de
+[scripts/construire-maison-pi5.sh](../../scripts/construire-maison-pi5.sh) : tests puis release, sans rien installer.
 
 (`SANTUARIO_COMMIT` est lu à la compilation par `option_env!`, « dev » sinon : c'est la `version`
 du flux.)

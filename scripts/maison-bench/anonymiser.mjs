@@ -1,0 +1,78 @@
+// Ne garde d'un document amont que les champs dont le service se sert, et remplace tout ce qui désigne un
+// matériel ou une personne. Le reste n'atteint jamais le disque.
+import { pathToFileURL } from 'node:url';
+
+const garder = (o, cles) => Object.fromEntries(cles.filter(c => o?.[c] !== undefined).map(c => [c, o[c]]));
+const ble = new Map();
+/** Identifiants BLE remplacés, toujours par le même numéro ; les autres identifiants restent. */
+export const identifiant = x => x.replace(/ble:[0-9A-Fa-f]{12}/g, m => { if (!ble.has(m)) ble.set(m, `ble:${String(ble.size + 1).padStart(12, '0')}`); return ble.get(m); });
+
+/** Noms qui portent une fin de MAC ou un prénom. */
+export function nom(objet, n) {
+  const [famille, no] = objet.split(':');
+  if (famille === 'tasmota' && /[0-9A-F]{6}/i.test(n)) return `Départ ${no}`;
+  if (objet === 'matter:2') return 'Lampe de la chambre 1';
+  if (objet === 'matter:6') return 'Lampe de la chambre 2';
+  return n;
+}
+
+/** Les noms de ces deux lampes contiennent un prénom, repris ailleurs (nom d'un automatisme) : remplacés partout. */
+export function prenoms(objets) {
+  const l = ['matter:2', 'matter:6'].flatMap(id => { const n = objets.find(o => o.id === id)?.nom; return n ? [[n, nom(id, n)], [n.split(' ').at(-1), 'chambre']] : []; });
+  return t => l.filter(([a]) => a !== 'Lumière').reduce((t, [a, b]) => t.replaceAll(a, b), t);
+}
+
+const REGLES = ['suspended', 'decision', 'until', 'action', 'mode', 'shed', 'room_temp_c', 'room_src', 'raison'];
+export const documents = {
+  registre: d => ({ points: d.points.map(p => ({
+    ...garder(p, ['cle', 'type', 'unite', 'nature', 'valeurs', 'maj', 'fraicheur_s']), id: identifiant(p.id), objet: identifiant(p.objet),
+    nom: `${nom(p.objet, p.nom.split(' · ')[0])} · ${p.nom.split(' · ').slice(1).join(' · ')}`,
+    source: garder(p.source, ['serie']), ...(p.commande && { commande: garder(p.commande, ['actions']) }),
+  })) }),
+  valeurs: d => ({ valeurs: d.valeurs.map(v => ({ ...garder(v, ['ts', 'disponible', 'qualite']), point: identifiant(v.point),
+    valeur: v.valeur && typeof v.valeur === 'object' ? garder(v.valeur, REGLES) : v.valeur })) }),
+  objets: d => d.map(o => ({ ...garder(o, ['genre', 'protege']), id: identifiant(o.id), nom: nom(o.id, o.nom) })),
+  lieux: d => ({ ...garder(d, ['etages', 'zones']), affectations: Object.fromEntries(Object.entries(d.affectations).map(([k, v]) => [identifiant(k), v])) }),
+  matter: d => ({ nodes: d.nodes.map(n => ({ ...garder(n, ['node_id', 'available', 'sleepy', 'kind']), values: garder(n.values, ['ct_min_mireds', 'ct_max_mireds']) })) }),
+  automatismes: d => ({ automatismes: d.automatismes.map(a => ({
+    ...garder(a, ['id', 'nom', 'etat', 'genre', 'prioritaire', 'suspendu', 'derniere_erreur', 'dernier_ms', 'declencheurs']), brouillon: a.brouillon ? {} : null,
+    objets: Object.fromEntries(Object.entries(a.objets).map(([k, v]) => [k, identifiant(String(v))])),
+  })) }),
+  alertes: d => garder(d, ['resume', 'alarmes']),
+  temperatures: d => ({ temperatures: d.temperatures.map(t => garder(t, ['connected', 'temp_c', 'humidity_percent', 'temp_type', 'timestamp'])) }),
+  plan: d => garder(d, ['emis_ts', 'ts', 'pv_w', 'conso_w', 'chauffe_w', 'batterie_w', 'soc_pct', 'ecrete_w', 'etat', 'lave_linge', 'shorai', 'resume', 'parametres']),
+  prevision: d => ({ pas_s: d.pas_s, passe: garder(d.passe, ['ts', 'pv_reel', 'pv_veille', 'conso_reel', 'soc']), futur: garder(d.futur, ['ts', 'pv', 'conso', 'emise_ts']) }),
+  ombre: d => ({ jours: d.jours.map(j => ({ jour: j.jour, energie: garder(j.energie, ['ecrete_estime_kwh']) })) }),
+  qualite: d => ({ notes: d.notes.filter(n => n.serie === 'pv').map(n => garder(n, ['jour', 'serie', 'prevue_kwh', 'reelle_kwh', 'quarts'])) }),
+  linge: d => ({ valeurs: d.valeurs.map(v => garder(v, ['ts', 'valeur'])) }),
+  eau: d => ({ data: { result: d.data.result.map(r => ({ values: r.values })) } }),
+};
+
+/** Ce qui ne doit figurer dans aucun jeu. Rend la liste des fautes. */
+export function fautes(texte) {
+  const l = [];
+  const chercher = (quoi, re) => { const m = texte.match(re); if (m) l.push(`${quoi} : ${m[0].slice(0, 6)}…`); };
+  chercher('adresse MAC', /(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/);
+  chercher('identifiant BLE', /ble:(?!0{8})[0-9A-Fa-f]{12}/);
+  chercher('identifiant matériel', /"(?:[^"]*[^0-9A-Fa-f"])?(?!0{8})(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{12,}/);
+  chercher('fin de MAC', /Tongou [0-9A-F]{6}/i);
+  chercher('adresse IP', /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+  chercher('champ interdit', /"(?:ext_?address|extended_address|scope_id|bssid|mac|ip|serial|custom_name|tasmota_id|shelly_id|sujet|label)"/i);
+  return l;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const { equal, deepEqual } = await import('node:assert/strict');
+  // Exemples inventés, assemblés ici : le contrôle du dépôt refuse tout ce qui ressemble à un identifiant.
+  const MAC = 'A1B2C3D4E5' + 'F6', DEUX_POINTS = MAC.match(/../g).join(':'), DISJONCTEUR = 'Tongou ' + MAC.slice(0, 6), BLE = 'ble:' + MAC;
+  equal(identifiant(`${BLE}/motion`), 'ble:000000000001/motion');
+  equal(identifiant(BLE), 'ble:000000000001');
+  equal(nom('tasmota:9', DISJONCTEUR), 'Départ 9');
+  equal(nom('tasmota:3', 'General'), 'General');
+  equal(prenoms([{ id: 'matter:6', nom: 'Lumière Camille' }])('Molette → Lumière Camille, Camille'), 'Molette → Lampe de la chambre 2, chambre');
+  const o = documents.objets([{ id: 'shelly:1', nom: 'DEYE', genre: 'energie', source: `shelly-${MAC.toLowerCase()}`, etat: { ip: '192.0.2.4' } }]);
+  deepEqual(o, [{ genre: 'energie', id: 'shelly:1', nom: 'DEYE' }]);
+  deepEqual(fautes(JSON.stringify(o)), []);
+  for (const t of [`{"a":"${DEUX_POINTS}"}`, `"${BLE}"`, `"shelly-${MAC.toLowerCase()}"`, `"${DISJONCTEUR}"`, '"192.0.2.4"', '{"serial":1}']) equal(fautes(t).length > 0, true, t);
+  console.log('anonymisation : conforme');
+}

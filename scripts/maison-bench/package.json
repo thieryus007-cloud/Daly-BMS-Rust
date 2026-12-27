@@ -1,0 +1,8 @@
+{
+  "name": "maison-bench",
+  "private": true,
+  "type": "module",
+  "description": "Banc d'essai des tableaux de bord : vrai service, vraie interface, faux amont (docs/dashboards/07-recette.md)",
+  "scripts": { "test": "node test.mjs" },
+  "dependencies": { "puppeteer-core": "24.34.0" }
+}

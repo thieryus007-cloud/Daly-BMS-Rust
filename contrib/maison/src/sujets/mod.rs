@@ -1,6 +1,8 @@
 //! Un sujet = une fonction pure « documents amont → document du contrat », sans réseau ni horloge cachée.
 //! Formes : docs/dashboards/reference/types.ts ; origine de chaque champ : docs/dashboards/02-donnees.md § 8.
 
+#[cfg(test)]
+pub mod contrat;
 pub mod points;
 pub mod registre;
 

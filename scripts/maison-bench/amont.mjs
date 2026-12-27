@@ -1,0 +1,91 @@
+// Faux daly-bms-server (18080), home-rules (18092), energy-manager (18081) et courtier MQTT (18883), sur
+// 127.0.0.1 : ils servent un jeu enregistré. Aucune commande n'atteint la maison ; toute écriture reçue est
+// refusée et notée dans `recu`.
+//
+//   node amont.mjs calme        jeu servi jusqu'à Ctrl+C ; pilotage : POST http://127.0.0.1:18092/banc/…
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createServer as tcp } from 'node:net';
+import { pathToFileURL } from 'node:url';
+
+export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
+
+/** Un jeu, complété par sa base, puis modifié par ses `changements` ({cle, chemin, valeur}). */
+export function lireJeu(nom) {
+  const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
+  const jeu = json(nom, 'jeu'), base = jeu.base ? lireJeu(jeu.base) : { docs: {} }, docs = structuredClone(base.docs);
+  for (const k of ['registre', 'valeurs', 'objets', 'lieux', 'matter', 'automatismes', 'alertes', 'temperatures', 'plan', 'prevision', 'ombre', 'qualite', 'linge', 'eau', 'energie']) if (existsSync(f(nom, k))) docs[k] = json(nom, k);
+  const r = { ts: jeu.ts ?? base.ts, docs };
+  for (const c of jeu.changements ?? []) changer(r, c);
+  return r;
+}
+/** `point` : valeur d'un point ; sinon `cle` et `chemin` (pointeur JSON, « - » ajoute à une liste). */
+export function changer(jeu, { cle, chemin, point, valeur, ts, ...reste }) {
+  if (point) { const p = jeu.docs.valeurs.valeurs.find(x => x.point === point); if (!p) throw new Error(`point inconnu : ${point}`); if (valeur !== undefined) p.valeur = valeur; Object.assign(p, reste, { ts: ts ?? jeu.maintenant?.() ?? jeu.ts }); return; }
+  const l = chemin.split('/').slice(1).map(x => x.replaceAll('~1', '/')), der = l.pop(), o = l.reduce((a, k) => a[k], jeu.docs[cle]);
+  if (der === '-') o.push(valeur); else o[der] = valeur;
+}
+
+/** Courtier MQTT 3.1.1 réduit : abonnements et messages QoS 0, de quoi réveiller le service. */
+function courtier(port) {
+  const clients = new Map(), chaine = s => { const b = Buffer.from(s); return Buffer.concat([Buffer.from([b.length >> 8, b.length & 255]), b]); };
+  const correspond = (f, s) => { const a = f.split('/'), b = s.split('/'); return a.every((x, i) => x === '#' || (b[i] !== undefined && (x === '+' || x === b[i]))) && (a.at(-1) === '#' || a.length === b.length); };
+  const s = tcp(c => {
+    let t = Buffer.alloc(0); clients.set(c, []); c.on('close', () => clients.delete(c)); c.on('error', () => clients.delete(c));
+    c.on('data', d => {
+      t = Buffer.concat([t, d]);
+      while (t.length >= 2) {
+        let n = 0, m = 1, i = 1; for (;; i++) { if (i >= t.length) return; n += (t[i] & 127) * m; m *= 128; if (!(t[i] & 128)) { i++; break; } }
+        if (t.length < i + n) return;
+        const genre = t[0] >> 4, corps = t.subarray(i, i + n); t = t.subarray(i + n);
+        if (genre === 1) c.write(Buffer.from([0x20, 2, 0, 0]));
+        else if (genre === 12) c.write(Buffer.from([0xd0, 0]));
+        else if (genre === 8) { const f = []; for (let k = 2; k < corps.length;) { const l = corps.readUInt16BE(k); f.push(corps.toString('utf8', k + 2, k + 2 + l)); k += 3 + l; } clients.get(c).push(...f); c.write(Buffer.concat([Buffer.from([0x90, 2 + f.length]), corps.subarray(0, 2), Buffer.alloc(f.length)])); }
+      }
+    });
+  });
+  return { serveur: s.listen(port, '127.0.0.1'), abonnements: () => [...clients.values()].flat(),
+    publier: (sujet, x = '{}') => { const b = Buffer.concat([chaine(sujet), Buffer.from(x)]), l = b.length < 128 ? [b.length] : [(b.length & 127) | 128, b.length >> 7]; for (const [c, f] of clients) if (f.some(y => correspond(y, sujet))) c.write(Buffer.concat([Buffer.from([0x30, ...l]), b])); } };
+}
+
+export async function demarrer(nom, ports = PORTS) {
+  const jeu = lireJeu(nom), debut = Date.now(), recu = [], pannes = {}, comptes = {}, mqtt = courtier(ports.mqtt);
+  jeu.maintenant = () => jeu.ts + Date.now() - debut;
+  const veille = (() => { const d = new Date(jeu.ts); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; })();
+  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), e = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N]; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
+  const historique = q => {
+    const [, no] = q.searchParams.get('objet').split(':'), cle = q.searchParams.get('cle'), a = Number(q.searchParams.get('debut') ?? 0), b = Number(q.searchParams.get('fin') ?? Infinity);
+    const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : [];
+    return { valeurs: l.filter(x => x.ts >= a && x.ts <= b) };
+  };
+  const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
+  const routes = {
+    hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
+      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/api/historique': historique },
+    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': 'eau' },
+    em: { '/api/rules-status': () => ({}) },
+  };
+  /** `genre` : muette (ne répond pas), 500, coupe (connexion fermée), lente (3 s) ; absent : fin de panne. */
+  const pilote = {
+    changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
+    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, jeu,
+  };
+  const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {
+    const u = new URL(r.url, 'http://x'), rendre = (x, code = 200) => { rep.writeHead(code, { 'Content-Type': 'application/json' }); rep.end(JSON.stringify(x)); };
+    let corps = ''; r.on('data', d => { corps += d; }).on('end', () => {
+      if (u.pathname.startsWith('/banc/')) { const f = pilote[u.pathname.slice(6)]; return rendre(f ? f(corps ? JSON.parse(corps) : {}) ?? {} : {}, f ? 200 : 404); }
+      const p = pannes[source]; if (p === 'coupe') return r.socket.destroy(); if (p === 'muette') return undefined; if (p === '500') return rendre({ erreur: 'panne simulée' }, 500);
+      comptes[u.pathname] = (comptes[u.pathname] ?? 0) + 1;
+      if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre({ erreur: 'le banc ne commande rien' }, 405); }
+      const f = routes[source][u.pathname], x = typeof f === 'function' ? f(u) : jeu.docs[f];
+      return p === 'lente' ? setTimeout(() => rendre(x ?? {}, x ? 200 : 404), 3000) : rendre(x ?? { erreur: 'route absente du jeu' }, x ? 200 : 404);
+    });
+  }).listen(ports[source], '127.0.0.1'));
+  await Promise.all([...serveurs, mqtt.serveur].map(s => new Promise((ok, non) => { if (s.listening) ok(); s.once('listening', ok).once('error', non); })));
+  return { ...pilote, arreter: () => [...serveurs, mqtt.serveur].forEach(s => { s.closeAllConnections?.(); s.close(); }) };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const a = await demarrer(process.argv[2] ?? 'calme');
+  console.log(`amont « ${process.argv[2] ?? 'calme'} » prêt ; SANTUARIO_HORLOGE=${a.jeu.ts}`);
+}

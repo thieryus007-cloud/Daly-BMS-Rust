@@ -8,21 +8,25 @@ lot 0 ; chaque lot y ajoute ses cas.
 ## 1. Principe
 
 ```
-documents enregistrés ──► amont.mjs (faux daly 18080, faux home-rules 18092, faux energy-manager 18081)
+donnees/<jeu> ──► amont.mjs (faux daly, home-rules, energy-manager, courtier MQTT ; 127.0.0.1)
                                    │
-                     santuario-maison 8101 ──► Edge sans tête (test.mjs, captures.mjs)
+                      santuario-maison (service.mjs) ──► Edge sans tête (test.mjs, captures.mjs)
 ```
 
 - **Le vrai binaire, la vraie interface, un faux amont.** Aucune requête d'écriture ne part vers le
-  Pi5 : le banc refuse de démarrer si une adresse amont n'est pas `127.0.0.1`.
-- Tout se joue en moins d'une minute, sur le PC ; les fichiers sont lancés en parallèle.
-- Le temps est simulé : `SANTUARIO_HORLOGE` (ms Unix) fixe l'heure du service et du faux amont, qui
-  avance ensuite normalement. Absente en production ; un test vérifie que l'unité ne la contient pas.
+  Pi5 : le banc n'écrit que des adresses `127.0.0.1` dans la configuration du service, et un essai échoue
+  si le faux amont reçoit une écriture.
+- Tout se joue en moins d'une minute, sur le PC : un essai (`essais/<nom>.mjs`) a son amont, son service et
+  ses ports ; ils tournent en parallèle.
+- Le temps est simulé : `SANTUARIO_HORLOGE` (ms Unix) fixe l'heure du service, qui avance ensuite
+  normalement. Absente en production ; un test vérifie que l'unité ne la contient pas.
 
 ```bash
 cd /c/Daly-maison/scripts/maison-bench && npm ci
 node test.mjs                 # tout
-node test.mjs accueil energie # certains écrans
+node test.mjs direct sources  # certains essais
+node servir.mjs calme         # l'interface sur un jeu, http://127.0.0.1:8101
+node servir.mjs calme --captures=C:/t/cap /plus   # captures de ces écrans
 ```
 
 Dépendance : `puppeteer-core` 24.34.0 (Edge installé, comme `outils/captures.mjs`).
@@ -31,20 +35,25 @@ Dépendance : `puppeteer-core` 24.34.0 (Edge installé, comme `outils/captures.m
 
 ## 2. Documents enregistrés
 
-`enregistrer.mjs <nom>` lit la maison (GET seulement) et écrit `donnees/<nom>/<source>/<route>.json`.
+`enregistrer.mjs <nom>` lit la maison (GET seulement) et écrit `donnees/<nom>/<clé>.json`, avec les clés des
+relevés du service (`releves.rs`). `jeu.json` donne l'heure du jeu, sa `base` (les fichiers identiques ne sont
+pas répétés) et des `changements` appliqués à la lecture. Avec `--instant=`, l'état passé est reconstitué :
+séries de mesures, derniers événements, prévision de la veille.
 
 | Jeu | Contenu | Sert à |
 |---|---|---|
-| `calme` | un après-midi de soleil, tout en ligne | aspect normal |
-| `nuit` | 03:00, batterie en décharge, une clim en marche | valeurs à 0, flux inversé |
-| `alarme` | `calme` avec 2 alarmes, dont une critique (ajoutées à la main) | À traiter, bandeau |
-| `degrade` | sources muettes, `null`, appareils injoignables, points sans série | états |
-| `hiver`, `ete` | clim en Chaud, puis en Froid | Confort |
+| `calme` | 27/12/2026, 14:00 : grand soleil, batterie en charge, tout en ligne | aspect normal |
+| `nuit` | 27/12/2026, 20:10 : sans soleil, batterie en décharge, deux lampes injoignables | flux inversé, valeurs à 0 |
+| `alarme` | `calme` avec 2 alarmes, dont une critique (lot 1) | À traiter, bandeau |
+| `degrade` | sources muettes, `null`, appareils injoignables, points sans série (lot 1) | états |
+| `hiver`, `ete` | clim en Chaud, puis en Froid (lot 4) | Confort |
 
-**Anonymisation obligatoire** avant l'écriture, par une fonction testée : adresses MAC, identifiants BLE
-(remplacés par `ble:000000000001`…), adresses IP, numéros de série, identifiants Thread, noms de
-disjoncteur portant une fin de MAC, prénoms. Le contrôle `outils/controle.py --local` parcourt aussi ce
-dossier : un identifiant oublié fait échouer le lot. **Un jeu ne s'enregistre qu'après avoir été relu.**
+Les mêmes jeux servent aux tests Rust (`sujets/contrat.rs`).
+
+**Anonymisation** (`anonymiser.mjs`, `node anonymiser.mjs` lance ses tests) : seuls les champs utiles au service
+sont gardés ; identifiants BLE remplacés (`ble:000000000001`…), noms portant une fin de MAC ou un prénom
+remplacés. Un fichier où il reste une adresse, un identifiant ou un champ interdit n'est pas écrit. Le contrôle
+`outils/controle.py --local` parcourt aussi ce dossier. **Un jeu ne se commite qu'après avoir été relu.**
 
 ---
 
@@ -52,13 +61,15 @@ dossier : un identifiant oublié fait échouer le lot. **Un jeu ne s'enregistre 
 
 | Fonction | Détail |
 |---|---|
-| Lecture | sert les documents du jeu ; les horodatages sont décalés pour que « maintenant » soit l'heure simulée |
-| Changements | `POST /banc/changer {"source","chemin","valeur"}` modifie une valeur (réservé au banc) |
-| Commandes | accepte les routes de `commandes.rs` ; applique l'effet après 300 ms ; journal lisible à `/banc/recu` |
-| Pannes | `/banc/panne {"source","genre":"muette\|lente\|500\|coupe"}` |
-| Muet | `/banc/sourd {"objet"}` : la commande est acceptée, l'état ne change pas |
-| Flux de musique | SSE conforme à la page existante |
+| Lecture | sert les documents du jeu, à son heure |
+| Changements | `changer({point, valeur})` ou `changer({cle, chemin, valeur})` ; un point Matter réveille le service par MQTT |
+| Pannes | `panne({source, genre})` : `coupe`, `muette`, `lente`, `500` ; sans `genre`, fin de la panne |
+| Écritures | refusées (405) et notées dans `recu` |
+| Commandes (lot 3a) | accepte les routes de `commandes.rs`, applique l'effet après 300 ms ; `sourd` : acceptée, l'état ne change pas |
+| Flux de musique (lot 3b) | SSE conforme à la page existante |
 | Caméras (lot 9) | images dessinées, MJPEG |
+
+Lancé seul (`node amont.mjs calme`), il se pilote par `POST http://127.0.0.1:18092/banc/<fonction>`.
 
 ---
 

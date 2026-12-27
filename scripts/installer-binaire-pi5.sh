@@ -6,13 +6,14 @@
 #   sh installer-binaire-pi5.sh <service> <commit> <suffixe> [--ui] [--essai]
 #
 # service : home-rules | daly-bms-server | santuario-planificateur | santuario-mcp | energy-manager
-#           | santuario-musique
+#           | santuario-musique | santuario-maison
 # commit  : celui que la construction a écrit dans SOURCE-COMMIT (refus s'il diffère, ou si le
 #           binaire est plus ancien que ce fichier : construction pas faite ou échouée).
 # suffixe : nom des sauvegardes, *.bak-AAAAMMJJ-<suffixe> ; refus si l'une existe déjà (une
 #           sauvegarde n'est jamais écrasée). Une fois la nouvelle version vérifiée (service
 #           actif, empreinte, santé), seule cette sauvegarde est gardée pour chaque fichier.
-# --ui    : home-rules seulement, installe aussi l'interface ~/emmc-rust/hr-ui.
+# --ui    : installe aussi l'interface : ~/emmc-rust/hr-ui (home-rules) ou ~/emmc-rust/maison-ui
+#           (santuario-maison) ; refusé pour les autres services.
 # --essai : contrôles et affichage de ce qui serait fait, sans rien changer.
 #
 # Refus si la bouilloire chauffe (≥ 100 W) ou si le lave-linge tourne (≥ 10 W) quand
@@ -57,15 +58,22 @@ case $SERVICE in
   santuario-musique)
     CONSTRUIT=$S/target-musique/release/santuario-musique; SRC=$S/src-musique/SOURCE-COMMIT
     UNITE=santuario-musique; GARDE=0 ;;
+  santuario-maison)
+    CONSTRUIT=$S/target-maison/release/santuario-maison; SRC=$S/src-maison/SOURCE-COMMIT
+    UNITE=santuario-maison; GARDE=0
+    SANTE=http://127.0.0.1:8100/api/v1/maison/etat ;;
   *) echo "service inconnu : $SERVICE"; exit 2 ;;
 esac
-if [ $UI = 1 ] && [ "$SERVICE" != home-rules ]; then echo "--ui : home-rules seulement"; exit 2; fi
 BIN=/usr/local/bin/$SERVICE
-U=/usr/local/share/home-rules/ui
+case $SERVICE in
+  home-rules) U=/usr/local/share/home-rules/ui; NEUVE=$S/hr-ui; PORT=8092; PAGES="/ /programmes/ /socle/barre.js" ;;
+  santuario-maison) U=/usr/local/share/santuario-maison/ui; NEUVE=$S/maison-ui; PORT=8100; PAGES="/ /socle/design-tokens.css" ;;
+  *) if [ $UI = 1 ]; then echo "--ui : home-rules ou santuario-maison"; exit 2; fi ;;
+esac
 B=bak-$D-$X
 
 pids() {
-  for s in daly-bms energy-manager mosquitto-broker ble-gateway matter-gateway home-rules santuario-mcp santuario-collecteur santuario-planificateur santuario-musique; do
+  for s in daly-bms energy-manager mosquitto-broker ble-gateway matter-gateway home-rules santuario-mcp santuario-collecteur santuario-planificateur santuario-musique santuario-maison; do
     printf "%s=%s " $s "$(systemctl show -p MainPID --value $s)"
   done
   echo
@@ -97,7 +105,8 @@ for f in $ECRITES; do
   test ! -e "$f" || { echo "sauvegarde déjà présente : $f (changer le suffixe)"; exit 3; }
 done
 if [ $UI = 1 ]; then
-  test -f $S/hr-ui/index.html -a -d $S/hr-ui/assets -a -d $S/hr-ui/programmes || { echo "interface incomplète : $S/hr-ui"; exit 3; }
+  test -f $NEUVE/index.html -a -d $NEUVE/assets || { echo "interface incomplète : $NEUVE"; exit 3; }
+  test "$SERVICE" != home-rules -o -d $NEUVE/programmes || { echo "interface incomplète : $NEUVE/programmes"; exit 3; }
 fi
 if [ $GARDE = 1 ]; then
   p=$(puissance matter:21); l=$(puissance matter:3)
@@ -124,7 +133,7 @@ debut=$(date +"%F %T")
 if [ $UI = 1 ]; then
   sudo cp -a $U $U.$B
   sudo rm -rf $U.nouveau
-  sudo cp -r $S/hr-ui $U.nouveau
+  sudo cp -r $NEUVE $U.nouveau
   sudo chown -R root:root $U.nouveau
   sudo chmod -R u=rwX,go=rX $U.nouveau
   sudo rm -rf $U
@@ -144,7 +153,7 @@ if [ -n "$SANTE" ]; then
   echo "santé $SANTE : HTTP $code"
 fi
 if [ $UI = 1 ]; then
-  for p in / /programmes/ /socle/barre.js; do curl -s -o /dev/null -w "$p HTTP %{http_code} %{size_download} o\n" "http://127.0.0.1:8092$p"; done
+  for p in $PAGES; do curl -s -o /dev/null -w "$p HTTP %{http_code} %{size_download} o\n" "http://127.0.0.1:$PORT$p"; done
 fi
 echo "retour : sudo install -m 755 $BIN.$B $BIN && sudo systemctl restart $UNITE"
 

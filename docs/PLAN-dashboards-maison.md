@@ -171,7 +171,10 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Élément | État |
 |---|---|
 | Documents, maquette, références de code | prêts |
-| Service, interface, banc | à construire (lot 0) |
+| Lot 0 : service, contrat, banc | code et tests prêts ; installation en cours |
+| Lot 1 : Accueil | à faire |
+
+Branche `feat/maison`. Commandes vers les appareils : coupées (`[commandes] actives = false`) jusqu'au lot 3a.
 
 ---
 
