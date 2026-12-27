@@ -23,6 +23,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
 | `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
 | `GET historique?limite=&decalage=`, `GET historique/bilan?jours=30` | Écoutes, et titres et artistes les plus écoutés |
+| `GET historique/bilan?mois=2026-12` | Bilan du mois : en plus, temps par jour et par heure, découvertes, mois précédent |
 | `POST historique/retirer` `{"id": n}` | Enlever une écoute |
 | `POST passage` | Relire les dossiers |
 | `POST listes/import-sonos` `{"nom": "…"}` | Enregistrer la file YouTube Music de l'enceinte comme liste |

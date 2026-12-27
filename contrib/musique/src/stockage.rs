@@ -122,6 +122,11 @@ const TITRE_DU_SON: &str = "CASE WHEN son = '' THEN NULL WHEN son LIKE 'yt:%'
      THEN (SELECT id FROM titres t WHERE t.source = 'youtube' AND t.cle = substr(son, 4))
      ELSE (SELECT id FROM titres t WHERE t.empreinte = son ORDER BY t.disponible DESC, t.id LIMIT 1) END";
 
+/// Morceau écouté, toutes copies réunies.
+const MORCEAU: &str = "CASE WHEN son = '' THEN titre ELSE coalesce((SELECT 'g' || g.groupe FROM titres g WHERE g.id =
+     (CASE WHEN son LIKE 'yt:%' THEN (SELECT id FROM titres t WHERE t.source = 'youtube' AND t.cle = substr(son, 4))
+      ELSE (SELECT id FROM titres t WHERE t.empreinte = son ORDER BY t.disponible DESC, t.id LIMIT 1) END)), son) END";
+
 const ORDRE_ALBUM: &str = "t.disque, t.piste, t.cle";
 
 /// Piste d'un album, avec ce qu'il faut pour l'enchaîner aux autres.
@@ -663,18 +668,14 @@ impl Stockage {
         Ok((v, total))
     }
 
-    /// Statistiques depuis `depuis` : temps, écoutes, titres et artistes les plus écoutés.
-    pub fn bilan_ecoutes(&self, depuis: i64) -> anyhow::Result<Value> {
-        let (ms, comptees): (i64, i64) = self.c.query_row(
-            &format!("SELECT coalesce(sum(ecoute_ms), 0), coalesce(sum({VRAIE}), 0) FROM ecoutes WHERE debut_ts >= ?1"),
-            [depuis],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+    /// Statistiques de `depuis` (compris) à `fin` : temps, écoutes, titres et artistes les plus écoutés.
+    pub fn bilan_ecoutes(&self, depuis: i64, fin: i64) -> anyhow::Result<Value> {
+        let (ms, comptees) = self.temps_ecoute(depuis, fin)?;
         let titres = self.valeurs(
             &format!(
                 "SELECT titre, artiste, count(*), sum(ecoute_ms), {TITRE_DU_SON} FROM ecoutes
-                 WHERE debut_ts >= {depuis} AND source <> 'autre' AND {VRAIE}
-                 GROUP BY CASE WHEN son = '' THEN titre ELSE coalesce((SELECT 'g' || g.groupe FROM titres g WHERE g.id = ({TITRE_DU_SON})), son) END ORDER BY 3 DESC, 4 DESC, 1 LIMIT 10"
+                 WHERE debut_ts >= {depuis} AND debut_ts < {fin} AND source <> 'autre' AND {VRAIE}
+                 GROUP BY {MORCEAU} ORDER BY 3 DESC, 4 DESC, 1 LIMIT 10"
             ),
             |r| {
                 Ok(json!({"titre": r.get::<_, String>(0)?, "artiste": r.get::<_, Option<String>>(1)?, "ecoutes": r.get::<_, i64>(2)?,
@@ -683,7 +684,7 @@ impl Stockage {
         )?;
         let artistes = self.valeurs(
             &format!(
-                "SELECT artiste, sum({VRAIE}), sum(ecoute_ms) FROM ecoutes WHERE debut_ts >= {depuis} AND artiste IS NOT NULL
+                "SELECT artiste, sum({VRAIE}), sum(ecoute_ms) FROM ecoutes WHERE debut_ts >= {depuis} AND debut_ts < {fin} AND artiste IS NOT NULL
                  GROUP BY artiste HAVING sum({VRAIE}) > 0 ORDER BY 3 DESC, 1 LIMIT 10"
             ),
             |r| Ok(json!({"artiste": r.get::<_, String>(0)?, "ecoutes": r.get::<_, i64>(1)?, "ecoute_ms": r.get::<_, i64>(2)?})),
@@ -727,6 +728,54 @@ impl Stockage {
         let compte = |cle| auto::calculer(cle, &titres, m).map_or(0, |v| v.len());
         let v = auto::LISTES.iter().map(|(cle, nom, contenu)| json!({"cle": cle, "nom": nom, "contenu": contenu, "titres": compte(cle)}));
         Ok(v.filter(|l| l["titres"] != 0).collect())
+    }
+
+    /// (temps écouté, écoutes retenues) de `depuis` (compris) à `fin`.
+    fn temps_ecoute(&self, depuis: i64, fin: i64) -> anyhow::Result<(i64, i64)> {
+        let sql = format!("SELECT coalesce(sum(ecoute_ms), 0), coalesce(sum({VRAIE}), 0) FROM ecoutes WHERE debut_ts >= ?1 AND debut_ts < ?2");
+        Ok(self.c.query_row(&sql, [depuis, fin], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    /// Bilan d'un mois (« AAAA-MM », heure locale) ; `None` si ce n'est pas un mois. Le mois en cours
+    /// est comparé à la même durée du mois précédent.
+    pub fn bilan_mois(&self, mois: &str, ts: i64) -> anyhow::Result<Option<Value>> {
+        let forme = mois.len() == 7 && mois.bytes().enumerate().all(|(i, c)| if i == 4 { c == b'-' } else { c.is_ascii_digit() });
+        let sql = "SELECT CAST(strftime('%s', ?1, '-1 month', 'utc') AS INTEGER), CAST(strftime('%s', ?1, 'utc') AS INTEGER),
+             CAST(strftime('%s', ?1, '+1 month', 'utc') AS INTEGER), CAST(strftime('%d', ?1, '+1 month', '-1 day') AS INTEGER)";
+        type Bornes = (Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+        let bornes: Bornes = self.c.query_row(sql, [format!("{mois}-01")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let ((Some(avant), Some(debut), Some(fin), Some(jours)), true) = (bornes, forme) else { return Ok(None) };
+        let mut b = self.bilan_ecoutes(debut, fin)?;
+        let en_cours = (debut..fin).contains(&ts);
+        let (ms, n) = self.temps_ecoute(avant, if en_cours { debut.min(avant + ts - debut) } else { debut })?;
+        let repartir = |format: &str, taille: i64, base: i64| -> anyhow::Result<Vec<i64>> {
+            let mut v = vec![0; taille as usize];
+            let mut s = self.c.prepare(
+                "SELECT CAST(strftime(?3, debut_ts, 'unixepoch', 'localtime') AS INTEGER), sum(ecoute_ms) FROM ecoutes WHERE debut_ts >= ?1 AND debut_ts < ?2 GROUP BY 1",
+            )?;
+            for l in s.query_map(params![debut, fin, format], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+                let (i, ms) = l?;
+                if let Some(x) = v.get_mut((i - base) as usize) {
+                    *x = ms;
+                }
+            }
+            Ok(v)
+        };
+        let decouvertes: i64 = self.c.query_row(
+            &format!("SELECT count(*) FROM (SELECT min(debut_ts) AS premiere FROM ecoutes WHERE source <> 'autre' AND {VRAIE} GROUP BY {MORCEAU}) WHERE premiere >= ?1 AND premiere < ?2"),
+            [debut, fin],
+            |r| r.get(0),
+        )?;
+        let premier: Option<String> =
+            self.c.query_row("SELECT strftime('%Y-%m', min(debut_ts), 'unixepoch', 'localtime') FROM ecoutes", [], |r| r.get(0))?;
+        b["mois"] = json!(mois);
+        b["en_cours"] = json!(en_cours);
+        b["premier_mois"] = json!(premier);
+        b["precedent"] = json!({"ecoute_ms": ms, "ecoutes": n});
+        b["decouvertes"] = json!(decouvertes);
+        b["jours"] = json!(repartir("%d", jours, 1)?);
+        b["heures"] = json!(repartir("%H", 24, 0)?);
+        Ok(Some(b))
     }
 
     pub fn bilan(&self) -> anyhow::Result<Vec<Value>> {
@@ -856,7 +905,7 @@ mod tests {
         let fiche = Fiche { son: s.son_de(a).unwrap().unwrap(), titre: "X".into(), artiste: Some("Y".into()), album: None, source: "pc".into() };
         let mut e = Ecoute { id: None, adresse: "u".into(), fiche: fiche.clone(), debut_ts: 100, ecoute_ms: 20_000, duree_ms: 60_000 };
         e.id = Some(s.noter_ecoute(&e, 120).unwrap());
-        assert_eq!(s.bilan_ecoutes(0).unwrap()["ecoutes"], 0);
+        assert_eq!(s.bilan_ecoutes(0, i64::MAX).unwrap()["ecoutes"], 0);
         e.ecoute_ms = 30_000;
         s.noter_ecoute(&e, 130).unwrap();
         assert_eq!(s.reprendre_ecoute(&fiche, 200).unwrap(), Some((1, 100, 30_000)));
@@ -866,10 +915,33 @@ mod tests {
         assert_eq!(s.ecoutes(10, 0).unwrap().0[0]["titre_id"], Value::Null);
         let b = poser(&mut s, "nvme", "z/a", "X", "Y");
         s.poser_son(b, &son("h"), 1).unwrap();
-        let bilan = s.bilan_ecoutes(0).unwrap();
+        let bilan = s.bilan_ecoutes(0, i64::MAX).unwrap();
         assert_eq!((&bilan["ecoutes"], &bilan["titres"][0]["titre_id"], &bilan["artistes"][0]["artiste"]), (&json!(1), &json!(b), &json!("Y")));
-        assert_eq!(s.bilan_ecoutes(101).unwrap()["ecoutes"], 0);
+        assert_eq!(s.bilan_ecoutes(101, i64::MAX).unwrap()["ecoutes"], 0);
         assert!(s.oublier_ecoute(1).unwrap() && s.ecoutes(10, 0).unwrap().1 == 0);
+    }
+
+    #[test]
+    fn bilan_du_mois_et_comparaison_a_duree_egale() {
+        let s = Stockage::memoire();
+        let local = |t: &str| -> i64 { s.c.query_row("SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)", [t], |r| r.get(0)).unwrap() };
+        let noter = |t: &str, titre: &str| {
+            let sql = "INSERT INTO ecoutes (debut_ts, fin_ts, ecoute_ms, duree_ms, son, titre, artiste, source) VALUES (?1, ?1, 1000, 1000, '', ?2, 'A', 'x')";
+            s.c.execute(sql, params![local(t), titre]).unwrap();
+        };
+        for (t, titre) in [("2026-01-31 23:59:59", "a"), ("2026-02-01 00:00:00", "a"), ("2026-02-20 21:00:00", "a"), ("2026-02-28 23:59:59", "b"), ("2026-03-01 00:00:00", "c")] {
+            noter(t, titre);
+        }
+        let b = s.bilan_mois("2026-02", local("2026-06-01 00:00:00")).unwrap().unwrap();
+        assert_eq!((&b["ecoutes"], &b["decouvertes"], &b["precedent"]["ecoutes"], &b["premier_mois"]), (&json!(3), &json!(1), &json!(1), &json!("2026-01")));
+        assert_eq!((b["jours"].as_array().unwrap().len(), &b["jours"][0], &b["jours"][19], &b["jours"][27]), (28, &json!(1000), &json!(1000), &json!(1000)));
+        assert_eq!((&b["heures"][0], &b["heures"][21], &b["heures"][23], &b["titres"][0]["ecoutes"]), (&json!(1000), &json!(1000), &json!(1000), &json!(2)));
+        // Le 10 mars : février n'est compté que jusqu'au 10.
+        let b = s.bilan_mois("2026-03", local("2026-03-10 12:00:00")).unwrap().unwrap();
+        assert_eq!((&b["en_cours"], &b["ecoutes"], &b["precedent"]["ecoutes"]), (&json!(true), &json!(1), &json!(1)));
+        for faux in ["2026-13", "2026-1", "x", "2026-02-01", "'; --"] {
+            assert!(s.bilan_mois(faux, 0).unwrap().is_none(), "{faux}");
+        }
     }
 
     #[test]

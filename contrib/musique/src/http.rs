@@ -119,6 +119,8 @@ async fn pochette(State(c): State<Commande>, Path(id): Path<i64>) -> Result<Resp
 #[derive(Deserialize)]
 struct Periode {
     jours: Option<i64>,
+    /// « AAAA-MM » : bilan complet de ce mois.
+    mois: Option<String>,
 }
 
 async fn historique(State(p): State<Partage>, Query(q): Query<Params>) -> Result<Json<Value>, Response> {
@@ -128,8 +130,12 @@ async fn historique(State(p): State<Partage>, Query(q): Query<Params>) -> Result
 }
 
 async fn bilan_ecoutes(State(p): State<Partage>, Query(q): Query<Periode>) -> Result<Json<Value>, Response> {
+    if let Some(m) = q.mois {
+        let b = lire(p, move |b| b.bilan_mois(&m, maintenant())).await?;
+        return b.map(Json).ok_or_else(|| erreur(StatusCode::BAD_REQUEST, "mois attendu : AAAA-MM"));
+    }
     let depuis = maintenant() - q.jours.unwrap_or(30).clamp(1, 36_500) * 86_400;
-    Ok(Json(lire(p, move |b| b.bilan_ecoutes(depuis)).await?))
+    Ok(Json(lire(p, move |b| b.bilan_ecoutes(depuis, i64::MAX)).await?))
 }
 
 #[derive(Deserialize)]

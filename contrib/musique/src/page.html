@@ -24,6 +24,13 @@ ol{list-style:none;margin:0;padding:0}
 #histo h2{font-size:16px;margin:22px 0 6px}#histo .deux{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 28px}
 #histo li{grid-template-columns:52px minmax(0,1fr) auto auto}#histo .top li{grid-template-columns:minmax(0,1fr) auto}
 #histo .bref{opacity:.6}
+#mois{padding-bottom:14px}#mois .tete h2{font-size:19px;margin:6px 0}#mois button:disabled{opacity:.35;cursor:default}
+.faits{display:flex;flex-wrap:wrap;gap:10px 30px;margin:4px 0 18px}.faits div{display:grid}.faits strong{font-size:22px;font-weight:600}.faits span{font-size:13px}
+figure{margin:0 0 8px;min-width:0}figcaption{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:8px}
+.gr{display:flex;height:96px;border-bottom:1px solid var(--bord)}.col{flex:1;display:flex;align-items:flex-end;padding:0 1px;min-width:0}
+.col i{width:100%;max-width:22px;margin:auto auto 0;background:var(--accent);border-radius:4px 4px 0 0}.col:hover i{opacity:.7}
+.ax{display:flex;font-size:12px;color:var(--doux);height:20px}.ax span{flex:1;min-width:0;display:flex;justify-content:center;white-space:nowrap}
+details{font-size:14px;margin:6px 0}summary{cursor:pointer;color:var(--doux)}th,td{text-align:left;padding:3px 24px 3px 0;font-variant-numeric:tabular-nums}th{padding-top:10px}
 #albums{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
 #albums li{display:block;border:0;padding:0}#albums button{width:100%;padding:8px;text-align:left}
 #albums .im{width:100%;height:auto;aspect-ratio:1;font-size:34px;margin-bottom:8px}
@@ -104,14 +111,44 @@ async function voirAlbums(n){
   $('compte').textContent=a.length?`${a.length} album${a.length>1?'s':''}`:'Aucun album trouvé'}
 const temps_long=ms=>{const m=Math.round(ms/6e4);return m<60?m+' min':(m/60|0)+' h '+String(m%60).padStart(2,'0')};
 const fois=n=>n+(n>1?' écoutes':' écoute');
+// Bilan d'un mois : « AAAA-MM », le mois en cours par défaut.
+let moisVu=null;const moisDe=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const nomMois=(m,o={month:'long',year:'numeric'})=>new Date(+m.slice(0,4),+m.slice(5)-1,1).toLocaleDateString('fr-FR',o);
+function barres(nom,v,libelle,reperes){
+  const f=el('figure'),t=el('figcaption'),val=el('span','doux'),g=el('div','gr'),x=el('div','ax'),max=Math.max(...v,1),haut=v.indexOf(Math.max(...v));
+  const repos=()=>val.textContent=v[haut]?`le plus : ${libelle(haut)}, ${temps_long(v[haut])}`:'';
+  t.append(el('b','',nom),val);g.setAttribute('aria-hidden','true');
+  v.forEach((ms,i)=>{const c=el('div','col'),b=el('i');b.style.height=ms?Math.max(ms/max*100,2)+'%':'0';c.append(b);
+    c.onpointerenter=c.onclick=()=>val.textContent=`${libelle(i)} : ${ms?temps_long(ms):'rien'}`;g.append(c);x.append(el('span','',reperes(i)))});
+  g.onpointerleave=repos;repos();f.append(t,g,x);return f}
+function voirMois(d,b){
+  const nom=nomMois(b.mois),tete=el('div','tete'),nav=el('div','acts'),prec=b.precedent,duMois=j=>`${j+1} ${nomMois(b.mois,{month:'long'})}`;
+  const voisin=n=>moisDe(new Date(+b.mois.slice(0,4),+b.mois.slice(5)-1+n,1));
+  for(const [s,n,a,non] of [['‹',-1,'Mois précédent',b.mois<=(b.premier_mois||b.mois)],['›',1,'Mois suivant',b.mois>=moisDe(new Date())]]){
+    const k=el('button','',s);k.setAttribute('aria-label',a);k.disabled=non;
+    k.onclick=async()=>{const m=voisin(n);k.disabled=true;try{const lu=await lire('historique/bilan?mois='+m);moisVu=m===moisDe(new Date())?null:m;voirMois(d,lu);$('mois').querySelector(`[aria-label="${a}"]`).focus()}catch(e){k.disabled=false;$('compte').textContent='Lecture impossible : '+e.message}};nav.append(k)}
+  const h=el('h2','',nom[0].toUpperCase()+nom.slice(1));h.setAttribute('aria-live','polite');tete.append(h,nav);
+  const ecart=b.ecoute_ms-prec.ecoute_ms,suj=b.jours.filter(x=>x).length,faits=[[temps_long(b.ecoute_ms),'de musique'],[b.ecoutes,b.ecoutes>1?'écoutes':'écoute'],[suj,suj>1?'jours avec musique':'jour avec musique']];
+  // Le premier mois, tout serait une découverte et rien n'est comparable.
+  if(b.mois>b.premier_mois){faits.push([b.decouvertes,b.decouvertes>1?'découvertes':'découverte']);
+    if(prec.ecoute_ms)faits.push([(ecart<0?'−':'+')+temps_long(Math.abs(ecart)),b.en_cours?'par rapport au mois dernier à la même date':'par rapport au mois d’avant'])}
+  const cartes=el('div','faits');cartes.append(...faits.map(([x,t])=>{const c=el('div');c.append(el('strong','',x),el('span','doux',t));return c}));
+  d.replaceChildren(tete,cartes);
+  if(!b.ecoute_ms)return d.replaceChildren(tete,el('p','doux','Aucune écoute ce mois-ci.'));
+  const deux=el('div','deux'),haut=el('div','deux');
+  deux.append(barres('Par jour',b.jours,duMois,i=>i===0||(i+1)%5===0&&i<30?i+1:''),barres('Par heure',b.heures,i=>`de ${i} h à ${i+1} h`,i=>i%6?'':i+' h'));
+  for(const [nom,l,f] of [['Titres les plus écoutés',b.titres,x=>x.titre],['Artistes les plus écoutés',b.artistes,x=>x.artiste]]){if(!l.length)continue;
+    const s=el('section','top'),o=el('ol');s.append(el('h2','',nom),o);
+    o.append(...l.slice(0,5).map(x=>{const i=el('li');i.append(el('div','t',f(x)),el('div','doux',fois(x.ecoutes)+' · '+temps_long(x.ecoute_ms)));return i}));haut.append(s)}
+  const det=el('details'),tab=el('table');det.append(el('summary','','Chiffres par jour et par heure'),tab);
+  for(const [t,v,n] of [['Jour',b.jours,duMois],['Heure',b.heures,i=>i+' h']]){const e=tab.insertRow();e.append(el('th','',t),el('th','','Temps'));v.forEach((ms,i)=>{if(ms){const r=tab.insertRow();r.insertCell().textContent=n(i);r.insertCell().textContent=temps_long(ms)}})}
+  d.append(deux,det,haut)}
 async function voirHisto(n,suite){
-  const [h,b]=await Promise.all([lire(`historique?limite=${PAS}&decalage=${decalage}`),suite?null:lire('historique/bilan?jours=30')]);if(n!==tour)return;
+  const [h,b]=await Promise.all([lire(`historique?limite=${PAS}&decalage=${decalage}`),suite||$('q').value.trim()?null:lire('historique/bilan?mois='+(moisVu||moisDe(new Date())))]);if(n!==tour)return;
   const z=$('histo'),m=$('q').value.toLowerCase().trim(),va=e=>(e.titre+' '+(e.artiste||'')).toLowerCase().includes(m);
   if(!suite){z.replaceChildren();z.dataset.jour='';
-    $('compte').textContent=h.total?`30 derniers jours : ${temps_long(b.ecoute_ms)} de musique, ${fois(b.ecoutes)}`:'Aucune écoute notée pour l’instant';
-    if(b.titres.length&&!m){const d=el('div','deux');for(const [nom,l,f] of [['Titres les plus écoutés',b.titres,x=>x.titre],['Artistes les plus écoutés',b.artistes,x=>x.artiste]]){
-      const s=el('section','top'),o=el('ol');s.append(el('h2','',nom),o);
-      o.append(...l.slice(0,5).map(x=>{const i=el('li');i.append(el('div','t',f(x)),el('div','doux',fois(x.ecoutes)+' · '+temps_long(x.ecoute_ms)));return i}));d.append(s)}z.append(d)}}
+    $('compte').textContent=h.total?fois(h.total)+(h.total>1?' notées':' notée'):'Aucune écoute notée pour l’instant';
+    if(b&&h.total){const d=el('section');d.id='mois';z.append(d);voirMois(d,b)}}
   let o=z.querySelector('ol.jour:last-of-type');
   for(const e of h.ecoutes.filter(va)){const q=new Date(e.debut_ts*1000),j=q.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     if(z.dataset.jour!==j){z.dataset.jour=j;o=el('ol','jour');z.append(el('h2','',j[0].toUpperCase()+j.slice(1)),o)}

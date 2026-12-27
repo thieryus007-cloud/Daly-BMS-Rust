@@ -7,8 +7,8 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 ## 0. Message pour ouvrir la nouvelle conversation
 
-« Lis `docs/PLAN-musique.md` : M0 est faite (§ 8), M1 et M2 tournent sur le Pi5 (§ 9, 10 et 12),
-M4 est commencée (§ 11). Continue par le reste à faire des § 11 et 12. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
+« Lis `docs/PLAN-musique.md` : M0 à M2 et M4 sont faites et tournent sur le Pi5 (§ 8 à 12). Travaille
+dans `C:\Daly-musique` (branche `feat/musique`). Reste : le NVMe (§ 12), puis M5. L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
 ## 1. Point de départ
@@ -235,8 +235,12 @@ de morceaux instrumentaux, les autres sont absents de LRCLIB.
 depuis 30 jours), « Jamais écoutés ». Un titre quitté deux fois avant le tiers n'est plus proposé au
 hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jamais écoutés » sont là.
 
-**Reste à faire** :
-1. Bilan mensuel ; envoi vers ListenBrainz en option.
+**Bilan mensuel** : en tête de la vue « Historique », avec un bouton pour chaque sens : temps
+d'écoute, nombre d'écoutes, jours avec musique, découvertes, titres et artistes en tête, temps par
+jour et par heure. Le mois en cours est comparé à la même durée du mois précédent. Le premier mois
+n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé hors du Pi5.
+
+**Reste, sur demande** : envoi vers ListenBrainz (compte externe à créer).
 
 ## 12. Installation sur le Pi5
 
