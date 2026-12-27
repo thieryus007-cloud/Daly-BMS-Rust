@@ -291,7 +291,9 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
-n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter `cache_mo`.
+n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter `cache_mo`. Créer ensuite
+un dossier partagé protégé par un mot de passe, visible depuis Windows et le Mac, pour y déposer des
+albums (décision de l'utilisateur, 27/12). D'ici là, `/srv/musique` n'est pas partagé.
 
 ## 13. Automatismes musicaux (phase M5, 27/12/2026)
 
