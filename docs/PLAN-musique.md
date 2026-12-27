@@ -285,8 +285,8 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
   `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
   dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
-- Version installée : `f1bc971` (27/12), avec home-rules `f1bc971`. Retour :
-  `santuario-musique.bak-20261227-avant-listes` et `home-rules.bak-20261227-avant-annonces`, à côté des
+- Version installée : `1332185` (27/12), avec home-rules `f1bc971`. Retour :
+  `santuario-musique.bak-20261227-avant-voix48` et `home-rules.bak-20261227-avant-annonces`, à côté des
   binaires. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
@@ -322,7 +322,8 @@ ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
 **Annonces** (`contrib/musique/src/annonce.rs`) : action « annoncer » (phrase de 300 caractères au plus,
 volume facultatif), depuis une table ou le bloc « Ordre à l'enceinte » (entrée `texte`). La voix est
 calculée sur le Pi5 par Piper, sans service extérieur (1,8 s pour une phrase de 6 s), et la phrase
-gardée pour la fois suivante. La musique s'arrête, l'annonce est dite, puis piste, position, mode et
+gardée pour la fois suivante. Elle est envoyée en 48 kHz stéréo : l'enceinte télécharge un FLAC en
+22 050 Hz mono, puis s'arrête sans le jouer ni signaler d'erreur. La musique s'arrête, l'annonce est dite, puis piste, position, mode et
 volume sont remis ; une musique en pause reste en pause. Rien n'est dit si l'enceinte est à zéro, et
 rien n'est relancé si quelqu'un a mis en pause ou lancé autre chose pendant l'annonce.
 
