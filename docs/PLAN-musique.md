@@ -243,7 +243,9 @@ hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jam
 **Page** : toujours en thème sombre (choix de l'utilisateur, 27/12). Une **carte de lecture** remplace la
 barre du bas : colonne fixe à droite, ou bandeau collé en haut sous 1050 px, qui s'ouvre en grand au
 toucher. Pochette, titres précédent et suivant, position réglable, aléatoire, répétition, volume,
-coupure du son ; paroles et file s'ouvrent dans la carte. Sa couleur vient de la pochette. En lecture
+coupure du son, cœur ; paroles et file s'ouvrent dans la carte. Le cœur marque le morceau, toutes copies
+réunies (table `favoris` de `musique.db`) ; filtre « Mes favoris », liste automatique `coeur`, utilisable
+aussi par un automatisme sous le nom « Mes favoris ». Sa couleur vient de la pochette. En lecture
 aléatoire, les pochettes voisines sont cachées : l'enceinte ne dit pas quel titre vient ensuite.
 
 **Bilan mensuel** : en tête de la vue « Historique », avec un bouton pour chaque sens : temps
@@ -265,8 +267,8 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   9 copies identiques. Volume limité à 15, cache de 1 Go.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
-- Version installée : `88ecc3c` (27/12), avec home-rules `267ed1b`. Retour :
-  `santuario-musique.bak-20261227-avant-carte`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
+- Version installée : `255184e` (27/12), avec home-rules `267ed1b`. Retour :
+  `santuario-musique.bak-20261227-avant-favoris`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
