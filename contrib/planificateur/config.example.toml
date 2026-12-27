@@ -106,6 +106,14 @@ chauffe_puissance_w = 0.0     # 0 : apprise
 chauffe_energie_kwh = 0.0     # 0 : médiane des derniers jours
 chauffe_debut_h = 8
 chauffe_echeance_h = 18
+# Règle du chauffe-eau d'energy-manager : une chauffe n'est placée que là où elle la
+# permettrait (SOC, irradiance du site, PV qui couvre la chauffe à la décharge tolérée près).
+# Les seuils suivent le document retenu des curseurs de home-rules dès sa réception ; ceux-ci
+# servent avant (vide : sujet non suivi).
+chauffe_soc_min_pct = 90.0
+chauffe_irradiance_min_wm2 = 200.0
+chauffe_decharge_max_w = 50.0
+chauffe_seuils_sujet = "santuario/em/water_heater/seuils"
 # Lave-linge (cycle lancé à la main, prise Matter) : départ conseillé publié sur
 # santuario/plan/lave-linge. Profil : puissance moyenne de chaque quart d'heure depuis le
 # départ, relevé sur la prise (6 cycles du 14/11 au 21/12 : 0,59 à 0,69 kWh, environ 70 min,

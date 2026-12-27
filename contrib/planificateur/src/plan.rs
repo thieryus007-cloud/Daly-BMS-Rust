@@ -1,6 +1,8 @@
 //! Plan 48 h en ombre (phase 5) : programmation dynamique à rebours au pas de 15 min sur
 //! l'état de charge (pas de 0,5 %) et le nombre de quarts d'heure de chauffe déjà faits dans
-//! la journée. Une seule décision par quart d'heure : chauffe-eau en marche ou non. Le plan
+//! la journée. Une seule décision par quart d'heure : chauffe-eau en marche ou non, et en
+//! marche seulement là où la règle d'energy-manager le laisserait faire (SOC et irradiance à
+//! ses seuils, PV qui couvre la chauffe) : un jour peut rester sans chauffe. Le plan
 //! n'envoie aucune commande ; le même simulateur rejoue un jour passé. Une charge lancée à
 //! la main (lave-linge) n'entre pas dans l'optimisation : chaque départ possible est rejoué
 //! sur le plan obtenu, et le moins cher donne la fenêtre de départ conseillée. Le préchauffage
@@ -36,6 +38,14 @@ pub struct Parametres {
     pub chauffe_w: f64,
     /// Quarts d'heure de chauffe à faire par jour.
     pub chauffe_quarts: usize,
+    /// Règle du chauffe-eau d'energy-manager : une chauffe n'est placée que sur un quart d'heure
+    /// qui commence à ce SOC au moins (%)…
+    #[serde(default)]
+    pub chauffe_soc_min_pct: f64,
+    /// … et dont le PV couvre la consommation et la chauffe, à cette décharge près (W) : la
+    /// règle ne prend pas d'énergie à la batterie pour le chauffe-eau.
+    #[serde(default)]
+    pub chauffe_decharge_max_w: f64,
 }
 
 /// Un quart d'heure du plan (fin du quart : `ts`).
@@ -45,7 +55,8 @@ pub struct Pas {
     pub pv_w: f64,
     /// Consommation non différable (talon et autres charges pilotées).
     pub conso_w: f64,
-    /// Chauffe permise sur ce quart d'heure (fenêtre de la journée).
+    /// Chauffe permise sur ce quart d'heure (fenêtre de la journée, irradiance du site au seuil
+    /// de la règle).
     pub chauffe_permise: bool,
     /// Dernier quart d'heure de la fenêtre de chauffe : la chauffe due est comptée après lui.
     pub echeance: bool,
@@ -80,6 +91,9 @@ pub struct Resultat {
     pub chauffe_kwh: f64,
     /// Quarts d'heure de chauffe manquants aux échéances.
     pub chauffe_manquante: usize,
+    /// Fin (`ts`) des quarts d'heure d'échéance où de la chauffe manquait.
+    #[serde(default)]
+    pub echeances_manquees: Vec<i64>,
     pub sous_reserve: bool,
 }
 
@@ -191,9 +205,15 @@ pub fn planifier_depuis(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, e
     simuler(p, pas, soc0, faits0, &chauffe)
 }
 
+/// Chauffe que la règle d'energy-manager laisserait faire sur ce quart d'heure : SOC au seuil au
+/// début du quart, et PV prévu qui couvre la consommation et la chauffe (décharge tolérée près).
+fn chauffe_admise(p: &Parametres, x: &Pas, soc: f64) -> bool {
+    soc + 1e-9 >= p.chauffe_soc_min_pct && x.pv_w - x.conso_w - p.chauffe_w >= -p.chauffe_decharge_max_w
+}
+
 fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, en_marche: bool, actif: bool, suivante: &[Vec<Vec<f64>>]) -> (bool, f64) {
     let mut meilleur = (false, f64::INFINITY);
-    let possible = actif && x.chauffe_permise && f < p.chauffe_quarts;
+    let possible = actif && x.chauffe_permise && f < p.chauffe_quarts && chauffe_admise(p, x, soc);
     for marche in [false, true] {
         if marche && !possible {
             continue;
@@ -224,6 +244,7 @@ pub fn simuler(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &
     let (mut soc, mut f) = (soc0.clamp(0.0, 100.0), faits0 as f64);
     let (mut cout, mut ecrete, mut debit, mut chauffe_wh) = (0.0, 0.0, 0.0, 0.0);
     let (mut soc_min, mut manquante, mut sous_reserve) = (soc, 0, false);
+    let mut echeances_manquees = Vec::new();
     let actif = p.chauffe_w > 0.0 && p.chauffe_quarts > 0;
     for (i, x) in pas.iter().enumerate() {
         let c = chauffe.get(i).copied().unwrap_or(0.0).max(0.0);
@@ -239,6 +260,9 @@ pub fn simuler(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &
                 let faits = f.round().max(0.0) as usize;
                 cout += penalite_echeance(p, faits);
                 manquante += p.chauffe_quarts.saturating_sub(faits);
+                if faits < p.chauffe_quarts {
+                    echeances_manquees.push(x.ts);
+                }
             }
             if x.minuit {
                 f = 0.0;
@@ -287,6 +311,7 @@ pub fn simuler(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, chauffe: &
         soc_min_pct: soc_min,
         chauffe_kwh: chauffe_wh / 1000.0,
         chauffe_manquante: manquante,
+        echeances_manquees,
         sous_reserve,
     }
 }
@@ -379,6 +404,9 @@ mod tests {
             usure_eur_kwh: 0.03,
             chauffe_w: 2000.0,
             chauffe_quarts: 4,
+            // Seuils de la règle neutres : les tests qui suivent portent sur les coûts seuls.
+            chauffe_soc_min_pct: 0.0,
+            chauffe_decharge_max_w: 1e9,
         }
     }
 
@@ -459,6 +487,39 @@ mod tests {
         // Chauffe en cours au début du plan (2 quarts faits) : elle continue.
         let suite = planifier_depuis(&p, &pas[48..], 85.0, 2, true);
         assert!(suite.lignes[0].chauffe_w > 0.0 && demarrages(&suite) == 1);
+    }
+
+    #[test]
+    fn la_chauffe_suit_la_regle() {
+        // Seuils en service le 27/12 : SOC 95 %, décharge tolérée 50 W ; batterie de 30 kWh.
+        let neutre = Parametres { capacite_wh: 30_000.0, ..params() };
+        let p = Parametres { chauffe_soc_min_pct: 95.0, chauffe_decharge_max_w: 50.0, ..neutre.clone() };
+        let pas = journee();
+        let admise = |r: &Resultat, i: usize, soc0: f64| {
+            let soc = if i == 0 { soc0 } else { r.lignes[i - 1].soc_pct };
+            soc + 1e-9 >= 95.0 && r.lignes[i].pv_w - r.lignes[i].conso_w - 2000.0 >= -50.0
+        };
+        // Depuis 08:00 à 50 % : la chauffe attend que la batterie passe 95 %, au soleil.
+        let r = planifier(&p, &pas[32..], 50.0, 0);
+        let marche: Vec<usize> = (0..r.lignes.len()).filter(|&i| r.lignes[i].chauffe_w > 0.0).collect();
+        assert_eq!(marche.len(), 4, "{marche:?}");
+        assert!(marche.iter().all(|&i| admise(&r, i, 50.0)), "{marche:?}");
+        assert!(r.echeances_manquees.is_empty() && r.chauffe_manquante == 0);
+        // Cas du 27/12 : 16:00, 88 %, plus de soleil, chauffe du jour pas faite. Sans les seuils,
+        // le plan chauffe sur la batterie ; avec eux, rien, et l'échéance de 18:00 est manquée.
+        assert!(planifier(&neutre, &pas[64..], 88.0, 0).lignes.iter().any(|l| l.chauffe_w > 0.0));
+        let r = planifier(&p, &pas[64..], 88.0, 0);
+        assert!(r.lignes.iter().all(|l| l.chauffe_w == 0.0));
+        assert_eq!((r.chauffe_manquante, r.echeances_manquees.clone()), (4, vec![pas[71].ts]));
+        // Batterie pleine mais sans soleil : pas de chauffe sur la batterie non plus.
+        assert!(planifier(&p, &pas[64..], 99.0, 0).lignes.iter().all(|l| l.chauffe_w == 0.0));
+        // Soleil trop faible pour couvrir talon et chauffe (pic 1,8 kW) : aucun quart admis.
+        let faible: Vec<Pas> = pas.iter().cloned().map(|mut x| { x.pv_w *= 0.3; x }).collect();
+        let r = planifier(&p, &faible[32..], 96.0, 0);
+        assert!(r.lignes.iter().all(|l| l.chauffe_w == 0.0) && r.chauffe_manquante == 4);
+        // Irradiance sous le seuil (quart d'heure non permis) : rien non plus.
+        let couvert: Vec<Pas> = pas.iter().cloned().map(|mut x| { x.chauffe_permise = false; x }).collect();
+        assert!(planifier(&p, &couvert[32..], 100.0, 0).lignes.iter().all(|l| l.chauffe_w == 0.0));
     }
 
     /// Cycle de lave-linge relevé sur la prise (W par quart d'heure depuis le départ).

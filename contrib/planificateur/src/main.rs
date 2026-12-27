@@ -8,7 +8,8 @@
 //! (préchauffage avant la fin du soleil), ces trois derniers lus par le bloc `Plan` de
 //! home-rules. À 21:00 locale, la prévision et le plan du lendemain sont
 //! archivés ; à partir de 01:00, la veille est notée (MAE, biais), rejouée (compte rendu
-//! d'ombre) et les modèles sont recalés. Le service ne commande rien.
+//! d'ombre) et les modèles sont recalés. Le plan suit les seuils de la règle du chauffe-eau,
+//! lus sur le document retenu des curseurs de home-rules. Le service ne commande rien.
 
 mod coeur;
 mod config;
@@ -221,6 +222,7 @@ async fn main() -> anyhow::Result<()> {
     let sources = Sources::new(&config.sources.historique, &config.sources.meteo)?;
     let ecoute = config.http.ecoute.clone();
     let (client_id, hote, port) = (config.mqtt.client_id.clone(), config.mqtt.hote.clone(), config.mqtt.port);
+    let sujet_seuils = config.plan.chauffe_seuils_sujet.clone();
     let partage: Partage = Arc::new(Mutex::new(Coeur::new(config, stockage, maintenant())));
 
     let ecouteur = tokio::net::TcpListener::bind(&ecoute).await?;
@@ -236,11 +238,31 @@ async fn main() -> anyhow::Result<()> {
     opts.set_keep_alive(Duration::from_secs(30));
     opts.set_max_packet_size(1 << 20, 1 << 20);
     let (client, mut boucle) = AsyncClient::new(opts, 64);
-    // La boucle MQTT tourne à part : le client publie seulement (aucun abonnement).
+    // La boucle MQTT tourne à part. Seul abonnement : le document retenu des seuils de la règle
+    // du chauffe-eau (curseurs de home-rules), repris à chaque connexion.
+    let (abonne, recepteur) = (client.clone(), partage.clone());
     tokio::spawn(async move {
         loop {
             match boucle.poll().await {
-                Ok(Event::Incoming(Packet::ConnAck(_))) => tracing::info!("connecté au broker {hote}:{port}"),
+                Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                    tracing::info!("connecté au broker {hote}:{port}");
+                    if !sujet_seuils.is_empty() {
+                        if let Err(e) = abonne.try_subscribe(sujet_seuils.clone(), QoS::AtLeastOnce) {
+                            tracing::warn!("abonnement à {sujet_seuils} : {e}");
+                        }
+                    }
+                }
+                Ok(Event::Incoming(Packet::Publish(m))) if m.topic == sujet_seuils => {
+                    if let Ok(mut c) = recepteur.lock() {
+                        match c.recevoir_seuils(&m.payload, maintenant()) {
+                            Ok(()) => {
+                                let s = &c.seuils;
+                                tracing::info!("seuils du chauffe-eau : SOC {} %, irradiance {} W/m² ({})", s.soc_min_pct, s.irradiance_min_wm2, s.source);
+                            }
+                            Err(e) => tracing::warn!("seuils du chauffe-eau refusés ({e}) : seuils en service gardés"),
+                        }
+                    }
+                }
                 Ok(_) => {}
                 Err(e) => {
                     tracing::warn!("MQTT : {e}");

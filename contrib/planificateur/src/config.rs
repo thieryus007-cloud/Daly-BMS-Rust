@@ -187,6 +187,17 @@ pub struct Plan {
     /// Fenêtre de chauffe permise, heures locales [debut, echeance[.
     pub chauffe_debut_h: u32,
     pub chauffe_echeance_h: u32,
+    /// Seuils de la règle du chauffe-eau d'energy-manager (SOC minimum en %, irradiance
+    /// minimale du site en W/m²) : le plan ne place une chauffe que là où la règle la
+    /// permettrait. Valeurs tant que le document de `chauffe_seuils_sujet` n'est pas reçu.
+    pub chauffe_soc_min_pct: f64,
+    pub chauffe_irradiance_min_wm2: f64,
+    /// Décharge de la batterie tolérée pendant une chauffe (W), comme `discharge_block_w` de la
+    /// règle : au-delà, elle redescend d'un cran.
+    pub chauffe_decharge_max_w: f64,
+    /// Document retenu des seuils publié par home-rules (`chauffe-eau-programme`) ; vide : seuils
+    /// de la configuration seulement.
+    pub chauffe_seuils_sujet: String,
     /// Lave-linge (cycle lancé à la main) : puissance moyenne (W) de chaque quart d'heure du
     /// cycle à partir du départ ; vide : pas de départ conseillé.
     pub lave_linge_profil_w: Vec<f64>,
@@ -219,6 +230,10 @@ impl Default for Plan {
             chauffe_energie_kwh: 0.0,
             chauffe_debut_h: 8,
             chauffe_echeance_h: 18,
+            chauffe_soc_min_pct: 90.0,
+            chauffe_irradiance_min_wm2: 200.0,
+            chauffe_decharge_max_w: 50.0,
+            chauffe_seuils_sujet: "santuario/em/water_heater/seuils".into(),
             lave_linge_profil_w: Vec::new(),
             lave_linge_debut_h: 8,
             lave_linge_fin_h: 19,
@@ -289,6 +304,13 @@ impl Config {
         }
         if p.chauffe_debut_h >= p.chauffe_echeance_h || p.chauffe_echeance_h > 24 {
             return Err("[plan] fenêtre de chauffe invalide".into());
+        }
+        if !(0.0..=100.0).contains(&p.chauffe_soc_min_pct)
+            || !(0.0..=1500.0).contains(&p.chauffe_irradiance_min_wm2)
+            || !(p.chauffe_decharge_max_w.is_finite() && p.chauffe_decharge_max_w >= 0.0)
+            || p.chauffe_seuils_sujet.contains(['+', '#'])
+        {
+            return Err("[plan] seuils du chauffe-eau invalides (SOC 0-100 %, irradiance 0-1500 W/m², décharge ≥ 0 W, sujet sans joker)".into());
         }
         if p.lave_linge_profil_w.len() > 16 || p.lave_linge_profil_w.iter().any(|w| !w.is_finite() || *w < 0.0) {
             return Err("[plan] lave_linge_profil_w : 16 quarts d'heure au plus, puissances positives".into());
