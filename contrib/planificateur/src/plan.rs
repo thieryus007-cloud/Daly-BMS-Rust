@@ -15,6 +15,10 @@ const PENALITE_RESERVE: f64 = 5.0;
 const PENALITE_NON_SERVI: f64 = 10.0;
 /// Coût d'un quart d'heure de chauffe manquant à l'échéance, en multiple de sa valeur.
 const PENALITE_CHAUFFE: f64 = 2.0;
+/// Coût d'un démarrage du chauffe-eau (€) : entre des placements de coût voisin, le plan garde
+/// une chauffe d'un seul tenant (une pompe à chaleur supporte mal les relances). Interne à
+/// l'optimisation : il n'entre pas dans les coûts rejoués.
+const DEMARRAGE_EUR: f64 = 0.10;
 const PAS_SOC: f64 = 0.5;
 const NB_SOC: usize = 201;
 
@@ -141,41 +145,53 @@ fn interpoler(v: &[f64], soc: f64) -> f64 {
 }
 
 /// Plan optimal à partir de `soc0` (%) et de `faits0` quarts d'heure de chauffe déjà faits
-/// aujourd'hui.
+/// aujourd'hui, chauffe-eau à l'arrêt.
 pub fn planifier(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize) -> Resultat {
+    planifier_depuis(p, pas, soc0, faits0, false)
+}
+
+/// Plan optimal ; `en_marche0` : chauffe en cours au quart d'heure qui précède le plan (la
+/// continuer n'est pas un démarrage).
+pub fn planifier_depuis(p: &Parametres, pas: &[Pas], soc0: f64, faits0: usize, en_marche0: bool) -> Resultat {
     let q = p.chauffe_quarts;
     let actif = p.chauffe_w > 0.0 && q > 0;
     let nq = if actif { q + 1 } else { 1 };
     let n = pas.len();
-    // valeur[i][f][s] : coût minimal de la fin du plan à partir du pas i.
-    let mut valeur = vec![vec![vec![0.0; NB_SOC]; nq]; n + 1];
-    for ligne in valeur[n].iter_mut() {
-        for (s, v) in ligne.iter_mut().enumerate() {
-            *v = terminal(p, s as f64 * PAS_SOC);
+    // valeur[i][f][m][s] : coût minimal de la fin du plan à partir du pas i, avec f quarts de
+    // chauffe faits et le chauffe-eau en marche (m = 1) ou non au pas précédent.
+    let mut valeur = vec![vec![vec![vec![0.0; NB_SOC]; 2]; nq]; n + 1];
+    for parf in valeur[n].iter_mut() {
+        for ligne in parf.iter_mut() {
+            for (s, v) in ligne.iter_mut().enumerate() {
+                *v = terminal(p, s as f64 * PAS_SOC);
+            }
         }
     }
     for i in (0..n).rev() {
         let (avant, apres) = valeur.split_at_mut(i + 1);
         let suivante = &apres[0];
-        for (f, ligne) in avant[i].iter_mut().enumerate() {
-            for (s, v) in ligne.iter_mut().enumerate() {
-                *v = meilleure_action(p, &pas[i], s as f64 * PAS_SOC, f, actif, suivante).1;
+        for (f, parf) in avant[i].iter_mut().enumerate() {
+            for (m, ligne) in parf.iter_mut().enumerate() {
+                for (s, v) in ligne.iter_mut().enumerate() {
+                    *v = meilleure_action(p, &pas[i], s as f64 * PAS_SOC, f, m == 1, actif, suivante).1;
+                }
             }
         }
     }
     let mut chauffe = Vec::with_capacity(n);
-    let (mut soc, mut f) = (soc0.clamp(0.0, 100.0), if actif { faits0.min(q) } else { 0 });
+    let (mut soc, mut f, mut m) = (soc0.clamp(0.0, 100.0), if actif { faits0.min(q) } else { 0 }, en_marche0);
     for (i, x) in pas.iter().enumerate() {
-        let (marche, _) = meilleure_action(p, x, soc, f, actif, &valeur[i + 1]);
+        let (marche, _) = meilleure_action(p, x, soc, f, m, actif, &valeur[i + 1]);
         let e = effet(p, x, soc, if marche { p.chauffe_w } else { 0.0 });
         soc = e.soc;
         f = compte_suivant(p, x, f + usize::from(marche));
+        m = marche;
         chauffe.push(if marche { p.chauffe_w } else { 0.0 });
     }
     simuler(p, pas, soc0, faits0, &chauffe)
 }
 
-fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, actif: bool, suivante: &[Vec<f64>]) -> (bool, f64) {
+fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, en_marche: bool, actif: bool, suivante: &[Vec<Vec<f64>>]) -> (bool, f64) {
     let mut meilleur = (false, f64::INFINITY);
     let possible = actif && x.chauffe_permise && f < p.chauffe_quarts;
     for marche in [false, true] {
@@ -185,11 +201,14 @@ fn meilleure_action(p: &Parametres, x: &Pas, soc: f64, f: usize, actif: bool, su
         let e = effet(p, x, soc, if marche { p.chauffe_w } else { 0.0 });
         let faits = f + usize::from(marche);
         let mut cout = e.cout;
+        if marche && !en_marche {
+            cout += DEMARRAGE_EUR;
+        }
         if actif && x.echeance {
             cout += penalite_echeance(p, faits);
         }
         let g = if actif { compte_suivant(p, x, faits) } else { 0 };
-        cout += interpoler(&suivante[g.min(suivante.len() - 1)], e.soc);
+        cout += interpoler(&suivante[g.min(suivante.len() - 1)][usize::from(marche)], e.soc);
         if cout < meilleur.1 - 1e-9 {
             meilleur = (marche, cout);
         }
@@ -412,6 +431,34 @@ mod tests {
         // Batterie pleine et PV en excès : la chauffe absorbe ce qui serait écrêté.
         let plein = planifier(&p, &pas, 100.0, 0);
         assert!(plein.lignes.iter().any(|l| l.etat == "Écrêtage évité"), "{:?}", plein.lignes.iter().filter(|l| l.chauffe_w > 0.0).collect::<Vec<_>>());
+    }
+
+    /// Démarrages du chauffe-eau (passages de l'arrêt à la marche).
+    fn demarrages(r: &Resultat) -> usize {
+        r.lignes.windows(2).filter(|w| w[0].chauffe_w <= 0.0 && w[1].chauffe_w > 0.0).count() + usize::from(r.lignes[0].chauffe_w > 0.0)
+    }
+
+    #[test]
+    fn une_chauffe_d_un_seul_tenant() {
+        // Journée d'hiver du site : soleil de 10:30 à 15:30 (pic 5 kW), talon 800 W, batterie
+        // de 30 kWh à 77 % qui absorbe tout le surplus (aucun écrêtage) : les placements de la
+        // chauffe ont des coûts voisins.
+        let p = Parametres { capacite_wh: 30_000.0, rendement_charge: 0.95, rendement_decharge: 0.95, cible_soir_pct: 70.0, chauffe_w: 2300.0, chauffe_quarts: 6, ..params() };
+        let pas: Vec<Pas> = journee()
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| {
+                let h = i as f64 / 4.0;
+                let pv = if (10.5..15.5).contains(&h) { 5000.0 * ((h - 10.5) / 5.0 * std::f64::consts::PI).sin() } else { 0.0 };
+                Pas { pv_w: pv, conso_w: 800.0, ..x }
+            })
+            .collect();
+        let r = planifier(&p, &pas, 77.0, 0);
+        assert_eq!(r.lignes.iter().filter(|l| l.chauffe_w > 0.0).count(), 6);
+        assert_eq!(demarrages(&r), 1, "{:?}", r.lignes.iter().enumerate().filter(|(_, l)| l.chauffe_w > 0.0).map(|(i, _)| i).collect::<Vec<_>>());
+        // Chauffe en cours au début du plan (2 quarts faits) : elle continue.
+        let suite = planifier_depuis(&p, &pas[48..], 85.0, 2, true);
+        assert!(suite.lignes[0].chauffe_w > 0.0 && demarrages(&suite) == 1);
     }
 
     /// Cycle de lave-linge relevé sur la prise (W par quart d'heure depuis le départ).

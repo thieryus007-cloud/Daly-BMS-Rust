@@ -441,12 +441,15 @@ impl Coeur {
         let pas = pas_du_plan(tz, &self.cfg, &prev.ts, &pv, &conso);
         let parametres = self.parametres(&ch);
         let (d0, _) = bornes_jour(tz, date_locale(tz, fin_de_quart(maintenant) + QUART));
-        let faite = if ch.puissance_w > 0.0 && !id_ce.is_empty() {
-            self.stockage.reels(&id_ce, d0, maintenant)?.values().filter(|v| **v >= 0.5 * ch.puissance_w).count()
+        let (faite, en_marche) = if ch.puissance_w > 0.0 && !id_ce.is_empty() {
+            let r = self.stockage.reels(&id_ce, d0, maintenant)?;
+            // Chauffe en cours : dernier quart d'heure relevé, s'il est récent.
+            let en_marche = r.last_key_value().is_some_and(|(t, v)| *t >= maintenant - 2 * QUART && *v >= 0.5 * ch.puissance_w);
+            (r.values().filter(|v| **v >= 0.5 * ch.puissance_w).count(), en_marche)
         } else {
-            0
+            (0, false)
         };
-        let resultat = plan::planifier(&parametres, &pas, soc0, faite);
+        let resultat = plan::planifier_depuis(&parametres, &pas, soc0, faite, en_marche);
         let lave_linge = self.fenetres_lave_linge(tz, &parametres, &pas, soc0, faite, &resultat);
         let shorai = self.prechauffages_shorai(tz, &parametres, &pas, soc0, faite, &resultat);
         let shorai = self.garder_prechauffage_commence(tz, maintenant, shorai)?;

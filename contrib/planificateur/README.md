@@ -57,7 +57,10 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      quand il y en a assez. Sinon, elles viennent des écarts du modèle sur l'historique.
 4. **Plan 48 h.** C'est une programmation dynamique sur le SOC (pas de 0,5 %) et sur les
    quarts de chauffe déjà faits.
-   - Il place la chauffe du chauffe-eau dans sa fenêtre de la journée.
+   - Il place la chauffe du chauffe-eau dans sa fenêtre de la journée. Chaque démarrage
+     coûte 0,10 € dans l'optimisation, sans entrer dans les coûts affichés. Entre des
+     placements de coût voisin, la chauffe reste donc d'un seul tenant. Une chauffe en
+     cours au moment du calcul n'est pas comptée comme un démarrage.
    - Il respecte la réserve et vise un SOC du soir.
    - Il valorise l'énergie à 0,40 €/kWh, une usure batterie à 0,03 €/kWh et l'écrêtage.
    - Puissance et énergie quotidienne du chauffe-eau sont apprises sur l'historique, sauf si
