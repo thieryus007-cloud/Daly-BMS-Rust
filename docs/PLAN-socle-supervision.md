@@ -532,9 +532,9 @@ décisions et réglages ; un clic sur une courbe explique cet instant), en servi
 
 - service `santuario-planificateur` (`contrib/planificateur`, README ; crate hors de l'espace
   de travail) :
-  - binaire `/usr/local/bin/santuario-planificateur` = fadd838 (empreinte
-    `284a0ca98a4f63d7…`, installé le 25/12 à 18:27 UTC ; retour :
-    `/usr/local/bin/santuario-planificateur.bak-20261225-avant-prechauffage`) ;
+  - binaire `/usr/local/bin/santuario-planificateur` = 394be89, masque d'horizon (empreinte
+    `40c8cae47f388b21…`, installé le 27/12 à 09:28 UTC ; retour :
+    `/usr/local/bin/santuario-planificateur.bak-20261227-avant-horizon`, = fadd838) ;
   - utilisateur dédié, unité systemd durcie ;
   - SQLite `/var/lib/santuario-planificateur/planificateur.sqlite`, rétention 90 jours ;
   - API en lecture sur 127.0.0.1:8096, relayée par home-rules sous `/api/v1/plan/{nom}` ;
