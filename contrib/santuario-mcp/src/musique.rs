@@ -186,10 +186,16 @@ fn lisible(v: &Value) -> Value {
         Value::Array(a) => a.iter().map(lisible).collect(),
         Value::Object(o) => Value::Object(
             o.iter()
-                .map(|(k, x)| match (k.strip_suffix("_ms"), k.strip_suffix("_ts")) {
+                .map(|(k, x)| match (k.as_str(), x.as_array()) {
+                    // Temps du bilan par jour du mois et par heure : minutes.
+                    ("jours" | "heures", Some(a)) => {
+                        (format!("minutes_par_{}", k.trim_end_matches('s')), a.iter().map(|m| json!((m.as_f64().unwrap_or(0.0) / 60_000.0).round() as i64)).collect())
+                    }
+                    _ => match (k.strip_suffix("_ms"), k.strip_suffix("_ts")) {
                     (Some(n), _) if x.is_i64() => (n.to_string(), duree(x)),
                     (_, Some(n)) if x.is_i64() => (n.to_string(), quand(x)),
                     _ => (k.clone(), lisible(x)),
+                    },
                 })
                 .collect(),
         ),
@@ -407,7 +413,7 @@ mod tests {
         let e = json!({"debut_ts": 1000, "ecoute_ms": 60_000});
         assert!(dans_la_periode(&e, 1_050_000, 2_000_000) && dans_la_periode(&e, 0, 1_000_000));
         assert!(!dans_la_periode(&e, 1_061_000, 2_000_000) && !dans_la_periode(&e, 0, 999_000));
-        assert_eq!(lisible(&json!({"titres": [{"ecoute_ms": 61_000, "ecoutes": 2}]})), json!({"titres": [{"ecoute": "1:01", "ecoutes": 2}]}));
+        assert_eq!(lisible(&json!({"titres": [{"ecoute_ms": 61_000, "ecoutes": 2}], "jours": [0, 1_522_153]})), json!({"titres": [{"ecoute": "1:01", "ecoutes": 2}], "minutes_par_jour": [0, 25]}));
     }
 
     #[test]
