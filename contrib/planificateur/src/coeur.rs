@@ -162,22 +162,47 @@ fn heure_minute<Tz: TimeZone>(tz: &Tz, ts: i64) -> (u32, u32) {
     tz.timestamp_opt(ts - QUART, 0).earliest().map(|d| (d.hour(), d.minute())).unwrap_or((0, 0))
 }
 
+/// Seuils de la règle du chauffe-eau sur un quart d'heure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeuilsQuart {
+    pub soc_min_pct: f64,
+    pub irradiance_min_wm2: f64,
+    pub decharge_max_w: f64,
+}
+
+impl SeuilsQuart {
+    /// Sans règle connue (jour passé d'avant le premier document daté) : rien ne bloque.
+    pub const SANS: Self = Self { soc_min_pct: 0.0, irradiance_min_wm2: 0.0, decharge_max_w: 1e9 };
+}
+
 /// Quarts d'heure du plan : PV et consommation non différable prévus ; chauffe permise dans la
 /// fenêtre de la journée, si l'irradiance du site atteint le seuil de la règle (irradiance
-/// inconnue : permise).
-pub fn pas_du_plan<Tz: TimeZone>(tz: &Tz, cfg: &Config, ts: &[i64], pv: &[f64], conso: &[f64], irradiance: &[f64], irradiance_min: f64) -> Vec<Pas> {
+/// inconnue : permise) ; seuils de la règle en vigueur au début de chaque quart (`seuils`,
+/// appelé avec la fin du quart).
+pub fn pas_du_plan<Tz: TimeZone>(
+    tz: &Tz,
+    cfg: &Config,
+    ts: &[i64],
+    pv: &[f64],
+    conso: &[f64],
+    irradiance: &[f64],
+    seuils: impl Fn(i64) -> SeuilsQuart,
+) -> Vec<Pas> {
     let p = &cfg.plan;
     let soir = if cfg.batterie.heure_soir == 0 { (23, 45) } else { (cfg.batterie.heure_soir - 1, 45) };
     ts.iter()
         .enumerate()
         .map(|(i, &t)| {
             let (h, m) = heure_minute(tz, t);
+            let s = seuils(t);
             Pas {
                 ts: t,
                 pv_w: pv[i].max(0.0),
                 conso_w: conso[i].max(0.0),
                 chauffe_permise: (p.chauffe_debut_h..p.chauffe_echeance_h).contains(&h)
-                    && irradiance.get(i).is_none_or(|x| *x + 1e-9 >= irradiance_min),
+                    && irradiance.get(i).is_none_or(|x| *x + 1e-9 >= s.irradiance_min_wm2),
+                chauffe_soc_min_pct: s.soc_min_pct,
+                chauffe_decharge_max_w: s.decharge_max_w,
                 echeance: (h, m) == (p.chauffe_echeance_h - 1, 45),
                 minuit: (h, m) == (23, 45),
                 soir: (h, m) == soir,
@@ -261,10 +286,12 @@ impl Coeur {
     /// Document retenu des seuils de la règle du chauffe-eau (`{soc_min_pct,
     /// irradiance_min_wm2, …}`, curseurs de home-rules) : appliqué s'il est lisible et dans les
     /// bornes d'energy-manager ; vide (retenu effacé) : seuils de la configuration ; sinon refusé,
-    /// seuils en service gardés. Pris en compte au plan suivant.
+    /// seuils en service gardés. Pris en compte au plan suivant ; gardés avec leur heure pour les
+    /// comptes rendus d'ombre.
     pub fn recevoir_seuils(&mut self, charge: &[u8], maintenant: i64) -> Result<(), String> {
         if charge.is_empty() {
             self.seuils = SeuilsChauffe::de_config(&self.cfg);
+            self.dater_seuils(maintenant);
             return Ok(());
         }
         let lu = (|| -> Result<(f64, f64), String> {
@@ -279,12 +306,31 @@ impl Coeur {
         match lu {
             Ok((soc_min_pct, irradiance_min_wm2)) => {
                 self.seuils = SeuilsChauffe { soc_min_pct, irradiance_min_wm2, source: "home-rules".into(), recus_ts: Some(maintenant), refus: None };
+                self.dater_seuils(maintenant);
                 Ok(())
             }
             Err(e) => {
                 self.seuils.refus = Some(e.clone());
                 Err(e)
             }
+        }
+    }
+
+    /// Garde les seuils en service avec leur heure (une ligne par changement de valeur) : un jour
+    /// passé est jugé avec les seuils de son moment.
+    fn dater_seuils(&mut self, maintenant: i64) {
+        let s = &self.seuils;
+        if let Err(e) = self.stockage.ecrire_seuils(maintenant, s.soc_min_pct, s.irradiance_min_wm2, &s.source) {
+            self.derniere_erreur = Some((maintenant, format!("seuils du chauffe-eau non datés : {e}")));
+        }
+    }
+
+    /// Seuils en service, pour les quarts d'heure du plan à venir.
+    fn seuils_du_quart(&self) -> SeuilsQuart {
+        SeuilsQuart {
+            soc_min_pct: self.seuils.soc_min_pct,
+            irradiance_min_wm2: self.seuils.irradiance_min_wm2,
+            decharge_max_w: self.cfg.plan.chauffe_decharge_max_w,
         }
     }
 
@@ -524,7 +570,8 @@ impl Coeur {
         let ce: Vec<f64> = prev.series.get(&id_ce).cloned().unwrap_or_else(|| vec![0.0; prev.ts.len()]);
         let pv: Vec<f64> = prev.pv.iter().map(|b| b.p50).collect();
         let conso: Vec<f64> = prev.conso.iter().zip(&ce).map(|(b, c)| (b.p50 - c).max(0.0)).collect();
-        let pas = pas_du_plan(tz, &self.cfg, &prev.ts, &pv, &conso, &prev.irradiance, self.seuils.irradiance_min_wm2);
+        let s = self.seuils_du_quart();
+        let pas = pas_du_plan(tz, &self.cfg, &prev.ts, &pv, &conso, &prev.irradiance, move |_| s);
         let parametres = self.parametres(&ch);
         let (d0, _) = bornes_jour(tz, date_locale(tz, fin_de_quart(maintenant) + QUART));
         let (faite, en_marche) = if ch.puissance_w > 0.0 && !id_ce.is_empty() {
@@ -658,8 +705,6 @@ impl Coeur {
             usure_eur_kwh: self.cfg.valeur.usure_eur_kwh,
             chauffe_w: ch.puissance_w,
             chauffe_quarts: ch.quarts,
-            chauffe_soc_min_pct: self.seuils.soc_min_pct,
-            chauffe_decharge_max_w: self.cfg.plan.chauffe_decharge_max_w,
         }
     }
 
@@ -771,7 +816,18 @@ impl Coeur {
         let chauffe_reelle: Vec<f64> = ts.iter().map(|t| ce.get(t).copied().unwrap_or(0.0)).collect();
         let non_diff: Vec<f64> = ts.iter().zip(&chauffe_reelle).map(|(t, c)| (conso[t] - c).max(0.0)).collect();
         let irradiance: Vec<f64> = ts.iter().map(|t| meteo.get(t).map_or(f64::INFINITY, |m| self.irradiance_site(m))).collect();
-        let pas = pas_du_plan(tz, &self.cfg, &ts, &potentiel, &non_diff, &irradiance, self.seuils.irradiance_min_wm2);
+        // Seuils de la règle datés : chaque quart d'heure est jugé avec ceux en vigueur à son
+        // début ; avant le premier document daté, sans seuils.
+        let dates = self.stockage.seuils(debut, fin)?;
+        let decharge = self.cfg.plan.chauffe_decharge_max_w;
+        let seuils = |t: i64| {
+            dates.iter().rev().find(|d| d.0 <= t - QUART).map_or(SeuilsQuart::SANS, |d| SeuilsQuart {
+                soc_min_pct: d.1,
+                irradiance_min_wm2: d.2,
+                decharge_max_w: decharge,
+            })
+        };
+        let pas = pas_du_plan(tz, &self.cfg, &ts, &potentiel, &non_diff, &irradiance, seuils);
         let mut ch = self.appris.chauffe.clone();
         let energie_reelle: f64 = chauffe_reelle.iter().sum::<f64>() * 0.25 / 1000.0;
         if ch.puissance_w > 0.0 {
@@ -807,6 +863,8 @@ impl Coeur {
             "gain_maximal_eur": arrondi(reference.cout_eur - meilleur.cout_eur),
             "gain_plan_eur": publie.as_ref().map(|p| arrondi(reference.cout_eur - p.cout_eur)),
             "accord_chauffe_pct": accord.map(arrondi),
+            // Seuils de la règle qui ont jugé le jour (vide : aucun document daté, sans seuils).
+            "seuils_chauffe": dates.iter().map(|d| json!({"depuis_ts": d.0, "soc_min_pct": d.1, "irradiance_min_wm2": d.2})).collect::<Vec<_>>(),
             "energie": {
                 "pv_reel_kwh": arrondi(pv_kwh),
                 "pv_potentiel_kwh": arrondi(potentiel.iter().sum::<f64>() * 0.25 / 1000.0),
@@ -1259,7 +1317,7 @@ mod tests {
         // Irradiance du site sous le seuil : quart d'heure non permis ; inconnue : permis.
         let cfg = config();
         let ts = [debut + 12 * 3600 + QUART, debut + 12 * 3600 + 2 * QUART];
-        let pas = pas_du_plan(&tz, &cfg, &ts, &[3000.0; 2], &[500.0; 2], &[150.0], 200.0);
+        let pas = pas_du_plan(&tz, &cfg, &ts, &[3000.0; 2], &[500.0; 2], &[150.0], |_| SeuilsQuart { irradiance_min_wm2: 200.0, ..SeuilsQuart::SANS });
         assert_eq!((pas[0].chauffe_permise, pas[1].chauffe_permise), (false, true));
         // Plan de 16:00 sans soleil, chauffe du jour pas faite, SOC sous le seuil : aucun quart de
         // chauffe, et un créneau libre de 16:00 à 18:00 où la règle seule décide.
@@ -1286,10 +1344,48 @@ mod tests {
         assert!(c.json_etat().unwrap()["seuils_chauffe"]["soc_min_pct"] == 95.0);
     }
 
+    #[test]
+    fn ombre_avec_les_seuils_dates() {
+        let tz = chrono::Utc;
+        let debut = 1_797_984_000 - 3 * 86_400;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        c.recaler(&tz, debut + 3 * 86_400 + 60).unwrap();
+        let d = date_de(&tz, debut + 86_400 + 3600);
+        let (j0, j1) = bornes_jour(&tz, d);
+        let kwh = |o: &Value| o["meilleur"]["chauffe_kwh"].as_f64().unwrap();
+        // Aucun document daté : jour jugé sans seuils.
+        let sans = c.ombre(&tz, d).unwrap().unwrap();
+        assert!(sans["seuils_chauffe"].as_array().unwrap().is_empty() && kwh(&sans) > 0.0, "{sans}");
+        // Irradiance de 1500 W/m² demandée depuis la veille (jamais atteinte) : le meilleur plan
+        // ne chauffe plus ; un document reçu après le jour ne compte pas.
+        c.recevoir_seuils(br#"{"soc_min_pct":0,"irradiance_min_wm2":1500}"#, j0 - 3600).unwrap();
+        c.recevoir_seuils(br#"{"soc_min_pct":0,"irradiance_min_wm2":1500}"#, j0 + 3600).unwrap();
+        c.recevoir_seuils(br#"{"soc_min_pct":0,"irradiance_min_wm2":0}"#, j1 + 3600).unwrap();
+        let bloque = c.ombre(&tz, d).unwrap().unwrap();
+        assert_eq!(bloque["seuils_chauffe"], json!([{"depuis_ts": j0 - 3600, "soc_min_pct": 0.0, "irradiance_min_wm2": 1500.0}]), "une ligne par changement");
+        assert!(kwh(&bloque) == 0.0 && bloque["meilleur"]["chauffe_manquante_quarts"].as_u64().unwrap() > 0, "{bloque}");
+        // Seuils levés à 12:00 : chauffe possible l'après-midi seulement, deux seuils pour le jour.
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        c.recaler(&tz, debut + 3 * 86_400 + 60).unwrap();
+        c.recevoir_seuils(br#"{"soc_min_pct":0,"irradiance_min_wm2":1500}"#, j0 - 3600).unwrap();
+        c.recevoir_seuils(br#"{"soc_min_pct":0,"irradiance_min_wm2":0}"#, j0 + 12 * 3600).unwrap();
+        let apres_midi = c.ombre(&tz, d).unwrap().unwrap();
+        assert_eq!(apres_midi["seuils_chauffe"].as_array().unwrap().len(), 2);
+        assert!(kwh(&apres_midi) > 0.0, "{apres_midi}");
+        let quart = |t: i64| {
+            let s = c.stockage.seuils(j0, j1).unwrap();
+            s.iter().rev().find(|x| x.0 <= t - QUART).map(|x| x.2)
+        };
+        assert_eq!((quart(j0 + 12 * 3600), quart(j0 + 12 * 3600 + QUART)), (Some(1500.0), Some(0.0)));
+    }
+
     /// Rejeu du plan sur une copie de la base du site (jamais la base en service), avec les
     /// modèles appris en service : plan de maintenant et comptes rendus d'ombre des derniers
     /// jours, sans les seuils de la règle du chauffe-eau, puis avec ceux de `PLANIF_SEUILS`
-    /// (document des curseurs). N'écrit que dans la copie.
+    /// (document des curseurs, daté de maintenant ; les comptes rendus d'ombre suivent les seuils
+    /// datés de la copie). N'écrit que dans la copie.
     /// `PLANIF_CONFIG=… PLANIF_BASE=copie.sqlite PLANIF_SEUILS='{…}' cargo test --release -- --ignored rejeu_plan --nocapture`
     #[test]
     #[ignore]

@@ -53,7 +53,8 @@ impl Stockage {
              CREATE TABLE IF NOT EXISTS veille (jour TEXT NOT NULL, serie TEXT NOT NULL, ts INTEGER NOT NULL, p10 REAL, p50 REAL, p90 REAL, PRIMARY KEY (jour, serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS qualite (jour TEXT NOT NULL, serie TEXT NOT NULL, mae_w REAL, biais_w REAL, quarts INTEGER, prevue_kwh REAL, reelle_kwh REAL, PRIMARY KEY (jour, serie)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS ombre (jour TEXT PRIMARY KEY, json TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS seuils (ts INTEGER PRIMARY KEY, soc_min_pct REAL NOT NULL, irradiance_min_wm2 REAL NOT NULL, source TEXT NOT NULL);",
         )?;
         Ok(Self { c })
     }
@@ -195,6 +196,34 @@ impl Stockage {
         Ok(())
     }
 
+    /// Seuils de la règle du chauffe-eau en service depuis `ts` : une ligne seulement s'ils
+    /// changent (vrai si écrite). Jamais purgés : une ligne par changement.
+    pub fn ecrire_seuils(&mut self, ts: i64, soc_min_pct: f64, irradiance_min_wm2: f64, source: &str) -> anyhow::Result<bool> {
+        let dernier: Option<(f64, f64)> = self
+            .c
+            .query_row("SELECT soc_min_pct, irradiance_min_wm2 FROM seuils ORDER BY ts DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if dernier == Some((soc_min_pct, irradiance_min_wm2)) {
+            return Ok(false);
+        }
+        self.c.execute(
+            "INSERT OR REPLACE INTO seuils (ts, soc_min_pct, irradiance_min_wm2, source) VALUES (?1, ?2, ?3, ?4)",
+            params![ts, soc_min_pct, irradiance_min_wm2, source],
+        )?;
+        Ok(true)
+    }
+
+    /// Seuils en vigueur sur ]debut, fin] : `(depuis_ts, soc_min_pct, irradiance_min_wm2)`, le
+    /// dernier d'avant `debut` compris, par heure croissante.
+    pub fn seuils(&self, debut: i64, fin: i64) -> anyhow::Result<Vec<(i64, f64, f64)>> {
+        let mut st = self.c.prepare_cached(
+            "SELECT ts, soc_min_pct, irradiance_min_wm2 FROM seuils
+             WHERE ts >= COALESCE((SELECT MAX(ts) FROM seuils WHERE ts <= ?1), ?1) AND ts <= ?2 ORDER BY ts",
+        )?;
+        let r = st.query_map(params![debut, fin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        Ok(r)
+    }
+
     /// Supprime ce qui est plus ancien que `avant` (secondes) ; jours au format AAAA-MM-JJ.
     pub fn purger(&mut self, avant: i64, jour_avant: &str) -> anyhow::Result<usize> {
         let mut n = self.c.execute("DELETE FROM reel WHERE ts <= ?1", [avant])?;
@@ -230,5 +259,21 @@ mod tests {
         assert!(s.purger(900, "2026-12-25").unwrap() >= 2);
         assert!(s.etat("plan_veille:2026-12-01").unwrap().is_none() && s.etat("modeles").unwrap().is_some());
         assert_eq!(s.reels("pv:a", 0, 9999).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn seuils_dates() {
+        let mut s = Stockage::memoire().unwrap();
+        assert!(s.seuils(0, 9999).unwrap().is_empty());
+        assert!(s.ecrire_seuils(100, 90.0, 200.0, "configuration").unwrap());
+        assert!(!s.ecrire_seuils(200, 90.0, 200.0, "home-rules").unwrap(), "mêmes valeurs : pas de ligne");
+        assert!(s.ecrire_seuils(5000, 95.0, 200.0, "home-rules").unwrap());
+        assert!(s.ecrire_seuils(20_000, 95.0, 250.0, "home-rules").unwrap());
+        // ]1000, 10000] : celui en vigueur au début (100), puis le changement de 5000.
+        assert_eq!(s.seuils(1000, 10_000).unwrap(), vec![(100, 90.0, 200.0), (5000, 95.0, 200.0)]);
+        assert_eq!(s.seuils(5000, 6000).unwrap(), vec![(5000, 95.0, 200.0)]);
+        assert_eq!(s.seuils(0, 50).unwrap(), vec![]);
+        assert!(s.purger(30_000, "2027-01-01").is_ok());
+        assert_eq!(s.seuils(25_000, 30_000).unwrap(), vec![(20_000, 95.0, 250.0)], "jamais purgés");
     }
 }
