@@ -12,6 +12,7 @@ mod groupes;
 mod historique;
 mod http;
 mod lecteur;
+mod ordres;
 mod paroles;
 mod scan;
 mod sonos;

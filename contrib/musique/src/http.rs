@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::lecteur::{Lecteur, Ou, AJOUT_MAX};
+use crate::ordres::Ordre as OrdreAuto;
 use crate::paroles::{Chercheur, DECALAGE_MAX_MS};
 use crate::scan::{maintenant, Partage};
 use crate::sonos;
@@ -217,7 +218,7 @@ async fn importer(State(p): State<Partage>, h: HeaderMap, Json(i): Json<Import>)
 }
 
 #[derive(Clone)]
-struct Commande(Partage, Option<Arc<Lecteur>>);
+struct Commande(Partage, Option<Arc<Lecteur>>, tokio::sync::mpsc::Sender<(OrdreAuto, Vec<i64>)>);
 
 impl Commande {
     fn lecteur(&self) -> Result<Arc<Lecteur>, Response> {
@@ -288,6 +289,23 @@ async fn designes(p: Partage, o: &Ordre) -> Result<Vec<i64>, Response> {
     Ok(titres.into_iter().filter(|t| t.disponible).map(|t| t.id).collect())
 }
 
+/// Ordre d'un automatisme : vérifié, puis exécuté sans faire attendre la réponse.
+async fn ordonner(State(c): State<Commande>, h: HeaderMap, Json(o): Json<OrdreAuto>) -> Result<Response, Response> {
+    autoriser(&h)?;
+    let l = c.lecteur()?;
+    o.verifier(l.volume_max).map_err(|e| erreur(StatusCode::BAD_REQUEST, e))?;
+    let mut ids = vec![];
+    if let Some(nom) = o.liste.clone().filter(|_| o.action == "jouer") {
+        ids = lire(c.0.clone(), move |b| b.titres_de_liste(&nom, maintenant())).await?;
+        if ids.is_empty() {
+            return Err(erreur(StatusCode::NOT_FOUND, "liste inconnue ou vide"));
+        }
+    }
+    let action = o.action.clone();
+    c.2.try_send((o, ids)).map_err(|_| erreur(StatusCode::SERVICE_UNAVAILABLE, "trop d'ordres en attente"))?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"accepte": action}))).into_response())
+}
+
 async fn commander(
     State(c): State<Commande>, Path(action): Path<String>, h: HeaderMap, Json(o): Json<Ordre>,
 ) -> Result<Json<Value>, Response> {
@@ -301,6 +319,9 @@ async fn commander(
         "ajouter" => Some(Ou::Fin),
         _ => None,
     };
+    if matches!(action.as_str(), "jouer" | "volume" | "restaurer") {
+        l.interrompre();
+    }
     if let Some(ou) = ou {
         let mut ids = designes(c.0.clone(), &o).await?;
         // Un album garde ses propres pistes ; ailleurs, la meilleure copie de chaque morceau.
@@ -341,13 +362,18 @@ async fn commander(
 
 pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -> Router {
     let mots = Router::new().route("/api/v1/musique/titres/{id}/paroles", get(paroles).post(decaler)).with_state((p.clone(), c));
+    let (ordres, file) = tokio::sync::mpsc::channel(16);
+    if let Some(l) = &l {
+        tokio::spawn(l.clone().suivre_ordres(file));
+    }
     let commandes = Router::new()
+        .route("/api/v1/musique/ordre", post(ordonner))
         .route("/api/v1/musique/titres/{id}/pochette", get(pochette))
         .route("/api/v1/musique/lecteur", get(etat_lecteur))
         .route("/api/v1/musique/lecteur/direct", get(direct))
         .route("/api/v1/musique/lecteur/file", get(lire_file))
         .route("/api/v1/musique/lecteur/{action}", post(commander))
-        .with_state(Commande(p.clone(), l));
+        .with_state(Commande(p.clone(), l, ordres));
     Router::new()
         .route("/", get(|| async { Html(include_str!("page.html")) }))
         .route("/api/v1/musique/etat", get(etat))

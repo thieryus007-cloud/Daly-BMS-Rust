@@ -722,6 +722,23 @@ impl Stockage {
         Ok(auto::calculer(cle, &titres, m))
     }
 
+    /// Titres disponibles d'une liste désignée par son nom, ou par la clé ou le nom d'une liste
+    /// automatique. Une liste automatique encore vide laisse la place au mix du jour.
+    pub fn titres_de_liste(&self, nom: &str, ts: i64) -> anyhow::Result<Vec<i64>> {
+        let nom = nom.trim().to_lowercase();
+        if let Some((cle, ..)) = auto::LISTES.iter().find(|(cle, n, _)| *cle == nom || n.to_lowercase() == nom) {
+            let ids = self.liste_auto(cle, ts)?.unwrap_or_default();
+            return if ids.is_empty() { Ok(self.liste_auto("mix", ts)?.unwrap_or_default()) } else { Ok(ids) };
+        }
+        let listes = self.listes()?;
+        let Some(id) = listes.iter().find(|l| l["nom"].as_str().is_some_and(|n| n.to_lowercase() == nom)).and_then(|l| l["id"].as_i64())
+        else {
+            return Ok(vec![]);
+        };
+        let d = Demande { liste: Some(id), limite: crate::lecteur::AJOUT_MAX as i64, ..Default::default() };
+        Ok(self.chercher(&d)?.0.into_iter().filter(|t| t.disponible).map(|t| t.id).collect())
+    }
+
     /// Listes automatiques qui ont au moins un titre.
     pub fn listes_auto(&self, ts: i64) -> anyhow::Result<Vec<Value>> {
         let (titres, m) = self.morceaux_ecoutes(ts)?;
@@ -1003,6 +1020,9 @@ mod tests {
         assert_eq!(s.poser_liste("L", &[t("b"), t("a"), t("b")], 1).unwrap(), 2);
         let (r, n) = s.chercher(&Demande { liste: Some(1), ..q("") }).unwrap();
         assert_eq!((n, r.iter().map(|x| x.titre.as_str()).collect::<Vec<_>>()), (3, vec!["b", "a", "b"]));
+        assert_eq!(s.titres_de_liste(" l ", 2).unwrap().len(), 3);
+        assert_eq!(s.titres_de_liste("Favoris", 2).unwrap().len(), 2, "vide : mix du jour");
+        assert!(s.titres_de_liste("inconnue", 2).unwrap().is_empty());
         s.poser_liste("L", &[t("a")], 2).unwrap();
         assert_eq!(s.listes().unwrap()[0]["titres"], 1);
     }

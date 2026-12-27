@@ -42,7 +42,7 @@ pub struct Lecteur {
     client: reqwest::Client,
     hote: String,
     port: u16,
-    volume_max: u8,
+    pub(crate) volume_max: u8,
     cible: f64,
     cache: Cache,
     coeur: Partage,
@@ -55,6 +55,10 @@ pub struct Lecteur {
     sans_image: Mutex<HashSet<i64>>,
     /// Verrou des commandes : une seule modifie la file à la fois.
     avant: tokio::sync::Mutex<Option<Avant>>,
+    /// Numéro de la variation progressive du volume en cours : une autre valeur l'abandonne.
+    pub(crate) fondu: std::sync::atomic::AtomicU64,
+    /// Panne du dernier ordre d'automatisme.
+    erreur_ordre: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,6 +75,9 @@ pub struct Etat {
     pub position_ms: i64,
     pub duree_ms: i64,
     pub a_restaurer: bool,
+    /// Panne du dernier ordre d'automatisme.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub erreur_ordre: Option<String>,
     #[serde(skip)]
     pub adresse: String,
 }
@@ -160,6 +167,8 @@ impl Lecteur {
             images: tokio::sync::Semaphore::new(4),
             sans_image: Mutex::new(HashSet::new()),
             avant: tokio::sync::Mutex::new(None),
+            fondu: Default::default(),
+            erreur_ordre: Mutex::new(None),
             coeur: coeur.clone(),
         }))
     }
@@ -174,7 +183,7 @@ impl Lecteur {
         appeler(&self.client, &self.hote, "/MediaRenderer/RenderingControl/Control", "RenderingControl", action, &a).await
     }
 
-    async fn lire_volume(&self) -> anyhow::Result<u8> {
+    pub(crate) async fn lire_volume(&self) -> anyhow::Result<u8> {
         let x = self.son("GetVolume", &[]).await?;
         Ok(valeur(&x, "CurrentVolume").unwrap_or_default().parse()?)
     }
@@ -187,6 +196,18 @@ impl Lecteur {
     pub async fn volume(&self, v: u8) -> anyhow::Result<()> {
         self.verifier_volume(v)?;
         self.son("SetVolume", &[("DesiredVolume", &v.to_string())]).await.map(drop)
+    }
+
+    /// La musique joue-t-elle ?
+    pub(crate) async fn joue(&self) -> anyhow::Result<bool> {
+        let x = self.av("GetTransportInfo", &[]).await?;
+        Ok(matches!(valeur(&x, "CurrentTransportState").as_deref(), Some("PLAYING" | "TRANSITIONING")))
+    }
+
+    /// Résultat d'un ordre d'automatisme, montré dans l'état.
+    pub(crate) fn noter_ordre(&self, e: Option<anyhow::Error>) {
+        *self.erreur_ordre.lock().unwrap_or_else(|e| e.into_inner()) = e.map(|e| format!("{e:#}"));
+        self.changements.send_modify(|n| *n += 1);
     }
 
     pub async fn pause(&self) -> anyhow::Result<()> {
@@ -577,6 +598,7 @@ impl Lecteur {
             duree_ms: duree_ms(&v(&p, "TrackDuration")).filter(|d| *d > 0).or(titre.as_ref().map(|t| t.duree_ms)).unwrap_or(0),
             titre,
             a_restaurer: self.avant.lock().await.is_some(),
+            erreur_ordre: self.erreur_ordre.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             adresse,
         })
     }
