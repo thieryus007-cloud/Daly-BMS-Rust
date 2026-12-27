@@ -240,7 +240,11 @@ de morceaux instrumentaux, les autres sont absents de LRCLIB.
 depuis 30 jours), « Jamais écoutés ». Un titre quitté deux fois avant le tiers n'est plus proposé au
 hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jamais écoutés » sont là.
 
-**Page** : toujours en thème sombre (choix de l'utilisateur, 27/12).
+**Page** : toujours en thème sombre (choix de l'utilisateur, 27/12). Une **carte de lecture** remplace la
+barre du bas : colonne fixe à droite, ou bandeau collé en haut sous 1050 px, qui s'ouvre en grand au
+toucher. Pochette, titres précédent et suivant, position réglable, aléatoire, répétition, volume,
+coupure du son ; paroles et file s'ouvrent dans la carte. Sa couleur vient de la pochette. En lecture
+aléatoire, les pochettes voisines sont cachées : l'enceinte ne dit pas quel titre vient ensuite.
 
 **Bilan mensuel** : en tête de la vue « Historique », avec un bouton pour chaque sens : temps
 d'écoute, nombre d'écoutes, jours avec musique, découvertes, titres et artistes en tête, temps par

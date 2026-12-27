@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::lecteur::{Lecteur, Ou, AJOUT_MAX};
+use crate::lecteur::{Lecteur, Ou, Repetition, AJOUT_MAX};
 use crate::ordres::Ordre as OrdreAuto;
 use crate::paroles::{Chercheur, DECALAGE_MAX_MS};
 use crate::scan::{maintenant, Partage};
@@ -246,6 +246,9 @@ struct Ordre {
     piste: Option<usize>,
     adresse: Option<String>,
     devant: Option<usize>,
+    position_ms: Option<i64>,
+    aleatoire: bool,
+    repetition: Repetition,
 }
 
 async fn etat_lecteur(State(c): State<Commande>) -> Result<Response, Response> {
@@ -340,6 +343,8 @@ async fn commander(
         "suivant" => l.suivant().await,
         "precedent" => l.precedent().await,
         "volume" => l.volume(o.volume.ok_or_else(|| manque("volume"))?).await,
+        "position" => l.placer(o.position_ms.ok_or_else(|| manque("position_ms"))?).await,
+        "mode" => l.mode(o.aleatoire, o.repetition).await,
         "restaurer" => l.restaurer().await,
         "aller" => {
             let (p, a) = element()?;

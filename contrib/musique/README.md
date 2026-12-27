@@ -32,6 +32,7 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET lecteur/file` | File de l'enceinte : rang, adresse, titre |
 | `POST lecteur/jouer`, `ensuite`, `ajouter` `{"titres": [id…]}`, ou `{"liste": id}`, ou `{"auto": "mix"}`, ou `{"album": id}` (un titre de l'album ; `id` dans `GET albums`) | Insérer après la piste en cours et lancer ; insérer seulement ; mettre à la fin. `volume` facultatif pour `jouer` |
 | `POST lecteur/aller`, `retirer`, `deplacer` `{"piste": n, "adresse": "…", "devant": m}` | Agir sur un élément de la file ; refusé si la file a changé depuis sa lecture |
+| `POST lecteur/position` `{"position_ms": n}`, `mode` `{"aleatoire": bool, "repetition": "non"}` (`tout`, `titre`) | Se placer dans le titre ; ordre de lecture |
 | `POST lecteur/pause`, `reprendre`, `suivant`, `precedent`, `volume` `{"volume": n}`, `restaurer` (corps `{}` sans paramètre) | Commandes ; `restaurer` remet la piste, la position et le volume d'avant le premier `jouer` |
 
 `POST ordre` `{"action", "liste", "volume", "duree_min"}` sert aux automatismes : `jouer`, `arreter`,

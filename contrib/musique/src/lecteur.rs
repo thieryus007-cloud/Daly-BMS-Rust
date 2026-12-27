@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::Router;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -61,6 +61,30 @@ pub struct Lecteur {
     erreur_ordre: Mutex<Option<String>>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repetition {
+    #[default]
+    Non,
+    /// Toute la file.
+    Tout,
+    Titre,
+}
+
+/// Modes de lecture de l'enceinte : (aléatoire, répétition) et leur nom UPnP.
+const MODES: [(bool, Repetition, &str); 6] = [
+    (false, Repetition::Non, "NORMAL"),
+    (false, Repetition::Tout, "REPEAT_ALL"),
+    (false, Repetition::Titre, "REPEAT_ONE"),
+    (true, Repetition::Non, "SHUFFLE_NOREPEAT"),
+    (true, Repetition::Tout, "SHUFFLE"),
+    (true, Repetition::Titre, "SHUFFLE_REPEAT_ONE"),
+];
+
+fn lire_mode(nom: &str) -> (bool, Repetition) {
+    MODES.iter().find(|m| m.2 == nom).map_or((false, Repetition::Non), |m| (m.0, m.1))
+}
+
 #[derive(Debug, Serialize)]
 pub struct Etat {
     pub etat: String,
@@ -75,6 +99,8 @@ pub struct Etat {
     pub position_ms: i64,
     pub duree_ms: i64,
     pub a_restaurer: bool,
+    pub aleatoire: bool,
+    pub repetition: Repetition,
     /// Panne du dernier ordre d'automatisme.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub erreur_ordre: Option<String>,
@@ -220,6 +246,17 @@ impl Lecteur {
 
     pub async fn suivant(&self) -> anyhow::Result<()> {
         self.av("Next", &[]).await.map(drop)
+    }
+
+    /// Se place dans le titre en cours.
+    pub async fn placer(&self, ms: i64) -> anyhow::Result<()> {
+        anyhow::ensure!((0..86_400_000).contains(&ms), "position hors du titre");
+        self.av("Seek", &[("Unit", "REL_TIME"), ("Target", &duree_upnp(ms))]).await.map(drop)
+    }
+
+    pub async fn mode(&self, aleatoire: bool, repetition: Repetition) -> anyhow::Result<()> {
+        let nom = MODES.iter().find(|m| (m.0, m.1) == (aleatoire, repetition)).map_or("NORMAL", |m| m.2);
+        self.av("SetPlayMode", &[("NewPlayMode", nom)]).await.map(drop)
     }
 
     pub async fn precedent(&self) -> anyhow::Result<()> {
@@ -605,10 +642,13 @@ impl Lecteur {
     }
 
     pub async fn etat(&self) -> anyhow::Result<Etat> {
-        let (m, p, t, volume) =
-            tokio::try_join!(self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]), self.lire_volume())?;
+        let (m, p, t, r, volume) = tokio::try_join!(
+            self.av("GetMediaInfo", &[]), self.av("GetPositionInfo", &[]), self.av("GetTransportInfo", &[]),
+            self.av("GetTransportSettings", &[]), self.lire_volume()
+        )?;
         let v = |x: &str, n: &str| valeur(x, n).unwrap_or_default();
         let adresse = v(&p, "TrackURI");
+        let (aleatoire, repetition) = lire_mode(&v(&r, "PlayMode"));
         let titre = {
             let b = self.coeur.base();
             match retrouver(&b, &adresse)? {
@@ -632,6 +672,8 @@ impl Lecteur {
             duree_ms: duree_ms(&v(&p, "TrackDuration")).filter(|d| *d > 0).or(titre.as_ref().map(|t| t.duree_ms)).unwrap_or(0),
             titre,
             a_restaurer: self.avant.lock().await.is_some(),
+            aleatoire,
+            repetition,
             erreur_ordre: self.erreur_ordre.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             adresse,
         })
@@ -695,6 +737,13 @@ mod tests {
         assert_eq!(lire_nom("12-album.flac"), Some((12, true)));
         assert_eq!(nom_offert("x-rincon-queue:R#0"), None);
         assert_eq!(lire_nom("../x"), None);
+    }
+
+    #[test]
+    fn modes_de_lecture() {
+        assert_eq!(lire_mode("SHUFFLE"), (true, Repetition::Tout));
+        assert_eq!(lire_mode("SHUFFLE_NOREPEAT"), (true, Repetition::Non));
+        assert_eq!(lire_mode("inconnu"), (false, Repetition::Non));
     }
 
     #[test]
