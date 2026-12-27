@@ -118,6 +118,12 @@ trois coûts :
 - le plan publié la veille ;
 - le meilleur plan possible, connaissant la journée.
 
+Chaque quart d'heure y est jugé avec les seuils de la règle du chauffe-eau en vigueur à son
+début : chaque document de seuils reçu est gardé avec son heure (table `seuils` de la base,
+une ligne par changement, jamais purgée). Avant le premier document daté, le jour est jugé sans
+seuils. Le compte rendu liste les seuils qui ont jugé le jour (`seuils_chauffe`, vide : sans
+seuils).
+
 Le PV potentiel est le réel. Quand le SOC dépassait le seuil de bridage, c'est le modèle
 appliqué à la météo observée.
 
