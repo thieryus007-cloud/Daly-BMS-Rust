@@ -13,8 +13,8 @@ export interface Presentation {
   puce?: { texte: string; icone?: string; qualite?: 'estimee' | 'prevue' | 'perimee' };
 }
 
-export function Puce({ texte, icone, qualite }: { texte: ReactNode; icone?: string; qualite?: 'estimee' | 'prevue' | 'perimee' }) {
-  return <span className={`puce${qualite ? ` q-${qualite}` : ''}`}>{icone && <Icone nom={icone} />}{texte}</span>;
+export function Puce({ texte, icone, qualite, classe }: { texte: ReactNode; icone?: string; qualite?: 'estimee' | 'prevue' | 'perimee'; classe?: string }) {
+  return <span className={`puce${qualite ? ` q-${qualite}` : ''}${classe ? ` ${classe}` : ''}`}>{icone && <Icone nom={icone} />}{texte}</span>;
 }
 
 /** Une tuile sans commande : disque, nom, état, puis une marque, une puce ou une action. */

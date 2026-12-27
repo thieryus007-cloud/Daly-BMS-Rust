@@ -9,8 +9,11 @@
 | Lots | 2 ; mois et année au lot 12 |
 | Maquette | `#energie`, `#historique` ; captures `energie-*`, `historique-*` |
 
-Sept onglets (`Segments`, liens réels, un écran par fichier). Sur téléphone, la rangée défile dans son
+Sept onglets (`Onglets`, liens réels, un écran par fichier). Sur téléphone, la rangée défile dans son
 cadre et l'onglet actif est amené au centre. **Écran en lecture seule** : aucune commande.
+
+Les feuilles s'ouvrent par l'adresse, et « Retour » les ferme : `/energie?feuille=plan`,
+`/energie/solaire?champ=273`, `/energie/usages?appareil=matter:8`.
 
 ---
 
@@ -42,7 +45,7 @@ cadre et l'onglet actif est amené au centre. **Écran en lecture seule** : aucu
 
 | Icône | Titre | Dessous |
 |---|---|---|
-| `battery-charging` | « Batterie pleine vers 14:30 » (`pleine_ts`) ; sinon « La batterie n’atteindra pas 100 % aujourd’hui » | « puis environ 2,9 kWh de soleil sans emploi » (somme de `perdu_w` jusqu'à minuit, si ≥ 0,2) ; sinon « au plus haut 94 % vers 15:45 » |
+| `battery-charging` | « Batterie pleine vers 14:30 » (`pleine_ts`) ; sinon « La batterie n’atteindra pas 100 % aujourd’hui », et « demain » quand il ne reste plus de soleil aujourd’hui | « puis environ 2,9 kWh de soleil sans emploi » (somme de `perdu_w` jusqu'à minuit, si ≥ 0,2) ; sinon « au plus haut 94 % vers 15:45 » |
 | `moon` | « Au plus bas : 78 % » (`bas`) | « demain vers 09:45, » puis « loin de la réserve de 20 % » (≥ 40), « la réserve est à 20 % » (20 à 40), « sous la réserve de 20 % » (< 20) |
 | `sun` | « Demain : 19 kWh de soleil » (`solaire.demain`) | « entre 13 et 24 kWh selon les nuages » |
 | `droplets` | « Eau chaude : 12:30 – 14:00 » (premier `plan.chauffe` non fini) | « créneau choisi par le plan » ; aucun créneau : « Eau chaude : aucune chauffe prévue » |
@@ -50,7 +53,8 @@ cadre et l'onglet actif est amené au centre. **Écran en lecture seule** : aucu
 | `flame` | « Préchauffage : 14:30 – 17:00 » (`plan.prechauffage[0]`) | « avec le soleil en trop » |
 
 « Plan complet » ouvre une feuille : le tableau des 192 quarts d'heure par heure (heure, soleil,
-maison, batterie, SOC, état en mots), et « Calculé à 18:33 » (`emis_ts`).
+maison, batterie, SOC, état en mots), et « Calculé à 18:33 » (`emis_ts`). Une heure = la moyenne de ses
+quarts, le SOC de la fin de l'heure.
 
 ---
 
@@ -142,7 +146,7 @@ santé (`soh_pct`), cycles ; températures (« 10 à 11 °C, électronique 12 °
 |---|---|---|
 | Le soleil | 8 | `total_w` ; « 10,6 kWh sur 20 prévus » et jauge ; courbe du jour (réel, prévu la veille) |
 | Demain | 4 | « 19 kWh », « entre 13 et 24 kWh » ; ensoleillement actuel (`irradiance_wm2`) |
-| Un champ (5 cartes) | 4 | nom, boussole (cercle de 28 px et trait orienté selon `azimut`), « 1,92 kW », barre `puissance_w / crete_w` ; « 7,8 kWh aujourd’hui · au plus 4,31 kW » ; petite courbe du jour (`champ:<id>/power_w`) ; état en mots |
+| Un champ (5 cartes, `Etincelle` pour la petite courbe) | 4 | nom, boussole (cercle de 28 px et trait orienté selon `azimut`), « 1,92 kW », barre `puissance_w / crete_w` ; « 7,8 kWh aujourd’hui · au plus 4,31 kW » ; petite courbe du jour (`champ:<id>/power_w`) ; état en mots |
 | Micro-onduleurs | 4 | `micro_w`, les 2 canaux, et l'état : « En service », ou « Coupés : batterie pleine », « Coupés : fréquence trop haute (51,1 Hz) » |
 
 - **Bridage** : `bridees` ≥ 1 : bandeau dans « Le soleil » : « 2 chargeurs se retiennent : la batterie est

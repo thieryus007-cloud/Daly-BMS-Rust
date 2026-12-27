@@ -125,3 +125,24 @@ a.chiffre { color: inherit; text-decoration: none; }
 .disque-l { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: rgb(var(--m-lueur)); color: #231a08; flex: none; }
 .bandeau-jour { position: relative; height: 14px; border-radius: 5px; background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure); overflow: hidden; }
 .bandeau-jour i { position: absolute; top: 0; bottom: 0; background: rgb(var(--m-lueur)); }
+
+/* ── Onglets d'un écran, tableau, graphiques ───────────────────────────── */
+.segments a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); text-decoration: none; white-space: nowrap; flex: none; }
+.segments a:hover { color: var(--s-texte); }
+.segments a[aria-current] { background: var(--s-surface); color: var(--s-texte); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.onglets { position: relative; display: flex; width: fit-content; margin-bottom: 18px; }
+.feuille.large { width: min(660px, 100%); }
+.titre-feuille { margin: 0; font-size: 20px; line-height: 26px; font-weight: 640; letter-spacing: -.01em; }
+.feuille .fermer { margin: 0 -8px 0 auto; align-self: flex-start; }
+button.lien { min-height: 28px; }
+.cadre-table { overflow: auto; max-height: 560px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--s-bordure); }
+.cadre-table table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.cadre-table th, .cadre-table td { padding: 8px 12px; text-align: right; white-space: nowrap; border-top: 1px solid var(--s-bordure); }
+.cadre-table thead th { position: sticky; top: 0; z-index: 2; background: var(--s-surface-2); color: var(--s-texte-attenue); font-weight: 600; border-top: 0; box-shadow: inset 0 -1px 0 var(--s-bordure); }
+.cadre-table tr > th:first-child { text-align: left; position: sticky; left: 0; z-index: 1; background: var(--s-surface); font-weight: 600; }
+.cadre-table thead tr > th:first-child { z-index: 3; background: var(--s-surface-2); }
+.cadre-table tbody tr:first-child > * { border-top: 0; }
+.cadre-table tfoot th, .cadre-table tfoot td { font-weight: 650; background: var(--s-surface-2) !important; position: sticky; bottom: 0; }
+.graphique { position: relative; width: 100%; touch-action: pan-y; } .graphique > [role="img"] { position: absolute; inset: 0; } .graphique > .appui { cursor: pointer; }
+.bulle-g { display: grid; gap: 3px; min-width: 150px; font-size: 13px; line-height: 20px; }
+.bulle-g i { width: 9px; height: 9px; border-radius: 3px; flex: none; } .bulle-g .pousse { padding-left: 14px; }

@@ -6,6 +6,7 @@ import type { NomIcone } from './composants/Icone';
 export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 'haut' | 'bas'; barre?: boolean; page: ComponentType | LazyExoticComponent<ComponentType> }
 export const ECRANS: Ecran[] = [
   { chemin: '/', titre: 'Accueil', icone: 'house', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Accueil')) },
+  { chemin: '/energie', titre: 'Énergie', icone: 'zap', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Energie')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },
   { chemin: '/composants', titre: 'Composants', icone: 'gauge', page: lazy(() => import('./ecrans/Composants')) },
 ];
@@ -43,6 +44,8 @@ export function aller(vers: string) {
   prevenir();
   if (autre) window.scrollTo(0, 0);
 }
+/** Change l'adresse sans rien ajouter à l'historique : fermer une feuille. */
+export function remplacer(vers: string) { history.replaceState(history.state, '', vers); prevenir(); }
 export function useRoute(): { chemin: string; parametres: URLSearchParams } {
   const a = useSyncExternalStore(abonner, adresse), u = new URL(a, location.origin);
   return { chemin: u.pathname, parametres: u.searchParams };

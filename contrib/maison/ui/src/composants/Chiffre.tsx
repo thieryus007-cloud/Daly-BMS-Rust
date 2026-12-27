@@ -3,10 +3,10 @@ import type { Paire } from '../format';
 import { Vers } from './Vers';
 
 /** Barre horizontale, repère facultatif ; jamais ronde. */
-export function Jauge({ valeur, max = 100, repere, libelle }: { valeur: number; max?: number; repere?: number; libelle: string }) {
+export function Jauge({ valeur, max = 100, repere, libelle, classe = '' }: { valeur: number; max?: number; repere?: number; libelle: string; classe?: string }) {
   const p = (x: number) => `${Math.max(0, Math.min(100, (100 * x) / (max || 1))).toFixed(1)}%`;
   return (
-    <div className="jauge" role="meter" aria-label={libelle} aria-valuenow={Math.round(valeur)} aria-valuemin={0} aria-valuemax={Math.round(max)} style={{ '--p': p(valeur), ...(repere !== undefined && { '--r': p(repere) }) } as CSSProperties}>
+    <div className={`jauge ${classe}`.trim()} role="meter" aria-label={libelle} aria-valuenow={Math.round(valeur)} aria-valuemin={0} aria-valuemax={Math.round(max)} style={{ '--p': p(valeur), ...(repere !== undefined && { '--r': p(repere) }) } as CSSProperties}>
       <i />{repere !== undefined && <b />}
     </div>
   );

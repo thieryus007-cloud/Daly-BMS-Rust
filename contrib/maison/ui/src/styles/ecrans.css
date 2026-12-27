@@ -32,6 +32,35 @@ a.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
 .dehors-c .piece { background: transparent; box-shadow: none; border: 1.5px dashed var(--s-bordure); min-height: 0; }
 .sol { height: 4px; border-radius: 2px; background: var(--s-proc-arret); margin-left: 66px; }
 
+/* ── Flux d'énergie ────────────────────────────────────────────────────── */
+.flux { display: block; max-width: 100%; overflow: visible; }
+.flux a { cursor: pointer; outline-offset: 3px; }
+.flux .grain { offset-path: var(--d); offset-rotate: 0deg; animation: coule var(--t) linear var(--r) infinite; }
+.flux.arret .grain { animation-play-state: paused; }
+.flux .chevron { display: none; offset-path: var(--d); offset-distance: 50%; }
+@keyframes coule { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@media (prefers-reduced-motion: reduce) { .flux .grain { display: none; } .flux .chevron { display: block; } }
+
+/* ── Énergie ───────────────────────────────────────────────────────────── */
+.jauge.large { height: 10px; margin: 0; border-radius: 5px; } .jauge.large > i { border-radius: 5px; } .jauge.large > b { height: 16px; }
+.liste > .rang.paire { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+.liste > .rang.trace.muet { color: var(--s-texte-attenue); }
+.liste > .rang.appareil { grid-template-columns: minmax(0, 1fr) minmax(60px, 30%) 74px 64px; width: 100%; text-align: left; }
+button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-surface-2) 60%, transparent); }
+.deux-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.bandeau-info { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--m-solaire) 14%, var(--s-surface)); margin-bottom: 14px; }
+.puce.alarme { border: 1.5px solid var(--s-alarme-haute); }
+.defaut { color: var(--s-alarme-critique); font-weight: 600; }
+.synoptique { display: block; width: 100%; height: calc(100vh - 190px); min-height: 480px; border: 0; border-radius: var(--m-r-carte); background: var(--s-surface); }
+.liste > .rang.usage { grid-template-columns: 12px minmax(0, 1fr) auto 74px 38px; min-height: 44px; }
+.part { width: 38px; text-align: right; } .droite, .rang.usage > .tab { text-align: right; }
+.barre .jauge { margin: 0; }
+.partage { display: grid; grid-template-columns: 62px minmax(0, 1fr) 44px; gap: 10px; align-items: center; } .partage > :last-child { text-align: right; }
+.champ { color: inherit; text-decoration: none; gap: 10px; border-radius: 10px; outline-offset: 6px; }
+.feuille h2 { margin-bottom: 10px; } .feuille summary { cursor: pointer; font-weight: 600; font-size: 14px; min-height: 32px; }
+.boussole { flex: none; }
+.jauge-c { --c: var(--m-batterie); min-height: 10px; }
+
 /* ── Batterie ──────────────────────────────────────────────────────────── */
 .packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .pack { display: grid; gap: 12px; }
@@ -86,7 +115,9 @@ a.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
   .chiffres { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .chiffre { padding: 11px 12px 12px; } .chiffre .petit { font-size: 12px; line-height: 16px; } .chiffre.dispo { display: none; }
   .chiffre .val { font-size: 21px; line-height: 28px; } .chiffre .val small { font-size: 13px; }
-  .packs { grid-template-columns: minmax(0, 1fr); }
+  .packs, .deux-colonnes { grid-template-columns: minmax(0, 1fr); }
+  .liste > .rang.appareil { grid-template-columns: minmax(0, 1fr) 70px 58px; } .rang.appareil .barre { display: none; }
+  .liste > .rang.usage { grid-template-columns: 12px minmax(0, 1fr) auto 66px 38px; gap: 8px; }
   /* Tuile compacte : l'action passe dans le disque, le curseur prend toute la largeur. */
   .tuile { grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; padding: 10px; min-height: 64px; }
   .tuile .disque { width: 36px; height: 36px; }
@@ -94,8 +125,8 @@ a.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
   .tuiles.deux .inter { display: none; } .tuiles.deux .bas-tuile { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
   .tuiles.deux .tuile:has(.action) > .disque:first-child { display: none; } .tuiles.deux .action { order: -1; }
   .avenir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .avenir i { width: 9px; height: 9px; border-radius: 3px; }
-  .tel-seul { display: inline-flex; } .bascule { display: none; }
-  .outils-periode .segments, .outils-periode .navig { width: 100%; } .outils-periode .segments button { flex: 1; text-align: center; } .outils-periode .navig { justify-content: space-between; }
+  .tel-seul { display: inline-flex; } .tel-cache { display: none; } .bascule { display: none; }
+  .outils-periode .segments, .outils-periode .navig { width: 100%; } .outils-periode .segments button, .outils-periode .segments a { flex: 1; justify-content: center; text-align: center; } .droite-outils { width: 100%; flex-wrap: wrap; } .droite-outils > * { flex: 1; } .outils-periode .navig { justify-content: space-between; }
   .titre .segments { width: 100%; } .titre .segments button { flex: 1; text-align: center; padding: 0 8px; }
   .titre { flex-wrap: wrap; }
   .etage { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }

@@ -28,7 +28,8 @@ diffère de la maquette.
 | `Entete` | `titre`, `phrase`, `droite`, `surtitre` | un seul `h1` par écran |
 | `Carte` | `titre`, `lien`, `plus`, `ton`, `plate` | barrière d'erreur intégrée ; `plate` = sans fond |
 | `Segments` | `valeurs`, `actif`, `surChoix`, `libelle` | onglets Radix ; flèches gauche et droite ; mémorise le choix si `cle` est donnée (`localStorage`) |
-| `Feuille` | `titre`, `surtitre`, `icone`, `surFermeture` | dialogue Radix ; 440 px à droite, plein bas sur téléphone (glisser vers le bas la ferme) ; ouverte par `?appareil=` |
+| `Onglets` | `liste` (adresse, texte), `actif`, `libelle` | onglets d'un écran : de vrais liens ; trop large, la rangée défile et l'onglet actif vient au centre |
+| `Feuille` | `titre`, `surtitre`, `large`, `surFermeture` | dialogue Radix ; 440 px à droite (660 si `large`, pour un tableau), plein bas sur téléphone ; Échap, le fond et la croix la ferment, le focus revient où il était ; ouverte par l'adresse (`?appareil=`, `?champ=`, `?feuille=`). Glisser vers le bas pour la fermer : au lot 3a |
 | `Fenetre` | `titre`, `texte`, `action`, `danger` | confirmation ; le focus va sur l'action sans danger |
 | `Liste`, `Rang` | `icone`, `titre`, `sous`, `droite`, `vers` | rang entier cliquable s'il mène quelque part ; hauteur 52 |
 | `Vide` | `icone`, `texte`, `action` | quand une liste est vide : une phrase, jamais un cadre blanc |
@@ -156,7 +157,8 @@ sinon. Au clavier : Entrée ouvre une `Fenetre` de confirmation. Après l'envoi 
 | `Puce` | état court : « Prévision », « Calcul », « Manuel », « Brouillon » |
 | `Age` | « il y a 34 min », mis à jour toutes les 10 s par `useMaintenant(10000)` |
 | `Pourquoi` | liste chronologique : icône, phrase, heure (écran Confort et feuilles) |
-| `Bascule` | « Graphique / Tableau » pour tout graphique |
+| `AvecTableau` | un graphique, « Voir le tableau » dessous, et retour |
+| `Tableau` | nombres à droite, titre de ligne, total facultatif, bouton « Copier » ; défile dans son cadre |
 | `Nombre` | chiffres tabulaires, unité atténuée |
 
 `Jauge` porte `role="meter"` avec `aria-valuenow`, `aria-valuemin`, `aria-valuemax`.
@@ -260,6 +262,8 @@ s'écrivent : « C8 3,322 V · C16 3,310 V ». Survol : numéro et tension.
 ### `Empile` et `Cuve`
 
 `Empile` : une barre horizontale en parts, écart de 2 px, part minimale 3 px, légende en liste à côté.
+`Etincelle` : la petite courbe d'une carte, en SVG (sans ECharts), de minuit à minuit, sans axe ; le
+nombre est écrit dans la carte.
 `Cuve` : dégradé chaud en haut, température au centre, repère de la consigne ; de 20 à 70 °C.
 
 ---
@@ -285,10 +289,13 @@ Pour les courbes longues et les barres (feuilles, Énergie). Chargé à la deman
 | Hauteur | 172 dans une carte étroite, 260 en pleine largeur |
 
 **`Courbe`** `{points, heures, fond?, reperes?}` : `useHistorique`, une couleur par point, `fond` =
-périodes ombrées (« chauffe »), `reperes` = lignes horizontales nommées (« relance sous 16° »).
+périodes ombrées (« chauffe »), `reperes` = lignes horizontales nommées (« relance sous 16° »). `Courbes`
+dessine de même des valeurs déjà lues (soleil mesuré et prévu).
 
 **`BarresJour`** `{jours, series}` : production à gauche, consommation empilée à droite, par jour ; jour
-en cours à 62 % d'opacité ; valeurs au-dessus si le pas dépasse 62 px ; appui sur un jour : sa page.
+en cours à 62 % d'opacité ; valeurs au-dessus si le pas dépasse 62 px ; appui sur un jour : sa page. Un
+jour passé sans relevé est tramé, « Pas de relevé ». Dans le même fichier : `MinMax` (segment du plus bas au
+plus haut, par jour) et `Barres` (une seule série).
 
 **Vue « Tableau »** : une ligne par instant (au plus 96) ou par jour, mêmes colonnes, chiffres
 alignés à droite, bouton « Copier ». C'est elle que lisent les lecteurs d'écran.
