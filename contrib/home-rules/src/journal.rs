@@ -294,12 +294,13 @@ impl Journal {
     }
 
     /// Lignes résumées de `[debut, fin[` (ms Unix) pour les bilans, dans l'ordre : type du
-    /// déclencheur, écart (`sortie.ecart`, s'il est booléen), actions, erreur et note.
+    /// déclencheur, bloc d'un programme, écart (`sortie.ecart`, s'il est booléen), actions, erreur
+    /// et note.
     pub fn lignes_bilan(&self, automatisme: Option<&str>, debut: i64, fin: i64) -> Vec<crate::bilan::Ligne> {
         let c = self.c();
         let sql = "SELECT ts, automatisme, json_extract(declencheur, '$.type'),
                           CASE json_type(sortie, '$.ecart') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END,
-                          actions, erreur, note
+                          actions, erreur, note, json_extract(declencheur, '$.bloc')
                    FROM executions WHERE (?1 IS NULL OR automatisme = ?1) AND ts >= ?2 AND ts < ?3 ORDER BY id";
         let Ok(mut st) = c.prepare(sql) else { return Vec::new() };
         let lignes = st.query_map(params![automatisme, debut, fin], |r| {
@@ -308,6 +309,7 @@ impl Journal {
                 ts: r.get(0)?,
                 automatisme: r.get(1)?,
                 type_declencheur,
+                bloc: r.get::<_, Option<String>>(7).ok().flatten(),
                 ecart: r.get::<_, Option<i64>>(3)?.map(|e| e == 1),
                 actions: r.get::<_, String>(4).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null),
                 erreur: r.get(5)?,

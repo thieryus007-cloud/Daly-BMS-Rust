@@ -2010,6 +2010,20 @@ impl Runtime {
         }
     }
 
+    /// Lignes du journal pour un bilan, sans l'`ecart` des blocs `DecisionTable` qui ne
+    /// comparent pas à energy-manager (`bilan::blocs_sans_comparaison`).
+    fn lignes_bilan(&self, automatisme: Option<&str>, debut: i64, fin: i64) -> Vec<bilan::Ligne> {
+        let mut lignes = self.journal.lignes_bilan(automatisme, debut, fin);
+        let blocs: HashSet<String> = self
+            .auts
+            .values()
+            .filter(|x| automatisme.is_none_or(|a| a == x.a.meta.id))
+            .flat_map(|x| bilan::blocs_sans_comparaison(&x.a.contenu["programme"]))
+            .collect();
+        bilan::sans_ecarts_de(&mut lignes, &blocs);
+        lignes
+    }
+
     /// Verdict d'observation d'un brouillon de l'IA encore en observation, sur toute son
     /// observation (14 jours au plus, la durée du journal).
     fn observation_brouillon(&self, m: &automatisme::Meta) -> Option<(bilan::Verdict, String, bilan::Stats)> {
@@ -2019,7 +2033,7 @@ impl Runtime {
         }
         let fin = maintenant_ms();
         let debut = b.cree_ms.max(fin - 14 * 86_400_000);
-        let s = bilan::stats(&self.journal.lignes_bilan(Some(&m.id), debut, fin)).remove(&m.id).unwrap_or_default();
+        let s = bilan::stats(&self.lignes_bilan(Some(&m.id), debut, fin)).remove(&m.id).unwrap_or_default();
         let (v, r) = bilan::verdict(&s);
         Some((v, r, s))
     }
@@ -2083,15 +2097,20 @@ impl Runtime {
                 if debut >= fin {
                     return Err(ErreurApi::new(422, "« debut » doit précéder « fin »"));
                 }
-                let st = bilan::stats(&self.journal.lignes_bilan(None, debut, fin));
+                let st = bilan::stats(&self.lignes_bilan(None, debut, fin));
                 let fiches: Vec<bilan::Fiche> = self
                     .auts
                     .values()
-                    .map(|x| bilan::Fiche {
-                        id: x.a.meta.id.clone(),
-                        etat: x.a.meta.etat.nom().to_string(),
-                        prioritaire: x.a.meta.prioritaire,
-                        verdict: self.observation_brouillon(&x.a.meta).map(|(v, r, _)| (v, r)),
+                    .map(|x| {
+                        let appareils = programme::appareils_decisions(&x.a.contenu["programme"], &x.a.meta);
+                        bilan::Fiche {
+                            id: x.a.meta.id.clone(),
+                            etat: x.a.meta.etat.nom().to_string(),
+                            prioritaire: x.a.meta.prioritaire,
+                            verdict: self.observation_brouillon(&x.a.meta).map(|(v, r, _)| (v, r)),
+                            publie: !appareils.is_empty(),
+                            publiee_ms: appareils.into_iter().filter_map(|a| self.decisions.get(&(x.a.meta.id.clone(), a)).copied()).max(),
+                        }
                     })
                     .collect();
                 let brouillons: Vec<Value> = fiches
@@ -2100,7 +2119,7 @@ impl Runtime {
                     .collect();
                 Ok(json!({
                     "debut": debut, "fin": fin, "automatismes": st, "brouillons": brouillons,
-                    "texte": bilan::texte(&fiches, &st),
+                    "texte": bilan::texte(&fiches, &st, fin),
                 }))
             }
             Requete::Historique { objet, cle, debut, fin, limite } => {
