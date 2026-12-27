@@ -172,7 +172,7 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 |---|---|
 | Documents, maquette, références de code | prêts |
 | Lot 0 : service, contrat, banc | **en service** sur le Pi5, port 8100 (`0cb0231`) ; page « Plus » seulement |
-| Lot 1 : Accueil | calculs et sujets prêts, conformes à `reference_calculs.py` ; écran en cours |
+| Lot 1 : Accueil | écrit et vérifié au banc (calme, nuit, alarme, dégradé ; 360 à 1 920 px ; 81,6 Ko sur 120 ; alarme à l’écran en 3,9 s) ; installation sur le Pi5 en cours |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
 Branche `feat/maison`. Commandes vers les appareils : coupées (`[commandes] actives = false`) jusqu'au lot 3a.

@@ -18,7 +18,7 @@
   content: ""; position: absolute; top: 5px; width: 44px; height: 28px; border-radius: 14px; background: var(--m-marche-fond); z-index: 0;
 }
 .rail a svg, .bas a svg { position: relative; z-index: 1; }
-.rail a .pastille-n { position: absolute; top: 2px; right: 12px; z-index: 2; }
+.rail a .pastille-n, .bas a .pastille-n { position: absolute; top: 2px; left: calc(50% + 12px); z-index: 2; }
 .pastille-n {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--s-alarme-haute); color: var(--m-sur-alarme);
   font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
@@ -34,6 +34,7 @@ main { padding: 24px 28px 48px; max-width: 1560px; width: 100%; margin: 0 auto; 
 
 .entete { display: flex; align-items: flex-end; gap: 24px; margin: 4px 0 20px; }
 .entete h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 640; letter-spacing: -.022em; text-wrap: balance; }
+.entete .critique > svg { color: var(--s-alarme-critique); width: 34px; height: 34px; flex: none; }
 .entete p { margin: 6px 0 0; color: var(--s-texte-attenue); max-width: 68ch; }
 .entete .dehors { margin-left: auto; text-align: right; white-space: nowrap; }
 .entete .dehors b { font-size: 26px; line-height: 30px; font-weight: 600; letter-spacing: -.02em; }

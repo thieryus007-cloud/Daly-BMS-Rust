@@ -131,6 +131,13 @@ impl Maison {
         self.amonts.read().unwrap().preferences.clone()
     }
 
+    /// Préférences vues par les pages : à défaut de choix (version 0), les favoris de la configuration.
+    pub fn preferences_ou_defaut(&self) -> Preferences {
+        let mut p = self.preferences();
+        p.entry("favoris".into()).or_insert_with(|| crate::preferences::Preference { version: 0, valeur: json!(self.config.maison.favoris) });
+        p
+    }
+
     pub fn poser_preferences(&self, p: Preferences) {
         self.amonts.write().unwrap().preferences = p;
         self.publier("registre");
@@ -249,6 +256,10 @@ impl Maison {
         }
     }
 
+    fn sans_jour(&self) -> bool {
+        self.amonts.read().unwrap().jour.is_none()
+    }
+
     fn muettes(&self) -> bool {
         !self.amonts.read().unwrap().muettes.is_empty()
     }
@@ -259,9 +270,9 @@ impl Maison {
 
     /// Agrégats : jours finis au passage de minuit, jour en cours toutes les 5 min si un écran est ouvert.
     pub async fn tenir_energie(self: Arc<Self>) {
-        let mut prochain = 0;
+        let (mut prochain, mut essai) = (0, 0);
         loop {
-            tokio::time::sleep(Duration::from_secs(10)).await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
             let ts = maintenant_ms();
             if ts >= prochain && self.prete() {
                 prochain = match energie::rattraper(&self.amont, &self.base, &self.config.maison.energie, self.config.amont.jours_brut).await {
@@ -275,8 +286,9 @@ impl Maison {
                     }
                 };
             }
-            if self.magasin.pages() > 0 {
-                let _ = self.jour_en_cours().await;
+            // Prêt avant la première page, puis tenu à jour tant qu'une page est ouverte.
+            if self.prete() && ts >= essai && (self.magasin.pages() > 0 || self.sans_jour()) {
+                essai = if self.jour_en_cours().await.is_ok() { ts } else { ts + 30_000 };
             }
         }
     }

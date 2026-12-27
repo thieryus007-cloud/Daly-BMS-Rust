@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { direct, useLien, useMaintenant } from '../crochets';
+import { direct, useLien, useMaintenant, useSujet } from '../crochets';
 import { ECRANS, ecranDe, Lien, useRoute, type Ecran } from '../routes';
 import { Icone } from './Icone';
 
@@ -40,12 +40,15 @@ function Bandeau() {
 export function Cadre({ children }: { children: ReactNode }) {
   const { chemin } = useRoute(), actif = ecranDe(chemin);
   // Suivi par tout écran : la liaison existe donc partout, même sur une page sans donnée.
-  useEffect(() => direct.suivre('alarmes'), []);
+  const alarmes = useSujet('alarmes')?.resume.a_traiter ?? 0;
   const entree = (e: Ecran, premierDuBas = false) => (
     <Lien key={e.chemin} vers={e.chemin} className={premierDuBas ? 'en-bas' : undefined} aria-current={e === actif ? 'page' : undefined}>
       <Icone nom={e.icone} /><span>{e.titre}</span>
+      {alarmes > 0 && e === porteur && <b className="pastille-n" title={`${alarmes} à traiter`}>{alarmes}</b>}
     </Lien>
   );
+  // La pastille va à l'écran Alarmes, à défaut à l'Accueil qui les montre.
+  const porteur = ECRANS.find((e) => e.chemin === '/alarmes') ?? ECRANS[0];
   const bas = ECRANS.filter((e) => e.rail === 'bas');
   return (
     <div className="app">

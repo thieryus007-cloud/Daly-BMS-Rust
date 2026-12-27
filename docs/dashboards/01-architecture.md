@@ -162,6 +162,7 @@ reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-progra
 intermittents = ["matter:6"]     # souvent coupée à l'interrupteur : jamais une anomalie
 favoris = ["matter:2", "matter:7", "toshiba:Shorai-32", "lg:chauffe-eau", "musique:enceinte", "matter:21"]
 masques = []
+hors_piece = ["matter:20"]       # sa température n'est jamais celle de sa pièce
 capacite_wh = 66500
 reserve_pct = 20
 # … noms courts, champs solaires, usages : tables du document 02, § 3, 4 et 6

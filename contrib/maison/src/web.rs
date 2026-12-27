@@ -49,7 +49,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/direct/{id}/sujets", post(sujets))
         .route("/etat", get(etat))
         .route("/instantane", get(instantane))
-        .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences()) }))
+        .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences_ou_defaut()) }))
         .route("/preferences/{cle}", put(ecrire_preference))
         .route("/energie/jours", get(energie_jours));
     Router::new()
@@ -287,6 +287,8 @@ mod tests {
     async fn ecritures_protegees_et_preferences() {
         let (b, m, c) = service("ecritures").await;
         let u = format!("{b}/api/v1/maison/preferences/favoris");
+        let defaut: Value = c.get(format!("{b}/api/v1/maison/preferences")).send().await.unwrap().json().await.unwrap();
+        assert_eq!(defaut["favoris"], json!({"version": 0, "valeur": m.config.maison.favoris}), "à défaut, ceux de la configuration");
         let corps = json!({"version": 0, "valeur": ["matter:2"]});
         assert_eq!(c.put(&u).json(&corps).send().await.unwrap().status(), 403, "sans en-tête");
         assert_eq!(c.put(&u).header("x-santuario", "1").header("origin", "http://ailleurs").json(&corps).send().await.unwrap().status(), 403);

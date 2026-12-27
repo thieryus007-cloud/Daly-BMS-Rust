@@ -20,6 +20,15 @@ export function usePoint(id: string): Valeur | undefined {
   useEffect(() => direct.suivre('points'), []);
   return useSyncExternalStore(useCallback((f) => direct.ecouter(`p:${id}`, f), [id]), () => direct.point(id));
 }
+/** Plusieurs points d'un même appareil ; la fonction rendue lit la dernière valeur de chacun. */
+export function usePoints(objet: string, cles: string[]): (cle: string) => Valeur | undefined {
+  useEffect(() => direct.suivre('points'), []);
+  const ids = cles.map((c) => `${objet}/${c}`), liste = ids.join(',');
+  const abonner = useCallback((f: () => void) => { const fins = liste.split(',').map((i) => direct.ecouter(`p:${i}`, f)); return () => fins.forEach((x) => x()); }, [liste]);
+  // Une chaîne : même contenu, même référence.
+  useSyncExternalStore(abonner, () => JSON.stringify(ids.map((i) => direct.point(i) ?? null)));
+  return (c) => direct.point(`${objet}/${c}`);
+}
 export function useObjet(id: string): Objet | undefined { return useSujet('registre')?.objets.find((o) => o.id === id); }
 export function useLien(): EtatLien { return useSyncExternalStore(useCallback((f) => direct.ecouter('etat', f), []), () => direct.etat); }
 

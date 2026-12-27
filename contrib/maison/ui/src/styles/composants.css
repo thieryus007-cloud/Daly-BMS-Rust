@@ -3,9 +3,12 @@
 .traiter .item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; }
 .traiter .item + .item { border-top: 1px solid var(--s-bordure); }
 .traiter .item > svg { color: var(--c); margin-top: 1px; }
+.suite { margin-top: 4px; min-height: 40px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 
 .btn { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--s-surface-2); border: 1px solid var(--s-bordure); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+a.btn { color: inherit; text-decoration: none; }
+a.btn.plein { color: var(--m-marche-encre); }
 .btn:hover { border-color: var(--s-proc-normal); }
 .btn.plein { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; }
 .btn.danger { background: var(--s-alarme-critique); color: var(--m-sur-critique); border-color: transparent; }
@@ -17,6 +20,11 @@
 .chiffre .cle { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
 .chiffre .val { font-size: 30px; line-height: 38px; font-weight: 620; letter-spacing: -.025em; white-space: nowrap; }
 .chiffre .val small { font-size: 16px; font-weight: 550; letter-spacing: 0; color: var(--s-texte-attenue); margin-left: 3px; }
+.chiffre.perime { background: repeating-linear-gradient(135deg, var(--s-surface) 0 8px, color-mix(in srgb, var(--s-qualite-perimee) 9%, var(--s-surface)) 8px 16px); }
+/* « À économiser » tient dans le bloc à toute largeur. */
+.chiffre.dispo { container-type: inline-size; }
+.chiffre.dispo .val { font-size: min(30px, 15cqw); }
+a.chiffre { color: inherit; text-decoration: none; }
 .jauge { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c) 20%, transparent); margin-top: 8px; position: relative; }
 .jauge > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--c); border-radius: 3px; }
 .jauge > b { position: absolute; top: -3px; height: 12px; width: 2px; background: var(--s-texte); left: var(--r); }
@@ -68,6 +76,13 @@
 
 /* ── Règle thermique ───────────────────────────────────────────────────── */
 .thermo svg { display: block; width: 100%; overflow: visible; touch-action: none; }
+
+/* ── Conseil ───────────────────────────────────────────────────────────── */
+.conseil { display: grid; gap: 10px; }
+.conseil ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.fermer { width: 40px; height: 40px; margin: -10px -10px -10px auto; border-radius: 12px; display: grid; place-items: center; color: var(--s-texte-attenue); }
+.fermer:hover { color: var(--s-texte); background: var(--s-surface-2); }
+.fermer svg { width: 18px; height: 18px; }
 
 /* ── Listes ────────────────────────────────────────────────────────────── */
 .liste { display: grid; }

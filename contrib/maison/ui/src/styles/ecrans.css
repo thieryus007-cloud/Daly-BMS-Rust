@@ -1,8 +1,8 @@
 /* ── Ruban du jour ─────────────────────────────────────────────────────── */
 .ruban svg, .kiosque svg[role] { display: block; width: 100%; overflow: visible; }
 [data-dessin] { position: relative; }
+.ruban svg { touch-action: pan-y; outline-offset: 4px; }
 .bulle { position: absolute; top: 6px; width: 164px; padding: 10px 12px; border-radius: 12px; background: var(--s-surface); box-shadow: var(--m-ombre-feuille), 0 0 0 1px var(--s-bordure); font-size: 13px; line-height: 20px; pointer-events: none; display: grid; gap: 3px; z-index: 3; }
-.bulle[hidden] { display: none; }
 .bulle i { width: 9px; height: 9px; border-radius: 3px; }
 .legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; line-height: 16px; color: var(--s-texte-attenue); margin-top: 10px; }
 .legende span { display: inline-flex; align-items: center; gap: 6px; }
@@ -11,7 +11,7 @@
 .legende i.carre { height: 10px; width: 10px; border-radius: 3px; }
 
 /* ── Coupe de la maison ────────────────────────────────────────────────── */
-.coupe { display: grid; gap: 6px; }
+.coupe { display: grid; gap: 6px; container: coupe / inline-size; }
 .etage { display: grid; grid-template-columns: 60px minmax(0, 1fr) 116px; gap: 6px; }
 .etage .niveau { font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); align-self: center; }
 .pieces { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
@@ -19,7 +19,7 @@
   position: relative; min-height: 74px; padding: 9px 10px; border-radius: 10px; background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure);
   display: grid; align-content: space-between; text-decoration: none; color: inherit; min-width: 0; transition: box-shadow .15s;
 }
-.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
+a.piece:hover { box-shadow: inset 0 0 0 1.5px var(--s-proc-normal); }
 .piece .nom { font-size: 12px; line-height: 16px; font-weight: 600; }
 .piece .bas-piece { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; line-height: 18px; min-height: 18px; }
 .piece svg { width: 15px; height: 15px; color: var(--s-texte-attenue); }
@@ -61,12 +61,17 @@
   main { padding: 20px 20px 48px; }
   .g-8, .g-4, .g-6, .g-5, .g-7 { grid-column: span 12; }
   .g-3 { grid-column: span 6; }
-  .chiffre.dispo .val { font-size: 25px; } .chiffre { padding: 14px 14px 16px; }
+  .chiffre { padding: 14px 14px 16px; }
   .piece { padding: 9px 8px; }
   .accueil > .pile { display: contents; }
   .accueil > .pile > * { grid-column: span 12; }
 }
 /* ── Téléphone ─────────────────────────────────────────────────────────── */
+/* Coupe étroite (tablette, petit portable) : six pièces par étage, noms entiers. */
+@media (min-width: 768px) { @container coupe (max-width: 740px) {
+  .etage { grid-template-columns: 50px minmax(0, 1fr) 88px; gap: 5px; } .pieces { gap: 5px; }
+  .piece { padding: 9px 5px; } .piece .nom { font-size: 11.5px; letter-spacing: -.01em; } .piece .bas-piece { gap: 4px; font-size: 12.5px; }
+} }
 @media (max-width: 767px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }

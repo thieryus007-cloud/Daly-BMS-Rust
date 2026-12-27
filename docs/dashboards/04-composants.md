@@ -185,7 +185,7 @@ La journée d'un coup d'œil : soleil et maison en haut, batterie au milieu, usa
 
 Différences avec la maquette :
 - **Aujourd'hui** : domaine de minuit à minuit ; **48 h** : de maintenant − 12 h à maintenant + 36 h,
-  avec un filet et « demain » à minuit.
+  avec un filet à chaque minuit : « demain » au prochain, « 0 h » aux autres.
 - Les puissances se dessinent à `ts − 7 min 30`, le SOC à `ts` (02 § 1). Le trait passé rejoint la valeur
   directe (`synthese.energie`) à « maintenant », et le trait prévu en repart.
 - Une valeur `null` coupe le trait. Un trou ne se relie jamais.

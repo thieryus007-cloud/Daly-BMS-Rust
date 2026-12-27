@@ -5,16 +5,19 @@ import type { NomIcone } from './composants/Icone';
 
 export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 'haut' | 'bas'; barre?: boolean; page: ComponentType | LazyExoticComponent<ComponentType> }
 export const ECRANS: Ecran[] = [
+  { chemin: '/', titre: 'Accueil', icone: 'house', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Accueil')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },
   { chemin: '/composants', titre: 'Composants', icone: 'gauge', page: lazy(() => import('./ecrans/Composants')) },
 ];
-const PREMIER = '/plus';
 
 /** Écran d'une adresse : le plus long chemin qui la commence, sur un nom entier. */
 export function ecranDe(chemin: string, ecrans: Ecran[] = ECRANS): Ecran | undefined {
-  const c = chemin === '/' && !ecrans.some((e) => e.chemin === '/') ? PREMIER : chemin.replace(/(.)\/+$/, '$1');
+  const c = chemin.replace(/(.)\/+$/, '$1');
   return ecrans.filter((e) => c === e.chemin || (e.chemin !== '/' && c.startsWith(`${e.chemin}/`))).sort((a, b) => b.chemin.length - a.chemin.length)[0];
 }
+
+/** Un lien ne mène qu'à un écran livré, à cette adresse précise ou à une page d'un écran qui en a. */
+export const livre = (vers: string) => vers.startsWith('/') && ecranDe(new URL(vers, 'http://x').pathname) !== undefined;
 
 const ecouteurs = new Set<() => void>();
 const abonner = (f: () => void) => { ecouteurs.add(f); return () => { ecouteurs.delete(f); }; };

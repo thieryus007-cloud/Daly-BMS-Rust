@@ -51,7 +51,9 @@ fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Ener
         let pv: Vec<f64> = x["futur"]["pv"]["p50"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
         centieme(deja + calcul::production_restante(&ts, &pv, s, horloge::bornes(horloge::jour(maintenant)).1))
     });
-    let jour = |cle: &str| a.jour.as_ref().and_then(|j| j.valeurs.get(cle).copied().flatten()).map(centieme);
+    // Après minuit, les totaux de la veille ne valent plus rien.
+    let du_jour = a.jour.as_ref().filter(|j| j.jour == horloge::jour(maintenant).to_string());
+    let jour = |cle: &str| du_jour.and_then(|j| j.valeurs.get(cle).copied().flatten()).map(centieme);
 
     // Une prise absente ou périmée compte pour 0.
     let somme = |objets: &[&str]| objets.iter().filter_map(|o| nombre(p, o, "power_w")).reduce(|a, b| a + b);
