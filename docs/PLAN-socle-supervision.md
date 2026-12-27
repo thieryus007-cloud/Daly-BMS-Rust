@@ -18,13 +18,14 @@ production du Pi5.
 > La phase 0 est faite (`docs/contrats-socle.md`, crate `crates/socle`), les phases 1, 2, 3,
 > 4-5 et 7 sont en production, la phase 6 active pour les Shorai, le chauffe-eau et le
 > lave-linge, les outils de brouillon et de simulation de la phase 8 en production, les six
-> automatismes et les cinq règles d'alerte rédigés par l'IA actifs (§ 6, « État de la phase … » ; critères de sortie vérifiables à
-> partir du 31/12 pour la phase 3 et du 08/01 pour les phases 4-5) : poursuis la phase 6 (relevé
-> de l'observation, puis bascule sur décision de l'utilisateur ; ensuite prises Matter) ou la
-> phase 8 (relevé des brouillons, activés par l'utilisateur ; assistant
-> intégré), en t'appuyant
-> sur ces contrats. Les
-> décisions du § 7 sont prises.
+> automatismes et les cinq règles d'alerte rédigés par l'IA actifs, les étapes 9.0 à 9.4 en
+> service avec leur essai de retour (§ 6, « État de la phase … »). Il reste les relevés
+> datés (commandes : `docs/TRANSITION-home-rules.md` § 7) : phase 3 à partir du 31/12 ;
+> phases 6 et 9, 7 jours actifs sans écart durable, vers le 02/01 ; phases 4-5 le 08/01, avec
+> la décision sur le biais du P50 du PV (« État des phases 4 et 5 »). L'assistant intégré
+> attend le crédit Anthropic ; lieux, prises Matter, canaux 2-3 de B1 et autres choix de
+> l'utilisateur ne sont pas nécessaires pour le moment (utilisateur, 27/12). Appuie-toi sur
+> ces contrats. Les décisions du § 7 sont prises.
 > Respecte les règles de travail du § 8. Avant chaque étape, annonce le résultat attendu ;
 > toute mise en production, tout push et toute OTA attendent mon accord explicite.
 
@@ -460,9 +461,10 @@ car il republie chaque seconde son dernier relevé). Son tableau de bord donne l
 sources au pied du menu et un badge mesurée / périmée sur les cartes BMS, ET112, Tasmota,
 Shelly et ATS (§ 3 des contrats). Le Shelly Pro 2PM ne publie sur le broker du Cerbo GX
 (relayé vers le Pi) qu'au changement : daly-bms-server republie son dernier relevé toutes les
-30 s sous `santuario/shelly/1/…`, décrit par l'objet `shelly:1` (canaux 1 et 2). Reste : lieux
-à choisir pour 8 appareils (3 capteurs BLE, Matter 20, 22, 23, 24, 26), les 16 objets de
-daly-bms-server et `shelly:1`, dans la fiche de l'appareil ; les grandeurs sans dimension
+30 s sous `santuario/shelly/1/…`, décrit par l'objet `shelly:1` (canaux 1 et 2). Sans lieu
+(choix non nécessaire pour le moment, utilisateur, 27/12) : 8 appareils (3 capteurs BLE,
+Matter 20, 22, 23, 24, 26), les 16 objets de daly-bms-server et `shelly:1`, à régler dans la
+fiche de l'appareil le moment venu ; les grandeurs sans dimension
 (comptes, états 0/1) n'ont pas d'unité.
 
 L'historique de daly-bms-server commence le 22/12 vers 08:50 (base sur l'eMMC depuis
@@ -761,7 +763,8 @@ Suite, sur décision de l'utilisateur après le relevé de l'observation :
 - puis prises Matter non protégées, une par une (§ 5.5) : appareils branchés et seuils à
   fixer avec l'utilisateur (P1 `matter:22`, P2 `matter:23`, P4 `matter:24`, d'autres prises à
   venir) : en attente, ces prises n'ont pour le moment rien à mesurer (utilisateur, 26/12 ;
-  P1 et P4 n'ont jamais consommé, P2 0,15 kWh depuis sa mise en service). Pré-listes de la page Automatismes (fenêtre « Nouveau » : modèle, reprendre un
+  P1 et P4 n'ont jamais consommé, P2 0,15 kWh depuis sa mise en service ; décisions non
+  nécessaires pour le moment, utilisateur, 27/12). Pré-listes de la page Automatismes (fenêtre « Nouveau » : modèle, reprendre un
   automatisme en place, besoin proposé calculé en direct ; TRANSITION-home-rules.md § 6 item 8)
   et de la page Alertes (alertes.md § 14.7).
 

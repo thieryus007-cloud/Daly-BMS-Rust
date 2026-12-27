@@ -117,7 +117,7 @@ Retour arrière complet : `sudo systemctl disable --now home-rules` (rien d'autr
 | `bouton-chambre` | **actif** | BILRESA `matter:5` → `matter:2` | appui | bouton 1 marche/arrêt ; bouton 2 éteint les lampes de la pièce de la lampe (`zone = {{ objets.lampe.lieu }}`) |
 | `bouilloire-programme` (A3) | **actif** (depuis le 23/12 08:33 UTC ; version 73) | bouilloire `matter:21` | programme : `power_w` au-dessus du curseur « Seuil de chauffe » (1000 W) tenu pendant le curseur « Délai avant coupure » (5 min, `OnDelayP`) et au-dessus du curseur « réglage puissance » (1300 W) à ce moment → `off` ; impulsion du curseur « Attente avant rallumage » (5 min, `OneShotP`) → `on` à sa fin ; affichages : graphe et valeur de la puissance, voyants « En chauffe », « Coupure demandée », « Attente du rallumage » | coupe la prise après 5 min de chauffe, la rallume 5 min plus tard (demande de l'utilisateur du 23/12 : le temps de revenir couper la bouilloire, sans cycle de chauffe inutile) ; coupe aussi si la puissance passe 1300 W plus tard sans redescendre sous 1000 W. Délai et impulsion repris après un redémarrage (état des blocs) |
 | `bouilloire-arret` (ancien A3, graphe) | inactif | bouilloire `matter:21` | `power_w` > 1000 pendant 300 s ; minuterie `rallumer` | remplacé par `bouilloire-programme` : son déclencheur tenu garde la valeur du franchissement, son test « > 1300 W » portait donc sur le premier relevé au-dessus de 1000 W (sous 1300 W au début d'une chauffe : pas de coupure) ; gardé pour retour arrière |
-| `lave-linge-fin` (A4, graphe) | inactif (version 110) | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | message de fin repris par `lave-linge-programme` ; gardé pour retour arrière |
+| `lave-linge-fin` (A4, graphe) | **actif** depuis le 27/12 08:21 UTC (choix de l'utilisateur) | lave-linge `matter:3` | `power_w` > 50 ; `power_w` < 3 pendant 180 s | message de fin, en plus de celui de `lave-linge-programme` : deux messages par cycle, voulu (utilisateur, 27/12) |
 | `lave-linge-programme` | **actif** (version 109) | lave-linge `matter:3` ; plan `santuario/plan/lave-linge` | programme continu | bloc `Plan` (fenêtre de départ conseillée), verrou « cycle en cours » (`FlipFlopP` : plus de 50 W ; moins de 3 W pendant 3 min, trois curseurs), table `lave-linge-conseil` version 60 : situation (cycle dans ou hors du créneau conseillé, départ conseillé, attente, pas de conseil) journalisée avec le texte du plan ; bloc `Notification` : « 🧺 Lave-linge : départ conseillé maintenant (créneau …). » à l'ouverture du créneau, machine à l'arrêt, au plus une fois par intervalle du curseur (12 h) ; bloc `Notification` « Fin de cycle » : « 🧺 Lave-linge : cycle terminé. » à la retombée du verrou (front descendant : 3 min sous 3 W après plus de 50 W) ; affichages : graphe et valeur de la puissance, voyants « Cycle en cours », « Créneau conseillé ouvert », « Départ conseillé maintenant » (créneau ouvert et machine à l'arrêt : blocs `Not` et `And`), situation, texte du plan ; conseil seulement, la prise n'est pas commandée |
 | `lave-linge-conseil` | inactif (table de `lave-linge-programme`) | idem | — | 7 cas de test |
 | `presence-sdb2` (A5) | **actif** | présence `matter:11`, éclairage SDB2 `matter:7` | `occupied` = true ; `occupied` = false pendant 900 s | allume si `illuminance_lx` < 30 (toujours vrai : capteur à 0 lx), éteint après 15 min sans présence, la nuit comprise (choix de l'utilisateur) |
@@ -552,8 +552,9 @@ trace), moyennes recalculées toutes les 30 s.
 
 1. **Relevé des automatismes actifs** (A3 = `bouilloire-programme`, A5, A6) : chaque `off`
    envoyé au bon moment, aucun refus inattendu ; pour A3, chaque coupure suivie d'un `on` 300 s
-   après, y compris une chauffe dont le premier relevé est sous 1300 W. Lave-linge : un seul
-   « cycle terminé » par cycle, envoyé par `lave-linge-programme` (bloc « Fin de cycle »).
+   après, y compris une chauffe dont le premier relevé est sous 1300 W. Lave-linge : deux
+   messages « cycle terminé » par cycle, l'un de `lave-linge-programme` (bloc « Fin de
+   cycle »), l'autre de `lave-linge-fin` (voulu par l'utilisateur, 27/12).
 2. **Chauffe-eau en parallèle** : après 3 à 7 jours, part d'« identique » et écarts expliqués
    par les simplifications (PROPOSITION § 2) ; un écart inexpliqué = graphe à corriger ou
    comportement d'`energy-manager` à éclaircir.
@@ -587,7 +588,7 @@ trace), moyennes recalculées toutes les 30 s.
    depuis le 23/12 08:32 UTC.
 4. Liaisons des autres boutons : B2 vert → Éclairage SDB2 et B3 rouge → Lumière Viviana
    (décision de l'utilisateur du 25/12), `molette-b2-canal1` et `molette-b3-canal1`
-   actifs (§ 3.2) ; B1 canaux 2-3 : choix de l'utilisateur, dans l'éditeur.
+   actifs (§ 3.2) ; B1 canaux 2-3 : sans liaison, choix non nécessaire pour le moment (utilisateur, 27/12).
 5. Étape 6 du plan — **consommations** : les données d'énergie sont dans le catalogue (§ 3.5) ;
    prises non essentielles P1 `matter:22`, P2 `matter:23`, P4 `matter:24` (cochées le
    25/12) ; délestage et surplus se créent depuis la pré-liste (item 8), seuils à régler avec
