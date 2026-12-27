@@ -65,7 +65,7 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
         "lave_linge": creneaux(&p["lave_linge"]), "prechauffage": creneaux(&p["shorai"]),
         "resume": {
             "soc_min_pct": r["soc_min_pct"].as_f64().map(dixieme)?, "soc_min_ts": ts[soc.iter().position(|x| *x == bas)?] * 1000, "perdu_kwh": r["ecrete_kwh"].as_f64()?, "chauffe_kwh": r["chauffe_kwh"].as_f64()?,
-            "cout_eur": r["cout_eur"].as_f64()?, "sous_reserve": r["sous_reserve"].as_bool()?,
+            "cout_eur": r["cout_eur"].as_f64()?, "eur_kwh": p["parametres"]["eur_kwh"].as_f64(), "sous_reserve": r["sous_reserve"].as_bool()?,
         },
         "jours": jours,
     }))

@@ -454,7 +454,9 @@ watts, vus autrement) :
 | AC-1 | MultiPlus | climatisation (tasmota 1), Général (3), AC-4 (4), eau chaude (6) |
 | AC-2 | Inverter RS | terrasse (2), 5, 8, 9, 10, et les DEYE (7) |
 
-« Non mesuré » d'un réseau = puissance de l'onduleur − somme de ses départs, jamais sous 0.
+« Non mesuré » d'un réseau = puissance de l'onduleur − somme de ses départs, jamais sous 0. Sur AC-2, le
+départ des DEYE produit au lieu de consommer : sa puissance s'ajoute. Le service l'ajoute à
+`reseaux.departs` (`reste:1`, `reste:2`, qualité `estimee`).
 `tasmota:1` et `tasmota:6` n'ont pas d'objet à eux : ils portent `toshiba:budget` et
 `lg:chauffe-eau`.
 
@@ -643,7 +645,7 @@ rendre à l'identique pour acquitter.
 |---|---|
 | `chauffe` | quarts de `chauffe_w` > 0, réunis |
 | `lave_linge`, `prechauffage` | `HR:/api/v1/plan/energie#/lave_linge`, `HR:/api/v1/plan/energie#/shorai` ; `economise_wh` = `ecretage_evite_wh` |
-| `resume.*` | `HR:/api/v1/plan/energie#/resume/soc_min_pct`, `ecrete_kwh`, `chauffe_kwh`, `cout_eur`, `sous_reserve` ; `soc_min_ts` = premier `ts` où le SOC est au minimum |
+| `resume.*` | `HR:/api/v1/plan/energie#/resume/soc_min_pct`, `ecrete_kwh`, `chauffe_kwh`, `cout_eur`, `sous_reserve` ; `eur_kwh` = `HR:/api/v1/plan/energie#/parametres/eur_kwh` ; `soc_min_ts` = premier `ts` où le SOC est au minimum |
 | `jours[]` | aujourd'hui (réel puis prévu) et demain ; le surlendemain est incomplet, exclu |
 
 `cout_eur` est un indicateur interne du planificateur (usure et soleil sans emploi) : il ne s'affiche

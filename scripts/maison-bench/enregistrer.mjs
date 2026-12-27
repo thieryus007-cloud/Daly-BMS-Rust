@@ -38,7 +38,7 @@ async function valeursPassees() {
   });
   const g = id => v.get(id)?.valeur ?? 0, pose = (id, x) => { if (v.has(id)) v.get(id).valeur = x; };
   pose('energie:bilan/mppt_w', g('energie:bilan/solaire_w') - g('energie:bilan/micro_onduleurs_w'));
-  pose('victron:inverter-rs/power_w', g('energie:bilan/maison_w') - g('victron:multiplus/power_w'));
+  pose('victron:inverter-rs/power_w', await promql('venus_inverter_rs_ac_output_power_w'));
   pose('victron:mppt/pv_w_moy_300s', await promql('avg_over_time(solar_total_w[300s])'));
   pose('victron:smartshunt/time_to_go_s', null);
   return { valeurs: [...v.values()] };
@@ -93,7 +93,7 @@ if (PASSE) {
     const [w, k, max] = await Promise.all([`venus_mppt_power_w{instance="${m.instance}"}`, `venus_mppt_yield_today_kwh{instance="${m.instance}"}`, `max_over_time(venus_mppt_power_w{instance="${m.instance}"}[${S - minuit(0)}s])`].map(avant));
     mettre(m, 'power_w', w); mettre(m, 'yield_today_kwh', k); mettre(m, 'max_power_today_w', max); m.dc_current_a = (w ?? 0) / 53; if (w > 5) { m.state = 'Bulk'; m.pv_voltage_v = 142; }
   });
-  mettre(plus.multiplus.inverter, 'ac_output_power_w', g('victron:multiplus/power_w')); mettre(plus.rs.inverter_rs, 'ac_output_power_w', g('victron:inverter-rs/power_w'));
+  mettre(plus.multiplus.inverter, 'ac_output_power_w', await promql('venus_inverter_ac_output_power_w')); mettre(plus.rs.inverter_rs, 'ac_output_power_w', g('victron:inverter-rs/power_w'));
   for (const x of plus.compteurs.et112) mettre(x.snapshot, 'power_w', g(`et112:${x.mqtt_index}/power_w`));
   await parLots(plus.departs.tasmota, async x => { mettre(x.snapshot, 'power_w', await promql(`tasmota_power_w{id="${x.id}"}`)); mettre(x.snapshot, 'energy_today_kwh', await promql(`tasmota_energy_today_kwh{id="${x.id}"}`)); });
   for (const [c, n] of [['channel_0', 1], ['channel_1', 2]]) mettre(plus.shelly.shelly[0].snapshot[c], 'power_w', g(`shelly:1/canal${n}_power_w`));

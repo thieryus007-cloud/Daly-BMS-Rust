@@ -170,7 +170,7 @@ export interface Plan {
   emis_ts: number;
   ts: number[]; soleil_w: number[]; maison_w: number[]; batterie_w: number[]; soc_pct: number[]; perdu_w: number[]; chauffe_w: number[]; etat: string[];
   chauffe: Creneau[]; lave_linge: CreneauConseille[]; prechauffage: CreneauConseille[];
-  resume: { soc_min_pct: number; soc_min_ts: number; perdu_kwh: number; chauffe_kwh: number; cout_eur: number; sous_reserve: boolean };
+  resume: { soc_min_pct: number; soc_min_ts: number; perdu_kwh: number; chauffe_kwh: number; cout_eur: number; eur_kwh: Nombre; sous_reserve: boolean };
   jours: { jour: string; soleil_kwh: number; soleil_bas_kwh: number; soleil_haut_kwh: number; maison_kwh: number }[];
 }
 export interface Creneau { debut_ts: number; fin_ts: number }

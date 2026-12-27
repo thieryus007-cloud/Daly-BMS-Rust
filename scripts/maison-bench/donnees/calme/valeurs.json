@@ -405,7 +405,7 @@
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"toshiba:budget/saison","valeur":true},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"toshiba:budget/stabilisation_min","valeur":15},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:inverter-rs/frequence_hz","valeur":50},
-{"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:inverter-rs/power_w","valeur":671.5},
+{"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:inverter-rs/power_w","valeur":65.0},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:mppt/bridees","valeur":0},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:mppt/nb","valeur":6},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:mppt/nb_frais","valeur":6},

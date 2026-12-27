@@ -79,6 +79,12 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         })))
     }).collect();
     departs.sort_by_key(|x| x.0);
+    // Ce que l'onduleur donne et qu'aucun départ ne voit. Les micro-onduleurs produisent sur AC-2 : leur départ s'ajoute.
+    for (reseau, d) in [(1, multiplus), (2, rs)] {
+        let mesures = departs.iter().filter(|(_, x)| x["reseau"] == reseau).filter_map(|(n, x)| Some(x["puissance_w"].as_f64()? * if *n == i64::from(c.maison.energie.deye) { -1.0 } else { 1.0 }));
+        let reste = d["ac_output_power_w"].as_f64().map(|w| (w - mesures.sum::<f64>()).max(0.0).round());
+        departs.push((i64::MAX, json!({"id": format!("reste:{reseau}"), "nom": "Non mesuré", "reseau": reseau, "puissance_w": reste, "jour_kwh": null, "ferme": null, "q": if reste.is_some() { "estimee" } else { "absente" }})));
+    }
     let deye = a.json("regles").map_or(&rien, |x| &x["deye"]);
     let coupee = match (deye["on"].as_bool(), deye["mppt_full"].as_bool()) {
         (Some(false), Some(true)) => Some("batterie pleine"),
@@ -115,7 +121,13 @@ mod tests {
         let d = construire(&a, &c, t).unwrap();
         assert_eq!((&d["ac1"]["etat"], &d["ac2"]["defaut"], &d["ats"]["source"], &d["ats"]["defaut"]), (&json!("Alimente la maison"), &Value::Null, &json!("MultiPlus (AC-1)"), &Value::Null));
         let noms: Vec<_> = d["departs"].as_array().unwrap().iter().map(|x| (x["nom"].as_str().unwrap(), x["reseau"].as_u64().unwrap())).collect();
-        assert_eq!(noms, [("Climatisation", 1), ("Départ 2", 2), ("Général", 1), ("AC-4", 1), ("Départ 5", 2), ("Eau chaude", 1), ("Départ DEYE", 2), ("Départ 8", 2), ("Départ 9", 2), ("Départ 10", 2)]);
+        assert_eq!(noms, [("Climatisation", 1), ("Départ 2", 2), ("Général", 1), ("AC-4", 1), ("Départ 5", 2), ("Eau chaude", 1), ("Départ DEYE", 2), ("Départ 8", 2), ("Départ 9", 2), ("Départ 10", 2), ("Non mesuré", 1), ("Non mesuré", 2)]);
+        // 14 h, le soleil donne : ce que voit l'onduleur, plus les micro-onduleurs, moins les autres départs.
+        let w = |id: &str| d["departs"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["puissance_w"].as_f64().unwrap();
+        let autres: f64 = [2, 5, 8, 9, 10].iter().map(|n| w(&format!("tasmota:{n}"))).sum();
+        assert_eq!(w("reste:2"), (d["ac2"]["puissance_w"].as_f64().unwrap() + w("tasmota:7") - autres).max(0.0));
+        // Les deux onduleurs se partagent la maison : un départ non mesuré reste petit devant elle.
+        assert!((d["ac1"]["puissance_w"].as_f64().unwrap() + d["ac2"]["puissance_w"].as_f64().unwrap() - 671.5).abs() < 30.0 && w("reste:2") < 30.0);
         assert_eq!((d["compteurs"].as_array().unwrap().len(), &d["micro"]["en_service"], &d["micro"]["coupee_par"], &d["micro"]["seuil_hz"]), (3, &json!(true), &Value::Null, &json!(51.0)));
         let mut modifier = |cle: &'static str, chemin: &str, v: Value| {
             let mut j = a.json(cle).unwrap().clone();

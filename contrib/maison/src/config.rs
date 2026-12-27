@@ -96,6 +96,7 @@ pub struct Champ {
 pub struct Energie {
     pub eau: u32,
     pub clim: u32,
+    pub deye: u32,
     pub electro: Vec<u32>,
     pub froid: Vec<u32>,
     pub prises: Vec<u32>,
