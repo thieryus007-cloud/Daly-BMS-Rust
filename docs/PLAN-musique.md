@@ -204,6 +204,9 @@ ne répond qu'à elle.
   L'utilisateur a écouté l'album d'essai sur l'enceinte : aucune coupure.
 - **État en direct** : le service est abonné aux événements de l'enceinte et les pousse à la page
   (environ 0,5 s) ; une relecture toutes les 30 s sert de secours.
+- **Titres refusés** : l'enceinte refuse certains titres YouTube Music de la liste importée (UPnP 800 ;
+  adresse avec `flags=16`, 21 titres sur 490) et rejette alors tout le lot. Le service les saute et
+  ajoute le reste.
 - **Pochettes YouTube Music** : demandées à l'enceinte à l'affichage, puis gardées en base.
 
 La phase M2 est complète.
@@ -237,6 +240,8 @@ de morceaux instrumentaux, les autres sont absents de LRCLIB.
 depuis 30 jours), « Jamais écoutés ». Un titre quitté deux fois avant le tiers n'est plus proposé au
 hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jamais écoutés » sont là.
 
+**Page** : toujours en thème sombre (choix de l'utilisateur, 27/12).
+
 **Bilan mensuel** : en tête de la vue « Historique », avec un bouton pour chaque sens : temps
 d'écoute, nombre d'écoutes, jours avec musique, découvertes, titres et artistes en tête, temps par
 jour et par heure. Le mois en cours est comparé à la même durée du mois précédent. Le premier mois
@@ -256,8 +261,8 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   9 copies identiques. Volume limité à 15, cache de 1 Go.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
-- Version installée : `ffb7323` (27/12), avec home-rules `267ed1b`. Retour :
-  `santuario-musique.bak-20261227-avant-traits`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
+- Version installée : `aac587b` (27/12), avec home-rules `267ed1b`. Retour :
+  `santuario-musique.bak-20261227-avant-refus`, à côté du binaire. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
 changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
@@ -297,7 +302,17 @@ ou qu'un geste, donc un programme peut avoir plusieurs blocs, un par bouton.
 - en observation, l'ordre est seulement journalisé ; les boutons « Lancer » et « Démarrer » aussi ;
 - le rejeu d'un programme sur l'historique ne rejoue pas ses déclencheurs (avertissement affiché).
 
-**À faire, sur demande** : choisir les déclencheurs, observer puis activer.
+**En service** : `reveil-musique-semaine`, actif depuis le 27/12 à la demande de l'utilisateur, sans la
+semaine d'observation prévue au § 4. Du lundi au vendredi à 7 h : mix du jour, départ très bas,
+volume 9 atteint en 10 min ; rien si la musique joue déjà. Premier déclenchement : lundi 28/12.
+
+**Avant de clôturer** :
+- contrôler le premier réveil (28/12) : première montée progressive sur la vraie enceinte ;
+- déplacer la musique sur le NVMe (§ 12), attendu les 29-30/12 ;
+- juger à l'oreille la synchronisation des paroles (§ 11) ;
+- autres modèles : l'utilisateur choisit lesquels et leurs déclencheurs.
+
+Facultatif : ListenBrainz (§ 11), listes composées par l'utilisateur avec des tables (§ 3, point 4).
 
 ## 14. Outils de l'assistant (MCP, 27/12/2026)
 
