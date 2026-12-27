@@ -61,6 +61,13 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      coûte 0,10 € dans l'optimisation, sans entrer dans les coûts affichés. Entre des
      placements de coût voisin, la chauffe reste donc d'un seul tenant. Une chauffe en
      cours au moment du calcul n'est pas comptée comme un démarrage.
+   - Un quart de chauffe n'est placé que là où la règle du chauffe-eau d'energy-manager
+     l'autoriserait : SOC prévu au moins au SOC minimum de la règle, irradiance du site au
+     moins à son irradiance minimale (champ le moins incliné, masque d'horizon compris), et PV
+     qui couvre la chauffe (décharge d'au plus `chauffe_decharge_max_w`). Les deux seuils
+     viennent des curseurs de home-rules, document retenu `chauffe_seuils_sujet`
+     (`santuario/em/water_heater/seuils`), lu à chaque connexion au broker ; à défaut, ceux de
+     la configuration. Un jour peut rester sans chauffe.
    - Il respecte la réserve et vise un SOC du soir.
    - Il valorise l'énergie à 0,40 €/kWh, une usure batterie à 0,03 €/kWh et l'écrêtage.
    - Puissance et énergie quotidienne du chauffe-eau sont apprises sur l'historique, sauf si
@@ -82,7 +89,11 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
 5. **Publication.** Messages retenus, QoS 1 :
    - `santuario/plan/prevision` (schéma `santuario.prevision/1`) ;
    - `santuario/plan/energie` (schéma `santuario.plan/1`, `mode = "ombre"`) ;
-   - `santuario/plan/chauffe-eau` (schéma `santuario.plan.appareil/1`) : créneaux de chauffe ;
+   - `santuario/plan/chauffe-eau` (schéma `santuario.plan.appareil/1`) : créneaux de chauffe.
+     Un jour dont la chauffe ne peut pas être finie dans le plan n'a qu'un créneau
+     `libre: true` (puissance 0), du début de la fenêtre (ou de l'heure du plan) à l'échéance :
+     la règle seule y décide, la prévision ne bloque donc jamais une chauffe que la règle
+     admettrait ;
    - `santuario/plan/lave-linge` (même schéma, `nature = "depart"`) : fenêtres de départ
      conseillées, avec meilleur départ (`depart_ts`), coût ajouté, part solaire, énergie et
      durée du cycle ;
@@ -121,13 +132,16 @@ avec les outils `prevision` et `plan_energie`.
     sous laquelle le soleil est caché par azimut, cases jugées au dernier recalage, facteur
     du diffus) ;
   - chauffe-eau appris ;
+  - seuils de la règle du chauffe-eau en service (`seuils_chauffe` : SOC, irradiance, source
+    `home-rules` ou `configuration`, heure de réception, dernier refus) ;
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
   sur `passe_h` heures (336 au plus), réel et prévision de la veille.
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,
   consommation, chauffe, batterie, SOC, écrêtage, état), résumé, hypothèses, fenêtres de
-  départ du lave-linge (`lave_linge`) et préchauffages des Shorai (`shorai`).
+  départ du lave-linge (`lave_linge`), préchauffages des Shorai (`shorai`), seuils du
+  chauffe-eau (`seuils_chauffe`) et fenêtres libres (`chauffe_libre`).
 - `GET /api/v1/plan/qualite?jours=` : notes quotidiennes.
 - `GET /api/v1/plan/ombre?jours=` : comptes rendus d'ombre, et plan du jour face à la chauffe
   et au SOC réels.

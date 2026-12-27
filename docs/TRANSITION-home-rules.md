@@ -470,7 +470,9 @@ aucun autre prévu`, `plan absent`, `plan illisible`, `plan trop vieux`, `hors d
 plan` ; heures locales), `prochain_s` (0 dans un créneau, inconnu s'il n'y en a plus),
 `age_s` (depuis `emis_ts`), `valide` (plan présent, assez récent, instant dans l'horizon).
 Hors validité, `marche` et `valide` sont faux : l'automatisme revient à ses seuils. Relu toutes
-les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau` (créneaux de chauffe),
+les secondes. Sujets publiés aujourd'hui : `santuario/plan/chauffe-eau` (créneaux de chauffe,
+placés selon les seuils de la règle ; un jour sans chauffe possible dans le plan a un créneau
+`libre` sur toute sa fenêtre, où la règle seule décide),
 `santuario/plan/lave-linge` (`nature = "depart"` : les créneaux sont des fenêtres de départ
 conseillées, `marche` = bon moment pour lancer un cycle) et `santuario/plan/shorai`
 (`nature = "prechauffage"` : créneaux de préchauffage des Shorai, au plus un par jour ; un

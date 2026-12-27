@@ -532,9 +532,10 @@ décisions et réglages ; un clic sur une courbe explique cet instant), en servi
 
 - service `santuario-planificateur` (`contrib/planificateur`, README ; crate hors de l'espace
   de travail) :
-  - binaire `/usr/local/bin/santuario-planificateur` = 369ee43, masque d'horizon et chauffe
-    d'un seul tenant (empreinte `2b2cb585cbd7a782…`, installé le 27/12 à 09:38 UTC ; retour :
-    `/usr/local/bin/santuario-planificateur.bak-20261227-avant-demarrage`, = 394be89) ;
+  - binaire `/usr/local/bin/santuario-planificateur` = 3c606ca, masque d'horizon, chauffe
+    d'un seul tenant et chauffe placée selon les seuils de la règle du chauffe-eau (empreinte
+    `dcac571b0536354e…`, installé le 27/12 à 15:32 UTC ; retour :
+    `/usr/local/bin/santuario-planificateur.bak-20261227-avant-seuils`, = 369ee43) ;
   - utilisateur dédié, unité systemd durcie ;
   - SQLite `/var/lib/santuario-planificateur/planificateur.sqlite`, rétention 90 jours ;
   - API en lecture sur 127.0.0.1:8096, relayée par home-rules sous `/api/v1/plan/{nom}` ;
