@@ -353,6 +353,23 @@ impl Lecteur {
         })
     }
 
+    /// Met un lot dans la file au rang donné (0 = à la fin) ; renvoie le rang du premier. L'enceinte
+    /// prend tout le lot ou rien.
+    async fn enfiler(&self, lot: &[(String, String)], rang: usize) -> anyhow::Result<usize> {
+        let adresses: Vec<&str> = lot.iter().map(|f| f.0.as_str()).collect();
+        let donnees: Vec<&str> = lot.iter().map(|f| f.1.as_str()).collect();
+        let x = self
+            .av("AddMultipleURIsToQueue", &[
+                ("UpdateID", "0"), ("NumberOfURIs", &lot.len().to_string()), ("EnqueuedURIs", &adresses.join(" ")),
+                ("EnqueuedURIsMetaData", &donnees.join(" ")), ("ContainerURI", ""), ("ContainerMetaData", ""),
+                ("DesiredFirstTrackNumberEnqueued", &rang.to_string()), ("EnqueueAsNext", "0"),
+            ])
+            .await?;
+        let n = |k: &str| valeur(&x, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        anyhow::ensure!(n("NumTracksAdded") == lot.len(), "{} titres ajoutés sur {}", n("NumTracksAdded"), lot.len());
+        Ok(n("FirstTrackNumberEnqueued"))
+    }
+
     /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier. `album` : ces
     /// titres sont un album, à enchaîner sans blanc.
     pub async fn ajouter(&self, ids: &[i64], album: bool, ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
@@ -365,23 +382,40 @@ impl Lecteur {
         // 0 = à la fin ; hors de la file, « après la piste en cours » n'a pas de sens.
         let debut = if ou == Ou::Fin || !dans_file { 0 } else { ici.piste + 1 };
         let (mut premier, mut faits) = (0, 0);
+        let mut refus = None;
         for lot in fiches.chunks(LOT) {
-            let adresses: Vec<&str> = lot.iter().map(|f| f.0.as_str()).collect();
-            let donnees: Vec<&str> = lot.iter().map(|f| f.1.as_str()).collect();
-            let rang = if debut == 0 { 0 } else { debut + faits };
-            let x = self
-                .av("AddMultipleURIsToQueue", &[
-                    ("UpdateID", "0"), ("NumberOfURIs", &lot.len().to_string()), ("EnqueuedURIs", &adresses.join(" ")),
-                    ("EnqueuedURIsMetaData", &donnees.join(" ")), ("ContainerURI", ""), ("ContainerMetaData", ""),
-                    ("DesiredFirstTrackNumberEnqueued", &rang.to_string()), ("EnqueueAsNext", "0"),
-                ])
-                .await?;
-            let n = |k: &str| valeur(&x, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-            anyhow::ensure!(n("NumTracksAdded") == lot.len(), "{} titres ajoutés sur {}", faits + n("NumTracksAdded"), ids.len());
-            if faits == 0 {
-                premier = n("FirstTrackNumberEnqueued");
+            let rang = |faits| if debut == 0 { 0 } else { debut + faits };
+            // Un seul titre refusé (retiré du catalogue YouTube Music, par exemple) fait refuser
+            // tout le lot : ses titres sont alors ajoutés un par un, sans lui.
+            let essais = match self.enfiler(lot, rang(faits)).await {
+                Err(e) if lot.len() > 1 && e.to_string().contains("refusée") => lot.chunks(1).collect(),
+                Err(e) if e.to_string().contains("refusée") => {
+                    refus = Some(e);
+                    vec![]
+                }
+                r => {
+                    let p = r?;
+                    premier = if faits == 0 { p } else { premier };
+                    faits += lot.len();
+                    vec![]
+                }
+            };
+            for un in essais {
+                match self.enfiler(un, rang(faits)).await {
+                    Ok(p) => {
+                        premier = if faits == 0 { p } else { premier };
+                        faits += 1;
+                    }
+                    Err(e) if e.to_string().contains("refusée") => {
+                        tracing::warn!("titre sauté : {e:#} ({})", valeur(&un[0].1, "title").unwrap_or_default());
+                        refus = Some(e);
+                    }
+                    Err(e) => return Err(e),
+                }
             }
-            faits += lot.len();
+        }
+        if let (0, Some(e)) = (faits, refus) {
+            return Err(e);
         }
         if ou != Ou::Maintenant {
             return Ok(premier);
