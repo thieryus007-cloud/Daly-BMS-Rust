@@ -56,16 +56,19 @@ export const documents = {
   compteurs: d => ({ et112: d.et112.map(x => ({ mqtt_index: x.mqtt_index, snapshot: garder(x.snapshot, ['power_w', 'voltage_v', 'current_a', 'energy_import_wh', 'timestamp']) })) }),
   departs: d => ({ tasmota: d.tasmota.map(x => ({ ...garder(x, ['id', 'network']), snapshot: garder(x.snapshot, ['power_w', 'energy_today_kwh', 'power_on', 'timestamp']) })) }),
   shelly: d => ({ shelly: d.shelly.map(x => ({ id: x.id, snapshot: { channel_0: garder(x.snapshot.channel_0, ['power_w', 'output']), channel_1: garder(x.snapshot.channel_1, ['power_w', 'output']), timestamp: x.snapshot.timestamp } })) }),
-  regles: d => ({ deye: { ...garder(d.deye, ['on', 'mppt_full', 'freq_hz']), reglages: { en_service: garder(d.deye.reglages.en_service, ['freq_high_hz']) } } }),
+  regles: d => ({ water_heater: { ...garder(d.water_heater, ['mode', 'current_temp_c', 'target_temp_c', 'last_read_ts', 'soc_min_pct', 'irradiance_min_wm2', 'temp_max_c']), rule: garder(d.water_heater.rule, ['reason', 'fallback']) }, deye: { ...garder(d.deye, ['on', 'mppt_full', 'freq_hz']), reglages: { en_service: garder(d.deye.reglages.en_service, ['freq_high_hz']) } } }),
   toshiba: d => ({ units: d.units.map(u => ({ ...garder(u, ['node', 'availability']), state: garder(u.state, ['power', 'mode', 'target_temp', 'current_temp', 'outdoor_temp', 'preset', 'pwr_level', 'fan', 'swing', 'self_clean']) })) }),
   toshiba_regles: d => ({ config: { ...garder(d.config, ['budget_w', 'start_below_w']), units: Object.fromEntries(Object.entries(d.config.units).map(([k, u]) => [k, garder(u, ['mode', 'priority', 'suspended', 'slots'])])) },
     status: { ...garder(d.status, ['power_w', 'avg15_w', 'season', 'settle_left_s', 'ts']), budget: garder(d.status.budget, ['decision']), units: Object.fromEntries(Object.entries(d.status.units).map(([k, u]) => [k, garder(u, REGLES)])) } }),
   lecteur: d => ({ ...garder(d, ['etat', 'volume', 'volume_max', 'autre', 'position_ms', 'duree_ms', 'aleatoire', 'repetition']), titre: d.titre && garder(d.titre, ['id', 'titre', 'artiste', 'album', 'pochette', 'favori']) }),
+  // Réglages des programmes : les blocs que l'interface montre, numérotés dans leur ordre.
+  programmes: d => Object.fromEntries(Object.entries(d).map(([id, x]) => [id, { blocks: Object.fromEntries(Object.entries(x.blocks).filter(([, b]) => ['Slider', 'Checkbox'].includes(b.name)).sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, b], i) => [`00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, { name: b.name, label: b.label, outputs: { out: { value: b.outputs.out.value } }, editor: { widget: { config: garder(b.editor.widget.config, ['min', 'max', 'step', 'unit', 'value']) } } }])) }])),
   eau: d => ({ data: { result: d.data.result.map(r => ({ values: r.values })) } }),
 };
 
 /** Ce qui ne doit figurer dans aucun jeu. Rend la liste des fautes. */
-export function fautes(texte) {
+export function fautes(texte, cle = '') {
   const l = [];
   const chercher = (quoi, re) => { const m = texte.match(re); if (m) l.push(`${quoi} : ${m[0].slice(0, 6)}…`); };
   chercher('adresse MAC', /(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/);
@@ -75,7 +78,8 @@ export function fautes(texte) {
   chercher('adresse IP', /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
   chercher('champ interdit', /"(?:ext_?address|extended_address|scope_id|bssid|mac|ip|serial|custom_name|tasmota_id|shelly_id|sujet)"/i);
   // « Label » avec une capitale : texte d'une alarme du BMS, sans identifiant.
-  chercher('champ interdit', /"label"/);
+  // Dans un programme, « label » est le nom d'un réglage.
+  if (cle !== 'programmes') chercher('champ interdit', /"label"/);
   return l;
 }
 

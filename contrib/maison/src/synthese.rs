@@ -195,6 +195,36 @@ pub fn conseil_lave_linge(fenetres: &[Fenetre], puissance: Option<f64>, maintena
     })
 }
 
+/// Grammes d'eau par m³ d'air (formule de Magnus).
+pub fn humidite_absolue(t: f64, rh: f64) -> f64 {
+    216.7 * (rh / 100.0 * 6.112 * (17.62 * t / (243.12 + t)).exp()) / (273.15 + t)
+}
+
+/// « Chambre 1 » dans une phrase : « la chambre 1 ».
+pub fn avec_article(nom: &str) -> String {
+    let n = nom.chars().next().map_or_else(String::new, |c| c.to_lowercase().chain(nom.chars().skip(1)).collect());
+    let mot = n.split(' ').next().unwrap_or("");
+    let article = match mot {
+        "chambre" | "cuisine" | "cantina" | "terrasse" | "salle" => "la ",
+        _ if mot.starts_with(['a', 'e', 'é', 'i', 'o', 'u', 'h']) => "l’",
+        _ => "le ",
+    };
+    format!("{article}{n}")
+}
+
+/// Titre et détail du conseil d'aérer, pour la pièce qui y gagne le plus (rang dans `pieces` : nom, °C, %).
+pub fn conseil_aerer(pieces: &[(String, f64, f64)], dehors: (f64, f64), maintenant: i64) -> Option<(usize, String, String)> {
+    if !(8..20).contains(&heure_du_jour(maintenant)) || dehors.0 < 2.0 {
+        return None;
+    }
+    let ext = humidite_absolue(dehors.0, dehors.1);
+    let (i, ecart) = pieces.iter().enumerate().filter(|(_, p)| p.2 >= 70.0).map(|(i, p)| (i, humidite_absolue(p.1, p.2) - ext)).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let (nom, _, rh) = &pieces[i];
+    (ecart >= 1.0).then(|| {
+        (i, format!("Aérer assécherait {nom}"), format!("{} % d’humidité dedans. L’air du dehors contient {} g d’eau de moins par m³ : ouvrez en grand quelques minutes.", entier(*rh), virgule(ecart)))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +282,21 @@ mod tests {
         assert_eq!(phrase_energie(etat(80.0, 0.0, 700.0, -760.0), Reperes { bas: Some((71.6, t + 86_000)), ..sans }, t), "La maison vit sur la batterie : au plus bas 72 % demain vers 12:53.");
         assert_eq!([titre(0, 0, 0), titre(1, 3, 0), titre(0, 2, 1), titre(0, 1, 1), titre(0, 1, 0), titre(2, 2, 0)],
             ["Tout va bien.", "Une alarme critique.", "Deux points à regarder.", "Une source ne répond plus.", "Un point à regarder.", "Deux alarmes critiques."]);
+    }
+
+    #[test]
+    fn aerer() {
+        // Mêmes cas que docs/dashboards/outils/reference_calculs.py.
+        let (t, p) = (t0(), |n: &str, c: f64, rh: f64| (n.to_string(), c, rh));
+        assert_eq!([(14.8, 70.0), (9.4, 59.0), (20.0, 50.0)].map(|(c, rh)| virgule(humidite_absolue(c, rh))), ["8,8", "5,3", "8,6"]);
+        let l = [p("la chambre 2", 14.8, 70.0), p("la chambre 1", 15.6, 78.0)];
+        let (i, titre, detail) = conseil_aerer(&l, (9.4, 59.0), t).unwrap();
+        assert_eq!((i, titre.as_str()), (1, "Aérer assécherait la chambre 1"));
+        assert_eq!(detail, "78 % d’humidité dedans. L’air du dehors contient 5,0 g d’eau de moins par m³ : ouvrez en grand quelques minutes.");
+        assert!(conseil_aerer(&l[..1], (14.5, 95.0), t).is_none(), "l'air du dehors est plus humide");
+        assert!(conseil_aerer(&[p("la chambre 2", 14.8, 60.0)], (9.4, 59.0), t).is_none(), "pièce sèche");
+        assert!(conseil_aerer(&l, (1.9, 59.0), t).is_none() && conseil_aerer(&l, (9.4, 59.0), t + 8 * 3600).is_none() && conseil_aerer(&[], (9.4, 59.0), t).is_none(), "trop froid, trop tard, rien de mesuré");
+        assert_eq!(["Chambre 1", "Bain 3", "Entrée", "Séjour 1"].map(avec_article), ["la chambre 1", "le bain 3", "l’entrée", "le séjour 1"]);
     }
 
     #[test]

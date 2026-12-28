@@ -128,6 +128,25 @@ jardin-2 = "etage-2"
 291 = { nom = "Sud, à plat B", crete_w = 1470, azimut = 180, inclinaison = 10 }
 292 = { nom = "Sud, à plat C", crete_w = 1470, azimut = 180, inclinaison = 10 }
 
+# Nom simple d'un réglage de programme, d'après son libellé dans home-rules (ecrans/09-automatismes.md § 4). `cle` :
+# repère des contrôles de cohérence de l'interface. Sans entrée, le libellé reste tel quel.
+[maison.reglages]
+"SOC minimum pour chauffer" = { nom = "Batterie minimum pour chauffer" }
+"Irradiance minimale" = { nom = "Soleil minimum pour chauffer" }
+"Cuve chaude à partir de" = { nom = "L’eau est assez chaude à" }
+"TURBO au-dessus de (SOC)" = { nom = "Turbo quand la batterie dépasse", cle = "turbo_haut" }
+"TURBO tenu jusqu'à (SOC)" = { nom = "Turbo tenu tant qu’elle reste au-dessus de", cle = "turbo_bas" }
+"Suivre le plan" = { nom = "Suivre les créneaux du plan d’énergie" }
+"Budget de l'unité extérieure (moyenne 15 min)" = { nom = "Budget de l’unité extérieure, moyenne de 15 min", cle = "budget" }
+"Démarrage d'une unité seulement sous" = { nom = "Une unité ne démarre que sous", cle = "depart" }
+"Stabilisation entre deux changements" = { nom = "Attente entre deux changements" }
+"Arrêt minimal d'une unité délestée" = { nom = "Arrêt minimal d’une unité mise en attente" }
+"Shorai-31 (chambre 1) : priorité (1 = la plus prioritaire)" = { nom = "Priorité de Shorai-31, chambre 1", cle = "priorite" }
+"Shorai-32 (chambre 2) : priorité (1 = la plus prioritaire)" = { nom = "Priorité de Shorai-32, chambre 2", cle = "priorite" }
+"Shorai-33 (cuisine) : priorité (1 = la plus prioritaire)" = { nom = "Priorité de Shorai-33, cuisine", cle = "priorite" }
+"Préchauffage du plan" = { nom = "Préchauffer pendant les créneaux du plan" }
+"réglage puissance" = { nom = "Puissance de la bouilloire" }
+
 # Compteurs des agrégats journaliers (02-donnees.md § 7). `matter:` : numéros de nœud ; `tasmota` :
 # numéros de départ.
 [maison.energie]

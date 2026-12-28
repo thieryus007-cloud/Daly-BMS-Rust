@@ -80,6 +80,8 @@ const PRESENT = { mppt: 'venus/mppt', multiplus: 'venus/inverter', rs: 'venus/in
 const plus = Object.fromEntries(await Promise.all([...[1, 2, 3].map(async n => [`bms${n}`, await lire(`${D}/api/v1/bms/${n}/status`)]), ...Object.entries(PRESENT).map(async ([k, u]) => [k, await lire(`${D}/api/v1/${u}`)])]));
 plus.regles = await lire(`${HOTE}:8081/api/rules-status`);
 plus.lecteur = await lire(`${HR}/musique/api/v1/musique/lecteur`);
+const REGLABLES = ['bouilloire', 'chauffe-eau', 'lave-linge', 'shorai-31', 'shorai-32', 'shorai-33', 'toshiba-reglages'].map(x => `${x}-programme`);
+plus.programmes = Object.fromEntries(await Promise.all(REGLABLES.map(async id => [id, await lire(`${HR}/api/automatismes/${id}/direct`)])));
 if (PASSE) {
   const g = id => v.valeurs.find(x => x.point === id)?.valeur, mettre = (o, k, x) => { if (x !== null && x !== undefined) o[k] = x; }, avant = q => promql(q);
   for (const n of [1, 2, 3]) {
@@ -105,6 +107,8 @@ if (PASSE) {
   for (const u of plus.toshiba.units) for (const k of Object.keys(u.state)) u.state[k] = g(`toshiba:${u.node}/${k}`) ?? u.state[k];
   const s = plus.toshiba_regles.status; Object.entries(s.units).forEach(([n, u]) => { Object.assign(u, g(`toshiba:${n}/regle`)); if (u.room_src === 'unité') u.room_temp_c = g(`toshiba:${n}/current_temp`); });
   s.power_w = g('toshiba:budget/power_w') ?? s.power_w; s.avg15_w = g('toshiba:budget/moy15_regle_w') ?? s.avg15_w; s.settle_left_s = 0;
+  const w = plus.regles.water_heater, r = g('lg:chauffe-eau/regle');
+  Object.assign(w, { mode: ['VACATION', 'HEAT_PUMP', 'TURBO'][g('lg:chauffe-eau/mode')] ?? w.mode, current_temp_c: g('lg:chauffe-eau/temp_c'), target_temp_c: g('lg:chauffe-eau/cible_c'), last_read_ts: new Date(T - 300000).toISOString() }); w.rule.reason = r?.raison ?? w.rule.reason;
   plus.lecteur = { etat: g('musique:enceinte/etat'), volume: g('musique:enceinte/volume'), volume_max: g('musique:enceinte/volume_max'), autre: null, position_ms: 72000, duree_ms: 214000, aleatoire: false, repetition: 'non',
     titre: { id: 1, titre: g('musique:enceinte/titre'), artiste: g('musique:enceinte/artiste'), album: null, pochette: false, favori: false } };
 }
@@ -122,7 +126,7 @@ let faute = 0;
 const cles = opt.cles?.split(',');
 for (const [k, d] of Object.entries({ jeu: { ts: T, base: opt.base ?? null }, ...sortie, energie })) {
   if (cles && !cles.includes(k)) continue;
-  const texte = sansPrenom(identifiant(ecrire(d))), l = fautes(texte), base = opt.base && k !== 'jeu' && new URL(`donnees/${opt.base}/${k}.json`, import.meta.url);
+  const texte = sansPrenom(identifiant(ecrire(d))), l = fautes(texte, k), base = opt.base && k !== 'jeu' && new URL(`donnees/${opt.base}/${k}.json`, import.meta.url);
   if (l.length) { faute = 1; console.error(`${k} : NON ÉCRIT, ${l.join(' ; ')}`); continue; }
   if (base && existsSync(base) && readFileSync(base, 'utf8') === texte) continue;
   writeFileSync(new URL(`${k}.json`, dossier), texte); console.log(`${k}.json  ${Math.round(texte.length / 1024)} Ko`);

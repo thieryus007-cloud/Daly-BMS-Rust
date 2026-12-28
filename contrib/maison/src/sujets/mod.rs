@@ -8,6 +8,7 @@ pub mod batteries;
 pub mod clim;
 #[cfg(test)]
 pub mod contrat;
+pub mod eau;
 pub mod memoire;
 pub mod musique;
 pub mod pieces;
@@ -82,6 +83,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "reseaux" => reseaux::construire(a, c, maintenant),
         "plan" => plan::construire(a, maintenant),
         "clim" => clim::construire(a, c, maintenant),
+        "eau" => eau::construire(a, maintenant),
         "musique" => musique::construire(a),
         _ => None,
     }

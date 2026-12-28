@@ -1,0 +1,1 @@
+{"water_heater":{"mode":"VACATION","current_temp_c":32,"target_temp_c":45,"last_read_ts":"2026-12-27T19:06:00.000Z","soc_min_pct":95,"irradiance_min_wm2":200,"temp_max_c":60,"rule":{"reason":"SOC bas","fallback":null}},"deye":{"on":true,"mppt_full":false,"freq_hz":50,"reglages":{"en_service":{"freq_high_hz":51}}}}

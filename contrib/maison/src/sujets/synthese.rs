@@ -75,7 +75,7 @@ fn puissance(w: f64) -> String {
     if w.abs() >= 995.0 { format!("{:.2} kW", w / 1000.0).replace('.', ",") } else if w.abs() < 99.5 { format!("{} W", entier(w)) } else { format!("{} W", entier(w / 10.0) * 10) }
 }
 
-fn conseil(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Option<Value> {
+fn conseil_linge(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Option<Value> {
     let (brut, plan, s) = (a.json("plan")?, plan?, maintenant / 1000);
     let (titre, detail, f) = calcul::conseil_lave_linge(&Fenetre::lire(&brut["lave_linge"]), nombre(p, "matter:3", "power_w"), s)?;
     let dedans: Vec<f64> = plan.ts.iter().zip(&plan.pv_w).filter(|(t, _)| **t > f.debut.max(s) && **t <= f.fin).map(|x| *x.1).collect();
@@ -87,7 +87,28 @@ fn conseil(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Opti
         pourquoi.push(format!("Batterie à {} % maintenant, {} % attendus à {}.", entier(soc), entier(*fin.1), heure(*fin.0)));
     }
     pourquoi.push(format!("Calculé par le plan d’énergie de {}.", heure(brut["emis_ts"].as_i64()?)));
-    Some(json!({"genre": "lave_linge", "titre": titre, "detail": detail, "pourquoi": pourquoi, "fin_ts": f.fin * 1000}))
+    Some(json!({"genre": "lave_linge", "lieu": null, "titre": titre, "detail": detail, "pourquoi": pourquoi, "fin_ts": f.fin * 1000}))
+}
+
+/// Une mesure de plus d'une heure ne dit plus s'il faut ouvrir.
+const AERER_AGE_MS: i64 = 3_600_000;
+
+fn conseil_aerer(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Option<Value> {
+    let d = dehors(a, p);
+    let ext = (d["temperature_c"].as_f64().filter(|_| d["q"] == "mesuree")?, d["humidite_pct"].as_f64()?);
+    let recente = |id: &str, cle: &str| pieces::vive(p, id, cle).filter(|v| v.q == "mesuree" && v.ts.is_some_and(|t| maintenant - t < AERER_AGE_MS))?.v.as_f64();
+    let (zones, mesures): (Vec<_>, Vec<_>) = r.objets.iter().filter(|o| o.genre == "climat" && !o.hors_piece).filter_map(|o| {
+        let z = r.zones.iter().find(|z| Some(&z.id) == o.lieu.as_ref() && !z.exterieur)?;
+        Some((z, (calcul::avec_article(&z.court), recente(&o.id, "temperature_c")?, recente(&o.id, "humidity_pct")?)))
+    }).unzip();
+    let (i, titre, detail) = calcul::conseil_aerer(&mesures, ext, maintenant / 1000)?;
+    let ((_, t, rh), lieu) = (&mesures[i], &zones[i].id);
+    let air = |t: f64, rh: f64| format!("{} °C et {} %, soit {} g", virgule(t), entier(rh), virgule(calcul::humidite_absolue(t, rh)));
+    let mut pourquoi = vec![format!("Dedans : {} d’eau par m³.", air(*t, *rh)), format!("Dehors : {}.", air(ext.0, ext.1))];
+    if r.objets.iter().any(|o| o.genre == "clim" && o.lieu.as_ref() == Some(lieu) && pieces::effet(p, &o.id) == Some("chauffe")) {
+        pourquoi.push("Le chauffage de la pièce est en marche : ne laissez pas ouvert longtemps.".into());
+    }
+    Some(json!({"genre": "aerer", "lieu": lieu, "titre": titre, "detail": detail, "pourquoi": pourquoi, "fin_ts": (horloge::minuit(horloge::jour(maintenant)) + 20 * 3600) * 1000}))
 }
 
 /// Prochain rendez-vous dans les 24 h : créneaux du plan et déclencheurs à heure fixe.
@@ -203,9 +224,10 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     if e.abondante && (7..21).contains(&calcul::heure_du_jour(maintenant / 1000)) {
         phrase += " C’est le moment de lancer une machine.";
     }
+    let conseils: Vec<_> = [conseil_linge(a, &p, plan.as_ref(), maintenant), conseil_aerer(a, &r, &p, maintenant)].into_iter().flatten().collect();
     let mut d = json!({
         "titre": calcul::titre(critiques, a_traiter.len(), combien(&|x| x.genre == "source")), "ton": ton, "phrase": phrase, "dehors": dehors(a, &p), "energie": e.json,
-        "conseil": conseil(a, &p, plan.as_ref(), maintenant), "resumes": resumes(a, &r, &p, &pieces, &a_traiter, maintenant), "a_traiter": a_traiter, "pieces": pieces,
+        "conseils": conseils, "resumes": resumes(a, &r, &p, &pieces, &a_traiter, maintenant), "a_traiter": a_traiter, "pieces": pieces,
         "sources": a.muettes.iter().map(|(s, depuis)| json!({"nom": s.nom(), "muette_depuis": depuis})).collect::<Vec<_>>(),
     });
     insecables(&mut d);

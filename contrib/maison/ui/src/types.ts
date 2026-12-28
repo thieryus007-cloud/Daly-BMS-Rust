@@ -77,7 +77,7 @@ export interface Synthese {
   dehors: { temperature_c: Nombre; humidite_pct: Nombre; q: Qualite };
   energie: Energie;
   a_traiter: ATraiter[];      // déjà trié ; l'interface en montre 3
-  conseil: Conseil | null;
+  conseils: Conseil[];        // du plus utile au moins utile ; l’Accueil n’en montre qu’un
   resumes: Record<'securite' | 'confort' | 'lumieres' | 'automatismes', string>;
   pieces: Record<string, Piece>; // par id de zone
   sources: { nom: string; muette_depuis: number }[];
@@ -105,7 +105,7 @@ export interface ATraiter {
   alarme: { regle: string; instance: string } | null;
   automatisme: string | null;
 }
-export interface Conseil { genre: 'lave_linge' | 'aerer'; titre: string; detail: string; pourquoi: string[]; fin_ts: number }
+export interface Conseil { genre: 'lave_linge' | 'aerer'; lieu: string | null; titre: string; detail: string; pourquoi: string[]; fin_ts: number }
 
 export interface Piece {
   temperature_c: Nombre; humidite_pct: Nombre; q: Qualite | null;
@@ -196,7 +196,7 @@ export interface UniteClim {
 }
 export interface Eau {
   q: Qualite; temperature_c: Nombre; cible_c: Nombre; mode: 'VACATION' | 'HEAT_PUMP' | 'TURBO' | null;
-  puissance_w: Nombre; jour_kwh: Nombre; relais_ferme: boolean | null;
+  puissance_w: Nombre; jour_kwh: Nombre; relais_ferme: boolean | null; lu_ts: Instant; // lu_ts : dernière relecture chez LG
   raison: string | null; soc_min_pct: Nombre; irradiance_min_wm2: Nombre; plafond_c: Nombre;
   repli: boolean;             // energy-manager décide à la place des automatismes
   prochain: Creneau | null;
@@ -256,6 +256,7 @@ export interface MoisEnergie { mois: string; jours: number; jours_du_mois: numbe
 /** Un réglage d'un programme : curseur ou case à cocher (ecrans/09-automatismes.md § 4). */
 export interface Reglage {
   bloc: string; libelle: string; genre: 'curseur' | 'case'; valeur: number | boolean;
+  cle: 'turbo_haut' | 'turbo_bas' | 'budget' | 'depart' | 'priorite' | null; // réglages qui dépendent l'un de l'autre
   min: Nombre; max: Nombre; pas: Nombre; unite: string | null;
 }
 export interface EntreeJournal { ts: number; texte: string; actions: string[]; erreur: string | null }

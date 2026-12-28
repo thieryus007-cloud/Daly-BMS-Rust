@@ -78,7 +78,16 @@ pub struct Maison {
     pub exterieurs: BTreeMap<String, String>,
     pub courts: BTreeMap<String, String>,
     pub champs: BTreeMap<String, Champ>,
+    pub reglages: BTreeMap<String, Reglage>,
     pub energie: Energie,
+}
+
+/// Nom simple d'un réglage, et son repère pour les contrôles de cohérence de l'interface.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reglage {
+    pub nom: String,
+    pub cle: Option<String>,
 }
 
 /// Un champ de panneaux et son chargeur ; orientation en degrés de boussole.

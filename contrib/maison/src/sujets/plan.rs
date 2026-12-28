@@ -33,14 +33,19 @@ fn creneaux(l: &Value) -> Vec<Value> {
     }).collect()
 }
 
+/// Créneaux de chauffe de l'eau (secondes Unix), quarts voisins réunis.
+pub fn chauffe(p: &Value) -> Vec<(i64, i64)> {
+    let (Some(ts), Some(w)) = (p["ts"].as_array(), p["chauffe_w"].as_array()) else { return Vec::new() };
+    reunir(ts.iter().zip(w).filter(|(_, w)| w.as_f64().is_some_and(|w| w > 0.0)).filter_map(|(t, _)| Some((t.as_i64()? - QUART, t.as_i64()?))), 0)
+}
+
 pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     let p = a.json("plan")?;
     let ts: Vec<i64> = p["ts"].as_array()?.iter().map(Value::as_i64).collect::<Option<_>>()?;
     let serie = |cle: &str| -> Option<Vec<f64>> { p[cle].as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>().filter(|l| l.len() == ts.len()) };
     let watts = |l: Vec<f64>| l.into_iter().map(f64::round).collect::<Vec<_>>();
-    let (soc, chauffe) = (serie("soc_pct")?, serie("chauffe_w")?);
-    let maison: Vec<f64> = serie("conso_w")?.iter().zip(&chauffe).map(|(a, b)| a + b).collect();
-    let quarts = ts.iter().zip(&chauffe).filter(|(_, w)| **w > 0.0).map(|(t, _)| (t - QUART, *t));
+    let (soc, chauffe_w) = (serie("soc_pct")?, serie("chauffe_w")?);
+    let maison: Vec<f64> = serie("conso_w")?.iter().zip(&chauffe_w).map(|(a, b)| a + b).collect();
     let bas = soc.iter().copied().fold(f64::INFINITY, f64::min);
 
     // Aujourd'hui : réel puis prévu ; demain : prévu. Le surlendemain est incomplet.
@@ -59,9 +64,9 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     let r = &p["resume"];
     Some(json!({
         "emis_ts": p["emis_ts"].as_i64()? * 1000, "ts": ts.iter().map(|t| t * 1000).collect::<Vec<_>>(), "soleil_w": watts(serie("pv_w")?), "maison_w": watts(maison), "batterie_w": watts(serie("batterie_w")?),
-        "soc_pct": soc.iter().copied().map(dixieme).collect::<Vec<_>>(), "perdu_w": watts(serie("ecrete_w")?), "chauffe_w": watts(chauffe.clone()),
+        "soc_pct": soc.iter().copied().map(dixieme).collect::<Vec<_>>(), "perdu_w": watts(serie("ecrete_w")?), "chauffe_w": watts(chauffe_w),
         "etat": p["etat"].as_array()?.iter().map(|e| etat(e.as_str().unwrap_or(""))).collect::<Vec<_>>(),
-        "chauffe": reunir(quarts, 0).into_iter().map(|(a, b)| json!({"debut_ts": a * 1000, "fin_ts": b * 1000})).collect::<Vec<_>>(),
+        "chauffe": chauffe(p).into_iter().map(|(a, b)| json!({"debut_ts": a * 1000, "fin_ts": b * 1000})).collect::<Vec<_>>(),
         "lave_linge": creneaux(&p["lave_linge"]), "prechauffage": creneaux(&p["shorai"]),
         "resume": {
             "soc_min_pct": r["soc_min_pct"].as_f64().map(dixieme)?, "soc_min_ts": ts[soc.iter().position(|x| *x == bas)?] * 1000, "perdu_kwh": r["ecrete_kwh"].as_f64()?, "chauffe_kwh": r["chauffe_kwh"].as_f64()?,

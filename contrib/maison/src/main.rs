@@ -15,6 +15,7 @@ mod horloge;
 mod lecteur;
 mod lectures;
 mod preferences;
+mod reglages;
 mod releves;
 mod suivi;
 mod sujets;
