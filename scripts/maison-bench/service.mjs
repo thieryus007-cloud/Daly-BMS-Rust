@@ -21,7 +21,7 @@ export async function lancer({ port, ports, horloge, commandes = false }) {
     for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base}/api/v1/maison/etat`)).ok) return s; } catch { /* pas encore */ } await pause(100); }
     throw new Error(`le service ne démarre pas :\n${s.journal}`);
   };
-  s.arreter = async () => { const p = s.proc; if (!p || p.exitCode !== null) return; const fin = new Promise(r => p.once('exit', r)); p.kill(); await fin; };
+  s.arreter = async () => { const p = s.proc; if (!p || p.exitCode !== null || p.signalCode !== null) return; const fin = new Promise(r => p.once('exit', r)); p.kill(); await fin; };
   s.fermer = async () => { await s.arreter(); try { rmSync(dossier, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* dossier temporaire encore tenu */ } };
   return s.demarrer();
 }

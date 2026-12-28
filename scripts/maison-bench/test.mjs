@@ -15,6 +15,8 @@ const voulus = process.argv.slice(2), tous = readdirSync(new URL('essais/', impo
 /** Un essai qui exporte `commandes = true` a un service où elles sont en service ; il vérifie lui-même ce qui part. */
 const navigateur = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-first-run', '--disable-gpu'] });
 let port = 18101, echecs = 0;
+/** Rien n'attend sans fin : ce qui dure est dit, et la suite continue. */
+const borner = (ms, quoi, p) => { let m; return Promise.race([p, new Promise((_, non) => { m = setTimeout(() => non(new Error(`${quoi} : plus de ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(m)); };
 
 /** Un essai a son amont, son service et ses ports : ils tournent en parallèle. */
 async function essai(nom) {
@@ -31,14 +33,16 @@ async function essai(nom) {
       await page.goto(service.base + chemin, { waitUntil: 'load' }); return page;
     };
     const texte = async (page, motif, ms = 8000) => { try { await page.waitForFunction(m => new RegExp(m).test(document.body.innerText.replace(/[\u00a0\u202f]/g, ' ')), { timeout: ms, polling: 20 }, motif); } catch { throw new Error(`« ${motif} » absent de l’écran :\n${(await page.evaluate(() => document.body.innerText)).slice(0, 900)}`); } };
-    await jouer({ amont, service, ouvrir, texte, dire: t => lignes.push(`   ${t}`), assert, pause });
+    await borner(60000, 'essai', jouer({ amont, service, ouvrir, texte, dire: t => lignes.push(`   ${t}`), assert, pause }));
     assert.deepEqual(erreurs, [], 'console du navigateur');
     if (!commandes) assert.deepEqual(amont.recu(), [], 'aucune écriture vers l’amont');
     console.log(`✓ ${nom} (${((Date.now() - debut) / 1000).toFixed(1)} s)`);
   } catch (e) { echecs++; console.log(`✗ ${nom} : ${e.stack ?? e}`); }
-  for (const f of nettoyer.reverse()) await f();
+  for (const f of nettoyer.reverse()) await borner(5000, 'fermeture', f()).catch(e => lignes.push(`   ${e.message} : ${f}`));
   lignes.forEach(l => console.log(l));
 }
-await Promise.all(tous.map(essai));
-await navigateur.close();
+// Huit à la fois : au-delà, le navigateur ralentit et les délais mesurés ne disent plus rien.
+const file = [...tous]; await Promise.all(Array.from({ length: 8 }, async () => { while (file.length) await essai(file.shift()); }));
+// Edge met parfois plus d'une minute à se fermer : les essais sont finis, on n'attend pas.
+await Promise.race([navigateur.close().catch(() => {}), pause(3000)]); navigateur.process()?.kill();
 process.exit(echecs ? 1 : 0);

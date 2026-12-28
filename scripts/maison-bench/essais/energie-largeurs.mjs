@@ -6,12 +6,14 @@ export default async ({ ouvrir, texte, assert, pause }) => {
       const p = await ouvrir(`/energie${chemin}`); await texte(p, 'Énergie'); await p.waitForSelector('.onglets');
       for (const largeur of LARGEURS) {
         await p.setViewport({ width: largeur, height: 900 }); await pause(120);
-        const trop = await p.evaluate(() => {
+        const mesurer = () => p.evaluate(() => {
           const l = [['page', document.documentElement.scrollWidth - innerWidth]];
           // Un texte ne sort jamais de sa carte ; les tableaux et les onglets défilent dans leur cadre.
           for (const c of document.querySelectorAll('.carte, .feuille')) { const b = c.getBoundingClientRect(); for (const e of c.querySelectorAll('span, b, h2, a, button, td, i, svg')) { if (e.closest('.cadre-table, .segments, svg svg') || e.closest('.hors-vue')) continue; const r = e.getBoundingClientRect(); if (r.width && r.right > b.right - 8) l.push([e.textContent.slice(0, 30) || e.className.toString(), Math.round(r.right - b.right)]); } }
           return l.filter(x => x[0] === 'page' ? x[1] > 0 : true);
         });
+        // Un dessin se refait à sa nouvelle largeur : on juge une fois la page posée.
+        let trop = await mesurer(); for (const fin = Date.now() + 1500; trop.length && Date.now() < fin;) { await pause(100); trop = await mesurer(); }
         assert.deepEqual(trop, [], `/energie${chemin} à ${largeur} px`);
         await p.waitForFunction(() => [...document.querySelectorAll('.graphique canvas')].every(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0)), { timeout: 3000, polling: 100 }).catch(() => assert.fail(`graphique vide : /energie${chemin} à ${largeur} px`));
       }

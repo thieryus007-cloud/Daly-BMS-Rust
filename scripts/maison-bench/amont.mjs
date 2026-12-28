@@ -52,7 +52,7 @@ function courtier(port) {
 }
 
 export async function demarrer(nom, ports = PORTS) {
-  const jeu = lireJeu(nom), debut = Date.now(), recu = [], pannes = {}, comptes = {}, mqtt = courtier(ports.mqtt);
+  const jeu = lireJeu(nom), debut = Date.now(), recu = [], pannes = {}, comptes = {}, mqtt = courtier(ports.mqtt), directs = new Set();
   jeu.maintenant = () => jeu.ts + Date.now() - debut;
   const veille = (() => { const d = new Date(jeu.ts); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; })();
   /** Un document garde l'âge qu'il avait à l'enregistrement. */
@@ -64,20 +64,24 @@ export async function demarrer(nom, ports = PORTS) {
     const [a, b, pas] = ['start', 'end', 'step'].map(k => Number(q.searchParams.get(k))), p = jeu.docs.prevision.passe, n = p.ts.length, der = p.ts[n - 1];
     const lire = l => t => l[t > der && t - der < 1800 ? n - 1 : n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)];
     const pv = lire(p.pv_reel), conso = lire(p.conso_reel), soc = lire(p.soc), champ = { 273: .32, 288: .26, 290: .14, 291: .14, 292: .14 }[texte.match(/venus_mppt_power_w\{instance="(\d+)"/)?.[1]];
-    const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : texte.includes('tasmota_power_w{id="1"}') ? t => 250 + 250 * (Math.floor(t / 5400) % 2) : null;
+    const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : texte.includes('tasmota_power_w{id="1"}') ? t => 250 + 250 * (Math.floor(t / 5400) % 2)
+      : texte.includes('toshiba_ac_power{') ? t => +(texte.includes('Shorai-33') ? false : chauffe(t * 1000)) : texte.includes('toshiba_ac_current_temp_c') ? t => Math.round(piece(t * 1000)) : texte.includes('irradiance') ? t => Math.round(pv(t) / 5) : null;
     const debut = new Date(2026, 11, 22, 9).getTime() / 1000, l = [];
     if (f) for (let t = a; t <= b; t += pas) if (t >= debut && t <= jeu.maintenant() / 1000) { const x = f(t); if (x !== null && x !== undefined) l.push([t, String(x)]); }
     return { status: 'success', data: { resultType: 'matrix', result: l.length ? [{ metric: {}, values: l }] : [] } };
   };
+  /** Une pièce chauffée de 5 h à 8 h et de 17 h à 22 h. */
+  const enHeures = ts => (ts - new Date(ts).setHours(0, 0, 0, 0)) / 3600000, chauffe = ts => { const h = enHeures(ts); return (h > 5 && h < 8) || (h > 17 && h < 22); }, piece = ts => 15.2 + 1.6 * Math.sin(((enHeures(ts) - 14) / 24) * 2 * Math.PI) + (chauffe(ts) ? 1.1 : 0);
   const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), lu = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N], e = typeof lu === 'number' && t < veille ? lu * ALLURE[Math.round((veille - t) / 86400) % 7] : lu; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
   /** Allumages d'une lampe et puissance d'une prise : une journée type, décalée selon le numéro ; le dernier état est celui du jeu. */
   const MARCHES = [[6.7, 7.4], [12.9, 13.3], [18.1, 22.8]], PRISES = { 8: h => (h % 1 < 0.35 ? 46 + (h % 0.35) * 8 : 1.2), 25: h => (h % 1.5 < 0.6 ? 88 : 0.4), 21: h => (Math.abs(h - 7.2) < 0.04 || Math.abs(h - 13.6) < 0.04 ? 1890 : 0), 24: h => (h > 18.5 && h < 23 ? 34 : 0.3) };
   const journees = f => { const l = []; for (let d = new Date(2026, 11, 22).getTime(); d <= jeu.maintenant(); d += 86400000) l.push(...f(d)); return l; };
-  const allumages = no => { const p = jeu.docs.valeurs.valeurs.find(x => x.point === `matter:${no}/on`); if (!p) return []; const j = (no % 5) * 0.17; return [...journees(d => MARCHES.flatMap(([a, b]) => [[a + j, true], [b + j * 1.6, false]].map(([h, valeur]) => ({ cle: 'on', ts: Math.round(d + h * 3600000), valeur })))).filter(x => x.ts < p.ts), { cle: 'on', ts: p.ts, valeur: p.valeur }]; };
+  const quarts = (f, cle) => journees(d => Array.from({ length: 96 }, (_, i) => ({ cle, ts: d + i * 900000, valeur: f(d + i * 900000) }))).filter(x => x.ts <= jeu.maintenant());
+  const allumages = (no, cle = 'on') => { const p = jeu.docs.valeurs.valeurs.find(x => x.point === `matter:${no}/${cle}`); if (!p) return []; const j = (no % 5) * 0.17; return [...journees(d => MARCHES.flatMap(([a, b]) => [[a + j, true], [b + j * 1.6, false]].map(([h, valeur]) => ({ cle, ts: Math.round(d + h * 3600000), valeur })))).filter(x => x.ts < p.ts), { cle, ts: p.ts, valeur: p.valeur }]; };
   const watts = no => (PRISES[no] ? journees(d => Array.from({ length: 480 }, (_, i) => ({ cle: 'power_w', ts: d + i * 180000, valeur: PRISES[no](i / 20) }))).filter(x => x.ts <= jeu.maintenant()) : []);
   const historique = q => {
     const [, no] = q.searchParams.get('objet').split(':'), cle = q.searchParams.get('cle'), a = Number(q.searchParams.get('debut') ?? 0), b = Number(q.searchParams.get('fin') ?? Infinity);
-    const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : cle === 'on' ? allumages(no) : cle === 'power_w' ? watts(no) : [];
+    const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : cle === 'on' ? allumages(no) : cle === 'power_w' ? watts(no) : ['occupied', 'motion'].includes(cle) ? allumages(no, cle) : cle === 'temperature_c' ? quarts(t => Math.round(piece(t) * 100) / 100, cle) : cle === 'humidity_pct' ? quarts(t => Math.round(110 - piece(t) * 3), cle) : [];
     return { valeurs: l.filter(x => x.ts >= a && x.ts <= b) };
   };
   const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
@@ -95,6 +99,18 @@ export async function demarrer(nom, ports = PORTS) {
       const o = `matter:${n}`, l = { on: { on: true }, off: { on: false }, brightness: { on: true, brightness_pct: value }, color_temp: { color_temp_k: value, color_mode: 'ct' }, color: { hue_deg: hue, saturation_pct: saturation, color_mode: 'hs' } }[action];
       return l && [o, () => Object.entries(l).forEach(([k, valeur]) => pilote.changer({ point: `${o}/${k}`, valeur }))];
     }],
+    // Climatiseurs : une règle suspendue, puis le réglage ; le document et les points suivent ensemble.
+    [/^\/api\/v1\/toshiba\/rules\/([\w-]+)\/suspend$/, ([, id], { mode }) => [`toshiba:${id}`, () => { const v = mode === 'none' ? null : mode, r = jeu.docs.toshiba_regles; r.config.units[id].suspended = v; r.status.units[id].suspended = v; pilote.changer({ point: `toshiba:${id}/regle`, valeur: { ...r.status.units[id] } }); }]],
+    [/^\/api\/v1\/toshiba\/([\w-]+)\/command$/, ([, id], { power_level, ...r }) => [`toshiba:${id}`, () => {
+      const l = { ...r, ...(power_level && { pwr_level: power_level }), ...(r.power === false && { mode: 'off' }) }; Object.assign(jeu.docs.toshiba.units.find(u => u.node === id).state, l);
+      Object.entries(l).forEach(([k, valeur]) => pilote.changer({ point: `toshiba:${id}/${k}`, valeur })); mqtt.publier(`toshiba/${id}/state`);
+    }]],
+    // Enceinte : l'état part aussitôt dans le flux ouvert.
+    [/^\/musique\/api\/v1\/musique\/lecteur\/(\w+)$/, ([, action], corps) => ['musique:enceinte', () => {
+      const l = jeu.docs.lecteur, suite = { id: 2, titre: 'Deuxième titre', artiste: 'Artiste', album: 'Album', pochette: true, favori: false };
+      Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 } }[action]);
+      pilote.changer({ point: 'musique:enceinte/lecture', valeur: l.etat === 'lecture' }); pilote.changer({ point: 'musique:enceinte/volume', valeur: l.volume }); pilote.jouer();
+    }]],
     // home-rules répond une fois l'état changé.
     [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
   ];
@@ -115,6 +131,7 @@ export async function demarrer(nom, ports = PORTS) {
   const pilote = {
     changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
     panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu,
+    jouer: () => directs.forEach(d => d.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`)),
   };
   const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {
     const u = new URL(r.url, 'http://x'), rendre = (x, code = 200) => { rep.writeHead(code, { 'Content-Type': 'application/json' }); rep.end(JSON.stringify(x)); };
@@ -123,6 +140,8 @@ export async function demarrer(nom, ports = PORTS) {
       const p = pannes[source]; if (p === 'coupe') return r.socket.destroy(); if (p === 'muette') return undefined; if (p === '500') return rendre({ erreur: 'panne simulée' }, 500);
       comptes[u.pathname] = (comptes[u.pathname] ?? 0) + 1;
       if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre(...commander(u.pathname, corps)); }
+      if (u.pathname.endsWith('/lecteur/direct')) { rep.writeHead(200, { 'Content-Type': 'text/event-stream' }); directs.add(rep); r.socket.once('close', () => directs.delete(rep)); rep.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`); return undefined; }
+      if (/\/titres\/\d+\/pochette$/.test(u.pathname)) { const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#46c"/></svg>'); rep.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': image.length }); return rep.end(image); }
       const f = routes[source][u.pathname], x = typeof f === 'function' ? f(u) : jeu.docs[f];
       return p === 'lente' ? setTimeout(() => rendre(x ?? {}, x ? 200 : 404), 3000) : rendre(x ?? { erreur: 'route absente du jeu' }, x ? 200 : 404);
     });
