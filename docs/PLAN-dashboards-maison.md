@@ -173,12 +173,15 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Documents, maquette, références de code | prêts |
 | Lot 0 : service, contrat, banc | **en service** sur le Pi5, port 8100 |
 | Lot 1 : Accueil | **en service** (`a3fde30`) ; vérifié au banc (calme, nuit, alarme, dégradé ; 360 à 1 920 px ; 81,6 Ko sur 120 ; alarme à l’écran en 3,9 s) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; validé par l’utilisateur |
-| Lot 2 : Énergie | **en service** (`3166d20`) : sept onglets en lecture seule ; vérifié au banc (360 à 1 920 px, flux de nuit, bridé et sans mesure, première heure du jour, CSV) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; Accueil à 84,8 Ko sur 120, graphiques chargés à part (170 Ko) ; reste la validation à l’usage |
-| Lot 3a et suivants | à faire, un lot par conversation (`dashboards/06-lots.md`) |
+| Lot 2 : Énergie | **en service** (`3166d20`) : sept onglets en lecture seule ; vérifié au banc (360 à 1 920 px, flux de nuit, bridé et sans mesure, première heure du jour, CSV) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; Accueil à 84,8 Ko sur 120, graphiques chargés à part (170 Ko) ; validé par l’utilisateur |
+| Lot 3a : commandes suivies, Lumières, feuilles d’une lampe et d’une prise, clair ou sombre sur chaque page | **en service** (`80cf313`), commandes désactivées jusqu’à l’essai réel sur la lampe de la chambre 1 ; vérifié au banc (geste → tuile 30 ms, geste → confirmé 0,6 s, appareil muet, refus, deux écrans) ; Accueil à 90,7 Ko sur 120 |
+| Lot 3b | en cours |
+| Lots 4 à 12 | à faire, dans l’ordre de `dashboards/06-lots.md` |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
-Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261228-lot2 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261228-lot2 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
-Branche `feat/maison`. Commandes vers les appareils : coupées (`[commandes] actives = false`) jusqu'au lot 3a.
+Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261228-lot3a ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261228-lot3a /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
+Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = false` dans
+`/etc/santuario-maison/config.toml` ; `true` puis `sudo systemctl restart santuario-maison` les met en service.
 
 ---
 

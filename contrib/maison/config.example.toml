@@ -23,7 +23,7 @@ port = 1883
 client_id = "santuario-maison"   # propre au service, jamais celui d'un autre
 
 [commandes]
-actives = false            # lecture seule ; vrai à partir du lot 3
+actives = false            # lecture seule ; `true` met les commandes en service
 proteges = ["matter:8", "matter:25"]
 pausables = []             # identifiants d'automatismes ; rempli au lot 6
 reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-programme",
