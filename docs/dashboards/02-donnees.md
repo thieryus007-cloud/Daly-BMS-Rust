@@ -383,7 +383,8 @@ si `connected`. Sinon la plus basse des sondes extérieures des Shorai
 
 ### Conseil
 
-Un seul à la fois, le premier qui s'applique :
+`conseils` : tous ceux qui s'appliquent, dans cet ordre. L'écran montre le premier qui n'a pas été fermé ;
+Confort met « aérer » d'abord. `lieu` : pièce concernée, sinon `null`.
 
 | Ordre | Conseil (`genre`) | Fonction | Lot |
 |---|---|---|---|
@@ -679,9 +680,10 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 |---|---|
 | `temperature_c`, `cible_c`, `mode` | `EM:/api/rules-status#/water_heater/current_temp_c`, `target_temp_c`, `mode` |
 | `puissance_w`, `jour_kwh`, `relais_ferme` | `P:lg:chauffe-eau/power_w`, `P:lg:chauffe-eau/energie_jour_kwh`, `P:lg:chauffe-eau/relais` |
-| `raison`, `repli` | `EM:/api/rules-status#/water_heater/rule/reason` ; `EM:/api/rules-status#/water_heater/rule/fallback` non nul |
+| `raison` (texte amont), `repli` | `EM:/api/rules-status#/water_heater/rule/reason` ; `EM:/api/rules-status#/water_heater/rule/fallback` non nul |
 | `soc_min_pct`, `irradiance_min_wm2`, `plafond_c` | `EM:/api/rules-status#/water_heater/soc_min_pct`, `EM:/api/rules-status#/water_heater/irradiance_min_wm2`, `EM:/api/rules-status#/water_heater/temp_max_c` |
-| `prochain` | premier créneau de `plan.chauffe` qui n'est pas fini |
+| `prochain` | premier créneau de `plan.chauffe` qui n'est pas fini ; `null` si le plan a plus de 2 h |
+| `lu_ts` | `EM:/api/rules-status#/water_heater/last_read_ts` |
 | `q` | `perimee` si `EM:/api/rules-status#/water_heater/last_read_ts` a plus de 25 min (LG est relu toutes les 10 min) |
 
 ### `automatismes`

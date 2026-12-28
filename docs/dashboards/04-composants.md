@@ -29,7 +29,7 @@ diffère de la maquette.
 | `Carte` | `titre`, `lien`, `plus`, `ton`, `plate` | barrière d'erreur intégrée ; `plate` = sans fond |
 | `Segments` | `valeurs`, `actif`, `surChoix`, `libelle` | onglets Radix ; flèches gauche et droite ; mémorise le choix si `cle` est donnée (`localStorage`) |
 | `Onglets` | `liste` (adresse, texte), `actif`, `libelle` | onglets d'un écran : de vrais liens ; trop large, la rangée défile et l'onglet actif vient au centre |
-| `Feuille` | `titre`, `surtitre`, `large`, `surFermeture` | dialogue Radix ; 440 px à droite (660 si `large`, pour un tableau), plein bas sur téléphone ; Échap, le fond et la croix la ferment, le focus revient où il était ; ouverte par l'adresse (`?appareil=`, `?champ=`, `?feuille=`). Glisser vers le bas pour la fermer : au lot 3a |
+| `Feuille` | `titre`, `surtitre`, `large`, `surFermeture` | dialogue Radix ; 440 px à droite (660 si `large`, pour un tableau), plein bas sur téléphone ; Échap, le fond et la croix la ferment, le focus revient où il était ; ouverte par l'adresse (`?appareil=`, `?reglages=`, `?champ=`, `?feuille=`). Glisser vers le bas pour la fermer : au lot 3a |
 | `Fenetre` | `titre`, `texte`, `action`, `danger` | confirmation ; le focus va sur l'action sans danger |
 | `Liste`, `Rang` | `icone`, `titre`, `sous`, `droite`, `vers` | rang entier cliquable s'il mène quelque part ; hauteur 52 |
 | `Vide` | `icone`, `texte`, `action` | quand une liste est vide : une phrase, jamais un cadre blanc |
@@ -116,6 +116,7 @@ explicite. Désactivé quand la liaison est coupée ou l'appareil injoignable.
 | Accessibilité | `role="slider"`, `aria-valuetext` « 82 pour cent » |
 | Pourquoi pas Radix Slider | il prend le curseur au premier contact : un geste vertical réglerait la lampe |
 | Lampe éteinte | curseur gris à 0 ; le glisser l'allume à la valeur choisie |
+| `relatif` | réglage d'un programme : la barre part de `min`, les flèches avancent d'un `pas`, Page de cinq |
 
 ### `Teinte`
 
@@ -267,9 +268,12 @@ s'écrivent : « C8 3,322 V · C16 3,310 V ». Survol : numéro et tension.
 ### `Empile` et `Cuve`
 
 `Empile` : une barre horizontale en parts, écart de 2 px, part minimale 3 px, légende en liste à côté.
-`Etincelle` : la petite courbe d'une carte, en SVG (sans ECharts), de minuit à minuit, sans axe ; le
-nombre est écrit dans la carte.
-`Cuve` : dégradé chaud en haut, température au centre, repère de la consigne ; de 20 à 70 °C.
+`Etincelle` : la petite courbe d'une carte, en SVG (sans ECharts), sans axe, de minuit à minuit ou de `de` à
+`jusqua` ; le nombre est écrit dans la carte. Sans `min`, elle part de zéro et se remplit (puissance) ; avec, un
+simple trait (température).
+`Cuve` : dégradé chaud en haut, température au centre, encoche blanche à droite pour la consigne ; de 20 à
+70 °C.
+`FeuilleReglages` : les réglages d'un programme ([ecrans/09-automatismes.md](ecrans/09-automatismes.md) § 4).
 
 ---
 

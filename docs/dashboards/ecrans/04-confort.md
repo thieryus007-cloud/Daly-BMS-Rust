@@ -75,7 +75,7 @@
 |---|---|
 | `pilotage = auto`, non suspendue | « Ce réglage tient jusqu’à 00:00 (prochain créneau). L’automatique reprend ensuite. » |
 | déjà en manuel | « En manuel jusqu’à 00:00. » et « Reprendre l’automatique » |
-| `observation` ou `manuel` | « Cette unité n’est pas pilotée : le réglage reste. » |
+| `observation` ou `manuel`, ou hors saison (`saison` faux) | « Cette unité n’est pas pilotée : le réglage reste. » |
 | `delestee` | « En attente : l’unité extérieure est à son budget. Un réglage manuel passe outre. » |
 
 - « Reprendre l’automatique » : `suspension` = `none`.
@@ -98,7 +98,7 @@
 | Titre | libellé du mode (02 § 2) : « Pompe à chaleur en marche », « En veille » |
 | Dessous | « Cible 60 °C · 438 W · 0,5 kWh aujourd’hui » |
 | Raison | phrase du § 2 du document de données ; **c'est l'information principale quand l'eau ne chauffe pas** |
-| Prochain créneau | « 12:45 – 14:15 » (`prochain`) ; en cours « jusqu’à 14:15 » ; aucun « pas aujourd’hui » |
+| Prochain créneau | « 12:45 – 14:15 » (`prochain`) ; en cours « jusqu’à 14:15 » ; le lendemain « demain 13:00 – 14:00 » ; aucun « Aucun prévu » |
 | Au plus chaud cette semaine | « 61 °C, vendredi 14:20 » : maximum de `lg:chauffe-eau/temp_c` sur 7 jours (`/historique`) |
 | Boutons | « Régler » (réglages de `chauffe-eau-programme`, ecrans/09-automatismes.md § 4), « Pourquoi ? » |
 
@@ -107,13 +107,16 @@
 - **Pas de bouton « Chauffer maintenant »** : la règle reprendrait la main à l'évaluation suivante. Ce
   bouton demande un changement dans energy-manager (`docs/PLAN-dashboards-maison.md` § 9).
 - Température relue toutes les 10 min : l'âge s'affiche dès 15 min.
+- Téléphone et feuille : la cuve et la raison côte à côte, la liste dessous sur toute la largeur.
+- La même carte sert à l'écran de la salle de bain de l'étage 4 et à la feuille du chauffe-eau, qui ajoute la
+  courbe de la cuve et de sa cible (24 h, 3 j, 7 j).
 
 ---
 
 ## 5. Budget de l'unité extérieure
 
-- « 519 W sur 900 W, moyenne de 15 min » ; `Jauge` avec repère à `depart_sous_w` ; dessous « Repère à
-  750 W : au-dessus, aucune unité ne démarre. »
+- « 519 W sur 900 W, moyenne de 15 min » ; `Jauge` avec repère à `depart_sous_w` ; dessous « Au-dessus
+  de 750 W, aucune unité ne démarre. »
 - Décision en mots : `budget.decision` sans le nom du programme entre parenthèses, première lettre en
   capitale. `attente_s` > 0 : « Prochain changement possible dans 12 min. »
 - `saison` faux : « Hors saison : les règles d’hiver sont en pause. »
@@ -127,8 +130,8 @@
 
 **Cases** : étage, pièce, température, humidité ; dehors en dernier. Segments « Maintenant », « 24 h »,
 « 7 j » : chaque case montre alors sa petite courbe, avec son minimum et son maximum. Capteurs :
-`matter:31` (chambre 1), `matter:30` (chambre 2), `matter:20` (entrée), sonde de Shorai-33 (cuisine,
-« Sonde de l’unité »). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
+`matter:31` (chambre 1), `matter:30` (chambre 2), sonde de Shorai-33 (cuisine, « Sonde de l’unité »),
+`matter:20` (« Capteur mobile », jamais rattaché à une pièce), puis « Dehors, Terrain » (`dehors/temperature_c`). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
 en toutes lettres : « Humide », « Air sec ».
 
 **Aérer** : fonction de référence `conseil_aerer` ([reference_calculs.py](../outils/reference_calculs.py)),
@@ -143,7 +146,7 @@ calculée par le service.
   5,3 g. » ; si l'unité de la pièce chauffe : « Le chauffage de la pièce est en marche : ne laissez pas
   ouvert longtemps. »
 - `fin_ts` : 20 h. Fermé d'un geste, il ne revient que le lendemain.
-- L'écran Confort montre le même conseil, sous la case de la pièce.
+- L'écran Confort montre le même conseil, sous les cases.
 
 ---
 

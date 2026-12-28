@@ -46,7 +46,7 @@ séries de mesures, derniers événements, prévision de la veille.
 | `nuit` | 27/12/2026, 20:10 : sans soleil, batterie en décharge, deux lampes injoignables | flux inversé, valeurs à 0 |
 | `alarme` | `calme` avec 2 alarmes, dont une critique (lot 1) | À traiter, bandeau |
 | `degrade` | sources muettes, `null`, appareils injoignables, points sans série (lot 1) | états |
-| `hiver`, `ete` | clim en Chaud, puis en Froid (lot 4) | Confort |
+| `ete` | `calme` avec deux unités en Froid et en Sec, une injoignable, hors saison, budget dépassé (lot 4) | Confort en été ; `calme` couvre l'hiver |
 
 Les mêmes jeux servent aux tests Rust (`sujets/contrat.rs`).
 
@@ -67,6 +67,7 @@ remplacés. Un fichier où il reste une adresse, un identifiant ou un champ inte
 | Écritures | notées dans `recu` et refusées (405) ; un essai échoue si une seule a eu lieu |
 | Commandes | un essai qui exporte `commandes = true` a un service où elles sont en service ; `obeir({delai, sourds, refus})` accepte les routes de `commandes.rs` et applique l'effet après 300 ms ; `sourds` : acceptées, l'état ne change pas ; `refus` : message d'erreur par appareil |
 | Passé | allumages des lampes et puissance des prises : une journée type, répétée depuis le 22/12 |
+| Réglages | `…/direct` d'un programme et changement d'une consigne : la valeur se relit aussitôt |
 | Climatiseurs | règle suspendue, réglage, documents et points changés ensemble ; heures de marche et température d'une journée type |
 | Enceinte | flux du lecteur (SSE), commandes appliquées et renvoyées aussitôt, pochette dessinée |
 | Caméras (lot 9) | images dessinées, MJPEG |

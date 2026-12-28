@@ -347,7 +347,7 @@ sequenceDiagram
   valeur prolongée au plus 2 h. Booléen ou texte : les changements, précédés de la valeur en
   vigueur à `debut` (cherchée jusqu'à 48 h avant, `null` si inconnue).
 - **Points propres au service** : `champ:273/power_w` (273, 288, 290, 291, 292) lit
-  `venus_mppt_power_w{instance="273"}`.
+  `venus_mppt_power_w{instance="273"}` ; `dehors/temperature_c` lit `venus_temp_c`.
 - **Trou** : `null`, jamais relié par un trait.
 - **Limite** : `debut` au plus `jours_brut` en arrière. PromQL choisit sa table selon la fenêtre de
   la fonction : au-delà de la rétention brute, ces requêtes ne rendent rien. Les vues longues
@@ -443,8 +443,8 @@ Erreurs : toujours `{"erreur":"phrase en français"}`.
   viennent. `routes.ts` : table des routes, `useRoute()`, `<Lien vers>` (`pushState`, clic du
   milieu et Ctrl respectés), retour en haut de page au changement d'écran, position rendue au
   retour arrière, titre du document (« Énergie · Maison »).
-- **La feuille d'un appareil est un paramètre** `?appareil=matter:2` : l'ouvrir ajoute une entrée à
-  l'historique, « retour » la ferme.
+- **Une feuille est un paramètre** : `?appareil=matter:2` ou `?reglages=chauffe-eau-programme`. L'ouvrir ajoute
+  une entrée à l'historique, « retour » la ferme.
 - **Un écran = un fichier** dans `ecrans/`, chargé à la demande (`React.lazy`), sauf l'Accueil.
 - **Une panne d'écran reste locale** : une barrière d'erreur par carte (« Cette partie n'a pas pu
   s'afficher. Réessayer »), une autre par écran.

@@ -89,6 +89,10 @@ service lit `HR:/api/automatismes/chauffe-eau-programme/direct#/blocks` et garde
 | `genre` | `name` : `Slider` → `curseur`, `Checkbox` → `case` |
 | `valeur` | `outputs.out.value` ; à défaut `editor.widget.config.value` |
 | `min`, `max`, `pas`, `unite` | `editor.widget.config` : `min`, `max`, `step`, `unit` (espaces retirés) |
+| `cle` | repère des contrôles de cohérence, donné par `[maison.reglages]` : `turbo_haut`, `turbo_bas`, `budget`, `depart`, `priorite` ; sinon `null` |
+
+La feuille s'ouvre par l'adresse, sur n'importe quel écran : `?reglages=<id>`. Programme absent de
+`[commandes] reglables` : 404 ; home-rules muet : 502, avec une phrase.
 
 Commande : `automatisme:<id>`, `consigne:<bloc>`, valeur. La réponse 2xx vaut confirmation ; la page relit
 ensuite la route.
@@ -106,7 +110,8 @@ ensuite la route.
 - Les réglages des DEYE (`deye-reglages-programme`) ne sont pas offerts : ils protègent l'installation.
   Lien vers la page existante.
 - Libellé amont rendu plus simple par la configuration `[maison.reglages]`
-  (`"SOC minimum pour chauffer" = "Batterie minimum pour chauffer"`).
+  (`"SOC minimum pour chauffer" = { nom = "Batterie minimum pour chauffer" }`, avec `cle` au besoin).
+- Cinq valeurs entières au plus (priorité) : des boutons à la place du curseur.
 - **Curseur** : envoi au relâcher, valeur précédente rappelée (« Avant : 95 % ») avec « Rétablir » jusqu'à
   la fermeture de la feuille.
 - **Cohérence** : « TURBO tenu jusqu’à » reste au-dessous de « TURBO au-dessus de » ; « Démarrage sous »
