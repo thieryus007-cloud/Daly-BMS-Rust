@@ -26,7 +26,7 @@ export default async ({ amont, ouvrir, texte, assert, dire, pause }) => {
 
   // Ordre des blocs sur téléphone, et aucun débordement de 360 à 1 920 px.
   await Promise.all(LARGEURS.map(async largeur => {
-    const p = await ouvrir('/', { largeur }); await texte(p, 'Une alarme critique'); await p.waitForSelector('.coupe'); await pause(200);
+    const p = await ouvrir('/', { largeur, isole: true }); await texte(p, 'Une alarme critique'); await p.waitForSelector('.coupe'); await pause(200);
     const trop = await p.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.chiffre .val')].map(e => e.offsetParent ? e.scrollWidth - e.clientWidth : 0)]);
     assert.ok(trop.every(x => x <= 0), `débordement à ${largeur} px : ${trop}`);
     const coupes = await p.$$eval('.piece .nom', l => l.filter(e => e.offsetParent && e.scrollWidth > e.clientWidth).map(e => e.textContent)); assert.deepEqual(coupes, [], `noms de pièces coupés à ${largeur} px`);

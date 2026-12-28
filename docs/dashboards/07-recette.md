@@ -64,8 +64,9 @@ remplacés. Un fichier où il reste une adresse, un identifiant ou un champ inte
 | Lecture | sert les documents du jeu, à son heure |
 | Changements | `changer({point, valeur})` ou `changer({cle, chemin, valeur})` ; un point Matter réveille le service par MQTT |
 | Pannes | `panne({source, genre})` : `coupe`, `muette`, `lente`, `500` ; sans `genre`, fin de la panne |
-| Écritures | refusées (405) et notées dans `recu` |
-| Commandes (lot 3a) | accepte les routes de `commandes.rs`, applique l'effet après 300 ms ; `sourd` : acceptée, l'état ne change pas |
+| Écritures | notées dans `recu` et refusées (405) ; un essai échoue si une seule a eu lieu |
+| Commandes | un essai qui exporte `commandes = true` a un service où elles sont en service ; `obeir({delai, sourds, refus})` accepte les routes de `commandes.rs` et applique l'effet après 300 ms ; `sourds` : acceptées, l'état ne change pas ; `refus` : message d'erreur par appareil |
+| Passé | allumages des lampes et puissance des prises : une journée type, répétée depuis le 22/12 |
 | Flux de musique (lot 3b) | SSE conforme à la page existante |
 | Caméras (lot 9) | images dessinées, MJPEG |
 

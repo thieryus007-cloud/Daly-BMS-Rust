@@ -1,6 +1,6 @@
 // Faux daly-bms-server (18080), home-rules (18092), energy-manager (18081) et courtier MQTT (18883), sur
-// 127.0.0.1 : ils servent un jeu enregistré. Aucune commande n'atteint la maison ; toute écriture reçue est
-// refusée et notée dans `recu`.
+// 127.0.0.1 : ils servent un jeu enregistré. Aucune commande n'atteint la maison. Toute écriture reçue est notée
+// dans `recu` et refusée ; un essai qui commande (`obeir`) voit son effet dans le jeu 300 ms plus tard.
 //
 //   node amont.mjs calme        jeu servi jusqu'à Ctrl+C ; pilotage : POST http://127.0.0.1:18092/banc/…
 import { existsSync, readFileSync } from 'node:fs';
@@ -64,15 +64,20 @@ export async function demarrer(nom, ports = PORTS) {
     const [a, b, pas] = ['start', 'end', 'step'].map(k => Number(q.searchParams.get(k))), p = jeu.docs.prevision.passe, n = p.ts.length, der = p.ts[n - 1];
     const lire = l => t => l[t > der && t - der < 1800 ? n - 1 : n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)];
     const pv = lire(p.pv_reel), conso = lire(p.conso_reel), soc = lire(p.soc), champ = { 273: .32, 288: .26, 290: .14, 291: .14, 292: .14 }[texte.match(/venus_mppt_power_w\{instance="(\d+)"/)?.[1]];
-    const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : null;
+    const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : texte.includes('tasmota_power_w{id="1"}') ? t => 250 + 250 * (Math.floor(t / 5400) % 2) : null;
     const debut = new Date(2026, 11, 22, 9).getTime() / 1000, l = [];
     if (f) for (let t = a; t <= b; t += pas) if (t >= debut && t <= jeu.maintenant() / 1000) { const x = f(t); if (x !== null && x !== undefined) l.push([t, String(x)]); }
     return { status: 'success', data: { resultType: 'matrix', result: l.length ? [{ metric: {}, values: l }] : [] } };
   };
   const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), lu = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N], e = typeof lu === 'number' && t < veille ? lu * ALLURE[Math.round((veille - t) / 86400) % 7] : lu; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
+  /** Allumages d'une lampe et puissance d'une prise : une journée type, décalée selon le numéro ; le dernier état est celui du jeu. */
+  const MARCHES = [[6.7, 7.4], [12.9, 13.3], [18.1, 22.8]], PRISES = { 8: h => (h % 1 < 0.35 ? 46 + (h % 0.35) * 8 : 1.2), 25: h => (h % 1.5 < 0.6 ? 88 : 0.4), 21: h => (Math.abs(h - 7.2) < 0.04 || Math.abs(h - 13.6) < 0.04 ? 1890 : 0), 24: h => (h > 18.5 && h < 23 ? 34 : 0.3) };
+  const journees = f => { const l = []; for (let d = new Date(2026, 11, 22).getTime(); d <= jeu.maintenant(); d += 86400000) l.push(...f(d)); return l; };
+  const allumages = no => { const p = jeu.docs.valeurs.valeurs.find(x => x.point === `matter:${no}/on`); if (!p) return []; const j = (no % 5) * 0.17; return [...journees(d => MARCHES.flatMap(([a, b]) => [[a + j, true], [b + j * 1.6, false]].map(([h, valeur]) => ({ cle: 'on', ts: Math.round(d + h * 3600000), valeur })))).filter(x => x.ts < p.ts), { cle: 'on', ts: p.ts, valeur: p.valeur }]; };
+  const watts = no => (PRISES[no] ? journees(d => Array.from({ length: 480 }, (_, i) => ({ cle: 'power_w', ts: d + i * 180000, valeur: PRISES[no](i / 20) }))).filter(x => x.ts <= jeu.maintenant()) : []);
   const historique = q => {
     const [, no] = q.searchParams.get('objet').split(':'), cle = q.searchParams.get('cle'), a = Number(q.searchParams.get('debut') ?? 0), b = Number(q.searchParams.get('fin') ?? Infinity);
-    const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : [];
+    const l = cle === 'energy_kwh' ? (jeu.docs.energie.compteurs[no] ?? []).map(([ts, valeur]) => ({ cle, ts, valeur })) : no === '3' && cle === 'power_w' ? jeu.docs.linge.valeurs.map(x => ({ cle, ...x })) : cle === 'on' ? allumages(no) : cle === 'power_w' ? watts(no) : [];
     return { valeurs: l.filter(x => x.ts >= a && x.ts <= b) };
   };
   const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
@@ -84,10 +89,32 @@ export async function demarrer(nom, ports = PORTS) {
       '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly') },
     em: { '/api/rules-status': 'regles' },
   };
+  /** Commandes que les vrais services acceptent : [route, points changés]. Même chemins que `commandes.rs`. */
+  const ordres = [
+    [/^\/api\/v1\/matter\/nodes\/(\d+)\/command$/, ([, n], { action, value, hue, saturation }) => {
+      const o = `matter:${n}`, l = { on: { on: true }, off: { on: false }, brightness: { on: true, brightness_pct: value }, color_temp: { color_temp_k: value, color_mode: 'ct' }, color: { hue_deg: hue, saturation_pct: saturation, color_mode: 'hs' } }[action];
+      return l && [o, () => Object.entries(l).forEach(([k, valeur]) => pilote.changer({ point: `${o}/${k}`, valeur }))];
+    }],
+    // home-rules répond une fois l'état changé.
+    [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
+  ];
+  /** `sourds` : acceptent sans rien faire ; `refus` : message d'erreur par appareil. */
+  let docile = null;
+  const commander = (chemin, corps) => {
+    for (const [motif, faire] of docile ? ordres : []) {
+      const m = motif.exec(chemin), f = m && faire(m, JSON.parse(corps || '{}')); if (!f) continue;
+      const [objet, effet, delai = docile.delai ?? 300] = f, refus = docile.refus?.[objet];
+      if (refus) return [{ ok: false, error: refus }, 502];
+      if (docile.sourds?.includes(objet)) return [{ ok: true }, 200];
+      if (delai) setTimeout(effet, delai); else effet();
+      return [{ ok: true }, 200];
+    }
+    return [{ erreur: 'le banc ne commande rien' }, 405];
+  };
   /** `genre` : muette (ne répond pas), 500, coupe (connexion fermée), lente (3 s) ; absent : fin de panne. */
   const pilote = {
     changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
-    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, jeu,
+    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu,
   };
   const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {
     const u = new URL(r.url, 'http://x'), rendre = (x, code = 200) => { rep.writeHead(code, { 'Content-Type': 'application/json' }); rep.end(JSON.stringify(x)); };
@@ -95,7 +122,7 @@ export async function demarrer(nom, ports = PORTS) {
       if (u.pathname.startsWith('/banc/')) { const f = pilote[u.pathname.slice(6)]; return rendre(f ? f(corps ? JSON.parse(corps) : {}) ?? {} : {}, f ? 200 : 404); }
       const p = pannes[source]; if (p === 'coupe') return r.socket.destroy(); if (p === 'muette') return undefined; if (p === '500') return rendre({ erreur: 'panne simulée' }, 500);
       comptes[u.pathname] = (comptes[u.pathname] ?? 0) + 1;
-      if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre({ erreur: 'le banc ne commande rien' }, 405); }
+      if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre(...commander(u.pathname, corps)); }
       const f = routes[source][u.pathname], x = typeof f === 'function' ? f(u) : jeu.docs[f];
       return p === 'lente' ? setTimeout(() => rendre(x ?? {}, x ? 200 : 404), 3000) : rendre(x ?? { erreur: 'route absente du jeu' }, x ? 200 : 404);
     });
