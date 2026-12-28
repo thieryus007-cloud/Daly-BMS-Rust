@@ -24,7 +24,7 @@ pub fn construire(a: &Amonts) -> Option<Value> {
         "volume": l["volume"], "volume_max": l["volume_max"], "titre": titre.or(autre), "position_ms": l["position_ms"],
         // Une position qui n'avance pas n'a pas d'heure : le document ne change pas à chaque relevé.
         "position_ts": (l["etat"] == "lecture").then_some(ts), "duree_ms": l["duree_ms"],
-        "aleatoire": l["aleatoire"] == true, "repetition": match l["repetition"].as_str() { Some(r @ ("tout" | "titre")) => r, _ => "non" },
+        "aleatoire": l["aleatoire"] == true, "repetition": l["repetition"].as_str().filter(|r| matches!(*r, "tout" | "titre")).unwrap_or("non"),
     }))
 }
 

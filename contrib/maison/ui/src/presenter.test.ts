@@ -4,7 +4,7 @@ import { couleurLampe, permis, presenter, type Pilotage } from './presenter';
 import type { Genre, Objet, Qualite, Valeur } from './types';
 
 const T = new Date(2026, 11, 27, 14, 0).getTime();
-const objet = (genre: Genre, plus: Partial<Objet> = {}): Objet => ({ id: 'x:1', nom: 'Nom', court: 'Chambre 1', lieu: null, genre, points: [{ cle: 'on', nom: 'Marche', type: 'booleen', unite: null, libelles: null, actions: [], min: null, max: null, historique: null }], protege: false, intermittent: false, masque: false, page: null, ...plus });
+const objet = (genre: Genre, plus: Partial<Objet> = {}): Objet => ({ id: 'x:1', nom: 'Nom', court: 'Chambre 1', lieu: null, genre, points: [{ cle: 'on', nom: 'Marche', type: 'booleen', unite: null, libelles: null, actions: [], min: null, max: null, historique: null }], protege: false, intermittent: false, masque: false, hors_piece: false, page: null, ...plus });
 function vu(o: Objet, valeurs: Record<string, Valeur['v']>, plus: Partial<Valeur> = {}) {
   const v: Record<string, Valeur> = Object.fromEntries(Object.entries(valeurs).map(([k, x]) => [k, { v: x, q: 'mesuree' as Qualite, ts: T - 42 * 60000, d: true, ...plus }]));
   const p = presenter(o, (c) => v[c], T);

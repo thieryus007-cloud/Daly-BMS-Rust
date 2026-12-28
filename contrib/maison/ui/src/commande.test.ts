@@ -63,3 +63,12 @@ test('gestes regroupés', async () => {
   g({ target_temp: 20 }); await b.avancer(300); g({ target_temp: 21 }); g({ preset: 'eco' }); await b.avancer(690); assert.equal(b.envois.length, 0);
   await b.avancer(20); assert.deepEqual(b.envois.map((e) => e.valeur), [{ target_temp: 21, preset: 'eco' }]);
 });
+
+test('gestes regroupés : montrés tout de suite, envoyés une fois, réunis avec un réglage encore en vol', async () => {
+  const b = banc(), lire = () => b.c.etat('toshiba:x', 'reglage'), regler = (v) => b.c.regrouper(700, 'toshiba:x', 'reglage', v);
+  regler({ target_temp: 19 }); assert.deepEqual([lire().etape, lire().voulu], ['demande', { target_temp: 19 }]);
+  await b.avancer(400); regler({ target_temp: 18 }); await b.avancer(400); assert.equal(b.envois.length, 0); await b.avancer(400); assert.deepEqual(b.envois.map((e) => e.valeur), [{ target_temp: 18 }]);
+  regler({ preset: 'eco' }); await b.avancer(700); assert.deepEqual(b.envois[1].valeur, { target_temp: 18, preset: 'eco' });
+  b.dire('confirmee', { objet: 'toshiba:x', cle: 'reglage' }); assert.equal(lire().etape, 'repos');
+  regler({ fan: 'low' }); await b.avancer(700); assert.deepEqual(b.envois[2].valeur, { fan: 'low' }, 'confirmé : le nouveau réglage part seul');
+});

@@ -61,14 +61,14 @@ function UnAutomatisme({ a }: { a: Automatisme }) {
   );
 }
 
-function Repli({ titre, children }: { titre: string; children: () => ReactNode }) {
+export function Repli({ titre, children }: { titre: string; children: () => ReactNode }) {
   const [ouvert, setOuvert] = useState(false);
   return <details className="repli" onToggle={(e) => setOuvert(e.currentTarget.open)}><summary>{titre}<Icone nom="chevron-right" /></summary>{ouvert && children()}</details>;
 }
 export function Plis({ o }: { o: Objet }) {
   return (
     <div className="plis">
-      {o.points.some((p) => p.actions.length > 0) && !o.protege && <Repli titre="Dernières commandes">{() => <Dernieres o={o} />}</Repli>}
+      {(o.genre === 'clim' || o.points.some((p) => p.actions.length > 0)) && !o.protege && <Repli titre="Dernières commandes">{() => <Dernieres o={o} />}</Repli>}
       <Repli titre="Détails techniques">{() => <Details o={o} />}</Repli>
     </div>
   );

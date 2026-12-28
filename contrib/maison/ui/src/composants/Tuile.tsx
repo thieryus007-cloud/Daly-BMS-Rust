@@ -26,17 +26,18 @@ export function useBascule(o: Objet, watts: number | null): { basculer: (v: bool
   return { basculer, fenetre };
 }
 
-interface Proprietes { objet: string; taille?: 'large'; automatique?: boolean }
+interface Proprietes { objet: string; taille?: 'large'; automatique?: boolean; nom?: string }
 /** Tuile d'un appareil : tout vient du registre, de ses points et de la commande en cours. */
 export function Tuile({ objet, ...reste }: Proprietes) {
   const o = useObjet(objet);
   return o ? <Vue o={o} {...reste} /> : null;
 }
-function Vue({ o, taille, automatique }: Omit<Proprietes, 'objet'> & { o: Objet }) {
+function Vue({ o, taille, automatique, nom }: Omit<Proprietes, 'objet'> & { o: Objet }) {
   const lire = usePoints(o.id, LUS[o.genre]), maintenant = useMaintenant(10000), actives = useActives(), vers = useVersFeuille();
   const [marche] = useCommande(o.id, 'on'), [niveau, regler] = useCommande(o.id, 'brightness_pct'), [glisse, setGlisse] = useState<number | null>(null);
   const c = { actives, marche, niveau, automatique }, p = presenter(o, lire, maintenant, c), a = permis(o, lire, c), w = lire('power_w')?.v, { basculer, fenetre } = useBascule(o, typeof w === 'number' ? w : null);
   if (glisse !== null) p.etat = pourcent(glisse);
+  if (nom) p.nom = nom;
   const inter = a && <Interrupteur marche={a.marche} libelle={o.court} desactive={a.desactive} surChoix={basculer} />;
   const encore = a?.reessayer && <button type="button" className="btn encore" aria-label={`${o.court} : réessayer`} onClick={() => commandes.reessayer(o.id, a.reessayer!)}><Icone nom="refresh-cw" /><span>Réessayer</span></button>;
   const curseur = taille === 'large' && a && a.niveau !== null && (

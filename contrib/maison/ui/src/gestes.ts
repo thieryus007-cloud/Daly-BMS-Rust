@@ -2,6 +2,7 @@
 import { annoncer, commandes, direct } from './crochets';
 import { nomCouleur } from './couleurs';
 import { nombre } from './format';
+import { direReglage, type Reglage } from './ecrans/appareil/reglages';
 import type { Genre, Suivi } from './types';
 
 /** « Allumée », « Luminosité 40 % », « Teinte 2 700 K » */
@@ -11,6 +12,11 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'brightness_pct') return `Luminosité ${nombre(n)} %`;
   if (cle === 'color_temp_k') return `Teinte ${nombre(n)} K`;
   if (cle === 'couleur') { const c = valeur as { hue?: number; saturation?: number }; return `Couleur ${nomCouleur(c?.hue ?? null, c?.saturation ?? null) ?? 'pâle'}`; }
+  if (cle === 'reglage') return direReglage((valeur ?? {}) as Reglage);
+  if (cle === 'suspension') return valeur === 'none' ? 'Retour à l’automatique' : 'Automatique suspendu';
+  if (cle === 'lecture') return valeur === true ? 'Lecture' : 'Pause';
+  if (cle === 'piste') return valeur === 'suivant' ? 'Titre suivant' : 'Titre précédent';
+  if (cle === 'volume') return `Volume ${nombre(n)}`;
   if (cle === 'etat') return valeur === 'actif' ? 'Remis en service' : 'Mis en pause';
   return 'Commande envoyée';
 }

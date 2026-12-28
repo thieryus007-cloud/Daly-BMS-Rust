@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 import { Icone } from '../composants/Icone';
-import { useMaintenant } from '../crochets';
-import { ABSENT, hhmm, minuit, nombre } from '../format';
+import { Vers } from '../composants/Vers';
+import { commandes, useActives, useMaintenant } from '../crochets';
+import { ABSENT, hhmm, minuit, nombre, pourcent } from '../format';
+import { livre } from '../routes';
 import type { Piece, Registre, Zone } from '../types';
 
 export type VueCoupe = 'tout' | 'temperature' | 'lumieres';
@@ -17,11 +19,16 @@ export function teinte(c: number | null): string | undefined {
   return `color-mix(in srgb, var(${k < 0 ? '--m-frais' : '--m-chaud'}) ${Math.round(Math.abs(k) * 22)}%, var(--s-surface-2))`;
 }
 
-function Case({ z, p, vue, maintenant }: { z: Zone; p: Piece; vue: VueCoupe; maintenant: number }) {
+interface DeCase { z: Zone; p: Piece; vue: VueCoupe; maintenant: number; appareils?: number; lampes?: string[] }
+function Case({ z, p, vue, maintenant, appareils, lampes = [] }: DeCase) {
+  const actives = useActives(), vers = `/pieces/${z.id}`, allumee = p.lumiere === 'chaude' || p.lumiere === 'froide';
+  // Appuyer sur l'ampoule commande les lampes de la pièce ; ailleurs, la pièce s'ouvre.
+  const ampoule = vue === 'lumieres' && p.lumiere && lampes.length > 0 && actives !== 'non' && <button type="button" className="ampoule" disabled={actives === 'coupe'} aria-pressed={allumee} aria-label={`${allumee ? 'Éteindre' : 'Allumer'}, ${z.court}`} onClick={() => lampes.forEach((id) => void commandes.envoyer(id, 'on', !allumee))}><Icone nom="lightbulb" /></button>;
+  const plus = appareils === undefined || vue !== 'tout' ? null : p.humidite_pct !== null ? <span className="ligne" style={{ gap: 4 }} title="Humidité"><Icone nom="droplet" /><span className="hors-vue">Humidité </span>{pourcent(p.humidite_pct)}</span> : `${appareils} appareil${appareils > 1 ? 's' : ''}`;
   const eclairee = vue !== 'temperature' && (p.lumiere === 'chaude' || p.lumiere === 'froide'), effet = p.clim === 'chauffe' ? 'flame' : p.clim === 'refroidit' ? 'snowflake' : null;
   const bas = () => {
     if (vue === 'temperature') return p.vide ? null : <span className={p.q === 'perimee' ? 'att' : undefined}>{degres(p.temperature_c)}</span>;
-    if (vue === 'lumieres') return p.lumiere && <><Icone nom="lightbulb" />{p.lumiere === 'eteinte' ? <span className="att">Éteinte</span> : 'Allumée'}</>;
+    if (vue === 'lumieres') return p.lumiere && <>{ampoule || <Icone nom="lightbulb" />}{p.lumiere === 'eteinte' ? <span className="att">Éteinte</span> : 'Allumée'}</>;
     if (p.temperature_c !== null) return <><span className={p.q === 'perimee' ? 'att' : undefined}>{degres(p.temperature_c)}</span>{effet && <Icone nom={effet} />}</>;
     if (p.icone) return <><Icone nom={p.icone} />{p.texte}</>;
     if (p.lumiere) return <Icone nom="lightbulb" />;
@@ -29,19 +36,21 @@ function Case({ z, p, vue, maintenant }: { z: Zone; p: Piece; vue: VueCoupe; mai
   };
   return (
     <div className={`piece${p.vide ? ' vide' : ''}${eclairee ? ` eclairee${p.lumiere === 'froide' ? ' froide' : ''}` : ''}`} style={{ background: vue === 'temperature' ? teinte(p.temperature_c) : undefined } as CSSProperties}>
-      <span className="nom coupe-txt" title={z.nom}>{nomCase(z)}</span>
+      {livre(vers) ? <Vers vers={vers} className="nom coupe-txt etire" title={z.nom}>{nomCase(z)}</Vers> : <span className="nom coupe-txt" title={z.nom}>{nomCase(z)}</span>}
       {vue === 'tout' && p.presence && <i className="presence" title="Quelqu’un"><span className="hors-vue">Quelqu’un</span></i>}
       <span className="bas-piece">{bas()}</span>
+      {plus && !p.vide && <span className="plus-piece petit att">{plus}</span>}
     </div>
   );
 }
 
 /** La maison en coupe : une ligne par étage, extérieurs à droite. */
-export function Coupe({ registre: r, pieces, vue }: { registre: Registre; pieces: Record<string, Piece>; vue: VueCoupe }) {
+export function Coupe({ registre: r, pieces, vue, grande }: { registre: Registre; pieces: Record<string, Piece>; vue: VueCoupe; grande?: boolean }) {
   const maintenant = useMaintenant(60000), etages = [...r.etages].sort((a, b) => b.niveau - a.niveau);
-  const une = (z: Zone) => pieces[z.id] && <Case key={z.id} z={z} p={pieces[z.id]} vue={vue} maintenant={maintenant} />;
+  const ici = (z: Zone) => r.objets.filter((o) => o.lieu === z.id && !o.masque);
+  const une = (z: Zone) => pieces[z.id] && <Case key={z.id} z={z} p={pieces[z.id]} vue={vue} maintenant={maintenant} appareils={grande ? ici(z).length : undefined} lampes={ici(z).filter((o) => o.genre === 'lampe' && o.points.some((p) => p.cle === 'on')).map((o) => o.id)} />;
   return (
-    <div className="coupe">
+    <div className={grande ? 'coupe grande' : 'coupe'}>
       {etages.map((e) => {
         const zones = r.zones.filter((z) => z.etage === e.id), dedans = zones.filter((z) => !z.exterieur), dehors = zones.filter((z) => z.exterieur && !pieces[z.id]?.vide);
         return (

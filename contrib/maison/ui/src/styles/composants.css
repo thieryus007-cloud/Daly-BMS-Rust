@@ -31,6 +31,7 @@ a.chiffre { color: inherit; text-decoration: none; }
 
 /* ── Tuile ─────────────────────────────────────────────────────────────── */
 .tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+.tuiles.une { grid-template-columns: minmax(0, 1fr); }
 .tuiles.deux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tuiles.trois { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tuile {
@@ -94,7 +95,15 @@ a.chiffre { color: inherit; text-decoration: none; }
 .segments button[aria-selected="true"], .segments button[aria-pressed="true"] { background: var(--s-surface); color: var(--s-texte); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
 
 /* ── Règle thermique ───────────────────────────────────────────────────── */
-.thermo svg { display: block; width: 100%; overflow: visible; touch-action: none; }
+.thermo svg { display: block; width: 100%; overflow: visible; }
+.thermo .poignee { touch-action: pan-y; cursor: ew-resize; outline: none; } .thermo .poignee[aria-disabled] { cursor: default; } .thermo .poignee:focus-visible .carre { stroke: var(--s-accent); stroke-width: 4; }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.modes button { min-height: 60px; border-radius: 14px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure); }
+.modes button[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); box-shadow: none; } .modes button:disabled { opacity: .45; cursor: default; }
+.btn.rond { width: 48px; height: 48px; padding: 0; border-radius: 24px; } .btn.grand-rond { width: 64px; height: 64px; border-radius: 32px; }
+.choix-libre { display: flex; flex-wrap: wrap; gap: 8px; } .choix-libre .btn[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; }
+.lecteur { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; }
+.pochette { aspect-ratio: 1; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--s-surface-2); color: var(--s-texte-attenue); box-shadow: inset 0 0 0 1px var(--s-bordure); } .pochette img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* ── Conseil ───────────────────────────────────────────────────────────── */
 .conseil { display: grid; gap: 10px; }
@@ -183,3 +192,23 @@ button.lien { min-height: 28px; }
 .repli { border-bottom: 1px solid var(--s-bordure); } .repli > summary { display: flex; align-items: center; min-height: 48px; list-style: none; } .repli > summary::-webkit-details-marker { display: none; }
 .repli > summary > svg { margin-left: auto; width: 18px; height: 18px; color: var(--s-texte-attenue); transition: transform .15s; } .repli[open] > summary > svg { transform: rotate(90deg); }
 .repli[open] { padding-bottom: 12px; }
+
+/* Liste des appareils : un tableau, qui devient des rangs sur un téléphone. */
+.filtres { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+.champ { min-height: 44px; border-radius: 12px; padding: 0 12px; background: var(--s-surface); color: var(--s-texte); border: 0; box-shadow: inset 0 0 0 1px var(--s-bordure); font: inherit; }
+.recherche { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; max-width: 420px; } .recherche svg { color: var(--s-texte-attenue); } .recherche input { flex: 1; min-width: 0; border: 0; background: none; outline: none; min-height: 44px; } .recherche:focus-within { outline: 3px solid var(--s-accent); outline-offset: 2px; }
+.appareils { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; line-height: 20px; }
+.appareils thead th { text-align: left; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); padding: 0 12px 8px 0; } .appareils thead th:nth-child(1) { width: 32%; } .appareils thead th:nth-child(2) { width: 18%; } .appareils thead th:nth-child(4) { width: 16%; } .appareils thead th:nth-child(5) { width: 12%; }
+.appareils .groupe th { text-align: left; font-weight: 650; padding: 18px 0 6px; } .appareils tbody:first-of-type .groupe th { padding-top: 8px; }
+.appareils tbody tr:not(.groupe) { position: relative; border-top: 1px solid var(--s-bordure); } .appareils tbody tr:not(.groupe):hover { background: var(--s-surface-2); }
+.appareils tbody tr:not(.groupe) > * { padding: 8px 12px 8px 0; vertical-align: middle; text-align: left; font-weight: 400; }
+.appareils tbody th[scope="row"] { display: flex; align-items: center; gap: 12px; } .appareils a { font-weight: 600; color: inherit; text-decoration: none; } .appareils tr:has(.etire:focus-visible) { outline: 3px solid var(--s-accent); outline-offset: -3px; border-radius: 10px; }
+.appareils .ronde { width: 36px; height: 36px; flex: none; border-radius: 18px; display: grid; place-items: center; background: var(--s-surface-2); color: var(--s-texte-attenue); } .appareils .ronde.marche { --t: var(--g, var(--s-proc-marche)); background: color-mix(in srgb, var(--t) 20%, transparent); color: var(--s-texte); }
+.appareils .etat .lien { position: relative; z-index: 1; display: block; min-height: 32px; } .appareils .pile-c .jauge-c { flex: 1; }
+@media (max-width: 767px) {
+  .appareils, .appareils tbody { display: block; } .appareils thead { display: none; } .appareils .groupe, .appareils .groupe th { display: block; }
+  .appareils tbody tr:not(.groupe) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; min-height: 60px; align-items: center; } .appareils tbody tr:not(.groupe) > * { padding: 0; }
+  .appareils th[scope="row"] { grid-column: 1; grid-row: 1 / span 2; } .appareils .id, .appareils .quand { display: none; } .appareils .ou { grid-column: 1; grid-row: 3; padding-left: 48px !important; font-size: 13px; color: var(--s-texte-attenue); }
+  .appareils .etat { grid-column: 2; grid-row: 1 / span 2; text-align: right !important; max-width: 46vw; overflow-wrap: break-word; } .appareils .pile-c { grid-column: 2; grid-row: 3; text-align: right !important; font-size: 13px; }
+  .recherche { max-width: none; flex-basis: 100%; } .filtres > div { flex: 1 0 100%; } .filtres .segments { display: flex; } .filtres .segments button { flex: 1; } .filtres select { flex: 1 1 0; min-width: 0; }
+}

@@ -23,7 +23,8 @@ export function Courbes({ traces, libelle, hauteur = 172, de, a, format, axeY: g
   const options = useMemo<Options>(() => (t) => ({
     ...socle(t),
     xAxis: { type: 'time', min: de, max: a, ...axe(t), axisLabel: { ...axe(t).axisLabel, formatter: (v: number) => (new Date(v).getHours() || new Date(v).getMinutes() ? (a - de > 36 * 3600000 ? '' : `${new Date(v).getHours()} h`) : a - de > 36 * 3600000 ? jourCourt(v) : v === minuit(a) && v > de ? '0 h' : `${new Date(v).getHours()} h`) }, ...(a - de > 36 * 3600000 && { minInterval: 86400000 }) },
-    yAxis: { type: 'value', scale: libre, max, ...axeY(t), axisLabel: { ...axe(t).axisLabel, formatter: graduation ?? ((v: number) => String(v)) } },
+    // Un repère reste dans le cadre, et un degré au-dessus laisse place à son nom.
+    yAxis: { type: 'value', scale: libre, max, ...(reperes?.length && { min: (v: { min: number }) => Math.floor(Math.min(v.min, ...reperes.map((r) => r.v))), max: (v: { max: number }) => Math.ceil(Math.max(v.max, ...reperes.map((r) => r.v)) + 1) }), ...axeY(t), axisLabel: { ...axe(t).axisLabel, formatter: graduation ?? ((v: number) => String(v)) } },
     tooltip: { ...socle(t).tooltip, formatter: (p: unknown) => {
       const l = (Array.isArray(p) ? p : [p]) as { seriesName: string; value: [number, Nombre] }[];
       return bulle(heure(l[0].value[0], Date.now()), l.map((x) => ({ nom: x.seriesName, valeur: format(x.value[1]), couleur: t(traces.find((y) => y.nom === x.seriesName)?.couleur ?? '--s-texte') })));

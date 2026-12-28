@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { ATraiter } from '../composants/ATraiter';
 import { Carte } from '../composants/Carte';
 import { Chiffre, Jauge } from '../composants/Chiffre';
@@ -13,6 +13,7 @@ import { useMaintenant, usePoint, useSujet } from '../crochets';
 import { Coupe } from '../dessins/Coupe';
 import { Ruban } from '../dessins/Ruban';
 import { age, energie as kwh, hhmm, nombre, puissancePaire, puissanceSignee, temperature, type Paire } from '../format';
+import { useListe } from '../preferences';
 import type { Energie, Synthese } from '../types';
 
 const NIVEAUX = { abondante: 'Abondante', suffisante: 'Suffisante', a_economiser: 'À économiser' };
@@ -50,19 +51,8 @@ function Chiffres({ e }: { e: Energie }) {
   );
 }
 
-/** Liste choisie par la maison, la même sur tous les écrans. */
-function useFavoris(): string[] {
-  const [l, setL] = useState<string[]>([]);
-  useEffect(() => {
-    const c = new AbortController();
-    fetch('/api/v1/maison/preferences', { signal: c.signal }).then((r) => r.json()).then((p) => setL((p.favoris?.valeur ?? []).slice(0, 8))).catch(() => { /* la carte reste absente */ });
-    return () => c.abort();
-  }, []);
-  return l;
-}
-
 export default function Accueil() {
-  const s = useSujet('synthese'), ruban = useSujet('ruban'), registre = useSujet('registre'), favoris = useFavoris();
+  const s = useSujet('synthese'), ruban = useSujet('ruban'), registre = useSujet('registre'), favoris = (useListe('favoris').liste ?? []).slice(0, 8);
   const [periode, setPeriode] = useChoix('maison.ruban', PERIODES), [vue, setVue] = useChoix('maison.coupe', VUES);
   if (!s) {
     return <><Entete titre="Maison" phrase={<Attente />} /><div className="grille accueil"><div className="g-8 pile"><Silhouette hauteur={124} /><Silhouette hauteur={330} /></div><div className="g-4 pile"><Silhouette hauteur={240} /></div></div></>;

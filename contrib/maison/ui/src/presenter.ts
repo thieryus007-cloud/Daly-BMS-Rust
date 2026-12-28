@@ -74,7 +74,7 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
     case 'enceinte': {
       const e = lire('etat')?.v, t = lire('titre')?.v;
       if (p.v) return { classes: MARCHE, etat: typeof t === 'string' && t ? t : 'En lecture' };
-      return e === 'absente' ? { classes: 'absent', etat: 'Non connectée' } : { etat: e === 'arret' ? 'Rien ne joue' : 'En pause' };
+      return e === 'absente' || e === 'absent' ? { classes: 'absent', etat: 'Non connectée' } : { etat: e === 'arrêt' || e === 'arret' ? 'Rien ne joue' : 'En pause' };
     }
     case 'clim': {
       if (!p.v) return { etat: 'Arrêtée' };
@@ -86,7 +86,7 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
     case 'solaire': return n('irradiance_wm2') !== null ? { etat: irradiance(n('irradiance_wm2')) } : { classes: (w ?? n('pv_w') ?? 0) >= 15 ? MARCHE : '', couleur: '--m-solaire', etat: puissance(w ?? n('pv_w')) };
     default: {
       const libelle = o.points.find((d) => d.cle === 'source')?.libelles?.[String(lire('source')?.v)];
-      return { etat: libelle ?? puissance(n('maison_w') ?? w) };
+      return { etat: libelle ? libelle[0].toUpperCase() + libelle.slice(1) : puissance(n('maison_w') ?? w) };
     }
   }
 }
