@@ -303,14 +303,16 @@ mod tests {
         assert_eq!(lire("debut=2024-01-01&fin=2026-12-25").await.unwrap().status(), 422);
     }
     #[tokio::test]
-    async fn demandes_de_courbes_refusees() {
+    async fn reglages_et_courbes_refuses() {
         let (b, _, c) = service("courbes").await;
         let t = crate::horloge::maintenant_ms();
         let code = |q: String| { let r = c.get(format!("{b}/api/v1/maison/{q}")).send(); async { r.await.unwrap().status().as_u16() } };
         assert_eq!(code(format!("historique?points=champ:273/power_w&debut={}&fin={t}", t - 3_600_000)).await, 502, "amont muet");
+        assert_eq!(code(format!("historique?points=dehors/temperature_c&debut={}&fin={t}", t - 3_600_000)).await, 502, "station météo : point du service");
         assert_eq!(code(format!("historique?points=champ:289/power_w&debut={}&fin={t}", t - 3_600_000)).await, 422, "chargeur sans panneaux");
         assert_eq!(code(format!("historique?points=&debut={}&fin={t}", t - 3_600_000)).await, 422);
         assert_eq!(code(format!("historique?points=champ:273/power_w&debut={}&fin={t}", t - 20 * 86_400_000)).await, 422, "trop ancien");
+        assert_eq!((code("automatismes/chauffe-eau-programme/reglages".into()).await, code("automatismes/deye-reglages-programme/reglages".into()).await), (502, 404), "amont muet ; programme qui protège l'installation");
         assert_eq!((code("ruban?jour=2020-01-01".into()).await, code("ruban?jour=hier".into()).await), (422, 400));
     }
 }

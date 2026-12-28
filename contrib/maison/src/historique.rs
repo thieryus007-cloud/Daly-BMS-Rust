@@ -124,7 +124,10 @@ struct Definition {
 }
 
 fn definition(m: &Maison, point: &str) -> Option<Definition> {
-    // Points propres au service : un champ de panneaux.
+    // Points propres au service : la station météo, un champ de panneaux.
+    if point == "dehors/temperature_c" {
+        return Some(Definition { serie: Some("venus_temp_c".into()), unite: Some("°C".into()), r#type: "nombre".into() });
+    }
     if let Some(id) = point.strip_prefix("champ:").and_then(|x| x.strip_suffix("/power_w")) {
         return m.config.maison.champs.contains_key(id).then(|| Definition { serie: Some(format!("venus_mppt_power_w{{instance=\"{id}\"}}")), unite: Some("W".into()), r#type: "nombre".into() });
     }
