@@ -12,7 +12,7 @@ export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
 
 /** Jours d'avant la veille : la même journée, plus ou moins forte. */
 const ALLURE = [1, 1, 0.92, 1.08, 0.45, 0.97, 0.8];
-const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur'];
+const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur', 'programmes'];
 /** Un jeu, complété par sa base, puis modifié par ses `changements` ({cle, chemin, valeur}). */
 export function lireJeu(nom) {
   const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
@@ -65,7 +65,8 @@ export async function demarrer(nom, ports = PORTS) {
     const lire = l => t => l[t > der && t - der < 1800 ? n - 1 : n - 1 - Math.floor((((der - t) % 86400 + 86400) % 86400) / 900)];
     const pv = lire(p.pv_reel), conso = lire(p.conso_reel), soc = lire(p.soc), champ = { 273: .32, 288: .26, 290: .14, 291: .14, 292: .14 }[texte.match(/venus_mppt_power_w\{instance="(\d+)"/)?.[1]];
     const f = champ ? t => pv(t) * champ : texte.includes('solar_total_w') ? pv : texte.includes('house_power_w') ? conso : texte.includes('soc_percent') ? soc : texte.includes('venus_shunt_power_w') ? t => pv(t) - conso(t) : texte.includes('tasmota_power_w{id="1"}') ? t => 250 + 250 * (Math.floor(t / 5400) % 2)
-      : texte.includes('toshiba_ac_power{') ? t => +(texte.includes('Shorai-33') ? false : chauffe(t * 1000)) : texte.includes('toshiba_ac_current_temp_c') ? t => Math.round(piece(t * 1000)) : texte.includes('irradiance') ? t => Math.round(pv(t) / 5) : null;
+      : texte.includes('toshiba_ac_power{') ? t => +(texte.includes('Shorai-33') ? false : chauffe(t * 1000)) : texte.includes('toshiba_ac_current_temp_c') ? t => Math.round(piece(t * 1000)) : texte.includes('irradiance') ? t => Math.round(pv(t) / 5)
+      : texte.includes('venus_temp_c') ? t => 11 + 4 * Math.sin(((enHeures(t * 1000) - 9) / 24) * 2 * Math.PI) : texte.includes('wh_target') ? () => 45 : texte.includes('wh_current') ? t => 61 - (((t * 1000 - new Date(2026, 11, 25, 14, 30)) / 3600000 % 72) + 72) % 72 / 3 : null;
     const debut = new Date(2026, 11, 22, 9).getTime() / 1000, l = [];
     if (f) for (let t = a; t <= b; t += pas) if (t >= debut && t <= jeu.maintenant() / 1000) { const x = f(t); if (x !== null && x !== undefined) l.push([t, String(x)]); }
     return { status: 'success', data: { resultType: 'matrix', result: l.length ? [{ metric: {}, values: l }] : [] } };
@@ -111,6 +112,8 @@ export async function demarrer(nom, ports = PORTS) {
       Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 } }[action]);
       pilote.changer({ point: 'musique:enceinte/lecture', valeur: l.etat === 'lecture' }); pilote.changer({ point: 'musique:enceinte/volume', valeur: l.volume }); pilote.jouer();
     }]],
+    // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.
+    [/^\/api\/automatismes\/([\w-]+)\/consignes\/([\w-]+)$/, ([, id, bloc], { valeur }) => [`automatisme:${id}`, () => { jeu.docs.programmes[id].blocks[bloc].outputs.out.value = valeur; }, 0]],
     // home-rules répond une fois l'état changé.
     [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
   ];
@@ -142,7 +145,7 @@ export async function demarrer(nom, ports = PORTS) {
       if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre(...commander(u.pathname, corps)); }
       if (u.pathname.endsWith('/lecteur/direct')) { rep.writeHead(200, { 'Content-Type': 'text/event-stream' }); directs.add(rep); r.socket.once('close', () => directs.delete(rep)); rep.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`); return undefined; }
       if (/\/titres\/\d+\/pochette$/.test(u.pathname)) { const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#46c"/></svg>'); rep.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': image.length }); return rep.end(image); }
-      const f = routes[source][u.pathname], x = typeof f === 'function' ? f(u) : jeu.docs[f];
+      const direct = source === 'hr' && /^\/api\/automatismes\/([\w-]+)\/direct$/.exec(u.pathname), f = direct ? () => jeu.docs.programmes[direct[1]] : routes[source][u.pathname], x = typeof f === 'function' ? f(u) : jeu.docs[f];
       return p === 'lente' ? setTimeout(() => rendre(x ?? {}, x ? 200 : 404), 3000) : rendre(x ?? { erreur: 'route absente du jeu' }, x ? 200 : 404);
     });
   }).listen(ports[source], '127.0.0.1'));

@@ -1,11 +1,13 @@
 // Énergie : aucun débordement ni graphique vide, de 360 à 1 920 px, sur chaque onglet et chaque feuille.
-const PAGES = ['', '/jour', '/jour?jour=2026-12-26', '/historique', '/historique?periode=mois', '/batteries', '/solaire', '/usages', '/synoptique', '?feuille=plan', '/solaire?champ=288', '/usages?appareil=matter:3'], LARGEURS = [360, 390, 768, 820, 1200, 1440, 1920];
+const PAGES = ['', '/jour', '/jour?jour=2026-12-26', '/historique', '/historique?periode=mois', '/batteries', '/solaire', '/usages', '/synoptique', '?feuille=plan', '/solaire?champ=288', '/usages?appareil=matter:3'], LARGEURS = [360, 390, 768, 820, 1200, 1440, 1920, 360]; // le dernier rétrécit : un dessin ne doit pas retenir la largeur de sa carte
 export default async ({ ouvrir, texte, assert, pause }) => {
   await Promise.all([0, 1, 2, 3].map(async k => {
     for (const chemin of PAGES.filter((_, i) => i % 4 === k)) {
       const p = await ouvrir(`/energie${chemin}`); await texte(p, 'Énergie'); await p.waitForSelector('.onglets');
       for (const largeur of LARGEURS) {
-        await p.setViewport({ width: largeur, height: 900 }); await pause(120);
+        await p.setViewport({ width: largeur, height: 900 }); 
+        // Deux images dessinées à cette largeur : au lancement de la série, la première se fait attendre plusieurs secondes.
+        await p.evaluate(() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)))); await pause(120);
         const mesurer = () => p.evaluate(() => {
           const l = [['page', document.documentElement.scrollWidth - innerWidth]];
           // Un texte ne sort jamais de sa carte ; les tableaux et les onglets défilent dans leur cadre.

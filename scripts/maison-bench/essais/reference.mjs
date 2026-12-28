@@ -27,7 +27,7 @@ export default async ({ assert, dire }) => {
       const [jour, prevu] = ligne('Production').match(/\d+,\d/g).map(x => Number(x.replace(',', '.')));
       assert.ok(Math.abs(e.soleil_jour_kwh - jour) < 0.06 && Math.abs(e.soleil_prevu_kwh - prevu) < 0.11, `${nom} : ${e.soleil_jour_kwh} et ${e.soleil_prevu_kwh} kWh, attendu ${jour} et ${prevu}`);
       const depuis = objet('Depuis minuit'); assert.ok(Math.abs(e.maison_jour_kwh - depuis.maison_kwh) <= 0.02 + depuis.maison_kwh * 0.01, `${nom} : maison du jour`);
-      const conseil = ligne('Conseil').slice(8); assert.equal(conseil === 'None', s.conseil === null, `${nom} : ${conseil}`); if (s.conseil) assert.ok(conseil.includes(net(s.conseil.titre)) && conseil.includes(net(s.conseil.detail)), conseil);
+      for (const [genre, debut] of [['lave_linge', 'Conseil '], ['aerer', 'Aérer ']]) { const attendu = ligne(debut).slice(debut.length).replace(/[\r\n]+$/, ''), c = s.conseils.find(x => x.genre === genre); assert.equal(attendu === 'None', !c, `${nom}, ${genre} : ${attendu}`); if (c) assert.ok(attendu.includes(net(c.titre)) && attendu.includes(net(c.detail)), attendu); }
       dire(`${nom} : « ${net(s.titre)} ${net(s.phrase)} »`);
     } finally { await service.fermer(); amont.arreter(); }
   }));

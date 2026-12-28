@@ -19,7 +19,9 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
 
   // Feuille : mode, préréglage et ventilation ensemble ; ce qu'ils deviennent est écrit avant.
   await page.goto(`${service.base}/pieces?appareil=toshiba:Shorai-31`); await texte(page, 'L’automatique reprend ensuite'); const bouton = t => page.locator(`.feuille ::-p-xpath(.//button[text()="${t}" or .="${t}"])`).click();
-  await bouton('Fort'); await bouton('75 %'); await bouton('3'); await texte(page, 'En manuel jusqu’à 00:00');
+  // Les trois clics partent de la page : commandés d'ici, ils s'étaleraient au-delà des 700 ms du regroupement quand la machine est chargée.
+  await page.evaluate(async () => { for (const t of ['Fort', '75 %', '3']) { [...document.querySelectorAll('.feuille button')].find(b => b.textContent === t).click(); await new Promise(f => setTimeout(f, 60)); } });
+  await texte(page, 'En manuel jusqu’à 00:00');
   assert.equal(envoyees().length, 2); assert.deepEqual(JSON.parse(envoyees()[1].split(' ')[1]), { fan: 'medium', power_level: 75, preset: 'hi_power' }); oublier();
   await page.locator('::-p-text(Dernières commandes)').click(); await texte(page, 'Fort, 75 %, ventilation 3'); await texte(page, 'confirmée en');
 
