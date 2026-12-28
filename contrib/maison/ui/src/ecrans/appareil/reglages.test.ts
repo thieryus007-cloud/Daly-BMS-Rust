@@ -15,7 +15,7 @@ test('état et puce d’une unité', () => {
 });
 test('ce que devient un réglage', () => {
   expect(mention(unite())).toBe('Ce réglage tient jusqu’à 00:00 (prochain créneau). L’automatique reprend ensuite.'); expect(mention(unite({}, { suspendue: 'next_slot' }))).toBe('En manuel jusqu’à 00:00.');
-  expect(mention(unite({}, { delestee: true }))).toMatch(/passe outre/); expect(mention(unite({}, { pilotage: 'manuel' }))).toBe('Cette unité n’est pas pilotée : le réglage reste.');
+  expect(mention(unite({}, { delestee: true }))).toMatch(/passe outre/); expect(mention(unite({}, { pilotage: 'manuel' }))).toBe('Cette unité n’est pas pilotée : le réglage reste.'); expect(mention(unite(), false)).toBe('Cette unité n’est pas pilotée : le réglage reste.');
 });
 test('le geste se voit avant la réponse', () => {
   const u = appliquer(unite(), { etape: 'demande', voulu: { target_temp: 21, fan: 'low' }, id_client: '' }); expect([u.consigne_c, u.ventilation, u.preset]).toEqual([21, 'low', 'eco']);

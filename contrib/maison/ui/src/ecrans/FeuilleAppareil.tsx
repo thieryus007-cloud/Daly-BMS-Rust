@@ -10,12 +10,13 @@ import type { Genre, Objet, Registre } from '../types';
 import { Bouton, Climat, Mesure, Mouvement, Presence } from './appareil/Capteurs';
 import { Clim } from './appareil/Clim';
 import { Plis } from './appareil/Communs';
+import { Eau } from './appareil/Eau';
 import { Enceinte } from './appareil/Enceinte';
 import { Lampe } from './appareil/Lampe';
 import { Prise } from './appareil/Prise';
 
 type Corps = ComponentType<{ o: Objet; joignable: boolean }>;
-const CORPS: Partial<Record<Genre, Corps>> = { lampe: Lampe, prise: Prise, clim: Clim, enceinte: Enceinte, presence: Presence, climat: Climat, mouvement: Mouvement, bouton: Bouton };
+const CORPS: Partial<Record<Genre, Corps>> = { lampe: Lampe, prise: Prise, clim: Clim, enceinte: Enceinte, eau: Eau, presence: Presence, climat: Climat, mouvement: Mouvement, bouton: Bouton };
 
 /** Feuille d'un appareil, ouverte par l'adresse (`?appareil=`) sur n'importe quel écran (ecrans/06-appareils.md § 2). */
 export default function FeuilleAppareil({ id }: { id: string }) {

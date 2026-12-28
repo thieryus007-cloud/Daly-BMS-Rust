@@ -45,12 +45,12 @@ export function situation(u: UniteClim): { texte: string; icone: string; qualite
   if (u.autonettoyage) return { texte: 'Nettoyage', icone: 'wind' };
   return u.piece_source ? null : { texte: 'Sonde de l’unité', icone: 'thermometer', qualite: 'estimee' };
 }
-/** Ce qu'il advient d'un réglage fait à la main. */
-export function mention(u: UniteClim): string {
+/** Ce qu'il advient d'un réglage fait à la main. Hors saison, les règles sont en pause : rien ne le reprend. */
+export function mention(u: UniteClim, saison: boolean | null = true): string {
   const { pilotage, suspendue, jusqua, delestee } = u.regle;
   if (suspendue) return suspendue === 'next_slot' && jusqua ? `En manuel jusqu’à ${jusqua}.` : 'En manuel, sans fin prévue.';
   if (delestee) return 'En attente : l’unité extérieure est à son budget. Un réglage manuel passe outre.';
-  if (pilotage === 'auto') return `Ce réglage tient ${jusqua ? `jusqu’à ${jusqua} (prochain créneau)` : 'jusqu’au prochain créneau'}. L’automatique reprend ensuite.`;
+  if (pilotage === 'auto' && saison !== false) return `Ce réglage tient ${jusqua ? `jusqu’à ${jusqua} (prochain créneau)` : 'jusqu’au prochain créneau'}. L’automatique reprend ensuite.`;
   return 'Cette unité n’est pas pilotée : le réglage reste.';
 }
 /** Ce que la consigne commande maintenant : rien en ventilation ni en hors gel. */

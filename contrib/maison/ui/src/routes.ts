@@ -8,6 +8,7 @@ export const ECRANS: Ecran[] = [
   { chemin: '/', titre: 'Accueil', icone: 'house', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Accueil')) },
   { chemin: '/energie', titre: 'Énergie', icone: 'zap', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Energie')) },
   { chemin: '/pieces', titre: 'Pièces', icone: 'layers', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Pieces')) },
+  { chemin: '/confort', titre: 'Confort', icone: 'thermometer', rail: 'haut', page: lazy(() => import('./ecrans/Confort')) },
   { chemin: '/lumieres', titre: 'Lumières', icone: 'lightbulb', rail: 'haut', page: lazy(() => import('./ecrans/Lumieres')) },
   { chemin: '/appareils', titre: 'Appareils', icone: 'plug', rail: 'bas', page: lazy(() => import('./ecrans/Appareils')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },

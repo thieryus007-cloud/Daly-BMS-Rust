@@ -19,7 +19,7 @@ const Rubrique = ({ nom, droite, children }: { nom: string; droite?: ReactNode; 
 
 /** Tous les réglages d'un climatiseur ; ce qu'ils deviennent est écrit avant le premier envoi (ecrans/04-confort.md § 3). */
 export function Clim({ o }: { o: Objet; joignable: boolean }) {
-  const { charge, u, actives, fige, regler, reprendre } = useUnite(o.id), capteur = useSujet('registre')?.objets.find((x) => x.genre === 'climat' && x.lieu === o.lieu && !x.hors_piece), exterieur = useSujet('clim')?.exterieur_c, [prevue, setPrevue] = useState<number | null>(null);
+  const { charge, u, saison, actives, fige, regler, reprendre } = useUnite(o.id), capteur = useSujet('registre')?.objets.find((x) => x.genre === 'climat' && x.lieu === o.lieu && !x.hors_piece), exterieur = useSujet('clim')?.exterieur_c, [prevue, setPrevue] = useState<number | null>(null);
   if (!u) return charge ? <Vide icone="cloud-off" texte="Cette unité n’a pas encore donné de nouvelles." /> : <Silhouette hauteur={320} />;
   const marche = u.marche === true, voulue = marche ? u.consigne_c : (prevue ?? u.consigne_c), ventile = marche && u.mode === 'fan_only', arrete = fige || ventile;
   // Arrêtée, la consigne attend le choix d'un mode : rien ne part, et l'automatique n'est pas suspendu pour rien.
@@ -27,7 +27,7 @@ export function Clim({ o }: { o: Objet; joignable: boolean }) {
   const rares = [...RARES, ...(u.mode === 'heat' ? HORS_GEL : [])];
   return (
     <>
-      <div className="note"><Icone nom={u.regle.suspendue ? 'hand' : u.regle.pilotage === 'auto' ? 'workflow' : 'info'} /><span>{mention(u)}</span>{u.regle.suspendue && <button type="button" className="btn pousse" disabled={fige} onClick={reprendre}>Reprendre l’automatique</button>}</div>
+      <div className="note"><Icone nom={u.regle.suspendue ? 'hand' : u.regle.pilotage === 'auto' ? 'workflow' : 'info'} /><span>{mention(u, saison)}</span>{u.regle.suspendue && <button type="button" className="btn pousse" disabled={fige} onClick={reprendre}>Reprendre l’automatique</button>}</div>
       <div className="col" style={{ gap: 18 }}>
         <Rubrique nom="Marche">
           <div className="modes" role="group" aria-label="Mode">

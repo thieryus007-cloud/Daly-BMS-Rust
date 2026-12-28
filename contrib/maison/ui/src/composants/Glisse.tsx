@@ -6,6 +6,7 @@ interface Proprietes {
   valeur: number | null; min?: number; max?: number; pas?: number; saut?: number; grandSaut?: number;
   libelle: string; dire: (v: number) => string;
   couleur?: string; haut?: boolean; teinte?: boolean; desactive?: boolean;
+  relatif?: boolean; // la barre part de `min`, pas de zéro (réglages d'un programme)
   surChoix: (v: number) => void; surGlisse?: (v: number | null) => void;
 }
 export const borner = (v: number, min: number, max: number, pas: number): number => Math.min(max, Math.max(min, Math.round(v / pas) * pas));
@@ -14,14 +15,14 @@ export const borner = (v: number, min: number, max: number, pas: number): number
  * Curseur : la valeur suit le doigt, l'envoi part au relâcher. Au doigt, il ne se prend qu'après 6 px à
  * l'horizontale : un geste vertical fait défiler la page sans toucher à la lampe.
  */
-export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSaut = 10, libelle, dire, couleur, haut, teinte, desactive, surChoix, surGlisse }: Proprietes) {
+export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSaut = 10, libelle, dire, couleur, haut, teinte, relatif, desactive, surChoix, surGlisse }: Proprietes) {
   const ref = useRef<HTMLDivElement>(null), [local, poser] = useState<number | null>(null), geste = useRef<{ x: number; pris: boolean } | null>(null), attente = useRef<{ v: number; id: number } | null>(null);
   const choisir = useRef(surChoix); choisir.current = surChoix;
   const montrer = (v: number | null) => { poser(v); surGlisse?.(v); };
   const partir = () => { const a = attente.current; if (!a) return; clearTimeout(a.id); attente.current = null; choisir.current(a.v); };
   useEffect(() => partir, []); // une valeur choisie au clavier part même si le curseur disparaît
-  const v = local ?? valeur, part = v === null ? 0 : teinte ? (v - min) / (max - min) : v / max;
-  const lire = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); return borner(teinte ? min + x * (max - min) : x * max, min, max, pas); };
+  const v = local ?? valeur, deMin = teinte || relatif, part = v === null ? 0 : deMin ? (v - min) / (max - min || 1) : v / max;
+  const lire = (e: PointerEvent) => { const r = ref.current!.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); return borner(deMin ? min + x * (max - min) : x * max, min, max, pas); };
   const bas = (e: PointerEvent) => {
     if (desactive || e.button !== 0) return;
     geste.current = { x: e.clientX, pris: e.pointerType === 'mouse' };
@@ -46,7 +47,7 @@ export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSau
   };
   return (
     <div ref={ref} className={`glisse${haut ? ' haut' : ''}${teinte ? ' teinte' : ''}`} role="slider" tabIndex={desactive ? -1 : 0} aria-label={libelle} aria-disabled={desactive || undefined}
-      aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.max(min, Math.round(v ?? min))} aria-valuetext={v === null || (!teinte && v < min) ? 'éteinte' : dire(v)}
+      aria-valuemin={min} aria-valuemax={max} aria-valuenow={relatif ? (v ?? min) : Math.max(min, Math.round(v ?? min))} aria-valuetext={v === null || (!teinte && v < min) ? 'éteinte' : dire(v)}
       style={{ '--p': `${(100 * part).toFixed(1)}%`, ...(couleur && { '--g': couleur }) } as CSSProperties}
       onPointerDown={bas} onPointerMove={bouge} onPointerUp={lacher} onPointerCancel={abandon} onKeyDown={touche}>
       {teinte ? v !== null && <b /> : <i />}

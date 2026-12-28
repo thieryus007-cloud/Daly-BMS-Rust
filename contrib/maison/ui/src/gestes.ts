@@ -18,6 +18,7 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'piste') return valeur === 'suivant' ? 'Titre suivant' : 'Titre précédent';
   if (cle === 'volume') return `Volume ${nombre(n)}`;
   if (cle === 'etat') return valeur === 'actif' ? 'Remis en service' : 'Mis en pause';
+  if (cle.startsWith('consigne:')) return 'Réglage changé';
   return 'Commande envoyée';
 }
 const minuscule = (t: string) => t[0].toLowerCase() + t.slice(1);

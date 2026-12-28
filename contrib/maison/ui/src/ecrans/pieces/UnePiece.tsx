@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Carte } from '../../composants/Carte';
 import { CarteClim } from '../../composants/CarteClim';
+import { CarteEau } from '../../composants/CarteEau';
 import { Entete } from '../../composants/Entete';
 import { Onglets } from '../../composants/Onglets';
 import { Tuile } from '../../composants/Tuile';
@@ -12,7 +13,7 @@ import { pilotee } from '../lumieres/calculs';
 import { composer, nomIci, phrasePiece, seuils, voisines, type CarteDe } from './calculs';
 import { BudgetClim, ResumeBatteries, ResumeEnergie, Soleil } from './Resumes';
 
-const TITRES: Partial<Record<CarteDe['genre'], string>> = { lumiere: 'Lumière', prises: 'Prises', musique: 'Musique', capteurs: 'Capteurs', eau: 'Eau chaude', autres: 'Mesures' };
+const TITRES: Partial<Record<CarteDe['genre'], string>> = { lumiere: 'Lumière', prises: 'Prises', musique: 'Musique', capteurs: 'Capteurs', autres: 'Mesures' };
 
 export function UnePiece({ z, r, p }: { z: Zone; r: Registre; p: Piece | undefined }) {
   const l = composer(z.id, r), clims = useSujet('clim'), automatismes = useSujet('automatismes'), actives = useActives(), maintenant = useMaintenant(60000);
@@ -28,6 +29,7 @@ export function UnePiece({ z, r, p }: { z: Zone; r: Registre; p: Piece | undefin
     const o = c.objets[0], [bas, haut] = seuils(unites[0]);
     switch (c.genre) {
       case 'clim': return <CarteClim key={o.id} objet={o.id} titre="Climatisation" sous={o.court} ordre={c.ordre} />;
+      case 'eau': return <CarteEau key="eau" ordre={c.ordre} />;
       case 'temperature': { const a = (k: string) => o.points.some((x) => x.cle === k); return <Carte key="temperature" ordre={c.ordre}><CourbePiece titre="Température" point={`${o.id}/temperature_c`} humidite={a('humidity_pct') ? `${o.id}/humidity_pct` : undefined} clim={unites[0]?.id} bas={bas} haut={haut} /></Carte>; }
       case 'batteries': return <ResumeBatteries key="batteries" ordre={c.ordre} />;
       case 'energie': return <ResumeEnergie key="energie" ordre={c.ordre} />;

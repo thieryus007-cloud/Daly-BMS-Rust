@@ -31,10 +31,10 @@ export default function Appareils() {
     <>
       <Entete titre="Appareils" phrase={phrase(tous)} />
       <div className="filtres">
-        <label className="champ recherche"><Icone nom="search" /><input type="search" placeholder="Nom, pièce, genre" aria-label="Rechercher un appareil" value={lu('q')} onChange={(e) => mettre('q', e.target.value)} /></label>
+        <label className="saisie recherche"><Icone nom="search" /><input type="search" placeholder="Nom, pièce, genre" aria-label="Rechercher un appareil" value={lu('q')} onChange={(e) => mettre('q', e.target.value)} /></label>
         <Segments libelle="Vue" valeurs={vues} actif={vue} surChoix={(v) => mettre('vue', v === 'tous' ? '' : v)} />
-        <select className="champ" aria-label="Genre" value={lu('genre')} onChange={(e) => mettre('genre', e.target.value)}><option value="">Tous les genres</option>{genres.map((g) => <option key={g} value={g}>{GENRES[g]}</option>)}</select>
-        <select className="champ" aria-label="Étage" value={lu('etage')} onChange={(e) => mettre('etage', e.target.value)}><option value="">Tous les étages</option>{etages.map((e) => <option key={e}>{e}</option>)}</select>
+        <select className="saisie" aria-label="Genre" value={lu('genre')} onChange={(e) => mettre('genre', e.target.value)}><option value="">Tous les genres</option>{genres.map((g) => <option key={g} value={g}>{GENRES[g]}</option>)}</select>
+        <select className="saisie" aria-label="Étage" value={lu('etage')} onChange={(e) => mettre('etage', e.target.value)}><option value="">Tous les étages</option>{etages.map((e) => <option key={e}>{e}</option>)}</select>
       </div>
       {refus && <p className="petit defaut" role="alert">{refus}</p>}
       <Carte>

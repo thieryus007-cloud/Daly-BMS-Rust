@@ -13,9 +13,10 @@ import { TuileVue } from './TuileVue';
 const Fenetre = lazy(() => import('./Fenetre').then((m) => ({ default: m.Fenetre })));
 
 /** Adresse de la feuille d'un appareil, par-dessus l'écran affiché. */
-export function useVersFeuille(): (objet: string) => string {
+/** Adresse de la feuille d'un appareil, ou des réglages d'un programme : une seule est ouverte à la fois. */
+export function useVersFeuille(): (id: string, feuille?: 'appareil' | 'reglages') => string {
   const { chemin, parametres } = useRoute();
-  return (objet) => { const q = new URLSearchParams(parametres); q.set('appareil', objet); return `${chemin}?${q}`; };
+  return (id, feuille = 'appareil') => { const q = new URLSearchParams(parametres); q.delete('appareil'); q.delete('reglages'); q.set(feuille, id); return `${chemin}?${q}`; };
 }
 
 /** Marche et arrêt d'un appareil ; le lave-linge en plein cycle demande d'abord. */

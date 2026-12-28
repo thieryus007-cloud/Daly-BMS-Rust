@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { ATraiter } from '../composants/ATraiter';
 import { Carte } from '../composants/Carte';
 import { Chiffre, Jauge } from '../composants/Chiffre';
-import { ConseilCarte } from '../composants/ConseilCarte';
+import { Conseils } from '../composants/ConseilCarte';
 import { Entete } from '../composants/Entete';
 import { Icone } from '../composants/Icone';
 import { Rang } from '../composants/Rang';
@@ -80,7 +80,7 @@ export default function Accueil() {
         <div className="g-4 pile">
           <ATraiter liste={s.a_traiter} ordre={1} />
           {registre && favoris.length > 0 && <Carte titre="Favoris" plate ordre={3}><div className="tuiles deux">{favoris.map((o) => <Tuile key={o} objet={o} />)}</div></Carte>}
-          {s.conseil && <ConseilCarte key={s.conseil.genre} c={s.conseil} ordre={4} />}
+          <Conseils liste={s.conseils} ordre={4} />
           <Carte ordre={6}>
             <div className="liste">{RESUMES.map(([cle, icone, nom]) => <Rang key={cle} icone={icone} titre={nom} texte={s.resumes[cle]} vers={`/${cle}`} />)}</div>
           </Carte>

@@ -8,7 +8,7 @@ export function useUnite(id: string) {
   const [reglage, regler] = useCommande(id, 'reglage', 700), [, suspendre] = useCommande(id, 'suspension');
   const u: UniteClim | undefined = brute && appliquer(brute, reglage);
   return {
-    charge: c !== undefined, u, actives, fige: actives !== 'oui' || !u?.en_ligne, enVol: reglage.etape === 'demande',
+    charge: c !== undefined, u, saison: c?.budget.saison, actives, fige: actives !== 'oui' || !u?.en_ligne, enVol: reglage.etape === 'demande',
     regler: (r: Reglage) => regler(r), reprendre: () => suspendre('none'),
   };
 }
