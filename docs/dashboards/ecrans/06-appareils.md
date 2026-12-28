@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Route | `/appareils?vue=&genre=&lieu=&q=` ; feuille : `?appareil=<objet>` sur n'importe quel écran |
+| Route | `/appareils?vue=&genre=&etage=&q=` ; feuille : `?appareil=<objet>` sur n'importe quel écran |
 | Sujets | `registre`, `points`, `automatismes`, `synthese` ; ceux du genre ouvert |
 | Lots | 3 (liste et feuille), 5 (« Pourquoi ? »), 8 (nom court, favori, masquer) |
 | Maquette | `#feuille` |
@@ -14,8 +14,8 @@
 ## 1. Liste
 
 - `h1` « Appareils » ; phrase : « 62 appareils, 3 ne répondent pas. »
-- Champ de recherche (nom, pièce, genre, identifiant), sans accents ni majuscules ; filtre à chaque
-  frappe.
+- Champ de recherche (nom, pièce, étage, genre, identifiant), sans accents ni majuscules ; filtre à chaque
+  frappe. Tous les mots comptent ; « sdb » vaut « salle de bain » ; un chiffre seul est un nombre entier.
 - Vues (`Segments`) : « Tous », « Injoignables », « Piles », « Masqués » (s'il y en a). Filtres : genre et
   étage, en menus ; tout est dans l'adresse, donc partageable.
 - ≥ 768 px : tableau ; en dessous : liste de rangs.
@@ -25,14 +25,14 @@
 | Appareil | icône du genre, nom, identifiant en petit (`matter:15` ; un capteur BLE montre son nom seul) |
 | Pièce | nom long, étage |
 | État | même texte que la tuile (04 § 3) |
-| Dernière nouvelle | âge du point le plus récent |
+| Dernier changement | heure du point principal : le flux n'envoie pas un message pour une valeur inchangée |
 | Pile | « 86 % », vide sans pile |
 
-Regroupement par étage puis pièce ; « Sans lieu » en dernier. Appui sur une ligne : la feuille.
+Regroupement par étage, dans l'ordre des pièces du registre ; « Sans lieu » en dernier. Appui sur une ligne : la feuille.
 
-**Injoignables** : tout objet dont les points sont `d = false`, plus les objets sans aucun point
-(« Jamais vue »). Les intermittents y figurent, avec « Habituel », et le bouton « Ne plus considérer comme
-habituel » (retire de la préférence `intermittents`).
+**Injoignables** : tout objet dont le point principal est `d = false` (comme sa tuile), plus les objets sans
+aucun point (« Jamais vue »). Les intermittents y figurent, avec « Habituel » ; le bouton « Ne plus considérer
+comme habituel » retire de la préférence `intermittents`, jamais de la configuration du service.
 
 **Piles** : objets ayant `battery_pct` ou `battery`, de la plus basse à la plus haute, avec `Jauge` ;
 sous 15 %, en tête et en gras. Pas de date de fin estimée.
@@ -72,11 +72,11 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 | présence | « Quelqu’un », depuis ; bandes 7 jours ; éclairement ; pile |
 | climat | température, humidité, pression ; deux courbes |
 | mouvement | dernier mouvement ; bande ; température du boîtier dans les détails ; pile |
-| bouton | derniers gestes ; ce que fait chaque geste (automatismes liés) ; pile |
+| bouton | pile, automatismes liés ; derniers gestes au lot 5 |
 | clim | ecrans/04-confort.md § 3 |
 | eau | ecrans/04-confort.md § 4, courbe de la cuve |
 | enceinte | ecrans/08-musique.md § 2 |
-| batterie, solaire, énergie | valeurs du sujet, courbe 24 h, lien vers l'onglet Énergie |
+| batterie, solaire, énergie | huit mesures au plus, les plus lues d'abord ; courbe 24 h ; lien vers l'onglet Énergie |
 
 ---
 

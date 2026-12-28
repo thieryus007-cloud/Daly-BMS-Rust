@@ -65,7 +65,7 @@ La pièce la plus vue : un appareil, son état en deux mots, une action.
 
 `Tuile` choisit son contenu d'après `objet.genre`, son état d'après la qualité des points et la
 commande en cours (03 § 7), et son nom court d'après le contexte : dans l'écran d'une pièce, le nom de
-la pièce est superflu (« Lampe », « Shorai-32 », « Climat »).
+la pièce est superflu (« Lampe », « Shorai-32 », « Climat ») : l'écran le lui donne (`nom`).
 
 | Genre | État affiché | Action à droite | Curseur | Appui sur la tuile |
 |---|---|---|---|---|
@@ -74,10 +74,10 @@ la pièce est superflu (« Lampe », « Shorai-32 », « Climat »).
 | présence | « Quelqu’un », « Personne depuis 13:18 » | — | — | feuille |
 | climat | « 14,8 °C · 70 % » | — | — | feuille |
 | mouvement | « Bouge », « Calme depuis 11:42 » | — | — | feuille |
-| bouton | « Dernier geste 18:07 » | — | — | feuille |
-| clim | « Chauffe · 20 °C », « Arrêtée », « Manuel jusqu’à 00:00 » | — | — | feuille |
+| bouton | « Pile 97 % » ; « Dernier geste 18:07 » au lot 5 | — | — | feuille |
+| clim | « Chauffe · 20 °C », « Arrêtée » ; « Manuel jusqu’à 00:00 » se lit sur `CarteClim` et la feuille | — | — | feuille |
 | eau | « Chauffe · 52 °C », « 32 °C » | — | — | feuille |
-| enceinte | titre ou « En pause » | lire, mettre en pause | volume (taille large) | écran Musique |
+| enceinte | titre, « En pause » ou « Rien ne joue » | — (lire et mettre en pause au lot 6) | — | feuille |
 | batterie, solaire, énergie | valeur principale | — | — | feuille |
 
 - **Le corps de la tuile est un lien** vers la feuille ; l'action est un bouton à part, au-dessus
@@ -137,7 +137,9 @@ Une réglette de 10 à 30 °C où se lisent ensemble la pièce, la consigne et l
 | Règle | crochet sous la barre de `relance_sous_c` à `arret_a_c`, « règle 16–18° » |
 
 - `role="slider"`, bornes 17 et 30, `aria-valuetext` « 20 degrés, pièce à 14,8 degrés ».
-- Flèches : 1 °C. Gestes regroupés 700 ms, puis une seule commande `reglage`.
+- Flèches : 1 °C. Gestes regroupés 700 ms, puis une seule commande `reglage` ; la valeur choisie se voit
+  tout de suite. Un réglage encore sans preuve repart avec le nouveau : la relecture porte sur tout.
+- Au doigt, la poignée se prend après 6 px de côté ; un geste vertical fait défiler la page.
 - Si la pièce et la consigne sont à moins de 40 px, l'étiquette de la pièce passe du côté libre.
 - Pièce hors de l'échelle : la valeur reste écrite, le point se cale au bord avec un chevron.
 
@@ -242,6 +244,7 @@ Une grille par étage, du 4ᵉ à la Cantina ; extérieurs à droite en pointill
 | Bas de case | température et icône `flame` ou `snowflake` si la clim marche ; sinon `icone` et `texte` de la synthèse |
 | Vide | filigrane ; absente sur téléphone |
 | Appui | `/pieces/<zone>` |
+| Écran Pièces (`grande`) | 96 px de haut ; une ligne de plus en vue « Tout » : humidité, sinon nombre d'appareils |
 
 Segments « Tout », « Température », « Lumières » :
 - **Température** : chaque case prend une teinte de `--m-frais` (≤ 14 °C) à `--m-chaud` (≥ 24 °C), neutre

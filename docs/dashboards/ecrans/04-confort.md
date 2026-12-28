@@ -40,6 +40,7 @@
 |---|---|
 | Titre | nom court de la pièce ; « Étage 3 · Shorai-31 » |
 | Nombre | `piece_c` en `.geant`. Si `piece_source` n'est pas un capteur de la pièce : puce « Sonde de l’unité » |
+| Dans l'écran de la pièce | titre « Climatisation », sous-titre « Shorai-31 » |
 | État | « Chauffe · Éco 50 % » (verbe du mode, préréglage, niveau) ; « Arrêtée jusqu’à 00:00 » |
 | Dessin | `RegleThermique` (04 § 4) : pièce, consigne, seuils de la règle |
 | Situation | une puce au plus : « Manuel jusqu’à 00:00 » ; « En attente : budget » (`delestee`) ; « Nettoyage » (`autonettoyage`) ; « Injoignable » |
@@ -60,11 +61,11 @@
 | Rubrique | Commandes | Clé et valeurs |
 |---|---|---|
 | Marche | « Arrêt », « Chaud », « Froid », « Sec », « Ventilation », « Auto » | `{power: false}` ou `{power: true, mode}` |
-| Consigne | `RegleThermique` et deux boutons − et + de 44 px | `target_temp` 17 à 30, au degré |
+| Consigne | `RegleThermique` et deux boutons − et + de 48 px | `target_temp` 17 à 30, au degré |
 | Puissance | « Éco », « Standard », « Fort » ; 50, 75, 100 % | `preset`, `pwr_level` |
 | Air | ventilation (7 valeurs), balayage (Fixe, Vertical, Horizontal, Les deux) | `fan`, `swing` |
 | Plus de réglages (replié) | préréglages rares, positions 1 à 5 | `preset`, `swing` |
-| Aujourd’hui | courbe de la pièce, heures de marche en fond, seuils | — |
+| Historique | courbe de la pièce (24 h, 3 j, 7 j), heures de marche en fond, seuils en repères | — |
 | Créneaux | « Changer les créneaux » vers la page du programme (`:8092/programmes?id=toshiba-reglages-programme`) | — |
 | Détails techniques | sonde de l'unité, dehors, `autonettoyage`, lien vers la fiche | — |
 
@@ -81,6 +82,8 @@
 - Allumer une unité arrêtée en choisissant un mode envoie le mode et la consigne affichée.
 - « Hors gel 8 °C » n'est proposé qu'en Chaud ; il masque la consigne.
 - Le mode Ventilation grise la consigne.
+- Unité arrêtée : la consigne choisie reste à l'écran (« à la mise en marche ») et part avec le mode ; rien
+  n'est envoyé avant, l'automatique n'est donc pas suspendu pour rien.
 - La confirmation relit les champs envoyés ; une Shorai répond en général en moins de 2 s.
 - **Ne rien annoncer** sur deux pièces en modes opposés (chaud et froid) : le comportement de l'unité
   extérieure n'est pas vérifié sur cette installation.

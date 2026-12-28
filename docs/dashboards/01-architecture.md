@@ -228,7 +228,7 @@ traité le même message) et au plus un relevé toutes les 400 ms.
 | `reseaux` | D `/api/v1/venus/inverter`, `/venus/inverter-rs`, `/ats/status`, `/et112`, `/tasmota`, `/shelly` ; EM `/api/rules-status` | 5 | 60 | `santuario/ats/+` | 2 |
 | `plan` | HR `/api/v1/plan/energie`, `/api/v1/plan/prevision` | 60 | 300 | `santuario/plan/energie` | 2 |
 | `clim` | D `/api/v1/toshiba`, `/api/v1/toshiba/rules` ; `points` | 3 | 15 | `santuario/toshiba/+/state`, `santuario/toshiba_rules/status` | 3 |
-| `musique` | HR `/musique/api/v1/musique/lecteur` ; affiché : relais du flux `…/lecteur/direct` | flux | 30 | — | 3 |
+| `musique` | HR `/musique/api/v1/musique/lecteur` ; affiché : relais du flux `…/lecteur/direct`, fermé 5 s après la dernière page qui le regarde | flux | 30 | — | 3 |
 | `eau` | EM `/api/rules-status` ; `points`, `plan` ; HR `/api/automatismes/chauffe-eau-programme/direct` | 5 | 60 | `santuario/em/water_heater/#` | 4 |
 | `acces` | MQTT seul (garage) ; `points` (portes) | message | message | `santuario/remootio/garage/+`, `santuario/remootio/bridge/availability` | 5 |
 | `systeme` | D `/api/v1/monitor/status`, `/api/v1/ble`, `/api/v1/matter` ; HR `/api/sante` ; EM `/api/rules-status` ; état interne des sources | 10 | 60 | — | 7 |
@@ -409,7 +409,8 @@ Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taill
 | `GET /api/v1/maison/pourquoi?objet=toshiba:Shorai-32&instant=…` | chaîne de décision, mise en phrases (lot 5) |
 | `GET /api/v1/maison/evenements?debut=&fin=&objet=&types=&limite=` | événements du socle, champs utiles seulement (lot 5) |
 | `GET /api/v1/maison/automatismes/{id}/{reglages\|journal}` | réglages d'un programme, derniers déclenchements (lot 4 et lot 6, ecrans/09-automatismes.md) |
-| `GET /api/v1/maison/musique/{listes\|albums\|historique}`, `/musique/pochette/{id}` | lectures relayées, `id` entier (lot 6, ecrans/08-musique.md) |
+| `GET /api/v1/maison/musique/pochette/{id}` | image d'un titre, relayée ; `id` entier, 4 Mo au plus, gardée une heure par le navigateur |
+| `GET /api/v1/maison/musique/{listes\|albums\|historique}` | lectures relayées (lot 6, ecrans/08-musique.md) |
 | `GET /api/v1/maison/cameras/{id}/{image\|direct}` | 05-cameras-portier.md (lot 9) |
 | `GET /socle/design-tokens.css`, `/socle/inter.woff2` | `socle::interface::{JETONS_CSS, POLICE_WOFF2}` |
 | `GET /assets/*` | fichiers hachés : `Cache-Control: public, max-age=31536000, immutable` |

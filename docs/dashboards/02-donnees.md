@@ -554,6 +554,7 @@ manquent à 00:05, ils sont redemandés à 01:00 et à 06:00.
 | `points[].historique` | `serie` si `source.serie` existe ; `evenements` pour `matter:*`, `ble:*`, `toshiba:*/temp_piece_c`, `musique:enceinte/lecture` ; sinon `null` |
 | `objets[].protege` | configuration `[commandes] proteges` **ou** `protege` amont |
 | `objets[].intermittent`, `masque` | configuration, puis préférences |
+| `objets[].hors_piece` | capteur posé ailleurs que dans la pièce de son lieu (`[maison] hors_piece`) : sa mesure ne vaut pas pour elle |
 | `objets[].page` | `:8092/#/appareils?appareil=<id>`, identifiant encodé ; la page y ajoute son propre hôte |
 
 ### `points`
@@ -660,7 +661,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 | `en_ligne` | `D:/api/v1/toshiba#/units/[node=Shorai-31]/availability` vaut `online` |
 | `marche`, `mode`, `consigne_c`, `unite_c` | `D:/api/v1/toshiba#/units/[node=Shorai-31]/state/power`, `mode`, `target_temp`, `current_temp` |
 | `preset`, `niveau_pct`, `ventilation`, `balayage`, `autonettoyage` | `D:/api/v1/toshiba#/units/[node=Shorai-31]/state/preset`, `pwr_level`, `fan`, `swing`, `self_clean` |
-| `piece_c`, `piece_source` | capteur de climat de la même zone (« Temperature-31 ») ; sinon `D:/api/v1/toshiba/rules#/status/units/Shorai-31/room_temp_c` et `room_src` |
+| `piece_c`, `piece_source` | capteur de climat de la même zone (« Temperature-31 ») ; sinon `D:/api/v1/toshiba/rules#/status/units/Shorai-31/room_temp_c` et `room_src` ; `piece_source` nul : la mesure vient de la sonde de l'unité |
 | `exterieur_c` | § 5, Dehors |
 | `regle.pilotage` | `D:/api/v1/toshiba/rules#/config/units/Shorai-31/mode` : `auto` → `auto`, `observe` → `observation`, `manual` → `manuel` |
 | `regle.texte`, `jusqua` | `D:/api/v1/toshiba/rules#/status/units/Shorai-31/decision`, `D:/api/v1/toshiba/rules#/status/units/Shorai-31/until` |
@@ -692,8 +693,9 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 ### `musique`
 
 `HR:/musique/api/v1/musique/lecteur` : `etat`, `volume`, `volume_max`, `titre.*` (`pochette` : une
-image existe), `position_ms`, `duree_ms`, `aleatoire`, `repetition`. En lecture, la page fait avancer
-la position elle-même et se recale à chaque message.
+image existe), `position_ms`, `duree_ms`, `aleatoire`, `repetition`. `position_ts` : heure de
+`position_ms`, en lecture seulement ; la page affiche `position_ms + maintenant − position_ts` et se
+recale à chaque message. `etat` amont « arrêt » et « chargement » : `arret` et `lecture`.
 
 ### `acces`
 
@@ -741,7 +743,7 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 
 | Donnée | Profondeur | Au-delà |
 |---|---|---|
-| Points avec série (`source.serie`) | 7 jours en brut | agrégats du jour (§ 7) |
+| Points avec série (`source.serie`), y compris la marche d'un climatiseur (0 ou 1) | 7 jours en brut | agrégats du jour (§ 7) |
 | Matter, BLE, température de pièce, enceinte | 14 jours (`/api/historique` de home-rules) | agrégats du jour |
 | Événements du socle | 30 jours, depuis le 24/12/2026 | — |
 | Journal des automatismes (`HR:/api/journal`) | 30 jours, 1 000 lignes au plus par requête | — |

@@ -63,7 +63,7 @@ export class Commandes {
 
   async envoyer(objet: string, cle: string, valeur: unknown): Promise<void> {
     const k = `${objet}/${cle}`, avant = this.etat(objet, cle);
-    if (avant.etape === 'demande' && JSON.stringify(avant.voulu) === JSON.stringify(valeur)) return; // double geste
+    if (avant.etape === 'demande' && avant.id_client && JSON.stringify(avant.voulu) === JSON.stringify(valeur)) return; // double geste
     if (this.lien.etat !== 'direct') { this.echouer(k, valeur, 'Liaison coupée : rien n’a été envoyé.'); return; }
     // Un nouveau geste sur l'appareil efface l'échec d'un ancien, sur quelque réglage que ce soit.
     for (const [x, e] of [...this.entrees]) if (x !== k && x.startsWith(`${objet}/`) && e.etat.etape === 'echec') this.poser(x, REPOS);
@@ -88,11 +88,14 @@ export class Commandes {
   }
   reessayer(objet: string, cle: string) { const e = this.etat(objet, cle); if (e.etape === 'echec') { this.poser(`${objet}/${cle}`, REPOS); void this.envoyer(objet, cle, e.voulu); } }
 
-  /** Garde la dernière valeur (ou réunit les champs d'un objet) et n'envoie qu'après `ms` sans nouveau geste. */
+  /** Garde la dernière valeur (ou réunit les champs d'un objet) et n'envoie qu'après `ms` sans nouveau geste. Elle
+   *  se montre tout de suite (« demande » sans identifiant). Un réglage encore en vol repart avec le nouveau : la
+   *  preuve attendue porte ainsi sur tout ce que l'écran affiche. */
   regrouper(ms: number, objet: string, cle: string, valeur: unknown) {
-    const k = `${objet}/${cle}`, g = this.groupes.get(k), objets = (x: unknown): x is object => typeof x === 'object' && x !== null;
+    const k = `${objet}/${cle}`, g = this.groupes.get(k), vol = this.etat(objet, cle), base = g ? g.valeur : vol.etape === 'demande' ? vol.voulu : null, objets = (x: unknown): x is object => typeof x === 'object' && x !== null;
     if (g) this.o.annuler(g.minuterie);
-    const v = g && objets(g.valeur) && objets(valeur) ? { ...g.valeur, ...valeur } : valeur;
+    const v = objets(base) && objets(valeur) ? { ...base, ...valeur } : valeur;
+    this.poser(k, { etape: 'demande', voulu: v, id_client: '' });
     this.groupes.set(k, { valeur: v, minuterie: this.o.apres(ms, () => { this.groupes.delete(k); void this.envoyer(objet, cle, v); }) });
   }
 

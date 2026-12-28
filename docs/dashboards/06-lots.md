@@ -205,7 +205,7 @@ ecrans/08-musique.md § 2 ; 02 § 3, § 4, § 8 (`clim`, `musique`), § 9 ; 04 �
 Maquette : `thermo`.
 
 **Fichiers** : `src/sujets/{clim,musique}.rs` ; `composants/{RegleThermique,CarteClim}.tsx`,
-`ecrans/{Pieces,Piece,Appareils}.tsx`, feuilles par genre.
+`ecrans/{Pieces,Appareils}.tsx`, `ecrans/pieces/`, feuilles par genre (`ecrans/appareil/`).
 
 **Étapes** : 1. `clim` et sa commande (suspension avant réglage, prouvée au journal du faux amont) ;
 2. `RegleThermique`, `CarteClim`, feuille d'une unité ; 3. `musique` (relais du flux) et feuille de

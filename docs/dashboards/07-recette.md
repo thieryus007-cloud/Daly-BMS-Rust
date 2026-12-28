@@ -67,7 +67,8 @@ remplacés. Un fichier où il reste une adresse, un identifiant ou un champ inte
 | Écritures | notées dans `recu` et refusées (405) ; un essai échoue si une seule a eu lieu |
 | Commandes | un essai qui exporte `commandes = true` a un service où elles sont en service ; `obeir({delai, sourds, refus})` accepte les routes de `commandes.rs` et applique l'effet après 300 ms ; `sourds` : acceptées, l'état ne change pas ; `refus` : message d'erreur par appareil |
 | Passé | allumages des lampes et puissance des prises : une journée type, répétée depuis le 22/12 |
-| Flux de musique (lot 3b) | SSE conforme à la page existante |
+| Climatiseurs | règle suspendue, réglage, documents et points changés ensemble ; heures de marche et température d'une journée type |
+| Enceinte | flux du lecteur (SSE), commandes appliquées et renvoyées aussitôt, pochette dessinée |
 | Caméras (lot 9) | images dessinées, MJPEG |
 
 Lancé seul (`node amont.mjs calme`), il se pilote par `POST http://127.0.0.1:18092/banc/<fonction>`.

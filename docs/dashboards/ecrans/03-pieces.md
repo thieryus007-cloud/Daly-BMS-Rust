@@ -13,7 +13,7 @@
 
 ## 1. La maison (`/pieces`)
 
-- `h1` « Pièces », phrase `phraseMaison(pieces)` : « Quelqu’un en cuisine 3 et en chambre 2. », sinon
+- `h1` « Pièces », phrase `phraseMaison(registre, pieces)` : « Quelqu’un : cuisine 3 et chambre 2. », sinon
   « Personne en ce moment. Dernier passage à 13:18, cuisine 3. »
 - Dessin `Coupe` (04 § 6) sur toute la largeur ; ≥ 1 200 px, cases de 96 px de haut, avec une ligne de
   plus : température et humidité, ou nombre d'appareils.
@@ -33,12 +33,14 @@ s'appliquent.
 | Condition | Phrase |
 |---|---|
 | clim en Chaud, règle connue | « Chauffage en marche. La règle relance sous 16 °C et s’arrête à 18 °C. » |
+| clim en marche, réglée à la main | « Chauffage en marche. Réglage manuel jusqu’à 00:00. » |
 | clim en marche, autre | « Climatisation en marche, consigne 20 °C. » |
 | clim arrêtée, règle automatique | « Chauffage arrêté jusqu’à 00:00. » (`jusqua`) |
 | `presence` vrai | « Quelqu’un est là. » |
 | une lampe allumée | « La lampe est allumée. », « Deux lampes sont allumées. » |
 | `presence` faux, `dernier_passage` connu | « Personne depuis 13:18. » |
 | zone sans appareil | « Aucun appareil dans cette pièce. » |
+| rien de tout cela (prises seules) | pas de phrase |
 
 **Cartes**, composées selon les genres présents dans la zone ; un genre absent ne laisse aucun vide.
 
@@ -57,6 +59,7 @@ s'appliquent.
 - Une seule colonne sous 1 200 px, dans l'ordre 5, 1, 2, 6, 7, 3, 4, 8, 9 : ce qui se commande d'abord.
 - Si une seule colonne est remplie, elle prend toute la largeur, tuiles sur trois colonnes.
 - Zone inconnue : « Cette pièce n’existe pas. » et le lien vers `/pieces`.
+- La carte Température prend le premier capteur de la pièce qui n'est pas `hors_piece` (02 § 8).
 
 ---
 
@@ -95,9 +98,9 @@ extérieure** : puissance et budget (ecrans/04-confort.md § 5).
 | Genre | Tuile | Détail |
 |---|---|---|
 | présence | « Quelqu’un », « Personne depuis 13:18 » | bande du jour dans la feuille |
-| climat | « 14,8 °C · 70 % » | pile sous 30 % : « pile 24 % » |
-| mouvement | « Calme depuis 11:42 », « A bougé à 11:42 » (moins de 10 min) | jamais « ouverte » |
-| bouton | « Dernier geste 18:07 » ; sans relevé « Jamais vue » | automatismes liés dans la feuille |
+| climat | « 14,8 °C · 70 % » | pile dans la feuille |
+| mouvement | « Bouge », « Calme depuis 11:42 » | jamais « ouverte » |
+| bouton | « Pile 97 % » ; « Dernier geste 18:07 » au lot 5 ; sans relevé « Jamais vue » | automatismes liés dans la feuille |
 
 ---
 
@@ -105,7 +108,7 @@ extérieure** : puissance et budget (ecrans/04-confort.md § 5).
 
 1. Les 23 zones s'ouvrent ; les cartes sont celles du § 3 (test sur le registre enregistré : la fonction
    pure `composer(zone, registre)` rend la liste ordonnée des cartes).
-2. Un objet déplacé de zone dans le faux amont change de page au relevé suivant, sans recharger.
+2. Un objet déplacé de zone change de page au relevé suivant du registre (5 min au plus), sans recharger.
 3. `phrasePiece` : une ligne du tableau par cas.
 4. Chambre 2 : la lampe intermittente dit « Coupée à l’interrupteur », sans signe d'erreur.
 5. Téléphone : la première chose visible est la lampe ou la clim de la pièce.

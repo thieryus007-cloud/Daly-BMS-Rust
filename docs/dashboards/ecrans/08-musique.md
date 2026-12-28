@@ -37,6 +37,8 @@ position, commandes, volume.
 | Précédent, suivant | `piste` = `precedent`, `suivant` |
 | Volume | `volume`, 0 à `volume_max` ; `Glisse`, envoi au relâcher |
 
+- Dans la feuille : pochette de 88 px, mêmes commandes, lien « Bibliothèque et file d’attente » vers la page
+  existante.
 - La position avance seule entre deux messages et se recale à chacun ; **elle ne se déplace pas d'ici**
   (la page complète le permet).
 - `etat = absente` : « L’enceinte n’est pas connectée. », commandes grisées. `arret` : « Rien ne joue. » et
