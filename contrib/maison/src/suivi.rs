@@ -155,17 +155,23 @@ fn remplacee() -> Issue {
     Issue("sans_confirmation", Some("remplacée".into()))
 }
 
-/// Rien à prouver : la réponse vaut confirmation. Les pages reçoivent tout de même le nouvel état avant
-/// d'apprendre que la commande est finie, sinon l'ancien reparaîtrait un instant.
-async fn relire(m: &Maison, objet: &str) {
-    let cle = match objet.split(':').next() {
-        Some("automatisme") => "automatismes",
-        Some("alarme") => "alertes",
-        _ => "valeurs",
-    };
+/// Relevés à refaire avant d'annoncer la fin : les pages reçoivent le nouvel état d'abord, sinon l'ancien
+/// reparaîtrait un instant. Une valeur prouvée est déjà relue ; restent les documents tirés d'une autre route.
+fn a_relire(objet: &str, prouvee: bool) -> &'static [&'static str] {
+    match (objet.split(':').next(), prouvee) {
+        (Some("toshiba"), _) => &["toshiba", "toshiba_regles"],
+        (Some("musique"), _) => &["lecteur"],
+        (_, true) => &[],
+        (Some("automatisme"), _) => &["automatismes"],
+        (Some("alarme"), _) => &["alertes"],
+        _ => &["valeurs"],
+    }
+}
+
+async fn relire(m: &Maison, cles: &[&str]) {
     let (ts, fin) = (maintenant_ms(), Instant::now() + RELECTURE);
-    m.hater(cle);
-    while Instant::now() < fin && m.amonts().docs.get(cle).is_none_or(|d| d.ts <= ts) {
+    cles.iter().for_each(|c| m.hater(c));
+    while Instant::now() < fin && cles.iter().any(|c| m.amonts().docs.get(c).is_none_or(|d| d.ts <= ts)) {
         tokio::time::sleep(PAS / 2).await;
     }
 }
@@ -187,7 +193,7 @@ async fn executer(m: &Maison, d: &Demande, plan: &Plan, o: &Origine, rx: &mut wa
         }
     }
     if plan.attendus.is_empty() {
-        relire(m, &d.objet).await;
+        relire(m, a_relire(&d.objet, false)).await;
         return Issue("confirmee", None);
     }
     let (envoye, fin) = (maintenant_ms(), (debut + plan.delai).max(Instant::now() + APRES_REPONSE));
@@ -201,6 +207,7 @@ async fn executer(m: &Maison, d: &Demande, plan: &Plan, o: &Origine, rx: &mut wa
         // Un relevé d'avant l'envoi ne prouve rien.
         let frais = a.docs.get("valeurs").is_some_and(|d| d.ts >= envoye);
         if frais && plan.attendus.iter().all(|x| obei(x, a.brut(&x.point).unwrap_or(&Value::Null))) {
+            relire(m, a_relire(&d.objet, true)).await;
             return Issue("confirmee", None);
         }
         if Instant::now() >= fin {

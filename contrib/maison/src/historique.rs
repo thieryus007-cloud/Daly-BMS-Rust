@@ -111,6 +111,11 @@ fn changements(l: Vec<(i64, Value)>, debut: i64) -> Vec<(i64, Value)> {
     r
 }
 
+/// Marche ou arrêt d'après une série 0 ou 1 : en marche dès la moitié du pas.
+fn etats(l: Vec<(i64, Option<f64>)>, premier: i64) -> Vec<(i64, Value)> {
+    changements(l.into_iter().map(|(t, v)| (t * 1000, v.map_or(Value::Null, |x| (x >= 0.5).into()))).collect(), premier * 1000)
+}
+
 /// Ce qu'il faut savoir d'un point pour lire son passé.
 struct Definition {
     serie: Option<String>,
@@ -166,6 +171,9 @@ pub async fn lire(m: &Maison, demandes: &str, debut: i64, fin: i64, max: i64) ->
         let nombres = |l: Vec<(i64, Option<f64>)>| l.into_iter().map(|(t, v)| json!([t * 1000, v.map(|x| arrondi(unite, nom, x))])).collect::<Vec<_>>();
         let valeurs = if let Some(s) = d.serie.as_deref().filter(|_| d.r#type == "nombre") {
             nombres(mesures(&m.amont, &requete(s, unite, pas), premier, dernier, pas).await.map_err(Refus::Amont)?)
+        } else if let Some(s) = d.serie.as_deref().filter(|_| d.r#type == "booleen") {
+            let l = mesures(&m.amont, &requete(s, "", pas), premier, dernier, pas).await.map_err(Refus::Amont)?;
+            etats(l, premier).into_iter().map(|(t, v)| json!([t, v])).collect()
         } else if ["matter:", "ble:", "toshiba:", "musique:"].iter().any(|f| point.starts_with(f)) {
             let avant = if d.r#type == "nombre" { PROLONGE_MS } else { AVANT_MS };
             let chemin = format!("/api/historique?objet={}&cle={nom}&debut={}&fin={}&limite=20000", encoder(objet), debut - avant, fin.min(ts));
@@ -226,6 +234,12 @@ mod tests {
         assert_eq!(requete("sum(venus_mppt_power_w{instance=~\"273|288\"})", "W", 900), "avg_over_time((sum(venus_mppt_power_w{instance=~\"273|288\"}))[900s:60s])");
         assert_eq!(requete("et112_energy_import_wh{address=\"0x08\"} / 1000", "kWh", 900), "et112_energy_import_wh{address=\"0x08\"} / 1000");
         assert!(!simple("a{b=\"1\"} / 1000") && !simple("") && simple("a:b"));
+    }
+
+    #[test]
+    fn marche_d_apres_une_serie() {
+        let l = vec![(300, Some(0.0)), (600, Some(0.8)), (900, Some(1.0)), (1200, None), (1500, Some(0.2))];
+        assert_eq!(etats(l, 300), [(300_000, json!(false)), (600_000, json!(true)), (1_200_000, Value::Null), (1_500_000, json!(false))]);
     }
 
     #[test]

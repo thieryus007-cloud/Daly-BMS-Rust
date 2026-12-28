@@ -41,6 +41,8 @@ pub struct Objet {
     pub protege: bool,
     pub intermittent: bool,
     pub masque: bool,
+    /// Posé dans une pièce sans en donner la température (sur un appareil, au soleil).
+    pub hors_piece: bool,
     pub page: Option<String>,
 }
 #[derive(Serialize, Debug)]
@@ -168,6 +170,7 @@ pub fn construire(a: &Amonts, c: &Config) -> Option<Registre> {
             protege: contient(&c.commandes.proteges, id) || o["protege"] == true,
             intermittent: contient(&c.maison.intermittents, id) || habituels.contains(&id),
             masque: contient(&c.maison.masques, id) || masques.contains(&id),
+            hors_piece: contient(&c.maison.hors_piece, id),
             page: Some(format!(":8092/#/appareils?appareil={}", encoder(id))),
             genre,
             id: id.into(),

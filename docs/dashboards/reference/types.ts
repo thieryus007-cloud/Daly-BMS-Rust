@@ -54,6 +54,7 @@ export interface Objet {
   protege: boolean;           // jamais d'arrêt depuis l'interface
   intermittent: boolean;      // souvent coupé à l'interrupteur : jamais une anomalie
   masque: boolean;            // caché des écrans, visible dans Appareils
+  hors_piece: boolean;        // posé là sans donner la température de la pièce
   page: string | null;        // page existante de l'appareil (« :8092/… », hôte ajouté par la page)
 }
 export interface PointDef {
