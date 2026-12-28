@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { couleurLampe, presenter } from './presenter';
+import type { EtatCommande } from './commande';
+import { couleurLampe, permis, presenter, type Pilotage } from './presenter';
 import type { Genre, Objet, Qualite, Valeur } from './types';
 
 const T = new Date(2026, 11, 27, 14, 0).getTime();
@@ -12,7 +13,7 @@ function vu(o: Objet, valeurs: Record<string, Valeur['v']>, plus: Partial<Valeur
 
 test('chaque genre dit son état en deux mots', () => {
   expect(vu(objet('lampe'), { on: true, brightness_pct: 82, color_temp_k: 2700, color_mode: 'ct' })).toBe('lampe marche | lightbulb | 82 % · 2 700 K | ');
-  expect(vu(objet('lampe', { id: 'matter:26' }), { on: true, brightness_pct: 30, color_mode: 'hs', hue_deg: 220 })).toBe('lampe marche | moon | 30 % · couleur | ');
+  expect(vu(objet('lampe', { id: 'matter:26' }), { on: true, brightness_pct: 30, color_mode: 'hs', hue_deg: 220, saturation_pct: 90 })).toBe('lampe marche | moon | 30 % · bleu | ');
   expect(vu(objet('lampe'), { on: false, brightness_pct: 82 })).toBe(' | lightbulb | Éteinte | ');
   expect(vu(objet('prise', { id: 'matter:3' }), { on: true, power_w: 420 })).toBe('marche | washing-machine | En marche · 420 W | ');
   expect(vu(objet('prise', { id: 'matter:3' }), { on: true, power_w: 0.3 })).toBe('marche | washing-machine | Prêt | ');
@@ -49,4 +50,31 @@ test('couleur d’une lampe', () => {
   const c = (o: Record<string, unknown>) => couleurLampe((k) => (k in o ? ({ v: o[k], q: 'mesuree', ts: 0, d: true } as Valeur) : undefined));
   expect([c({ color_temp_k: 2000 }), c({ color_temp_k: 2700 }), c({ color_temp_k: 3100 }), c({ color_temp_k: 7000 }), c({})]).toEqual(['255 168 74', '255 188 92', '255 201 121', '150 184 255', undefined]);
   expect(c({ color_mode: 'hs', hue_deg: 0, saturation_pct: 100 })).toBe('255 82 82');
+});
+
+const commandee = (genre: Genre, plus: Partial<Objet> = {}): Objet => ({ ...objet(genre, plus), points: ['on', ...(genre === 'lampe' ? ['brightness_pct'] : [])].map((cle) => ({ ...objet(genre).points[0], cle, actions: ['on', 'off'] })) });
+const REPOS: EtatCommande = { etape: 'repos' }, demande = (voulu: unknown): EtatCommande => ({ etape: 'demande', voulu, id_client: 'a' }), echec = (message: string): EtatCommande => ({ etape: 'echec', voulu: true, message });
+const pilotage = (x: Partial<Pilotage> = {}): Pilotage => ({ actives: 'oui', marche: REPOS, niveau: REPOS, ...x });
+const lire = (o: Record<string, unknown>, plus: Partial<Valeur> = {}) => (c: string) => (c in o ? ({ v: o[c], q: 'mesuree', ts: T, d: true, ...plus } as Valeur) : undefined);
+
+test('entre le geste et la réponse, la tuile dit l’action', () => {
+  const dit = (o: Objet, v: Record<string, unknown>, c: Partial<Pilotage>) => { const p = presenter(o, lire(v), T, pilotage(c)); return `${p.classes} | ${p.etat.replace(/[\u00a0\u202f]/g, ' ')}`; };
+  expect(dit(commandee('lampe'), { on: false }, { marche: demande(true) })).toBe('lampe marche demande | Allumage…');
+  expect(dit(commandee('lampe'), { on: true }, { marche: demande(false) })).toBe('demande | Extinction…');
+  expect(dit(commandee('lampe'), { on: false }, { niveau: demande(40) })).toBe('lampe marche demande | Réglage à 40 %…');
+  expect(dit(commandee('prise'), { on: true, power_w: 5 }, { marche: demande(false) })).toBe('demande | Coupure…');
+  expect(dit(commandee('lampe'), { on: false }, { marche: echec('Pas de réponse') })).toBe('echec | Pas de réponse');
+  expect(dit(commandee('lampe'), { on: false }, { automatique: true })).toBe(' | Éteinte · automatique');
+});
+
+test('ce qui se commande, et la valeur montrée', () => {
+  const l = commandee('lampe'), v = { on: true, brightness_pct: 82 };
+  expect(permis(l, lire(v), pilotage())).toEqual({ marche: true, niveau: 82, desactive: false, reessayer: null });
+  expect(permis(l, lire({ ...v, on: false }), pilotage())).toMatchObject({ marche: false, niveau: 0 });
+  expect(permis(l, lire({ ...v, on: false }), pilotage({ niveau: demande(40) }))).toMatchObject({ marche: true, niveau: 40 });
+  expect(permis(l, lire(v), pilotage({ marche: demande(false) }))).toMatchObject({ marche: false, niveau: 0 });
+  expect(permis(l, lire(v), pilotage({ actives: 'coupe', marche: echec('x') }))).toMatchObject({ desactive: true, reessayer: 'on' });
+  expect(permis(commandee('prise'), lire({ on: true }), pilotage())).toMatchObject({ marche: true, niveau: null });
+  // Rien à commander : service pas encore ouvert, prise protégée, appareil injoignable, point sans action.
+  expect([permis(l, lire(v), pilotage({ actives: 'non' })), permis({ ...commandee('prise'), protege: true }, lire(v), pilotage()), permis(l, lire(v, { d: false }), pilotage()), permis(objet('prise'), lire(v), pilotage())]).toEqual([null, null, null, null]);
 });

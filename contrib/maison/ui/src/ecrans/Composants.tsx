@@ -1,5 +1,6 @@
 import { Carte } from '../composants/Carte';
 import { Entete } from '../composants/Entete';
+import { Tuile } from '../composants/Tuile';
 import { TuileVue, type Presentation } from '../composants/TuileVue';
 import { useObjet, usePoint } from '../crochets';
 import { puissance } from '../format';
@@ -38,6 +39,7 @@ export default function Composants() {
       <Entete titre="Composants" phrase="Chaque appareil est dans l’un de ces états. Aucun ne dépend de la couleur seule." />
       <div className="pile">
         <Carte titre="En direct" plate><EnDirect /></Carte>
+        <Carte titre="Tuiles commandables" plate><div className="tuiles trois">{['matter:2', 'matter:26', 'matter:8'].map((o) => <Tuile key={o} objet={o} taille="large" />)}</div></Carte>
         <Carte titre="États d’une tuile" plate>
           <div className="etats" style={{ gap: '18px 16px' }}>
             {ETATS.map(([t, p]) => <div key={t} className="col" style={{ gap: 8 }}><span className="petit att">{t}</span><TuileVue p={p} /></div>)}

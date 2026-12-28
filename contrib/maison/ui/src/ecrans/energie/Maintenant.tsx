@@ -14,7 +14,7 @@ import { aller, remplacer, useRoute } from '../../routes';
 import type { Energie, Plan } from '../../types';
 import { USAGES } from '../../usages';
 import { heuresDuPlan, prochaines } from './calculs';
-import { Charge, Ligne } from './morceaux';
+import { Charge, Ligne } from '../../composants/Listes';
 
 const ANCIEN_MS = 2 * 3600000;
 

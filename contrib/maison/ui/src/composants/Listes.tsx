@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Jauge } from '../../composants/Chiffre';
-import { Icone } from '../../composants/Icone';
-import { pourcent } from '../../format';
+import { Jauge } from './Chiffre';
+import { Icone } from './Icone';
+import { pourcent } from '../format';
 
 /** « Production — 27,8 kWh » */
 export const Paires = ({ liste }: { liste: (readonly [nom: string, valeur: ReactNode] | null)[] }) => (

@@ -14,7 +14,7 @@ import { aller, Lien, useRoute } from '../../routes';
 import type { Nombre } from '../../types';
 import { USAGES } from '../../usages';
 import { autonomieSolaire, comparer, plusBas, ranger, somme } from './calculs';
-import { Paires } from './morceaux';
+import { Paires } from '../../composants/Listes';
 
 const VUES = [['graphique', 'Graphique'], ['tableau', 'Tableau']] as const;
 const REPERE_RESERVE = { v: 20, nom: 'réserve 20 %' }, BORNES: [number, number] = [0, 100];

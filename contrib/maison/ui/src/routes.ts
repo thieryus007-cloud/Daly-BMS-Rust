@@ -7,6 +7,7 @@ export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 
 export const ECRANS: Ecran[] = [
   { chemin: '/', titre: 'Accueil', icone: 'house', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Accueil')) },
   { chemin: '/energie', titre: 'Énergie', icone: 'zap', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Energie')) },
+  { chemin: '/lumieres', titre: 'Lumières', icone: 'lightbulb', rail: 'haut', page: lazy(() => import('./ecrans/Lumieres')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },
   { chemin: '/composants', titre: 'Composants', icone: 'gauge', page: lazy(() => import('./ecrans/Composants')) },
 ];

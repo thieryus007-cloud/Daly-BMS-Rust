@@ -9,8 +9,14 @@ import type { Objet, Sujet, Sujets, Valeur } from './types';
 
 export const direct = new Direct();
 export const commandes = new Commandes(direct);
-/** Une fois, dans `main.tsx` : ferme le flux d'un onglet caché, le rouvre à son retour. */
-export const surveillerOnglet = () => document.addEventListener('visibilitychange', () => direct.visible(!document.hidden));
+/** Dit un résultat au lecteur d'écran, sans rien montrer. */
+export function annoncer(texte: string) { const e = document.getElementById('annonces'); if (e) e.textContent = texte; }
+/** Une fois, dans `main.tsx` : ferme le flux d'un onglet caché ou d'une page quittée, le rouvre à son retour. */
+export function surveillerOnglet() {
+  document.addEventListener('visibilitychange', () => direct.visible(!document.hidden));
+  window.addEventListener('pagehide', () => direct.quitter());
+  window.addEventListener('pageshow', (e) => { if (e.persisted) direct.visible(true); });
+}
 
 export function useSujet<S extends Sujet>(s: S): Sujets[S] | undefined {
   useEffect(() => direct.suivre(s), [s]);
@@ -20,17 +26,26 @@ export function usePoint(id: string): Valeur | undefined {
   useEffect(() => direct.suivre('points'), []);
   return useSyncExternalStore(useCallback((f) => direct.ecouter(`p:${id}`, f), [id]), () => direct.point(id));
 }
-/** Plusieurs points d'un même appareil ; la fonction rendue lit la dernière valeur de chacun. */
-export function usePoints(objet: string, cles: string[]): (cle: string) => Valeur | undefined {
+/** Plusieurs points, par leur identifiant ; la fonction rendue lit la dernière valeur de chacun. */
+export function useValeurs(ids: string[]): (id: string) => Valeur | undefined {
   useEffect(() => direct.suivre('points'), []);
-  const ids = cles.map((c) => `${objet}/${c}`), liste = ids.join(',');
+  const liste = ids.join(',');
   const abonner = useCallback((f: () => void) => { const fins = liste.split(',').map((i) => direct.ecouter(`p:${i}`, f)); return () => fins.forEach((x) => x()); }, [liste]);
   // Une chaîne : même contenu, même référence.
   useSyncExternalStore(abonner, () => JSON.stringify(ids.map((i) => direct.point(i) ?? null)));
-  return (c) => direct.point(`${objet}/${c}`);
+  return (i) => direct.point(i);
+}
+/** Plusieurs points d'un même appareil, par leur clé. */
+export function usePoints(objet: string, cles: string[]): (cle: string) => Valeur | undefined {
+  const lire = useValeurs(cles.map((c) => `${objet}/${c}`));
+  return (c) => lire(`${objet}/${c}`);
 }
 export function useObjet(id: string): Objet | undefined { return useSujet('registre')?.objets.find((o) => o.id === id); }
 export function useLien(): EtatLien { return useSyncExternalStore(useCallback((f) => direct.ecouter('etat', f), []), () => direct.etat); }
+
+/** « non » : commandes hors service ; « coupe » : liaison perdue, tout est grisé. */
+export type Actives = 'oui' | 'coupe' | 'non';
+export function useActives(): Actives { const e = useLien(); return !direct.commandes ? 'non' : e === 'direct' ? 'oui' : 'coupe'; }
 
 /** État de la commande d'un point, et la fonction qui l'envoie (`ms` : gestes regroupés). */
 export function useCommande(objet: string, cle: string, ms = 0): [EtatCommande, (valeur: unknown) => void] {

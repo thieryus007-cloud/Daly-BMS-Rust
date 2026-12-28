@@ -6,12 +6,17 @@
 }
 .rail .marque { width: 40px; height: 40px; margin-bottom: 12px; }
 .rail .en-bas { margin-top: auto; }
-.rail a, .bas a {
+.rail { overflow-y: auto; scrollbar-width: none; }
+.rail a, .bas a, .rail .theme {
   display: grid; justify-items: center; align-content: center; gap: 4px; width: 72px; height: 56px;
-  border-radius: 14px; text-decoration: none; color: var(--s-texte-attenue); font-size: 11px; line-height: 14px; font-weight: 500;
+  border-radius: 14px; text-decoration: none; flex: none; color: var(--s-texte-attenue); font-size: 11px; line-height: 14px; font-weight: 500;
   position: relative;
 }
-.rail a:hover { background: var(--s-surface-2); color: var(--s-texte); }
+.rail .theme { flex: none; text-align: center; }
+.theme-tel { width: 40px; height: 40px; border-radius: 12px; place-items: center; justify-content: center; color: var(--s-texte-attenue); margin: -4px -8px 0 0; flex: none; }
+.theme-tel span { display: none; }
+.entete > .theme-tel:nth-child(2) { margin-left: auto; }
+.rail a:hover, .rail .theme:hover { background: var(--s-surface-2); color: var(--s-texte); }
 .rail a[aria-current], .bas a[aria-current] { color: var(--s-texte); font-weight: 650; }
 .rail a[aria-current] svg, .bas a[aria-current] svg { color: var(--s-surface); }
 .rail a[aria-current]::before, .bas a[aria-current]::before {

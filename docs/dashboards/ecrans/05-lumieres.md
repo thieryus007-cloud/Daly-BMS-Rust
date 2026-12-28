@@ -34,8 +34,9 @@
 
 - **« automatique »** : un automatisme `actif` dont `objets` contient à la fois cette lampe et un capteur
   de présence ou une heure de déclenchement.
-- **Blancs** : au-dessous de 3 300 K « blanc chaud », de 3 300 à 5 000 K « blanc neutre », au-delà
-  « blanc froid » ; la valeur en kelvins dans la feuille.
+- Sur la tuile, un blanc s'écrit en kelvins, à la centaine ; son nom est dans la feuille.
+- **Noms des blancs** : au-dessous de 3 300 K « blanc chaud », de 3 300 à 5 000 K « blanc neutre », au-delà
+  « blanc froid ».
 - **Nom d'une couleur** (`hue_deg`, saturation ≥ 20 %) : rouge 345–15, orange 15–45, jaune 45–70, vert
   70–160, turquoise 160–190, bleu 190–255, violet 255–290, rose 290–345.
 - Régler la luminosité d'une lampe éteinte l'allume (c'est la commande Matter) ; régler sa teinte ne
@@ -45,7 +46,7 @@
 
 ## 3. Tout éteindre
 
-1. Un appui, sans confirmation : c'est réversible.
+1. Un appui, sans confirmation : c'est réversible. Bandeau aussitôt : « Extinction de 3 lampes… ».
 2. Une commande `on = false` par lampe allumée, quatre en parallèle au plus.
 3. Bandeau : « 3 lampes éteintes. » avec « Annuler » pendant 10 s : `on = true` sur les mêmes lampes
    (elles retrouvent leur luminosité).

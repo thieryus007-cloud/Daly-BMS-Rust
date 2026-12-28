@@ -93,7 +93,7 @@ export function faits(r: Ruban, [a, b]: [number, number], maintenant: number, du
 
 // ── Une période ─────────────────────────────────────────────────────────────────────────
 
-const valeur = (j: JourEnergie | undefined, cle: string): Nombre => j?.valeurs[cle] ?? null;
+export const valeur = (j: JourEnergie | undefined, cle: string): Nombre => j?.valeurs[cle] ?? null;
 /** Somme des jours connus ; `null` si aucun ne l'est. */
 export const somme = (l: (JourEnergie | undefined)[], cle: string): Nombre => { const v = l.map((j) => valeur(j, cle)).filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
 /** Jours de la période, dans l'ordre ; `undefined` : pas de relevé. */

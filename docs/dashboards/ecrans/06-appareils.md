@@ -53,7 +53,9 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 | 8 | « Détails techniques » (repliée) | tous les points du registre : nom, valeur, unité, qualité, âge ; lien « Fiche complète » (`objet.page`) |
 | 9 | « Cet appareil sur les écrans » (repliée, lot 8) | nom court, favori, masquer, « C’est habituel » |
 
-- « Depuis » : `ts` du point principal (`on`, `power`, `occupied`).
+- La feuille s'ouvre par l'adresse (`?appareil=matter:2`), par-dessus n'importe quel écran.
+- « Depuis » : `ts` du point principal (`on`, `power`, `occupied`), l'heure du changement et non du dernier message.
+- « Aujourd’hui » d'un état s'appelle « Historique », avec le choix « Aujourd’hui » ou « 7 jours ».
 - Un objet inconnu : « Cet appareil n’est plus dans la maison. »
 - La feuille se ferme par la croix, Échap, l'appui à côté, le geste vers le bas et « retour ».
 
@@ -64,7 +66,7 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 | Genre | Contenu |
 |---|---|
 | lampe | ecrans/05-lumieres.md § 4 |
-| prise | puissance en grand, énergie du jour, courant, tension ; courbe ; lave-linge : « Dernier cycle : 1 h 20, 0,84 kWh » (dernier bloc du ruban) et le prochain départ conseillé ; bouilloire : réglages du programme |
+| prise | puissance en grand, énergie du jour, courant, tension ; courbe ; lave-linge : « Dernier cycle : 20:10, 1 h 20 » (dernier bloc du ruban) et le prochain départ conseillé ; bouilloire : réglages du programme |
 | prise protégée | mêmes valeurs ; « Reste toujours alimenté : se coupe à la prise elle-même. » |
 | tasmota | puissance, énergie du jour, disjoncteur fermé ou ouvert ; « Se commande au tableau. » |
 | présence | « Quelqu’un », depuis ; bandes 7 jours ; éclairement ; pile |

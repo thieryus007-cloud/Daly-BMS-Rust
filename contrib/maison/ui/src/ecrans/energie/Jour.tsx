@@ -13,7 +13,7 @@ import { Lien } from '../../routes';
 import { useRoute } from '../../routes';
 import type { Ruban as Donnees } from '../../types';
 import { autonomieSolaire, faits } from './calculs';
-import { Paires } from './morceaux';
+import { Paires } from '../../composants/Listes';
 
 /** Profondeur des relevés détaillés du serveur Daly. */
 const JOURS_DETAILLES = 7;

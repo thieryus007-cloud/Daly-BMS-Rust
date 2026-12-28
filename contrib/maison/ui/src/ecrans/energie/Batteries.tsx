@@ -12,7 +12,7 @@ import { ABSENT, age, courant, ecart, heure, nombre, pourcent, puissance, puissa
 import { pageExistante } from '../../routes';
 import type { Batteries as Donnees, Pack } from '../../types';
 import { autonomie, partages } from './calculs';
-import { Charge, Paires } from './morceaux';
+import { Charge, Paires } from '../../composants/Listes';
 
 const DUREES = [['24', '24 h'], ['72', '3 j'], ['168', '7 j']] as const;
 const SOC = [{ point: 'victron:smartshunt/soc_pct', nom: 'Charge', couleur: '--m-batterie' }], PUISSANCE = [{ point: 'victron:smartshunt/power_w', nom: 'Puissance', couleur: '--m-batterie', aire: true }];

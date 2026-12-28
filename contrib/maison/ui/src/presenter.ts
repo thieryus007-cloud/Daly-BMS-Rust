@@ -1,9 +1,17 @@
 /** Ce que montre la tuile d'un appareil : fonction pure, d'après ses points (docs/dashboards/04-composants.md § 3). */
+import { REPOS, type EtatCommande } from './commande';
 import type { Presentation } from './composants/TuileVue';
+import { nomCouleur } from './couleurs';
+import type { Actives } from './crochets';
 import { ABSENT, age, consigne, heure, irradiance, nombre, pourcent, puissance, temperature } from './format';
 import type { Genre, Objet, Valeur } from './types';
 
 export type Lire = (cle: string) => Valeur | undefined;
+/** Commandes d'une lampe ou d'une prise, et ce qu'on sait d'elles. */
+export interface Pilotage { actives: Actives; marche: EtatCommande; niveau: EtatCommande; teinte?: EtatCommande; automatique?: boolean }
+const SANS: Pilotage = { actives: 'non', marche: REPOS, niveau: REPOS };
+/** Ce que la tuile permet : `marche` et `niveau` disent la valeur voulue pendant la demande, la valeur relue sinon. */
+export interface Permis { marche: boolean; niveau: number | null; desactive: boolean; reessayer: string | null }
 
 /** Points lus par genre ; le premier qui existe dit la qualité de la tuile. */
 export const LUS: Record<Genre, string[]> = {
@@ -49,7 +57,7 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
   switch (o.genre) {
     case 'lampe': {
       if (p.v !== true) return { etat: 'Éteinte' };
-      const teinte = lire('color_mode')?.v === 'hs' ? 'couleur' : n('color_temp_k') === null ? '' : `${nombre(Math.round(n('color_temp_k')! / 100) * 100)}\u00a0K`;
+      const teinte = lire('color_mode')?.v === 'hs' ? (nomCouleur(n('hue_deg'), n('saturation_pct')) ?? 'blanc') : n('color_temp_k') === null ? '' : `${nombre(Math.round(n('color_temp_k')! / 100) * 100)}\u00a0K`;
       return { classes: 'lampe marche', lueur: couleurLampe(lire), etat: [n('brightness_pct') === null ? '' : pourcent(n('brightness_pct')), teinte].filter(Boolean).join(' · ') || 'Allumée' };
     }
     case 'prise': {
@@ -85,13 +93,37 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
 
 const FEMININS: Genre[] = ['lampe', 'prise', 'clim', 'enceinte'];
 
-export function presenter(o: Objet, lire: Lire, maintenant: number): Presentation {
+export const commandable = (o: Objet, cle: string): boolean => o.points.some((p) => p.cle === cle && p.actions.length > 0);
+
+/** Ce qui se commande d'ici ; `null` : rien. Un appareil protégé n'a pas d'interrupteur. */
+export function permis(o: Objet, lire: Lire, c: Pilotage): Permis | null {
+  const p = lire('on');
+  if (c.actives === 'non' || o.protege || !commandable(o, 'on') || !p || p.q === 'absente' || p.v === null || !p.d) return null;
+  const { marche, niveau, teinte = REPOS } = c, lu = lire('brightness_pct')?.v, allumee = marche.etape === 'demande' ? marche.voulu === true : niveau.etape === 'demande' ? true : p.v === true;
+  const voulu = niveau.etape === 'demande' ? Number(niveau.voulu) : typeof lu === 'number' ? lu : null;
+  return { marche: allumee, niveau: commandable(o, 'brightness_pct') ? (allumee ? voulu : 0) : null, desactive: c.actives === 'coupe', reessayer: marche.etape === 'echec' ? 'on' : niveau.etape === 'echec' ? 'brightness_pct' : teinte.etape === 'echec' ? 'color_temp_k' : null };
+}
+
+/** Entre le geste et la réponse, puis l'échec : la tuile dit l'action, pas l'état. */
+function enCours(o: Objet, lire: Lire, c: Pilotage, base: { nom: string; icone: string }): Presentation | null {
+  const lampe = o.genre === 'lampe', on = c.marche, n = c.niveau, echec = on.etape === 'echec' ? on : n.etape === 'echec' ? n : null;
+  if (on.etape === 'demande') {
+    const v = on.voulu === true;
+    return { ...base, classes: `${v ? (lampe ? 'lampe marche ' : 'marche ') : ''}demande`, etat: lampe ? (v ? 'Allumage…' : 'Extinction…') : v ? 'Mise en marche…' : 'Coupure…', lueur: lampe ? couleurLampe(lire) : undefined };
+  }
+  if (n.etape === 'demande') return { ...base, classes: 'lampe marche demande', etat: `Réglage à ${pourcent(Number(n.voulu))}…`, lueur: couleurLampe(lire) };
+  return echec && { ...base, classes: 'echec', etat: echec.message };
+}
+
+export function presenter(o: Objet, lire: Lire, maintenant: number, c: Pilotage = SANS): Presentation {
   const base = { nom: o.court, icone: PROPRES[o.id] ?? ICONES[o.genre] ?? 'circle-dot' };
   if (!o.points.length) return { ...base, classes: 'absent', etat: 'Jamais vue' };
   const p = LUS[o.genre].map(lire).find((v) => v !== undefined);
   if (!p || p.q === 'absente' || p.v === null) return { ...base, classes: 'absent', etat: ABSENT };
   if (!p.d) return o.intermittent ? { ...base, classes: 'absent', etat: 'Coupée à l’interrupteur' } : { ...base, classes: 'absent', etat: `Injoignable depuis ${heure(p.ts, maintenant)}`, marque: 'cloud-off' };
-  const { classes = '', etat, icone, couleur, lueur } = etatDe(o, lire, p, maintenant);
+  const cours = enCours(o, lire, c, base);
+  if (cours) return cours;
+  const { classes = '', etat: dit, icone, couleur, lueur } = etatDe(o, lire, p, maintenant), etat = c.automatique && p.v === false ? `${dit} · automatique` : dit;
   if (p.q === 'perimee') return { ...base, icone: icone ?? base.icone, classes: 'perime', etat: `${etat}${FEMININS.includes(o.genre) ? ', vue' : ' ·'} ${age(p.ts, maintenant)}`, marque: 'clock-3' };
   return { ...base, icone: icone ?? base.icone, classes, etat, couleur: classes ? couleur : undefined, lueur, ...(o.protege && { marque: 'lock' as const }) };
 }

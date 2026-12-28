@@ -90,6 +90,7 @@ button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-
   main { padding: 20px 20px 48px; }
   .g-8, .g-4, .g-6, .g-5, .g-7 { grid-column: span 12; }
   .g-3 { grid-column: span 6; }
+  .tuiles.trois { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chiffre { padding: 14px 14px 16px; }
   .piece { padding: 9px 8px; }
   .accueil > .pile { display: contents; }
@@ -123,7 +124,10 @@ button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-
   .tuile .disque { width: 36px; height: 36px; }
   .tuile .etat { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .tuiles.deux .inter { display: none; } .tuiles.deux .bas-tuile { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
-  .tuiles.deux .tuile:has(.action) > .disque:first-child { display: none; } .tuiles.deux .action { order: -1; }
+  .tuiles.deux .tuile:has(> .action) > .disque:first-child { display: none; } .tuiles.deux .tuile .action { display: grid; order: -1; } .tuiles.deux .encore span { display: none; } .tuiles.deux .encore { width: 36px; padding: 0; }
+  .tuiles.trois { grid-template-columns: minmax(0, 1fr); }
+  .voile.devant { padding: 16px; place-items: end stretch; } .fenetre { width: 100%; }
+  .annonce { bottom: calc(84px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); } .annonce > span { margin-right: auto; }
   .avenir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .avenir i { width: 9px; height: 9px; border-radius: 3px; }
   .tel-seul { display: inline-flex; } .tel-cache { display: none; } .bascule { display: none; }
   .outils-periode .segments, .outils-periode .navig { width: 100%; } .outils-periode .segments button, .outils-periode .segments a { flex: 1; justify-content: center; text-align: center; } .droite-outils { width: 100%; flex-wrap: wrap; } .droite-outils > * { flex: 1; } .outils-periode .navig { justify-content: space-between; }

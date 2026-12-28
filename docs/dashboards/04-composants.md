@@ -113,12 +113,14 @@ explicite. Désactivé quand la liaison est coupée ou l'appareil injoignable.
 | Pas | 1 % ; flèches 5 %, Page 10 %, Début 1 %, Fin 100 % ; envoi 300 ms après la dernière touche |
 | Zéro | la luminosité ne descend pas sous 1 % ; éteindre se fait par l'interrupteur |
 | Défilement | `touch-action: pan-y` : un geste vertical fait défiler la page, un geste horizontal de plus de 6 px prend le curseur |
-| Accessibilité | Radix Slider, `aria-valuetext` « 82 pour cent » |
+| Accessibilité | `role="slider"`, `aria-valuetext` « 82 pour cent » |
+| Pourquoi pas Radix Slider | il prend le curseur au premier contact : un geste vertical réglerait la lampe |
 | Lampe éteinte | curseur gris à 0 ; le glisser l'allume à la valeur choisie |
 
 ### `Teinte`
 
-Bande de 2 200 à 6 500 K, bornée par la lampe (`min` et `max` du point `color_temp_k`).
+Bande de 2 200 à 6 500 K, bornée par la lampe (`min` et `max` du point `color_temp_k`), au pas de 100 K,
+comme la valeur écrite sur la tuile.
 Raccourcis : Chaud 2 700, Neutre 4 000, Froid 6 000. « Couleur » n'apparaît que si le registre a un
 point `hue_deg` : douze pastilles (30° d'écart, saturation 80 %) et « Blanc ».
 

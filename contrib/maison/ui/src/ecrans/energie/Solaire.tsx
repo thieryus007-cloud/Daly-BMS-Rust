@@ -12,7 +12,7 @@ import { Etincelle } from '../../dessins/Etincelle';
 import { courant, energie as kwh, irradiance, joindre, minuit, nombre, puissance, puissancePaire, tensionPack } from '../../format';
 import { Lien, remplacer, useRoute } from '../../routes';
 import type { Chargeur, Nombre, Reseaux, Ruban, Solaire as Donnees } from '../../types';
-import { Paires } from './morceaux';
+import { Paires } from '../../composants/Listes';
 
 const NOMBRES = ['', 'Un chargeur se retient', 'Deux chargeurs se retiennent', 'Trois chargeurs se retiennent', 'Quatre chargeurs se retiennent', 'Cinq chargeurs se retiennent'];
 const kw = (v: number) => `${nombre(v / 1000, v % 1000 ? 1 : 0)} kW`;

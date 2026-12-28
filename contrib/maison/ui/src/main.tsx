@@ -6,10 +6,12 @@ import './styles/composants.css';
 import './styles/ecrans.css';
 import { App } from './App';
 import { surveillerOnglet } from './crochets';
+import { demarrerAnnonces } from './gestes';
 import { demarrerRoutes } from './routes';
 import { demarrerTheme } from './theme';
 
 demarrerTheme();
 demarrerRoutes();
 surveillerOnglet();
+demarrerAnnonces();
 createRoot(document.getElementById('racine')!).render(<App />);

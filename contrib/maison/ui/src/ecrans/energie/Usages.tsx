@@ -1,29 +1,25 @@
 import { useMemo, type CSSProperties } from 'react';
 import { Carte } from '../../composants/Carte';
 import { Jauge } from '../../composants/Chiffre';
-import { Feuille } from '../../composants/Feuille';
 import { Icone } from '../../composants/Icone';
 import { Silhouette } from '../../composants/Silhouette';
 import { Vide } from '../../composants/Vide';
 import { useMaintenant, usePoint, useSujet } from '../../crochets';
 import { cleJour } from '../../dates';
 import { Barres } from '../../dessins/BarresJour';
-import { Courbe } from '../../dessins/Courbe';
 import { Empile } from '../../dessins/Empile';
 import { energie as kwh, minuit, nombre, pourcent, puissance, tensionPack } from '../../format';
 import { useJours } from '../../lecture';
-import { aller, remplacer, useRoute } from '../../routes';
+import { aller } from '../../routes';
 import type { Energie, Nombre, Onduleur, Reseaux } from '../../types';
 import { USAGES } from '../../usages';
 import { ranger } from './calculs';
-import { Paires } from './morceaux';
 
 const PRISES = [3, 8, 21, 22, 23, 24, 25];
-const kw = (v: number) => (v >= 1000 ? `${nombre(v / 1000, v % 1000 ? 1 : 0)} kW` : `${v} W`);
 interface Appareil { point: string; objet: string; nom: string; lieu: string; jour: Nombre; hier: Nombre; couleur: string }
 
 export default function Usages() {
-  const e = useSujet('synthese')!.energie, registre = useSujet('registre'), reseaux = useSujet('reseaux'), maintenant = useMaintenant(60000), auj = cleJour(maintenant), { parametres } = useRoute();
+  const e = useSujet('synthese')!.energie, registre = useSujet('registre'), reseaux = useSujet('reseaux'), maintenant = useMaintenant(60000), auj = cleJour(maintenant);
   const cles = useMemo(() => Array.from({ length: 7 }, (_, i) => cleJour(minuit(maintenant, i - 7))), [auj]), lu = useJours(cles[0], auj), jours = useMemo(() => ranger([...cles, auj], lu.donnees?.jours ?? []), [lu.donnees, cles]);
   const [veille, jour] = [jours[6]?.valeurs, jours[7]?.valeurs], objet = (id: string) => registre?.objets.find((o) => o.id === id), lieu = (id: string) => registre?.zones.find((z) => z.id === objet(id)?.lieu)?.court ?? '';
   const appareils: Appareil[] = [
@@ -31,7 +27,7 @@ export default function Usages() {
     { point: 'toshiba:budget/power_w', objet: 'toshiba:budget', nom: 'Climatisation', lieu: 'Trois unités', jour: jour?.clim_kwh ?? null, hier: veille?.clim_kwh ?? null, couleur: '--m-clim' },
     ...PRISES.map((n) => ({ point: `matter:${n}/power_w`, objet: `matter:${n}`, nom: objet(`matter:${n}`)?.court ?? `Prise ${n}`, lieu: lieu(`matter:${n}`), jour: jour?.[`obj:matter:${n}_kwh`] ?? null, hier: veille?.[`obj:matter:${n}_kwh`] ?? null, couleur: n === 8 || n === 25 ? '--m-froid' : n === 3 || n === 21 ? '--m-electro' : '--m-autres' })),
   ].sort((a, b) => (b.jour ?? -1) - (a.jour ?? -1));
-  const max = Math.max(0.1, ...appareils.map((a) => a.jour ?? 0)), ouvert = appareils.find((a) => a.objet === parametres.get('appareil')), talon = veille?.talon_w ?? null;
+  const max = Math.max(0.1, ...appareils.map((a) => a.jour ?? 0)), talon = veille?.talon_w ?? null;
   return (
     <div className="grille">
       <Carte classe="g-5" titre="Les usages"><Liste e={e} /></Carte>
@@ -44,7 +40,6 @@ export default function Usages() {
         {lu.donnees && <Barres cles={cles} jours={jours.slice(0, 7)} aujourdhui={auj} cle="talon_w" couleur="--m-maison" mini={200} format={puissance} libelle="Consommation de fond" />}
       </Carte>
       <Carte classe="g-7" titre="Réseaux et départs">{reseaux ? <Departs r={reseaux} /> : <Silhouette hauteur={320} />}</Carte>
-      {ouvert && <FeuilleAppareil a={ouvert} />}
     </div>
   );
 }
@@ -72,16 +67,6 @@ function Ligne({ a, max }: { a: Appareil; max: number }) {
       <span className="barre" style={{ '--c': `var(${a.couleur})` } as CSSProperties}><Jauge libelle={`${a.nom}, depuis minuit`} valeur={a.jour ?? 0} max={max} /></span>
       <span className="tab fort droite">{kwh(a.jour)}</span><span className="tab att droite">{puissance(w)}</span>
     </button>
-  );
-}
-
-function FeuilleAppareil({ a }: { a: Appareil }) {
-  const p = usePoint(a.point), points = useMemo(() => [{ point: a.point, nom: 'Puissance', couleur: a.couleur, aire: true }], [a.point, a.couleur]);
-  return (
-    <Feuille surtitre={a.lieu || undefined} titre={a.nom} surFermeture={() => remplacer('/energie/usages')}>
-      <Paires liste={[['Maintenant', p && !p.d ? 'Injoignable' : puissance(typeof p?.v === 'number' ? p.v : null)], ['Aujourd’hui', kwh(a.jour)], ['Hier', kwh(a.hier)]]} />
-      <div><h2>Les dernières 24 heures</h2><Courbe points={points} heures={24} libelle={`Puissance, ${a.nom}`} format={puissance} axeY={kw} /></div>
-    </Feuille>
   );
 }
 
