@@ -223,7 +223,7 @@ export interface Automatisme {
 export interface Lecteur {
   etat: 'lecture' | 'pause' | 'arret' | 'absente'; volume: Nombre; volume_max: Nombre;
   titre: { id: number | null; titre: string; artiste: string | null; album: string | null; pochette: boolean; favori: boolean } | null;
-  position_ms: Nombre; duree_ms: Nombre; aleatoire: boolean; repetition: 'non' | 'tout' | 'titre';
+  position_ms: Nombre; position_ts: Instant; duree_ms: Nombre; aleatoire: boolean; repetition: 'non' | 'tout' | 'titre'; // position_ts : heure de position_ms, en lecture seulement
 }
 
 export interface Acces {

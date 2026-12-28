@@ -33,14 +33,14 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 
 pub const ROUTES: &[Route] = &[
     // `points` a besoin des définitions : le registre passe en premier.
-    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600)], &[]),
-    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
+    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600), ("clim", 300, 600)], &[]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
     route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
     route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),
-    route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60)], &[]),
+    route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60), ("clim", 30, 60)], &[]),
     route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300)], &["santuario/plan/energie"]),
     route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300)], &["santuario/plan/energie"]),
     // Chauffe-eau (départ 6) et lave-linge (prise 3) : les blocs passés du ruban.
@@ -57,6 +57,10 @@ pub const ROUTES: &[Route] = &[
     route("departs", Source::Daly, "/api/v1/tasmota", &[("reseaux", 5, 60)], &[]),
     route("shelly", Source::Daly, "/api/v1/shelly", &[("reseaux", 5, 60)], &[]),
     route("regles", Source::EnergyManager, "/api/rules-status", &[("reseaux", 5, 60)], &[]),
+    route("toshiba", Source::Daly, "/api/v1/toshiba", &[("clim", 3, 15)], &["santuario/toshiba/+/state"]),
+    route("toshiba_regles", Source::Daly, "/api/v1/toshiba/rules", &[("clim", 3, 15)], &["santuario/toshiba_rules/status"]),
+    // Affiché : le flux du lecteur donne les changements (lecteur.rs), ce relevé ne sert qu'à recaler.
+    route("lecteur", Source::HomeRules, "/musique/api/v1/musique/lecteur", &[("musique", 30, 30)], &[]),
 ];
 
 fn chemin(modele: &str, ts_ms: i64) -> String {
@@ -212,6 +216,12 @@ impl Maison {
         l
     }
 
+    /// Document reçu autrement que par un relevé (flux du lecteur).
+    pub fn recevoir(&self, cle: &'static str, json: serde_json::Value) {
+        self.amonts.write().unwrap().docs.insert(cle, Arc::new(Doc { json, ts: maintenant_ms() }));
+        ROUTES.iter().filter(|r| r.cle == cle).flat_map(|r| r.pour).for_each(|(s, ..)| self.publier(s));
+    }
+
     async fn relever(self: Arc<Self>, i: usize) {
         let r = &ROUTES[i];
         let lu = self.amont.lire(r.source, &chemin(r.chemin, maintenant_ms())).await;
@@ -227,8 +237,16 @@ impl Maison {
             r.pour.iter().for_each(|(s, ..)| self.publier(s));
             self.releve.store(true, Ordering::Relaxed);
         }
-        let mut suivis = self.suivis.lock().unwrap();
-        (suivis[i].en_cours, suivis[i].echec) = (false, echec);
+        let encore = {
+            let mut suivis = self.suivis.lock().unwrap();
+            let encore = echec && suivis[i].echec;
+            (suivis[i].en_cours, suivis[i].echec) = (false, echec);
+            encore
+        };
+        // Enceinte débranchée : ce qu'elle jouait hier n'est plus vrai.
+        if encore && r.cle == "lecteur" {
+            self.recevoir("lecteur", json!({}));
+        }
     }
 
     /// Une source se tait ou revient : le dire, puis refaire les sujets qui en dépendent.

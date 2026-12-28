@@ -5,9 +5,11 @@ pub mod a_traiter;
 pub mod alarmes;
 pub mod automatismes;
 pub mod batteries;
+pub mod clim;
 #[cfg(test)]
 pub mod contrat;
 pub mod memoire;
+pub mod musique;
 pub mod pieces;
 pub mod plan;
 pub mod points;
@@ -79,6 +81,8 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "solaire" => solaire::construire(a, c, maintenant),
         "reseaux" => reseaux::construire(a, c, maintenant),
         "plan" => plan::construire(a, maintenant),
+        "clim" => clim::construire(a, c, maintenant),
+        "musique" => musique::construire(a),
         _ => None,
     }
 }

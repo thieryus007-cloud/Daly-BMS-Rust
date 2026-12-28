@@ -12,6 +12,7 @@ mod energie;
 mod eveil;
 mod historique;
 mod horloge;
+mod lecteur;
 mod lectures;
 mod preferences;
 mod releves;
@@ -72,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
     let m = releves::Maison::nouvelle(config, base).await?;
     tokio::spawn(m.clone().tenir());
     tokio::spawn(m.clone().tenir_energie());
+    tokio::spawn(lecteur::tenir(m.clone()));
     if mqtt {
         tokio::spawn(eveil::ecouter(m.clone()));
     }

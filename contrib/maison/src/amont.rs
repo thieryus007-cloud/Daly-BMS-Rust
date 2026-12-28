@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use reqwest::StatusCode;
 use serde_json::{json, Value};
 
 use crate::commandes::{Amont as Service, Requete};
@@ -96,7 +97,9 @@ impl Amont {
             let r = self.client.get(format!("{}{chemin}", self.bases[s as usize])).send().await.map_err(|e| (true, raison(&e)))?;
             let code = r.status();
             if !code.is_success() {
-                return Err((code.is_server_error(), format!("réponse {code}")));
+                // 502 et 504 : la source vit, c'est l'appareil derrière elle qui ne répond pas.
+                let panne = code.is_server_error() && code != StatusCode::BAD_GATEWAY && code != StatusCode::GATEWAY_TIMEOUT;
+                return Err((panne, format!("réponse {code}")));
             }
             r.json::<Value>().await.map_err(|e| (true, raison(&e)))
         };
@@ -114,6 +117,12 @@ impl Amont {
                 Err(detail)
             }
         }
+    }
+
+    /// Réponse à lire au fil de l'eau : flux d'événements, image. Un échec ne compte pas contre la source.
+    pub async fn ouvrir(&self, s: Source, chemin: &str) -> Result<reqwest::Response, String> {
+        let r = self.client.get(format!("{}{chemin}", self.bases[s as usize])).timeout(Duration::from_secs(86_400)).send().await.map_err(|e| raison(&e))?;
+        if r.status().is_success() { Ok(r) } else { Err(format!("réponse {}", r.status())) }
     }
 
     /// Envoie une commande avec l'origine de la page : le journal amont dit d'où elle vient.
@@ -137,7 +146,7 @@ impl Amont {
         }
         let j = rep.json::<Value>().await.unwrap_or(Value::Null);
         let dit = ["erreur", "error", "message"].iter().find_map(|k| j[k].as_str()).map_or_else(|| format!("Refusé ({}).", code.as_u16()), |t| t.chars().take(160).collect());
-        Err(if code == reqwest::StatusCode::GATEWAY_TIMEOUT { Echec::Silence(dit) } else { Echec::Refus(dit) })
+        Err(if code == StatusCode::GATEWAY_TIMEOUT { Echec::Silence(dit) } else { Echec::Refus(dit) })
     }
 
     /// Dernier essai de cette source (ms) ; 0 : jamais.

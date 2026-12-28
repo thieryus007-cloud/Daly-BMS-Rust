@@ -57,6 +57,10 @@ export const documents = {
   departs: d => ({ tasmota: d.tasmota.map(x => ({ ...garder(x, ['id', 'network']), snapshot: garder(x.snapshot, ['power_w', 'energy_today_kwh', 'power_on', 'timestamp']) })) }),
   shelly: d => ({ shelly: d.shelly.map(x => ({ id: x.id, snapshot: { channel_0: garder(x.snapshot.channel_0, ['power_w', 'output']), channel_1: garder(x.snapshot.channel_1, ['power_w', 'output']), timestamp: x.snapshot.timestamp } })) }),
   regles: d => ({ deye: { ...garder(d.deye, ['on', 'mppt_full', 'freq_hz']), reglages: { en_service: garder(d.deye.reglages.en_service, ['freq_high_hz']) } } }),
+  toshiba: d => ({ units: d.units.map(u => ({ ...garder(u, ['node', 'availability']), state: garder(u.state, ['power', 'mode', 'target_temp', 'current_temp', 'outdoor_temp', 'preset', 'pwr_level', 'fan', 'swing', 'self_clean']) })) }),
+  toshiba_regles: d => ({ config: { ...garder(d.config, ['budget_w', 'start_below_w']), units: Object.fromEntries(Object.entries(d.config.units).map(([k, u]) => [k, garder(u, ['mode', 'priority', 'suspended', 'slots'])])) },
+    status: { ...garder(d.status, ['power_w', 'avg15_w', 'season', 'settle_left_s', 'ts']), budget: garder(d.status.budget, ['decision']), units: Object.fromEntries(Object.entries(d.status.units).map(([k, u]) => [k, garder(u, REGLES)])) } }),
+  lecteur: d => ({ ...garder(d, ['etat', 'volume', 'volume_max', 'autre', 'position_ms', 'duree_ms', 'aleatoire', 'repetition']), titre: d.titre && garder(d.titre, ['id', 'titre', 'artiste', 'album', 'pochette', 'favori']) }),
   eau: d => ({ data: { result: d.data.result.map(r => ({ values: r.values })) } }),
 };
 

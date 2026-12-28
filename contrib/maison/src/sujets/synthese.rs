@@ -62,7 +62,7 @@ fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Ener
     }
 }
 
-fn dehors(a: &Amonts, p: &Points) -> Value {
+pub fn dehors(a: &Amonts, p: &Points) -> Value {
     if let Some(t) = a.liste("temperatures", "/temperatures").iter().find(|t| texte(t, "temp_type") == "Outdoor" && t["connected"] == true && t["temp_c"].is_number()) {
         return json!({"temperature_c": t["temp_c"].as_f64().map(|x| (x * 10.0).round() / 10.0), "humidite_pct": t["humidity_percent"].as_f64().map(entier), "q": if a.muette(crate::amont::Source::Daly) { "perimee" } else { "mesuree" }});
     }

@@ -76,9 +76,10 @@ for (const [quoi, a, b] of [['veille', minuit(-1), minuit(0)], ['jour', minuit(0
 await parLots(prises, async n => { energie.compteurs[n] = (await lire(`${HR}/api/historique?objet=matter:${n}&cle=energy_kwh&debut=${(minuit(-1) - 86400) * 1000}&fin=${T}&limite=20000`)).valeurs.map(x => [x.ts, x.valeur]); });
 
 // Batteries, chargeurs, réseaux : à l'instant T, les mesures présentes sont remplacées par celles d'alors.
-const PRESENT = { mppt: 'venus/mppt', multiplus: 'venus/inverter', rs: 'venus/inverter-rs', ats: 'ats/status', compteurs: 'et112', departs: 'tasmota', shelly: 'shelly' };
+const PRESENT = { mppt: 'venus/mppt', multiplus: 'venus/inverter', rs: 'venus/inverter-rs', ats: 'ats/status', compteurs: 'et112', departs: 'tasmota', shelly: 'shelly', toshiba: 'toshiba', toshiba_regles: 'toshiba/rules' };
 const plus = Object.fromEntries(await Promise.all([...[1, 2, 3].map(async n => [`bms${n}`, await lire(`${D}/api/v1/bms/${n}/status`)]), ...Object.entries(PRESENT).map(async ([k, u]) => [k, await lire(`${D}/api/v1/${u}`)])]));
 plus.regles = await lire(`${HOTE}:8081/api/rules-status`);
+plus.lecteur = await lire(`${HR}/musique/api/v1/musique/lecteur`);
 if (PASSE) {
   const g = id => v.valeurs.find(x => x.point === id)?.valeur, mettre = (o, k, x) => { if (x !== null && x !== undefined) o[k] = x; }, avant = q => promql(q);
   for (const n of [1, 2, 3]) {
@@ -98,6 +99,16 @@ if (PASSE) {
   await parLots(plus.departs.tasmota, async x => { mettre(x.snapshot, 'power_w', await promql(`tasmota_power_w{id="${x.id}"}`)); mettre(x.snapshot, 'energy_today_kwh', await promql(`tasmota_energy_today_kwh{id="${x.id}"}`)); });
   for (const [c, n] of [['channel_0', 1], ['channel_1', 2]]) mettre(plus.shelly.shelly[0].snapshot[c], 'power_w', g(`shelly:1/canal${n}_power_w`));
 }
+if (PASSE) {
+  // Climatiseurs et enceinte : les points du jeu disent leur état d'alors.
+  const f = new URL(`donnees/${nomJeu}/valeurs.json`, import.meta.url), l = opt.cles && existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : v, g = id => l.valeurs.find(x => x.point === id)?.valeur ?? undefined;
+  for (const u of plus.toshiba.units) for (const k of Object.keys(u.state)) u.state[k] = g(`toshiba:${u.node}/${k}`) ?? u.state[k];
+  const s = plus.toshiba_regles.status; Object.entries(s.units).forEach(([n, u]) => { Object.assign(u, g(`toshiba:${n}/regle`)); if (u.room_src === 'unité') u.room_temp_c = g(`toshiba:${n}/current_temp`); });
+  s.power_w = g('toshiba:budget/power_w') ?? s.power_w; s.avg15_w = g('toshiba:budget/moy15_regle_w') ?? s.avg15_w; s.settle_left_s = 0;
+  plus.lecteur = { etat: g('musique:enceinte/etat'), volume: g('musique:enceinte/volume'), volume_max: g('musique:enceinte/volume_max'), autre: null, position_ms: 72000, duree_ms: 214000, aleatoire: false, repetition: 'non',
+    titre: { id: 1, titre: g('musique:enceinte/titre'), artiste: g('musique:enceinte/artiste'), album: null, pochette: false, favori: false } };
+}
+plus.toshiba_regles.status.ts = new Date(T - 5000).toISOString();
 const dater = o => { if (o && typeof o === 'object') for (const k of Object.keys(o)) { if (k === 'timestamp') o[k] = new Date(T - 5000).toISOString(); else dater(o[k]); } };
 dater(plus);
 

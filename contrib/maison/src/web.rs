@@ -20,7 +20,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{lectures, suivi, VERSION};
+use crate::{lecteur, lectures, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -54,7 +54,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/commandes", get(suivi::lister))
         .route("/energie/jours", get(lectures::energie_jours))
         .route("/historique", get(lectures::courbes))
-        .route("/ruban", get(lectures::ruban_jour));
+        .route("/ruban", get(lectures::ruban_jour))
+        .route("/musique/pochette/{id}", get(lecteur::pochette));
     Router::new()
         .nest("/api/v1/maison", api)
         .route("/socle/design-tokens.css", get(|| async { statique("text/css; charset=utf-8", socle::interface::JETONS_CSS.as_bytes()) }))

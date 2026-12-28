@@ -1,0 +1,3 @@
+{"units":[{"node":"Shorai-31","availability":"online","state":{"power":true,"mode":"heat","target_temp":20,"current_temp":14,"outdoor_temp":9,"preset":"eco","pwr_level":50,"fan":"auto","swing":"off","self_clean":false}},
+{"node":"Shorai-32","availability":"online","state":{"power":true,"mode":"heat","target_temp":20,"current_temp":13,"outdoor_temp":9,"preset":"eco","pwr_level":50,"fan":"auto","swing":"off","self_clean":false}},
+{"node":"Shorai-33","availability":"online","state":{"power":false,"mode":"off","target_temp":17,"current_temp":14,"outdoor_temp":9,"preset":"eco","pwr_level":50,"fan":"auto","swing":"off","self_clean":false}}]}
