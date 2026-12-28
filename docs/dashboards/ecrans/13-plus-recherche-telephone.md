@@ -95,6 +95,7 @@ Mozilla) : contenu chiffré, mais hors du réseau local. À accepter par l'utili
 
 1. Recherche : « lampe chambre 1 », « sdb », « clim cuisine », « tout éteindre » : bon premier résultat ;
    réponse en moins de 16 ms sur 62 appareils et 35 automatismes.
-2. Thème : aucun éclair blanc au chargement en sombre.
+2. Thème : aucun éclair blanc au chargement en sombre ; le bouton Clair ou Sombre est sur chaque page, et le
+   choix vaut pour toutes (essai `theme`).
 3. iPhone et Android réels, en portrait : barre du bas jamais couverte, aucun zoom involontaire.
 4. Tous les liens du § 2 répondent (contrôle automatique : code 200).

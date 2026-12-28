@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { Carte } from '../composants/Carte';
 import { Entete } from '../composants/Entete';
 import { Icone } from '../composants/Icone';
 import { Segments } from '../composants/Segments';
 import { direct, useLien } from '../crochets';
 import { ECRANS, Lien, pageExistante } from '../routes';
-import { choisirTheme, themeChoisi, type Theme } from '../theme';
+import { choisirTheme, useTheme } from '../theme';
 
 /** Pages actuelles : elles restent la référence pour configurer et diagnostiquer. */
 export const PAGES: [groupe: string, pages: [nom: string, adresse: string][]][] = [
@@ -26,7 +25,7 @@ const DEUX = { gridTemplateColumns: 'minmax(0, 1fr) auto' };
 const THEMES = [['auto', 'Automatique'], ['clair', 'Clair'], ['sombre', 'Sombre']] as const;
 
 export default function Plus() {
-  const [theme, setTheme] = useState<Theme>(themeChoisi), lien = useLien();
+  const theme = useTheme(), lien = useLien();
   // Les écrans déjà dans la barre du bas n'ont pas besoin d'être répétés ici.
   const ecrans = ECRANS.filter((e) => e.rail && !e.barre);
   return (
@@ -41,7 +40,8 @@ export default function Plus() {
           )}
           <Carte titre="Cet écran">
             <div className="col" style={{ gap: 14 }}>
-              <Segments libelle="Thème" valeurs={THEMES} actif={theme} surChoix={(t) => { setTheme(t); choisirTheme(t); }} />
+              <Segments libelle="Thème" valeurs={THEMES} actif={theme} surChoix={choisirTheme} />
+              <span className="petit att">Automatique suit cet appareil. Le bouton Sombre ou Clair est sur chaque page.</span>
               <button className="btn" onClick={() => location.reload()}><Icone nom="refresh-cw" />Recharger</button>
             </div>
           </Carte>

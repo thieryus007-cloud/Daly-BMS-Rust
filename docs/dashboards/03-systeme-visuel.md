@@ -227,9 +227,19 @@ d'erreur, sans âge.
 
 ## 9. Thème
 
-Trois choix dans « Plus » : Automatique (celui de l'appareil), Clair, Sombre ; gardé dans le
-navigateur (`localStorage["maison.theme"]`). Le thème sombre se pose par
-`<html data-theme="sombre">`, comme dans home-rules.
+**Sur chaque page, un bouton bascule entre clair et sombre** (`BoutonTheme`) : en bas du menu sur
+ordinateur et tablette, dans l'en-tête sur téléphone. Il dit ce qu'il fera : « Sombre » avec une lune,
+« Clair » avec un soleil. Seuls Musique et Kiosque n'en ont pas : ils sont toujours sombres.
+
+| Règle | Détail |
+|---|---|
+| Trois états | Automatique (celui de l'appareil), Clair, Sombre ; choix complet dans « Plus » |
+| Un appui | l'autre aspect ; s'il est celui de l'appareil, le choix redevient Automatique : la page suivra de nouveau le jour et la nuit |
+| Portée | toutes les pages de ce navigateur ; les autres onglets ouverts changent en même temps |
+| Mémoire | `localStorage["maison.theme"]` ; `?theme=clair` ou `?theme=sombre` l'impose sans le garder (captures, écrans muraux) |
+| Pages existantes | `:8080` et `:8092` gardent leur propre bouton ; elles ne sont pas modifiées |
+
+Le thème sombre se pose par `<html data-theme="sombre">`, comme dans home-rules.
 
 `index.html` n'a pas de script en ligne : `main.tsx` pose l'attribut avant le premier rendu, et
 `<meta name="color-scheme" content="light dark">` évite l'éclair blanc.

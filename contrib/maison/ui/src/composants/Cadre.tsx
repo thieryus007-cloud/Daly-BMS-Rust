@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { direct, useLien, useMaintenant, useSujet } from '../crochets';
 import { ECRANS, ecranDe, Lien, useRoute, type Ecran } from '../routes';
+import { BoutonTheme } from './BoutonTheme';
 import { Icone } from './Icone';
 
 function Marque() {
@@ -41,8 +42,8 @@ export function Cadre({ children }: { children: ReactNode }) {
   const { chemin } = useRoute(), actif = ecranDe(chemin);
   // Suivi par tout écran : la liaison existe donc partout, même sur une page sans donnée.
   const alarmes = useSujet('alarmes')?.resume.a_traiter ?? 0;
-  const entree = (e: Ecran, premierDuBas = false) => (
-    <Lien key={e.chemin} vers={e.chemin} className={premierDuBas ? 'en-bas' : undefined} aria-current={e === actif ? 'page' : undefined}>
+  const entree = (e: Ecran) => (
+    <Lien key={e.chemin} vers={e.chemin} aria-current={e === actif ? 'page' : undefined}>
       <Icone nom={e.icone} /><span>{e.titre}</span>
       {alarmes > 0 && e === porteur && <b className="pastille-n" title={`${alarmes} à traiter`}>{alarmes}</b>}
     </Lien>
@@ -56,7 +57,8 @@ export function Cadre({ children }: { children: ReactNode }) {
       <nav className="rail" aria-label="Navigation principale">
         <Marque />
         {ECRANS.filter((e) => e.rail === 'haut').map((e) => entree(e))}
-        {bas.map((e, i) => entree(e, i === 0))}
+        <BoutonTheme classe="theme en-bas" />
+        {bas.map((e) => entree(e))}
       </nav>
       <div style={{ minWidth: 0 }}>
         <Bandeau />

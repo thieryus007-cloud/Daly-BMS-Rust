@@ -49,9 +49,10 @@ test('coupure : reprise espacée, dernières valeurs gardées, version changée'
   assert.deepEqual([d.etat, d.versionChangee], ['direct', true]);
 });
 
-test('onglet caché : fermé après 60 s, rouvert aussitôt visible', async () => {
+test('onglet caché : fermé après 60 s, rouvert aussitôt visible ; page quittée : fermé aussitôt', async () => {
   const b = banc(), d = new Direct('/x', b.o); d.suivre('points'); await b.avancer(30); b.flux[0].emettre('bonjour', { id: 1, version: '1', ts: 9000 });
   d.visible(false); await b.avancer(59000); assert.ok(!b.flux[0].ferme); d.visible(true); await b.avancer(5000); assert.equal(b.flux.length, 1);
   d.visible(false); await b.avancer(60000); assert.ok(b.flux[0].ferme); await b.avancer(600000); assert.equal(b.flux.length, 1);
   d.visible(true); await b.avancer(10); assert.equal(b.flux.length, 2);
+  d.quitter(); assert.ok(b.flux[1].ferme); await b.avancer(600000); assert.equal(b.flux.length, 2); d.visible(true); await b.avancer(10); assert.equal(b.flux.length, 3);
 });
