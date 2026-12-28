@@ -6,8 +6,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::commandes::{Amont as Service, Requete};
 use crate::config::Amonts;
 use crate::horloge::maintenant_ms;
+use crate::suivi::Origine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -67,6 +69,14 @@ impl Etat {
     }
 }
 
+/// Une écriture qui n'a pas abouti.
+pub enum Echec {
+    /// Le service a répondu non, ou n'a rien reçu.
+    Refus(String),
+    /// Parti, sans réponse : on ne sait pas ce que l'appareil a fait.
+    Silence(String),
+}
+
 pub struct Amont {
     client: reqwest::Client,
     bases: [String; 3],
@@ -104,6 +114,30 @@ impl Amont {
                 Err(detail)
             }
         }
+    }
+
+    /// Envoie une commande avec l'origine de la page : le journal amont dit d'où elle vient.
+    pub async fn envoyer(&self, r: &Requete, o: &Origine, delai: Duration) -> Result<(), Echec> {
+        let source = match r.amont {
+            Service::Daly => Source::Daly,
+            Service::HomeRules => Source::HomeRules,
+        };
+        let url = format!("{}{}", self.bases[source as usize], r.chemin);
+        let mut q = if r.methode == "PUT" { self.client.put(url) } else { self.client.post(url) };
+        q = q.timeout(delai).header("x-santuario", "1").header("x-forwarded-for", &o.adresse).json(&r.corps);
+        for (nom, valeur) in [("referer", &o.page), ("user-agent", &o.navigateur)] {
+            if let Some(v) = valeur {
+                q = q.header(nom, v);
+            }
+        }
+        let rep = q.send().await.map_err(|e| if e.is_connect() { Echec::Refus(format!("{} ne répond pas.", source.nom())) } else { Echec::Silence("Pas de réponse".into()) })?;
+        let code = rep.status();
+        if code.is_success() {
+            return Ok(());
+        }
+        let j = rep.json::<Value>().await.unwrap_or(Value::Null);
+        let dit = ["erreur", "error", "message"].iter().find_map(|k| j[k].as_str()).map_or_else(|| format!("Refusé ({}).", code.as_u16()), |t| t.chars().take(160).collect());
+        Err(if code == reqwest::StatusCode::GATEWAY_TIMEOUT { Echec::Silence(dit) } else { Echec::Refus(dit) })
     }
 
     /// Dernier essai de cette source (ms) ; 0 : jamais.

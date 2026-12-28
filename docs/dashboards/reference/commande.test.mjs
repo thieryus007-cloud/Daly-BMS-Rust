@@ -1,7 +1,7 @@
 /**
  * Test des commandes côté page (commande.ts), réseau et horloge simulés.
  * Seul : comme direct.test.mjs (tsc vers `essai/`, puis `node --test essai/*.test.mjs`).
- * Dans le projet : `ui/src/commande.test.ts` avec vitest. Garder les cinq cas.
+ * Dans le projet : `ui/src/commande.test.ts` avec vitest. Garder tous les cas.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,6 +46,25 @@ test('la dernière demande l\'emporte, le double geste ne compte qu\'une fois', 
   const b = banc(); await b.c.envoyer('matter:2', 'on', true); await b.c.envoyer('matter:2', 'on', true); assert.equal(b.envois.length, 1);
   const premiere = b.envois[0].id_client; await b.c.envoyer('matter:2', 'on', false); assert.equal(b.envois.length, 2);
   b.dire('sans_confirmation', { id_client: premiere }); assert.equal(b.etape(), 'demande'); b.dire('refusee', { message: 'non' }); assert.equal(b.c.etat('matter:2', 'on').message, 'non');
+});
+
+test('issue attendue, et commande cédée à un autre écran', async () => {
+  const b = banc(), dits = []; b.c.surFin = (s) => dits.push(s.etat);
+  await b.c.envoyer('matter:2', 'on', false); const p = b.c.finie('matter:2', 'on'); b.dire('confirmee'); assert.equal(await p, true);
+  await b.c.envoyer('matter:2', 'on', true); const q = b.c.finie('matter:2', 'on'); b.dire('sans_confirmation', { message: 'Pas de réponse' }); assert.equal(await q, false);
+  await b.c.envoyer('matter:2', 'on', false); b.dire('sans_confirmation', { message: 'remplacée' }); assert.equal(b.etape(), 'repos'); assert.deepEqual(dits, ['confirmee', 'sans_confirmation']);
+});
+
+test('un nouveau geste efface l\'échec d\'un autre réglage du même appareil', async () => {
+  const b = banc(); await b.c.envoyer('matter:2', 'on', false); b.dire('sans_confirmation', { message: 'Pas de réponse' }); await b.c.envoyer('matter:7', 'on', true);
+  assert.equal(b.c.etat('matter:2', 'on').etape, 'echec', 'un autre appareil n\'y change rien');
+  await b.c.envoyer('matter:2', 'brightness_pct', 40); assert.deepEqual([b.c.etat('matter:2', 'on').etape, b.c.etat('matter:2', 'brightness_pct').etape], ['repos', 'demande']);
+});
+
+test('un nouveau geste efface l\'échec d\'un autre réglage du même appareil', async () => {
+  const b = banc(); await b.c.envoyer('matter:2', 'on', false); b.dire('sans_confirmation', { message: 'Pas de réponse' }); await b.c.envoyer('matter:7', 'on', true);
+  assert.equal(b.c.etat('matter:2', 'on').etape, 'echec', 'un autre appareil n\'y change rien');
+  await b.c.envoyer('matter:2', 'brightness_pct', 40); assert.deepEqual([b.c.etat('matter:2', 'on').etape, b.c.etat('matter:2', 'brightness_pct').etape], ['repos', 'demande']);
 });
 
 test('gestes regroupés', async () => {

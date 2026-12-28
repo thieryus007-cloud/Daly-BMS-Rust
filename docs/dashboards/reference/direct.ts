@@ -6,6 +6,8 @@
  * - `lire(sujet)` / `point(id)` : dernière valeur connue, même référence tant que rien ne change
  *   (condition de `useSyncExternalStore`) ;
  * - onglet caché 60 s : connexion fermée ; rouverte dès qu'il redevient visible ;
+ * - page quittée : connexion fermée aussitôt, car le navigateur la garde en mémoire pour le retour en arrière, et
+ *   six connexions gardées bloquent toutes les suivantes ;
  * - `etat` : « direct », ou « coupe » depuis `depuis` ; les dernières valeurs restent lisibles.
  */
 import type { Bonjour, Enveloppe, Sujet, Sujets, Suivi, Valeur } from './types';
@@ -34,6 +36,8 @@ export class Direct {
   depuis: number;
   version: string | null = null;
   versionChangee = false;
+  /** Le service accepte les commandes. */
+  commandes = false;
   /** Écart entre l'horloge du Pi5 et celle de cet écran : `Date.now() + decalage` = heure du Pi5. */
   decalage = 0;
 
@@ -106,7 +110,7 @@ export class Direct {
       const b: Bonjour = lire(e);
       this.id = b.id; this.essais = 0; this.decalage = b.ts - this.o.maintenant();
       if (this.version && this.version !== b.version) this.versionChangee = true;
-      this.version = b.version;
+      this.version = b.version; this.commandes = b.commandes;
       this.changer('direct');
       const l = this.liste(); // le navigateur s'est reconnecté seul avec l'ancienne adresse
       if (l && l !== this.demandes) void this.demander(l);
@@ -132,6 +136,9 @@ export class Direct {
     if (!v) { this.veille = this.o.apres(60000, () => { this.o.annuler(this.reprise); this.reprise = null; this.fermer(); this.changer('coupe'); }); return; }
     if (!this.es) { this.essais = 0; this.rouvrir(0); }
   }
+
+  /** À relier à `pagehide` ; `visible(true)` la rouvre si la page revient. */
+  quitter() { this.o.annuler(this.veille); this.o.annuler(this.reprise); this.reprise = null; this.fermer(); }
 
   // ── Réception ─────────────────────────────────────────────────────────────────────────
   private instantane(m: Enveloppe) {

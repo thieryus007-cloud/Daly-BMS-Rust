@@ -20,14 +20,15 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{lectures, VERSION};
+use crate::{lectures, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
 type Etat = State<Arc<Maison>>;
 
 /// Toute erreur est une phrase en français.
-pub struct Erreur(StatusCode, String);
+#[derive(Debug)]
+pub struct Erreur(pub StatusCode, pub String);
 impl IntoResponse for Erreur {
     fn into_response(self) -> Response {
         (self.0, Json(json!({"erreur": self.1}))).into_response()
@@ -49,6 +50,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/instantane", get(instantane))
         .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences_ou_defaut()) }))
         .route("/preferences/{cle}", put(ecrire_preference))
+        .route("/commande", post(suivi::commander))
+        .route("/commandes", get(suivi::lister))
         .route("/energie/jours", get(lectures::energie_jours))
         .route("/historique", get(lectures::courbes))
         .route("/ruban", get(lectures::ruban_jour));
@@ -122,7 +125,7 @@ async fn flux(State(m): Etat, Query(d): Query<Sujets>) -> Result<Response, Erreu
         return Err(erreur(StatusCode::SERVICE_UNAVAILABLE, "Trop d’écrans ouverts."));
     }
     let vie = KeepAlive::new().interval(Duration::from_secs(15)).event(Event::default().event("battement").data("{}"));
-    let mut r = Sse::new(direct::flux(m.magasin.clone(), s, VERSION)).keep_alive(vie).into_response();
+    let mut r = Sse::new(direct::flux(m.magasin.clone(), s, VERSION, m.config.commandes.actives)).keep_alive(vie).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(r)
@@ -271,6 +274,18 @@ mod tests {
         assert_eq!(ici(json!({"version": 1, "valeur": "x"})).await.unwrap().status(), 422);
         assert_eq!(ici(json!({"version": 1, "valeur": ["x".repeat(40_000)]})).await.unwrap().status(), 413);
         assert_eq!(m.preferences()["favoris"].version, 1);
+    }
+
+    #[tokio::test]
+    async fn commandes_par_la_route() {
+        let (b, _, c) = service("commandes").await;
+        let u = format!("{b}/api/v1/maison/commande");
+        let d = json!({"objet": "matter:8", "cle": "on", "valeur": false, "id_client": "x"});
+        assert_eq!(c.post(&u).json(&d).send().await.unwrap().status(), 403, "sans en-tête");
+        let r = c.post(&u).header("x-santuario", "1").json(&d).send().await.unwrap();
+        assert_eq!((r.status().as_u16(), r.json::<Value>().await.unwrap()["erreur"].as_str().unwrap().contains("pas encore en service")), (403, true), "désactivées par défaut");
+        assert_eq!(c.post(&u).header("x-santuario", "1").json(&json!({"objet": "matter:8"})).send().await.unwrap().status(), 422);
+        assert_eq!(c.get(format!("{b}/api/v1/maison/commandes?objet=matter:8")).send().await.unwrap().json::<Value>().await.unwrap(), json!([]));
     }
 
     #[tokio::test]

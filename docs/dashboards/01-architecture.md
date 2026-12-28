@@ -186,7 +186,7 @@ Une page ouvre **une** connexion et change ses sujets en route.
 
 | Événement | Données | Quand |
 |---|---|---|
-| `bonjour` | `{"id":7,"version":"3f2a91c","ts":…}` | premier, toujours. `ts` = heure du Pi5 ; `version` = commit du binaire ; s'il change, la page propose « Nouvelle version : recharger » |
+| `bonjour` | `{"id":7,"version":"3f2a91c","ts":…,"commandes":true}` | premier, toujours. `ts` = heure du Pi5 ; `commandes` = commandes en service ; `version` = commit du binaire ; s'il change, la page propose « Nouvelle version : recharger » |
 | `instantane` | `{"sujet":"synthese","ts":1798393545000,"donnees":{…}}` | à l'abonnement (alors sans `ts`), puis à chaque changement d'un sujet autre que `points` |
 | `delta` | `{"sujet":"points","ts":…,"donnees":{"matter:2/on":{"v":true,"q":"mesuree","ts":…,"d":true},"ble:…/motion":null}}` | points changés seulement ; `null` = point retiré |
 | `commande` | un `Suivi` ([types.ts](reference/types.ts)) | à toutes les pages, à chaque étape d'une commande |
@@ -299,7 +299,10 @@ sequenceDiagram
   `X-Forwarded-For: <adresse de l'écran>`. Les services actuels décrivent l'origine avec
   `socle::origine::decrire` : le journal montre donc « page /pieces/…, 127.0.0.1, Firefox », avec
   l'adresse du relais. L'adresse réelle est dans le journal du service (`commande.par`).
-- **Confirmation** : `obei` sur chaque relecture attendue. Sans attendu, la réponse 2xx suffit.
+- **Confirmation** : `obei` sur chaque relecture attendue, dans un relevé postérieur à l'envoi. Sans attendu
+  (automatisme, alarme, couleur), la réponse 2xx suffit, et le service relit la source avant de l'annoncer.
+- **Échec en amont** : un refus (4xx, 5xx avec un message) donne `refusee` et sa raison ; un délai dépassé
+  ou un 504 donne `sans_confirmation`, car l'appareil a pu obéir.
 - **Une nouvelle commande sur le même point remplace la précédente** : l'ancienne se clôt en
   `sans_confirmation`, message « remplacée ».
 - **Journal** : table `commande`, 90 jours, avec l'origine complète.
@@ -314,6 +317,7 @@ sequenceDiagram
 | `confirmee` | la barre disparaît, l'état relu s'affiche ; aucune notification |
 | `refusee` | l'élément revient à l'état relu ; message sur la tuile, avec la raison amont |
 | `sans_confirmation` | état « Pas de réponse » avec « Réessayer » ; la valeur affichée redevient la dernière relue |
+| Nouveau geste | efface l'échec précédent de l'appareil, sur quelque réglage que ce soit |
 | Flux coupé | commandes grisées : « Liaison coupée » ; aucune mise en file |
 
 - Interrupteur : état explicite (`true` ou `false`), jamais « basculer ».

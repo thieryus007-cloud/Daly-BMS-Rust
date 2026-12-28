@@ -88,8 +88,7 @@ impl Magasin {
         self.abonnes.lock().unwrap().len()
     }
 
-    /// Relecture d'une commande (lot 3a).
-    #[allow(dead_code)]
+    /// Relecture d'une commande.
     pub fn valeur(&self, point: &str) -> Option<Valeur> {
         self.points.lock().unwrap().get(point).cloned()
     }
@@ -170,14 +169,14 @@ fn evenement(m: Message) -> Event {
     Event::default().event(m.genre).data(&*m.json)
 }
 
-pub fn flux(m: Arc<Magasin>, sujets: HashSet<Sujet>, version: &'static str) -> impl Stream<Item = Result<Event, Infallible>> {
+pub fn flux(m: Arc<Magasin>, sujets: HashSet<Sujet>, version: &'static str, commandes: bool) -> impl Stream<Item = Result<Event, Infallible>> {
     let id = m.suivant.fetch_add(1, Ordering::Relaxed);
     // S'abonner AVANT de lire l'instantané : un delta reçu en double est sans effet, un delta perdu non.
     let rx = m.diffusion.subscribe();
     let (tx, liste) = watch::channel(sujets.clone());
     m.abonnes.lock().unwrap().insert(id, tx);
     let mut file = m.file(&sujets);
-    file.push(Event::default().event("bonjour").data(json!({"id": id, "version": version, "ts": maintenant_ms()}).to_string()));
+    file.push(Event::default().event("bonjour").data(json!({"id": id, "version": version, "ts": maintenant_ms(), "commandes": commandes}).to_string()));
     let etat = (Garde(m, id), rx, liste, sujets, file);
     stream::unfold(etat, |(g, mut rx, mut liste, mut connus, mut file)| async move {
         loop {
@@ -226,7 +225,7 @@ mod tests {
             .route("/direct", get(|State(m): State<Arc<Magasin>>, Query(d): Query<Demande>| async move {
                 let s = analyser(&d.sujets).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
                 let vie = KeepAlive::new().interval(Duration::from_secs(15)).event(Event::default().event("battement").data("{}"));
-                Ok::<_, (StatusCode, String)>(Sse::new(flux(m, s, "essai")).keep_alive(vie))
+                Ok::<_, (StatusCode, String)>(Sse::new(flux(m, s, "essai", false)).keep_alive(vie))
             }))
             .route("/direct/{id}/sujets", post(|State(m): State<Arc<Magasin>>, Path(id): Path<u64>, Json(d): Json<Demande>| async move {
                 match analyser(&d.sujets).map(|s| m.changer(id, s)) {

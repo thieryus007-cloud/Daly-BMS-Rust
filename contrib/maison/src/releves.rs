@@ -90,6 +90,7 @@ pub struct Maison {
     suivis: Mutex<Vec<Suivi>>,
     publication: Mutex<()>,
     pub garde: crate::historique::Garde,
+    pub suivi: crate::suivi::Suivi,
     releve: AtomicBool,
     jour: tokio::sync::Mutex<Option<(i64, JourEnergie)>>,
 }
@@ -120,6 +121,7 @@ fn correspond(filtre: &str, sujet: &str) -> bool {
 impl Maison {
     pub async fn nouvelle(config: Config, base: Base) -> anyhow::Result<Arc<Self>> {
         let preferences = crate::preferences::lire(&base).await?;
+        crate::suivi::reprendre(&base).await?;
         Ok(Arc::new(Self {
             amont: Amont::nouveau(&config.amont)?,
             magasin: Magasin::nouveau(),
@@ -129,6 +131,7 @@ impl Maison {
             suivis: Mutex::new(vec![Suivi::default(); ROUTES.len()]),
             publication: Mutex::default(),
             garde: Default::default(),
+            suivi: Default::default(),
             releve: AtomicBool::new(false),
             jour: tokio::sync::Mutex::new(None),
             config,
@@ -163,7 +166,7 @@ impl Maison {
     }
 
     /// Reconstruit un sujet et l'envoie s'il a changé.
-    fn publier(&self, s: Sujet) {
+    pub fn publier(&self, s: Sujet) {
         let _un_seul = self.publication.lock().unwrap();
         let (a, ts) = (self.amonts.read().unwrap().clone(), maintenant_ms());
         if s == "points" {
@@ -181,6 +184,13 @@ impl Maison {
             if r.eveil.iter().any(|f| correspond(f, sujet_mqtt)) {
                 s.reveil.get_or_insert(ts + REBOND_MS);
             }
+        }
+    }
+
+    /// Relève cette route dès que possible : une commande attend sa preuve.
+    pub fn hater(&self, cle: &str) {
+        if let Some(i) = ROUTES.iter().position(|r| r.cle == cle) {
+            self.suivis.lock().unwrap()[i].reveil = Some(maintenant_ms());
         }
     }
 
@@ -296,6 +306,7 @@ impl Maison {
                 prochain = match energie::rattraper(&self.amont, &self.base, &self.config.maison.energie, self.config.amont.jours_brut).await {
                     Ok(n) => {
                         tracing::info!("agrégats journaliers : {n} jour(s) écrit(s)");
+                        crate::suivi::purger(&self).await;
                         energie::echeance(ts)
                     }
                     Err(e) => {

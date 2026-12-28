@@ -1,12 +1,10 @@
 //! santuario-maison : tableaux de bord de la maison (docs/PLAN-dashboards-maison.md).
 //!
 //! Réunit ce que daly-bms-server, home-rules et energy-manager publient déjà, le met en forme pour les
-//! écrans et le pousse aux pages ouvertes. Ne décide de rien et n'écrit que dans sa propre base.
+//! écrans et le pousse aux pages ouvertes. Ne décide de rien : une commande part d'un geste (suivi.rs).
 
 mod amont;
 mod base;
-// Référence éprouvée, branchée au lot 3a.
-#[allow(dead_code)]
 mod commandes;
 mod config;
 mod direct;
@@ -17,6 +15,7 @@ mod horloge;
 mod lectures;
 mod preferences;
 mod releves;
+mod suivi;
 mod sujets;
 mod synthese;
 mod web;
@@ -82,7 +81,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
     tokio::select! {
-        r = async { axum::serve(ecoute, web::routeur(m)).with_graceful_shutdown(arret()).await } => r?,
+        r = async { axum::serve(ecoute, web::routeur(m).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(arret()).await } => r?,
         _ = delai => {}
     }
     // Les écritures sont transactionnelles : rien à perdre.

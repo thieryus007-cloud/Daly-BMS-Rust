@@ -217,6 +217,7 @@ export interface Automatisme {
   id: string; nom: string; description: string; genre: 'graphe' | 'programme'; etat: 'actif' | 'observation' | 'inactif';
   prioritaire: boolean; brouillon: boolean; suspendu: string | null; erreur: string | null;
   dernier: Instant; objets: string[]; reglages: boolean; // réglages modifiables par curseur
+  sans_geste: boolean; pausable: boolean; // part d'une présence, d'une heure ou du soleil ; pause permise d'ici
 }
 
 export interface Lecteur {
@@ -276,11 +277,16 @@ export interface EtatService {
 // ── Messages du flux et des commandes ───────────────────────────────────────────────────
 
 export interface Enveloppe<S extends Sujet = Sujet> { sujet: S; ts?: number; donnees: Sujets[S] }
-export interface Bonjour { id: number; version: string; ts: number }
+export interface Bonjour { id: number; version: string; ts: number; commandes: boolean } // commandes : en service
 
 export interface Commande { objet: string; cle: string; valeur: number | string | boolean | Record<string, unknown>; id_client: string }
 export interface Suivi {
   id: number; id_client: string; objet: string; cle: string;
   etat: 'envoyee' | 'confirmee' | 'refusee' | 'sans_confirmation';
   message: string | null; delai_ms: Nombre; relu: number | string | boolean | null;
+}
+/** Une ligne du journal des commandes. */
+export interface CommandeFaite {
+  id: number; ts: number; objet: string; cle: string; valeur: unknown; par: string;
+  etat: Suivi['etat']; message: string | null; delai_ms: Nombre;
 }

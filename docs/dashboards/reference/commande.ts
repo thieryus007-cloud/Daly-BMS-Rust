@@ -5,7 +5,8 @@
  * - un état par couple objet/clé, partagé par toutes les tuiles du même appareil ;
  * - `envoyer` : « demande » tout de suite, puis « repos » (confirmée) ou « echec », d'après les `Suivi` du flux ;
  * - `regrouper(ms)` : plusieurs gestes rapprochés ne donnent qu'une commande (consigne d'une clim, curseur au clavier) ;
- * - liaison coupée : rien ne part, rien n'est mis en file.
+ * - liaison coupée : rien ne part, rien n'est mis en file ;
+ * - `finie` : attend l'issue d'une commande envoyée (« Tout éteindre »).
  */
 import type { Suivi } from './types';
 
@@ -37,11 +38,17 @@ export class Commandes {
   private ecouteurs = new Map<string, Set<() => void>>();
   private groupes = new Map<string, { valeur: unknown; minuterie: unknown }>();
 
+  /** Issue d'une commande de cette page, pour l'annonce faite au lecteur d'écran. */
+  surFin: ((s: Suivi) => void) | null = null;
+
   constructor(private lien: Lien, private o: OutilsCommande = NAVIGATEUR) {
     lien.surCommande((s) => {
       const k = `${s.objet}/${s.cle}`, e = this.entrees.get(k)?.etat;
       if (e?.etape !== 'demande' || e.id_client !== s.id_client) return; // autre écran, ou demande remplacée
-      if (s.etat === 'confirmee') this.poser(k, REPOS);
+      // Un autre écran a commandé le même appareil : c'est sa demande qui compte.
+      const cedee = s.message === 'remplacée';
+      if (s.etat !== 'envoyee' && !cedee) this.surFin?.(s);
+      if (s.etat === 'confirmee' || cedee) this.poser(k, REPOS);
       else if (s.etat === 'refusee') this.echouer(k, e.voulu, s.message ?? 'L’appareil a refusé.');
       else if (s.etat === 'sans_confirmation') this.echouer(k, e.voulu, s.message ?? 'Pas de réponse');
     });
@@ -58,6 +65,8 @@ export class Commandes {
     const k = `${objet}/${cle}`, avant = this.etat(objet, cle);
     if (avant.etape === 'demande' && JSON.stringify(avant.voulu) === JSON.stringify(valeur)) return; // double geste
     if (this.lien.etat !== 'direct') { this.echouer(k, valeur, 'Liaison coupée : rien n’a été envoyé.'); return; }
+    // Un nouveau geste sur l'appareil efface l'échec d'un ancien, sur quelque réglage que ce soit.
+    for (const [x, e] of [...this.entrees]) if (x !== k && x.startsWith(`${objet}/`) && e.etat.etape === 'echec') this.poser(x, REPOS);
     const id_client = this.o.hasard(), encore = () => { const e = this.etat(objet, cle); return e.etape === 'demande' && e.id_client === id_client; };
     this.poser(k, { etape: 'demande', voulu: valeur, id_client }, SANS_NOUVELLE_MS, () => this.echouer(k, valeur, 'Résultat inconnu.'));
     try {
@@ -68,6 +77,14 @@ export class Commandes {
     } catch {
       if (encore()) this.echouer(k, valeur, 'Le service ne répond pas.');
     }
+  }
+  /** `true` si l'appareil a obéi (ou n'avait rien en cours), `false` après un échec. */
+  finie(objet: string, cle: string): Promise<boolean> {
+    return new Promise((ok) => {
+      const voir = () => { const e = this.etat(objet, cle); if (e.etape === 'demande') return; fin(); ok(e.etape === 'repos'); };
+      const fin = this.ecouter(objet, cle, voir);
+      voir();
+    });
   }
   reessayer(objet: string, cle: string) { const e = this.etat(objet, cle); if (e.etape === 'echec') { this.poser(`${objet}/${cle}`, REPOS); void this.envoyer(objet, cle, e.voulu); } }
 
