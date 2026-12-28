@@ -38,7 +38,7 @@ export default function FeuilleReglages({ id }: { id: string }) {
       {!l ? (erreur ? <Vide icone="cloud-off" texte={erreur} /> : <Silhouette hauteur={360} />) : !l.length ? <Vide texte="Ce programme n’a aucun réglage." /> : (
         <div className="col" style={{ gap: 22 }}>{l.map((r) => <UnReglage key={r.bloc} objet={objet} r={r} avant={depart.current?.get(r.bloc)} fige={actives !== 'oui'} avis={avis?.bloc === r.bloc ? avis : null} surChoix={(v) => choisir(r, v)} />)}</div>
       )}
-      <p className="petit att" style={{ margin: 0 }}>{actives === 'non' ? 'Les commandes ne sont pas encore en service sur ces écrans.' : 'Chaque changement est appliqué tout de suite et gardé dans l’historique de la page Automatismes.'}</p>
+      <p className="petit att" style={{ margin: 0 }}>{actives === 'non' ? 'Les commandes ne sont pas encore en service sur ces écrans.' : 'Chaque changement est appliqué tout de suite et noté au journal de l’automatisme.'}</p>
       <a className="lien" href={pageExistante(`:8092/programmes?id=${encodeURIComponent(id)}`)}>Ouvrir le programme<Icone nom="external-link" /></a>
     </Feuille>
   );

@@ -117,7 +117,9 @@ ensuite la route.
 - **Cohérence** : « TURBO tenu jusqu’à » reste au-dessous de « TURBO au-dessus de » ; « Démarrage sous »
   au plus égal au budget ; deux unités n'ont pas la même priorité (la page propose l'échange). Contrôle
   dans l'interface, avant l'envoi, avec la phrase qui explique.
-- Ces curseurs sont ceux de la page Automatismes : même valeur, même effet, même historique de versions.
+- Ces curseurs sont ceux de la page Automatismes : même valeur, même effet. home-rules note chaque envoi au
+  journal de l'automatisme, et un événement `changement` quand la valeur change ; l'historique des versions ne
+  garde que le programme lui-même.
 
 ---
 

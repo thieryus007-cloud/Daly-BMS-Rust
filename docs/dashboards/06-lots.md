@@ -230,7 +230,7 @@ cohérence ; 3. écran ; 4. conseil « aérer », ici et sur l'Accueil ; 5. banc
 installation.
 
 **Fini quand** : les sept points de ecrans/04-confort.md § 7 ; un réglage changé ici apparaît dans la
-page Automatismes et son historique de versions (faux amont, puis un essai réel sans effet :
+page Automatismes et son journal (faux amont, puis un essai réel sans effet :
 remettre la même valeur).
 
 ---

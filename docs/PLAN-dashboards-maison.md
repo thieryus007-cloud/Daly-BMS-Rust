@@ -174,15 +174,17 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Lot 0 : service, contrat, banc | **en service** sur le Pi5, port 8100 |
 | Lot 1 : Accueil | **en service** (`a3fde30`) ; vérifié au banc (calme, nuit, alarme, dégradé ; 360 à 1 920 px ; 81,6 Ko sur 120 ; alarme à l’écran en 3,9 s) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; validé par l’utilisateur |
 | Lot 2 : Énergie | **en service** (`3166d20`) : sept onglets en lecture seule ; vérifié au banc (360 à 1 920 px, flux de nuit, bridé et sans mesure, première heure du jour, CSV) et sur la maison réelle, valeurs égales à `reference_calculs.py` ; Accueil à 84,8 Ko sur 120, graphiques chargés à part (170 Ko) ; validé par l’utilisateur |
-| Lot 3a : commandes suivies, Lumières, feuilles d’une lampe et d’une prise, clair ou sombre sur chaque page | **en service** (`80cf313`), commandes désactivées jusqu’à l’essai réel sur la lampe de la chambre 1 ; vérifié au banc (geste → tuile 30 ms, geste → confirmé 0,6 s, appareil muet, refus, deux écrans) ; Accueil à 90,7 Ko sur 120 |
-| Lot 3b : Pièces, Appareils, feuilles des climatiseurs, de l’enceinte et des capteurs | **en service** (`477ad73`), commandes désactivées jusqu’à l’essai réel sur Shorai-33 ; vérifié au banc (16 essais : 62 feuilles ouvertes, règle suspendue avant le réglage, trois pas réunis en une commande) et sur la maison réelle, clair et sombre ; Accueil à 95,1 Ko sur 120 |
-
+| Lot 3a : commandes suivies, Lumières, feuilles d’une lampe et d’une prise, clair ou sombre sur chaque page | **en service** (`80cf313`) ; vérifié au banc (geste → tuile 30 ms, geste → confirmé 0,6 s, appareil muet, refus, deux écrans) ; Accueil à 90,7 Ko sur 120 |
+| Lot 3b : Pièces, Appareils, feuilles des climatiseurs, de l’enceinte et des capteurs | **en service** (`477ad73`) ; vérifié au banc (16 essais : 62 feuilles ouvertes, règle suspendue avant le réglage, trois pas réunis en une commande) et sur la maison réelle, clair et sombre ; Accueil à 95,1 Ko sur 120 |
+| Lot 4 : Confort (climatiseurs, eau chaude, budget, pièces mesurées, réglages des programmes, conseil « aérer ») | **en service** (`4a2eac6`) ; vérifié au banc (18 essais : réglage changé et relu en 0,5 s, réglage incohérent refusé avant l’envoi, été, unité injoignable) et sur la maison réelle, clair et sombre ; Accueil à 96,3 Ko sur 120 |
+| Commandes vers les appareils | **en service** ; essais réels, chacun remis à l’état d’origine : lampe de la chambre 1 (40 % confirmé en 2,4 s, extinction en 0,9 s), Shorai-33 (règle suspendue avant le réglage, consigne confirmée en 1,8 s, automatique repris en 7,2 s), un réglage du chauffe-eau renvoyé à sa valeur (0,1 s) |
+| Lot 5 : Sécurité, Alarmes, « Pourquoi ? » | en cours |
 | Lots 6 à 12 | à faire, dans l’ordre de `dashboards/06-lots.md` |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
 Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261228-lot4 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261228-lot4 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
-Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = false` dans
-`/etc/santuario-maison/config.toml` ; `true` puis `sudo systemctl restart santuario-maison` les met en service.
+Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = true` dans
+`/etc/santuario-maison/config.toml` ; `false` puis `sudo systemctl restart santuario-maison` les coupe.
 
 ---
 
