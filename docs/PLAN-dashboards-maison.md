@@ -179,11 +179,12 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Lot 4 : Confort (climatiseurs, eau chaude, budget, pièces mesurées, réglages des programmes, conseil « aérer ») | **en service** (`4a2eac6`) ; vérifié au banc (18 essais : réglage changé et relu en 0,5 s, réglage incohérent refusé avant l’envoi, été, unité injoignable) et sur la maison réelle, clair et sombre ; Accueil à 96,3 Ko sur 120 |
 | Commandes vers les appareils | **en service** ; essais réels, chacun remis à l’état d’origine : lampe de la chambre 1 (40 % confirmé en 2,4 s, extinction en 0,9 s), Shorai-33 (règle suspendue avant le réglage, consigne confirmée en 1,8 s, automatique repris en 7,2 s), un réglage du chauffe-eau renvoyé à sa valeur (0,1 s) |
 | Lot 5 : Sécurité, Alarmes, journal de la maison, « Pourquoi ? » | **en service** (`de6961f`) ; vérifié au banc (21 essais : cycle d’alarme complet, passages égaux à un calcul indépendant, les quatre origines d’une lampe, 40 alarmes) et sur la maison réelle, clair et sombre ; Accueil à 99,1 Ko sur 120 |
-| Lot 6 : Musique, Automatismes | en cours |
-| Lots 7 à 12 | à faire, dans l’ordre de `dashboards/06-lots.md` |
+| Lot 6 : Musique, Automatismes | **en service** (`b4c1e7d`) ; vérifié au banc (23 essais : aucun son sans un geste, aucun prioritaire pausable, démarrage refusé si la configuration en nomme un, pause faite ailleurs visible sans recharger) et sur la maison réelle : veilleuse mise en pause puis remise en 0,3 s, aucun son ; Accueil à 100,3 Ko sur 120 |
+| Lot 7 : Système | en cours |
+| Lots 8 à 12 | à faire, dans l’ordre de `dashboards/06-lots.md` |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
-Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-lot5 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-lot5 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
+Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-lot6 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-lot6 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
 Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = true` dans
 `/etc/santuario-maison/config.toml` ; `false` puis `sudo systemctl restart santuario-maison` les coupe.
 
