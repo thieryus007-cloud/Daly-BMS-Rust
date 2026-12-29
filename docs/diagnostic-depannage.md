@@ -1966,7 +1966,7 @@ journalctl -u mosquitto-broker -f | grep -i bridge   # attendu : "connected"
 
 ### 10.8 Ni WiFi ni Ethernet — démarrage USB du CM5 (rpiboot) et état sans NVMe
 
-Le « Pi5 » est un **Compute Module 5 sur sa carte IO** : stockage **eMMC** (`mmcblk0`,
+Le « Pi5 » est un **Compute Module 5 dans un boîtier IPCBOX-CM5-A** : stockage **eMMC** (`mmcblk0`,
 pas de microSD), pas d'écran. Si un montage requis échoue au démarrage, systemd bascule
 en **mode d'urgence** : pas de réseau du tout (ni `.141` ni `.142`), et le compte root
 étant verrouillé, rien n'est accessible. Cause type : une entrée `/etc/fstab` de disque de
@@ -1974,9 +1974,10 @@ données **sans `nofail`** alors que ce disque est absent ou mort.
 
 **Reprendre la main depuis le PC Windows** (aucun droit administrateur requis) :
 
-1. Pi hors tension : poser le cavalier **J2** (« disable eMMC boot ») sur la carte IO, relier
-   le **port USB-C de la carte IO au PC** (il alimente aussi la carte). Windows voit
-   « BCM2712D0 Boot ».
+1. Boîtier hors tension, 12 V débranché : **maintenir BOOT**, relier le **port USB-C du boîtier au
+   PC** (il alimente aussi la carte), relâcher quand le voyant d'alimentation s'allume. Windows voit
+   « BCM2712D0 Boot ». Si rien n'apparaît alors que USER1 reste allumé, le système a démarré
+   normalement : essayer d'abord SSH.
 2. Dans **PowerShell** (jamais Git-Bash pour un outil USB) :
    ```powershell
    $rb = 'C:\Program Files (x86)\Raspberry Pi'
@@ -1993,7 +1994,9 @@ données **sans `nofail`** alors que ce disque est absent ou mort.
    vi /mnt/root/etc/fstab                 # ajouter nofail à l'entrée fautive
    cd / && sync && umount /mnt/root
    ```
-4. Débrancher l'USB-C du PC, **retirer J2**, rebrancher l'alimentation normale.
+4. Débrancher l'USB-C du PC, rebrancher le 12 V sans toucher à BOOT.
+
+Si Windows propose de formater un disque : **Annuler**.
 
 **Garde-fous en place pour que le Pi reste joignable même sans NVMe :**
 

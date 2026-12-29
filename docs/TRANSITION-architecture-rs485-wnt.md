@@ -14,6 +14,11 @@ Document de reprise pour une nouvelle session. Il remplace, pour la partie BMS, 
 
 ## 0. État actuel (03/12/2026) — option A en service : temps réel, paramètres, écritures
 
+> **Ports depuis le 29/12/2026** : le CM5 est dans un boîtier IPCBOX-CM5-A. Le bus ATS / ET112 /
+> PRALRAN est sur CH0, `/dev/ttyAMA2` ; la chaîne des cartes DL-WNT est sur CH1, `/dev/ttyAMA3`.
+> Le HAT et les noms `ttySC0` / `ttySC1` cités ci-dessous décrivent l'ancien montage
+> (`docs/PLAN-changement-boitier-cm5.md`).
+
 Les §1 à §6 ci-dessous gardent l'analyse d'avant les essais ; ce paragraphe donne ce qui est
 établi depuis.
 

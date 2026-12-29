@@ -5,7 +5,7 @@ actuelle vers un boîtier Waveshare IPCBOX-CM5-A, et on y met l'ancien NVMe de 2
 
 | | |
 |---|---|
-| État | préparation faite le 29/12/2026 ; changement à faire, date choisie par l'utilisateur |
+| État | **en service dans le nouveau boîtier depuis le 29/12/2026 à 13 h 28**, `verifier` conforme après deux démarrages ; restent le câble réseau (§ 6.2), l'ancien NVMe (§ 7) et 24 h sans délai dépassé |
 | Durée sans Pi5 | environ 1 h 30, dont 30 à 45 min de montage |
 | Réinstallation | **aucune** : le système est dans l'eMMC, soudée au module, et suit le module |
 | Port USB du PC | seulement en secours, pour remettre l'image si le système ne démarre plus (§ 8) |
@@ -21,7 +21,7 @@ actuelle vers un boîtier Waveshare IPCBOX-CM5-A, et on y met l'ancien NVMe de 2
 | RS485 libres | aucun | CH2 `/dev/ttyAMA4`, CH3 `/dev/ttyAMA0` |
 | Puces RS485 | SC16IS752 sur SPI1 | UART du CM5, isolés |
 | CAN | `can0`, SPI0, GPIO 25 | `can0`, **SPI1, GPIO 17**, isolé. **Un seul port CAN** ; rien n'y est câblé aujourd'hui |
-| NVMe | muet : `1000110000.pcie: link down` | M.2 M, **2230 ou 2242 seulement** |
+| NVMe | muet : `1000110000.pcie: link down` | **vu**, M.2 M, 2230 ou 2242 seulement |
 | Ethernet | 1 port | ETH0 (1 Gbit/s, celui du CM5) et ETH1 (2,5 Gbit/s) |
 | Alimentation | USB-C | bornier 7 à 36 V, bloc 12 V 4 A fourni |
 | Retour en mode USB | cavalier J2 | bouton **BOOT** |
@@ -45,7 +45,7 @@ voisin `…-A01`. À confirmer à la règle : 22 × 30 mm. En 22 × 80 mm, il n'
 - Un câble USB-C **de données** vers ce PC, pour le secours.
 - Quatre étiquettes : `CH0 A`, `CH0 B`, `CH1 A`, `CH1 B`.
 - Facultatif : kit d'antenne pour CM5 (prise U.FL) ; pile d'horloge à fiche 2 points, pour le connecteur RTC. Sans
-  pile, l'heure est fausse quelques secondes au démarrage, jusqu'à la synchronisation par le réseau.
+  pile, l'heure repart d'une date ancienne après chaque coupure de courant ; `boitier-cm5.sh demarrage` y remédie (§ 6).
 
 **Prendre une photo** du HAT, fils et cavaliers en place, avant de débrancher.
 
@@ -149,7 +149,11 @@ Les voyants, le ronfleur et les entrées ne servent à rien dans cette installat
 
    Le câble transporte déjà les routes Thread et IPv6. Sans câble au nouvel emplacement : antenne externe sur la prise
    U.FL, `dtparam=ant2` dans `config.txt`, et un signal meilleur que −65 dBm (−42 dBm dans l'ancien boîtier).
-3. Maison : GX (3 packs, alarme disparue), une lampe Matter, un relais Bluetooth, une caméra, une décision de `home-rules`.
+3. **Ordre de démarrage**, installé par `sudo boitier-cm5.sh demarrage` (retour : `--annuler`) :
+   - `home-rules`, `energy-manager`, `santuario-planificateur`, `santuario-collecteur` et `santuario-musique` attendent
+     l'heure du réseau, 90 s au plus. `daly-bms` n'attend pas : il parle au GX ;
+   - la clé Bluetooth est chargée après la radio interne, donc toujours en `hci1`, le nom que connaît `matter-gateway`.
+4. Maison : GX (3 packs, alarme disparue), une lampe Matter, un relais Bluetooth, une caméra, une décision de `home-rules`.
 
 | Symptôme | Cause à chercher d'abord |
 |---|---|
@@ -158,7 +162,8 @@ Les voyants, le ronfleur et les entrées ne servent à rien dans cette installat
 | Les deux bus échangés | CH0 et CH1 permutés |
 | `ttyAMA2` absent | `config.txt` : bloc `boitier` manquant |
 | `can0` absent | `config.txt` : `spi1-1cs` avant `mcp2515`, `interrupt=17` |
-| Clé Bluetooth sur `hci0` | ordre de démarrage : redémarrer `bluetooth`, puis `ble-gateway` et `matter-gateway` |
+| Clé Bluetooth sur `hci0` | `systemctl status bluetooth-ordre`, puis redémarrer le Pi5 |
+| Automatismes sans effet après une coupure | heure : `chronyc tracking`, `systemctl status chrony-wait`, puis `sudo systemctl restart home-rules energy-manager` |
 
 **Fini quand** `verifier` répond « Tout est conforme », y compris après un second redémarrage, et que 24 h passent
 sans délai dépassé sur les deux bus.
@@ -170,9 +175,9 @@ sans délai dépassé sur les deux bus.
 Il contient l'historique jusqu'au 20/12/2026 et n'a pas été fermé proprement. Le 22/12, branché en USB sur le PC, il a
 lu 256 Mo puis s'est déconnecté : il est peut-être abîmé. **Aucun formatage.**
 
-1. **Lecture seule d'abord** : `blockdev --setro`, `nvme smart-log`, puis lecture entière du disque (environ 15 min) en
+1. **Lecture seule d'abord** : `blockdev --setro` (à refaire après chaque démarrage), `smartctl -a`, puis lecture entière du disque (environ 15 min) en
    surveillant `dmesg`.
-2. **Copie de l'historique** hors du disque : `metrics.redb`, Grafana, relevés RS485 et CAN.
+2. **Copie de l'historique** hors du disque, sans le monter (`debugfs -c`) : `metrics.redb`, Grafana, relevés RS485 et CAN.
 3. **Réparation et montage** : c'est la première écriture, donc seulement après l'étape 2 et avec l'accord de l'utilisateur.
 4. **Bases laissées sur l'eMMC** jusqu'à 7 jours sans erreur, puis retour sur le NVMe
    (`diagnostic-depannage.md` § 10.8). L'eMMC est à 10 % d'usure au plus.

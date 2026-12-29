@@ -66,7 +66,7 @@
 ## 1. Vue d'ensemble des bus RS485 et CAN
 
 ```
-Bus RS485 HAT RS485_0 /dev/ttySC0 (9600-8N1) — Pi5 seul maître, Modbus RTU
+Bus RS485 CH0 /dev/ttyAMA2 (9600-8N1) — Pi5 seul maître, Modbus RTU
 │
 ├── 0x05 → PRALRAN irradiance
 ├── 0x06 → ATS CHINT NXZB
@@ -74,7 +74,7 @@ Bus RS485 HAT RS485_0 /dev/ttySC0 (9600-8N1) — Pi5 seul maître, Modbus RTU
 ├── 0x08 → ET112 Maison (SN 119215X)
 └── 0x09 → ET112 Réseau (SN 061077X)
 
-Chaîne RS485 des cartes parallèles Daly — HAT RS485_1 /dev/ttySC1 (9600-8N1), Pi5 maître
+Chaîne RS485 des cartes parallèles Daly — CH1 /dev/ttyAMA3 (9600-8N1), Pi5 maître
 │   Modbus RTU, adresse 0x80 + DIP : temps réel, paramètres, écritures
 │
 ├── pack 1 → carte DL-WNT DIP 1 ─UART─ BMS-360Ah (+ écran tactile Daly)
@@ -102,15 +102,15 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   cartes sont chaînées par câble RJ45 ; l'écran tactile Daly se branche sur le port
   écran de la carte 1 : il affiche les packs 1 et 2 ; le pack 3 y apparaît « Online »,
   sans données. Prise RS485 de la carte 1 (RJ45, paire orange 1-2, masse 3/6) → bornier
-  RS485_1 du HAT Waveshare RS485 CAN (B) (A, B, G), cavalier 120R en place.
-- **Polarité** : si le HAT ne reçoit que des octets illisibles en motif
+  CH1 de l'IPCBOX-CM5-A (A sur R/A1, B sur T/B1, masse sur GND), cavalier 120 Ω en place.
+- **Polarité** : si le Pi5 ne reçoit que des octets illisibles en motif
   `e5 xx e5 xx … ff ff`, A et B sont inversés ; permuter les deux fils.
 - **Adressage** : le numéro de carte (« board number ») de **chaque BMS doit être 1**
   (réglage logiciel PC Daly) — une carte DL-WNT n'obtient aucune donnée d'un BMS
   réglé autrement. Le numéro de pack est l'adresse DIP de la carte (1, 2, 3) ; il
   sert d'adresse `[[bms]]` côté Pi5 (pack N → `bms/N/venus`, instance 150 + N).
   En Modbus, la carte N répond à `0x80 + N`.
-- **Pi5** : `[bms_can] interface = ""`, `rs485_port = "/dev/ttySC1"`,
+- **Pi5** : `[bms_can] interface = ""`, `rs485_port = "/dev/ttyAMA3"`,
   `rs485_baud = 9600`, `write_enabled = true`. `daly-bms-server` lit chaque pack
   toutes les 2 s environ et publie les BMS. Les alarmes, l'équilibrage, le SOH et le
   chauffage sont décodés ; vers Victron, une alarme Daly de niveau 1 ou plus donne 1.
@@ -119,12 +119,12 @@ Le Pi5 est le **maître** de tous les capteurs RS485. Le GX reste dédié à Ven
   sans données) ; le serveur attend qu'elle réponde avant d'envoyer, puis vérifie le
   nouvel état du MOS dans les données du pack. Détail :
   `docs/TRANSITION-architecture-rs485-wnt.md` §0 et `docs/app-daly-bms-server.md` §12.1.
-- **HAT** : `/boot/firmware/config.txt` contient `dtparam=spi=on`,
-  `dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=25` et
-  `dtoverlay=sc16is75x-spi,sc16is752,spi1-1cs,spi1-0,int_pin=24`. RS485_0 =
-  `/dev/ttySC0` (bus ATS / ET112 / PRALRAN), RS485_1 = `/dev/ttySC1`. Le port CAN du HAT
-  (`can0`, MCP2515, oscillateur 16 MHz vérifié) n'est ni câblé ni utilisé ; `can0` est en
-  écoute seule (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=on`).
+- **Boîtier** : Waveshare IPCBOX-CM5-A. Quatre RS485 isolés, sur les UART du CM5 : CH0 =
+  `/dev/ttyAMA2` (bus ATS / ET112 / PRALRAN), CH1 = `/dev/ttyAMA3` (cartes DL-WNT), CH2 =
+  `/dev/ttyAMA4` et CH3 = `/dev/ttyAMA0`, libres. Bornes de CH0 : R/A0, T/B0, GND ; cavaliers
+  120 Ω sur CH0 et CH1 seulement. Réglages : bloc « boitier » de `/boot/firmware/config.txt`,
+  écrit par `scripts/boitier-cm5.sh`. L'unique port CAN (`can0`, MCP2515 sur SPI1, GPIO 17)
+  n'est ni câblé ni utilisé ; `can0` est en écoute seule (`/etc/daly-bms/can0.env` : `CAN0_LISTEN_ONLY=on`).
 - **Retour arrière** : l'adaptateur CH340 (`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`)
   reste branché sans câble ; recâbler la chaîne dessus et remettre son chemin dans
   `rs485_port`. L'ancien montage CAN (dongle DSD TECH SH-C31G sur la prise CAN d'une
@@ -158,7 +158,7 @@ Bus `/dev/ttyUSB0` — paramètres : 9600 bauds, 8N1 :
 
 ### 2.1 Chemin série stable `/dev/serial/by-id` (audit 2026-06 §14)
 
-> Les ports du HAT (`/dev/ttySC0` pour ce bus, `/dev/ttySC1` pour les cartes Daly) ne
+> Les ports du boîtier (`/dev/ttyAMA2` pour ce bus, `/dev/ttyAMA3` pour les cartes Daly) ne
 > sont pas des périphériques USB : leurs noms sont fixes. Ce paragraphe ne concerne que
 > les adaptateurs USB-RS485 (FTDI, CH340), gardés pour le retour arrière.
 

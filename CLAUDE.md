@@ -181,8 +181,8 @@ Pi5 (192.168.1.141, pi5compute)
   mosquitto-broker (systemd, :1883 + :9001 WS)
     └── bridge unique pi5-nanopi → GX 192.168.1.120:1883
   daly-bms-server (systemd, :8080)
-    ├── RS485 HAT RS485_0 /dev/ttySC0 → 3 ET112 + ATS + PRALRAN
-    ├── RS485 HAT /dev/ttySC1 (Modbus 0x80 + DIP) → 3 BMS via la chaîne des cartes DL-WNT
+    ├── RS485 CH0 /dev/ttyAMA2 → 3 ET112 + ATS + PRALRAN
+    ├── RS485 CH1 /dev/ttyAMA3 (Modbus 0x80 + DIP) → 3 BMS via la chaîne des cartes DL-WNT
     ├── REST API + WebSocket :8080
     ├── PromQL compat (/api/v1/query, /api/v1/query_range) ← Grafana datasource
     ├── MQTT subscribe/publish → 127.0.0.1:1883 (broker local)
@@ -304,7 +304,7 @@ Tout changement HTML → `make build-arm` + redéploiement binaire obligatoire.
 ## 5. INVENTAIRE RS485 & D-BUS PRODUCTION
 
 BMS lus par la **chaîne RS485 des cartes parallèles DL-WNT** (depuis le 03/12/2026) : Pi5
-(HAT RS485 CAN (B), port RS485_1 = `/dev/ttySC1` ; overlays dans `/boot/firmware/config.txt`)
+(boîtier IPCBOX-CM5-A, CH1 = `/dev/ttyAMA3` ; overlays dans `/boot/firmware/config.txt`)
 → WNT-1 → WNT-2 → WNT-3, sans CAN entre les cartes. Modbus RTU 9600 8N1, carte DIP N à
 l'adresse 0x80 + N (`crates/daly-bms-server/src/bms_wnt.rs`, `[bms_can] rs485_port`,
 `interface = ""`). Paramètres, écritures et commandes de la page « Paramétrages BMS » par
@@ -320,7 +320,7 @@ jamais le changer.
 | 2 | BMS-320Ah | `battery.mqtt_2` | `bms/2/venus` | 152 |
 | 3 | BMS-620Ah | `battery.mqtt_3` | `bms/3/venus` | 153 |
 
-Bus RS485 (HAT, port RS485_0 = `/dev/ttySC0`, `[serial] port` ; retour arrière : adaptateur FTDI
+Bus RS485 (boîtier, CH0 = `/dev/ttyAMA2`, `[serial] port` ; retour arrière : adaptateur FTDI
 `/dev/serial/by-id/…BG03CWA2`, resté branché en USB) :
 
 | Addr | Appareil | Type D-Bus | Topic MQTT | Instance |

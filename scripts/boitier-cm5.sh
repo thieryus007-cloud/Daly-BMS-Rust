@@ -3,6 +3,7 @@
 #
 #   sudo boitier-cm5.sh ipcbox [--essai]     réglages de l'IPCBOX-CM5-A ; à lancer juste avant d'éteindre
 #   sudo boitier-cm5.sh hat    [--essai]     réglages du HAT RS485 CAN (B), pour revenir à l'ancien boîtier
+#   sudo boitier-cm5.sh demarrage [--annuler]  ordre de démarrage : heure juste, clé Bluetooth en hci1
 #   sudo boitier-cm5.sh cable | wifi         adresse principale .141 sur le câble ETH0, ou sur le Wi-Fi
 #        boitier-cm5.sh verifier             contrôles, sans rien changer
 #
@@ -73,6 +74,43 @@ P
   [ -n "$RACINE" ] || sync
 }
 
+# Sans pile d'horloge, le CM5 repart d'une date ancienne après une coupure : les programmes qui calculent
+# sur l'heure attendent donc chrony, 90 s au plus. daly-bms n'attend jamais : il parle au GX.
+# La radio interne et la clé USB prennent leur numéro par ordre d'arrivée : btusb n'est chargé qu'après la
+# radio interne, pour garder hci0 = interne et hci1 = clé (matter-gateway désigne la clé par ce nom).
+HEURE="home-rules energy-manager santuario-planificateur santuario-collecteur santuario-musique"
+demarrage() {
+  local s=/etc/systemd/system u
+  if [ "$ESSAI" = --annuler ]; then
+    systemctl disable -q bluetooth-ordre.service chrony-wait.service
+    rm -f /etc/modprobe.d/bluetooth-ordre.conf $s/bluetooth-ordre.service $s/chrony-wait.service.d/delai.conf
+    for u in $HEURE; do rm -f "$s/$u.service.d/heure.conf"; done
+    systemctl daemon-reload; echo "ordre de démarrage d'origine, au prochain redémarrage"; return
+  fi
+  echo "blacklist btusb" > /etc/modprobe.d/bluetooth-ordre.conf
+  cat > $s/bluetooth-ordre.service <<'U'
+[Unit]
+Description=Clé Bluetooth USB chargée après la radio interne (hci0 interne, hci1 clé)
+Before=bluetooth.service ble-gateway.service matter-gateway.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 10 s au plus pour la radio interne, puis 5 s pour la clé ; sans l'une ou l'autre, le démarrage continue.
+ExecStart=/bin/sh -c 'attendre() { i=0; while [ ! -e /sys/class/bluetooth/$1 ] && [ $i -lt $2 ]; do sleep 0.2; i=$((i+1)); done; }; attendre hci0 50; modprobe btusb; attendre hci1 25; exit 0'
+
+[Install]
+WantedBy=multi-user.target
+U
+  mkdir -p $s/chrony-wait.service.d; printf '[Service]\nTimeoutStartSec=90\n' > $s/chrony-wait.service.d/delai.conf
+  for u in $HEURE; do
+    systemctl cat "$u.service" > /dev/null 2>&1 || { echo "absent : $u"; continue; }
+    mkdir -p "$s/$u.service.d"; printf '[Unit]\nWants=time-sync.target\nAfter=time-sync.target\n' > "$s/$u.service.d/heure.conf"
+  done
+  systemctl daemon-reload; systemctl enable -q bluetooth-ordre.service chrony-wait.service
+  echo "ordre de démarrage installé, au prochain redémarrage ; retour : boitier-cm5.sh demarrage --annuler"
+}
+
 # .141 est l'adresse que connaissent les appareils, les écrans et le certificat ; .142 est l'adresse de secours.
 adresses() {
   local cable=$1 wifi=$2 metrique=$3
@@ -119,8 +157,9 @@ P
 
 case "${1:-}" in
   ipcbox | hat) basculer "$1" ;;
+  demarrage) demarrage ;;
   cable) adresses 141 142 50 ;;
   wifi) adresses 142 141 200 ;;
   verifier) set +e; verifier ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac
