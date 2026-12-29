@@ -339,7 +339,7 @@ lisible (« Le Pi5 ne répond pas. ») ; une notification d'essai reçue ; `http
 
 **Lire** : 05 § 6 à 10 ; ecrans/07-securite.md § 8. Maquette : `E.appel`.
 
-**Fini quand** : 05 § 10, point 6 ; un appel manqué laisse une image et une ligne au journal ; couper le
+**Fini quand** : 05 § 10, point 7 ; un appel manqué laisse une image et une ligne au journal ; couper le
 portier du réseau n'empêche rien d'autre.
 
 ---
