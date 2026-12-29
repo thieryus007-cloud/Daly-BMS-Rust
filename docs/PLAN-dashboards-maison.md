@@ -191,7 +191,7 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Accès hors de la maison (Tailscale) | **en service** le 29/12/2026, port 8443 seulement (`dashboards/01-architecture.md` § 19) ; essayé sur l’iPhone de l’utilisateur, Wi-Fi coupé : Accueil affiché, lampe éteinte puis rallumée, confirmée en 1,1 s |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
-Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-douze-mois ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-douze-mois /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`. Couper seulement la météo : `[meteo] source = ""` puis redémarrer.
+Retour à la version précédente : `sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-compteur-coupure /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`. Couper seulement la météo : `[meteo] source = ""` puis redémarrer.
 Retirer seulement une caméra : effacer son bloc `[[camera]]` de `/etc/santuario-maison/config.toml`, puis redémarrer `santuario-maison`.
 Adresse sécurisée seule : `[https] ecoute = ""` puis redémarrer. Certificat à refaire avant le **8 mars 2029** (`dashboards/01-architecture.md` § 16).
 Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = true` dans
