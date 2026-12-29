@@ -14,10 +14,12 @@ mod evenements;
 mod eveil;
 mod historique;
 mod horloge;
+mod https;
 mod journal;
 mod lecteur;
 mod lectures;
 mod mois;
+mod notifications;
 mod pourquoi;
 mod preferences;
 mod reglages;
@@ -26,9 +28,14 @@ mod suivi;
 mod sujets;
 mod synthese;
 mod web;
+mod webpush;
 
+use std::future::IntoFuture;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
+
+use axum::serve::ListenerExt;
 
 /// Commit du binaire : une page ouverte le voit changer et propose de se recharger.
 pub const VERSION: &str = match option_env!("SANTUARIO_COMMIT") {
@@ -85,8 +92,22 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(m.clone().tenir_energie());
     tokio::spawn(lecteur::tenir(m.clone()));
     tokio::spawn(cameras::tenir(m.clone()));
+    notifications::preparer(&m);
+    tokio::spawn(notifications::tenir(m.clone()));
     if mqtt {
         tokio::spawn(eveil::ecouter(m.clone()));
+    }
+    let service = web::routeur(m.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    // Sans certificat, l'adresse simple marche quand même.
+    if !m.config.https.ecoute.is_empty() {
+        match https::ouvrir(&m.config.https).await {
+            Ok((e, a)) => {
+                tracing::info!("écoute sur https://{}", m.config.https.ecoute);
+                drop(m.https.set(a));
+                tokio::spawn(axum::serve(e.tap_io(|_| ()), service.clone()).with_graceful_shutdown(arret()).into_future());
+            }
+            Err(e) => tracing::error!("adresse sécurisée hors service : {e:#}"),
+        }
     }
     // Un flux ouvert ne finit jamais seul : l'arrêt ne l'attend pas plus d'une seconde.
     let delai = async {
@@ -94,7 +115,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
     tokio::select! {
-        r = async { axum::serve(ecoute, web::routeur(m).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(arret()).await } => r?,
+        r = async { axum::serve(ecoute, service).with_graceful_shutdown(arret()).await } => r?,
         _ = delai => {}
     }
     // Les écritures sont transactionnelles : rien à perdre.

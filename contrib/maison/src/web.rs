@@ -9,7 +9,7 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -21,7 +21,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{cameras, evenements, journal, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
+use crate::{cameras, evenements, https, journal, lecteur, lectures, notifications, pourquoi, reglages, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -51,6 +51,10 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/instantane", get(instantane))
         .route("/preferences", get(|State(m): Etat| async move { Json(m.preferences_ou_defaut()) }))
         .route("/preferences/{cle}", put(ecrire_preference))
+        .route("/https", get(https::dire))
+        .route("/notifications", get(notifications::lister).post(notifications::abonner))
+        .route("/notifications/{id}", delete(notifications::desabonner))
+        .route("/notifications/{id}/essai", post(notifications::essayer))
         .route("/commande", post(suivi::commander))
         .route("/commandes", get(suivi::lister))
         .route("/energie/jours", get(lectures::energie_jours))
@@ -69,6 +73,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .nest("/api/v1/maison", api)
         .route("/socle/design-tokens.css", get(|| async { statique("text/css; charset=utf-8", socle::interface::JETONS_CSS.as_bytes()) }))
         .route("/socle/inter.woff2", get(|| async { statique("font/woff2", socle::interface::POLICE_WOFF2) }))
+        .route("/maison.crt", get(https::autorite))
         .fallback(fichier)
         .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(NotForContentType::const_new("multipart/"))))
         .layer(DefaultBodyLimit::max(CORPS_MAX))

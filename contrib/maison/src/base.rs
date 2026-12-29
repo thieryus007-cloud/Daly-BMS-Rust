@@ -20,6 +20,12 @@ CREATE TABLE commande(
   id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, objet TEXT NOT NULL, cle TEXT NOT NULL, valeur TEXT NOT NULL,
   par TEXT NOT NULL, etat TEXT NOT NULL, message TEXT, delai_ms INTEGER);
 CREATE INDEX commande_ts ON commande(ts);
+", "
+CREATE TABLE abonnement(
+  id TEXT PRIMARY KEY, point TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, nom TEXT NOT NULL,
+  cree_ts INTEGER NOT NULL, recu_ts INTEGER) WITHOUT ROWID;
+CREATE TABLE annonce(
+  cle TEXT PRIMARY KEY, depuis INTEGER NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID;
 "];
 
 #[derive(Clone)]

@@ -15,6 +15,8 @@ const CLIENTS_PRIS: &[&str] = &["home-rules", "santuario-collecteur", "santuario
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub http: Http,
+    pub https: Https,
+    pub notifications: Notifications,
     pub donnees: Donnees,
     pub amont: Amonts,
     pub mqtt: Mqtt,
@@ -59,6 +61,21 @@ pub struct Camera {
 pub struct Http {
     pub ecoute: String,
     pub ui: PathBuf,
+}
+
+/// `ecoute` vide : pas d'adresse sécurisée.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Https {
+    pub ecoute: String,
+    pub dossier: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notifications {
+    pub contact: String,
+    pub hotes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -215,6 +232,9 @@ impl Config {
         if !(1..=400).contains(&self.amont.jours_brut) || self.amont.delai_ms < 200 {
             bail!("[amont] jours_brut (1 à 400) ou delai_ms (200 au moins) hors plage");
         }
+        if !self.https.ecoute.is_empty() && self.https.ecoute.parse::<std::net::SocketAddr>().is_err() {
+            bail!("[https] ecoute : adresse invalide « {} »", self.https.ecoute);
+        }
         self.controler_cameras()
     }
 
@@ -274,6 +294,7 @@ mod tests {
         for plus in ["lieu = \"jardin-4\"", "lieu = \"etage-4-chambre-1\"\npiece_privee = true"] {
             assert!(Config::analyser(&camera(plus)).unwrap().controler_regles().is_ok());
         }
+        assert!(refuse("[https]\necoute = \"8443\"").contains("[https]"));
         assert!(essai().controler_regles().is_ok());
         assert!(Config::analyser("[commandes]\nactives = true").unwrap().controler_regles().is_ok());
     }

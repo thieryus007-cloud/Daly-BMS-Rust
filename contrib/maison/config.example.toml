@@ -5,6 +5,14 @@
 ecoute = "0.0.0.0:8100"
 ui = "/usr/local/share/santuario-maison/ui"
 
+[https]                    # seconde adresse, chiffrée ; la première ne change pas (ecrans/13-plus-recherche-telephone.md § 5)
+ecoute = ""                # vide : pas en service ; "0.0.0.0:8443" quand https/certificat.sh a rempli le dossier
+dossier = "/etc/santuario-maison/tls"   # autorite.crt, serveur.crt, serveur.key
+
+[notifications]            # alarmes critiques, vers les téléphones abonnés ; Telegram ne change pas
+contact = "mailto:maison@example.com"   # demandé par la norme, vu du service du navigateur : jamais une vraie adresse
+hotes = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"]
+
 [donnees]
 fichier = "/var/lib/santuario-maison/maison.db"
 jours_commandes = 90

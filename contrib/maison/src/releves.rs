@@ -102,6 +102,9 @@ pub struct Maison {
     pub garde: crate::historique::Garde,
     pub suivi: crate::suivi::Suivi,
     pub cameras: crate::cameras::Cameras,
+    pub notifications: crate::notifications::Notifications,
+    /// Rempli si l'adresse sécurisée est en service.
+    pub https: std::sync::OnceLock<crate::https::Adresse>,
     releve: AtomicBool,
     jour: tokio::sync::Mutex<Option<(i64, JourEnergie)>>,
 }
@@ -144,6 +147,8 @@ impl Maison {
             garde: Default::default(),
             suivi: Default::default(),
             cameras: crate::cameras::Cameras::nouvelles(&config)?,
+            notifications: Default::default(),
+            https: Default::default(),
             releve: AtomicBool::new(false),
             jour: tokio::sync::Mutex::new(None),
             config,

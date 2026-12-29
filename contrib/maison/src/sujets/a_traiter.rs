@@ -65,8 +65,33 @@ fn porteuse(id: &str) -> Option<Source> {
     }
 }
 
+fn a_voir(x: &Value) -> bool {
+    x["acquittee"] != true && x["sommeil"].is_null() && x["masquee_par"].is_null()
+}
+
+/// Alarme critique en cours, pour les notifications.
+#[derive(Debug, PartialEq)]
+pub struct Critique {
+    pub cle: String,
+    pub depuis: i64,
+    pub titre: String,
+    pub detail: String,
+}
+fn en_cours(a: &Amonts) -> impl Iterator<Item = &Value> {
+    a.liste("alertes", "/alarmes").iter().filter(|x| a_voir(x) && x["active"] == true && alarmes::gravite(texte(x, "severite")) == "critique")
+}
+pub fn critique(a: &Amonts) -> bool {
+    en_cours(a).next().is_some()
+}
+pub fn critiques(a: &Amonts, r: &Registre) -> Vec<Critique> {
+    en_cours(a).map(|x| {
+        let detail: Vec<String> = [alarmes::sujet(x, r), alarmes::mesure(a, x).unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
+        Critique { cle: format!("{}:{}", texte(x, "regle"), texte(x, "instance")), depuis: x["depuis_ms"].as_i64().unwrap_or(0), titre: texte(x, "description").into(), detail: detail.join(" · ") }
+    }).collect()
+}
+
 fn des_alarmes<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
-    a.liste("alertes", "/alarmes").iter().filter(|x| x["acquittee"] != true && x["sommeil"].is_null() && x["masquee_par"].is_null()).map(move |x| {
+    a.liste("alertes", "/alarmes").iter().filter(|x| a_voir(x)).map(move |x| {
         let (regle, instance) = (texte(x, "regle"), texte(x, "instance"));
         let revenue = if x["active"] == false { "revenue à la normale" } else { "" };
         let detail: Vec<String> = [alarmes::sujet(x, r), alarmes::mesure(a, x).unwrap_or_default(), revenue.into()].into_iter().filter(|t| !t.is_empty()).collect();
