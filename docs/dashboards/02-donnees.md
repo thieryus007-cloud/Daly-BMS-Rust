@@ -83,7 +83,7 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 | Genre (`Objet.genre`) | Objets | Icône lucide | Marche | Arrêt |
 |---|---|---|---|---|
 | `lampe` | matter 2, 6, 7, 18, 19, 26 | `lightbulb` (matter:26 : `moon`) | « 82 % · 2 700 K » | « Éteinte » |
-| `prise` | matter 3, 8, 21, 22, 23, 24, 25 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
+| `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
 | `presence` | matter 4, 9 à 17 | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
 | `climat` | matter 20, 30, 31 | `thermometer` | « 14,8 °C · 70 % » | — |
 | `bouton` | matter 5, 27, 28, 29 | `disc-3` (matter:5 : `circle-dot`) | « Dernier geste 18:07 » | — |
@@ -211,7 +211,7 @@ de mouvement ; nom du registre coupé à 14 caractères, sur un mot entier.
 
 ---
 
-## 4. Les 62 appareils
+## 4. Les 63 appareils
 
 Tous figurent dans l'écran Appareils ; la dernière colonne donne les autres écrans.
 **A** Accueil, **É** Énergie, **P** Pièces, **C** Confort, **L** Lumières, **S** Sécurité,
@@ -237,6 +237,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `matter:10` | Présence-cuisine2 | présence | Cuisine 2 | | P S |
 | `matter:19` | KAJPLATS Cuisine (jamais vue) | lampe | Cuisine 2 | `on`, `brightness_pct`, `color_temp_k` | P L |
 | `matter:25` | P3 congélateur, **protégé** | prise | Congélateur P3 | jamais d'arrêt | P É S |
+| `matter:32` | Cuisine-Induction, plaque à induction | prise | Plaque | | P É |
 | `matter:11` | Présence-salle-de-bain-2 | présence | Bain 2 | | P S |
 | `matter:7` | Éclairage SDB2 | lampe | Bain 2 | `on`, `brightness_pct`, `color_temp_k` | P L A |
 | `matter:28` | Molette B2 (vert) | bouton | Molette B2 | | P |
@@ -438,7 +439,7 @@ chargeurs, décalage des relevés). La maison est 100 % hors réseau : il n'exis
 |---|---|---|
 | `eau` | `P:lg:chauffe-eau/power_w` | agrégat `eau_kwh` |
 | `clim` | `P:toshiba:budget/power_w` | `clim_kwh` |
-| `electro` | `P:matter:3/power_w` + `P:matter:21/power_w` | `electro_kwh` |
+| `electro` | `P:matter:3/power_w` + `P:matter:21/power_w` + `P:matter:32/power_w` | `electro_kwh` |
 | `froid` | `P:matter:8/power_w` + `P:matter:25/power_w` | `froid_kwh` |
 | `autres` | maison − somme des quatre, jamais sous 0 | `autres_kwh` |
 
@@ -490,7 +491,7 @@ chaque requête s'évalue à minuit local du lendemain (`time=`). Requêtes vali
 | `decharge_kwh` | −`avg_over_time(clamp_max(venus_shunt_power_w,0)[Ds:60s])` × D / 3 600 000 | mesurée |
 | `eau_kwh` | `increase(tasmota_energy_total_kwh{id="6"}[Ds])` | mesurée |
 | `clim_kwh` | `increase(tasmota_energy_total_kwh{id="1"}[Ds])` | mesurée |
-| `electro_kwh` | différences de `energy_kwh` de `matter:3` et `matter:21` | mesurée |
+| `electro_kwh` | différences de `energy_kwh` de `matter:3`, `matter:21` et `matter:32` | mesurée |
 | `froid_kwh` | différences de `energy_kwh` de `matter:8` et `matter:25` | mesurée |
 | `autres_kwh` | `maison_kwh` − les quatre usages (absent = 0), jamais sous 0 | estimée |
 | `micro_kwh` | `avg_over_time(pvinv_power_w[Ds])` × D / 3 600 000 | mesurée |
@@ -760,7 +761,7 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 | Appareil | Source | Construction de la chaîne |
 |---|---|---|
 | clim, eau, DEYE | `HR:/api/v1/socle/traces?appareil=toshiba:Shorai-32#/contexte` | décision de home-rules, décision d'energy-manager, commande, relecture (ecrans/06-appareils.md § 5) |
-| lampe, prise, enceinte | `HR:/api/historique` (dernier changement), puis `HR:/api/journal?debut=&fin=` autour de lui | la plus proche entrée dont `actions[]` contient l'objet avec `decision = "envoyee"` ; le déclencheur donne la phrase |
+| lampe, prise, enceinte | `HR:/api/historique?objet=matter:2&cle=on&limite=1` (dernier changement), puis `HR:/api/journal?limite=100` borné par `debut` et `fin` autour de lui | la plus proche entrée dont `actions[]` contient l'objet avec `decision = "envoyee"` ; le déclencheur donne la phrase |
 | commande depuis ces écrans | table `commande` du service | « Allumée depuis l’écran Chambre 1. » |
 
 Le collecteur n'enregistre **aucun événement pour les lampes et les prises Matter** : sans entrée du

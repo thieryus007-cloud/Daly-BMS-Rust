@@ -21,7 +21,7 @@ import { ecrire } from './valeurs';
 const watts = (v: number) => (v >= 1000 ? `${nombre(v / 1000, v % 1000 ? 1 : 0)} kW` : `${nombre(v, v % 1 ? 1 : 0)} W`);
 /** Énergie du jour d'un appareil dans les agrégats du service ; `null` : il n'y est pas. */
 export const cleEnergie = (o: Objet): string | null => (o.id === 'lg:chauffe-eau' ? 'eau_kwh' : o.id === 'toshiba:budget' ? 'clim_kwh' : /^matter:/.test(o.id) && o.genre === 'prise' ? `obj:${o.id}_kwh` : null);
-const couleurDe = (o: Objet) => (o.id === 'lg:chauffe-eau' ? '--m-eau' : o.id === 'toshiba:budget' ? '--m-clim' : ['matter:8', 'matter:25'].includes(o.id) ? '--m-froid' : ['matter:3', 'matter:21'].includes(o.id) ? '--m-electro' : '--m-autres');
+const couleurDe = (o: Objet) => (o.id === 'lg:chauffe-eau' ? '--m-eau' : o.id === 'toshiba:budget' ? '--m-clim' : ['matter:8', 'matter:25'].includes(o.id) ? '--m-froid' : ['matter:3', 'matter:21', 'matter:32'].includes(o.id) ? '--m-electro' : '--m-autres');
 
 /** Puissance maintenant, énergie d'aujourd'hui et d'hier, courbe de 24 h ou barres de 7 jours. */
 const PERIODES = [['jour', '24 h'], ['semaine', '7 jours']] as const;

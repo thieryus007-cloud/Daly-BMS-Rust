@@ -44,7 +44,7 @@ fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Ener
 
     // Une prise absente ou périmée compte pour 0.
     let somme = |objets: &[&str]| objets.iter().filter_map(|o| nombre(p, o, "power_w")).reduce(|a, b| a + b);
-    let connus = [somme(&["lg:chauffe-eau"]), somme(&["toshiba:budget"]), somme(&["matter:3", "matter:21"]), somme(&["matter:8", "matter:25"])];
+    let connus = [somme(&["lg:chauffe-eau"]), somme(&["toshiba:budget"]), somme(&["matter:3", "matter:21", "matter:32"]), somme(&["matter:8", "matter:25"])];
     let autres = maison.map(|m| calcul::autres(m, &connus));
     let usages: Vec<Value> = ["eau", "clim", "electro", "froid", "autres"].iter().zip(connus.into_iter().chain([autres]))
         .map(|(id, w)| json!({"id": id, "w": w.map(entier), "jour_kwh": jour(&format!("{id}_kwh"))})).collect();

@@ -25,7 +25,7 @@ const ICONES: Record<Genre, string> = {
 };
 /** Appareils qui ont leur propre icône (02-donnees.md § 2). */
 const PROPRES: Record<string, string> = {
-  'matter:26': 'moon', 'matter:3': 'washing-machine', 'matter:21': 'coffee', 'matter:8': 'refrigerator', 'matter:25': 'refrigerator', 'matter:5': 'circle-dot', 'toshiba:budget': 'gauge',
+  'matter:26': 'moon', 'matter:3': 'washing-machine', 'matter:21': 'coffee', 'matter:32': 'cooking-pot', 'matter:8': 'refrigerator', 'matter:25': 'refrigerator', 'matter:5': 'circle-dot', 'toshiba:budget': 'gauge',
 };
 const CLIM: Record<string, [verbe: string, icone: string, couleur: string]> = {
   heat: ['Chauffe', 'flame', '--m-chaud'], cool: ['Refroidit', 'snowflake', '--m-frais'], dry: ['Assèche', 'droplet', '--m-frais'], fan_only: ['Ventile', 'fan', '--s-proc-marche'],
