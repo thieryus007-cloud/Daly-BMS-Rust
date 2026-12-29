@@ -23,7 +23,7 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   await page.evaluate(async () => { for (const t of ['Fort', '75 %', '3']) { [...document.querySelectorAll('.feuille button')].find(b => b.textContent === t).click(); await new Promise(f => setTimeout(f, 60)); } });
   await texte(page, 'En manuel jusqu’à 00:00');
   assert.equal(envoyees().length, 2); assert.deepEqual(JSON.parse(envoyees()[1].split(' ')[1]), { fan: 'medium', power_level: 75, preset: 'hi_power' }); oublier();
-  await page.locator('::-p-text(Dernières commandes)').click(); await texte(page, 'Fort, 75 %, ventilation 3'); await texte(page, 'confirmée en');
+  await page.locator('::-p-text(Dernières commandes)').click(); await texte(page, 'Fort, 75 %, ventilation 3\\s+confirmée en');
 
   // Refusé : dit, avec un nouvel essai.
   amont.obeir({ refus: { 'toshiba:Shorai-31': 'unité hors ligne' } }); await bouton('Éco'); await texte(page, 'unité hors ligne'); amont.obeir(); oublier(); await bouton('Réessayer'); await page.waitForFunction(() => !document.querySelector('.feuille .echec-ligne'), { timeout: 5000 });

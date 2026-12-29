@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as tcp } from 'node:net';
 import { pathToFileURL } from 'node:url';
+import { bibliotheque } from './musique.mjs';
 import { RETENUS, vecu } from './vecu.mjs';
 
 export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
@@ -92,7 +93,7 @@ export async function demarrer(nom, ports = PORTS) {
   const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
   const routes = {
     hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
-      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
+      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', ...bibliotheque(jeu), '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
     daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/alerts/rules': 'regles_alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
       ...Object.fromEntries([1, 2, 3].map(n => [`/api/v1/bms/${n}/status`, frais(`bms${n}`)])), '/api/v1/venus/mppt': frais('mppt'), '/api/v1/venus/inverter': frais('multiplus'), '/api/v1/venus/inverter-rs': frais('rs'),
       '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly'), '/api/v1/toshiba': 'toshiba', '/api/v1/toshiba/rules': frais('toshiba_regles') },
@@ -112,8 +113,9 @@ export async function demarrer(nom, ports = PORTS) {
     }]],
     // Enceinte : l'état part aussitôt dans le flux ouvert.
     [/^\/musique\/api\/v1\/musique\/lecteur\/(\w+)$/, ([, action], corps) => ['musique:enceinte', () => {
+      const lance = { titre: { ...jeu.docs.lecteur.titre, id: 3, titre: 'Titre lancé', pochette: false }, position_ms: 0, duree_ms: 180000, etat: 'lecture' };
       const l = jeu.docs.lecteur, suite = { id: 2, titre: 'Deuxième titre', artiste: 'Artiste', album: 'Album', pochette: true, favori: false };
-      Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 } }[action]);
+      Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 }, jouer: lance }[action]);
       pilote.changer({ point: 'musique:enceinte/lecture', valeur: l.etat === 'lecture' }); pilote.changer({ point: 'musique:enceinte/volume', valeur: l.volume }); pilote.jouer();
     }]],
     // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.

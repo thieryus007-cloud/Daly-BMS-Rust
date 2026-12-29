@@ -15,7 +15,7 @@ export default async ({ amont, service, ouvrir, texte, dire, assert }) => {
 
   // Quatre origines : un bouton, une présence, un écran, la main.
   const net = async o => (await demander(o)).dits;
-  assert.deepEqual((await net('matter:2')).slice(0, 2), ['Bouton ch. 1 : un appui.', 'L’automatisme « Bouton double de la chambre » l’a demandé.']); assert.match((await net('matter:18'))[0], /^(Quelqu’un est entré|Plus personne) : Bain 3\.$/);
+  assert.deepEqual((await net('matter:2')).slice(0, 2), ['Bouton ch. 1 : un appui.', 'L’automatisme « Bouton de la chambre 1 » l’a demandé.']); assert.match((await net('matter:18'))[0], /^(Quelqu’un est entré|Plus personne) : Bain 3\.$/);
   const main = await demander('matter:6'); assert.match(main.note, /à la main ou par un appareil Matter/); assert.equal(main.etapes.length, 1);
   const page = await ouvrir('/lumieres?appareil=matter:26'); await texte(page, 'Pourquoi est-elle allumée \\?'); await page.click('.feuille [role="switch"]');
   await texte(page, 'Pourquoi est-elle éteinte \\?'); await texte(page, 'Éteinte depuis l’écran Lumières\\.'); await texte(page, 'La lampe a répondu en \\d,\\d s\\.');

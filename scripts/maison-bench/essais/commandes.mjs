@@ -43,7 +43,7 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   await page.goto(`${service.base}/lumieres?appareil=matter:26`); await texte(page, 'Automatismes liés'); await texte(page, 'Historique');
   await page.click('.feuille [aria-label^="bleu, 240"]'); await texte(page, '%\\s*·\\s*bleu'); await page.click('.feuille .segments.choix button:first-child'); await page.waitForFunction(() => /2.700.K, blanc chaud/.test(document.querySelector('.feuille').innerText), { timeout: 4000 });
   assert.deepEqual(envoyees(), ['26 {"action":"color","hue":240,"saturation":80}', '26 {"action":"color_temp","value":2700}']); oublier();
-  await page.click('.feuille .liste [role="switch"]'); await texte(page, 'le capteur n’allume plus cette lampe'); assert.deepEqual(envoyees().map(x => x.split(' ')[0]), ['/api/automatismes/veilleuse-nanoleaf/etat']); await pause(400);
+  await page.click('.feuille .liste [role="switch"]'); await texte(page, 'En pause, '); assert.deepEqual(envoyees().map(x => x.split(' ')[0]), ['/api/automatismes/veilleuse-nanoleaf/etat']); await pause(400);
   await page.click('.feuille .liste [role="switch"]'); await page.waitForFunction(() => !/n’allume plus/.test(document.querySelector('.feuille').innerText), { timeout: 5000 }); oublier();
   await page.locator('::-p-text(Dernières commandes)').click(); await texte(page, 'Teinte 2 700 K'); await texte(page, 'confirmée en'); await texte(page, 'page /lumieres');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !location.search && !document.querySelector('.feuille'), { timeout: 2000 });
