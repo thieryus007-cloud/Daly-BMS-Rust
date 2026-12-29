@@ -74,7 +74,7 @@ Relevé par les annonces du réseau (mDNS), sans rien demander aux appareils.
 
 | | Constat |
 |---|---|
-| Appareils dans l'application | 28. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
+| Appareils dans l'application | 31, dont 26 répondent. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
 | Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17 et 20 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
 | Jamais dans Home Assistant | nœuds 21 à 32 |
 | **Dans Home Assistant, pas dans l'application** | **deux** : son nœud 20 (alimenté : lampe ou prise) et son nœud 43 (sur pile : sans doute le MYGGBETT, contact de porte). La Maison d'Apple les a aussi |
