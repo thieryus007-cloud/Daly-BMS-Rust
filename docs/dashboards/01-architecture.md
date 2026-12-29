@@ -349,7 +349,8 @@ sequenceDiagram
 - **Points propres au service** : `champ:273/power_w` (273, 288, 290, 291, 292) lit
   `venus_mppt_power_w{instance="273"}` ; `dehors/temperature_c` lit `venus_temp_c`.
 - **Trou** : `null`, jamais relié par un trait.
-- **Limite** : `debut` au plus `jours_brut` en arrière. PromQL choisit sa table selon la fenêtre de
+- **Limite** : `debut` au plus `jours_brut` en arrière, ou 14 jours si aucun des points n'a de série (journal de
+  la maison). PromQL choisit sa table selon la fenêtre de
   la fonction : au-delà de la rétention brute, ces requêtes ne rendent rien. Les vues longues
   viennent des agrégats (§ 9), jamais d'ici.
 - Réponse gardée 60 s par requête identique.

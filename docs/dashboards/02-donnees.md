@@ -151,7 +151,7 @@ Raison (`EM:/api/rules-status#/water_heater/rule/reason`), affichée en phrase :
 | Valeur | Libellé |
 |---|---|
 | chargeur `Off` / `Bulk` / `Absorption` / `Float` / `Storage` / `Equalize` / `Fault` | Arrêté / Charge / Absorption / Maintien / Stockage / Égalisation / Défaut |
-| chargeur `External control` | Piloté par le Cerbo |
+| chargeur `External control`, `State 252` | Piloté par le Cerbo |
 | onduleur `Inverting` / `Off` / `Fault` | Alimente la maison / Arrêté / Défaut |
 | onduleur `Passthru` / `Bulk` / `Absorption` / `Float` | Passe le réseau / Charge / Absorption / Maintien |
 | défaut de l'Inverter RS `HighTemperature` / `HighVoltage` / `LowVoltage` / `LowSoc` | Température haute / Tension de batterie haute / Tension de batterie basse / Batterie trop basse |
@@ -590,7 +590,10 @@ le service (l'amont date le dernier message) ; au démarrage, celui du dernier m
 ### `alarmes`
 
 `D:/api/v1/alerts/etat#/resume` et `D:/api/v1/alerts/etat#/alarmes`. `gravite` : § 2 ; `depuis` =
-`depuis_ms` ; `origine` = `BMS` ou `Mesures`. `instance` est transmise telle quelle : il faut la
+`depuis_ms` ; `origine` = `BMS` ou `Mesures`. `mesure` : la valeur dans l'unité de la règle (« 84 mV »),
+d'après `D:/api/v1/alerts/rules` (`expr` ou `condition.unit`), relu toutes les 10 min. `sujet` : l'appareil que
+les étiquettes désignent (« Batterie 360 Ah »), à défaut les étiquettes ; `objet` : son identifiant. Liste triée :
+gravité, puis la plus récente. `instance` est transmise telle quelle : il faut la
 rendre à l'identique pour acquitter.
 
 ### `batteries`
@@ -680,7 +683,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 |---|---|
 | `temperature_c`, `cible_c`, `mode` | `EM:/api/rules-status#/water_heater/current_temp_c`, `target_temp_c`, `mode` |
 | `puissance_w`, `jour_kwh`, `relais_ferme` | `P:lg:chauffe-eau/power_w`, `P:lg:chauffe-eau/energie_jour_kwh`, `P:lg:chauffe-eau/relais` |
-| `raison` (texte amont), `repli` | `EM:/api/rules-status#/water_heater/rule/reason` ; `EM:/api/rules-status#/water_heater/rule/fallback` non nul |
+| `raison` (phrase du § 2, prête à afficher ; `créneau du plan` : « C’est le moment choisi par le plan. »), `repli` | `EM:/api/rules-status#/water_heater/rule/reason` ; `EM:/api/rules-status#/water_heater/rule/fallback` non nul |
 | `soc_min_pct`, `irradiance_min_wm2`, `plafond_c` | `EM:/api/rules-status#/water_heater/soc_min_pct`, `EM:/api/rules-status#/water_heater/irradiance_min_wm2`, `EM:/api/rules-status#/water_heater/temp_max_c` |
 | `prochain` | premier créneau de `plan.chauffe` qui n'est pas fini ; `null` si le plan a plus de 2 h |
 | `lu_ts` | `EM:/api/rules-status#/water_heater/last_read_ts` |
@@ -703,7 +706,8 @@ recale à chaque message. `etat` amont « arrêt » et « chargement » : `arret
 
 Abonnements `santuario/remootio/garage/state`, `santuario/remootio/garage/availability`,
 `santuario/remootio/bridge/availability`. `injoignable` si l'un des deux « availability » n'est pas
-`online` ; sinon `pret`. La position de la porte n'est pas mesurée : l'écran ne dit jamais « ouverte »
+`online` ; `inconnu` tant que le boîtier n'a rien dit ; sinon `pret`. `dernier` : `ts` du dernier état reçu.
+Un seul boîtier tient la porte et la gâche. La position de la porte n'est pas mesurée : l'écran ne dit jamais « ouverte »
 ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 
 ### `systeme`
@@ -756,8 +760,8 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 | Appareil | Source | Construction de la chaîne |
 |---|---|---|
 | clim, eau, DEYE | `HR:/api/v1/socle/traces?appareil=toshiba:Shorai-32#/contexte` | décision de home-rules, décision d'energy-manager, commande, relecture (ecrans/06-appareils.md § 5) |
-| lampe, prise, enceinte | `HR:/api/journal?limite=400` | dernière entrée dont `actions[]` contient l'objet avec `decision = "envoyee"` ; le déclencheur donne la phrase |
-| commande depuis ces écrans | table `commande` du service | « Allumée depuis la page Chambre 1. » |
+| lampe, prise, enceinte | `HR:/api/historique` (dernier changement), puis `HR:/api/journal?debut=&fin=` autour de lui | la plus proche entrée dont `actions[]` contient l'objet avec `decision = "envoyee"` ; le déclencheur donne la phrase |
+| commande depuis ces écrans | table `commande` du service | « Allumée depuis l’écran Chambre 1. » |
 
 Le collecteur n'enregistre **aucun événement pour les lampes et les prises Matter** : sans entrée du
 journal ni commande, la réponse est « Allumée à la main ou par un appareil Matter. L’origine n’est pas
@@ -765,13 +769,13 @@ enregistrée. », jamais une supposition.
 
 | Déclencheur du journal | Phrase |
 |---|---|
-| `evenement`, `geste = appui` | « Bouton de la chambre 1. » (nom de `objet_id`) |
-| `double_appui`, `appui_long` | « Double appui sur la molette B2. », « Appui long sur la molette B2. » |
-| `rotation_horaire`, `rotation_antihoraire` | « Molette B2 tournée. » |
-| `etat`, `cle = occupied`, `valeur` vrai / faux | « Quelqu’un est entré. » / « Plus personne depuis {durée}. » |
+| `evenement`, `geste = appui` | « Bouton ch. 1 : un appui. » (nom court de `objet_id`) |
+| `double_appui`, `appui_long` | « Molette B2 : double appui. », « Molette B2 : appui long. » |
+| `rotation_horaire`, `rotation_antihoraire` | « Molette B2 : tournée. » |
+| `etat`, `cle = occupied`, `valeur` vrai / faux | « Quelqu’un est entré : Bain 2. » / « Plus personne : Bain 2. » |
 | `heure`, `soleil` | « Heure prévue : 23:30. », « Coucher du soleil. » |
-| `programme`, `table`, `decision`, `consigne` | « Le programme {nom} l’a demandé. » |
-| autre | « L’automatisme {nom} l’a demandé. » |
+| `programme`, `table`, `decision`, `consigne` | « Le programme « {nom} » l’a demandé. », sans déclencheur |
+| autre | après la phrase du déclencheur : « L’automatisme « {nom} » l’a demandé. » |
 
 ---
 

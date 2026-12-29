@@ -62,8 +62,7 @@ Avant le lot 9, la carte Caméras n'existe pas : aucun cadre vide, aucun « bien
 |---|---|
 | Capteurs de porte (séjour 1, chambre 2) | « Calme depuis 09:12 », « A bougé à 11:42 ». Le capteur mesure un mouvement, pas une position |
 | Capteur E818 | même règle |
-| Garage | « Boîtier injoignable depuis le 15/07 » ; `pret` : « Prêt » et « Position non mesurée » |
-| Gâche | idem |
+| Garage et gâche | un seul boîtier : muet, une seule tuile, « Boîtier injoignable depuis le 15/07 » ; `pret` : deux tuiles, « Prêt · position non mesurée » |
 
 Aucune commande de porte tant que le préalable de `05-cameras-portier.md` § 6 n'est pas rempli
 (`acces.commande` faux). Ensuite : `Verrou` (04 § 4), jamais un simple bouton.
@@ -73,13 +72,14 @@ Aucune commande de porte tant que le préalable de `05-cameras-portier.md` § 6 
 ## 5. Cette nuit
 
 De 23:00 à 06:30, visible de 05:00 à 12:00 : « 3 passages cette nuit : cuisine 3 à 02:14, escalier 3 à
-02:12 et 02:20. » ; « Aucun passage cette nuit. » Fonction pure `nuit(series, jour)`.
+02:12 et 02:20. » ; « Aucun passage cette nuit. » Au-delà de trois passages d'un même capteur : « bain 2 (5 fois) ». Fonctions pures
+`bornesNuit` et `phraseNuit`.
 
 ---
 
 ## 6. Toujours alimentés
 
-Frigo 3 et Congélateur P3 : puissance, « Dernier démarrage 18:52 » (dernier passage au-dessus de 20 W),
+Frigo 3 et Congélateur P3 : puissance, « Dernier démarrage 18:52 » (dernière montée au-dessus de 20 W),
 courbe 24 h. Injoignable ou sans courant : la tuile prend l'aspect de l'alarme correspondante si elle
 existe dans `alarmes`. L'écran ne crée pas d'alarme lui-même.
 

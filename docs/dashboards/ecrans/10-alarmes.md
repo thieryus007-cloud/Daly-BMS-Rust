@@ -24,17 +24,17 @@ existante (`:8080/dashboard/alerts`). Cet écran les lit et transmet « J’ai v
 | Terminées | revenues à la normale et acquittées, 7 jours | — |
 
 - Section vide : absente. Tout vide : « Aucune alarme. » et « La dernière date de lun. 18:20. »
-- « Terminées » : `GET /evenements?types=alarme_declenchee,alarme_resolue`, regroupées par règle et
-  instance : « Batterie basse · 47 min · hier 02:10 ».
+- « Terminées » : `GET /evenements?types=alarme_declenchee,alarme_resolue`, une ligne par nom, 20 au plus :
+  « Batterie basse · 47 min · hier 02:10 », « Écart de cellules · 4 fois · hier 02:10 ».
 - Pied : « Règles et indicateurs » vers `:8080/dashboard/alerts#indicateurs`.
 
 ---
 
 ## 2. Un élément
 
-Icône et barre de gravité, `description`, valeur (« 18 % »), « depuis 47 min », origine en petit (« BMS »,
-« Mesures »). Appui : déplie les étiquettes lisibles, la règle, et, si l'objet est reconnu dans
-`instance`, un lien vers sa feuille.
+Icône et barre de gravité, `description`, ce qu'elle concerne et sa valeur (« Batterie 360 Ah · 84 mV »),
+« depuis 47 min ». Appui sur le titre : déplie la règle, l'origine (« BMS », « Mesures ») et, si l'objet est
+reconnu, un lien vers sa feuille.
 
 - `critique` : bouton plein. `haute` : contour. Jamais plus de deux boutons visibles, le reste dans un
   menu.
@@ -47,7 +47,7 @@ Icône et barre de gravité, `description`, valeur (« 18 % »), « depuis 47 mi
 
 - **Pastille** sur « Alarmes » (rail) et « Plus » (téléphone) : `resume.a_traiter` ; couleur critique si
   `critiques_a_traiter` > 0.
-- **Bandeau** sous le titre de chaque écran, seulement pour une alarme critique non vue : texte, « Voir »,
+- **Bandeau** sous le titre de chaque écran (sauf l'Accueil et Alarmes, qui la montrent déjà), seulement pour une alarme critique non vue : texte, « Voir »,
   « J’ai vu ». Une seule ligne ; plusieurs critiques : « 2 alarmes critiques ».
 - **Annonce** : `aria-live` à l'apparition d'une critique, une fois.
 - **Aucun son, aucun clignotement.** Telegram et, au lot 10, les notifications du téléphone préviennent

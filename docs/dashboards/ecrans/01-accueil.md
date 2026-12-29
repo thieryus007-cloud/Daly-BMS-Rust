@@ -54,7 +54,9 @@ Une ligne : icône et barre de la gravité (02 § 2), titre, détail, âge (« d
 - `ATraiter.id` porte l'objet : `alarme:<regle>:<instance>`, `pause:<automatisme ou objet>`,
   `injoignable:<objet>`, `pile:<objet>`, `source:<nom>`. La commande d'une alarme prend cet identifiant
   pour `objet` : chaque ligne garde ainsi son propre état d'envoi.
-- Avant le lot 5, seul « Voir » s'affiche ; `lien` mène alors à la page Alertes existante.
+- « Voir » ouvre la feuille de l'appareil (`objet`), à défaut `lien`. Pour une alarme, le titre de la carte
+  mène déjà à l'écran Alarmes : jamais plus de deux boutons par ligne.
+- « Plus tard » : les trois durées s'affichent à sa place, sur la ligne. Un refus se dit sur la ligne.
 - « J’ai vu » n'arrête pas l'alarme : la ligne quitte la carte, l'alarme reste dans l'écran Alarmes
   tant qu'elle est active.
 - Élément `critique` : bouton « J’ai vu » plein ; ailleurs, contour.

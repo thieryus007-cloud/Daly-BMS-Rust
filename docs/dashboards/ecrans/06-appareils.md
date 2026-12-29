@@ -107,16 +107,17 @@ Source : `HR:/api/v1/socle/traces?appareil=toshiba:Shorai-32#/contexte`.
 | Étape | Donnée | Phrase |
 |---|---|---|
 | mesure | `decision_regle.donnees.room_temp_c` | « La pièce était à 15,0 °C. » |
-| décision | `decision_home_rules.donnees.raison` | « Le programme Shorai-32 a décidé : relance sous 16 °C, jusqu’à 18 °C. » |
+| décision | `decision_home_rules.donnees.raison` | « L’automatisme a décidé : créneau de 00:00, relance sous 16 °C, jusqu’à 18 °C. » |
 | demande | `decision_home_rules.donnees.valeur` | « Demandé : chauffage Éco 50 %, 20 °C. » |
 | budget | `decision_regle.donnees.avg15_w`, `budget_w` | « Unité extérieure : 493 W en moyenne, pour 900 W permis. » |
-| délestage | `decision_regle.donnees.shed` vrai | « Mise en attente : le budget était atteint. » |
-| suspension | `decision_regle.donnees.suspended` | « Réglage manuel en cours, jusqu’au prochain créneau. » |
+| délestage | `shed` vrai dans le plus récent de `etat_regle` et `decision_regle` | « Mise en attente : le budget était atteint. » |
+| suspension | `suspended`, `until`, même source | « Réglage manuel en cours, jusqu’au créneau de 00:00. » ; `manual` : « …, sans fin prévue. » |
 | commande | `commande.donnees.charge` | « Commande envoyée : consigne 20 °C. » |
 | relecture | `relecture.donnees.conforme`, `delai_ms` | « Le climatiseur a confirmé en 0,6 s. » ; « Le climatiseur n’a pas confirmé. » |
-| changement | `changement` de moins de 24 h | « Réglage changé hier 18:20, page Toshiba : consigne du créneau de 00:00, de 19 à 20 °C. » |
+| changement | `changement` de moins de 24 h | « Réglage changé depuis la page Toshiba : créneau 00:00 : consigne : 19 → 20. » |
 
-- Étapes triées par heure ; heure de chacune à droite.
+- Étapes triées par heure ; heure de chacune à droite. Contexte demandé à un instant (`instant`, une minute de
+  marge) : il rend ce qui valait alors.
 - `raison` amont : retirer « (nom-du-programme) » et les mots `on`, `off`, `en relance`, garder le reste.
 - Eau chaude : la raison passe par la table du § 2 de 02-donnees.md. Contexte vide après un redémarrage :
   une seule étape, tirée de `eau.raison`.
@@ -125,18 +126,22 @@ Source : `HR:/api/v1/socle/traces?appareil=toshiba:Shorai-32#/contexte`.
 
 ### Lampes, prises, enceinte
 
-1. La commande la plus récente de la table `commande` du service, confirmée, pour cet objet.
-2. L'entrée la plus récente de `HR:/api/journal?limite=400` dont `actions[]` contient l'objet avec
+1. Le dernier changement d'état avant l'instant : `HR:/api/historique?objet=&cle=on&fin=&limite=1`
+   (`lecture` pour l'enceinte).
+2. Autour de ce changement, de 10 s avant à 2 s après : les commandes de ces écrans (table `commande`, sauf
+   refusées) et les entrées de `HR:/api/journal` dont `actions[]` contient l'objet avec
    `decision = "envoyee"`.
-3. La plus récente des deux, si elle précède le changement d'état de moins de 10 s, donne la phrase
-   (tableau de 02 § 9). Sinon : « Allumée à la main ou par un appareil Matter. L’origine n’est pas
-   enregistrée. » (`note`).
+3. La plus récente des deux est la cause (phrases : tableau de 02 § 9), puis « La lampe a répondu en 0,4 s. »
+   Sinon : « Allumée à la main ou par un appareil Matter. L’origine n’est pas enregistrée. » (`note`).
 
 ### À l'écran
 
 - `question` accordée au genre et à l'état : « Pourquoi chauffe-t-elle ? », « Pourquoi est-elle
   arrêtée ? », « Pourquoi l’eau ne chauffe-t-elle pas ? », « Pourquoi est-elle allumée ? ».
-- Composant `Pourquoi` (04 § 5) ; `note` en dernier, atténuée.
+- Composant `Pourquoi` (04 § 5) dans les feuilles des climatiseurs, de l'eau, des lampes, des prises, de
+  l'enceinte et de `deye:relais` ; `note` en dernier, atténuée.
+- Un moment passé : « Pourquoi était-elle arrêtée à 03:00 ? », « … à 03:00 le 24/12 ? ». Rien de gardé : « La
+  maison n’a pas gardé de trace pour ce moment. »
 - « À un autre moment » : champ date et heure (30 jours en arrière) ; répond à « Pourquoi Shorai-32
   était-elle arrêtée à 03:00 ? ».
 - Lien « Voir la trace complète » vers la chronologie existante de l'appareil (`objet.page`).
