@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { commandes, useActives, useCommande, useMaintenant, useObjet, usePoints } from '../crochets';
 import { pourcent } from '../format';
 import { couleurLampe, LUS, permis, presenter } from '../presenter';
-import { useRoute } from '../routes';
+import { FEUILLES, useRoute, type NomFeuille } from '../routes';
 import type { Objet } from '../types';
 import { Glisse } from './Glisse';
 import { Icone } from './Icone';
@@ -13,9 +13,9 @@ import { TuileVue } from './TuileVue';
 const Fenetre = lazy(() => import('./Fenetre').then((m) => ({ default: m.Fenetre })));
 
 /** Adresse de la feuille d'un appareil, d'un automatisme ou de ses réglages : une seule est ouverte à la fois. */
-export function useVersFeuille(): (id: string, feuille?: 'appareil' | 'reglages' | 'automatisme') => string {
+export function useVersFeuille(): (id: string, feuille?: NomFeuille) => string {
   const { chemin, parametres } = useRoute();
-  return (id, feuille = 'appareil') => { const q = new URLSearchParams(parametres); ['appareil', 'reglages', 'automatisme'].forEach((x) => q.delete(x)); q.set(feuille, id); return `${chemin}?${q}`; };
+  return (id, feuille = 'appareil') => { const q = new URLSearchParams(parametres); FEUILLES.forEach((x) => q.delete(x)); q.set(feuille, id); return `${chemin}?${q}`; };
 }
 
 /** Marche et arrêt d'un appareil ; le lave-linge en plein cycle demande d'abord. */

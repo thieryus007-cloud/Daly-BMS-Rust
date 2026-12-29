@@ -14,6 +14,7 @@ import { useLecture } from '../../lecture';
 import { Lien, pageExistante } from '../../routes';
 import type { Automatisme, CommandeFaite, Objet } from '../../types';
 import { Marche, usePause } from '../automatismes/Pause';
+import { Affichage } from './Affichage';
 import { ecrire, nommer } from './valeurs';
 
 /** Message d'échec d'une commande, avec un nouvel essai. */
@@ -70,6 +71,7 @@ export function Plis({ o }: { o: Objet }) {
   return (
     <div className="plis">
       {(o.genre === 'clim' || o.points.some((p) => p.actions.length > 0)) && !o.protege && <Repli titre="Dernières commandes">{() => <Dernieres o={o} />}</Repli>}
+      <Repli titre="Affichage">{() => <Affichage o={o} />}</Repli>
       <Repli titre="Détails techniques">{() => <Details o={o} />}</Repli>
     </div>
   );
