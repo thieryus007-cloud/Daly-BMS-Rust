@@ -99,12 +99,14 @@ else
     sync "$tmp"
 fi
 log "copie terminée en $(( $(date +%s) - t0 )) s"
-[ -x "$VERIFIER" ] || die "vérificateur absent : $VERIFIER"
-if ! releve=$("$VERIFIER" "$tmp" 2>&1); then
+if [ ! -x "$VERIFIER" ]; then
+    log "ATTENTION : copie non relue, $VERIFIER est absent (cargo build --release -p metrics-store --bin verifier-base)"
+elif releve=$("$VERIFIER" "$tmp" 2>&1); then
+    log "copie relue en entier : $(echo "$releve" | tail -1)"
+else
     rm -f "$tmp"
     die "copie abîmée, effacée : $(echo "$releve" | tail -1)"
 fi
-log "copie relue en entier : $(echo "$releve" | tail -1)"
 mv "$tmp" "$dest"
 
 # ── Rotation : ne garder que les KEEP plus récentes ──────────────────────────

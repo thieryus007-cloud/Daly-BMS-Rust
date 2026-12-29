@@ -4,7 +4,7 @@ Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
 # La base vit sur le NVMe : ne pas tenter la sauvegarde si le mount manque.
 RequiresMountsFor=/mnt/nvme/daly-bms
 # Ordonne après le service principal (sans le requérir : la sauvegarde doit
-# pouvoir tourner même service arrêté — la copie à chaud est crash-consistent).
+# pouvoir tourner même service arrêté ; en marche, c'est lui qui fait la copie).
 After=daly-bms.service
 
 [Service]

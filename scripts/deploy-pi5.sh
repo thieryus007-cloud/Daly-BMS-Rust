@@ -284,7 +284,7 @@ if [[ -f "$CANW_SRC" && -f "contrib/$CANW_UNIT" ]]; then
 fi
 
 # ── 5.quater Sauvegarde redb : script + service oneshot + timer quotidien ─────
-# Copie périodique crash-consistent de metrics.redb (#3, incident 2026-07-09).
+# Copie périodique de metrics.redb (#3, incident 2026-07-09).
 # Protège contre une corruption AVÉRÉE (quarantaine auto → base recréée vide) :
 # ni TimeoutStartSec=infinity ni l'ouverture redb en tâche de fond ne couvrent
 # ce cas. Le timer tourne quotidiennement (cf. contrib/daly-bms-backup.timer).

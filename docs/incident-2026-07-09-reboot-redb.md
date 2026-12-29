@@ -121,10 +121,10 @@ Vérif en prod : logs `metrics-store : ouverture en tâche de fond…` puis
 `metrics-store ouvert … backend disponible elapsed_s=…`.
 
 ### 5.3 Sauvegarde quotidienne
-redb est transactionnel (COW + fsync par commit) → une **copie à chaud** capture
-un instantané **crash-consistent** (au pire, la restauration déclenche une brève
-récupération, désormais tolérée par `infinity`). Le script `backup-redb.sh` :
-copie horodatée + rotation (`KEEP`) + garde-fou espace + **verrou flock sur le
+Service en marche, c'est lui qui copie (`POST /api/v1/redb/sauvegarde`) : il suspend ses
+écritures pendant la copie. Un `cp` de la base en cours d'écriture ne se rouvre pas : redb
+réutilise des pages pendant la copie. Le script `backup-redb.sh` : copie horodatée +
+relecture complète (`verifier-base`) + rotation (`KEEP`) + garde-fou espace + **verrou flock sur le
 répertoire** (anti-concurrence) + purge des `.partial` orphelins. Timer
 quotidien à 04:15 (`Persistent=true` → rattrapage si le Pi5 était éteint).
 
