@@ -719,11 +719,11 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 |---|---|
 | `pi5.cpu_pct`, `cpu_c`, `memoire_pct`, `disque_pct` | `D:/api/v1/monitor/status#/monitor/cpu_percent`, `D:/api/v1/monitor/status#/monitor/cpu_temp_c`, `D:/api/v1/monitor/status#/monitor/memory_percent`, `D:/api/v1/monitor/status#/monitor/disk_percent` |
 | `pi5.charge`, `depuis_s` | `D:/api/v1/monitor/status#/monitor/load_avg`, `D:/api/v1/monitor/status#/monitor/uptime_secs` |
-| `services[]` | `D:/api/v1/monitor/status#/monitor/services` et `D:/api/v1/monitor/status#/monitor/network_services`, puis chaque source amont (`HR:/api/sante`, `EM:/api/rules-status`) |
-| `sources[]` | état interne du service (01 § 6) ; `detail` : dernière erreur |
+| `services[]` | `etat` et `vu_ts`, d'après la preuve de chaque service (ecrans/11-systeme.md § 2) : nos relevés (01 § 6), `D:/api/v1/monitor/status#/monitor/services`, `D:/api/v1/monitor/status#/monitor/network_services`, `HR:/api/v1/plan/energie#/emis_ts`, `HR:/api/v1/socle/evenements?limite=1` |
 | `radio[]`, Matter | `D:/api/v1/matter#/gateway/status` ; « 25 appareils sur 30 » : `D:/api/v1/matter#/gateway/stats/available`, `D:/api/v1/matter#/gateway/stats/nodes` |
 | `radio[]`, Thread | `D:/api/v1/matter#/otbr` : `name`, `location`, `online`, `last_ok` ; **jamais** `host` ni `ext_address` |
-| `radio[]`, Bluetooth | `D:/api/v1/ble#/gateway/status`, `D:/api/v1/ble#/relays` : `name`, `status`, `uptime_s`, `wifi_rssi` ; **jamais** `ip` |
+| `radio[]`, Bluetooth | `D:/api/v1/ble#/gateway/status`, `D:/api/v1/ble#/relays` : `name`, `status`, `updated_at`, `wifi_rssi` ; **jamais** `ip` |
+| `phrase` | ecrans/11-systeme.md § 1 |
 
 ### `cameras`
 

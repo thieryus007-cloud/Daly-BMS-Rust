@@ -21,7 +21,7 @@ const borner = (ms, quoi, p) => { let m; return Promise.race([p, new Promise((_,
 /** Un essai a son amont, son service et ses ports : ils tournent en parallèle. */
 async function essai(nom) {
   const n = port++, ports = { daly: 18200 + n * 5 % 1000, hr: 18201 + n * 5 % 1000, em: 18202 + n * 5 % 1000, mqtt: 18203 + n * 5 % 1000 }, lignes = [], nettoyer = [];
-  const { default: jouer, jeu = 'calme', commandes = false } = await import(`./essais/${nom}.mjs`), debut = Date.now();
+  const { default: jouer, jeu = 'calme', commandes = false, duree = 60000 } = await import(`./essais/${nom}.mjs`), debut = Date.now();
   try {
     const amont = await demarrer(jeu, ports); nettoyer.push(() => amont.arreter());
     const service = await lancer({ port: n, ports, horloge: amont.jeu.maintenant, commandes }); nettoyer.push(() => service.fermer());
@@ -33,7 +33,7 @@ async function essai(nom) {
       await page.goto(service.base + chemin, { waitUntil: 'load' }); return page;
     };
     const texte = async (page, motif, ms = 8000) => { try { await page.waitForFunction(m => new RegExp(m).test(document.body.innerText.replace(/[\u00a0\u202f]/g, ' ')), { timeout: ms, polling: 20 }, motif); } catch { throw new Error(`« ${motif} » absent de l’écran :\n${(await page.evaluate(() => document.body.innerText)).slice(0, 900)}`); } };
-    await borner(60000, 'essai', jouer({ amont, service, ouvrir, texte, dire: t => lignes.push(`   ${t}`), assert, pause }));
+    await borner(duree, 'essai', jouer({ amont, service, ouvrir, texte, dire: t => lignes.push(`   ${t}`), assert, pause }));
     assert.deepEqual(erreurs, [], 'console du navigateur');
     if (!commandes) assert.deepEqual(amont.recu(), [], 'aucune écriture vers l’amont');
     console.log(`✓ ${nom} (${((Date.now() - debut) / 1000).toFixed(1)} s)`);
@@ -43,7 +43,8 @@ async function essai(nom) {
 }
 // Huit à la fois : au-delà, le navigateur ralentit et les délais mesurés ne disent plus rien.
 // `direct` mesure des dixièmes de seconde : il passe après les autres, sans voisin.
-const file = tous.filter(n => n !== 'direct'); await Promise.all(Array.from({ length: 8 }, async () => { while (file.length) await essai(file.shift()); }));
+// `systeme-coupure` attend près d'une minute : il part le premier.
+const long = 'systeme-coupure', file = [...tous.filter(n => n === long), ...tous.filter(n => n !== 'direct' && n !== long)]; await Promise.all(Array.from({ length: 8 }, async () => { while (file.length) await essai(file.shift()); }));
 if (tous.includes('direct')) await essai('direct');
 // Edge met parfois plus d'une minute à se fermer : les essais sont finis, on n'attend pas.
 await Promise.race([navigateur.close().catch(() => {}), pause(3000)]); navigateur.process()?.kill();

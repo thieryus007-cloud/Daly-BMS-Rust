@@ -273,7 +273,7 @@ remise en service.
 
 **Lire** : ecrans/11-systeme.md ; 02 § 8 (`systeme`), § 10.
 
-**Fichiers** : `src/sujets/systeme.rs`, `ecrans/Systeme.tsx`.
+**Fichiers** : `src/sujets/systeme.rs`, `ecrans/Systeme.tsx`, `[maison.services]` dans les valeurs par défaut.
 
 **Fini quand** : un service coupé dans le faux amont se voit en 60 s ; aucun identifiant matériel ;
 aucune action possible.

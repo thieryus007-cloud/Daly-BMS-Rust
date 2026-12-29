@@ -236,7 +236,7 @@ traité le même message) et au plus un relevé toutes les 400 ms.
 | `musique` | HR `/musique/api/v1/musique/lecteur` ; affiché : relais du flux `…/lecteur/direct`, fermé 5 s après la dernière page qui le regarde | flux | 30 | — | 3 |
 | `eau` | EM `/api/rules-status` ; `points`, `plan` ; HR `/api/automatismes/chauffe-eau-programme/direct` | 5 | 60 | `santuario/em/water_heater/#` | 4 |
 | `acces` | MQTT seul (garage) ; `points` (portes) | message | message | `santuario/remootio/garage/+`, `santuario/remootio/bridge/availability` | 5 |
-| `systeme` | D `/api/v1/monitor/status`, `/api/v1/ble`, `/api/v1/matter` ; HR `/api/sante` ; EM `/api/rules-status` ; état interne des sources | 10 | 60 | — | 7 |
+| `systeme` | D `/api/v1/monitor/status`, `/api/v1/ble`, `/api/v1/matter` ; HR `/api/v1/plan/energie`, `/api/v1/socle/evenements?limite=1`, `/musique/api/v1/musique/lecteur` ; EM `/api/rules-status` ; état interne des sources et des relevés | 5 | 60 | — | 7 |
 | `cameras` | go2rtc `/api/streams` ; dernières images | 10 | 60 | — | 9 |
 
 D = daly-bms-server, HR = home-rules, EM = energy-manager.

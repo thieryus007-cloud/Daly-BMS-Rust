@@ -14,7 +14,7 @@ export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
 
 /** Jours d'avant la veille : la même journée, plus ou moins forte. */
 const ALLURE = [1, 1, 0.92, 1.08, 0.45, 0.97, 0.8];
-const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur', 'programmes', 'regles_alertes', 'traces', 'evenements'];
+const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur', 'programmes', 'regles_alertes', 'traces', 'evenements', 'moniteur', 'ble'];
 /** Un jeu, complété par sa base, puis modifié par ses `changements` ({cle, chemin, valeur}). */
 export function lireJeu(nom) {
   const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
@@ -61,6 +61,8 @@ export async function demarrer(nom, ports = PORTS) {
   /** Un document garde l'âge qu'il avait à l'enregistrement. */
   const rajeunir = (d, ecart = jeu.maintenant() - jeu.ts) => JSON.parse(JSON.stringify(d, (k, x) => ((k === 'timestamp' || k === 'ts') && typeof x === 'string' ? new Date(new Date(x).getTime() + ecart).toISOString() : x)));
   const frais = k => () => rajeunir(jeu.docs[k]);
+  /** Passerelle qui donne signe de vie toutes les quelques secondes. */
+  const vivante = k => () => { const d = jeu.docs[k]; return d?.gateway ? { ...d, gateway: { ...d.gateway, stats: { ...d.gateway.stats, at: Math.floor(jeu.maintenant() / 1000) - 4 } } } : d; };
   /** Courbes : les 48 h enregistrées au quart d'heure, répétées chaque jour ; rien avant le 22/12, 9 h (début de l'historique). */
   const courbe = q => {
     const texte = q.searchParams.get('query'); if (texte.includes('tasmota_power_w{id="6"}')) return jeu.docs.eau;
@@ -94,9 +96,9 @@ export async function demarrer(nom, ports = PORTS) {
   const routes = {
     hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
       '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', ...bibliotheque(jeu), '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
-    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/alerts/rules': 'regles_alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
+    daly: { '/api/v1/matter': vivante('matter'), '/api/v1/alerts/etat': 'alertes', '/api/v1/alerts/rules': 'regles_alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
       ...Object.fromEntries([1, 2, 3].map(n => [`/api/v1/bms/${n}/status`, frais(`bms${n}`)])), '/api/v1/venus/mppt': frais('mppt'), '/api/v1/venus/inverter': frais('multiplus'), '/api/v1/venus/inverter-rs': frais('rs'),
-      '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly'), '/api/v1/toshiba': 'toshiba', '/api/v1/toshiba/rules': frais('toshiba_regles') },
+      '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly'), '/api/v1/toshiba': 'toshiba', '/api/v1/toshiba/rules': frais('toshiba_regles'), '/api/v1/monitor/status': frais('moniteur'), '/api/v1/ble': vivante('ble') },
     em: { '/api/rules-status': 'regles' },
   };
   /** Commandes que les vrais services acceptent : [route, points changés]. Même chemins que `commandes.rs`. */
@@ -140,14 +142,15 @@ export async function demarrer(nom, ports = PORTS) {
   /** `genre` : muette (ne répond pas), 500, coupe (connexion fermée), lente (3 s) ; absent : fin de panne. */
   const pilote = {
     changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
-    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu, lever: a => { note.alarme.lever(a); mqtt.publier('santuario/alerts/etat/resume'); }, baisser: c => { note.alarme.baisser(c); mqtt.publier('santuario/alerts/etat/resume'); },
+    /** `chemin` : une seule route, comme un service relayé qui s'arrête. */
+    panne: ({ source, chemin, genre }) => { pannes[chemin ?? source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu, lever: a => { note.alarme.lever(a); mqtt.publier('santuario/alerts/etat/resume'); }, baisser: c => { note.alarme.baisser(c); mqtt.publier('santuario/alerts/etat/resume'); },
     jouer: () => directs.forEach(d => d.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`)),
   };
   const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {
     const u = new URL(r.url, 'http://x'), rendre = (x, code = 200) => { rep.writeHead(code, { 'Content-Type': 'application/json' }); rep.end(JSON.stringify(x)); };
     let corps = ''; r.on('data', d => { corps += d; }).on('end', () => {
       if (u.pathname.startsWith('/banc/')) { const f = pilote[u.pathname.slice(6)]; return rendre(f ? f(corps ? JSON.parse(corps) : {}) ?? {} : {}, f ? 200 : 404); }
-      const p = pannes[source]; if (p === 'coupe') return r.socket.destroy(); if (p === 'muette') return undefined; if (p === '500') return rendre({ erreur: 'panne simulée' }, 500);
+      const p = pannes[u.pathname] ?? pannes[source]; if (p === 'coupe') return r.socket.destroy(); if (p === 'muette') return undefined; if (p === '500') return rendre({ erreur: 'panne simulée' }, 500);
       comptes[u.pathname] = (comptes[u.pathname] ?? 0) + 1;
       if (r.method !== 'GET') { recu.push({ source, methode: r.method, chemin: u.pathname, corps }); return rendre(...commander(u.pathname, corps)); }
       if (u.pathname.endsWith('/lecteur/direct')) { rep.writeHead(200, { 'Content-Type': 'text/event-stream' }); directs.add(rep); r.socket.once('close', () => directs.delete(rep)); rep.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`); return undefined; }
