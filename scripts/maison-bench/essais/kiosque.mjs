@@ -15,8 +15,9 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
 
   // Une case ouvre une feuille ou un écran ; une minute sans geste, et l'écran mural revient.
   const page = await ouvrir('/', { largeur: 1280, hauteur: 800 }); await page.evaluateOnNewDocument(accelerer, 20); await page.goto(`${service.base}/kiosque/chambre`); await texte(page, 'Réveil demain 07:00');
-  await page.click('.case a'); await page.waitForSelector('.feuille'); assert.match(page.url(), /kiosque\/chambre\?appareil=matter%3A2|kiosque\/chambre\?appareil=matter:2/); let t = Date.now(); await page.waitForFunction(() => !document.querySelector('.feuille'), { timeout: 9000 }); dire(`feuille refermée après ${Math.round((Date.now() - t) * 20 / 1000)} s sans geste`); assert.ok((Date.now() - t) * 20 > 50000);
-  await page.click('.case:nth-child(3) a'); await page.waitForFunction(() => location.pathname === '/confort'); t = Date.now(); await page.waitForFunction(() => location.pathname === '/kiosque/chambre', { timeout: 9000 }); assert.ok((Date.now() - t) * 20 > 50000);
+  // L'heure de la page court vingt fois plus vite : le compte part d'avant le geste.
+  let t = Date.now(); await page.click('.case a'); await page.waitForSelector('.feuille'); assert.match(page.url(), /kiosque\/chambre\?appareil=matter%3A2|kiosque\/chambre\?appareil=matter:2/); await page.waitForFunction(() => !document.querySelector('.feuille'), { timeout: 9000 }); dire(`feuille refermée après ${Math.round((Date.now() - t) * 20 / 1000)} s sans geste`); assert.ok((Date.now() - t) * 20 > 50000);
+  t = Date.now(); await page.click('.case:nth-child(3) a'); await page.waitForFunction(() => location.pathname === '/confort'); await page.waitForFunction(() => location.pathname === '/kiosque/chambre', { timeout: 9000 }); assert.ok((Date.now() - t) * 20 > 50000);
   // La lampe s'éteint sur la case ; depuis l'entrée, « Tout éteindre ».
   await page.click('.case .inter'); await page.waitForFunction(() => document.querySelector('.case .v').textContent === 'Éteinte'); assert.deepEqual(amont.recu().map(r => JSON.parse(r.corps).action), ['off']); amont.recu().length = 0;
   await page.goto(`${service.base}/kiosque/entree`); await texte(page, '2 allumées'); await page.click('.case .btn'); await texte(page, '2 lampes éteintes'); await texte(page, 'Éteintes'); amont.recu().length = 0;
