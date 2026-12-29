@@ -178,14 +178,19 @@ def virgule(x, d=1):
 def delta_matter(noeud, debut, fin):
     """kWh entre deux instants, d'après le compteur cumulé (historique de home-rules, 14 jours)."""
     v = lire(8092, "/api/historique", objet=f"matter:{noeud}", cle="energy_kwh", debut=(debut - 7200) * 1000, fin=fin * 1000, limite=20000)["valeurs"]
-    v = sorted((x["ts"] / 1000, x["valeur"]) for x in v if x["valeur"] is not None)
+    return hausse(sorted((x["ts"] / 1000, x["valeur"]) for x in v if x["valeur"] is not None), debut)
+
+
+def hausse(v, debut):
+    """Hausse d'un compteur cumulé depuis `debut`, d'après ses points (instant, valeur) triés."""
     if not v:
         return None
     avant = [x for t, x in v if t <= debut]
     total, prec = 0.0, avant[-1] if avant else v[0][1]
     for t, x in v:
         if t > debut:
-            total += x - prec if x >= prec else x  # compteur remis à zéro
+            # Petite baisse : reprise après une coupure, rien à ajouter. Plus de moitié : remise à zéro.
+            total += x - prec if x >= prec else x if x < prec / 2 else 0
             prec = x
     return total
 

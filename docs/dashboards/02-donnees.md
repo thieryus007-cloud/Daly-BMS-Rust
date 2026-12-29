@@ -507,8 +507,14 @@ chaque requête s'évalue à minuit local du lendemain (`time=`). Requêtes vali
 | `ensoleillement_kwh_m2` | `avg_over_time(irradiance_wm2[Ds])` × D / 3 600 000 | mesurée |
 
 **Différences de compteur Matter** : `HR:/api/historique?objet=matter:3&cle=energy_kwh` avec
-`debut`, `fin` et `limite=20000` ; dernière valeur connue avant minuit, puis somme des hausses ; une
-baisse est une remise à zéro (la nouvelle valeur compte). Fonction `delta_matter` de référence.
+`debut`, `fin` et `limite=20000` ; dernière valeur connue avant minuit, puis somme des hausses.
+Fonction `delta_matter` de référence.
+
+**Compteur qui baisse** (Matter et Tasmota) : après une coupure de courant, il repart de sa dernière sauvegarde, un
+peu plus bas (285,43 → 285,40) ; rien n'est ajouté, l'énergie est déjà comptée. Une chute de plus de moitié est une
+remise à zéro : la nouvelle valeur compte. `increase` prend toute baisse pour une remise à zéro : un jour où
+`max(resets(tasmota_energy_total_kwh[Ds]))` dépasse 0, les compteurs Tasmota se lisent sur leur courbe à la minute
+(`query_range`) avec cette règle. Fonction `hausse` de référence.
 
 **`note_*`** compare la prévision de la veille au réel **sur les seuls quarts d'heure de jour sans
 bridage** : les deux nombres vont ensemble, et jamais avec `pv_kwh`.

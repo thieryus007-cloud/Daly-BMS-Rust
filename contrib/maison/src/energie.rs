@@ -33,8 +33,6 @@ fn requetes(d: i64, e: &Energie) -> Vec<(String, String, f64)> {
         ("maison_kwh", format!("avg_over_time(house_power_w[{d}s])"), kwh),
         ("charge_kwh", format!("avg_over_time(clamp_min(venus_shunt_power_w,0)[{d}s:60s])"), kwh),
         ("decharge_kwh", format!("avg_over_time(clamp_max(venus_shunt_power_w,0)[{d}s:60s])"), -kwh),
-        ("eau_kwh", format!("increase(tasmota_energy_total_kwh{{id=\"{}\"}}[{d}s])", e.eau), 1.0),
-        ("clim_kwh", format!("increase(tasmota_energy_total_kwh{{id=\"{}\"}}[{d}s])", e.clim), 1.0),
         ("micro_kwh", format!("avg_over_time(pvinv_power_w[{d}s])"), kwh),
         ("soc_min_pct", format!("min_over_time(venus_shunt_soc_percent[{d}s])"), 1.0),
         ("soc_max_pct", format!("max_over_time(venus_shunt_soc_percent[{d}s])"), 1.0),
@@ -48,18 +46,25 @@ fn requetes(d: i64, e: &Energie) -> Vec<(String, String, f64)> {
     .map(|(k, q, f)| (k.to_string(), q, f))
     .collect();
     r.extend(e.champs.iter().map(|i| (format!("champ:{i}_kwh"), format!("max_over_time(venus_mppt_yield_today_kwh{{instance=\"{i}\"}}[{d}s])"), 1.0)));
-    r.extend(e.departs.iter().map(|i| (format!("obj:tasmota:{i}_kwh"), format!("increase(tasmota_energy_total_kwh{{id=\"{i}\"}}[{d}s])"), 1.0)));
     r
 }
 
-/// kWh entre `debut` et la fin de la liste, d'après un compteur cumulé ; une baisse est une remise à zéro.
-fn hausse(valeurs: &Value, debut_ms: i64) -> Option<f64> {
-    let mut v: Vec<(i64, f64)> = valeurs.as_array()?.iter().filter_map(|x| Some((x["ts"].as_i64()?, x["valeur"].as_f64()?))).collect();
+/// (clé, numéro) des départs qui ont un compteur Tasmota.
+fn compteurs(e: &Energie) -> Vec<(String, u32)> {
+    let mut r = vec![("eau_kwh".to_string(), e.eau), ("clim_kwh".to_string(), e.clim)];
+    r.extend(e.departs.iter().map(|i| (format!("obj:tasmota:{i}_kwh"), *i)));
+    r
+}
+
+/// kWh entre `debut` et la fin de la liste, d'après un compteur cumulé (instant, valeur). Après une coupure de courant,
+/// un compteur repart de sa dernière sauvegarde, un peu plus bas : rien à ajouter, l'énergie est déjà comptée. Une chute
+/// de plus de moitié est une remise à zéro : la nouvelle valeur compte.
+fn hausse(mut v: Vec<(i64, f64)>, debut: i64) -> Option<f64> {
     v.sort_by_key(|x| x.0);
-    let mut prec = v.iter().rev().find(|x| x.0 <= debut_ms).or(v.first())?.1;
+    let mut prec = v.iter().rev().find(|x| x.0 <= debut).or(v.first())?.1;
     let mut total = 0.0;
-    for (_, x) in v.into_iter().filter(|x| x.0 > debut_ms) {
-        total += if x >= prec { x - prec } else { x };
+    for (_, x) in v.into_iter().filter(|x| x.0 > debut) {
+        total += if x >= prec { x - prec } else if x < prec / 2.0 { x } else { 0.0 };
         prec = x;
     }
     Some(total)
@@ -80,15 +85,32 @@ async fn promql(a: &Amont, q: &str, t: i64) -> Result<Option<f64>, String> {
     Ok(r["data"]["result"][0]["value"][1].as_str().and_then(|x| x.parse::<f64>().ok()).filter(|x| x.is_finite()))
 }
 
+/// Énergie d'un départ Tasmota sur `[debut, fin[`. `increase` prend toute baisse pour une remise à zéro et ajouterait le
+/// compteur entier : un jour qui a une baisse se lit sur la courbe, à la minute.
+async fn compteur(a: &Amont, id: u32, debut: i64, fin: i64, baisse: bool) -> Result<Option<f64>, String> {
+    let serie = format!("tasmota_energy_total_kwh{{id=\"{id}\"}}");
+    if !baisse {
+        return promql(a, &format!("increase({serie}[{}s])", fin - debut), fin).await;
+    }
+    // Une heure de plus : la dernière valeur d'avant minuit, même si le courant manquait à minuit.
+    let r = a.lire(Source::Daly, &format!("/api/v1/query_range?query={}&start={}&end={fin}&step=60", encoder(&serie), debut - 3600)).await?;
+    let points = r["data"]["result"][0]["values"].as_array().into_iter().flatten();
+    Ok(hausse(points.filter_map(|x| Some((x[0].as_f64()? as i64, x[1].as_str()?.parse().ok()?))).collect(), debut))
+}
+
 /// Mesures de `[debut, fin[` (secondes Unix), sans les clés tardives. Un échec réseau rend une erreur : rien
 /// d'incomplet n'est enregistré.
 async fn mesurer(a: &Amont, e: &Energie, debut: i64, fin: i64) -> Result<Valeurs, String> {
     let r = requetes(fin - debut, e);
     let mut v: Valeurs = stream::iter(r).map(|(k, q, f)| async move { Ok::<_, String>((k, promql(a, &q, fin).await?.map(|x| x * f))) }).buffer_unordered(4).try_collect().await?;
+    let baisse = promql(a, &format!("max(resets(tasmota_energy_total_kwh[{}s]))", fin - debut), fin).await?.is_some_and(|n| n > 0.0);
+    let departs: Valeurs = stream::iter(compteurs(e)).map(|(k, id)| async move { Ok::<_, String>((k, compteur(a, id, debut, fin, baisse).await?)) }).buffer_unordered(4).try_collect().await?;
+    v.extend(departs);
     for n in &e.prises {
         // Un compteur qui ne bouge pas ne publie pas : sa dernière valeur peut être loin avant minuit.
         let h = a.lire(Source::HomeRules, &format!("/api/historique?objet=matter:{n}&cle=energy_kwh&debut={}&fin={}&limite=20000", (debut - 86_400) * 1000, fin * 1000)).await?;
-        v.insert(format!("obj:matter:{n}_kwh"), hausse(&h["valeurs"], debut * 1000));
+        let points = h["valeurs"].as_array().into_iter().flatten().filter_map(|x| Some((x["ts"].as_i64()?, x["valeur"].as_f64()?))).collect();
+        v.insert(format!("obj:matter:{n}_kwh"), hausse(points, debut * 1000));
     }
     completer(&mut v, e);
     Ok(v)
@@ -232,18 +254,53 @@ mod tests {
         let q = |k: &str| r.iter().find(|x| x.0 == k).map(|x| (x.1.as_str(), x.2)).unwrap();
         assert_eq!(q("maison_kwh"), ("avg_over_time(house_power_w[86400s])", 0.024));
         assert_eq!(q("decharge_kwh"), ("avg_over_time(clamp_max(venus_shunt_power_w,0)[86400s:60s])", -0.024));
-        assert_eq!(q("obj:tasmota:3_kwh").0, "increase(tasmota_energy_total_kwh{id=\"3\"}[86400s])");
         assert_eq!(q("champ:273_kwh").0, "max_over_time(venus_mppt_yield_today_kwh{instance=\"273\"}[86400s])");
         assert_eq!(requetes(23 * 3600, &e())[1].2, 0.023, "jour de 23 h");
-        assert_eq!(r.len(), 14 + 5 + 8);
+        assert_eq!(r.len(), 12 + 5);
+        let c = compteurs(&e());
+        assert_eq!((c.len(), &c[0], &c[1]), (2 + 8, &("eau_kwh".to_string(), 6), &("clim_kwh".to_string(), 1)));
     }
 
     #[test]
     fn compteur_cumule() {
-        let l = json!([{"ts": 40, "valeur": 0.2}, {"ts": 30, "valeur": 5.3}, {"ts": 20, "valeur": null}, {"ts": 10, "valeur": 5.0}, {"ts": 5, "valeur": 4.0}]);
-        assert_eq!(hausse(&l, 12).map(|x| (x * 10.0).round()), Some(5.0), "0,3 puis 0,2 après remise à zéro");
-        assert_eq!(hausse(&l, 1).map(|x| (x * 10.0).round()), Some(15.0), "rien avant : la première valeur sert de départ");
-        assert_eq!((hausse(&json!([]), 1), hausse(&json!([{"ts": 1, "valeur": 3.0}]), 5)), (None, Some(0.0)));
+        let l = vec![(40, 0.2), (30, 5.3), (10, 5.0), (5, 4.0)];
+        assert_eq!(hausse(l.clone(), 12).map(|x| (x * 10.0).round()), Some(5.0), "0,3 puis 0,2 après remise à zéro");
+        assert_eq!(hausse(l, 1).map(|x| (x * 10.0).round()), Some(15.0), "rien avant : la première valeur sert de départ");
+        assert_eq!((hausse(vec![], 1), hausse(vec![(1, 3.0)], 5)), (None, Some(0.0)));
+    }
+
+    /// Baisses relevées sur les compteurs de la maison en 2026 : avant, après, énergie à ajouter.
+    #[test]
+    fn reprise_apres_une_coupure() {
+        for (avant, apres, ajout) in [(285.43, 285.40, 0.0), (355.09, 345.04, 0.0), (73.12, 72.13, 0.0), (5.62, 3.82, 0.0), (2.05, 0.09, 0.09), (4.96, 0.54, 0.54), (0.03, 0.0, 0.0)] {
+            let t = hausse(vec![(0, avant - 0.01), (1, avant), (2, apres), (3, apres + 1.5)], 0).unwrap();
+            assert!((t - (0.01 + ajout + 1.5)).abs() < 1e-9, "{avant} → {apres} : {t}");
+        }
+    }
+
+    /// Un jour avec une baisse se lit sur la courbe ; les autres gardent `increase`.
+    #[tokio::test]
+    async fn jour_de_coupure() {
+        use axum::{extract::Query, routing::get, Json, Router};
+        use std::collections::HashMap;
+        type Q = Query<HashMap<String, String>>;
+        let un = |x: f64| Json(json!({"data": {"result": [{"value": [0, x.to_string()]}]}}));
+        // Le 6 : une baisse ; le 7 : aucune.
+        let mesure = move |Query(q): Q| async move { un(match (q["query"].starts_with("max(resets("), q["time"].as_str()) { (true, "86400") => 1.0, (true, _) => 0.0, _ => 3.25 }) };
+        let courbe = |Query(q): Q| async move {
+            assert_eq!((q["start"].as_str(), q["end"].as_str(), q["step"].as_str()), ("-3600", "86400", "60"));
+            Json(json!({"data": {"result": [{"values": [[-60, "72.5"], [40_000, "73.12"], [40_600, "72.13"], [80_000, "74.13"]]}]}}))
+        };
+        let r = Router::new().route("/api/v1/query", get(mesure)).route("/api/v1/query_range", get(courbe)).route("/api/historique", get(|| async { Json(json!({"valeurs": []})) }));
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let b = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, r).await });
+        let mut c = crate::config::essai();
+        (c.amont.daly, c.amont.home_rules) = (b.clone(), b);
+        let a = Amont::nouveau(&c.amont).unwrap();
+        let v = mesurer(&a, &e(), 0, 86_400).await.unwrap();
+        assert_eq!(v["eau_kwh"].map(|x| (x * 100.0).round()), Some(262.0), "0,62 avant la coupure, 2,00 après");
+        assert_eq!(mesurer(&a, &e(), 86_400, 172_800).await.unwrap()["eau_kwh"], Some(3.25));
     }
 
     #[test]
