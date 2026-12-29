@@ -1,33 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { Entete } from '../composants/Entete';
-import { Icone } from '../composants/Icone';
 import { Attente } from '../composants/Silhouette';
 import { Tuile } from '../composants/Tuile';
 import { Vide } from '../composants/Vide';
-import { commandes, useActives, useSujet, useValeurs } from '../crochets';
+import { useActives, useSujet, useValeurs } from '../crochets';
+import { eteindre, useExtinction } from '../extinction';
 import type { Objet } from '../types';
-import { bilan, etatLampe, parPaquets, phraseLumieres, pilotee, sections } from './lumieres/calculs';
-
-const ANNULER_MS = 10000, ENSEMBLE = 4;
-interface Extinction { texte: string; eteintes: string[]; en_cours: boolean }
-
-/** Éteint plusieurs lampes d'un geste, puis laisse dix secondes pour revenir en arrière. */
-function useExtinction() {
-  const [e, setE] = useState<Extinction | null>(null), minuterie = useRef(0), vivant = useRef(true);
-  useEffect(() => { vivant.current = true; return () => { vivant.current = false; clearTimeout(minuterie.current); }; }, []);
-  const poser = useCallback((x: Extinction | null, ms = 0) => { if (!vivant.current) return; clearTimeout(minuterie.current); setE(x); if (ms) minuterie.current = window.setTimeout(() => setE(null), ms); }, []);
-  const demander = (l: string[], on: boolean) => parPaquets(l, ENSEMBLE, (id) => { void commandes.envoyer(id, 'on', on); return commandes.finie(id, 'on'); });
-  const eteindre = async (l: Objet[]) => {
-    poser({ texte: `Extinction de ${l.length} lampe${l.length > 1 ? 's' : ''}…`, eteintes: [], en_cours: true });
-    const ok = await demander(l.map((o) => o.id), false), eteintes = l.filter((_, i) => ok[i]).map((o) => o.id);
-    poser({ texte: bilan(eteintes.length, l.filter((_, i) => !ok[i]).map((o) => o.court)), eteintes, en_cours: false }, ANNULER_MS);
-  };
-  const annuler = () => { const l = e?.eteintes ?? []; poser(null); void demander(l, true); };
-  return { e, eteindre, annuler };
-}
+import { etatLampe, phraseLumieres, pilotee, sections } from './lumieres/calculs';
 
 export default function Lumieres() {
-  const r = useSujet('registre'), automatismes = useSujet('automatismes'), actives = useActives(), { e, eteindre, annuler } = useExtinction();
+  const r = useSujet('registre'), automatismes = useSujet('automatismes'), actives = useActives(), e = useExtinction();
   const l = r ? sections(r) : [], toutes = l.flatMap((s) => s.lampes), lire = useValeurs(toutes.map((o) => `${o.id}/on`));
   if (!r) return <Attente />;
   const etat = (o: Objet) => etatLampe((c) => lire(`${o.id}/${c}`)), allumees = (x: Objet[]) => x.filter((o) => etat(o) === 'allumee'), a = allumees(toutes);
@@ -44,7 +25,6 @@ export default function Lumieres() {
           </section>
         ); })}
       </div>
-      {e && <div className="annonce" role="status"><Icone nom="lightbulb" /><span>{e.texte}</span>{e.eteintes.length > 0 && <button type="button" onClick={annuler}>Annuler</button>}</div>}
     </>
   );
 }

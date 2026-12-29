@@ -34,6 +34,8 @@ export function sections(r: Registre): Section[] {
     .map(({ id, nom }) => ({ id: id ?? 'sans', nom, lampes: lampes.filter((o) => etageDe(o) === id).sort((a, b) => (rang.get(a.lieu ?? '') ?? 99) - (rang.get(b.lieu ?? '') ?? 99) || a.nom.localeCompare(b.nom, 'fr')) }))
     .filter((s) => s.lampes.length);
 }
+/** Lampes allumées de la maison, celles que « Tout éteindre » concerne. */
+export const allumees = (r: Registre, lire: (id: string) => ReturnType<Lire>): Objet[] => sections(r).flatMap((s) => s.lampes).filter((o) => etatLampe((c) => lire(`${o.id}/${c}`)) === 'allumee');
 /** Un capteur ou une heure allume cette lampe sans qu'on la touche. */
 export const pilotee = (id: string, l: Automatisme[] | undefined): boolean => !!l?.some((a) => a.etat === 'actif' && a.sans_geste && a.objets.includes(id));
 

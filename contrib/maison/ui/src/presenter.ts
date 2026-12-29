@@ -115,8 +115,9 @@ function enCours(o: Objet, lire: Lire, c: Pilotage, base: { nom: string; icone: 
   return echec && { ...base, classes: 'echec', etat: echec.message };
 }
 
+export const iconeDe = (o: Objet): string => PROPRES[o.id] ?? ICONES[o.genre] ?? 'circle-dot';
 export function presenter(o: Objet, lire: Lire, maintenant: number, c: Pilotage = SANS): Presentation {
-  const base = { nom: o.court, icone: PROPRES[o.id] ?? ICONES[o.genre] ?? 'circle-dot' };
+  const base = { nom: o.court, icone: iconeDe(o) };
   if (!o.points.length) return { ...base, classes: 'absent', etat: 'Jamais vue' };
   const p = LUS[o.genre].map(lire).find((v) => v !== undefined);
   if (!p || p.q === 'absente' || p.v === null) return { ...base, classes: 'absent', etat: ABSENT };
