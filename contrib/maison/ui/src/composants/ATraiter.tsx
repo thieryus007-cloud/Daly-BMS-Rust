@@ -72,6 +72,9 @@ export function Traiter({ e, plus }: { e: Element; plus?: ReactNode }) {
         {plus ? <button type="button" className="fort titre-pli" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}><span className="hors-vue">{nom} : </span>{e.titre}<Icone nom="chevron-right" /></button> : <div className="fort"><span className="hors-vue">{nom} : </span>{e.titre}</div>}
         {e.detail && <div className="petit att">{e.detail}</div>}
         {ouvert && plus}
+      </div>
+      <Depuis ts={e.depuis} />
+      <div className="suite-item">
         <div className="actions">
           {actives && e.alarme && e.actions.includes('acquitter') && <Vu e={e} alarme={e.alarme} />}
           {actives && e.alarme && e.actions.includes('sommeil') && <PlusTard id={e.id} alarme={e.alarme} />}
@@ -82,7 +85,6 @@ export function Traiter({ e, plus }: { e: Element; plus?: ReactNode }) {
         {e.alarme && <><Rate objet={e.id} cle="acquitter" /><Rate objet={e.id} cle="sommeil" /></>}
         {e.objet && e.actions.includes('reprendre') && <Rate objet={e.objet} cle="suspension" />}
       </div>
-      <Depuis ts={e.depuis} />
     </div>
   );
 }

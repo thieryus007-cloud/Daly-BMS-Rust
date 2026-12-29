@@ -2,9 +2,9 @@
 .traiter { border-left: 4px solid var(--c, var(--s-alarme-haute)); }
 .traiter .item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; }
 .traiter .item + .item { border-top: 1px solid var(--s-bordure); }
-.traiter .item > svg { color: var(--c); margin-top: 1px; }
+.traiter .item > svg { color: var(--c); margin-top: 1px; } .traiter .suite-item { grid-column: 2 / -1; margin-top: -12px; }
 .suite { margin-top: 4px; min-height: 40px; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; } .actions:empty { display: none; }
 
 .btn { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--s-surface-2); border: 1px solid var(--s-bordure); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 a.btn { color: inherit; text-decoration: none; }
@@ -234,4 +234,4 @@ button.lien { min-height: 28px; }
 .pourquoi ol { list-style: none; margin: 0 0 10px; padding: 0; display: grid; } .pourquoi li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; align-items: start; }
 .pourquoi li > svg { width: 18px; height: 18px; margin-top: 1px; color: var(--s-texte-attenue); } .pourquoi li:not(:last-child)::before { content: ""; position: absolute; left: 9px; top: 32px; bottom: -4px; width: 1px; background: var(--s-bordure); }
 .pourquoi .pied { flex-wrap: wrap; gap: 8px 16px; }
-@media (max-width: 767px) { .bande.bout { grid-template-columns: 84px minmax(0, 1fr) 26px; gap: 8px; } .nb-b span + span { display: none; } .defile { overflow-x: auto; margin-inline: -16px; padding-inline: 16px; } .filtres.defile > div { flex: none; } .alerte { flex-wrap: wrap; padding: 12px 16px; } .alerte > .coupe-txt { flex: 1 1 calc(100% - 40px); white-space: normal; } .alerte .pousse { margin-left: 32px; } }
+@media (max-width: 767px) { .bande.bout { grid-template-columns: 84px minmax(0, 1fr) 38px; gap: 8px; } .nb-b span + span { display: none; } .defile { overflow-x: auto; margin-inline: -16px; padding-inline: 16px; } .filtres.defile > div { flex: none; } .alerte { flex-wrap: wrap; padding: 12px 16px; } .alerte > .coupe-txt { flex: 1 1 calc(100% - 40px); white-space: normal; } .alerte .pousse { margin-left: 32px; } }
