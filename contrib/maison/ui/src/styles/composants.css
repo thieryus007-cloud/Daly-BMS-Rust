@@ -100,7 +100,7 @@ a.chiffre { color: inherit; text-decoration: none; }
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .modes button { min-height: 60px; border-radius: 14px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); background: var(--s-surface-2); box-shadow: inset 0 0 0 1px var(--s-bordure); }
 .modes button[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); box-shadow: none; } .modes button:disabled { opacity: .45; cursor: default; }
-.btn.rond { width: 48px; height: 48px; padding: 0; border-radius: 24px; } .btn.grand-rond { width: 64px; height: 64px; border-radius: 32px; }
+.btn.rond { width: 48px; height: 48px; padding: 0; border-radius: 24px; } .btn.grand-rond { width: 64px; height: 64px; border-radius: 32px; } .btn.petit-rond { width: 40px; height: 40px; }
 .choix-libre { display: flex; flex-wrap: wrap; gap: 8px; } .choix-libre .btn[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; }
 .lecteur { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; }
 .pochette { aspect-ratio: 1; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--s-surface-2); color: var(--s-texte-attenue); box-shadow: inset 0 0 0 1px var(--s-bordure); } .pochette img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -215,7 +215,7 @@ button.lien { min-height: 28px; }
   .appareils tbody tr:not(.groupe) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; min-height: 60px; align-items: center; } .appareils tbody tr:not(.groupe) > * { padding: 0; }
   .appareils th[scope="row"] { grid-column: 1; grid-row: 1 / span 2; } .appareils .id, .appareils .quand { display: none; } .appareils .ou { grid-column: 1; grid-row: 3; padding-left: 48px !important; font-size: 13px; color: var(--s-texte-attenue); }
   .appareils .etat { grid-column: 2; grid-row: 1 / span 2; text-align: right !important; max-width: 46vw; overflow-wrap: break-word; } .appareils .pile-c { grid-column: 2; grid-row: 3; text-align: right !important; font-size: 13px; }
-  .recherche { max-width: none; flex-basis: 100%; } .filtres > div { flex: 1 0 100%; } .filtres .segments { display: flex; } .filtres .segments button { flex: 1; } .filtres select { flex: 1 1 0; min-width: 0; }
+  .recherche { max-width: none; flex-basis: 100%; } .filtres > div { flex: 1 0 100%; } .filtres .segments { display: flex; } .filtres .segments button { flex: 1; text-align: center; } .filtres select { flex: 1 1 0; min-width: 0; }
 }
 
 /* ── Alarmes et sécurité ─────────────────────────────────────────────── */

@@ -20,7 +20,7 @@ export function dans(nom: string): string {
 
 /** Points de l'écran Sécurité à regarder, sinon la présence en cours, sinon le dernier passage. */
 export function phraseSecurite(points: ATraiter[], ici: string[], dernier: { nom: string; ts: number } | null, maintenant: number): string {
-  if (points.length) return `${points.length === 1 ? 'Un point' : `${points.length} points`} à regarder : ${points.map((e, i) => (i ? minuscule(e.titre) : e.titre)).join(' ; ')}.`;
+  if (points.length) return `${points.length === 1 ? 'Un point' : `${points.length} points`} à regarder : ${points.map((e, i) => (i ? minuscule(e.titre) : e.titre)).join(' ; ')}.`;
   if (ici.length) return `Rien à signaler. Quelqu’un ${ici.map(dans).join(', ')}.`;
   const h = dernier && heure(dernier.ts, maintenant);
   return `Rien à signaler.${h ? ` Dernier passage ${/^\d\d:/.test(h) ? 'à ' : ''}${h}, ${minuscule(dernier.nom)}.` : ''}`;

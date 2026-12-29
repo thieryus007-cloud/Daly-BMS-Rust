@@ -3,7 +3,8 @@
 import { createElement, lazy, useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ComponentType, type LazyExoticComponent, type MouseEvent } from 'react';
 import type { NomIcone } from './composants/Icone';
 
-export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 'haut' | 'bas'; barre?: boolean; page: ComponentType | LazyExoticComponent<ComponentType> }
+/** `rail` : menu de gauche ; `barre` : bas d'un téléphone ; `plus` : seulement dans Plus ; `sombre` : quel que soit le thème. */
+export interface Ecran { chemin: string; titre: string; icone: NomIcone; rail?: 'haut' | 'bas'; barre?: boolean; plus?: boolean; sombre?: boolean; page: ComponentType | LazyExoticComponent<ComponentType> }
 export const ECRANS: Ecran[] = [
   { chemin: '/', titre: 'Accueil', icone: 'house', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Accueil')) },
   { chemin: '/energie', titre: 'Énergie', icone: 'zap', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Energie')) },
@@ -11,6 +12,8 @@ export const ECRANS: Ecran[] = [
   { chemin: '/confort', titre: 'Confort', icone: 'thermometer', rail: 'haut', page: lazy(() => import('./ecrans/Confort')) },
   { chemin: '/lumieres', titre: 'Lumières', icone: 'lightbulb', rail: 'haut', page: lazy(() => import('./ecrans/Lumieres')) },
   { chemin: '/securite', titre: 'Sécurité', icone: 'shield', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Securite')) },
+  { chemin: '/musique', titre: 'Musique', icone: 'music-2', rail: 'haut', sombre: true, page: lazy(() => import('./ecrans/Musique')) },
+  { chemin: '/automatismes', titre: 'Automatismes', icone: 'workflow', plus: true, page: lazy(() => import('./ecrans/Automatismes')) },
   { chemin: '/appareils', titre: 'Appareils', icone: 'plug', rail: 'bas', page: lazy(() => import('./ecrans/Appareils')) },
   { chemin: '/alarmes', titre: 'Alarmes', icone: 'bell', rail: 'bas', page: lazy(() => import('./ecrans/Alarmes')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },

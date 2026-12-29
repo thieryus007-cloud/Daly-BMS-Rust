@@ -1,0 +1,37 @@
+/* ── Automatismes : liste, puces, feuille ─────────────────────────────── */
+.colonnes { columns: 2; column-gap: 20px; }
+.colonnes > * { break-inside: avoid; margin-bottom: 20px; }
+.theme-a h2 { display: flex; align-items: center; gap: 10px; } .theme-a h2 svg { width: 20px; height: 20px; color: var(--s-texte-attenue); }
+.autos > .rang { position: relative; } .autos .etire { color: inherit; text-decoration: none; } .autos .etire::after { border-radius: 10px; } .autos .etire:hover { text-decoration: underline; text-underline-offset: 3px; }
+.autos .rang:has(.etire:focus-visible) { outline: 3px solid var(--s-accent); outline-offset: 2px; border-radius: 10px; }
+.autos .inter { z-index: 1; }
+.liste.nus > .rang { grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding: 12px 0; gap: 16px; }
+.liste.nus > .rang:first-child { padding-top: 0; } .liste.nus > .rang:last-child { padding-bottom: 0; }
+.droite-a { justify-items: end; align-items: flex-end; gap: 8px; text-align: right; white-space: nowrap; }
+.puces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } .puces .puce { height: 24px; }
+.liste > .rang.paire.muet { min-height: 34px; padding: 4px 0; }
+.description { margin: 0; white-space: pre-line; overflow-wrap: break-word; }
+
+/* ── Musique ───────────────────────────────────────────────────────────── */
+.lecteur-carte { display: grid; gap: 22px; position: sticky; top: 24px; padding: 24px; }
+.lecteur.grand-lecteur { grid-template-columns: minmax(0, 1fr); gap: 20px; justify-items: center; }
+.grand-lecteur .pochette { width: min(100%, 320px); border-radius: 20px; } .grand-lecteur .pochette > svg { width: 88px; height: 88px; }
+.grand-lecteur > .col { width: 100%; text-align: center; } .titre-joue { font-size: 22px; line-height: 30px; font-weight: 640; letter-spacing: -.015em; }
+.listes-m { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.choix-m { position: relative; border-radius: 14px; background: var(--s-surface-2); min-width: 0; }
+.lancer { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 64px; padding: 10px 52px 10px 12px; border-radius: 14px; text-align: left; color: inherit; }
+.lancer .disque { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: var(--s-surface); color: var(--s-texte); } .lancer .disque svg { width: 18px; height: 18px; }
+.lancer:hover:not(:disabled) { background: color-mix(in srgb, var(--s-texte) 7%, transparent); } .lancer:hover:not(:disabled) .disque { background: var(--m-marche-fond); color: var(--m-marche-encre); }
+.lancer:disabled, .encore-m:disabled { opacity: .45; cursor: default; }
+.encore-m { position: absolute; right: 4px; top: 10px; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: var(--s-texte-attenue); } .encore-m svg { width: 20px; height: 20px; }
+.encore-m:hover:not(:disabled), .encore-m[aria-expanded="true"] { color: var(--s-texte); background: var(--s-surface); }
+.suites { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; } .suites .btn { flex: 1 1 auto; justify-content: center; }
+.albums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 14px; }
+.choix-m.album { background: none; } .album .lancer { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0; min-height: 0; border-radius: 14px; align-content: start; }
+.album .pochette { width: 100%; } .album .pochette > svg { width: 40px; height: 40px; } .album .lancer:hover:not(:disabled) { background: none; } .album .lancer:hover:not(:disabled) .pochette { box-shadow: 0 0 0 3px var(--s-texte); }
+.album .encore-m { top: 6px; right: 6px; background: rgb(0 0 0 / .55); color: #fff; } .album .encore-m[aria-expanded="true"], .album .encore-m:hover:not(:disabled) { background: rgb(0 0 0 / .8); color: #fff; }
+.album .suites { padding: 8px 0 0; }
+
+@media (max-width: 1199px) { .colonnes { columns: 1; } .lecteur-carte { position: static; } }
+@media (min-width: 768px) and (max-width: 1199px) { .lecteur.grand-lecteur { grid-template-columns: 200px minmax(0, 1fr); } .grand-lecteur .pochette { width: 200px; } .grand-lecteur > .col { text-align: left; } }
+@media (max-width: 767px) { .btn.ouvrir { width: 44px; padding: 0; justify-content: center; } .btn.ouvrir span { display: none; } .colonnes > * { margin-bottom: 14px; } .listes-m { grid-template-columns: minmax(0, 1fr); } .albums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lecteur-carte { padding: 18px 16px; gap: 18px; } .grand-lecteur .pochette { width: min(72vw, 280px); } }

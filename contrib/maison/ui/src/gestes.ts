@@ -16,6 +16,9 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'suspension') return valeur === 'none' ? 'Retour à l’automatique' : 'Automatique suspendu';
   if (cle === 'lecture') return valeur === true ? 'Lecture' : 'Pause';
   if (cle === 'piste') return valeur === 'suivant' ? 'Titre suivant' : 'Titre précédent';
+  if (cle === 'jouer') return 'Musique lancée';
+  if (cle === 'ensuite') return 'Ajoutée pour la suite';
+  if (cle === 'ajouter') return 'Ajoutée à la file';
   if (cle === 'volume') return `Volume ${nombre(n)}`;
   if (cle === 'etat') return valeur === 'actif' ? 'Remis en service' : 'Mis en pause';
   if (cle.startsWith('consigne:')) return 'Réglage changé';

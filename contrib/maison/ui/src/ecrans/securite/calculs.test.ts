@@ -15,7 +15,7 @@ test('capteurs de présence : du dernier étage à la cave, dans l’ordre des p
 test('phrase : points, puis présence, puis dernier passage', () => {
   const p = (titre: string) => ({ titre }) as ATraiter, d = { nom: 'Cuisine 3', ts: le(27, 13, 18) };
   expect(phraseSecurite([p('Frigo 3 ne répond plus')], ['Cuisine 3'], d, T)).toBe('Un point à regarder : Frigo 3 ne répond plus.');
-  expect(phraseSecurite([p('Frigo 3 ne répond plus'), p('Présence Bain 3 ne répond plus')], [], d, T)).toBe('2 points à regarder : Frigo 3 ne répond plus ; présence Bain 3 ne répond plus.');
+  expect(phraseSecurite([p('Frigo 3 ne répond plus'), p('Présence Bain 3 ne répond plus')], [], d, T)).toBe('2 points à regarder : Frigo 3 ne répond plus ; présence Bain 3 ne répond plus.');
   expect(phraseSecurite([], ['Cuisine 3', 'Escalier 1'], d, T)).toBe('Rien à signaler. Quelqu’un en cuisine 3, dans l’escalier 1.');
   expect(phraseSecurite([], [], d, T)).toBe('Rien à signaler. Dernier passage à 13:18, cuisine 3.');
   expect(phraseSecurite([], [], { ...d, ts: le(26, 9) }, T)).toBe('Rien à signaler. Dernier passage hier 09:00, cuisine 3.');

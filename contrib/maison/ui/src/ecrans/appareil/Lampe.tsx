@@ -34,7 +34,7 @@ export function Lampe({ o, joignable }: { o: Objet; joignable: boolean }) {
       </div>
       <Pourquoi o={o} relire={lire('on')?.ts ?? 0} />
       <Passe point={`${o.id}/on`} dire={enTout('Allumée')} lueur="var(--m-lueur)" />
-      <Automatismes objet={o.id} pause="En pause, le capteur n’allume plus cette lampe." />
+      <Automatismes objet={o.id} />
     </>
   );
 }

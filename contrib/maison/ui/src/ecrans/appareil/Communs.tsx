@@ -1,18 +1,19 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Icone } from '../../composants/Icone';
-import { Interrupteur } from '../../composants/Interrupteur';
 import { Segments } from '../../composants/Segments';
 import { Silhouette } from '../../composants/Silhouette';
+import { useVersFeuille } from '../../composants/Tuile';
 import { Vide } from '../../composants/Vide';
-import { commandes, useActives, useCommande, useHistorique, useMaintenant, usePoints, useSujet } from '../../crochets';
+import { commandes, useCommande, useHistorique, useMaintenant, usePoints, useSujet } from '../../crochets';
 import { Bandes } from '../../dessins/Bandes';
 import { moments, total } from '../../dessins/moments';
 import { jourCourt } from '../../dates';
 import { age, duree, heure, minuit } from '../../format';
 import { geste, issue } from '../../gestes';
 import { useLecture } from '../../lecture';
-import { pageExistante } from '../../routes';
+import { Lien, pageExistante } from '../../routes';
 import type { Automatisme, CommandeFaite, Objet } from '../../types';
+import { Marche, usePause } from '../automatismes/Pause';
 import { ecrire, nommer } from './valeurs';
 
 /** Message d'échec d'une commande, avec un nouvel essai. */
@@ -46,17 +47,17 @@ export function Passe({ point, dire, lueur }: { point: string; dire: (ms: number
 export const enTout = (mot: string) => (ms: number, fois: number) => (fois ? `${mot} ${duree(ms)} en tout.` : `Jamais ${mot[0].toLowerCase()}${mot.slice(1)} sur cette période.`);
 
 /** Automatismes en service qui touchent cet appareil ; certains se mettent en pause d'ici. */
-export function Automatismes({ objet, pause }: { objet: string; pause?: string }) {
+export function Automatismes({ objet }: { objet: string }) {
   const l = useSujet('automatismes')?.filter((a) => a.objets.includes(objet) && (a.etat === 'actif' || a.pausable)) ?? [];
   if (!l.length) return null;
-  return <Partie titre="Automatismes liés"><div className="liste">{l.map((a) => <UnAutomatisme key={a.id} a={a} />)}</div>{pause && l.some((a) => a.pausable && a.etat !== 'actif') && <p className="petit att">{pause}</p>}</Partie>;
+  return <Partie titre="Automatismes liés"><div className="liste autos">{l.map((a) => <UnAutomatisme key={a.id} a={a} />)}</div></Partie>;
 }
 function UnAutomatisme({ a }: { a: Automatisme }) {
-  const [c, envoyer] = useCommande(`automatisme:${a.id}`, 'etat'), actives = useActives(), marche = c.etape === 'demande' ? c.voulu === 'actif' : a.etat === 'actif';
+  const p = usePause(a), vers = useVersFeuille();
   return (
     <div className="rang">
-      <Icone nom="workflow" /><span className="col" style={{ gap: 0 }}><span>{a.nom}</span>{c.etape === 'echec' ? <span className="petit defaut" role="alert">{c.message}</span> : !marche && <span className="petit att">En pause</span>}</span>
-      {a.pausable && actives !== 'non' ? <Interrupteur marche={marche} libelle={a.nom} desactive={actives === 'coupe'} surChoix={(v) => envoyer(v ? 'actif' : 'inactif')} /> : <span />}
+      <Icone nom="workflow" /><span className="col" style={{ gap: 0 }}><Lien className="etire" vers={vers(a.id, 'automatisme')}>{a.nom}</Lien>{p.echec ? <span className="petit defaut" role="alert">{p.echec}</span> : !p.marche && <span className="petit att">{a.pause ?? 'En pause'}</span>}</span>
+      <Marche a={a} p={p} />
     </div>
   );
 }

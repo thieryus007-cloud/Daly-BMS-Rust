@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 export type Theme = 'auto' | 'clair' | 'sombre';
 const CLE = 'maison.theme', ecouteurs = new Set<() => void>();
 const appareil = () => window.matchMedia('(prefers-color-scheme: dark)');
-let choisi: Theme = 'auto';
+let choisi: Theme = 'auto', force = false;
 
 function lire(): Theme {
   try { const t = localStorage.getItem(CLE); return t === 'clair' || t === 'sombre' ? t : 'auto'; } catch { return choisi; }
@@ -17,7 +17,7 @@ export const estSombre = (choix: Theme, appareilSombre: boolean): boolean => (ch
 function appliquer() {
   const impose = new URLSearchParams(location.search).get('theme');
   choisi = impose === 'clair' || impose === 'sombre' ? impose : lire();
-  document.documentElement.dataset.theme = estSombre(choisi, appareil().matches) ? 'sombre' : 'clair';
+  document.documentElement.dataset.theme = force || estSombre(choisi, appareil().matches) ? 'sombre' : 'clair';
   ecouteurs.forEach((f) => f());
 }
 export function choisirTheme(t: Theme) {
@@ -25,6 +25,8 @@ export function choisirTheme(t: Theme) {
   try { if (t === 'auto') localStorage.removeItem(CLE); else localStorage.setItem(CLE, t); } catch { /* navigation privée : vaut pour cette page */ }
   appliquer();
 }
+/** Musique : sombre quel que soit le choix, qui reste gardé pour les autres écrans. */
+export function forcerSombre(oui: boolean) { if (force !== oui) { force = oui; appliquer(); } }
 /** Un appui, sur n'importe quelle page. */
 export const basculerTheme = () => choisirTheme(basculement(document.documentElement.dataset.theme === 'sombre', appareil().matches));
 
@@ -36,4 +38,5 @@ export function demarrerTheme() {
 }
 const abonner = (f: () => void) => { ecouteurs.add(f); return () => { ecouteurs.delete(f); }; };
 export const useTheme = (): Theme => useSyncExternalStore(abonner, () => choisi);
+export const useForce = (): boolean => useSyncExternalStore(abonner, () => force);
 export const useSombre = (): boolean => useSyncExternalStore(abonner, () => document.documentElement.dataset.theme === 'sombre');

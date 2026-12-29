@@ -4,6 +4,7 @@ import './styles/base.css';
 import './styles/structure.css';
 import './styles/composants.css';
 import './styles/ecrans.css';
+import './styles/musique.css';
 import { App } from './App';
 import { surveillerOnglet } from './crochets';
 import { demarrerAnnonces } from './gestes';

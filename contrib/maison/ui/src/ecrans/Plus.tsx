@@ -27,7 +27,7 @@ const THEMES = [['auto', 'Automatique'], ['clair', 'Clair'], ['sombre', 'Sombre'
 export default function Plus() {
   const theme = useTheme(), lien = useLien();
   // Les écrans déjà dans la barre du bas n'ont pas besoin d'être répétés ici.
-  const ecrans = ECRANS.filter((e) => e.rail && !e.barre);
+  const ecrans = ECRANS.filter((e) => (e.rail || e.plus) && !e.barre);
   return (
     <>
       <Entete titre="Plus" />

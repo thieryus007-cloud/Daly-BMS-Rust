@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { UniteClim } from '../../types';
 import { ecartAComble } from '../../dessins/RegleThermique';
 import { appliquer, choisirMode, direReglage, etatUnite, mention, situation } from './reglages';
-import { position } from './Enceinte';
+import { position } from './Lecteur';
 
 const REGLE: UniteClim['regle'] = { pilotage: 'auto', texte: null, suspendue: null, jusqua: '00:00', relance_sous_c: 16, arret_a_c: 18, delestee: false, priorite: 2 };
 const unite = (plus: Partial<UniteClim> = {}, regle: Partial<UniteClim['regle']> = {}): UniteClim => ({ id: 'toshiba:Shorai-31', court: 'Shorai-31', lieu: null, en_ligne: true, marche: true, mode: 'heat', consigne_c: 20, preset: 'eco', niveau_pct: 50, ventilation: 'auto', balayage: 'off', piece_c: 14.8, piece_source: 'Climat', unite_c: 14, autonettoyage: false, q: 'mesuree', ...plus, regle: { ...REGLE, ...regle } }) as UniteClim;
