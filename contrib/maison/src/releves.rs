@@ -32,11 +32,11 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 }
 
 pub const ROUTES: &[Route] = &[
-    // `points` a besoin des définitions : le registre passe en premier.
-    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600), ("clim", 300, 600), ("eau", 300, 600)], &[]),
+    // `points` a besoin des définitions, `automatismes` du genre des appareils : le registre passe en premier.
+    route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600), ("clim", 300, 600), ("eau", 300, 600), ("automatismes", 300, 600)], &[]),
     route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
-    route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600)], &[]),
-    route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600)], &[]),
+    route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
+    route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
     route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
     route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),

@@ -58,11 +58,11 @@ fn quatre_origines_d_une_lampe() {
     let action = json!([{"objet": "matter:2", "decision": "envoyee", "action": "on"}]);
     let journal = |ts: i64, automatisme: &str, d: Value| json!({"ts": ts, "automatisme": automatisme, "declencheur": d, "actions": action});
     let dire = |c: &[Value], j: &[Value]| {
-        let (l, note) = geste(lampe, Some((true, t)), &cause("matter:2", t, c, j), &a, &r);
+        let (l, note) = geste(lampe, Some((true, t)), &cause("matter:2", t, c, j), &a, &r, &crate::config::essai());
         (l.into_iter().map(|e| e.texte).collect::<Vec<_>>(), note)
     };
     let molette = journal(t - 400, "molette-b1-canal1", json!({"type": "evenement", "geste": "rotation_horaire", "objet_id": "matter:27"}));
-    assert_eq!(dire(&[], std::slice::from_ref(&molette)).0, ["Molette B1 : tournée.", "L’automatisme « Molette B1, canal 1 → lampe » l’a demandé.", "La lampe a répondu en 0,4 s."]);
+    assert_eq!(dire(&[], std::slice::from_ref(&molette)).0, ["Molette B1 : tournée.", "L’automatisme « Molette B1, chambre 1 » l’a demandé.", "La lampe a répondu en 0,4 s."]);
     let presence = journal(t - 900, "presence-sdb3", json!({"type": "etat", "cle": "occupied", "valeur": true, "objet_id": "matter:16"}));
     assert_eq!(dire(&[], &[presence]).0[0], "Quelqu’un est entré : Bain 3.");
     let ecran = json!({"ts": t - 800, "etat": "confirmee", "par": "page /pieces/etage-3-chambre-1, 192.0.2.1, Safari (iOS)"});
@@ -78,7 +78,7 @@ fn quatre_origines_d_une_lampe() {
     // Un programme qui décide seul n'a pas de déclencheur à dire.
     let programme = journal(t - 200, "bouilloire-programme", json!({"type": "programme", "bloc": "x"}));
     assert_eq!(dire(&[], &[programme]).0[0], "Le programme « Bouilloire » l’a demandé.");
-    assert_eq!(geste(lampe, None, &cause("matter:2", t, &[], &[]), &a, &r).1.unwrap(), "Aucun changement dans les 14 derniers jours.");
+    assert_eq!(geste(lampe, None, &cause("matter:2", t, &[], &[]), &a, &r, &crate::config::essai()).1.unwrap(), "Aucun changement dans les 14 derniers jours.");
 }
 
 #[test]

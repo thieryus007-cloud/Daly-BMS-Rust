@@ -21,7 +21,7 @@ use crate::commandes::{obei, preparer, Contexte, Demande, Plan, Refus};
 use crate::config::Config;
 use crate::horloge::maintenant_ms;
 use crate::releves::Maison;
-use crate::sujets::{texte, Amonts};
+use crate::sujets::{automatismes, texte, Amonts};
 use crate::web::{erreur, interne, Erreur};
 
 const PAS: Duration = Duration::from_millis(250);
@@ -119,6 +119,9 @@ fn contexte(a: &Amonts, c: &Config) -> Contexte {
         ..Contexte::default()
     };
     x.proteges.extend(a.liste("objets", "").iter().filter(|o| o["protege"] == true).map(|o| texte(o, "id").to_string()));
+    for p in a.liste("automatismes", "/automatismes").iter().filter(|p| !automatismes::pausable(p, c)) {
+        x.pausables.remove(texte(p, "id"));
+    }
     for p in a.liste("registre", "/points") {
         if p["commande"]["actions"].as_array().is_some_and(|l| !l.is_empty()) {
             x.commandables.insert(texte(p, "id").into());

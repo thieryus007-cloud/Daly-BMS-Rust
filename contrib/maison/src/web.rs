@@ -20,7 +20,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{evenements, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
+use crate::{evenements, journal, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -58,6 +58,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/evenements", get(evenements::lister))
         .route("/pourquoi", get(pourquoi::expliquer))
         .route("/automatismes/{id}/reglages", get(reglages::lire))
+        .route("/automatismes/{id}/journal", get(journal::lire))
+        .route("/musique/{quoi}", get(lecteur::bibliotheque))
         .route("/musique/pochette/{id}", get(lecteur::pochette));
     Router::new()
         .nest("/api/v1/maison", api)

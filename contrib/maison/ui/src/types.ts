@@ -219,10 +219,11 @@ export interface Alarme {
 }
 
 export interface Automatisme {
-  id: string; nom: string; description: string; genre: 'graphe' | 'programme'; etat: 'actif' | 'observation' | 'inactif';
+  id: string; nom: string; phrase: string; description: string; genre: 'graphe' | 'programme'; etat: 'actif' | 'observation' | 'inactif'; // nom et phrase simples ; description de home-rules
+  theme: 'musique' | 'climatisation' | 'eau' | 'lumieres' | 'energie' | 'appareils' | 'surveillance';
   prioritaire: boolean; brouillon: boolean; suspendu: string | null; erreur: string | null;
   dernier: Instant; objets: string[]; reglages: boolean; // réglages modifiables par curseur
-  sans_geste: boolean; pausable: boolean; // part d'une présence, d'une heure ou du soleil ; pause permise d'ici
+  sans_geste: boolean; pausable: boolean; pause: string | null; // part d'une présence, d'une heure ou du soleil ; pause permise d'ici, et ce qu'elle change
 }
 
 export interface Lecteur {
@@ -263,7 +264,12 @@ export interface Reglage {
   cle: 'turbo_haut' | 'turbo_bas' | 'budget' | 'depart' | 'priorite' | null; // réglages qui dépendent l'un de l'autre
   min: Nombre; max: Nombre; pas: Nombre; unite: string | null;
 }
-export interface EntreeJournal { ts: number; texte: string; actions: string[]; erreur: string | null }
+export interface EntreeJournal { ts: number; texte: string; actions: string[]; erreur: string | null; nombre: number; sans_effet: boolean } // `nombre` évaluations sans effet, réunies
+
+/** Bibliothèque de musique, lue à la demande (ecrans/08-musique.md § 4). */
+export interface ListesMusique { auto: { cle: string; nom: string; contenu: string; titres: number }[]; listes: { id: number; nom: string; titres: number }[] }
+export interface Album { id: number; album: string; artiste: string | null; titres: number; pochette_de: number | null }
+export interface TitreEcoute { titre_id: number; titre: string; artiste: string | null; debut_ts: Instant }
 
 /** Chaîne de décision mise en phrases (ecrans/06-appareils.md § 5). */
 export interface Pourquoi {

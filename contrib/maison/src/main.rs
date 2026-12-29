@@ -13,6 +13,7 @@ mod evenements;
 mod eveil;
 mod historique;
 mod horloge;
+mod journal;
 mod lecteur;
 mod lectures;
 mod pourquoi;
@@ -74,6 +75,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("version {VERSION}, écoute sur http://{}, commandes {}", config.http.ecoute, if config.commandes.actives { "actives" } else { "désactivées" });
     let mqtt = config.mqtt.actif;
     let m = releves::Maison::nouvelle(config, base).await?;
+    match m.amont.lire(amont::Source::HomeRules, "/api/automatismes").await {
+        Ok(l) => sujets::automatismes::controler(&l, &m.config)?,
+        Err(e) => tracing::warn!("automatismes non contrôlés au démarrage ({e}) ; un prioritaire reste refusé à chaque commande"),
+    }
     tokio::spawn(m.clone().tenir());
     tokio::spawn(m.clone().tenir_energie());
     tokio::spawn(lecteur::tenir(m.clone()));

@@ -1,4 +1,5 @@
-//! Enceinte : le flux du service de musique, suivi seulement tant qu'une page l'affiche, et les pochettes.
+//! Enceinte : le flux du service de musique, suivi seulement tant qu'une page l'affiche ; pochettes, listes, albums et
+//! derniers titres, lus à la demande (docs/dashboards/ecrans/08-musique.md § 4).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,6 +7,7 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::Json;
 use serde_json::{json, Value};
 use tokio::time::Instant;
 
@@ -90,9 +92,70 @@ pub async fn pochette(State(m): State<Arc<Maison>>, Path(id): Path<i64>) -> Resu
     Ok(([(header::CONTENT_TYPE, genre), (header::CACHE_CONTROL, "private, max-age=3600".into())], image).into_response())
 }
 
+const API: &str = "/musique/api/v1/musique";
+const ALBUMS: usize = 8;
+const TITRES: usize = 6;
+
+/// `listes`, `albums` ou `historique`.
+pub async fn bibliotheque(State(m): State<Arc<Maison>>, Path(quoi): Path<String>) -> Result<Json<Value>, Erreur> {
+    let lire = |chemin: &'static str| {
+        let m = m.clone();
+        async move {
+            m.amont.lire(Source::HomeRules, &format!("{API}/{chemin}")).await.map_err(|e| {
+                tracing::warn!("musique, {chemin} : {e}");
+                erreur(StatusCode::BAD_GATEWAY, "Le service de musique ne répond pas.")
+            })
+        }
+    };
+    Ok(Json(match quoi.as_str() {
+        "listes" => listes(&lire("listes").await?),
+        "albums" => albums(&lire("albums").await?, &lire("historique?limite=200").await?),
+        "historique" => recents(&lire("historique?limite=60").await?),
+        _ => return Err(erreur(StatusCode::NOT_FOUND, "Adresse inconnue.")),
+    }))
+}
+
+fn liste<'a>(v: &'a Value, cle: &str) -> &'a [Value] {
+    v[cle].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn listes(l: &Value) -> Value {
+    let auto: Vec<_> = liste(l, "auto").iter().map(|x| json!({"cle": x["cle"], "nom": x["nom"], "contenu": x["contenu"], "titres": x["titres"]})).collect();
+    let miennes: Vec<_> = liste(l, "listes").iter().map(|x| json!({"id": x["id"], "nom": x["nom"], "titres": x["titres"]})).collect();
+    json!({"auto": auto, "listes": miennes})
+}
+
+/// Les derniers albums écoutés d'abord, puis les autres dans leur ordre.
+fn albums(tous: &Value, ecoutes: &Value) -> Value {
+    let rang = |x: &Value| liste(ecoutes, "ecoutes").iter().position(|e| e["album"] == x["album"] && e["album"].is_string()).unwrap_or(usize::MAX);
+    let mut l: Vec<&Value> = liste(tous, "albums").iter().collect();
+    l.sort_by_key(|x| rang(x));
+    l.iter().take(ALBUMS).map(|x| json!({"id": x["id"], "album": x["album"], "artiste": x["artiste"], "titres": x["titres"], "pochette_de": x["pochette_de"]})).collect()
+}
+
+/// Les derniers titres, chacun une fois.
+fn recents(h: &Value) -> Value {
+    let mut vus: Vec<i64> = vec![];
+    liste(h, "ecoutes").iter().filter(|e| e["titre_id"].as_i64().is_some_and(|id| !vus.contains(&id) && { vus.push(id); true })).take(TITRES)
+        .map(|e| json!({"titre_id": e["titre_id"], "titre": e["titre"], "artiste": e["artiste"], "debut_ts": e["debut_ts"].as_i64().map(|t| t * 1000)})).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listes_albums_et_derniers_titres() {
+        let h = json!({"ecoutes": [{"titre_id": 4, "titre": "B", "artiste": null, "album": "Deux", "debut_ts": 100}, {"titre_id": 4, "titre": "B", "album": "Deux", "debut_ts": 90}, {"titre_id": null, "titre": "Perdu", "album": null, "debut_ts": 80}, {"titre_id": 2, "titre": "A", "album": "Trois", "debut_ts": 70}]});
+        assert_eq!(recents(&h), json!([{"titre_id": 4, "titre": "B", "artiste": null, "debut_ts": 100_000}, {"titre_id": 2, "titre": "A", "artiste": null, "debut_ts": 70_000}]));
+        let tous: Vec<_> = ["Un", "Deux", "Trois"].iter().enumerate().map(|(i, n)| json!({"id": i, "album": n, "artiste": null, "titres": 3, "pochette_de": null, "annee": 2000})).collect();
+        let a = json!({"albums": tous});
+        let ordre: Vec<_> = albums(&a, &h).as_array().unwrap().iter().map(|x| x["album"].as_str().unwrap().to_string()).collect();
+        assert_eq!(ordre, ["Deux", "Trois", "Un"]);
+        let l = listes(&json!({"auto": [{"cle": "mix", "nom": "Mix du jour", "contenu": "…", "titres": 40, "autre": 1}], "listes": [{"id": 1, "nom": "À moi", "titres": 0, "maj_ts": 5}]}));
+        assert_eq!(l, json!({"auto": [{"cle": "mix", "nom": "Mix du jour", "contenu": "…", "titres": 40}], "listes": [{"id": 1, "nom": "À moi", "titres": 0}]}));
+        assert_eq!((listes(&json!({})), recents(&Value::Null)), (json!({"auto": [], "listes": []}), json!([])));
+    }
 
     #[test]
     fn evenements_du_flux() {

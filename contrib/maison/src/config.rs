@@ -79,6 +79,7 @@ pub struct Maison {
     pub courts: BTreeMap<String, String>,
     pub champs: BTreeMap<String, Champ>,
     pub reglages: BTreeMap<String, Reglage>,
+    pub automatismes: BTreeMap<String, Automatisme>,
     pub energie: Energie,
 }
 
@@ -88,6 +89,15 @@ pub struct Maison {
 pub struct Reglage {
     pub nom: String,
     pub cle: Option<String>,
+}
+
+/// Nom et phrases simples d'un automatisme ; `pause` : ce qui ne se fait plus quand il est en pause.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Automatisme {
+    pub nom: String,
+    pub phrase: String,
+    pub pause: Option<String>,
 }
 
 /// Un champ de panneaux et son chargeur ; orientation en degrés de boussole.
@@ -161,6 +171,13 @@ impl Config {
                 }
             }
         }
+        // Un programme publie des réglages ou des décisions que d'autres attendent ; la surveillance protège les prises du froid.
+        if let Some(p) = self.commandes.pausables.iter().find(|p| p.ends_with("-programme") || matches!(p.as_str(), "surveillance-froid" | "piles-faibles")) {
+            bail!("[commandes] pausables : {p} ne se met pas en pause depuis ces écrans");
+        }
+        if let Some(p) = self.commandes.pausables.iter().find(|p| self.maison.automatismes.get(*p).is_none_or(|a| a.pause.is_none())) {
+            bail!("[maison.automatismes] {p} : il manque la phrase qui dit ce que change sa pause");
+        }
         if !(1..=400).contains(&self.amont.jours_brut) || self.amont.delai_ms < 200 {
             bail!("[amont] jours_brut (1 à 400) ou delai_ms (200 au moins) hors plage");
         }
@@ -192,6 +209,10 @@ mod tests {
         let refuse = |t: &str| Config::analyser(t).unwrap().controler_regles().unwrap_err().to_string();
         assert!(refuse("[mqtt]\nclient_id = \"home-rules\"").contains("client_id"));
         assert!(refuse("[commandes]\nactives = true\nproteges = [\"matter:8\"]").contains("matter:25"));
+        for p in ["chauffe-eau-programme", "surveillance-froid"] {
+            assert!(refuse(&format!("[commandes]\npausables = [\"{p}\"]")).contains(p));
+        }
+        assert!(refuse("[commandes]\npausables = [\"inconnu\"]").contains("phrase"));
         assert!(essai().controler_regles().is_ok());
         assert!(Config::analyser("[commandes]\nactives = true").unwrap().controler_regles().is_ok());
     }

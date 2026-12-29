@@ -25,7 +25,10 @@ client_id = "santuario-maison"   # propre au service, jamais celui d'un autre
 [commandes]
 actives = false            # lecture seule ; `true` met les commandes en service
 proteges = ["matter:8", "matter:25"]
-pausables = []             # identifiants d'automatismes ; rempli au lot 6
+pausables = ["annonce-batterie", "annonce-lave-linge", "bouton-chambre", "chambre2-froid-nuit",
+             "lave-linge-fin", "molette-b1-canal1", "molette-b2-canal1", "molette-b2-musique",
+             "molette-b3-canal1", "presence-sdb2", "presence-sdb3", "reveil-musique-semaine",
+             "veilleuse-nanoleaf"]     # jamais un prioritaire ni un programme : le service refuse de démarrer
 reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-programme",
              "shorai-31-programme", "shorai-32-programme", "shorai-33-programme",
              "toshiba-reglages-programme"]
@@ -147,6 +150,34 @@ jardin-2 = "etage-2"
 "Shorai-33 (cuisine) : priorité (1 = la plus prioritaire)" = { nom = "Priorité de Shorai-33, cuisine", cle = "priorite" }
 "Préchauffage du plan" = { nom = "Préchauffer pendant les créneaux du plan" }
 "réglage puissance" = { nom = "Puissance de la bouilloire" }
+
+# Noms et phrases simples des automatismes (ecrans/09-automatismes.md § 1). `pause` : ce qui ne se fait plus quand il
+# est en pause. Sans entrée : le nom et la première phrase de home-rules. Aucun seuil ici : ils changent là-bas.
+[maison.automatismes]
+annonce-batterie = { nom = "Annonce de batterie basse", phrase = "L’enceinte dit la charge restante quand la batterie est basse, en journée.", pause = "En pause, l’enceinte n’annonce plus une batterie basse." }
+annonce-lave-linge = { nom = "Annonce du lave-linge", phrase = "L’enceinte dit quand le lavage est fini, en journée.", pause = "En pause, l’enceinte n’annonce plus la fin du lavage." }
+bouilloire-programme = { nom = "Bouilloire", phrase = "Coupe la prise quand l’eau a assez chauffé, puis la rallume." }
+bouton-chambre = { nom = "Bouton de la chambre 1", phrase = "Un bouton pour la lampe, l’autre éteint toutes les lampes de la pièce.", pause = "En pause, le bouton de la chambre 1 ne commande plus rien." }
+chambre2-froid-nuit = { nom = "Chambre 2 trop froide", phrase = "Envoie un message si la chambre 2 devient trop froide pendant la nuit.", pause = "En pause, aucun message si la chambre 2 est trop froide." }
+chauffe-eau-programme = { nom = "Chauffe-eau", phrase = "Choisit quand chauffer l’eau, selon la batterie, le soleil et le plan d’énergie." }
+deye-reglages-programme = { nom = "Coupure des micro-onduleurs", phrase = "Donne les seuils qui coupent les micro-onduleurs quand la batterie est pleine." }
+lave-linge-fin = { nom = "Fin du lave-linge", phrase = "Envoie un message quand le lavage est fini.", pause = "En pause, aucun message à la fin du lavage." }
+lave-linge-programme = { nom = "Moment du lave-linge", phrase = "Envoie un message quand c’est le bon moment pour lancer un lavage." }
+molette-b1-canal1 = { nom = "Molette B1, chambre 1", phrase = "Règle la lampe de la chambre 1.", pause = "En pause, la molette B1 ne règle plus la lampe de la chambre 1." }
+molette-b2-canal1 = { nom = "Molette B2, bain 2", phrase = "Règle la lumière de la salle de bain 2.", pause = "En pause, la molette B2 ne règle plus la lumière de la salle de bain 2." }
+molette-b2-musique = { nom = "Molette B2, musique", phrase = "Règle le volume, la lecture et le titre.", pause = "En pause, la molette B2 ne commande plus la musique." }
+molette-b3-canal1 = { nom = "Molette B3, chambre 2", phrase = "Règle la lampe de la chambre 2.", pause = "En pause, la molette B3 ne règle plus la lampe de la chambre 2." }
+piles-faibles = { nom = "Piles faibles", phrase = "Envoie un message quand la pile d’un capteur est faible." }
+presence-sdb2 = { nom = "Lumière du bain 2", phrase = "S’allume quand quelqu’un entre, s’éteint quand il n’y a plus personne.", pause = "En pause, la présence n’allume plus la salle de bain 2." }
+presence-sdb3 = { nom = "Lumière du bain 3", phrase = "S’allume quand quelqu’un entre, s’éteint quand il n’y a plus personne.", pause = "En pause, la présence n’allume plus la salle de bain 3." }
+reveil-musique-semaine = { nom = "Réveil en musique", phrase = "En semaine, lance la musique tout bas, puis monte le son.", pause = "En pause, le réveil ne sonne plus." }
+shorai-31-programme = { nom = "Shorai-31, chambre 1", phrase = "Chauffe la pièce selon ses créneaux, dans le budget de l’unité extérieure." }
+shorai-32-programme = { nom = "Shorai-32, chambre 2", phrase = "Chauffe la pièce selon ses créneaux, dans le budget de l’unité extérieure." }
+shorai-33-programme = { nom = "Shorai-33, cuisine", phrase = "Chauffe la pièce selon ses créneaux, dans le budget de l’unité extérieure." }
+surveillance-froid = { nom = "Frigo et congélateur", phrase = "Envoie un message si l’un des deux n’est plus alimenté ou ne répond plus." }
+toshiba-budget-programme = { nom = "Budget des climatiseurs", phrase = "Met une unité en attente quand l’unité extérieure consomme trop." }
+toshiba-reglages-programme = { nom = "Réglages des climatiseurs", phrase = "Donne aux trois unités leurs créneaux, leurs consignes et leurs priorités." }
+veilleuse-nanoleaf = { nom = "Veilleuse du soir", phrase = "Allume la Nanoleaf au coucher du soleil et l’éteint dans la nuit.", pause = "En pause, la veilleuse ne s’allume plus le soir." }
 
 # Compteurs des agrégats journaliers (02-donnees.md § 7). `matter:` : numéros de nœud ; `tasmota` :
 # numéros de départ.

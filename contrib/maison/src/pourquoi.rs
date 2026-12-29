@@ -10,13 +10,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::amont::{encoder, Source};
+use crate::config::Config;
 use crate::evenements::{date_seule, en_mots, origine, sans_parentheses, JOURS};
 use crate::horloge::{jour, maintenant_ms};
+use crate::journal::declencheur;
 use crate::releves::Maison;
 use crate::sujets::registre::{self, Objet, Registre};
 use crate::sujets::synthese::insecables;
 use crate::sujets::{automatismes, eau, texte, Amonts};
-use crate::synthese::{capitale, entier, heure, virgule};
+use crate::synthese::{entier, heure, virgule};
 use crate::web::{erreur, interne, Erreur};
 
 const JOUR_MS: i64 = 86_400_000;
@@ -44,7 +46,7 @@ struct Reponse {
 // ── Climatiseurs et eau chaude ──────────────────────────────────────────────────────────
 
 /// « créneau 00:00 on en relance (sous 16 °C, jusqu’à 18 °C) » → « créneau de 00:00, relance sous 16 °C, jusqu’à 18 °C ».
-fn raison_clim(t: &str) -> String {
+pub fn raison_clim(t: &str) -> String {
     let t = t.split(" (").enumerate().fold(String::new(), |r, (i, m)| match (i, m.split_once(')')) {
         (0, _) => m.into(),
         (_, Some((dedans, apres))) if dedans.ends_with("-programme") => r + apres,
@@ -62,7 +64,7 @@ fn raison_clim(t: &str) -> String {
 }
 
 /// « chauffage Éco 50 %, 20 °C » : réglages d'une unité, nommés comme sur l'écran.
-fn reglage(v: &Value) -> String {
+pub fn reglage(v: &Value) -> String {
     let mode = match texte(v, "mode") { "heat" => "chauffage", "cool" => "refroidissement", "dry" => "séchage", "fan_only" => "ventilation", "heat_cool" => "automatique", _ => "" };
     let preset = match texte(v, "preset") { "eco" => "Éco", "standard" => "Standard", "hi_power" => "Fort", "eight_deg" => "Hors gel", p => p };
     let niveau = v["power_level"].as_f64().or_else(|| v["pwr_level"].as_f64()).map(|n| format!("{} %", entier(n))).unwrap_or_default();
@@ -184,34 +186,8 @@ fn cause<'a>(objet: &str, ts: i64, commandes: &'a [Value], journal: &'a [Value])
     }
 }
 
-/// Ce qui a déclenché un automatisme ; `None` : le programme a décidé seul.
-fn declencheur(d: &Value, r: &Registre) -> Option<(&'static str, String)> {
-    let o = r.objets.iter().find(|o| o.id == texte(d, "objet_id"));
-    let nom = o.map_or("Un bouton", |o| o.court.as_str());
-    let lieu = o.and_then(|o| r.zones.iter().find(|z| Some(&z.id) == o.lieu.as_ref())).map_or(nom, |z| z.court.as_str());
-    Some(match (texte(d, "type"), texte(d, "geste"), texte(d, "cle")) {
-        ("evenement", "appui", _) => ("hand", format!("{nom} : un appui.")),
-        ("evenement", "double_appui", _) => ("hand", format!("{nom} : double appui.")),
-        ("evenement", "appui_long", _) => ("hand", format!("{nom} : appui long.")),
-        ("evenement", "rotation_horaire" | "rotation_antihoraire", _) => ("hand", format!("{nom} : tournée.")),
-        ("evenement", ..) => ("hand", format!("{nom} : un geste.")),
-        ("etat", _, "occupied") if d["valeur"] == true => ("footprints", format!("Quelqu’un est entré : {lieu}.")),
-        ("etat", _, "occupied") => ("footprints", format!("Plus personne : {lieu}.")),
-        ("etat", _, "motion") => ("door-closed", format!("{nom} a bougé.")),
-        ("heure", ..) => ("clock-3", format!("Heure prévue : {}.", texte(d, "a"))),
-        ("soleil", ..) => {
-            let quoi = if texte(d, "evenement") == "lever" { "lever" } else { "coucher" };
-            ("sun", match d["decalage_min"].as_i64().unwrap_or(0) {
-                0 => format!("{} du soleil.", capitale(quoi)),
-                n => format!("{} min {} le {quoi} du soleil.", n.abs(), if n < 0 { "avant" } else { "après" }),
-            })
-        }
-        _ => return None,
-    })
-}
-
 /// `change` : dernier changement d'état avant l'instant, et sa date.
-fn geste(o: &Objet, change: Option<(bool, i64)>, g: &Geste, a: &Amonts, r: &Registre) -> (Vec<Etape>, Option<String>) {
+fn geste(o: &Objet, change: Option<(bool, i64)>, g: &Geste, a: &Amonts, r: &Registre, c: &Config) -> (Vec<Etape>, Option<String>) {
     let Some((marche, ts)) = change else { return (vec![], Some("Aucun changement dans les 14 derniers jours.".into())) };
     let (qui, fait, icone) = match (o.genre.as_str(), marche) {
         ("lampe", true) => ("La lampe", "Allumée", "lightbulb"),
@@ -231,7 +207,7 @@ fn geste(o: &Objet, change: Option<(bool, i64)>, g: &Geste, a: &Amonts, r: &Regi
     }
     if let Some(j) = g.journal {
         let id = texte(j, "automatisme");
-        let nom = a.liste("automatismes", "/automatismes").iter().find(|x| x["id"] == id).map_or(id, |x| automatismes::nom_court(texte(x, "nom")));
+        let nom = a.liste("automatismes", "/automatismes").iter().find(|x| x["id"] == id).map_or_else(|| id.to_string(), |x| automatismes::nom(x, c));
         let depart = declencheur(&j["declencheur"], r);
         let genre = if depart.is_some() { "L’automatisme" } else { "Le programme" };
         let mut l: Vec<Etape> = depart.into_iter().map(|(icone, t)| etape(&j["ts"], icone, t)).collect();
@@ -309,7 +285,7 @@ async fn direct(m: &Maison, a: &Amonts, r: &Registre, o: &Objet, instant: i64, p
     }).await.map_err(interne)?;
     let journal = m.amont.lire(Source::HomeRules, &format!("/api/journal?limite=200&debut={de}&fin={a_}")).await.map_err(|e| amont(&e))?;
     let g = cause(&o.id, ts, &commandes, journal.as_array().map_or(&[], Vec::as_slice));
-    let (etapes, note) = geste(o, change, &g, a, r);
+    let (etapes, note) = geste(o, change, &g, a, r, &m.config);
     Ok(Reponse { question: question(&o.genre, change.map(|x| x.0), "", passe), etapes, note })
 }
 

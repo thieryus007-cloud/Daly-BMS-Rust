@@ -10,6 +10,7 @@ use super::pieces::{nombre, vive, vrai, Points};
 use super::registre::{Objet, Registre};
 use super::{alarmes, automatismes, memoire, texte, Amonts};
 use crate::amont::Source;
+use crate::config::Config;
 use crate::synthese::{entier, heure};
 
 const MINUTE: i64 = 60_000;
@@ -89,13 +90,13 @@ fn des_sources(a: &Amonts, maintenant: i64) -> impl Iterator<Item = Element> + '
 
 /// Une règle en service mais suspendue ou en erreur, ou une règle prioritaire à l'arrêt dont personne n'a repris
 /// les objets (un remplacement laisse l'ancienne règle à l'arrêt : ce n'est pas une anomalie).
-fn des_automatismes(a: &Amonts) -> Vec<Element> {
+fn des_automatismes(a: &Amonts, c: &Config) -> Vec<Element> {
     let l = a.liste("automatismes", "/automatismes");
     let en_service = |x: &Value| x["etat"] == "actif";
     let un = |x: &Value, etat: &str, detail: String| {
         let id = texte(x, "id");
-        let titre = format!("{} : automatisme {etat}", automatismes::nom_court(texte(x, "nom")));
-        Element { lien: Some(":8092/#/automatismes".into()), automatisme: Some(id.into()), ..element(format!("pause:{id}"), "pause", "moyenne", titre, detail) }
+        let titre = format!("{} : automatisme {etat}", automatismes::nom(x, c));
+        Element { lien: Some(format!("/automatismes?automatisme={id}")), automatisme: Some(id.into()), ..element(format!("pause:{id}"), "pause", "moyenne", titre, detail) }
     };
     let mut r: Vec<Element> = l.iter().filter(|x| en_service(x)).filter_map(|x| {
         let suspendu = automatismes::raison(&x["suspendu"]).map(|d| un(x, "en pause", d));
@@ -144,11 +145,11 @@ fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<E
 }
 
 /// Liste triée : gravité, puis le plus récent.
-pub fn construire(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<Element> {
+pub fn construire(a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant: i64) -> Vec<Element> {
     let mut l: Vec<Element> = des_alarmes(a, r).chain(des_sources(a, maintenant)).collect();
     // Tout le reste passe par home-rules : muet, il n'apprend plus rien sur les appareils.
     if !a.muette(Source::HomeRules) {
-        l.extend(des_automatismes(a));
+        l.extend(des_automatismes(a, c));
         l.extend(des_appareils(a, r, p, maintenant));
     }
     l.sort_by_key(|e| (alarmes::rang(e.gravite), std::cmp::Reverse(e.depuis)));
@@ -178,7 +179,7 @@ mod tests {
     fn liste(nom: &str, changer: impl Fn(&mut Amonts)) -> Vec<(String, &'static str, String)> {
         let ((mut a, t), c) = (jeu(nom), essai());
         changer(&mut a);
-        let l = construire(&a, &registre::construire(&a, &c).unwrap(), &points::construire(&a).unwrap(), t);
+        let l = construire(&a, &c, &registre::construire(&a, &c).unwrap(), &points::construire(&a).unwrap(), t);
         l.into_iter().map(|e| (e.titre, e.gravite, e.detail)).collect()
     }
 
@@ -187,7 +188,7 @@ mod tests {
         assert!(liste("calme", |_| ()).is_empty(), "une règle remplacée n'est pas en pause, une lampe intermittente n'est pas une anomalie");
         let vus = liste("degrade", |_| ());
         let titres: Vec<_> = vus.iter().map(|e| (e.0.as_str(), e.1)).collect();
-        assert_eq!(titres, [("Frigo 3 ne répond plus", "moyenne"), ("Chauffe-eau LG : automatisme en pause", "moyenne"), ("Présence Bain 3 : pile à 4 %", "moyenne"),
+        assert_eq!(titres, [("Frigo 3 ne répond plus", "moyenne"), ("Chauffe-eau : automatisme en pause", "moyenne"), ("Présence Bain 3 : pile à 4 %", "moyenne"),
             ("Capteur Chambre 1 ne répond plus", "basse"), ("Entrée ne répond plus", "basse")]);
         assert_eq!(vus[0].2, "Étage 3, Cuisine");
         let alarmes = liste("alarme", |_| ());

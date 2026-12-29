@@ -112,7 +112,7 @@ fn conseil_aerer(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Optio
 }
 
 /// Prochain rendez-vous dans les 24 h : créneaux du plan et déclencheurs à heure fixe.
-fn prochain(a: &Amonts, maintenant: i64) -> Option<(i64, String)> {
+fn prochain(a: &Amonts, c: &Config, maintenant: i64) -> Option<(i64, String)> {
     let s = maintenant / 1000;
     let mut l: Vec<(i64, String)> = Vec::new();
     if let Some(plan) = a.json("plan").filter(|x| frais(&x["emis_ts"], maintenant)) {
@@ -133,7 +133,7 @@ fn prochain(a: &Amonts, maintenant: i64) -> Option<(i64, String)> {
                 let jour = horloge::jour(maintenant) + chrono::Days::new(j);
                 let voulu = d["jours"].as_array().is_none_or(|l| l.iter().any(|n| n.as_u64() == Some(u64::from(chrono::Datelike::weekday(&jour).number_from_monday()))));
                 if voulu {
-                    l.push((horloge::minuit(jour) + h * 3600 + m * 60, minuscule(automatismes::nom_court(texte(x, "nom")))));
+                    l.push((horloge::minuit(jour) + h * 3600 + m * 60, minuscule(&automatismes::nom(x, c))));
                 }
             }
         }
@@ -147,7 +147,7 @@ fn minuscule(t: &str) -> String {
     c.next().map_or_else(String::new, |p| p.to_lowercase().chain(c).collect())
 }
 
-fn resumes(a: &Amonts, r: &Registre, p: &Points, pieces: &Value, a_traiter: &[Element], maintenant: i64) -> Value {
+fn resumes(a: &Amonts, c: &Config, r: &Registre, p: &Points, pieces: &Value, a_traiter: &[Element], maintenant: i64) -> Value {
     let zone = |id: &str| r.zones.iter().find(|z| z.id == id).map_or_else(String::new, |z| minuscule(&z.court));
     let de = |cle: &str| r.zones.iter().filter_map(|z| Some((z.id.as_str(), pieces[&z.id].get(cle).filter(|v| !v.is_null())?))).collect::<Vec<_>>();
     // Sécurité
@@ -189,7 +189,7 @@ fn resumes(a: &Amonts, r: &Registre, p: &Points, pieces: &Value, a_traiter: &[El
     }
     // Automatismes
     let actifs = a.liste("automatismes", "/automatismes").iter().filter(|x| x["etat"] == "actif").count();
-    let suite = prochain(a, maintenant).map_or_else(String::new, |(t, quoi)| {
+    let suite = prochain(a, c, maintenant).map_or_else(String::new, |(t, quoi)| {
         let demain = if horloge::jour(t * 1000) == horloge::jour(maintenant) { "" } else { "demain " };
         format!(" · prochain : {quoi} {demain}à {}", heure(t))
     });
@@ -227,7 +227,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let plan = a.json("plan").filter(|x| frais(&x["emis_ts"], maintenant)).and_then(Plan::lire);
     let e = energie(a, &p, plan.as_ref(), maintenant);
     let pieces = serde_json::to_value(pieces::construire(&r, &p, c)).ok()?;
-    let a_traiter = a_traiter::construire(a, &r, &p, maintenant);
+    let a_traiter = a_traiter::construire(a, c, &r, &p, maintenant);
 
     let combien = |f: &dyn Fn(&Element) -> bool| a_traiter.iter().filter(|x| f(x)).count();
     let critiques = combien(&|x| x.gravite == "critique");
@@ -239,7 +239,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let conseils: Vec<_> = [conseil_linge(a, &p, plan.as_ref(), maintenant), conseil_aerer(a, &r, &p, maintenant)].into_iter().flatten().collect();
     let mut d = json!({
         "titre": calcul::titre(critiques, a_traiter.len(), combien(&|x| x.genre == "source")), "ton": ton, "phrase": phrase, "dehors": dehors(a, &p), "energie": e.json,
-        "conseils": conseils, "resumes": resumes(a, &r, &p, &pieces, &a_traiter, maintenant), "a_traiter": a_traiter, "pieces": pieces,
+        "conseils": conseils, "resumes": resumes(a, c, &r, &p, &pieces, &a_traiter, maintenant), "a_traiter": a_traiter, "pieces": pieces,
         "sources": a.muettes.iter().map(|(s, depuis)| json!({"nom": s.nom(), "muette_depuis": depuis})).collect::<Vec<_>>(),
     });
     insecables(&mut d);
