@@ -12,7 +12,6 @@ use super::{alarmes, automatismes, memoire, texte, Amonts};
 use crate::amont::Source;
 use crate::synthese::{entier, heure};
 
-const GRAVITES: [&str; 4] = ["critique", "haute", "moyenne", "basse"];
 const MINUTE: i64 = 60_000;
 const JOUR: i64 = 1440 * MINUTE;
 
@@ -29,7 +28,6 @@ pub struct Element {
     pub alarme: Option<Value>,
     pub automatisme: Option<String>,
     /// Appareil concerné : un seul élément par appareil, et partage avec l'écran Sécurité.
-    #[serde(skip)]
     pub objet: Option<String>,
 }
 
@@ -66,23 +64,14 @@ fn porteuse(id: &str) -> Option<Source> {
     }
 }
 
-/// « bms_id=0x01 » devient « Batterie 360 Ah » ; le reste est déjà lisible.
-fn etiquettes(t: &str, r: &Registre) -> String {
-    let bms = |m: &str| {
-        let n = i64::from_str_radix(m.strip_prefix("bms_id=0x")?.trim_end_matches(','), 16).ok()?;
-        Some(format!("Batterie {}", r.objets.iter().find(|o| o.id == format!("bms:{n}"))?.court))
-    };
-    t.split(' ').map(|m| bms(m).unwrap_or_else(|| m.to_string())).collect::<Vec<_>>().join(" ")
-}
-
 fn des_alarmes<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
     a.liste("alertes", "/alarmes").iter().filter(|x| x["acquittee"] != true && x["sommeil"].is_null() && x["masquee_par"].is_null()).map(move |x| {
         let (regle, instance) = (texte(x, "regle"), texte(x, "instance"));
         let revenue = if x["active"] == false { "revenue à la normale" } else { "" };
-        let detail: Vec<String> = [etiquettes(texte(x, "etiquettes"), r), revenue.into()].into_iter().filter(|t| !t.is_empty()).collect();
+        let detail: Vec<String> = [alarmes::sujet(x, r), alarmes::mesure(a, x).unwrap_or_default(), revenue.into()].into_iter().filter(|t| !t.is_empty()).collect();
         Element {
             depuis: x["depuis_ms"].as_i64(),
-            lien: Some(":8080/dashboard/alerts".into()),
+            lien: Some("/alarmes".into()),
             actions: vec!["acquitter", "sommeil"],
             alarme: Some(json!({"regle": regle, "instance": instance})),
             ..element(format!("alarme:{regle}:{instance}"), "alarme", alarmes::gravite(texte(x, "severite")), texte(x, "description").into(), detail.join(" · "))
@@ -132,7 +121,7 @@ fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<E
     let muette = |o: &Objet| porteuse(&o.id).is_some_and(|s| a.muette(s));
     let mut l = Vec::new();
     for o in r.objets.iter().filter(|o| !o.masque && !muette(o)) {
-        let poser = |e: Element| Element { objet: Some(o.id.clone()), lien: o.page.clone(), ..e };
+        let poser = |e: Element| Element { objet: Some(o.id.clone()), ..e };
         if o.genre == "clim" && a.brut(&format!("{}/regle", o.id)).is_some_and(|x| x["suspended"] == "manual") {
             l.push(poser(Element { actions: vec!["reprendre"], ..element(format!("pause:{}", o.id), "pause", "moyenne", format!("{} est en pause", o.court), "Manuel, sans fin.".into()) }));
         }
@@ -162,8 +151,7 @@ pub fn construire(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<
         l.extend(des_automatismes(a));
         l.extend(des_appareils(a, r, p, maintenant));
     }
-    let rang = |g: &str| GRAVITES.iter().position(|x| *x == g);
-    l.sort_by_key(|e| (rang(e.gravite), std::cmp::Reverse(e.depuis)));
+    l.sort_by_key(|e| (alarmes::rang(e.gravite), std::cmp::Reverse(e.depuis)));
     let mut vus: HashMap<String, ()> = HashMap::new();
     l.retain(|e| e.objet.as_ref().is_none_or(|o| vus.insert(o.clone(), ()).is_none()));
     l
@@ -203,7 +191,7 @@ mod tests {
             ("Capteur Chambre 1 ne répond plus", "basse"), ("Entrée ne répond plus", "basse")]);
         assert_eq!(vus[0].2, "Étage 3, Cuisine");
         let alarmes = liste("alarme", |_| ());
-        assert_eq!((alarmes[0].0.as_str(), alarmes[1].2.as_str()), ("Batterie très basse", "Batterie 360 Ah"));
+        assert_eq!((alarmes[0].0.as_str(), alarmes[0].2.as_str(), alarmes[1].2.as_str()), ("Batterie très basse", "18 %", "Batterie 360 Ah · 84 mV"));
     }
 
     #[test]

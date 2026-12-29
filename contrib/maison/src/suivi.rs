@@ -252,7 +252,7 @@ pub async fn demander(m: &Arc<Maison>, d: Demande, o: Origine) -> Result<i64, Er
 }
 
 pub async fn commander(State(m): State<Arc<Maison>>, h: HeaderMap, x: Extensions, Json(d): Json<Demande>) -> Result<Response, Erreur> {
-    if d.objet.len() > 80 || d.cle.len() > 80 || d.id_client.len() > 40 {
+    if d.objet.len() > 600 || d.cle.len() > 80 || d.id_client.len() > 40 {
         return Err(erreur(StatusCode::UNPROCESSABLE_ENTITY, "Demande illisible."));
     }
     let id = demander(&m, d, Origine::lire(&h, &x)).await?;

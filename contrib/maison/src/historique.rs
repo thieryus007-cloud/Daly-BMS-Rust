@@ -18,6 +18,8 @@ const PAS: [i64; 6] = [60, 300, 900, 1800, 3600, 10_800];
 const GARDE_MS: i64 = 60_000;
 /// Une valeur sans suite vaut au plus deux heures.
 const PROLONGE_MS: i64 = 2 * 3_600_000;
+/// Ce que home-rules garde des appareils Matter et Bluetooth.
+const JOURS_JOURNAL: i64 = 14;
 const AVANT_MS: i64 = 48 * 3_600_000;
 
 /// Réponses gardées une minute : plusieurs écrans demandent souvent la même courbe.
@@ -150,16 +152,17 @@ pub async fn lire(m: &Maison, demandes: &str, debut: i64, fin: i64, max: i64) ->
     if liste.is_empty() || liste.len() > 6 {
         return non("Un à six points attendus.");
     }
-    // Une heure de marge : une page demande sept jours comptés à la minute.
-    if debut >= fin || debut < ts - i64::from(m.config.amont.jours_brut) * 86_400_000 - 3_600_000 {
-        return non("Période hors de l’historique gardé.");
-    }
     let mut definitions = Vec::new();
     for p in &liste {
         match definition(m, p) {
             Some(d) => definitions.push((*p, d)),
             None => return non(&format!("Point inconnu : {p}.")),
         }
+    }
+    // Une heure de marge : une page demande sept jours comptés à la minute. Le journal de home-rules garde plus que les mesures.
+    let jours = if definitions.iter().all(|x| x.1.serie.is_none()) { JOURS_JOURNAL } else { i64::from(m.config.amont.jours_brut) };
+    if debut >= fin || debut < ts - jours * 86_400_000 - 3_600_000 {
+        return non("Période hors de l’historique gardé.");
     }
     let cle = format!("h {demandes} {debut} {fin} {max}");
     if let Some(v) = m.garde.lire(&cle) {

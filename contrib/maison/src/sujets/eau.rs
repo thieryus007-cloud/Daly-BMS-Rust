@@ -1,15 +1,39 @@
-//! Sujet `eau` : le chauffe-eau, la raison de la règle et son prochain créneau (02-donnees.md § 8). La raison reste
-//! celle d'energy-manager : l'interface la met en phrase (§ 2).
+//! Sujet `eau` : le chauffe-eau, la raison de la règle en phrase (02-donnees.md § 2) et son prochain créneau (§ 8).
 
 use serde_json::{json, Value};
 
 use super::pieces::{nombre, vrai};
+use super::synthese::insecables;
 use super::{dixieme, frais, plan, points, vieux, Amonts};
 use crate::amont::Source;
+use crate::synthese::{capitale, entier, heure, quand};
 
 /// LG est relu toutes les 10 min.
 const AGE_MAX_MS: i64 = 25 * 60_000;
-const ID: &str = "lg:chauffe-eau";
+pub const ID: &str = "lg:chauffe-eau";
+
+/// La raison d'energy-manager en phrase ; une raison inconnue reste lisible telle quelle. `autre` : prochain créneau du plan.
+pub fn phrase(raison: &str, soc_min: Option<f64>, soleil_min: Option<f64>, autre: Option<String>) -> String {
+    let fixe = match raison.trim() {
+        "SOC bas" => return soc_min.map_or("Attend que la batterie se remplisse.".into(), |s| format!("Attend que la batterie atteigne {} %.", entier(s))),
+        "irradiance faible" => return format!("Attend plus de soleil{}.", soleil_min.map_or_else(String::new, |w| format!(" ({} W/m² au moins)", entier(w)))),
+        "hors créneau du plan" => return format!("Le plan a choisi un autre moment{}.", autre.map_or_else(String::new, |t| format!(" : {t}"))),
+        "cuve à température cible" => "L’eau est à la température voulue.",
+        "batterie en décharge" => "Attend que le soleil couvre la maison.",
+        "batterie pleine" => "La batterie est pleine : le soleil en trop chauffe l’eau.",
+        "conditions OK" => "Le soleil suffit : l’eau chauffe.",
+        "créneau du plan" => "C’est le moment choisi par le plan.",
+        "réseau connecté" => "Réseau électrique connecté : la chauffe attend.",
+        "données manquantes : mode conservé" => "Une mesure manque : dernier mode gardé.",
+        r => return format!("{}{}", capitale(r), if r.ends_with(['.', '!', '?']) { "" } else { "." }),
+    };
+    fixe.into()
+}
+
+/// « demain 12:30 – 14:00 »
+fn moment((debut, fin): (i64, i64), maintenant: i64) -> String {
+    format!("{} – {}", quand(debut, maintenant / 1000).replace("vers ", ""), heure(fin))
+}
 
 pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     let (w, p) = (&a.json("regles")?["water_heater"], points::construire(a)?);
@@ -18,10 +42,13 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     let (lu, vieille) = vieux(&w["last_read_ts"], maintenant, AGE_MAX_MS);
     let q = if w["current_temp_c"].is_null() { "absente" } else if vieille || a.muette(Source::EnergyManager) { "perimee" } else { "mesuree" };
     let prochain = a.json("plan").filter(|x| frais(&x["emis_ts"], maintenant)).and_then(|x| plan::chauffe(x).into_iter().find(|c| c.1 * 1000 > maintenant));
+    let autre = prochain.filter(|(d, _)| d * 1000 > maintenant).map(|c| moment(c, maintenant));
+    let mut raison: Value = w["rule"]["reason"].as_str().filter(|r| !r.trim().is_empty()).map(|r| phrase(r, n("soc_min_pct"), n("irradiance_min_wm2"), autre)).into();
+    insecables(&mut raison);
     Some(json!({
         "q": q, "lu_ts": lu, "temperature_c": n("current_temp_c"), "cible_c": n("target_temp_c"), "mode": mode,
         "puissance_w": nombre(&p, ID, "power_w"), "jour_kwh": nombre(&p, ID, "energie_jour_kwh"), "relais_ferme": vrai(&p, ID, "relais"),
-        "raison": w["rule"]["reason"].as_str(), "repli": !w["rule"]["fallback"].is_null(),
+        "raison": raison, "repli": !w["rule"]["fallback"].is_null(),
         "soc_min_pct": n("soc_min_pct"), "irradiance_min_wm2": n("irradiance_min_wm2"), "plafond_c": n("temp_max_c"),
         "prochain": prochain.map(|(d, f)| json!({"debut_ts": d * 1000, "fin_ts": f * 1000})),
     }))
@@ -36,10 +63,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn raisons_en_phrases() {
+        let f = |r: &str| phrase(r, Some(95.0), Some(200.0), None);
+        assert_eq!([f("SOC bas"), f("irradiance faible"), f("hors créneau du plan"), f("nouvelle raison"), f("Déjà dit.")],
+            ["Attend que la batterie atteigne 95 %.", "Attend plus de soleil (200 W/m² au moins).", "Le plan a choisi un autre moment.", "Nouvelle raison.", "Déjà dit."]);
+        assert_eq!([phrase("SOC bas", None, None, None), phrase("irradiance faible", None, None, None)], ["Attend que la batterie se remplisse.", "Attend plus de soleil."]);
+        let t = 1_798_376_400; // 27/12, 14 h
+        let c = moment((t + 81_000, t + 86_400), t * 1000);
+        assert_eq!((c.as_str(), moment((t + 3600, t + 7200), t * 1000).as_str()), ("demain 12:30 – 14:00", "15:00 – 16:00"));
+        assert_eq!(phrase("hors créneau du plan", None, None, Some(c)), "Le plan a choisi un autre moment : demain 12:30 – 14:00.");
+        for r in ["cuve à température cible", "batterie en décharge", "batterie pleine", "conditions OK", "créneau du plan", "réseau connecté", "données manquantes : mode conservé"] {
+            assert!(!f(r).to_lowercase().contains(r) && f(r).ends_with('.'), "{r} : {}", f(r));
+        }
+    }
+
+    #[test]
     fn eau_du_jeu_calme() {
         let (mut a, t) = jeu("calme");
         let d = construire(&a, t).unwrap();
-        assert_eq!((&d["q"], &d["temperature_c"], &d["mode"], &d["raison"], &d["repli"]), (&json!("mesuree"), &json!(37.0), &json!("VACATION"), &json!("SOC bas"), &json!(false)));
+        assert_eq!((&d["q"], &d["temperature_c"], &d["mode"], &d["raison"], &d["repli"]), (&json!("mesuree"), &json!(37.0), &json!("VACATION"), &json!("Attend que la batterie atteigne 95\u{a0}%."), &json!(false)));
         assert_eq!((&d["cible_c"], &d["soc_min_pct"], &d["irradiance_min_wm2"], &d["relais_ferme"]), (&json!(45.0), &json!(95.0), &json!(200.0), &json!(true)));
         let c = &d["prochain"];
         assert!(c["fin_ts"].as_i64().unwrap() > t && c["debut_ts"].as_i64() < c["fin_ts"].as_i64(), "{c}");

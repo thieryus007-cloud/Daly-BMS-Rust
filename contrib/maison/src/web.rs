@@ -20,7 +20,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{lecteur, lectures, reglages, suivi, VERSION};
+use crate::{evenements, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -55,6 +55,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/energie/jours", get(lectures::energie_jours))
         .route("/historique", get(lectures::courbes))
         .route("/ruban", get(lectures::ruban_jour))
+        .route("/evenements", get(evenements::lister))
+        .route("/pourquoi", get(pourquoi::expliquer))
         .route("/automatismes/{id}/reglages", get(reglages::lire))
         .route("/musique/pochette/{id}", get(lecteur::pochette));
     Router::new()
@@ -288,6 +290,21 @@ mod tests {
         assert_eq!((r.status().as_u16(), r.json::<Value>().await.unwrap()["erreur"].as_str().unwrap().contains("pas encore en service")), (403, true), "désactivées par défaut");
         assert_eq!(c.post(&u).header("x-santuario", "1").json(&json!({"objet": "matter:8"})).send().await.unwrap().status(), 422);
         assert_eq!(c.get(format!("{b}/api/v1/maison/commandes?objet=matter:8")).send().await.unwrap().json::<Value>().await.unwrap(), json!([]));
+    }
+
+    #[tokio::test]
+    async fn journal_et_pourquoi_refuses() {
+        let (b, m, c) = service("journal").await;
+        let t = crate::horloge::maintenant_ms();
+        let code = |q: String| { let r = c.get(format!("{b}/api/v1/maison/{q}")).send(); async { r.await.unwrap().status().as_u16() } };
+        assert_eq!((code("evenements".into()).await, code("evenements?types=alarme_resolue,autre".into()).await, code(format!("evenements?debut={}", t - 40 * 86_400_000)).await), (502, 422, 422), "amont muet ; type inconnu ; trop ancien");
+        assert_eq!((code("pourquoi?objet=matter:2".into()).await, code(format!("pourquoi?objet=matter:2&instant={}", t - 40 * 86_400_000)).await), (503, 422), "registre pas encore lu ; trop ancien");
+        // Une porte ne se commande pas : aucune clé, aucun objet.
+        for objet in ["acces:porte", "acces:gache"] {
+            let d = json!({"objet": objet, "cle": "impulsion", "valeur": true, "id_client": "x"});
+            assert!(c.post(format!("{b}/api/v1/maison/commande")).header("x-santuario", "1").json(&d).send().await.unwrap().status().is_client_error());
+        }
+        assert_eq!(crate::sujets::construire("acces", &m.amonts(), &m.config, t).unwrap()["commande"], false);
     }
 
     #[tokio::test]

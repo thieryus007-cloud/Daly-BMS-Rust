@@ -2,6 +2,7 @@
 //! Formes : docs/dashboards/reference/types.ts ; origine de chaque champ : docs/dashboards/02-donnees.md § 8.
 
 pub mod a_traiter;
+pub mod acces;
 pub mod alarmes;
 pub mod automatismes;
 pub mod batteries;
@@ -76,7 +77,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "registre" => serde_json::to_value(registre::construire(a, c)?).ok(),
         "synthese" => synthese::construire(a, c, maintenant),
         "ruban" => ruban::construire(a, maintenant),
-        "alarmes" => alarmes::construire(a),
+        "alarmes" => alarmes::construire(a, c),
         "automatismes" => automatismes::construire(a, c),
         "batteries" => batteries::construire(a, c, maintenant),
         "solaire" => solaire::construire(a, c, maintenant),
@@ -85,6 +86,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "clim" => clim::construire(a, c, maintenant),
         "eau" => eau::construire(a, maintenant),
         "musique" => musique::construire(a),
+        "acces" => acces::construire(a),
         _ => None,
     }
 }

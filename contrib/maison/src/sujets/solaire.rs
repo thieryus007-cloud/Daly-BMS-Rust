@@ -22,7 +22,8 @@ fn etat(amont: &str) -> &str {
         "Storage" => "Stockage",
         "Equalize" => "Égalisation",
         "Fault" => "Défaut",
-        "External control" => "Piloté par le Cerbo",
+        // 252 : le même état, sans nom dans cette version de Venus OS.
+        "External control" | "State 252" => "Piloté par le Cerbo",
         autre => autre,
     }
 }
@@ -97,6 +98,11 @@ mod tests {
         a.docs.insert("prevision", Arc::new(super::super::Doc { json: p, ts: t }));
         let d = construire(&a, &c, t).unwrap();
         assert_eq!((&d["demain"], &d["prevu_kwh"], &d["chargeurs"][0]["q"], &d["chargeurs"][0]["nom"]), (&Value::Null, &Value::Null, &json!("absente"), &json!("Est-sud-est")));
+    }
+
+    #[test]
+    fn etats_en_mots() {
+        assert_eq!([etat("State 252"), etat("Bulk"), etat("State 7")], ["Piloté par le Cerbo", "Charge", "State 7"]);
     }
 
     #[test]

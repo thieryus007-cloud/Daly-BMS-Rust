@@ -197,17 +197,29 @@ fn resumes(a: &Amonts, r: &Registre, p: &Points, pieces: &Value, a_traiter: &[El
 }
 
 /// Espaces insécables avant une unité ou un signe double, partout sauf dans ce qui sert d'identifiant.
-fn insecables(v: &mut Value) {
+pub fn insecables(v: &mut Value) {
     match v {
-        Value::String(t) if t.contains(' ') => {
-            for u in ["%", "W", "kW", "kWh", "°C", ":"] {
-                *t = t.replace(&format!(" {u}"), &format!("\u{a0}{u}"));
-            }
-        }
+        Value::String(t) if t.contains(' ') => *t = lier(t),
         Value::Array(l) => l.iter_mut().for_each(insecables),
-        Value::Object(o) => o.iter_mut().filter(|(k, _)| !matches!(k.as_str(), "id" | "alarme" | "automatisme" | "lien")).for_each(|(_, x)| insecables(x)),
+        Value::Object(o) => o.iter_mut().filter(|(k, _)| !matches!(k.as_str(), "id" | "alarme" | "automatisme" | "lien" | "objet" | "regle" | "instance")).for_each(|(_, x)| insecables(x)),
         _ => {}
     }
+}
+
+fn lier(t: &str) -> String {
+    const UNITES: [&str; 16] = ["W", "kW", "Wh", "kWh", "V", "mV", "A", "Hz", "s", "min", "h", "j", "°C", "W/m²", "lx", "K"];
+    let mut r = String::with_capacity(t.len() + 8);
+    for (i, c) in t.char_indices() {
+        if c != ' ' {
+            r.push(c);
+            continue;
+        }
+        let (avant, suite) = (r.chars().next_back(), &t[i + 1..]);
+        let mot = suite.split(|c: char| !(c.is_alphanumeric() || "°/²".contains(c))).next().unwrap_or("");
+        let colle = suite.starts_with([':', ';', '?', '!', '%', '»']) || avant == Some('«') || (avant.is_some_and(|a| a.is_ascii_digit()) && UNITES.contains(&mot));
+        r.push(if colle { '\u{a0}' } else { ' ' });
+    }
+    r
 }
 
 pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
@@ -232,4 +244,15 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     });
     insecables(&mut d);
     Some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn espaces_insecables() {
+        assert_eq!(lier("3 capteurs : 20 °C, 84 mV, 5 min avant minuit, 2 s de soleil"), "3 capteurs\u{a0}: 20\u{a0}°C, 84\u{a0}mV, 5\u{a0}min avant minuit, 2\u{a0}s de soleil");
+        assert_eq!(lier("« Oui » 9 V ?"), "«\u{a0}Oui\u{a0}» 9\u{a0}V\u{a0}?");
+    }
 }

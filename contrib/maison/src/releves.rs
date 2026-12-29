@@ -40,6 +40,8 @@ pub const ROUTES: &[Route] = &[
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
     route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
     route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),
+    // Pour l'unité de la mesure d'une alarme.
+    route("regles_alertes", Source::Daly, "/api/v1/alerts/rules", &[("alarmes", 600, 600), ("synthese", 600, 600)], &[]),
     route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60), ("clim", 30, 60)], &[]),
     route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("eau", 60, 300)], &["santuario/plan/energie"]),
     route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300)], &["santuario/plan/energie"]),
@@ -222,6 +224,19 @@ impl Maison {
         ROUTES.iter().filter(|r| r.cle == cle).flat_map(|r| r.pour).for_each(|(s, ..)| self.publier(s));
     }
 
+    /// Boîtier du garage : seul document tiré du contenu d'un message MQTT. `None` : liaison coupée, plus rien n'est su.
+    pub fn noter_acces(&self, message: Option<(&str, &[u8])>) {
+        let nouveau = {
+            let a = self.amonts.read().unwrap();
+            let su = a.json("acces").unwrap_or(&serde_json::Value::Null);
+            message.map_or(Some(json!({})), |(sujet, m)| sujets::acces::recevoir(su, sujet, m))
+        };
+        if let Some(json) = nouveau {
+            self.amonts.write().unwrap().docs.insert("acces", Arc::new(Doc { json, ts: maintenant_ms() }));
+            self.publier("acces");
+        }
+    }
+
     async fn relever(self: Arc<Self>, i: usize) {
         let r = &ROUTES[i];
         let lu = self.amont.lire(r.source, &chemin(r.chemin, maintenant_ms())).await;
@@ -279,6 +294,7 @@ impl Maison {
     pub async fn tenir(self: Arc<Self>) {
         let (mut tic, mut refait) = (tokio::time::interval(Duration::from_millis(TIC_MS)), 0);
         tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        self.publier("acces");
         loop {
             tic.tick().await;
             self.annoncer_bascules();
@@ -356,40 +372,5 @@ impl Maison {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cadence_reveil_et_reprise() {
-        let s = Suivi { essai: 10_000, ..Suivi::default() };
-        assert!(!due(&s, 2_000, 11_900) && due(&s, 2_000, 12_000));
-        let r = Suivi { reveil: Some(10_300), ..s };
-        assert!(!due(&r, 15_000, 10_250) && !due(&r, 15_000, 10_350) && due(&r, 15_000, 10_400), "au plus un relevé toutes les 400 ms");
-        assert!(!due(&Suivi { en_cours: true, ..r }, 2_000, 99_000));
-        assert!(due(&Suivi { echec: true, ..s }, 300_000, 15_000), "un échec se retente vite");
-    }
-
-    #[test]
-    fn chemins_dates() {
-        assert_eq!(chemin("/a?debut={debut}000&fin={quart}&m={maintenant}", 1_798_376_460_123), "/a?debut=1798203600000&fin=1798376400&m=1798376460");
-        assert_eq!(chemin("/api/lieux", 0), "/api/lieux");
-    }
-
-    #[test]
-    fn filtres_mqtt() {
-        assert!(correspond("santuario/matter/node/+/state", "santuario/matter/node/2/state"));
-        assert!(!correspond("santuario/matter/node/+/state", "santuario/matter/node/2/event/x"));
-        assert!(correspond("santuario/em/water_heater/#", "santuario/em/water_heater/a/b") && !correspond("santuario/ats/+", "santuario/ats"));
-    }
-
-    #[test]
-    fn chaque_route_a_un_nom_et_un_sujet() {
-        let mut cles: Vec<_> = ROUTES.iter().map(|r| r.cle).collect();
-        cles.sort_unstable();
-        cles.dedup();
-        assert_eq!(cles.len(), ROUTES.len());
-        for r in ROUTES {
-            assert!(!r.pour.is_empty() && r.pour.iter().all(|(s, a, repos)| crate::direct::SUJETS.contains(s) && a <= repos), "{}", r.cle);
-        }
-    }
-}
+#[path = "releves_essais.rs"]
+mod tests;
