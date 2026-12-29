@@ -245,6 +245,8 @@ sequenceDiagram
 - Un témoin « En direct » reste visible tant qu'un direct est ouvert, avec le nombre d'écrans.
 - « Couper les caméras » : interrupteur dans Sécurité (préférence `cameras`) ; le service n'ouvre plus aucune image (la caméra
   reste alimentée ; l'écran le dit).
+- **Aucun enregistrement** (choix de l'utilisateur, 29/12/2026) : seule la dernière image est gardée, en mémoire. En ajouter un
+  demande son accord.
 - Aucune image dans le dépôt, une capture d'essai ou un journal : le banc utilise des images
   dessinées.
 
