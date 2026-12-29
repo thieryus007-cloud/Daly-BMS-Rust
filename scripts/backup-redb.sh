@@ -11,10 +11,11 @@
 # VIDE → l'historique est perdu. Ce script en garde des copies pour pouvoir
 # restaurer.
 #
-# COHÉRENCE : redb est transactionnel (COW + fsync par commit). Une copie « à
-# chaud » (service en marche) capture donc un instantané CRASH-CONSISTENT :
-# au pire, restaurer déclenchera une brève récupération redb au démarrage
-# (tolérée depuis `TimeoutStartSec=infinity`). Pas besoin d'arrêter le service.
+# COHÉRENCE : service en marche, c'est lui qui copie (`POST /api/v1/redb/sauvegarde`) :
+# il suspend ses écritures pendant la copie, les mesures attendent en mémoire. Un `cp`
+# de la base en cours d'écriture donne un fichier qui ne se rouvre pas : le script ne le
+# fait que si le service est arrêté. Chaque copie est ensuite rouverte et relue en entier
+# par `verifier-base` ; abîmée, elle est effacée et les précédentes restent.
 #
 # USAGE :
 #   backup-redb.sh                 # valeurs par défaut
@@ -24,6 +25,7 @@
 #   DB_PATH     chemin de la base redb      (déf. /mnt/nvme/daly-bms/metrics.redb)
 #   BACKUP_DIR  dossier des sauvegardes     (déf. /mnt/nvme/daly-bms/backups)
 #   KEEP        nombre de copies à garder   (déf. 3)
+#   API         daly-bms-server             (déf. http://127.0.0.1:8080)
 #
 # ⚠ Par défaut la sauvegarde est sur le MÊME NVMe que la base : cela protège
 # de la corruption logique / quarantaine / suppression accidentelle, PAS d'une
@@ -36,6 +38,8 @@ set -euo pipefail
 DB_PATH="${DB_PATH:-/mnt/nvme/daly-bms/metrics.redb}"
 BACKUP_DIR="${BACKUP_DIR:-/mnt/nvme/daly-bms/backups}"
 KEEP="${KEEP:-3}"
+API="${API:-http://127.0.0.1:8080}"
+VERIFIER="${VERIFIER:-/usr/local/bin/verifier-base}"
 
 log() { echo "[backup-redb] $*"; }
 die() { echo "[backup-redb] ERREUR : $*" >&2; exit 1; }
@@ -77,20 +81,31 @@ if [ "$avail_bytes" -lt "$need_bytes" ]; then
     die "espace insuffisant dans $BACKUP_DIR (libre=$(( avail_bytes/1048576 )) Mo, requis≈$(( need_bytes/1048576 )) Mo). Baisser KEEP ou changer BACKUP_DIR."
 fi
 
-# ── Copie horodatée (crash-consistent) ───────────────────────────────────────
+# ── Copie horodatée ───────────────────────────────────────
 ts="$(date +%Y%m%d_%H%M%S)"
 dest="$BACKUP_DIR/${base_name}.${ts}"
 tmp="${dest}.partial"
 
 log "copie $DB_PATH ($(( db_bytes/1048576 )) Mo) → $dest"
 t0=$(date +%s)
-# --reflink=auto : copie CoW instantanée si le FS le supporte (btrfs/xfs),
-# sinon copie complète (ext4). Le fichier n'est renommé qu'une fois complet
-# (évite qu'une copie interrompue passe pour une sauvegarde valide).
-cp --reflink=auto "$DB_PATH" "$tmp"
-sync "$tmp"
-mv "$tmp" "$dest"
+# Le fichier n'est renommé qu'une fois complet et relu (une copie interrompue ou abîmée
+# ne passe jamais pour une sauvegarde valide).
+if systemctl is-active -q daly-bms; then
+    reponse=$(curl -sS --fail-with-body -m 900 -X POST "$API/api/v1/redb/sauvegarde") || die "daly-bms n'a pas fait la copie : ${reponse:-pas de réponse}"
+    log "copie faite par daly-bms : $reponse"
+    mv "$BACKUP_DIR/${base_name}.copie.partial" "$tmp"
+else
+    cp --reflink=auto "$DB_PATH" "$tmp"
+    sync "$tmp"
+fi
 log "copie terminée en $(( $(date +%s) - t0 )) s"
+[ -x "$VERIFIER" ] || die "vérificateur absent : $VERIFIER"
+if ! releve=$("$VERIFIER" "$tmp" 2>&1); then
+    rm -f "$tmp"
+    die "copie abîmée, effacée : $(echo "$releve" | tail -1)"
+fi
+log "copie relue en entier : $(echo "$releve" | tail -1)"
+mv "$tmp" "$dest"
 
 # ── Rotation : ne garder que les KEEP plus récentes ──────────────────────────
 mapfile -t backups < <(ls -1t "$BACKUP_DIR/${base_name}."* 2>/dev/null | grep -v '\.partial$' || true)

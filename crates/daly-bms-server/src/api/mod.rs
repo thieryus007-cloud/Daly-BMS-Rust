@@ -170,6 +170,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/redb/labels",                 get(redb::list_labels))
         .route("/api/v1/redb/label/{name}/values",     get(redb::label_values))
         .route("/api/v1/redb/healthy",                get(redb::healthy))
+        .route("/api/v1/redb/sauvegarde",             post(redb::sauvegarder))
 
         // ── Alertes (journal SQLite) ──────────────────────────────────────────
         .route("/api/v1/alerts/list",              get(alerts::list_alerts))

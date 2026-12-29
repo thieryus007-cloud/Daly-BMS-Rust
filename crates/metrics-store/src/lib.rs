@@ -83,6 +83,7 @@ impl Default for TierPolicy {
 
 struct Inner {
     db: Arc<Database>,
+    chemin: std::path::PathBuf,
     /// Émetteur conservé pour `writer()` même après `shutdown()` : les
     /// écritures tardives échouent alors en `Closed` (déjà géré par les
     /// producteurs `try_write`) au lieu de paniquer sur un `expect`.
@@ -175,6 +176,7 @@ impl MetricsStore {
             inner: Arc::new(Inner {
                 writer_tx: writer_tx.clone(),
                 db,
+                chemin: db_path.to_path_buf(),
                 shutdown_tx: parking_lot::Mutex::new(Some(writer_tx)),
                 writer_handle: parking_lot::Mutex::new(Some(writer_handle)),
                 stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -201,6 +203,22 @@ impl MetricsStore {
 
     pub fn reader(&self) -> Reader {
         Reader { db: self.inner.db.clone() }
+    }
+
+    /// Copie la base en service vers `dest` (écrasé), et rend les octets copiés et la durée de suspension.
+    ///
+    /// Une transaction d'écriture reste ouverte, vide, pendant toute la copie : le fichier ne change pas,
+    /// les mesures attendent dans la file du writer et les lectures continuent. Sans cela, redb réutilise
+    /// des pages pendant la copie et le résultat ne se rouvre pas (« All roots are corrupted »).
+    pub fn copier(&self, dest: &Path) -> Result<(u64, std::time::Duration)> {
+        let gel = self.inner.db.begin_write()?;
+        let debut = std::time::Instant::now();
+        let copie = std::fs::copy(&self.inner.chemin, dest);
+        gel.abort()?;
+        let suspension = debut.elapsed();
+        let octets = copie?;
+        std::fs::OpenOptions::new().write(true).open(dest)?.sync_all()?;
+        Ok((octets, suspension))
     }
 
     /// Diagnostique si une erreur retournée par [`MetricsStore::open`] signale
@@ -333,6 +351,43 @@ mod tests {
             .unwrap_or(0);
         p.push(format!("metrics-store-{name}-{pid}-{nanos}.redb"));
         p
+    }
+
+    /// Unix seulement : sous Windows, le verrou de redb interdit de lire le fichier ouvert.
+    #[cfg(unix)]
+    #[test]
+    fn une_copie_faite_pendant_l_ecriture_se_rouvre() {
+        let (path, dest) = (tmp_db_path("source"), tmp_db_path("copie"));
+        let store = MetricsStore::open(&path, Options::default()).unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ecrivain = {
+            let (w, stop) = (store.writer(), stop.clone());
+            thread::spawn(move || {
+                let mut n = 0i64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    for s in 0..50 {
+                        let _ = w.try_write(Sample::new(format!("m{s}"), n, n as f64));
+                    }
+                    n += 1;
+                    thread::sleep(Duration::from_millis(1));
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(600));
+        for _ in 0..5 {
+            let (octets, _) = store.copier(&dest).unwrap();
+            assert_eq!(octets, std::fs::metadata(&dest).unwrap().len());
+            let mut copie = Builder::new().open(&dest).unwrap();
+            assert!(copie.check_integrity().unwrap());
+            drop(copie);
+            assert_eq!(Reader::from_db(Arc::new(Builder::new().open(&dest).unwrap())).list_series().unwrap().len(), 50);
+            thread::sleep(Duration::from_millis(300));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        ecrivain.join().unwrap();
+        store.shutdown();
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&dest);
     }
 
     #[test]

@@ -12,11 +12,12 @@
 //! - `GET /api/v1/redb/labels`           — noms de labels distincts
 //! - `GET /api/v1/redb/label/:name/values` — valeurs distinctes d'un label
 //! - `GET /api/v1/redb/healthy`          — health-check datasource Grafana
+//! - `POST /api/v1/redb/sauvegarde`      — copie cohérente de la base (depuis le Pi5 seulement)
 
 use std::collections::BTreeSet;
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Form, Json,
@@ -406,5 +407,35 @@ pub async fn healthy(State(state): State<AppState>) -> Response {
             "metrics-store backend not enabled",
         )
             .into_response()
+    }
+}
+
+/// Copie la base dans `<dossier de la base>/backups/<nom>.copie.partial`, seul fichier que cette route écrit :
+/// `scripts/backup-redb.sh` le renomme, le vérifie et gère l'ancienneté. Une copie à la fois.
+pub async fn sauvegarder(ConnectInfo(client): ConnectInfo<std::net::SocketAddr>, State(state): State<AppState>) -> Response {
+    static EN_COURS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if !client.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "depuis le Pi5 seulement"}))).into_response();
+    }
+    let Some(store) = state.metrics_store() else {
+        return not_configured();
+    };
+    let Ok(_seul) = EN_COURS.try_lock() else {
+        return (StatusCode::CONFLICT, Json(json!({"error": "une copie est déjà en cours"}))).into_response();
+    };
+    let base = std::path::PathBuf::from(&state.config.metrics_store.db_path);
+    let nom = base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let dest = base.with_file_name("backups").join(format!("{nom}.copie.partial"));
+    let vers = dest.clone();
+    match tokio::task::spawn_blocking(move || store.copier(&vers)).await {
+        Ok(Ok((octets, suspension))) => {
+            tracing::info!(octets, suspension_ms = suspension.as_millis() as u64, "Copie de l'historique");
+            Json(json!({"fichier": dest, "octets": octets, "suspension_ms": suspension.as_millis() as u64})).into_response()
+        }
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "Copie de l'historique impossible");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))).into_response(),
     }
 }
