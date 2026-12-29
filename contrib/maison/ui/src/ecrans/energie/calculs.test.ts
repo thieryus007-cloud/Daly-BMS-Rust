@@ -3,7 +3,7 @@ import { cleJour, jourDe, jourLong, periodeDe } from '../../dates';
 import { duree } from '../../format';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Plan, Ruban } from '../../types';
-import { autonomie, comparer, echelleCellules, faits, heuresDuPlan, partages, phraseEnergie, plusBas, prochaines, ranger, somme } from './calculs';
+import { autonomie, comparer, couverture, echelleCellules, faits, heuresDuPlan, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, somme } from './calculs';
 
 const H = (h: number) => new Date(2026, 11, 27).getTime() + h * 3600000, simple = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
 const E: Energie = { q: 'mesuree', soleil_w: 4820, maison_w: 1240, batterie_w: 3380, soc_pct: 94, soleil_jour_kwh: 10.6, soleil_prevu_kwh: 20, maison_jour_kwh: 11, charge_jour_kwh: 9, decharge_jour_kwh: 7, pleine_ts: H(14.5), bas: { soc_pct: 78, ts: H(33.75) }, niveau: 'abondante', niveau_detail: '', flux: { soleil_maison: 1240, soleil_batterie: 3380, batterie_maison: 0, pertes: 200 }, usages: [] };
@@ -75,6 +75,19 @@ test('comparer deux périodes', () => {
   expect(dire(sem(21, {}), sem(14, {}, 3))).toBeUndefined();
   // Le jour en cours, incomplet, ne compte pas : quatre jours contre quatre.
   expect(dire([...sem(21, { clim_kwh: 11 }, 4).slice(0, 4), jour(25, { clim_kwh: 0 }, false), undefined, undefined], sem(14, {}))).toEqual(['La climatisation a pris 10 % de plus que la semaine précédente.']);
+});
+
+test('une année : douze mois', () => {
+  const a = periodeDe('annee', '2026-05-12', H(13)), v = periodeDe('annee', '2025-05-12', H(13));
+  expect([a.titre, a.jours.length, a.jours[0], a.jours[11], a.avant[0], a.precedente, a.suivante, v.suivante]).toEqual(['2026', 12, '2026-01', '2026-12', '2025-01', '2025-01-01', null, '2026-01-01']);
+  const mois = (n: number, an: number, pv: number, jours = 30): JourEnergie => ({ jour: `${an}-${String(n).padStart(2, '0')}`, complet: jours === 30, compte: [jours, 30], valeurs: { maison_kwh: 600, pv_kwh: pv, clim_kwh: 100, ext_min_c: an === 2027 ? 0 : 10, ext_max_c: 20 } });
+  const avant = Array.from({ length: 12 }, (_, i) => mois(i + 1, 2026, 500)), ici = avant.map((_, i) => (i < 3 ? mois(i + 1, 2027, i === 2 ? 9999 : 600, i === 2 ? 12 : 30) : undefined));
+  // Le mois de mars, incomplet, ne compte pas ; la température non plus.
+  expect(comparer(ici, avant, 'annee')?.map(simple)).toEqual(['Le soleil a donné 20 % de plus.']);
+  expect(comparer(ici, avant.map((m, i) => (i < 5 ? m : undefined)), 'annee')).toBeNull();
+  expect(simple(couverture(['2026-11', '2026-12'], [undefined, { ...mois(12, 2026, 1, 9), compte: [9, 31] }])!)).toBe('9 jours sur 61');
+  expect([couverture(['2026-12-01', '2026-12-02'], [jour(1, {}), jour(2, {})]), simple(couverture(['2026-12-01', '2026-12-02'], [undefined, jour(2, {})])!)]).toEqual([null, '1 jour sur 2']);
+  expect([plusHaut([jour(24, { pv_kwh: 22 }), undefined, jour(26, { pv_kwh: 27.8 }), jour(27, { pv_kwh: null })], 'pv_kwh'), plusHaut([undefined], 'pv_kwh')]).toEqual([{ v: 27.8, jour: '2026-12-26' }, null]);
 });
 
 test('sommes, partage, cellules', () => {

@@ -378,10 +378,13 @@ l'historique commence au plus tôt.
 `{"jours":[{"jour":"2026-12-26","complet":true,"valeurs":{"pv_kwh":27.76,"maison_kwh":21.09,…}}]}`
 (`JourEnergie` ; 367 jours au plus, jour en cours compris avec `"complet":false` ; `premier` : premier
 jour gardé qui porte une mesure).
-`GET /api/v1/maison/energie/mois?debut=2026-01&fin=2026-12` → sommes par mois, avec
-`jours` (nombre de jours présents) et `jours_du_mois`.
+`GET /api/v1/maison/energie/mois?debut=2026-01&fin=2026-12` →
+`{"mois":[{"mois":"2026-12","jours":9,"jours_du_mois":31,"valeurs":{"pv_kwh":212.4,…}}],"premier":"2026-12-21"}`
+(`MoisEnergie` ; 36 mois au plus ; seuls les mois qui ont un relevé y sont ; `jours` : jours qui portent une
+mesure, jour en cours compris). Une quantité s'additionne ; un minimum et un maximum restent un minimum et un
+maximum (`soc_min_pct`, `soc_max_pct`, `ext_min_c`, `ext_max_c`, `pointe_w`) ; `talon_w` est une moyenne.
 Les deux acceptent `&format=csv` : séparateur `;`, virgule décimale, UTF-8 avec BOM, première ligne
-d'en-têtes, nom de fichier `energie-2026-12.csv`.
+d'en-têtes, nom de fichier `energie-2026-12.csv` (jours) ou `energie-2026-01-2026-12.csv` (mois).
 
 ## 10. Préférences
 

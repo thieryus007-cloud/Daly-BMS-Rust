@@ -192,16 +192,20 @@ pub async fn en_cours(a: &Amont, e: &Energie) -> Result<JourEnergie, String> {
     Ok(JourEnergie { jour: jour(ts).to_string(), complet: false, valeurs })
 }
 
-/// Tableur français : « ; », virgule décimale, UTF-8 avec BOM.
 pub fn csv(jours: &[JourEnergie]) -> String {
-    let cles: std::collections::BTreeSet<&String> = jours.iter().flat_map(|j| j.valeurs.keys()).collect();
-    let mut s = String::from("\u{feff}jour;complet");
+    tableur(&["jour", "complet"], &jours.iter().map(|j| (vec![j.jour.clone(), if j.complet { "oui" } else { "non" }.to_string()], &j.valeurs)).collect::<Vec<_>>())
+}
+
+/// Tableur français : « ; », virgule décimale, UTF-8 avec BOM. Chaque ligne : ses premières cases, puis ses valeurs.
+pub fn tableur(tete: &[&str], lignes: &[(Vec<String>, &Valeurs)]) -> String {
+    let cles: std::collections::BTreeSet<&String> = lignes.iter().flat_map(|l| l.1.keys()).collect();
+    let mut s = format!("\u{feff}{}", tete.join(";"));
     cles.iter().for_each(|k| s.extend([";", k]));
-    for j in jours {
-        s.push_str(&format!("\r\n{};{}", j.jour, if j.complet { "oui" } else { "non" }));
+    for (debut, valeurs) in lignes {
+        s.push_str(&format!("\r\n{}", debut.join(";")));
         for k in &cles {
             s.push(';');
-            if let Some(Some(x)) = j.valeurs.get(*k) {
+            if let Some(Some(x)) = valeurs.get(*k) {
                 s.push_str(&format!("{x:.3}").replace('.', ","));
             }
         }
@@ -270,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn tableur() {
+    fn fichier_du_tableur() {
         let j = |jour: &str, complet, x| JourEnergie { jour: jour.into(), complet, valeurs: [("pv_kwh".to_string(), x)].into() };
         assert_eq!(csv(&[j("2026-12-26", true, Some(27.76)), j("2026-12-27", false, None)]), "\u{feff}jour;complet;pv_kwh\r\n2026-12-26;oui;27,760\r\n2026-12-27;non;\r\n");
     }

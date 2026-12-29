@@ -86,21 +86,24 @@ En-tête de période : ‹ « Samedi 26 décembre » › ; pas de jour futur ; 7
 
 ## 4. Historique (`/energie/historique?periode=semaine&debut=2026-12-21`)
 
-- Segments « Semaine », « Mois », « Année » ; « Jour » mène au § 3. Semaine du lundi au dimanche. Au lot 2 :
-  semaine et mois (jours) ; au lot 12 : année (12 mois).
+- Segments « Semaine », « Mois », « Année » (`?periode=annee`, douze mois) ; « Jour » mène au § 3. Semaine du
+  lundi au dimanche. Changer de durée garde la date regardée.
+- Un appui sur une barre ouvre ce jour ; dans une année, il ouvre ce mois.
 - Navigation ‹ période › ; la suivante est désactivée sur la période en cours.
 - Bascule « Graphique » / « Tableau » ; bouton « Télécharger (CSV) ».
 
 | Carte | Largeur | Contenu |
 |---|---|---|
-| Production et consommation | 8 | `BarresJour` (04 § 7) ; mois : un groupe par jour, étiquettes tous les 5 jours |
-| La période | 4 | Production, Consommation, Autonomie solaire, Soleil sans emploi, Équivalent sur le réseau (« 48 €, à 0,40 €/kWh »), Batterie au plus bas (« 61 %, le 24 ») |
-| Ce qui a changé | 4 | 3 phrases au plus (ci-dessous) |
+| Production et consommation | 8 | `BarresJour` (04 § 7) ; mois : un groupe par jour, étiquettes tous les 5 jours ; année : un groupe par mois, « janv. » ou « J » à l'étroit |
+| La période | 4 | Production, Consommation, Autonomie solaire, Soleil sans emploi, Équivalent sur le réseau (« 48 €, à 0,40 €/kWh »), Batterie au plus bas (« 61 %, le 24 », « 47 %, en janvier »). Mois : « Le meilleur jour » (« 30,0 kWh, le 23 »), « Le jour le plus gourmand ». Mois et année : « Relevé », « 18 jours sur 31 », s'il en manque |
+| Ce qui a changé | 8 | 3 phrases au plus (ci-dessous), sous le graphique |
 | Batterie | 6 | par jour, segment du minimum au maximum du SOC, réserve en repère |
 | Dehors et chauffage | 6 | deux dessins l'un sous l'autre : segment min–max dehors ; barres `clim_kwh` |
 
 **Ce qui a changé** : fonction pure `comparer(periode, precedente)` ; muette si moins de la moitié des
-jours de la période précédente existe, « Pas encore de période à comparer. »
+jours de la période précédente existe, « Pas encore de période à comparer. » Une année se compare à la
+précédente (« … que l'année précédente »), entre mois entiers de même rang, sans la phrase de température : le
+plus froid et le plus chaud d'un mois ne disent pas sa moyenne.
 
 | Règle | Phrase |
 |---|---|
@@ -112,7 +115,8 @@ jours de la période précédente existe, « Pas encore de période à comparer.
 service : « L’historique commence le 29 décembre 2026. »
 
 **Tableau** : jour, production, consommation, les 5 usages, soleil sans emploi, batterie min et max,
-dehors min et max ; ligne de total ; chiffres alignés à droite.
+dehors min et max ; ligne de total ; chiffres alignés à droite. Année : une ligne par mois, avec « Jours
+relevés » (« 9 sur 31 »).
 
 ---
 

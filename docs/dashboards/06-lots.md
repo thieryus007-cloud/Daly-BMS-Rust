@@ -70,7 +70,7 @@ flowchart LR
 ```
 
 Les lots 0 à 3 forment déjà un ensemble complet au quotidien. Les lots 4 à 8 se font dans l'ordre qu'on
-veut. Les lots 9 à 11 demandent une décision ou du matériel. Le lot 12 attend deux mois d'agrégats,
+veut. Les lots 9 à 11 demandent une décision ou du matériel. Le lot 12 se remplit avec les agrégats,
 commencés au lot 0.
 
 ---
@@ -338,7 +338,8 @@ portier du réseau n'empêche rien d'autre.
 
 ## 17. Lot 12 — Mois et année
 
-**Demande** : deux mois d'agrégats (route `energie/jours`).
+**Demande** : deux mois d'agrégats (route `energie/jours`) pour voir la vue « Année » se remplir ; elle est
+juste dès le premier jour. Les agrégats commencent le 21 décembre 2026.
 
 **Lire** : ecrans/02-energie.md § 4 ; 01 § 9.
 

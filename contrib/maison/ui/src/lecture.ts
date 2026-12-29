@@ -1,8 +1,10 @@
 /** Lectures ponctuelles du service : jours d'énergie, ruban d'un jour passé. Le direct passe par `crochets.ts`. */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMaintenant } from './crochets';
+import type { MoisEnergie } from './types';
 
-export interface JourEnergie { jour: string; complet: boolean; valeurs: Record<string, number | null> }
+/** Un jour ; ou un mois, `jour` vaut alors « 2026-12 » et `compte` dit combien de ses jours ont un relevé. */
+export interface JourEnergie { jour: string; complet: boolean; valeurs: Record<string, number | null>; compte?: [number, number] }
 export interface Jours { jours: JourEnergie[]; premier: string | null }
 export interface Lecture<T> { donnees: T | null; erreur: string | null }
 
@@ -20,4 +22,9 @@ export function useLecture<T>(chemin: string | null, minutes = 5, relire = 0): L
   }, [chemin, tour, relire]);
   return r.chemin === chemin ? r : { donnees: null, erreur: null };
 }
-export const useJours = (debut: string, fin: string) => useLecture<Jours>(`energie/jours?debut=${debut}&fin=${fin}`);
+/** Jours de `debut` à `fin`, ou mois si ces bornes s'écrivent « 2026-12 ». */
+export function useJours(debut: string, fin: string): Lecture<Jours> {
+  const l = useLecture<Jours | { mois: MoisEnergie[]; premier: string | null }>(`energie/${debut.length === 7 ? 'mois' : 'jours'}?debut=${debut}&fin=${fin}`), d = l.donnees;
+  const donnees = useMemo(() => d && ('mois' in d ? { premier: d.premier, jours: d.mois.map((m) => ({ jour: m.mois, complet: m.jours === m.jours_du_mois, valeurs: m.valeurs, compte: [m.jours, m.jours_du_mois] as [number, number] })) } : d), [d]);
+  return { donnees, erreur: l.erreur };
+}

@@ -301,8 +301,9 @@ Pour les courbes longues et les barres (feuilles, Énergie). Chargé à la deman
 périodes ombrées (« chauffe »), `reperes` = lignes horizontales nommées (« relance sous 16° »). `Courbes`
 dessine de même des valeurs déjà lues (soleil mesuré et prévu).
 
-**`BarresJour`** `{jours, series}` : production à gauche, consommation empilée à droite, par jour ; jour
-en cours à 62 % d'opacité ; valeurs au-dessus si le pas dépasse 62 px ; appui sur un jour : sa page. Un
+**`BarresJour`** `{jours, series}` : production à gauche, consommation empilée à droite, par jour, ou par
+mois dans une année ; période en cours à 62 % d'opacité ; valeurs au-dessus si le pas dépasse 62 px ; appui sur
+un jour ou un mois : sa page. Un
 jour passé sans relevé est tramé, « Pas de relevé ». Dans le même fichier : `MinMax` (segment du plus bas au
 plus haut, par jour) et `Barres` (une seule série).
 

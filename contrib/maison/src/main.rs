@@ -16,6 +16,7 @@ mod horloge;
 mod journal;
 mod lecteur;
 mod lectures;
+mod mois;
 mod pourquoi;
 mod preferences;
 mod reglages;

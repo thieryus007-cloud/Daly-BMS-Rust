@@ -1,5 +1,6 @@
 /** Phrases et regroupements de l'écran Énergie : fonctions pures (docs/dashboards/ecrans/02-energie.md). */
 import { energie as kwh, hhmm, minuit, nombre, pourcent, puissance } from '../../format';
+import type { Genre } from '../../dates';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Nombre, Plan, Ruban, Solaire, Usage } from '../../types';
 import { USAGES } from '../../usages';
@@ -103,14 +104,24 @@ export function plusBas(l: (JourEnergie | undefined)[]): { pct: number; jour: st
   return l.reduce<{ pct: number; jour: string } | null>((m, j) => { const v = valeur(j, 'soc_min_pct'); return v !== null && (m === null || v < m.pct) ? { pct: v, jour: j!.jour } : m; }, null);
 }
 
+/** Jour où `cle` a été la plus haute. */
+export function plusHaut(l: (JourEnergie | undefined)[], cle: string): { v: number; jour: string } | null {
+  return l.reduce<{ v: number; jour: string } | null>((m, j) => { const v = valeur(j, cle); return v !== null && (m === null || v > m.v) ? { v, jour: j!.jour } : m; }, null);
+}
+/** « 9 jours sur 31 » : ce que le relevé d'un mois ou d'une année couvre ; `null` s'il est entier. */
+export function couverture(cles: string[], jours: (JourEnergie | undefined)[]): string | null {
+  const [n, total] = cles.reduce(([a, b], c, i) => { const [x, y] = jours[i]?.compte ?? (c.length === 7 ? [0, new Date(Number(c.slice(0, 4)), Number(c.slice(5)), 0).getDate()] : [jours[i] ? 1 : 0, 1]); return [a + x, b + y]; }, [0, 0]);
+  return n < total ? `${n}${NB}jour${n > 1 ? 's' : ''} sur ${total}` : null;
+}
+
 const USAGE: Record<Usage, [sujet: string, pluriel: boolean]> = { eau: ['L’eau chaude', false], clim: ['La climatisation', false], electro: ['L’électroménager', false], froid: ['Le froid', false], autres: ['Les autres usages', true] };
-/** Trois phrases au plus, entre jours entiers de même rang ; `null` : pas encore de période à comparer. */
-export function comparer(periode: (JourEnergie | undefined)[], avant: (JourEnergie | undefined)[], genre: 'semaine' | 'mois'): string[] | null {
+/** Trois phrases au plus, entre jours (ou mois) entiers de même rang ; `null` : pas encore de période à comparer. */
+export function comparer(periode: (JourEnergie | undefined)[], avant: (JourEnergie | undefined)[], genre: Genre): string[] | null {
   if (avant.filter(Boolean).length < avant.length / 2) return null;
   const rangs = periode.map((_, i) => i).filter((i) => periode[i]?.complet && avant[i]?.complet);
   if (!rangs.length) return null;
   const deux = (cle: string): [number, number] | null => { const x = somme(rangs.map((i) => periode[i]), cle), y = somme(rangs.map((i) => avant[i]), cle); return x === null || y === null ? null : [x, y]; };
-  const ecart = ([x, y]: [number, number]) => (100 * (x - y)) / y, sens = (x: number) => (x > 0 ? 'plus' : 'moins'), l: string[] = [], de = genre === 'semaine' ? 'que la semaine précédente' : 'que le mois précédent';
+  const ecart = ([x, y]: [number, number]) => (100 * (x - y)) / y, sens = (x: number) => (x > 0 ? 'plus' : 'moins'), l: string[] = [], de = { semaine: 'que la semaine précédente', mois: 'que le mois précédent', annee: 'que l’année précédente' }[genre];
   const usages = USAGES.map((u) => ({ u: u.id, v: deux(`${u.id}_kwh`) })).filter((x): x is { u: Usage; v: [number, number] } => x.v !== null && x.v[1] > 0 && Math.abs(x.v[0] - x.v[1]) >= 1 && Math.abs(ecart(x.v)) >= 10)
     .sort((x, y) => Math.abs(y.v[0] - y.v[1]) - Math.abs(x.v[0] - x.v[1]));
   if (usages.length) { const [{ u, v }] = usages, [sujet, pluriel] = USAGE[u]; l.push(`${sujet} ${pluriel ? 'ont' : 'a'} pris ${pourcent(Math.abs(ecart(v)))} de ${sens(ecart(v))} ${de}.`); }
@@ -118,7 +129,8 @@ export function comparer(periode: (JourEnergie | undefined)[], avant: (JourEnerg
   if (pv && pv[1] > 0 && Math.abs(ecart(pv)) >= 10) l.push(`Le soleil a donné ${pourcent(Math.abs(ecart(pv)))} de ${sens(ecart(pv))}.`);
   const milieu = (j: JourEnergie | undefined) => { const a = valeur(j, 'ext_min_c'), b = valeur(j, 'ext_max_c'); return a === null || b === null ? null : (a + b) / 2; };
   const dehors = rangs.map((i) => [milieu(periode[i]), milieu(avant[i])]).filter((x): x is [number, number] => x[0] !== null && x[1] !== null), dt = dehors.reduce((s, [x, y]) => s + x - y, 0) / (dehors.length || 1);
-  if (Math.abs(dt) >= 1) l.push(`Il a fait ${nombre(Math.abs(dt))}${NB}°C de ${sens(dt)} dehors.`);
+  // Le plus froid et le plus chaud d'un mois ne disent pas sa moyenne : rien sur une année.
+  if (genre !== 'annee' && Math.abs(dt) >= 1) l.push(`Il a fait ${nombre(Math.abs(dt))}${NB}°C de ${sens(dt)} dehors.`);
   return l;
 }
 

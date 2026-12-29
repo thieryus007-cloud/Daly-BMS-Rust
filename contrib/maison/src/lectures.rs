@@ -6,13 +6,14 @@ use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{Days, NaiveDate};
+use chrono::{Days, Months, NaiveDate};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::energie;
 use crate::historique::{self, Refus};
 use crate::horloge::{jour, maintenant_ms, minuit};
+use crate::mois;
 use crate::releves::Maison;
 use crate::web::{erreur, interne, Erreur};
 
@@ -38,11 +39,41 @@ pub async fn energie_jours(State(m): Etat, Query(p): Query<Periode>) -> Result<R
         jours.extend(m.jour_en_cours().await.ok());
     }
     if p.format.as_deref() == Some("csv") {
-        let nom = format!("attachment; filename=\"{}\"", energie::nom_csv(minuit(debut) * 1000));
-        return Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, nom)], energie::csv(&jours)).into_response());
+        return Ok(fichier(&energie::nom_csv(minuit(debut) * 1000), energie::csv(&jours)));
     }
     let premier = energie::premier(&m.base).await.map_err(interne)?;
     Ok(Json(json!({"jours": jours, "premier": premier})).into_response())
+}
+
+fn fichier(nom: &str, contenu: String) -> Response {
+    ([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\""))], contenu).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PeriodeMois {
+    debut: String,
+    fin: String,
+    format: Option<String>,
+}
+
+/// Mois de `debut` à `fin` compris ; le mois en cours s'arrête à maintenant.
+pub async fn energie_mois(State(m): Etat, Query(p): Query<PeriodeMois>) -> Result<Response, Erreur> {
+    let refus = || erreur(StatusCode::UNPROCESSABLE_ENTITY, "Période attendue : 36 mois au plus, dans l’ordre, écrits « 2026-12 ».");
+    let (debut, fin) = mois::premier_jour(&p.debut).zip(mois::premier_jour(&p.fin)).ok_or_else(refus)?;
+    if debut > fin || debut + Months::new(36) <= fin {
+        return Err(refus());
+    }
+    let auj = jour(maintenant_ms());
+    let mut jours = energie::lire(&m.base, debut, mois::dernier_jour(fin)).await.map_err(interne)?;
+    if debut <= auj && auj <= mois::dernier_jour(fin) {
+        jours.extend(m.jour_en_cours().await.ok());
+    }
+    let l = mois::par_mois(&jours);
+    if p.format.as_deref() == Some("csv") {
+        return Ok(fichier(&format!("energie-{}-{}.csv", p.debut, p.fin), mois::csv(&l)));
+    }
+    let premier = energie::premier(&m.base).await.map_err(interne)?;
+    Ok(Json(json!({"mois": l, "premier": premier})).into_response())
 }
 
 #[derive(Deserialize)]

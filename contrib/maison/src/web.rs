@@ -53,6 +53,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/commande", post(suivi::commander))
         .route("/commandes", get(suivi::lister))
         .route("/energie/jours", get(lectures::energie_jours))
+        .route("/energie/mois", get(lectures::energie_mois))
         .route("/historique", get(lectures::courbes))
         .route("/ruban", get(lectures::ruban_jour))
         .route("/evenements", get(evenements::lister))
@@ -320,6 +321,14 @@ mod tests {
         assert!(r.headers()["content-disposition"].to_str().unwrap().contains("energie-2026-12.csv"));
         assert!(r.text().await.unwrap().contains("2026-12-24;oui;;22,470"));
         assert_eq!(lire("debut=2024-01-01&fin=2026-12-25").await.unwrap().status(), 422);
+        let mois = |q: &str| c.get(format!("{b}/api/v1/maison/energie/mois?{q}")).send();
+        let j: Value = mois("debut=2026-01&fin=2026-12").await.unwrap().json().await.unwrap();
+        assert_eq!((&j["premier"], j["mois"][0]["mois"].as_str(), j["mois"][0]["jours_du_mois"].as_i64()), (&json!("2026-12-24"), Some("2026-12"), Some(31)));
+        let r = mois("debut=2026-01&fin=2026-12&format=csv").await.unwrap();
+        assert!(r.headers()["content-disposition"].to_str().unwrap().contains("energie-2026-01-2026-12.csv"));
+        for q in ["debut=2026-12&fin=2026-01", "debut=2020-01&fin=2026-12", "debut=2026&fin=2026-12", "debut=2026-01"] {
+            assert!(mois(q).await.unwrap().status().is_client_error(), "{q}");
+        }
     }
     #[tokio::test]
     async fn reglages_et_courbes_refuses() {
