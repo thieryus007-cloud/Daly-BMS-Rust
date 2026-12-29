@@ -185,7 +185,8 @@ Sur l'eMMC restent le système, les configurations, les règles, les alarmes (`a
 maison fonctionne sans le NVMe.
 
 - **Deux historiques** : `metrics.redb` (depuis le 22/12/2026, en service) et `metrics-jusqu-au-20261220.redb`, l'ancien,
-  gardé tel quel et non affiché ; copie vérifiée sur le PC. Les réunir est un travail à part.
+  gardé tel quel ; copie vérifiée sur le PC. Ses totaux par jour sont dans l'écran Énergie (`dashboards/02-donnees.md`
+  § 7 bis) ; ses courbes détaillées ne sont pas affichées.
 - **S'il disparaît** : la page Monitoring et l'écran Système l'affichent « absent » ; `dmesg | grep -i nvme`, puis
   `diagnostic-depannage.md` § 10.8.
 

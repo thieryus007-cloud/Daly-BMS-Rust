@@ -561,6 +561,8 @@ lu avec un jeton posé dans un fichier du Pi5. Un jour va de minuit à minuit, h
 
 Absents : 22 décembre 2025, 29 juillet au 1er août 2026 (ni VRM ni l'ancien historique n'ont de production).
 
+Retirer les jours repris : effacer de `energie_jour` les lignes dont `jour` est avant le 22/12/2026, service arrêté.
+
 Refaire la reprise (sans `--ecrire`, le programme affiche seulement les mois) :
 
 ```
