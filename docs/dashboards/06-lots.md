@@ -339,7 +339,7 @@ portier du réseau n'empêche rien d'autre.
 ## 17. Lot 12 — Mois et année
 
 **Demande** : deux mois d'agrégats (route `energie/jours`) pour voir la vue « Année » se remplir ; elle est
-juste dès le premier jour. Les agrégats commencent le 21 décembre 2026.
+juste dès le premier jour. Les agrégats commencent le 22 décembre 2026.
 
 **Lire** : ecrans/02-energie.md § 4 ; 01 § 9.
 
