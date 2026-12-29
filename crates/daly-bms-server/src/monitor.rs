@@ -1,15 +1,15 @@
 //! Agent de monitoring autonome — surveille l'ensemble du système Pi5.
 //!
 //! Vérifie toutes les 30 secondes :
-//! - Services systemd daly-bms + energy-manager (via systemctl)
+//! - Services systemd de la maison (`SYSTEMD_SERVICES`, via systemctl)
 //! - Services réseau via sonde TCP : mosquitto, energy-manager, venus MQTT
 //! - Port série RS485 (`[serial] port` de la configuration)
-//! - CPU, RAM, disque, charge système, uptime
+//! - CPU, RAM, disques (système et NVMe), charge système, uptime
 //! - Liste des processus (top 20 par CPU%)
 //! - I/O réseau (octets/s)
 //! - Température CPU
 
-use crate::state::{AppState, MonitorSnapshot, ProcessInfo, ServiceStatus};
+use crate::state::{AppState, DiskUsage, MonitorSnapshot, ProcessInfo, ServiceStatus};
 use chrono::Utc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
@@ -23,6 +23,33 @@ const TCP_SERVICES: &[(&str, &str, u16, Option<&str>)] = &[
     ("energy-manager", "127.0.0.1",     8081, None),
     ("venus-mqtt",     "192.168.1.120", 1883, None),
 ];
+
+/// Services systemd affichés : (unité, rôle). Une unité qui n'est pas installée n'est pas
+/// affichée ; une unité arrêtée l'est, en rouge.
+const SYSTEMD_SERVICES: &[(&str, &str)] = &[
+    ("daly-bms",                "batteries, compteurs, alarmes"),
+    ("energy-manager",          "règles d'énergie"),
+    ("mosquitto-broker",        "messagerie MQTT"),
+    ("home-rules",              "automatismes"),
+    ("matter-gateway",          "appareils Matter"),
+    ("ble-gateway",             "capteurs Bluetooth"),
+    ("santuario-planificateur", "prévision et plan d'énergie"),
+    ("santuario-collecteur",    "mémoire des événements"),
+    ("santuario-maison",        "tableaux de bord"),
+    ("santuario-musique",       "musique"),
+    ("santuario-mcp",           "accès de Claude"),
+    ("go2rtc",                  "vidéo des caméras"),
+    ("remootio-mqtt-rs",        "garage"),
+    ("mqtt-homekit-sensors",    "capteurs HomeKit"),
+    ("ota-server",              "mises à jour des ESP32"),
+    ("grafana-server",          "courbes Grafana"),
+    ("nginx",                   "accès web"),
+    ("smbd",                    "dossiers partagés"),
+    ("chrony",                  "heure"),
+];
+
+/// Disques affichés : (nom, point de montage).
+const DISKS: &[(&str, &str)] = &[("eMMC (système)", "/"), ("NVMe", "/mnt/nvme")];
 
 // =============================================================================
 // Agent principal
@@ -160,31 +187,18 @@ async fn collect_snapshot(state: &AppState, net_rx_bps: u64, net_tx_bps: u64) ->
     let mut auto_actions     = Vec::new();
 
     // ── Services systemd ──────────────────────────────────────────────────────
-    let daly_status = check_systemd_service("daly-bms").await;
-    services.push(ServiceStatus {
-        name:   "daly-bms".to_string(),
-        active: true,
-        status: if daly_status.is_empty() { "active".to_string() } else { daly_status },
-    });
-
-    let em_status  = check_systemd_service("energy-manager").await;
-    let em_systemd = em_status == "active";
-    let em_tcp_ok  = if em_systemd { true } else { tcp_probe("127.0.0.1", 8081).await };
-    let em_active  = em_systemd || em_tcp_ok;
-    services.push(ServiceStatus {
-        name:   "energy-manager".to_string(),
-        active: em_active,
-        status: if em_active {
-            if em_systemd { em_status } else { "active (port 8081)".to_string() }
-        } else if em_status.is_empty() { "unknown".to_string() } else { em_status },
-    });
-
-    let mosquitto_systemd = check_systemd_service("mosquitto-broker").await == "active";
-    services.push(ServiceStatus {
-        name:   "mosquitto-broker".to_string(),
-        active: mosquitto_systemd || tcp_probe("127.0.0.1", 1883).await,
-        status: if mosquitto_systemd { "active".to_string() } else { "inactive".to_string() },
-    });
+    for (name, role, mut status) in read_systemd_services().await {
+        let mut active = status == "active";
+        // Répondre prouve la marche, même si systemctl est injoignable.
+        if name == "daly-bms" && !active {
+            (active, status) = (true, "active".to_string());
+        } else if name == "energy-manager" && !active && tcp_probe("127.0.0.1", 8081).await {
+            (active, status) = (true, "active (port 8081)".to_string());
+        } else if name == "mosquitto-broker" && !active {
+            active = tcp_probe("127.0.0.1", 1883).await;
+        }
+        services.push(ServiceStatus { name: name.to_string(), role: role.to_string(), active, status });
+    }
 
     // ── Sondes TCP ───────────────────────────────────────────────────────────
     for &(name, host, port, svc_to_restart) in TCP_SERVICES {
@@ -197,22 +211,22 @@ async fn collect_snapshot(state: &AppState, net_rx_bps: u64, net_tx_bps: u64) ->
                     info!("{}", msg);
                     auto_actions.push(msg);
                     network_services.push(ServiceStatus {
-                        name: name.to_string(), active: false, status: "restarted".to_string(),
+                        name: name.to_string(), role: String::new(), active: false, status: "restarted".to_string(),
                     });
                 } else {
                     warn!("Échec redémarrage service systemd: {}", svc);
                     network_services.push(ServiceStatus {
-                        name: name.to_string(), active: false, status: "down".to_string(),
+                        name: name.to_string(), role: String::new(), active: false, status: "down".to_string(),
                     });
                 }
             } else {
                 network_services.push(ServiceStatus {
-                    name: name.to_string(), active: false, status: "unreachable".to_string(),
+                    name: name.to_string(), role: String::new(), active: false, status: "unreachable".to_string(),
                 });
             }
         } else {
             network_services.push(ServiceStatus {
-                name: name.to_string(), active: true, status: format!("{}:{}", host, port),
+                name: name.to_string(), role: String::new(), active: true, status: format!("{}:{}", host, port),
             });
         }
     }
@@ -227,7 +241,8 @@ async fn collect_snapshot(state: &AppState, net_rx_bps: u64, net_tx_bps: u64) ->
     // ── Métriques système ────────────────────────────────────────────────────
     let load_avg       = read_load_avg().await;
     let cpu_percent    = read_cpu_percent().await;
-    let disk_percent   = read_disk_percent().await;
+    let disks          = read_disks().await;
+    let disk_percent   = disks.first().map_or(0.0, |d| d.percent);
     let uptime_secs    = read_uptime_secs().await;
     let (mem_total_mb, mem_used_mb, mem_avail_mb) = read_memory_detailed().await;
     let (swap_total_mb, swap_used_mb) = read_swap().await;
@@ -251,6 +266,7 @@ async fn collect_snapshot(state: &AppState, net_rx_bps: u64, net_tx_bps: u64) ->
         cpu_percent,
         memory_percent,
         disk_percent,
+        disks,
         uptime_secs,
         auto_actions,
         processes,
@@ -396,11 +412,34 @@ async fn tcp_probe(host: &str, port: u16) -> bool {
         .await.map(|r| r.is_ok()).unwrap_or(false)
 }
 
-async fn check_systemd_service(name: &str) -> String {
-    match Command::new("systemctl").args(["is-active", name]).output().await {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        Err(_) => "unknown".to_string(),
-    }
+/// État des unités installées de `SYSTEMD_SERVICES` : (unité, rôle, état), dans l'ordre de la liste.
+async fn read_systemd_services() -> Vec<(&'static str, &'static str, String)> {
+    let out = Command::new("systemctl")
+        .args(["show", "--property=Id,LoadState,ActiveState"])
+        .args(SYSTEMD_SERVICES.iter().map(|(name, _)| format!("{name}.service")))
+        .output()
+        .await;
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    parse_systemd_show(&text)
+}
+
+/// `systemctl show` sépare les unités par une ligne vide. Une unité sans réponse est « unknown ».
+fn parse_systemd_show(text: &str) -> Vec<(&'static str, &'static str, String)> {
+    let value = |bloc: &str, key: &str| {
+        bloc.lines().find_map(|l| l.strip_prefix(key)).map(str::to_string)
+    };
+    SYSTEMD_SERVICES
+        .iter()
+        .filter_map(|&(name, role)| {
+            let id = format!("{name}.service");
+            let bloc = text.split("\n\n").find(|b| value(b, "Id=").as_deref() == Some(id.as_str()));
+            let Some(bloc) = bloc else { return Some((name, role, "unknown".to_string())) };
+            if value(bloc, "LoadState=").as_deref() == Some("not-found") {
+                return None;
+            }
+            Some((name, role, value(bloc, "ActiveState=").unwrap_or_else(|| "unknown".to_string())))
+        })
+        .collect()
 }
 
 async fn read_load_avg() -> [f32; 3] {
@@ -441,16 +480,40 @@ async fn read_cpu_percent() -> f32 {
     } else { 0.0 }
 }
 
-async fn read_disk_percent() -> f32 {
-    match Command::new("df").args(["-h", "--output=pcent", "/"]).output().await {
-        Ok(out) => {
-            let s = String::from_utf8_lossy(&out.stdout);
-            s.lines().nth(1)
-                .and_then(|l| l.trim().trim_end_matches('%').parse::<f32>().ok())
-                .unwrap_or(0.0)
-        }
-        Err(_) => 0.0,
-    }
+async fn read_disks() -> Vec<DiskUsage> {
+    let out = Command::new("df")
+        .args(["-B1", "--output=target,size,used,avail,pcent"])
+        .args(DISKS.iter().map(|(_, mount)| *mount))
+        .output()
+        .await;
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    parse_df(&text)
+}
+
+/// Un disque absent n'a pas de ligne à son point de montage (`df` donne alors celle du disque
+/// système) : `mounted` est faux et les valeurs sont nulles.
+fn parse_df(text: &str) -> Vec<DiskUsage> {
+    DISKS
+        .iter()
+        .map(|&(name, mount)| {
+            let f = text
+                .lines()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>())
+                .find(|f| f.len() == 5 && f[0] == mount);
+            let gb = |i: usize| {
+                f.as_ref().and_then(|f| f[i].parse::<f64>().ok()).map_or(0.0, |v| (v / 1e8).round() / 10.0)
+            };
+            DiskUsage {
+                name: name.to_string(),
+                mount: mount.to_string(),
+                mounted: f.is_some(),
+                total_gb: gb(1),
+                used_gb: gb(2),
+                free_gb: gb(3),
+                percent: f.as_ref().and_then(|f| f[4].trim_end_matches('%').parse().ok()).unwrap_or(0.0),
+            }
+        })
+        .collect()
 }
 
 async fn read_uptime_secs() -> u64 {
@@ -567,5 +630,35 @@ async fn restart_systemd_service(name: &str) -> bool {
             out.status.success()
         }
         Err(e) => { warn!("systemctl restart {} → erreur: {}", name, e); false }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn services_installes_seulement() {
+        let l = parse_systemd_show(
+            "Id=daly-bms.service\nLoadState=loaded\nActiveState=active\n\n\
+             Id=smbd.service\nLoadState=not-found\nActiveState=inactive\n\n\
+             Id=home-rules.service\nLoadState=loaded\nActiveState=failed\n",
+        );
+        let etat = |n: &str| l.iter().find(|(x, ..)| *x == n).map(|(.., s)| s.as_str());
+        assert_eq!(etat("daly-bms"), Some("active"));
+        assert_eq!(etat("home-rules"), Some("failed"));
+        assert_eq!(etat("smbd"), None, "non installé : pas affiché");
+        assert_eq!(etat("nginx"), Some("unknown"), "sans réponse : affiché, inconnu");
+    }
+
+    #[test]
+    fn disques_et_nvme_absent() {
+        let tete = "Mounted on 1B-blocks Used Avail Use%\n/ 30187118592 19685474304 9200000000 69%\n";
+        let l = parse_df(&format!("{tete}/mnt/nvme 250903556096 123205210112 115000000000 52%\n"));
+        assert_eq!((l[0].percent, l[0].total_gb, l[0].mounted), (69.0, 30.2, true));
+        assert_eq!((l[1].percent, l[1].used_gb, l[1].free_gb), (52.0, 123.2, 115.0));
+        // NVMe non monté : df répète la ligne du disque système.
+        let l = parse_df(&format!("{tete}/ 30187118592 19685474304 9200000000 69%\n"));
+        assert!(!l[1].mounted && l[1].percent == 0.0);
     }
 }

@@ -717,6 +717,7 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 
 | Champ | Source |
 |---|---|
+| `pi5.nvme_pct` | `D:/api/v1/monitor/status#/monitor/disks` : entrée `/mnt/nvme` ; nul si le disque n'est pas monté |
 | `pi5.cpu_pct`, `cpu_c`, `memoire_pct`, `disque_pct` | `D:/api/v1/monitor/status#/monitor/cpu_percent`, `D:/api/v1/monitor/status#/monitor/cpu_temp_c`, `D:/api/v1/monitor/status#/monitor/memory_percent`, `D:/api/v1/monitor/status#/monitor/disk_percent` |
 | `pi5.charge`, `depuis_s` | `D:/api/v1/monitor/status#/monitor/load_avg`, `D:/api/v1/monitor/status#/monitor/uptime_secs` |
 | `services[]` | `etat` et `vu_ts`, d'après la preuve de chaque service (ecrans/11-systeme.md § 2) : nos relevés (01 § 6), `D:/api/v1/monitor/status#/monitor/services`, `D:/api/v1/monitor/status#/monitor/network_services`, `HR:/api/v1/plan/energie#/emis_ts`, `HR:/api/v1/socle/evenements?limite=1` |

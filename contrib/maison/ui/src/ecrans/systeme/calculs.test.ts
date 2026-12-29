@@ -3,7 +3,7 @@ import { direVie, niveau } from './calculs';
 
 test('seuils du Pi5', () => {
   expect([69, 70, 80, 81, null].map((v) => niveau('cpu_c', v))).toEqual(['', 'attention', 'attention', 'fort', '']);
-  expect([79, 80, 90, 91].map((v) => niveau('disque_pct', v))).toEqual(['', 'attention', 'attention', 'fort']);
+  for (const cle of ['disque_pct', 'nvme_pct'] as const) expect([79, 80, 90, 91].map((v) => niveau(cle, v))).toEqual(['', 'attention', 'attention', 'fort']);
   expect([niveau('cpu_pct', 100), niveau('memoire_pct', 99)]).toEqual(['', '']);
 });
 test('signe de vie', () => {

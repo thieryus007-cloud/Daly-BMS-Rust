@@ -248,7 +248,7 @@ export interface Camera {
 
 export interface Systeme {
   phrase: string;
-  pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; charge: number[]; depuis_s: Nombre; q: Qualite };
+  pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; nvme_pct: Nombre; charge: number[]; depuis_s: Nombre; q: Qualite };
   services: { nom: string; etat: EtatVie; vu_ts: Instant }[];
   radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; etat: EtatVie; lieu: string | null; detail: string; vu_ts: Instant }[];
 }

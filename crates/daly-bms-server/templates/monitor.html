@@ -65,14 +65,7 @@
         </div>
       </div>
 
-      <div>
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
-          <span style="color:#94a3b8;">Disk /</span><span id="neo-disk-val" style="color:#f1f5f9;font-weight:700;">—</span>
-        </div>
-        <div style="height:5px;background:#1e293b;border-radius:2px;overflow:hidden;">
-          <div id="neo-disk-bar" style="height:100%;width:0%;border-radius:2px;transition:width 0.6s;background:#a855f7;"></div>
-        </div>
-      </div>
+      <div id="neo-disks" style="display:flex;flex-direction:column;gap:0.6rem;"></div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;margin-top:0.2rem;">
         <div style="background:#1e293b;border-radius:6px;padding:0.4rem 0.55rem;">
@@ -268,7 +261,7 @@ async function fetchMonitor(){
     const m=d.monitor;
 
     document.getElementById('mon-ts').textContent=new Date().toLocaleTimeString('fr-FR');
-    const allOk=[...(m.services||[]),...(m.network_services||[])].every(s=>s.active);
+    const allOk=[...(m.services||[]),...(m.network_services||[])].every(s=>s.active)&&(m.disks||[]).every(d=>d.mounted);
     const badge=document.getElementById('mon-status-badge');
     badge.textContent=allOk?'✅ Nominal':'⚠ Anomalie';
     badge.style.background=allOk?'#dcfce7':'#fee2e2';
@@ -280,7 +273,7 @@ async function fetchMonitor(){
       sysEl.innerHTML=m.services.map(s=>`
         <div style="display:flex;align-items:center;gap:0.6rem;padding:0.4rem 0.1rem;border-bottom:1px solid var(--border)">
           <span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;background:${s.active?'#16a34a':'#dc2626'};${s.active?'box-shadow:0 0 5px #16a34a66':''}"></span>
-          <span style="font-weight:600;font-size:0.8rem;flex:1">${s.name}</span>
+          <span style="flex:1;min-width:0;font-size:0.8rem"><b style="font-weight:600">${s.name}</b>${s.role?` <span style="font-size:0.7rem;color:var(--muted2)">${s.role}</span>`:''}</span>
           <span style="font-size:0.68rem;color:var(--muted2);font-family:monospace">${s.status}</span>
         </div>`).join('');
     }
@@ -317,11 +310,16 @@ async function fetchMonitor(){
     } else { document.getElementById('neo-swap-row').style.display='none'; }
 
     // Disk
-    const disk=m.disk_percent||0;
-    document.getElementById('neo-disk-val').textContent=disk.toFixed(0)+'%';
-    document.getElementById('neo-disk-val').style.color=barColor(disk);
-    const diskBar=document.getElementById('neo-disk-bar');
-    diskBar.style.width=disk+'%'; diskBar.style.background=barColor(disk);
+    document.getElementById('neo-disks').innerHTML=(m.disks||[]).map(x=>{
+      const c=x.mounted?barColor(x.percent):'#ef4444', go=v=>v.toLocaleString('fr-FR',{maximumFractionDigits:0});
+      return `<div>
+        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
+          <span style="color:#94a3b8;">${x.name}</span><span style="color:${c};font-weight:700;">${x.mounted?`${go(x.used_gb)} / ${go(x.total_gb)} Go (${x.percent.toFixed(0)}%)`:'absent'}</span>
+        </div>
+        <div style="height:5px;background:#1e293b;border-radius:2px;overflow:hidden;">
+          <div style="height:100%;width:${x.percent}%;border-radius:2px;background:${c};"></div>
+        </div>
+      </div>`;}).join('');
 
     // Network I/O
     document.getElementById('neo-rx').textContent=fmtBytes(m.net_rx_bps||0);

@@ -249,6 +249,9 @@ pub struct VenusHeatpump {
 #[derive(Clone, Serialize, Debug)]
 pub struct ServiceStatus {
     pub name: String,
+    /// À quoi il sert, en clair ; vide pour les sondes réseau.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub role: String,
     /// "active", "inactive", "failed", "unknown"
     pub status: String,
     pub active: bool,
@@ -315,11 +318,23 @@ pub struct ProcessInfo {
     pub mem_rss_mb:  f32,
     pub state:       String,
 }
+/// Occupation d'un disque. `mounted` faux : absent ou non monté, valeurs nulles.
+#[derive(Clone, Serialize, Debug)]
+pub struct DiskUsage {
+    pub name: String,
+    pub mount: String,
+    pub mounted: bool,
+    pub total_gb: f64,
+    pub used_gb: f64,
+    pub free_gb: f64,
+    pub percent: f32,
+}
+
 /// Snapshot de monitoring système Pi5.
 #[derive(Clone, Serialize, Debug)]
 pub struct MonitorSnapshot {
     pub timestamp: DateTime<Utc>,
-    /// Services systemd (daly-bms).
+    /// Services systemd de la maison (`monitor::SYSTEMD_SERVICES`).
     pub services: Vec<ServiceStatus>,
     /// Services réseau vérifiés par sonde TCP (mosquitto, energy-manager, venus).
     pub network_services: Vec<ServiceStatus>,
@@ -329,7 +344,10 @@ pub struct MonitorSnapshot {
     pub load_avg: [f32; 3],
     pub cpu_percent: f32,
     pub memory_percent: f32,
+    /// Disque système.
     pub disk_percent: f32,
+    /// Disque système et NVMe.
+    pub disks: Vec<DiskUsage>,
     pub uptime_secs: u64,
     /// Actions prises automatiquement (ex: "Redémarré mosquitto").
     pub auto_actions: Vec<String>,

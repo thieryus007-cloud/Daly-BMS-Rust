@@ -163,7 +163,7 @@ Les voyants, le ronfleur et les entrées ne servent à rien dans cette installat
 | `ttyAMA2` absent | `config.txt` : bloc `boitier` manquant |
 | `can0` absent | `config.txt` : `spi1-1cs` avant `mcp2515`, `interrupt=17` |
 | Clé Bluetooth sur `hci0` | `systemctl status bluetooth-ordre`, puis redémarrer le Pi5 |
-| Automatismes sans effet après une coupure | heure : `chronyc tracking`, `systemctl status chrony-wait`, puis `sudo systemctl restart home-rules energy-manager` |
+| Météo ou LG ThinQ « muets » depuis des jours après une coupure | heure fausse au démarrage : `chronyc tracking`, `systemctl status chrony-wait`, puis `sudo systemctl restart energy-manager` |
 
 **Fini quand** `verifier` répond « Tout est conforme », y compris après un second redémarrage, et que 24 h passent
 sans délai dépassé sur les deux bus.

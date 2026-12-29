@@ -212,6 +212,13 @@ santuario-collecteur = "Mémoire des événements"
 santuario-musique = "Musique"
 mosquitto = "Messagerie interne"
 venus-mqtt = "Boîtier Victron"
+go2rtc = "Vidéo des caméras"
+remootio-mqtt-rs = "Garage"
+santuario-mcp = "Accès de Claude"
+smbd = "Dossier partagé de musique"
+grafana-server = "Courbes Grafana"
+nginx = "Accès web"
+chrony = "Heure"
 
 [maison.energie]
 eau = 6                    # départ tasmota du chauffe-eau

@@ -36,6 +36,13 @@ const SERVICES: &[(&str, Preuve)] = &[
     ("santuario-musique", Preuve::Relais("lecteur")),
     ("mosquitto", Preuve::Moniteur(&["mosquitto", "mosquitto-broker"])),
     ("venus-mqtt", Preuve::Moniteur(&["venus-mqtt"])),
+    ("go2rtc", Preuve::Moniteur(&["go2rtc"])),
+    ("remootio-mqtt-rs", Preuve::Moniteur(&["remootio-mqtt-rs"])),
+    ("santuario-mcp", Preuve::Moniteur(&["santuario-mcp"])),
+    ("smbd", Preuve::Moniteur(&["smbd"])),
+    ("grafana-server", Preuve::Moniteur(&["grafana-server"])),
+    ("nginx", Preuve::Moniteur(&["nginx"])),
+    ("chrony", Preuve::Moniteur(&["chrony"])),
 ];
 
 type Etat = (&'static str, Option<i64>);
@@ -111,7 +118,7 @@ fn radio(a: &Amonts) -> Vec<Value> {
 }
 
 /// « Tout fonctionne. », sinon la première chose qui ne va pas.
-fn phrase(services: &[Value], radio: &[Value], pi5: &Value) -> String {
+fn phrase(services: &[Value], radio: &[Value], pi5: &Value, nvme_absent: bool) -> String {
     let muets: Vec<_> = services.iter().filter(|s| s["etat"] == "muet").collect();
     let radios = |genre: &str| radio.iter().filter(|r| r["genre"] == genre && r["etat"] == "muet").count();
     let dire = |n: usize, un: &str, des: &str| format!("{} {} plus.", capitale(&en_lettres(n, false)), if n == 1 { format!("{un} ne répond") } else { format!("{des} ne répondent") });
@@ -121,9 +128,11 @@ fn phrase(services: &[Value], radio: &[Value], pi5: &Value) -> String {
         ([_, _, ..], ..) => dire(muets.len(), "service", "services"),
         (_, n, _) if n > 0 => dire(n, "routeur Thread", "routeurs Thread"),
         (.., n) if n > 0 => dire(n, "relais Bluetooth", "relais Bluetooth"),
-        _ => match (au_dela("disque_pct", 90.0), au_dela("cpu_c", 80.0)) {
-            (Some(x), _) => format!("Le disque du Pi5 est plein à {} %.", entier(x)),
-            (_, Some(x)) => format!("Le Pi5 est trop chaud : {} °C.", entier(x)),
+        _ if nvme_absent => "Le disque NVMe du Pi5 ne répond plus.".into(),
+        _ => match (au_dela("disque_pct", 90.0), au_dela("nvme_pct", 90.0), au_dela("cpu_c", 80.0)) {
+            (Some(x), ..) => format!("Le disque du Pi5 est plein à {} %.", entier(x)),
+            (_, Some(x), _) => format!("Le disque NVMe du Pi5 est plein à {} %.", entier(x)),
+            (.., Some(x)) => format!("Le Pi5 est trop chaud : {} °C.", entier(x)),
             _ => "Tout fonctionne.".into(),
         },
     }
@@ -138,8 +147,10 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let x = a.json("moniteur").map_or(&vide, |m| &m["monitor"]);
     let nombre = |cle: &str| x[cle].as_f64().map(f64::round);
     let q = if x.is_null() { "absente" } else if muette || a.pannes.contains_key("moniteur") { "perimee" } else { "mesuree" };
+    let nvme = x["disks"].as_array().into_iter().flatten().find(|d| d["mount"] == "/mnt/nvme");
     let pi5 = json!({
         "cpu_pct": nombre("cpu_percent"), "cpu_c": nombre("cpu_temp_c"), "memoire_pct": nombre("memory_percent"), "disque_pct": nombre("disk_percent"),
+        "nvme_pct": nvme.filter(|d| d["mounted"] == true).and_then(|d| d["percent"].as_f64()).map(f64::round),
         "charge": x["load_avg"].as_array().into_iter().flatten().filter_map(Value::as_f64).map(super::centieme).collect::<Vec<_>>(), "depuis_s": x["uptime_secs"].as_i64(), "q": q,
     });
     let services: Vec<Value> = SERVICES.iter().filter_map(|(id, p)| {
@@ -147,7 +158,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         Some(json!({"nom": c.maison.services.get(*id).map_or(*id, String::as_str), "etat": etat, "vu_ts": vu}))
     }).collect();
     let radio = radio(a);
-    Some(json!({"phrase": phrase(&services, &radio, &pi5), "pi5": pi5, "services": services, "radio": radio}))
+    Some(json!({"phrase": phrase(&services, &radio, &pi5, nvme.is_some_and(|d| d["mounted"] == false)), "pi5": pi5, "services": services, "radio": radio}))
 }
 
 #[cfg(test)]
@@ -167,7 +178,7 @@ mod tests {
         let (a, t) = jeu("calme");
         let d = lire(&a, t);
         assert_eq!(d["phrase"], "Tout fonctionne.");
-        assert_eq!(etats(&d, "services"), ["Mesures et alarmes repond", "Automatismes repond", "Règles d’énergie repond", "Appareils Matter repond", "Capteurs Bluetooth repond", "Plan d’énergie repond", "Mémoire des événements repond", "Musique repond", "Messagerie interne repond", "Boîtier Victron repond"]);
+        assert_eq!(etats(&d, "services"), ["Mesures et alarmes repond", "Automatismes repond", "Règles d’énergie repond", "Appareils Matter repond", "Capteurs Bluetooth repond", "Plan d’énergie repond", "Mémoire des événements repond", "Musique repond", "Messagerie interne repond", "Boîtier Victron repond", "Vidéo des caméras repond", "Garage repond", "Accès de Claude repond", "Dossier partagé de musique repond", "Courbes Grafana repond", "Accès web repond", "Heure repond"]);
         assert_eq!(etats(&d, "radio"), ["Appareils Matter repond", "otbr-1 repond", "otbr-2 repond", "otbr-3 repond", "otbr-4 repond", "Relais 1 repond", "Relais 2 repond", "Relais 3 repond", "Relais 4 repond"]);
         assert_eq!((&d["radio"][1]["lieu"], &d["radio"][3]["lieu"], &d["radio"][0]["detail"], &d["radio"][5]["detail"]), (&json!("RDC"), &Value::Null, &json!("25 appareils sur 30"), &json!("signal bon")));
         assert!(d["services"].as_array().unwrap().iter().all(|s| s["vu_ts"].as_i64().is_some_and(|x| x <= t && t - x < 7_200_000)), "{}", d["services"]);
@@ -207,6 +218,14 @@ mod tests {
         };
         mettre(&mut a, "moniteur", "/monitor/cpu_temp_c", json!(81.2));
         assert_eq!(lire(&a, t)["phrase"], "Le Pi5 est trop chaud : 81 °C.");
+        assert_eq!(lire(&a, t)["pi5"]["nvme_pct"], json!(52.0));
+        mettre(&mut a, "moniteur", "/monitor/disks/1/percent", json!(93));
+        assert_eq!(lire(&a, t)["phrase"], "Le disque NVMe du Pi5 est plein à 93 %.");
+        mettre(&mut a, "moniteur", "/monitor/disks/1/mounted", json!(false));
+        let d = lire(&a, t);
+        assert_eq!((d["phrase"].as_str().unwrap(), &d["pi5"]["nvme_pct"]), ("Le disque NVMe du Pi5 ne répond plus.", &Value::Null));
+        mettre(&mut a, "moniteur", "/monitor/disks/1/mounted", json!(true));
+        mettre(&mut a, "moniteur", "/monitor/disks/1/percent", json!(52));
         mettre(&mut a, "moniteur", "/monitor/disk_percent", json!(91));
         assert_eq!(lire(&a, t)["phrase"], "Le disque du Pi5 est plein à 91 %.");
         mettre(&mut a, "ble", "/relays/1/status", json!("offline"));
