@@ -1,6 +1,7 @@
 # Daly-BMS — Rust Edition
 
-Supervision et automatisation d'un système de stockage d'énergie (ESS) domestique :
+Supervision et automatisation d'une maison **100 % hors réseau** : énergie, chauffage, eau chaude, lumières, présence, musique, caméras, météo.
+Au départ, un système de stockage d'énergie (ESS) domestique :
 BMS Daly, compteurs ET112, irradiance PRALRAN, ATS CHINT, intégration **Venus OS** (Victron).
 Stack **100 % Rust** — remplacement total de l'ancienne stack Python/FastAPI **et** des flows Node-RED.
 
@@ -24,6 +25,13 @@ Stack **100 % Rust** — remplacement total de l'ancienne stack Python/FastAPI *
 - **daly-bms-server** (Pi5, :8080) : polling RS485 (BMS Daly + ET112 + PRALRAN + ATS), API REST/WebSocket, dashboard SSR, AlertEngine, metrics-store redb.
 - **energy-manager** (Pi5, :8081) : automatisation énergie (solaire, DEYE, chauffe-eau LG, charge, météo) ; règles de décision en Rust pur (`logic/*/rules.rs`).
 - **dbus-mqtt-venus** (GX Cerbo GX MK3) : bridge MQTT → D-Bus Venus OS en zbus pur Rust (~5–8 Mo RAM).
+- **home-rules** (Pi5, :8092) : automatismes de la maison, en graphes (GoRules) et en programmes (Logic-Mesh), éditeur dans le navigateur.
+- **santuario-maison** (Pi5, :8100, HTTPS :8443) : tableaux de bord de la maison (énergie, pièces, confort, météo, lumières, sécurité, musique,
+  alarmes, système), pour ordinateur, écran mural et téléphone ; application installable et notifications.
+- **matter-gateway** et **ble-gateway** : appareils Matter (Thread) et Bluetooth, sans Home Assistant.
+- **santuario-planificateur** : prévision solaire et de consommation, plan énergie sur 48 h.
+- **santuario-collecteur**, **santuario-mcp**, **santuario-musique** : journal des décisions, accès en lecture pour un assistant, musique de la maison.
+- **Hors de la maison** : Tailscale, une seule adresse, un seul port.
 - **Observabilité** : redb (tiering raw 30 j / hourly 365 j / daily 5 ans) + 20 dashboards Grafana.
 
 ---
@@ -38,6 +46,15 @@ et **index complet** de la documentation.
 - [docs/app-daly-bms-server.md](./docs/app-daly-bms-server.md) — serveur principal : RS485, protocole Daly, API REST/WS, dashboard SSR.
 - [docs/app-energy-manager.md](./docs/app-energy-manager.md) — automatisation énergie : modules `logic/`, règles `.grl`, clients HTTP.
 - [docs/app-dbus-mqtt-venus.md](./docs/app-dbus-mqtt-venus.md) — bridge MQTT → D-Bus Venus OS, déploiement sur le GX (aarch64 Cortex-A53).
+
+### La maison
+
+- [docs/PLAN-dashboards-maison.md](./docs/PLAN-dashboards-maison.md) — tableaux de bord : écrans, état d'avancement, retour arrière.
+- [docs/dashboards/](./docs/dashboards) — architecture, données, écrans un par un, caméras et portier.
+- [docs/TRANSITION-home-rules.md](./docs/TRANSITION-home-rules.md) — automatismes (GoRules et Logic-Mesh).
+- [docs/TRANSITION-matter-pi5.md](./docs/TRANSITION-matter-pi5.md) — Matter et Thread sur le Pi5, sans Home Assistant.
+- [docs/PLAN-socle-supervision.md](./docs/PLAN-socle-supervision.md) — socle commun, planificateur, collecteur, accès pour un assistant.
+- [docs/PLAN-musique.md](./docs/PLAN-musique.md) — musique de la maison.
 
 ### Domaines transverses
 
@@ -80,6 +97,8 @@ Détails (toutes les cibles Makefile, workflow Pi5 + GX, services systemd) :
 
 | Accès | URL |
 |-------|-----|
+| **Maison** (tableaux de bord) | `http://<pi5>:8100`, ou `https://<pi5>:8443` (téléphone, hors de la maison) |
+| Automatismes, appareils, musique | `http://<pi5>:8092`, `http://<pi5>:8092/musique/` |
 | Dashboard SSR (synthèse BMS) | `http://<pi5>:8080/dashboard` |
 | API REST / WebSocket | `http://<pi5>:8080/api/v1/…` · `ws://<pi5>:8080/ws/…` |
 | API PromQL (compat Grafana) | `http://<pi5>:8080/api/v1/query`, `/query_range`, `/labels` |
@@ -90,7 +109,7 @@ Détails (toutes les cibles Makefile, workflow Pi5 + GX, services systemd) :
 
 ## 🔧 Matériel
 
-Raspberry Pi Compute Module 5 (4 Go RAM) + adaptateur USB/RS485 ; Victron Cerbo GX MK3 sous Venus OS pour le bridge D-Bus.
+Raspberry Pi Compute Module 5 (4 Go RAM) dans un boîtier Waveshare IPCBOX-CM5-A (RS485 intégrés, NVMe) ; Victron Cerbo GX MK3 sous Venus OS pour le bridge D-Bus.
 Inventaire complet du bus RS485 et des services Victron : [docs/integration-materiel.md](./docs/integration-materiel.md)
 et [docs/ARCHITECTURE.md §7](./docs/ARCHITECTURE.md#7-inventaire-matériel-résumé).
 
