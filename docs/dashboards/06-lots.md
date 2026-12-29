@@ -285,8 +285,9 @@ aucune action possible.
 **Lire** : ecrans/12-kiosque.md ; ecrans/13-plus-recherche-telephone.md § 1, § 3, § 4 ;
 ecrans/01-accueil.md § 5 ; ecrans/06-appareils.md § 4 ; 01 § 10. Maquette : `E.kiosque`.
 
-**Fichiers** : `ecrans/{Kiosque,Kiosques,Favoris}.tsx`, `composants/Recherche.tsx`,
-`recherche.ts`.
+**Fichiers** : `ecrans/{Kiosque,Kiosques,Favoris}.tsx`, `ecrans/kiosque/calculs.ts`, `ecrans/appareil/Affichage.tsx`,
+`composants/Recherche.tsx`, `{recherche,favoris,preferences,raccourcis,extinction,veille}.ts` ; `prochain` dans
+`src/sujets/automatismes.rs`.
 
 **Étapes** : 1. favoris, noms courts, masquer, avec le conflit 409 à l'écran ; 2. recherche ; 3. kiosques,
 pénombre, anti-marquage ; 4. banc : cinq tailles d'écran, 2 h accélérées ; 5. recette, installation.

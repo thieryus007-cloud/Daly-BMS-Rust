@@ -49,8 +49,8 @@ diffère de la maquette.
 | Alarmes (en bas) | `/alarmes` | `bell` | pastille sur Plus |
 | Plus (en bas) | `/plus` | `ellipsis` | oui |
 
-Automatismes (`/automatismes`), Appareils (`/appareils`), Système (`/systeme`) et Kiosque
-(`/kiosque/salon`) sont dans Plus et dans la recherche.
+Automatismes (`/automatismes`), Appareils (`/appareils`), Système (`/systeme`) et Écrans muraux
+(`/kiosque`) sont dans Plus et dans la recherche.
 
 ---
 

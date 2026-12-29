@@ -13,4 +13,8 @@ node enregistrer.mjs calme --instant=2026-12-27T14:00   # état passé, reconsti
 
 `vecu.mjs` fait vivre l'amont pendant un essai : journal des automatismes, alarmes qu'on déclenche, met en pause
 ou reconnaît, événements et traces de décision. `traces`, `evenements`, `regles_alertes` et `acces` ont été
-enregistrés une fois, dans `calme`, adresses et noms retirés ; `enregistrer.mjs` ne les renouvelle pas.
+enregistrés une fois, dans `calme`, adresses et noms retirés ; `enregistrer.mjs` ne les renouvelle pas. Il en va de
+même de `moniteur`, `ble` et `memoire`.
+
+Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en service) et `duree` (60 s à défaut).
+`amont.panne({ source })` coupe un service, `amont.panne({ chemin })` une seule route.

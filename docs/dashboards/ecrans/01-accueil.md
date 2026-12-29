@@ -80,10 +80,9 @@ Une ligne : icône et barre de la gravité (02 § 2), titre, détail, âge (« d
 
 - Tuiles (04 § 3) de la préférence `favoris`, dans l'ordre, 8 au plus.
 - Un favori absent du registre ne s'affiche pas ; un favori injoignable garde sa place.
-- **« Modifier »** (lot 8) ouvre la feuille « Favoris » : la liste avec « Monter », « Descendre »,
-  « Retirer », puis une recherche pour ajouter. L'enregistrement part à chaque geste ; en cas de conflit
+- **« Modifier »** ouvre la feuille « Favoris » (`?favoris=liste`, aussi depuis Plus et la recherche) : la liste avec « Monter », « Descendre »,
+  « Retirer », puis une recherche pour ajouter, sauf à huit. L'enregistrement part à chaque geste ; en cas de conflit
   (409), la page reprend la liste en place et dit « La liste a changé sur un autre écran. »
-- Avant le lot 8, pas de lien « Modifier ».
 
 ---
 

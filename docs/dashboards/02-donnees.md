@@ -695,7 +695,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 `HR:/api/automatismes#/automatismes` : `erreur` = `derniere_erreur`, `dernier` = `dernier_ms`,
 `brouillon` = `brouillon` non nul et `etat` = `observation`, `objets` = valeurs de l'objet `objets`, `reglages` = `id` dans
 `[commandes] reglables`, `pausable` = `id` dans `[commandes] pausables` et jamais un prioritaire. `nom`, `phrase` et
-`pause` viennent de `[maison.automatismes]` ; `theme`, du genre des `objets` (ecrans/09-automatismes.md § 1). Les
+`pause` viennent de `[maison.automatismes]` ; `prochain`, des déclencheurs `heure` s'il est `actif` et non suspendu ; `theme`, du genre des `objets` (ecrans/09-automatismes.md § 1). Les
 réglages et le journal sont lus à l'ouverture d'une feuille.
 
 ### `musique`

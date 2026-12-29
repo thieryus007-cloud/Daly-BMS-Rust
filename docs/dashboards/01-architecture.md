@@ -170,7 +170,7 @@ capacite_wh = 66500
 reserve_pct = 20
 # … noms courts, champs solaires, usages : tables du document 02, § 3, 4 et 6
 # [maison.automatismes] : nom simple, phrase et effet d'une pause, ecrans/09-automatismes.md § 1
-# [maison.reglages], [maison.services], [maison.synonymes] : ecrans 09, 11 et 13
+# [maison.reglages], [maison.services] : ecrans 09 et 11
 # [[camera]], [portier] : 05-cameras-portier.md § 4 et § 8, dans la configuration du Pi5 seulement
 ```
 
@@ -401,6 +401,9 @@ masqués, kiosques). Le thème et le dernier onglet d'une page restent dans le n
 | `intermittents` | objets dont l'absence est habituelle (s'ajoute à la configuration) | 100 |
 | `pieces` | `{"etage-3":["etage-3-cuisine",…]}` | zones connues |
 | `kiosque` | `{"salon":{…}}` (ecrans/12-kiosque.md § 6) | 3 profils |
+
+L'interface n'en garde qu'une copie par page, relue à chaque écran. En cas de 409 : « C’est habituel » et les réglages
+d'une feuille refont le geste sur la valeur relue ; les favoris et les écrans muraux la montrent et le disent.
 
 Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taille d'une valeur :
 16 Ko.

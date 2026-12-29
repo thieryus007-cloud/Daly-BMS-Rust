@@ -12,8 +12,8 @@
 
 | Groupe | Entrées |
 |---|---|
-| Écrans | Confort, Lumières, Musique, Alarmes (avec pastille), Automatismes, Appareils, Système |
-| Cet écran | Thème (Automatique, Clair, Sombre) ; Kiosques ; Favoris ; « Recharger » |
+| Écrans | Confort, Lumières, Musique, Alarmes (avec pastille), Automatismes, Appareils, Système, Écrans muraux |
+| Cet écran | Thème (Automatique, Clair, Sombre) ; Favoris ; « Recharger » |
 | Pages existantes | § 2 |
 | À propos | version, « Liaison directe » ou « coupée », adresse du service |
 
@@ -44,17 +44,20 @@ Ctrl+K (Cmd+K sur Mac), `/` hors d'un champ, ou l'icône `search` de l'en-tête.
 
 | Type | Exemple | Résultat |
 |---|---|---|
-| Appareil | « lampe 1 » | sa tuile, commandable sur place |
+| Appareil | « lampe 1 » | son état et son interrupteur, sur place ; Entrée ouvre sa feuille |
 | Pièce | « chambre 2 » | la page de la pièce |
-| Écran | « batteries » | l'onglet |
+| Écran | « batteries » | l'écran ou l'onglet |
 | Automatisme | « veilleuse » | sa feuille |
-| Action | « tout éteindre » | l'action, avec Entrée |
+| Action | « tout éteindre » | tout éteindre (« Annuler » pendant 10 s), changer de thème, modifier les favoris |
 | Page existante | « grafana » | le lien |
 
 - Fonction pure `chercher(texte, index)` : minuscules, sans accents, tous les mots présents ; score : début
-  du nom, début d'un mot, ailleurs ; 12 résultats ; dernier choix en tête quand le champ est vide.
-- **Synonymes** (`[maison.synonymes]`) : `sdb` = salle de bain, `clim` = climatiseur, `frigo` =
-  réfrigérateur, `eau` = chauffe-eau, `bms` = batterie, `mppt` = chargeur solaire.
+  du nom, début d'un mot du nom ou du lieu, ailleurs ; un nombre vaut un nombre entier (« 2 » ne trouve pas « 32 ») ;
+  à égalité : action, pièce, écran, appareil, automatisme, page. 12 résultats ; les 5 derniers choix en tête quand le
+  champ est vide. Un appareil masqué n'y est pas.
+- **Synonymes** (`SYNONYMES` dans `recherche.ts` : des mots français, rien de propre à la maison) : `sdb` = salle de
+  bain, `clim` = climatiseur, `frigo` = réfrigérateur, `ballon` = chauffe-eau, `bms` = batterie, `mppt` = chargeur solaire,
+  lampe = lumière.
 - Flèches pour choisir, Entrée pour ouvrir, Échap pour fermer ; `role="combobox"`, `aria-activedescendant`.
 - Aucune recherche ne part sur le réseau.
 

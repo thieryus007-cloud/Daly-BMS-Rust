@@ -80,14 +80,18 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 
 ---
 
-## 4. Réglages d'affichage (lot 8)
+## 4. Réglages d'affichage
+
+Section « Affichage », repliée en bas de la feuille d'un appareil. Chaque réglage vaut pour tous les écrans de la
+maison ; ce que la configuration du service impose (appareil masqué, absence habituelle) y est montré, sans pouvoir s'y
+défaire.
 
 | Geste | Préférence |
 |---|---|
 | Nom court (14 caractères) | `courts` ; vide = nom d'origine |
 | Ajouter aux favoris | `favoris` ; refusé à 8 : « 8 favoris au plus : retirez-en un d’abord. » |
 | Masquer des écrans | `masques` : reste dans Appareils › Masqués ; ses alarmes et ses piles restent signalées |
-| C’est habituel | `intermittents` |
+| Absence habituelle | `intermittents` (aussi « C’est habituel » dans « À traiter ») |
 
 Le vrai nom et la pièce se changent dans la page Appareils existante (« Changer le nom ou la pièce »,
 `:8092/#/appareils/lieux`) : ces écrans ne tiennent pas un second registre.
