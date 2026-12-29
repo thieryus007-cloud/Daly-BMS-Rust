@@ -1,7 +1,7 @@
 # Plan — musique de la maison (bibliothèque, YouTube Music, Sonos)
 
 Plan d'un service de musique pour la maison Santuario : une bibliothèque unique qui réunit
-les fichiers audio du nouveau NVMe de 500 Go et le compte YouTube Music, jouée sur la Sonos
+les fichiers audio du NVMe et le compte YouTube Music, jouée sur la Sonos
 Era 300, et pilotable par les automatismes. Demande de l'utilisateur (26/12/2026) : pas un
 clone de Music Assistant, mais mieux en fonctions et en design.
 
@@ -9,7 +9,7 @@ clone de Music Assistant, mais mieux en fonctions et en design.
 
 « Lis `docs/PLAN-musique.md` : M0 à M2, M4 et les automatismes (M5) sont faits et
 tournent sur le Pi5 (§ 8 à 13). Travaille
-dans `C:\Daly-musique` (branche `feat/musique`). Reste : le NVMe (§ 12), les déclencheurs
+dans `C:\Daly-musique` (branche `feat/musique`). Reste : les déclencheurs
 choisis par l'utilisateur (§ 13). L'adresse de l'enceinte va dans la configuration du Pi5, jamais dans le
 dépôt. Aucun son n'est joué sans l'accord de l'utilisateur. »
 
@@ -33,9 +33,7 @@ barre, mêmes jetons de design que les autres pages).
 - Sonos Era 300 (gamme S2) : fichiers locaux en FLAC et ALAC jusqu'à 24 bits et 48 kHz,
   mono ou stéréo (doc Sonos). Un fichier à 96 ou 192 kHz doit donc être rééchantillonné à
   48 kHz avant d'être envoyé.
-- NVMe de 500 Go : dans le nouvel ordinateur à base de CM5 (commandé, attendu fin décembre).
-  D'ici là, la musique est sur l'eMMC du Pi5 (§ 12) ; rien n'est écrit sur l'ancien NVMe ni sur le
-  SSD Jetson.
+- Fichiers sur le NVMe de 256 Go du Pi5 (§ 12).
 
 ## 2. Architecture
 
@@ -113,7 +111,6 @@ YouTube Music n'a pas d'API publique de lecture. Il y a trois voies :
 - Correspondance entre un identifiant YouTube et l'identifiant du service Sonos : aucune
   méthode connue à ce stade.
 - Accès aux « J'aime » de YouTube Music par l'API Data de YouTube : à vérifier.
-- Date d'arrivée et montage du NVMe de 500 Go.
 
 ## 7. Sources
 
@@ -278,8 +275,15 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Page : menu Maison → Musique, ou `http://<Pi5>:8092/musique/`. home-rules relaie `/musique/…`
   vers le service (`contrib/home-rules/src/musique.rs`, `[socle] musique`), sans authentification,
   comme ses autres pages.
-- Musique provisoirement sur l'eMMC, dans `/srv/musique` : 24 fichiers du PC (1,8 Go), sans les
-  9 copies identiques. Volume limité à 15, cache de 1 Go.
+- Musique sur le NVMe, dans `/mnt/nvme/musique` (`chemin` de `/etc/santuario-musique/config.toml`). Volume limité à 15.
+  Cache des conversions de 5 Go, aussi sur le NVMe : `/mnt/nvme/santuario-musique/conversions`, monté à sa place
+  habituelle par `santuario-musique.service.d/nvme.conf`. Sans NVMe, le service démarre, les titres sont indisponibles
+  et les annonces restent possibles ; la base et ses sauvegardes restent sur l'eMMC.
+- **Dossier partagé** pour déposer des albums : `\\192.168.1.141\musique` depuis Windows,
+  `smb://192.168.1.141/musique` depuis un Mac ; utilisateur `musique`, mot de passe hors du dépôt. Samba, réglé par
+  `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins, un seul dossier. Les nouveaux morceaux sont vus
+  au passage suivant (60 min), ou tout de suite : `curl -X POST 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
+  `sudo smbpasswd musique`.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
@@ -289,11 +293,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   `santuario-musique.bak-20261227-avant-voix48` et `home-rules.bak-20261227-avant-annonces`, à côté des
   binaires. Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
-**Reste à faire à l'arrivée du NVMe** : y copier `/srv/musique` et les fichiers du Mac mini, puis
-changer `chemin` dans `/etc/santuario-musique/config.toml` en gardant le nom « fichiers » (rien
-n'est réanalysé si les dates des fichiers sont gardées : `cp -a`) ; remonter `cache_mo`. Créer ensuite
-un dossier partagé protégé par un mot de passe, visible depuis Windows et le Mac, pour y déposer des
-albums (décision de l'utilisateur, 27/12). D'ici là, `/srv/musique` n'est pas partagé.
+**Reste à faire** : l'utilisateur copie ses autres fichiers (PC, Mac mini) dans le dossier partagé.
 
 ## 13. Automatismes musicaux (phase M5, 27/12/2026)
 
@@ -352,7 +352,6 @@ Leurs fichiers sont dans `contrib/home-rules/exemples/`.
 
 **Avant de clôturer** :
 - contrôler le premier réveil (28/12) : première montée progressive sur la vraie enceinte ;
-- déplacer la musique sur le NVMe (§ 12), attendu les 29-30/12 ;
 - juger à l'oreille la synchronisation des paroles (§ 11) ;
 - autres modèles : l'utilisateur choisit lesquels et leurs déclencheurs.
 

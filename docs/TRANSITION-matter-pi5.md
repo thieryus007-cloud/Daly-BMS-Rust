@@ -35,7 +35,7 @@ suppression des 72 appuis rejoués du BILRESA :
 - Réponses en français. Tests uniquement sur le Pi5 (`pi5compute@192.168.1.141`, clé
   `~/.ssh/id_ed25519_pi5`). Ne jamais casser les services de production : `daly-bms`,
   `energy-manager`, `mosquitto-broker` (le broker s'appelle ainsi, pas `mosquitto`),
-  `ble-gateway`, `neomind`, `remootio-mqtt-rs`, `mqtt-homekit-sensors`. Relever les PID avant
+  `ble-gateway`, `remootio-mqtt-rs`, `mqtt-homekit-sensors`. Relever les PID avant
   et après chaque action.
 - Dépôt public : aucun secret. Pour Matter, sont secrets : les codes d'appairage (QR `MT:…`,
   code manuel à 11 chiffres), le dataset et la clé du réseau Thread, le fichier d'état du
@@ -58,7 +58,7 @@ suppression des 72 appuis rejoués du BILRESA :
   le Pi5 depuis juillet mais arrêté et désactivé : le laisser ainsi (il formerait un second
   routeur de bordure, sans radio).
 - Actionneurs (lampes, prises, serrure) : le Pi5 commence en lecture seule. Jamais deux
-  pilotes pour un même appareil ; NeoMind ne pilote rien.
+  pilotes pour un même appareil.
 - Avant de redémarrer `matter-gateway` : vérifier qu'aucune mise en service n'est en cours
   (`santuario/matter/gateway/stats` → `commissioning.running`, ou journal « mise en
   service : … » sans « mis en service » ni « échouée » ensuite), et ne pas en lancer une dans
@@ -73,7 +73,7 @@ suppression des 72 appuis rejoués du BILRESA :
 ### 1.1 BLE : en place
 
 Portes XIAO (BTHome) reçues sans HA par le Pi5 (dongle UB500) et par les relais ESPHome
-1, 2 et 4 (MQTT), décodées par `ble-gateway`, affichées sur `/dashboard/ble` et dans NeoMind.
+1, 2 et 4 (MQTT), décodées par `ble-gateway`, affichées sur `/dashboard/ble`.
 Restes sans effet sur Matter : relais 3 débranché par l'utilisateur, redémarrages de
 `xiao-ble-proxy-4` en observation, Oral-B et iBeacon non repris (décision à prendre).
 
@@ -214,8 +214,7 @@ XIAO en RCP. Le réseau réel est différent (§ 1.3) et **Homey est abandonné*
    Fabric : identifiant fabricant 0xFFF1, libellé `Pi5`.
 3. Température des chambres 1 et 2 : publiée par home-rules (`[[relais]]`, ci-dessus) à
    partir des capteurs Temperature-31 et Temperature-32 de la passerelle.
-4. Page `/dashboard/matter` dans `daly-bms-server` et appareils dans NeoMind par
-   `neomind-bridge` (JSON réduit).
+4. Page `/dashboard/matter` dans `daly-bms-server`.
 5. Solution de repli, seulement si l'essai de l'étape 2 montre un manque bloquant de
    matter-rust : python-matter-server (le serveur de l'extension HA) installé seul sur le
    Pi5, avec un pont WebSocket vers MQTT.
@@ -390,7 +389,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      disait « endormi » ; corrigé, le rôle Thread fait foi (`model::is_sleepy`).
    - Reste : bascule du § 2, point 3 (température de la chambre 2 vers les règles Shorai-32).
 5. **Autres capteurs** (MYGGSPRAY, BILRESA, mesures des prises, Thingy:53) : faits, page du
-   Pi5 en service. Restent le MYGGBETT et NeoMind.
+   Pi5 en service. Reste le MYGGBETT.
 6. **Actionneurs** : décision de l'utilisateur du 16/12, le Pi5 pilote les lampes et les
    prises. `[control] enabled = true`, `allow = [2, 3, 6, 7, 8, 18, 19, 20]` dans
    `/etc/matter-gateway/config.toml` (copie d'avant :
@@ -515,7 +514,7 @@ timeout 8 avahi-browse -rpt _meshcop._udp | grep -a "^="
 timeout 8 avahi-browse -pt _matter._tcp | grep -a "^+" | awk -F";" '{print $4}' | cut -d- -f1 | sort | uniq -c
 timeout 8 avahi-browse -rpt _matterc._udp | grep -a "^="
 # Services de production (PID avant et après chaque action)
-for s in daly-bms energy-manager mosquitto-broker ble-gateway neomind remootio-mqtt-rs mqtt-homekit-sensors; do echo "$s $(systemctl show -p MainPID --value $s)"; done
+for s in daly-bms energy-manager mosquitto-broker ble-gateway remootio-mqtt-rs mqtt-homekit-sensors; do echo "$s $(systemctl show -p MainPID --value $s)"; done
 ```
 
 Côté HA (serveur MCP `homeassistant` de Claude Code) : `ha_get_device(integration="matter")`

@@ -59,7 +59,7 @@ avant d'envoyer, `git log origin/main..` ne doit contenir que ses propres commit
 - Réponses en français. Tests uniquement sur le Pi5 (`pi5compute@192.168.1.141`, clé
   `~/.ssh/id_ed25519_pi5`), dans la copie de travail `/mnt/nvme/pi5-home/home-rules`.
 - Services de production à ne jamais casser : `daly-bms`, `energy-manager`,
-  `mosquitto-broker`, `ble-gateway`, `matter-gateway`, `neomind`, `remootio-mqtt-rs`,
+  `mosquitto-broker`, `ble-gateway`, `matter-gateway`, `remootio-mqtt-rs`,
   `mqtt-homekit-sensors`. Relever les PID avant et après chaque action.
 - `home-rules` ne redémarre jamais `matter-gateway`. Pas d'investigation sur les
   déconnexions d'appareils Matter.
@@ -618,8 +618,8 @@ trace), moyennes recalculées toutes les 30 s.
    sur le surplus.
 6. Étape 7 du plan — extension, une famille à la fois : portes BLE (déclencheurs), Tasmota non
    critiques, nouveaux appareils Matter (capteurs Toshiba : faits, § 3.5). Pour chaque nouvel
-   actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`,
-   NeoMind), puis l'ajouter à `proprietaire`.
+   actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`),
+   puis l'ajouter à `proprietaire`.
 7. **Règles d'`energy-manager` reprises** (chauffe-eau LG, Shorai ; DEYE, courant de charge et
    ATS restent dans `energy-manager`) — plan : PLAN-decision-et-regulation.md phases 5 et 6.
    Fait : décisions publiées en observation (§ 3.2, contrat § 5) ; chauffe-eau : plan du

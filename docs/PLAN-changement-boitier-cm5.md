@@ -5,7 +5,7 @@ actuelle vers un boîtier Waveshare IPCBOX-CM5-A, et on y met l'ancien NVMe de 2
 
 | | |
 |---|---|
-| État | **en service dans le nouveau boîtier depuis le 29/12/2026 à 13 h 28**, `verifier` conforme après deux démarrages ; restent le câble réseau (§ 6.2), l'ancien NVMe (§ 7) et 24 h sans délai dépassé |
+| État | **en service dans le nouveau boîtier depuis le 29/12/2026** : câble réseau, deux bus RS485, NVMe ; reste le relevé du 30/12 (24 h sans délai dépassé sur les bus) |
 | Durée sans Pi5 | environ 1 h 30, dont 30 à 45 min de montage |
 | Réinstallation | **aucune** : le système est dans l'eMMC, soudée au module, et suit le module |
 | Port USB du PC | seulement en secours, pour remettre l'image si le système ne démarre plus (§ 8) |
@@ -88,8 +88,7 @@ Une sauvegarde complète des fichiers est déjà sur le PC (`C:\Users\thier\sauv
    sudo poweroff
    ```
 
-   Trois fichiers changent : `config.txt` (ports), `/etc/daly-bms/config.toml` (noms des deux ports) et `/etc/fstab`
-   (l'ancien NVMe n'est **pas** monté tout seul : un montage écrirait dessus).
+   Deux fichiers changent : `config.txt` (ports) et `/etc/daly-bms/config.toml` (noms des deux ports).
 
 ---
 
@@ -170,19 +169,25 @@ sans délai dépassé sur les deux bus.
 
 ---
 
-## 7. L'ancien NVMe
+## 7. Le NVMe de 256 Go
 
-Il contient l'historique jusqu'au 20/12/2026 et n'a pas été fermé proprement. Le 22/12, branché en USB sur le PC, il a
-lu 256 Mo puis s'est déconnecté : il est peut-être abîmé. **Aucun formatage.**
+Relu en entier le 29/12 : 256 Go sans une erreur, usure 3 %. Jamais formaté. Il porte :
 
-1. **Lecture seule d'abord** : `blockdev --setro` (à refaire après chaque démarrage), `smartctl -a`, puis lecture entière du disque (environ 15 min) en
-   surveillant `dmesg`.
-2. **Copie de l'historique** hors du disque, sans le monter (`debugfs -c`) : `metrics.redb`, Grafana, relevés RS485 et CAN.
-3. **Réparation et montage** : c'est la première écriture, donc seulement après l'étape 2 et avec l'accord de l'utilisateur.
-4. **Bases laissées sur l'eMMC** jusqu'à 7 jours sans erreur, puis retour sur le NVMe
-   (`diagnostic-depannage.md` § 10.8). L'eMMC est à 10 % d'usure au plus.
+| Quoi | Où | Sans NVMe |
+|---|---|---|
+| Historique des mesures et de Matter | `/mnt/nvme/daly-bms/` | `daly-bms` démarre et pilote, sans historique |
+| Musique et conversions | `/mnt/nvme/musique`, `/mnt/nvme/santuario-musique` | titres indisponibles, annonces possibles |
+| Grafana | `/mnt/nvme/grafana/{data,log,plugins}` | Grafana arrêté |
+| Compilation | `/mnt/nvme/pi5-home/emmc-rust` (lien `~/emmc-rust`) | pas de compilation |
+| Journal du système | `/mnt/nvme/journal`, monté sur `/var/log/journal` | journal sur l'eMMC |
 
-L'historique ancien et celui tenu depuis le 22/12 sont deux bases ; leur réunion est un travail à part.
+Sur l'eMMC restent le système, les configurations, les règles, les alarmes (`alerts.db`) et la base de la musique : la
+maison fonctionne sans le NVMe.
+
+- **Deux historiques** : `metrics.redb` (depuis le 22/12/2026, en service) et `metrics-jusqu-au-20261220.redb`, l'ancien,
+  gardé tel quel et non affiché ; copie vérifiée sur le PC. Les réunir est un travail à part.
+- **S'il disparaît** : la page Monitoring et l'écran Système l'affichent « absent » ; `dmesg | grep -i nvme`, puis
+  `diagnostic-depannage.md` § 10.8.
 
 ---
 

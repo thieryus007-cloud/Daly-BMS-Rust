@@ -23,7 +23,7 @@ prises et les lumières.
 - Réponses en français. Tests uniquement sur le Pi5 (`pi5compute@192.168.1.141`, clé
   `~/.ssh/id_ed25519_pi5`), dans une copie de travail sur le NVMe.
 - Ne jamais casser les services de production : `daly-bms`, `energy-manager`,
-  `mosquitto-broker`, `ble-gateway`, `matter-gateway`, `neomind`, `remootio-mqtt-rs`,
+  `mosquitto-broker`, `ble-gateway`, `matter-gateway`, `remootio-mqtt-rs`,
   `mqtt-homekit-sensors`. Relever les PID avant et après chaque action.
 - Le nouveau service ne redémarre jamais `matter-gateway`. Avant tout redémarrage de la
   passerelle, appliquer la règle de TRANSITION-matter-pi5.md § 0 (aucune mise en service en
@@ -416,8 +416,8 @@ parenthèses sont des prévisions, à confronter à la mesure.
    avant de consommer.
 7. **Extension aux autres appareils**, une famille à la fois : portes BLE (déclencheurs),
    capteurs Toshiba (lecture), Tasmota non critiques, nouveaux appareils Matter. Pour chaque
-   nouvel actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`,
-   NeoMind), puis l'ajouter aux propriétaires.
+   nouvel actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`),
+   puis l'ajouter aux propriétaires.
 8. **Règles d'`energy-manager`** : non migrées. Seulement sur demande de l'utilisateur, et
    alors d'abord en parallèle sans commande, avec un test de parité sur toutes les
    combinaisons avant toute bascule.

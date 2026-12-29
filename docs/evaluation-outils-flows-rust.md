@@ -9,9 +9,8 @@ Suite : [etude-moteur-flux-alertes.md](./etude-moteur-flux-alertes.md) (14/12/20
 l'intégration d'EdgeLink dans le binaire du Pi5, des alertes façon Alertmanager et l'éditeur
 C.A.F.E., avec l'objectif de se passer de Home Assistant.
 
-**Décision ultérieure (15/12/2026)** : l'outil de flux du lot B sera **NeoMind**
-([camthink-ai/NeoMind](https://github.com/camthink-ai/NeoMind)) et non EdgeLinkd. Voir
-[TRANSITION-alertengine-v2.md](./TRANSITION-alertengine-v2.md) § 4.2.
+**Décision retenue** : aucun outil de flux externe. Les automatismes sont dans `home-rules`
+([TRANSITION-home-rules.md](./TRANSITION-home-rules.md)).
 
 ## 1. Contexte de l'installation
 

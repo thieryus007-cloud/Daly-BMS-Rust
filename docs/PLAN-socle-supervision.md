@@ -67,7 +67,6 @@ l'unité acceptait bien la consigne et que c'était la relecture qui était faus
 | Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | 13 pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
 | Météo | `energy-manager/src/http_clients/open_meteo.rs` | Météo **du moment** seulement (température, humidité, pression, vent) | — |
 | Irradiance | `daly-bms-server/src/irradiance` | Capteur PRALRAN RS485 (mesure locale) | — |
-| Essai IA | `contrib/claude-relay`, `contrib/neomind*` | Relais vers l'API Anthropic (Sonnet 5.5, Haiku 5.5) pour NeoMind ; bloqué par le crédit Anthropic | — |
 
 ### 2.2 Points de douleur
 
@@ -351,7 +350,7 @@ une modification active.
   La boucle manuelle est préférable ici : l'approbation humaine se place entre la
   proposition et l'enregistrement, et les données restent locales.
 - **Rust** : il n'y a pas de SDK Anthropic officiel en Rust. Appel HTTP brut
-  (`reqwest`, `POST /v1/messages`), ou passage par `contrib/claude-relay`, qui existe déjà.
+  (`reqwest`, `POST /v1/messages`).
 - **Modèle** : `claude-opus-5-5` pour rédiger des règles. Réglage `output_config.effort` à
   `high` pour un brouillon, `medium` (sa valeur par défaut) pour une question. La réflexion
   adaptative ne se désactive pas sur ce modèle. `claude-haiku-5-5` convient aux textes

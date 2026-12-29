@@ -2016,9 +2016,9 @@ remettre `db_path = "/mnt/nvme/daly-bms/metrics.redb"` et `raw_retention_days = 
 `sudo systemctl restart daly-bms`. Grafana (`[paths]` de `/etc/grafana/grafana.ini`, sur
 `/mnt/nvme/grafana` après `setup-grafana.sh --nvme`) ne démarre pas sans NVMe ; repli :
 chemins sous `/var/lib/grafana` et `/var/log/grafana`, puis `sudo bash scripts/fix-grafana.sh`.
+Musique : `chemin` de `/etc/santuario-musique/config.toml` (`/mnt/nvme/musique`, partagé en réseau).
 
-**Compiler et déployer sans NVMe** : `~/Daly-BMS-Rust/target` est un lien vers le NVMe, donc
-`scripts/deploy-pi5.sh` ne peut pas compiler. Repli sur l'eMMC, dans `~/emmc-rust` (chaîne Rust
+**Compiler et déployer** : dans `~/emmc-rust`, lien vers `/mnt/nvme/pi5-home/emmc-rust` (chaîne Rust
 1.94.1 à part, scripts propres au Pi) : sources `git archive <commit de main>` (`Cargo.toml`,
 `Cargo.lock`, `crates`) dans `~/emmc-rust/src-dbs` ; `compiler-dbs.sh` (release, `RUSTFLAGS`
 de `make build-arm`, dossier `target-dbs`) ; `installer-dbs.sh` (sauvegarde

@@ -53,8 +53,7 @@ def nouveau_daly(t):
     return re.sub(r"# HAT RS485_0 \(avant[^\n]*", "# bus ATS / ET112 / irradiance", t)
 
 def nouveau_fstab(t):
-    # L'ancien NVMe ne doit pas être monté tout seul : un montage y rejouerait son journal, donc y écrirait.
-    if vers == "ipcbox": return re.sub(r"^(?!#)(?=.*\s/(?:mnt/nvme|var/log/journal)\s)", "#nvme-attente# ", t, flags=re.M)
+    # Lignes du NVMe toujours actives : « nofail », le Pi5 démarre aussi sans lui.
     return re.sub(r"^#nvme-attente# ", "", t, flags=re.M)
 
 suite = []

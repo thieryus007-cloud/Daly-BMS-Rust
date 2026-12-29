@@ -20,7 +20,6 @@ ESPHome sous PowerShell uniquement.
 | BlueZ du Pi5 | `bluetoothd` en mode expérimental et écoute du moniteur de publicités à 100 % (`/etc/bluetooth/main.conf`, sauvegardes `main.conf.bak-20261215` et `.bak-20261215b`) |
 | Relais ESPHome | Les quatre relais `xiao-ble-proxy-1` à `-4` **flashés avec `ble-mqtt.yaml`** : publient les trames BTHome vers le Pi5 (MQTT) en plus de l'API native vers HA, ainsi que leurs mesures de gestion ; heure prise sur le Pi5, plus de redémarrage sans client API ; diagnostic `debug` sur les quatre (voir § 4) |
 | Page « Relais BLE » (`/dashboard/ble` de daly-bms-server) | **En service** depuis le 16/12 (08:16), avec le diagnostic des relais depuis 11:07 ; `main` @ `c04871e`, déployée avec l'accord de l'utilisateur ; retour arrière : § 4.1 |
-| NeoMind | Type `Porte_XIAO_BLE` et les 13 portes déclarées enregistrés (`ble_<id>`), lus directement sur `santuario/ble/<id>/frame` (§ 4.2) |
 | Home Assistant | Inchangé : reçoit toujours les portes par l'API native des relais |
 | Heure du réseau local | chrony sur le Pi5, serveur pour 192.168.1.0/24 (§ 6) |
 
@@ -108,7 +107,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ble-gateway
 
 Contrôles : `journalctl -u ble-gateway` (« écoute BLE démarrée sur hci0 / hci1 ») ;
 `mosquitto_sub -v -t 'santuario/ble/#'`. Lecteurs de `santuario/ble/` et `ble/relay/`, en
-lecture seule : NeoMind (états des portes, § 4.2) et, une fois déployée, la page « Relais BLE »
+lecture seule : `home-rules`, les tableaux de bord de la maison et la page « Relais BLE »
 de daly-bms-server (§ 4.1), qui publie seulement la commande de redémarrage d'un relais. Le
 pont mosquitto vers le Cerbo ne transmet aucun de ces topics. Mise à jour du code : mêmes
 commandes `install` pour les fichiers `.py`, puis `sudo systemctl restart ble-gateway`
@@ -210,32 +209,6 @@ ne connaît pas ; rien d'autre à défaire.
 
 Compilation sur le Pi5 hors `deploy-pi5.sh` : un `bash -c` lancé par `nohup setsid` ne charge
 pas `~/.cargo/env` (« rustup: not found ») ; le préfixer par `. $HOME/.cargo/env;`.
-
-### 4.2 NeoMind
-
-Type `Porte_XIAO_BLE` (20 mesures, libellés et unités) et un appareil `ble_<id>` par porte
-déclarée dans `/etc/ble-gateway/devices.json` (13), créés par
-[neomind_devices_setup.py](../contrib/neomind-bridge/neomind_devices_setup.py) :
-
-```sh
-# identifiants administrateur NeoMind en JSON sur l'entrée standard, jamais en argument
-python3 -I neomind_devices_setup.py --ble-devices /etc/ble-gateway/devices.json
-```
-
-NeoMind lit directement `santuario/ble/<id>/frame` par son connecteur Mosquitto, en lecture
-seule (aucune commande) : une trame réelle par message, déjà réduite à une porte (pas besoin
-de `neomind-bridge`). Chaque mesure n'est enregistrée que lorsque la porte l'envoie. Hors
-ligne après 40 min sans trame, comme la passerelle (trame batterie toutes les 15 min) ; après
-un redémarrage de NeoMind, une porte réapparaît à sa trame suivante.
-
-Pas le topic conservé `state` : le 15/12, à l'ajout des appareils, l'état conservé de 499C est
-arrivé avant que NeoMind n'associe le topic à l'appareil ; NeoMind l'a traité comme un appareil
-inconnu et a créé un brouillon nommé d'après le champ `mac` du message (rejeté depuis,
-`POST /api/devices/drafts/<id>/reject` avec un corps `{}`). Changer le topic d'un appareil ne
-désabonne pas l'ancien : redémarrer NeoMind ensuite (`sudo systemctl restart neomind`, qui
-redémarre aussi `neomind-bridge`), fait le 15/12 à 21:17. Au redémarrage, NeoMind marque les
-appareils existants pour que les champs d'identité d'un message ne les détournent plus vers la
-découverte (« legacy 1:1 topic bind » dans son journal).
 
 ## 5. Suite
 
