@@ -78,7 +78,7 @@ Relevé par les annonces du réseau (mDNS), sans rien demander aux appareils.
 | Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17 et 20 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
 | Jamais dans Home Assistant | nœuds 21 à 32 |
 | **Dans Home Assistant, pas dans l'application** | **deux** : son nœud 20 (alimenté : lampe ou prise) et son nœud 43 (sur pile : sans doute le MYGGBETT, contact de porte). La Maison d'Apple les a aussi |
-| Sans réponse ce jour-là | 6 (Viviana), 18 (SDB3), 19 (Cuisine), 20 (Thingy de l'entrée), 26 (Nanoleaf L1) |
+| Sans réponse ce jour-là | 6 (Viviana), 18 (SDB3), 19 (Cuisine), 20 (Thingy de l'entrée), 26 (Nanoleaf L1) : en général éteints, sans alimentation (utilisateur). Pas une anomalie ; à reprendre plus tard |
 
 **Ajouter un des deux** : Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage » ; saisir le code affiché dans
 `/dashboard/matter`, onglet « Mise en service ». Pour le capteur sur pile : ouvrir et fermer la porte pendant l'ajout, pour le garder éveillé.
