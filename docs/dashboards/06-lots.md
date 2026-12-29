@@ -312,11 +312,10 @@ au réseau ; 3. une caméra mise à jour (PowerShell), 24 h d'essai : images re�
 **Fini quand** : 05 § 10, points 1 à 5.
 
 **Fait** : go2rtc installé ; les quatre caméras ont les mêmes réglages et une adresse fixe, gardés après redémarrage ;
-`xiao-cam-3` est dans Sécurité (en essai, sans `lieu`), orientation réglable.
+elles sont dans Sécurité (en essai, sans `lieu`), orientation réglable.
 
-**Reste, si l'utilisateur garde ces caméras** : 1. adresses réservées dans le routeur ; 2. pour montrer les autres, une ligne
-dans `/etc/go2rtc/go2rtc.yaml` et un bloc `[[camera]]` pour chacune, puis redémarrer `go2rtc` et `santuario-maison` ;
-3. leur emplacement (`lieu`) ; 4. 24 h d'essai.
+**Reste, si l'utilisateur garde ces caméras** : 1. adresses réservées dans le routeur ; 2. leur emplacement (`lieu`) ;
+3. 24 h d'essai.
 
 ---
 
