@@ -1,0 +1,20 @@
+# Ce que Tailscale peut atteindre sur le Pi5 : l'adresse sécurisée des tableaux de bord, rien d'autre.
+# Ni les autres services du Pi5, ni les autres appareils du réseau. Chargé avant tailscaled (acces-tailscale.service).
+table inet acces_tailscale
+delete table inet acces_tailscale
+table inet acces_tailscale {
+	chain entree {
+		type filter hook input priority -10; policy accept;
+		iifname != "tailscale0" accept
+		ct state established,related accept
+		meta l4proto { icmp, ipv6-icmp } accept
+		tcp dport 8443 counter accept
+		limit rate 6/minute log prefix "tailscale refuse: "
+		counter drop
+	}
+	chain passage {
+		type filter hook forward priority -10; policy accept;
+		iifname "tailscale0" counter drop
+		oifname "tailscale0" counter drop
+	}
+}

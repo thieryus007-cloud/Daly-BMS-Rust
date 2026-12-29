@@ -1,0 +1,13 @@
+[Unit]
+Description=Tailscale : seul le port 8443 du Pi5 est joignable
+Before=tailscaled.service
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/acces-tailscale.nft
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=tailscaled.service

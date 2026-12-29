@@ -461,7 +461,8 @@ Erreurs : toujours `{"erreur":"phrase en français"}`.
 - **Écriture** (`POST`, `PUT`) : `X-Santuario: 1`, `Content-Type: application/json`, et `Origin`,
   s'il est présent, égal à l'hôte de la requête. Aucun en-tête CORS n'est envoyé.
 - **Pas de mot de passe** pour le moment (choix de l'utilisateur) : la page n'est ouverte que sur
-  le réseau local. Rien ne doit la rendre accessible d'Internet.
+  le réseau local et, par Tailscale, aux appareils de l'utilisateur (§ 19). Rien ne doit la rendre accessible d'Internet :
+  ni port ouvert sur le routeur, ni `tailscale funnel`.
 - **Corps** : 32 Ko au plus. **Adresse d'une caméra ou d'un portier** : configuration du Pi5
   seulement, jamais dans une réponse, un journal ou le dépôt.
 - **Adresse sécurisée** (lot 10) : les mêmes routes en HTTPS sur 8443. Jamais d'en-tête HSTS : il vaut pour tout
@@ -655,3 +656,24 @@ il est en place. L'écran Historique exporte aussi les agrégats en CSV.
 - Envoyer une commande « pour essayer » vers la vraie maison pendant le développement.
 - Redémarrer `matter-gateway`, `home-rules`, `daly-bms` ou `energy-manager`.
 - Mettre un texte ou un nombre d'exemple dans l'interface quand la donnée manque.
+
+---
+
+## 19. Hors de la maison (Tailscale)
+
+Même adresse partout, `https://<adresse du Pi5>:8443` : une seule application sur le téléphone, le même certificat, les mêmes
+notifications. Le Pi5 annonce à Tailscale **sa seule adresse** ; le téléphone y passe tout seul hors du Wi-Fi de la maison.
+
+| Élément | Où |
+|---|---|
+| Paquet officiel et filtre | `contrib/tailscale/installer.sh` (retrait : en tête du fichier) |
+| Connexion, une fois | `sudo tailscale up --hostname=pi5-maison --advertise-routes=<adresse du Pi5>/32 --accept-dns=false --accept-routes=false --ssh=false`, puis le lien affiché |
+| Compte Tailscale | route du Pi5 approuvée, expiration de la clé désactivée |
+| Filtre `/etc/acces-tailscale.nft` | par Tailscale, seul le port 8443 répond ; aucun passage vers le reste du réseau. Une demande refusée se lit dans le journal du noyau, « tailscale refuse », avec son port |
+| iPhone | Tailscale › VPN On Demand : Wi-Fi « Except On » avec le Wi-Fi de la maison, Cellular « Always » |
+
+- L'adresse `100.…` ou le nom `pi5-maison` ne conviennent pas : le certificat ne vaut que pour l'adresse du Pi5.
+- Le filtre se charge avant `tailscaled` et l'arrête s'il manque. Le recharger redémarre `tailscaled` (quelques secondes).
+- La machine de Home Assistant annonce tout le réseau de la maison au même compte : les autres appareils se joignent par elle. Pour le Pi5,
+  sa route, plus précise, passe devant.
+- État : `sudo tailscale status`. Coupure immédiate : `sudo tailscale down`.
