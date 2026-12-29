@@ -15,6 +15,7 @@ export const ECRANS: Ecran[] = [
   { chemin: '/musique', titre: 'Musique', icone: 'music-2', rail: 'haut', sombre: true, page: lazy(() => import('./ecrans/Musique')) },
   { chemin: '/automatismes', titre: 'Automatismes', icone: 'workflow', plus: true, page: lazy(() => import('./ecrans/Automatismes')) },
   { chemin: '/systeme', titre: 'Système', icone: 'gauge', plus: true, page: lazy(() => import('./ecrans/Systeme')) },
+  { chemin: '/kiosque', titre: 'Écrans muraux', icone: 'monitor', plus: true, page: lazy(() => import('./ecrans/Kiosques')) },
   { chemin: '/appareils', titre: 'Appareils', icone: 'plug', rail: 'bas', page: lazy(() => import('./ecrans/Appareils')) },
   { chemin: '/alarmes', titre: 'Alarmes', icone: 'bell', rail: 'bas', page: lazy(() => import('./ecrans/Alarmes')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },
@@ -56,6 +57,11 @@ export function aller(vers: string) {
 }
 /** Change l'adresse sans rien ajouter à l'historique : fermer une feuille. */
 export function remplacer(vers: string) { history.replaceState(history.state, '', vers); prevenir(); }
+/** Feuilles ouvertes par l'adresse, sur n'importe quel écran ; une seule à la fois. */
+export const FEUILLES = ['appareil', 'reglages', 'automatisme', 'favoris'] as const;
+export type NomFeuille = (typeof FEUILLES)[number];
+export function sansFeuille(): string { const u = new URL(location.href); FEUILLES.forEach((x) => u.searchParams.delete(x)); return u.pathname + u.search; }
+export const fermerFeuille = () => remplacer(sansFeuille());
 export function useRoute(): { chemin: string; parametres: URLSearchParams } {
   const a = useSyncExternalStore(abonner, adresse), u = new URL(a, location.origin);
   return { chemin: u.pathname, parametres: u.searchParams };

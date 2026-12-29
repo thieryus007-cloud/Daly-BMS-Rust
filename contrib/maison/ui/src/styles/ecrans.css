@@ -1,5 +1,5 @@
 /* ── Ruban du jour ─────────────────────────────────────────────────────── */
-.ruban svg, .kiosque svg[role] { display: block; width: 100%; overflow: visible; }
+.ruban svg, .journee svg[role] { display: block; width: 100%; overflow: visible; }
 [data-dessin] { position: relative; }
 .ruban svg { touch-action: pan-y; outline-offset: 4px; }
 .bulle { position: absolute; top: 6px; width: 164px; padding: 10px 12px; border-radius: 12px; background: var(--s-surface); box-shadow: var(--m-ombre-feuille), 0 0 0 1px var(--s-bordure); font-size: 13px; line-height: 20px; pointer-events: none; display: grid; gap: 3px; z-index: 3; }
@@ -78,15 +78,6 @@ button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-
 .cam .direct { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; background: rgb(0 0 0 / .55); font-size: 12px; font-weight: 600; }
 .cam .direct i { width: 7px; height: 7px; border-radius: 50%; background: #ff5b5b; }
 
-/* ── Kiosque ───────────────────────────────────────────────────────────── */
-.kiosque { position: fixed; inset: 0; background: #0b0e12; color: #e3e8ee; z-index: 15; padding: clamp(20px, 3.2vw, 48px); display: grid; grid-template-rows: auto 1fr auto; gap: clamp(16px, 2.4vw, 32px); }
-.kiosque .heure { font-size: clamp(64px, 11vw, 168px); line-height: .9; font-weight: 560; letter-spacing: -.05em; }
-.kiosque .sous { font-size: clamp(18px, 2.2vw, 30px); line-height: 1.3; color: var(--s-texte-attenue); margin-top: 14px; }
-.kiosque .soc { font-size: clamp(44px, 6.4vw, 96px); font-weight: 600; letter-spacing: -.04em; line-height: 1; } .kiosque .soc span { font-size: .45em; color: var(--s-texte-attenue); }
-.kiosque .pied { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.kiosque .pied > div { background: #161c24; border-radius: 20px; padding: 20px 22px; display: grid; gap: 6px; }
-.kiosque .pied .n { color: var(--s-texte-attenue); font-size: 15px; } .kiosque .pied .v { font-size: clamp(18px, 2vw, 28px); line-height: 1.25; font-weight: 620; letter-spacing: -.02em; }
-
 /* ── Tablette ──────────────────────────────────────────────────────────── */
 @media (max-width: 1199px) {
   main { padding: 20px 20px 48px; }
@@ -144,5 +135,4 @@ button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-
   .voile { padding: 0; place-items: stretch; } .voile.cote { padding: 0; place-items: end stretch; }
   .appel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; border-radius: 0; }
   .feuille { width: 100%; max-height: 92dvh; border-radius: var(--m-r-feuille) var(--m-r-feuille) 0 0; }
-  .kiosque .pied { grid-template-columns: repeat(2, 1fr); }
 }

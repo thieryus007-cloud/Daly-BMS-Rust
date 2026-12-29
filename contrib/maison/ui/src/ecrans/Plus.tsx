@@ -42,6 +42,7 @@ export default function Plus() {
             <div className="col" style={{ gap: 14 }}>
               <Segments libelle="Thème" valeurs={THEMES} actif={theme} surChoix={choisirTheme} />
               <span className="petit att">Automatique suit cet appareil. Le bouton Sombre ou Clair est sur chaque page.</span>
+              <Lien className="btn" vers="/plus?favoris=liste"><Icone nom="star" />Favoris</Lien>
               <button className="btn" onClick={() => location.reload()}><Icone nom="refresh-cw" />Recharger</button>
             </div>
           </Carte>

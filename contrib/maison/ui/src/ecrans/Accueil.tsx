@@ -79,7 +79,7 @@ export default function Accueil() {
         </div>
         <div className="g-4 pile">
           <ATraiter liste={s.a_traiter} ordre={1} />
-          {registre && favoris.length > 0 && <Carte titre="Favoris" plate ordre={3}><div className="tuiles deux">{favoris.map((o) => <Tuile key={o} objet={o} />)}</div></Carte>}
+          {registre && favoris.length > 0 && <Carte titre="Favoris" plate ordre={3} lien={{ texte: 'Modifier', vers: '/?favoris=liste' }}><div className="tuiles deux">{favoris.map((o) => <Tuile key={o} objet={o} />)}</div></Carte>}
           <Conseils liste={s.conseils} ordre={4} />
           <Carte ordre={6}>
             <div className="liste">{RESUMES.map(([cle, icone, nom]) => <Rang key={cle} icone={icone} titre={nom} texte={s.resumes[cle]} vers={`/${cle}`} />)}</div>
