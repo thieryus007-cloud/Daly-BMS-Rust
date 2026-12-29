@@ -1,9 +1,9 @@
 /** Phrases et regroupements de l'écran Énergie : fonctions pures (docs/dashboards/ecrans/02-energie.md). */
 import { energie as kwh, hhmm, minuit, nombre, pourcent, puissance } from '../../format';
-import type { Genre } from '../../dates';
+import { moisDe, moisLong, type Genre } from '../../dates';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Nombre, Plan, Ruban, Solaire, Usage } from '../../types';
-import { USAGES } from '../../usages';
+import { USAGES, type Origine } from '../../usages';
 
 const QUART = 900000, NB = '\u00a0';
 
@@ -108,6 +108,34 @@ export function plusBas(l: (JourEnergie | undefined)[]): { pct: number; jour: st
 export function plusHaut(l: (JourEnergie | undefined)[], cle: string): { v: number; jour: string } | null {
   return l.reduce<{ v: number; jour: string } | null>((m, j) => { const v = valeur(j, cle); return v !== null && (m === null || v > m.v) ? { v, jour: j!.jour } : m; }, null);
 }
+/** Consommation du jour ou du mois, en kWh, partagée selon son origine. Parts du bilan mesuré (production − charge, décharge, réseau),
+ *  qui compte aussi les pertes, ramenées à la consommation ; `null` : une mesure manque. */
+export function origines(j: JourEnergie | undefined): Record<Origine, number> | null {
+  const pv = valeur(j, 'pv_kwh'), charge = valeur(j, 'charge_kwh'), batterie = valeur(j, 'decharge_kwh'), maison = valeur(j, 'maison_kwh'), reseau = valeur(j, 'reseau_kwh') ?? 0;
+  if (pv === null || charge === null || batterie === null || maison === null) return null;
+  const soleil = Math.max(0, pv - charge), total = soleil + batterie + reseau;
+  return total > 0 ? { soleil: (maison * soleil) / total, batterie: (maison * batterie) / total, reseau: (maison * reseau) / total } : null;
+}
+/** Somme d'une origine sur la période ; `null` si aucune n'est connue. */
+export const sommeOrigine = (l: (JourEnergie | undefined)[], o: Origine): Nombre => { const v = l.map(origines).filter((x) => x !== null); return v.length ? v.reduce((a, x) => a + x[o], 0) : null; };
+/** Autonomie d'une période : production sur consommation ; ce qui ne vient pas du réseau, s'il a servi. */
+export function autonomiePeriode(l: (JourEnergie | undefined)[]): Nombre {
+  const [s, b, r] = (['soleil', 'batterie', 'reseau'] as const).map((o) => sommeOrigine(l, o) ?? 0);
+  return r > 0.05 ? (100 * (s + b)) / (s + b + r) : autonomieSolaire(somme(l, 'pv_kwh'), somme(l, 'maison_kwh'));
+}
+/** Moyenne par mois (365/12 jours), d'après les jours relevés ; `null` avant un mois de relevé. */
+export function moyenneMois(l: (JourEnergie | undefined)[], cle: string): Nombre {
+  const n = l.reduce((a, j) => a + (valeur(j, cle) === null ? 0 : (j!.compte?.[0] ?? 1)), 0), total = somme(l, cle);
+  return total === null || n < 28 ? null : ((total / n) * 365) / 12;
+}
+/** Quand la consommation vient de Victron VRM : « de janvier à avril 2026 », « pour 2 jours » ; `null` : jamais. */
+export function reprise(cles: string[], jours: (JourEnergie | undefined)[]): string | null {
+  const l = cles.filter((_, i) => (valeur(jours[i], 'conso_vrm_jours') ?? 0) >= (jours[i]?.compte?.[0] ?? 1) / 2);
+  if (!l.length) return null;
+  if (l[0].length !== 7) return l.length === jours.filter(Boolean).length ? 'sur toute la période' : `pour ${l.length}${NB}jour${l.length > 1 ? 's' : ''}`;
+  const [a, b] = [l[0], l[l.length - 1]].map((c) => moisLong(moisDe(c)!).toLowerCase());
+  return a === b ? `en ${a}` : `de ${a.slice(-4) === b.slice(-4) ? a.slice(0, -5) : a} à ${b}`;
+}
 /** « 9 jours sur 31 » : ce que le relevé d'un mois ou d'une année couvre ; `null` s'il est entier. */
 export function couverture(cles: string[], jours: (JourEnergie | undefined)[]): string | null {
   const [n, total] = cles.reduce(([a, b], c, i) => { const [x, y] = jours[i]?.compte ?? (c.length === 7 ? [0, new Date(Number(c.slice(0, 4)), Number(c.slice(5)), 0).getDate()] : [jours[i] ? 1 : 0, 1]); return [a + x, b + y]; }, [0, 0]);
@@ -120,17 +148,19 @@ export function comparer(periode: (JourEnergie | undefined)[], avant: (JourEnerg
   if (avant.filter(Boolean).length < avant.length / 2) return null;
   const rangs = periode.map((_, i) => i).filter((i) => periode[i]?.complet && avant[i]?.complet);
   if (!rangs.length) return null;
-  const deux = (cle: string): [number, number] | null => { const x = somme(rangs.map((i) => periode[i]), cle), y = somme(rangs.map((i) => avant[i]), cle); return x === null || y === null ? null : [x, y]; };
-  const ecart = ([x, y]: [number, number]) => (100 * (x - y)) / y, sens = (x: number) => (x > 0 ? 'plus' : 'moins'), l: string[] = [], de = { semaine: 'que la semaine précédente', mois: 'que le mois précédent', annee: 'que l’année précédente' }[genre];
-  const usages = USAGES.map((u) => ({ u: u.id, v: deux(`${u.id}_kwh`) })).filter((x): x is { u: Usage; v: [number, number] } => x.v !== null && x.v[1] > 0 && Math.abs(x.v[0] - x.v[1]) >= 1 && Math.abs(ecart(x.v)) >= 10)
+  // Les usages ne se comparent qu'entre jours où ils sont tous mesurés.
+  const detailles = rangs.filter((i) => !valeur(periode[i], 'sans_detail_kwh') && !valeur(avant[i], 'sans_detail_kwh'));
+  const deux = (cle: string, l = rangs): [number, number] | null => { const x = somme(l.map((i) => periode[i]), cle), y = somme(l.map((i) => avant[i]), cle); return x === null || y === null ? null : [x, y]; };
+  const ecart = ([x, y]: [number, number]) => (100 * (x - y)) / y, sens = (x: number) => (x > 0 ? 'plus' : 'moins'), l: string[] = [], de = { semaine: 'que la semaine précédente', mois: 'que le mois précédent', annee: 'que l’année précédente', '12mois': 'qu’un an plus tôt' }[genre];
+  const usages = USAGES.map((u) => ({ u: u.id, v: deux(`${u.id}_kwh`, detailles) })).filter((x): x is { u: Usage; v: [number, number] } => x.v !== null && x.v[1] > 0 && Math.abs(x.v[0] - x.v[1]) >= 1 && Math.abs(ecart(x.v)) >= 10)
     .sort((x, y) => Math.abs(y.v[0] - y.v[1]) - Math.abs(x.v[0] - x.v[1]));
   if (usages.length) { const [{ u, v }] = usages, [sujet, pluriel] = USAGE[u]; l.push(`${sujet} ${pluriel ? 'ont' : 'a'} pris ${pourcent(Math.abs(ecart(v)))} de ${sens(ecart(v))} ${de}.`); }
   const pv = deux('pv_kwh');
   if (pv && pv[1] > 0 && Math.abs(ecart(pv)) >= 10) l.push(`Le soleil a donné ${pourcent(Math.abs(ecart(pv)))} de ${sens(ecart(pv))}.`);
   const milieu = (j: JourEnergie | undefined) => { const a = valeur(j, 'ext_min_c'), b = valeur(j, 'ext_max_c'); return a === null || b === null ? null : (a + b) / 2; };
   const dehors = rangs.map((i) => [milieu(periode[i]), milieu(avant[i])]).filter((x): x is [number, number] => x[0] !== null && x[1] !== null), dt = dehors.reduce((s, [x, y]) => s + x - y, 0) / (dehors.length || 1);
-  // Le plus froid et le plus chaud d'un mois ne disent pas sa moyenne : rien sur une année.
-  if (genre !== 'annee' && Math.abs(dt) >= 1) l.push(`Il a fait ${nombre(Math.abs(dt))}${NB}°C de ${sens(dt)} dehors.`);
+  // Le plus froid et le plus chaud d'un mois ne disent pas sa moyenne : rien sur une année ni sur douze mois.
+  if (genre !== 'annee' && genre !== '12mois' && Math.abs(dt) >= 1) l.push(`Il a fait ${nombre(Math.abs(dt))}${NB}°C de ${sens(dt)} dehors.`);
   return l;
 }
 

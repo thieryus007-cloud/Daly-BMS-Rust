@@ -34,6 +34,10 @@ path = "src/bin/import_vm.rs"
 name = "verifier-base"
 path = "src/bin/verifier_base.rs"
 
+[[bin]]
+name = "exporter-heures"
+path = "src/bin/exporter_heures.rs"
+
 [[bench]]
 name    = "store_bench"
 harness = false

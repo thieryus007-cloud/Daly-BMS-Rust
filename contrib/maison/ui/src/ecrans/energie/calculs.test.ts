@@ -3,7 +3,7 @@ import { cleJour, jourDe, jourLong, periodeDe } from '../../dates';
 import { duree } from '../../format';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Plan, Ruban } from '../../types';
-import { autonomie, comparer, couverture, echelleCellules, faits, heuresDuPlan, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, somme } from './calculs';
+import { autonomie, autonomiePeriode, comparer, couverture, echelleCellules, faits, heuresDuPlan, moyenneMois, origines, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, reprise, somme, sommeOrigine } from './calculs';
 
 const H = (h: number) => new Date(2026, 11, 27).getTime() + h * 3600000, simple = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
 const E: Energie = { q: 'mesuree', soleil_w: 4820, maison_w: 1240, batterie_w: 3380, soc_pct: 94, soleil_jour_kwh: 10.6, soleil_prevu_kwh: 20, maison_jour_kwh: 11, charge_jour_kwh: 9, decharge_jour_kwh: 7, pleine_ts: H(14.5), bas: { soc_pct: 78, ts: H(33.75) }, niveau: 'abondante', niveau_detail: '', flux: { soleil_maison: 1240, soleil_batterie: 3380, batterie_maison: 0, pertes: 200 }, usages: [] };
@@ -73,6 +73,8 @@ test('comparer deux périodes', () => {
   expect(dire(sem(21, { autres_kwh: 4 }), sem(14, {}))).toEqual(['Les autres usages ont pris 20 % de moins que la semaine précédente.']);
   expect(dire(sem(21, {}), sem(14, {}))).toEqual([]);
   expect(dire(sem(21, {}), sem(14, {}, 3))).toBeUndefined();
+  // Un usage ne se compare pas à une période où il n'avait pas sa mesure ; le soleil, si.
+  expect(dire(sem(21, { autres_kwh: 4, pv_kwh: 10 }), sem(14, { sans_detail_kwh: 6 }))).toEqual(['Le soleil a donné 50 % de moins.']);
   // Le jour en cours, incomplet, ne compte pas : quatre jours contre quatre.
   expect(dire([...sem(21, { clim_kwh: 11 }, 4).slice(0, 4), jour(25, { clim_kwh: 0 }, false), undefined, undefined], sem(14, {}))).toEqual(['La climatisation a pris 10 % de plus que la semaine précédente.']);
 });
@@ -88,6 +90,30 @@ test('une année : douze mois', () => {
   expect(simple(couverture(['2026-11', '2026-12'], [undefined, { ...mois(12, 2026, 1, 9), compte: [9, 31] }])!)).toBe('9 jours sur 61');
   expect([couverture(['2026-12-01', '2026-12-02'], [jour(1, {}), jour(2, {})]), simple(couverture(['2026-12-01', '2026-12-02'], [undefined, jour(2, {})])!)]).toEqual([null, '1 jour sur 2']);
   expect([plusHaut([jour(24, { pv_kwh: 22 }), undefined, jour(26, { pv_kwh: 27.8 }), jour(27, { pv_kwh: null })], 'pv_kwh'), plusHaut([undefined], 'pv_kwh')]).toEqual([{ v: 27.8, jour: '2026-12-26' }, null]);
+});
+
+test('douze mois glissants', () => {
+  const p = periodeDe('12mois', null, H(13)), v = periodeDe('12mois', p.precedente, H(13));
+  expect([simple(p.titre), p.jours.length, p.jours[0], p.jours[11], p.avant[0], p.avant[11], p.precedente, p.suivante]).toEqual(['janv. – déc. 2026', 12, '2026-01', '2026-12', '2025-01', '2025-12', '2026-11-01', null]);
+  expect([simple(v.titre), v.jours[0], v.jours[11], v.precedente, v.suivante]).toEqual(['déc. 2025 – nov. 2026', '2025-12', '2026-11', '2026-10-01', '2026-12-01']);
+  expect(periodeDe('12mois', '2026-03-31', H(13)).jours[11]).toBe('2026-03');
+});
+
+test('origine de la consommation', () => {
+  const m = (cle: string, v: Record<string, number | null>, n = 30): JourEnergie => ({ jour: cle, complet: true, compte: [n, 30], valeurs: v });
+  // Bilan : 60 direct, 50 batterie, 10 réseau, pertes comprises ; la maison en a reçu 100.
+  const j = m('2026-01', { pv_kwh: 100, charge_kwh: 40, decharge_kwh: 50, reseau_kwh: 10, maison_kwh: 100, conso_vrm_jours: 30 }), o = origines(j)!;
+  expect([o.soleil, o.batterie, o.reseau].map((x) => Number(x.toFixed(2)))).toEqual([50, 41.67, 8.33]);
+  const sans = m('2026-12', { pv_kwh: 20, charge_kwh: 30, decharge_kwh: 10, maison_kwh: 9 });
+  expect([origines(sans), origines(m('2026-07', { pv_kwh: 1, maison_kwh: 9 })), origines(undefined)]).toEqual([{ soleil: 0, batterie: 9, reseau: 0 }, null, null]);
+  expect([sommeOrigine([j, undefined, sans], 'batterie')!.toFixed(2), sommeOrigine([undefined], 'soleil')]).toEqual(['50.67', null]);
+  expect([moyenneMois([j, sans], 'pv_kwh')!.toFixed(1), moyenneMois([m('2026-12', { pv_kwh: 9 }, 9)], 'pv_kwh')]).toEqual(['60.8', null]);
+  // 8,3 kWh du réseau sur 109 ; sans réseau, production sur consommation.
+  expect([autonomiePeriode([j, sans])!.toFixed(1), autonomiePeriode([sans]), autonomiePeriode([m('2026-12', { pv_kwh: 5, charge_kwh: 1, decharge_kwh: 7, maison_kwh: 10 })])]).toEqual(['92.4', 100, 50]);
+  const cles = ['2025-12', '2026-01', '2026-02', '2026-03'], vrm = (c: string, n: number) => m(c, { conso_vrm_jours: n });
+  expect([reprise(cles, [vrm('2025-12', 30), vrm('2026-01', 30), vrm('2026-02', 28), vrm('2026-03', 2)]), reprise(cles, [undefined, vrm('2026-01', 30), vrm('2026-02', 20), undefined]), reprise(cles, [undefined, undefined, vrm('2026-02', 30), undefined]), reprise(cles, [undefined, undefined, undefined, sans])]).toEqual(['de décembre 2025 à février 2026', 'de janvier à février 2026', 'en février 2026', null]);
+  const d = (v: Record<string, number>): JourEnergie => ({ jour: '2026-12-20', complet: true, valeurs: v });
+  expect([simple(reprise(['2026-12-20', '2026-12-21'], [d({ conso_vrm_jours: 1 }), d({})])!), reprise(['2026-12-20', '2026-12-21'], [d({ conso_vrm_jours: 1 }), undefined])]).toEqual(['pour 1 jour', 'sur toute la période']);
 });
 
 test('sommes, partage, cellules', () => {

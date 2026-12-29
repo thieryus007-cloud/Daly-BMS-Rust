@@ -355,12 +355,13 @@ Chaque étape s'installe seule. À chacune : couper le portier ou la console du 
 ## 17. Lot 12 — Mois et année
 
 **Demande** : deux mois d'agrégats (route `energie/jours`) pour voir la vue « Année » se remplir ; elle est
-juste dès le premier jour. Les agrégats commencent le 22 décembre 2026.
+juste dès le premier jour. Les agrégats mesurés par ce service commencent le 22 décembre 2026 ; ceux d'avant sont repris
+(02-donnees.md § 7 bis), dès le 17 décembre 2025.
 
 **Lire** : ecrans/02-energie.md § 4 ; 01 § 9.
 
 **Fichiers** : route `energie/mois` ; vue « Année » (12 mois, comparaison à l'année précédente dès
-qu'elle existe), résumé mensuel (« Le meilleur jour », « Le jour le plus gourmand »).
+qu'elle existe), vue « 12 mois » glissante, origine de la consommation, résumé mensuel (« Le meilleur jour », « Le jour le plus gourmand »).
 
 **Fini quand** : la somme des mois égale la somme des jours à 0,1 kWh près ; un mois incomplet le dit
 (« 18 jours sur 31 »).

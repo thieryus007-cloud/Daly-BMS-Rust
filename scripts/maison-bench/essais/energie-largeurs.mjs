@@ -1,5 +1,5 @@
 // Énergie : aucun débordement ni graphique vide, de 360 à 1 920 px, sur chaque onglet et chaque feuille.
-const PAGES = ['', '/jour', '/jour?jour=2026-12-26', '/historique', '/historique?periode=mois', '/historique?periode=annee', '/batteries', '/solaire', '/usages', '/synoptique', '?feuille=plan', '/solaire?champ=288', '/usages?appareil=matter:3'], LARGEURS = [360, 390, 768, 820, 1200, 1440, 1920, 360]; // le dernier rétrécit : un dessin ne doit pas retenir la largeur de sa carte
+const PAGES = ['', '/jour', '/jour?jour=2026-12-26', '/historique', '/historique?periode=mois', '/historique?periode=annee', '/historique?periode=12mois', '/batteries', '/solaire', '/usages', '/synoptique', '?feuille=plan', '/solaire?champ=288', '/usages?appareil=matter:3'], LARGEURS = [360, 390, 768, 820, 1200, 1440, 1920, 360]; // le dernier rétrécit : un dessin ne doit pas retenir la largeur de sa carte
 export default async ({ ouvrir, texte, assert, pause }) => {
   await Promise.all([0, 1, 2, 3].map(async k => {
     for (const chemin of PAGES.filter((_, i) => i % 4 === k)) {

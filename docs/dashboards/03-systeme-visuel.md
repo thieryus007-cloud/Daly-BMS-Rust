@@ -66,6 +66,7 @@ L'ordre est fixe et ne se recycle jamais : un filtre qui retire une série ne re
 | Soleil | `--m-solaire` | `#f2a600` | `#d28e05` | 2,1 / 5,9 |
 | Batterie | `--m-batterie` | `#00b894` | `#00a888` | 2,5 / 5,4 |
 | Maison | `--m-maison` | `#257de0` | `#338ced` | 4,1 / 4,8 |
+| Réseau | `--m-reseau` | `#8a2f8f` | `#c878cf` | 7,3 / 5,5 |
 | Eau chaude | `--m-eau` | `#f47230` | `#e76624` | 2,9 / 4,9 |
 | Climatisation | `--m-clim` | `#6a4ce2` | `#9887ef` | 5,6 / 5,5 |
 | Électroménager | `--m-electro` | `#ee7fac` | `#e24d8b` | 2,5 / 4,4 |
@@ -75,7 +76,7 @@ L'ordre est fixe et ne se recycle jamais : un filtre qui retire une série ne re
 | Fraîcheur | `--m-frais` | comme maison | | |
 
 Palette vérifiée pour les daltonismes, en clair et en sombre, dans l'ordre d'empilement
-eau, clim, électroménager, froid, autres. **En clair, quatre couleurs sont sous 3 : 1** (soleil,
+eau, clim, électroménager, froid, autres, puis soleil, batterie, réseau. **En clair, quatre couleurs sont sous 3 : 1** (soleil,
 batterie, eau, électroménager) : une série n'est donc jamais reconnaissable à sa seule couleur. Elle
 porte une étiquette ou une légende, et chaque graphique a sa vue « Tableau ».
 

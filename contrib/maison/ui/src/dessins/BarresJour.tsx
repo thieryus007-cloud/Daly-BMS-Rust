@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useTaille } from '../crochets';
 import { jourCourt, jourDe, moisCourt, moisDe, nomEntier } from '../dates';
-import { energie as kwh, nombre } from '../format';
+import { energie as kwh, nombre, pourcent } from '../format';
 import type { JourEnergie } from '../lecture';
 import type { Nombre } from '../types';
-import { USAGES } from '../usages';
+import { origines } from '../ecrans/energie/calculs';
+import { ORIGINES, SANS_DETAIL, USAGES } from '../usages';
 import { encadrer, plafond } from './echelles';
 import { axe, axeY, bulle, Graphique, socle, type Options, type Teinte } from './Graphique';
 
@@ -32,22 +33,25 @@ const absents = (t: Teinte, cles: string[], jours: Jours, aujourdhui: string, ec
 const compte = (j: JourEnergie) => (j.compte && !j.complet ? [{ nom: 'Relevé', valeur: `${j.compte[0]} jours sur ${j.compte[1]}` }] : []);
 const graduation = (t: Teinte) => ({ ...axe(t).axisLabel, formatter: (v: number) => nombre(v, Number.isInteger(v) ? 0 : 1) });
 
+/** Usages à empiler : le reste non détaillé seulement s'il y en a. */
+export const usagesDe = (jours: Jours): readonly { id: string; nom: string; couleur: string }[] => (jours.some((j) => (val(j, 'sans_detail_kwh') ?? 0) > 0.05) ? [...USAGES, SANS_DETAIL] : USAGES);
+
 /** Production à gauche, consommation empilée à droite, un groupe par jour. */
 export function BarresJour({ cles, jours, aujourdhui, surJour, libelle }: { cles: string[]; jours: Jours; aujourdhui: string; surJour: (cle: string) => void; libelle: string }) {
   const [ref, { l }] = useTaille<HTMLDivElement>(), pas = l / cles.length;
   const options = useMemo<Options>(() => (t) => {
-    const dernier = jours.map((j) => USAGES.reduce((d, u, k) => ((val(j, `${u.id}_kwh`) ?? 0) > 0.05 ? k : d), -1)), opacite = (i: number) => (cles[i] === aujourdhui ? 0.62 : 1), etiquette = { show: pas > 62, position: 'top' as const, color: t('--s-texte'), fontSize: 11.5 };
+    const usages = usagesDe(jours), dernier = jours.map((j) => usages.reduce((d, u, k) => ((val(j, `${u.id}_kwh`) ?? 0) > 0.05 ? k : d), -1)), opacite = (i: number) => (cles[i] === aujourdhui ? 0.62 : 1), etiquette = { show: pas > 62, position: 'top' as const, color: t('--s-texte'), fontSize: 11.5 };
     return {
       ...socle(t), grid: { left: 2, right: 0, top: 26, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, pas > (cles.length === 12 ? 40 : 62)), yAxis: { type: 'value', name: 'kWh', nameTextStyle: { color: t('--s-texte-attenue'), align: 'left', padding: [0, 0, 0, -14], fontSize: 11 }, nameGap: 12, ...axeY(t), axisLabel: graduation(t), max: plafond(jours.flatMap((j) => [val(j, 'pv_kwh'), val(j, 'maison_kwh')]), 4) },
       tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => {
         const i = (p as { dataIndex: number }[])[0].dataIndex, j = jours[i], titre = nomEntier(cles[i]);
         if (!j) return bulle(titre, [{ nom: cles[i] > aujourdhui ? 'À venir' : 'Pas de relevé', valeur: '' }]);
-        return bulle(titre, [{ nom: 'Production', valeur: kwh(val(j, 'pv_kwh')), couleur: t('--m-solaire') }, { nom: 'Consommation', valeur: kwh(val(j, 'maison_kwh')) }, ...USAGES.map((u) => ({ nom: u.nom, valeur: kwh(val(j, `${u.id}_kwh`)), couleur: t(u.couleur) })), ...compte(j)]);
+        return bulle(titre, [{ nom: 'Production', valeur: kwh(val(j, 'pv_kwh')), couleur: t('--m-solaire') }, { nom: 'Consommation', valeur: kwh(val(j, 'maison_kwh')) }, ...usages.filter((u) => usages.length === USAGES.length || val(j, `${u.id}_kwh`) !== null).map((u) => ({ nom: u.nom, valeur: kwh(val(j, `${u.id}_kwh`)), couleur: t(u.couleur) })), ...compte(j)]);
       } },
       series: [
-        { type: 'bar', name: 'Production', barMaxWidth: 24, barGap: '12%', barCategoryGap: pas > 62 ? '34%' : '18%', markArea: absents(t, cles, jours, aujourdhui, pas > 90),
+        { type: 'bar', name: 'Production', barMaxWidth: 24, barGap: pas > 62 ? '35%' : '12%', barCategoryGap: pas > 62 ? '26%' : '18%', markArea: absents(t, cles, jours, aujourdhui, pas > 90),
           data: jours.map((j, i) => ({ value: val(j, 'pv_kwh'), itemStyle: { color: t('--m-solaire'), opacity: opacite(i), borderRadius: [Math.min(4, pas / 8), Math.min(4, pas / 8), 0, 0] }, label: { ...etiquette, formatter: () => nombre(val(j, 'pv_kwh')) } })) },
-        ...USAGES.map((u, k) => ({
+        ...usages.map((u, k) => ({
           type: 'bar' as const, name: u.nom, stack: 'maison', barMaxWidth: 24,
           data: jours.map((j, i) => ({ value: val(j, `${u.id}_kwh`), itemStyle: { color: t(u.couleur), opacity: opacite(i), borderColor: t('--s-surface'), borderWidth: pas > 30 ? 1 : 0, borderRadius: dernier[i] === k ? [Math.min(4, pas / 8), Math.min(4, pas / 8), 0, 0] : 0 }, label: { ...etiquette, show: etiquette.show && dernier[i] === k, formatter: () => nombre(val(j, 'maison_kwh')) } })),
         })),
@@ -55,6 +59,26 @@ export function BarresJour({ cles, jours, aujourdhui, surJour, libelle }: { cles
     };
   }, [cles, jours, aujourdhui, pas]);
   return <div ref={ref}><Graphique options={options} hauteur={260} libelle={libelle} surRang={(i) => { if (jours[i]) surJour(cles[i]); }} /></div>;
+}
+
+/** Consommation empilée selon son origine : directe du soleil, par la batterie, réseau s'il a servi. */
+export function BarresOrigine({ cles, jours, aujourdhui, libelle }: { cles: string[]; jours: Jours; aujourdhui: string; libelle: string }) {
+  const [ref, { l }] = useTaille<HTMLDivElement>(), pas = l / cles.length;
+  const options = useMemo<Options>(() => (t) => {
+    const parts = jours.map(origines), series = ORIGINES.filter((o) => parts.some((p) => (p?.[o.id] ?? 0) > 0.05)), dernier = parts.map((p) => series.reduce((d, o, k) => ((p?.[o.id] ?? 0) > 0.05 ? k : d), -1));
+    return {
+      ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, aujourdhui, pas > (cles.length === 12 ? 40 : 62)), yAxis: { type: 'value', ...axeY(t), splitNumber: 3, axisLabel: graduation(t), max: plafond(jours.map((j) => val(j, 'maison_kwh')), 4) },
+      tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => {
+        const i = (p as { dataIndex: number }[])[0].dataIndex, x = parts[i], total = val(jours[i], 'maison_kwh');
+        return bulle(nomEntier(cles[i]), x && total ? series.map((o) => ({ nom: o.nom, valeur: `${kwh(x[o.id])}, ${pourcent((100 * x[o.id]) / total)}`, couleur: t(o.couleur) })) : [{ nom: cles[i] > aujourdhui ? 'À venir' : 'Pas de relevé', valeur: '' }]);
+      } },
+      series: series.map((o, k) => ({
+        type: 'bar' as const, name: o.nom, stack: 'origine', barMaxWidth: 24, ...(k === 0 && { markArea: absents(t, cles, jours, aujourdhui, false) }),
+        data: parts.map((p, i) => ({ value: p?.[o.id] ?? null, itemStyle: { color: t(o.couleur), opacity: cles[i] === aujourdhui ? 0.62 : 1, borderColor: t('--s-surface'), borderWidth: pas > 20 ? 1 : 0, borderRadius: dernier[i] === k ? [Math.min(4, pas / 6), Math.min(4, pas / 6), 0, 0] : 0 } })),
+      })),
+    };
+  }, [cles, jours, aujourdhui, pas]);
+  return <div ref={ref}><Graphique options={options} hauteur={190} libelle={libelle} /></div>;
 }
 
 /** Par jour, un trait du plus bas au plus haut (charge, température), repère facultatif. */

@@ -86,24 +86,28 @@ En-tête de période : ‹ « Samedi 26 décembre » › ; pas de jour futur ; 7
 
 ## 4. Historique (`/energie/historique?periode=semaine&debut=2026-12-21`)
 
-- Segments « Semaine », « Mois », « Année » (`?periode=annee`, douze mois) ; « Jour » mène au § 3. Semaine du
-  lundi au dimanche. Changer de durée garde la date regardée.
-- Un appui sur une barre ouvre ce jour ; dans une année, il ouvre ce mois.
+- Segments « Semaine », « Mois », « Année » (`?periode=annee`, année civile), « 12 mois » (`?periode=12mois`, les
+  douze mois qui finissent par le mois regardé, celui en cours à défaut : « janv. – déc. 2026 », « déc. 2025 –
+  nov. 2026 ») ; « Jour » mène au § 3. Semaine du lundi au dimanche. Changer de durée garde la date regardée.
+- Un appui sur une barre ouvre ce jour ; sur une année ou douze mois, il ouvre ce mois.
+- Sur douze mois, les flèches avancent d'un mois (« Un mois plus tôt », « Un mois plus tard »).
 - Navigation ‹ période › ; la suivante est désactivée sur la période en cours.
 - Bascule « Graphique » / « Tableau » ; bouton « Télécharger (CSV) ».
 
 | Carte | Largeur | Contenu |
 |---|---|---|
-| Production et consommation | 8 | `BarresJour` (04 § 7) ; mois : un groupe par jour, étiquettes tous les 5 jours ; année : un groupe par mois, « janv. » ou « J » à l'étroit |
-| La période | 4 | Production, Consommation, Autonomie solaire, Soleil sans emploi, Équivalent sur le réseau (« 48 €, à 0,40 €/kWh »), Batterie au plus bas (« 61 %, le 24 », « 47 %, en janvier »). Mois : « Le meilleur jour » (« 30,0 kWh, le 23 »), « Le jour le plus gourmand ». Mois et année : « Relevé », « 18 jours sur 31 », s'il en manque |
-| Ce qui a changé | 8 | 3 phrases au plus (ci-dessous), sous le graphique |
+| Production et consommation | 8 | `BarresJour` (04 § 7) ; mois : un groupe par jour, étiquettes tous les 5 jours ; année et 12 mois : un groupe par mois, « janv. » ou « J » à l'étroit |
+| D'où vient la consommation | 8, sous la précédente | `BarresOrigine` : direct du soleil, par la batterie, réseau s'il a servi, empilés par jour ou par mois ; part de chacun dans la légende (« Direct du soleil 41 % »). Calcul : 02-donnees.md § 7 |
+| La période | 4 | Production, Consommation, Autonomie solaire, Soleil sans emploi, Équivalent sur le réseau (« 48 €, à 0,40 €/kWh »), Batterie au plus bas (« 61 %, le 24 », « 47 %, en janvier »). Mois : « Le meilleur jour » (« 30,0 kWh, le 23 »), « Le jour le plus gourmand ». Mois et année : « Relevé », « 18 jours sur 31 », s'il en manque. Année et 12 mois : « Production par mois » et « Consommation par mois », en moyenne ; « Le meilleur mois », « Le mois le plus gourmand ». « Pris sur le réseau » s'il a servi. « Soleil sans emploi » disparaît si la période a des jours repris : il n'est estimé que depuis le 22/12/2026 |
+| Ce qui a changé | 4, sous la période | 3 phrases au plus (ci-dessous) |
 | Batterie | 6 | par jour, segment du minimum au maximum du SOC, réserve en repère |
 | Dehors et chauffage | 6 | deux dessins l'un sous l'autre : segment min–max dehors ; barres `clim_kwh` |
 
 **Ce qui a changé** : fonction pure `comparer(periode, precedente)` ; muette si moins de la moitié des
 jours de la période précédente existe, « Pas encore de période à comparer. » Une année se compare à la
 précédente (« … que l'année précédente »), entre mois entiers de même rang, sans la phrase de température : le
-plus froid et le plus chaud d'un mois ne disent pas sa moyenne.
+plus froid et le plus chaud d'un mois ne disent pas sa moyenne. Douze mois se comparent aux mêmes mois un an plus
+tôt. Un usage ne se compare qu'entre jours ou mois où tous les usages ont leur mesure (`sans_detail_kwh` absent).
 
 | Règle | Phrase |
 |---|---|
@@ -112,10 +116,16 @@ plus froid et le plus chaud d'un mois ne disent pas sa moyenne.
 | moyenne de (min + max) / 2 dehors, ≥ 1 °C | « Il a fait 3 °C de moins dehors. » |
 
 **Jours absents** : barre hachurée, « Pas de relevé ». L'historique commence au premier jour gardé par le
-service : « L’historique commence le 29 décembre 2026. »
+service : « L’historique commence le 17 décembre 2025. »
 
-**Tableau** : jour, production, consommation, les 5 usages, soleil sans emploi, batterie min et max,
-dehors min et max ; ligne de total ; chiffres alignés à droite. Année : une ligne par mois, avec « Jours
+**Jours repris** (02-donnees.md § 7 bis), deux notes sous le graphique :
+- « Non détaillé », en bleu Maison au sommet de la barre : « Avant le 22 décembre 2026, seules l’eau chaude et la
+  climatisation ont leur propre mesure. »
+- « Consommation reprise de Victron VRM de janvier à avril 2026 : elle compte aussi les pertes des convertisseurs. »
+  Un mois est nommé quand la moitié de ses jours au moins en vient ; entre jours : « pour 2 jours ».
+
+**Tableau** : jour, production, consommation, les 5 usages (et « Non détaillé »), les origines, soleil sans emploi, batterie min et max,
+dehors min et max ; ligne de total ; chiffres alignés à droite. Année et 12 mois : une ligne par mois, avec « Jours
 relevés » (« 9 sur 31 »).
 
 ---

@@ -29,19 +29,23 @@ export const moisCourt = (ts: number) => new Date(ts).toLocaleDateString('fr-FR'
 /** Nom entier d'un jour ou d'un mois d'après sa clé. */
 export const nomEntier = (cle: string) => (cle.length === 7 ? moisLong(moisDe(cle)!) : jourLong(jourDe(cle)!));
 
-export type Genre = 'semaine' | 'mois' | 'annee';
+export type Genre = 'semaine' | 'mois' | 'annee' | '12mois';
 export interface Periode {
   genre: Genre; debut: number; fin: number; titre: string; // `fin` : premier instant de la période suivante
-  jours: string[];                 // jours, ou mois d'une année
+  jours: string[];                 // jours, ou mois d'une année ou de douze mois glissants
   avant: string[];                 // les mêmes, un an, un mois ou une semaine plus tôt
   precedente: string; suivante: string | null; // début, pour l'adresse ; `null` : la période est en cours
 }
-/** Semaine du lundi au dimanche, mois civil ou année civile, qui contient le jour `cle` (aujourd'hui à défaut). */
+/** Semaine du lundi au dimanche, mois civil ou année civile, qui contient le jour `cle` (aujourd'hui à défaut) ; ou les douze mois qui finissent par le sien. */
 export function periodeDe(genre: Genre, cle: string | null, maintenant: number): Periode {
   const t = Math.min(jourDe(cle) ?? maintenant, maintenant), d = new Date(t), mois = (n: number) => new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
   if (genre === 'annee') {
     const a = d.getFullYear(), douze = (n: number) => Array.from({ length: 12 }, (_, i) => `${n}-${deux(i + 1)}`), premier = (n: number) => cleJour(new Date(n, 0, 1).getTime());
     return { genre, debut: new Date(a, 0, 1).getTime(), fin: new Date(a + 1, 0, 1).getTime(), jours: douze(a), titre: String(a), avant: douze(a - 1), precedente: premier(a - 1), suivante: a < new Date(maintenant).getFullYear() ? premier(a + 1) : null };
+  }
+  if (genre === '12mois') {
+    const douze = (fin: number) => Array.from({ length: 12 }, (_, i) => cleMois(mois(fin - 11 + i))), memeAnnee = new Date(mois(-11)).getFullYear() === d.getFullYear();
+    return { genre, debut: mois(-11), fin: mois(1), jours: douze(0), titre: `${moisCourt(mois(-11))}${memeAnnee ? '' : ` ${new Date(mois(-11)).getFullYear()}`} – ${moisCourt(mois(0))} ${d.getFullYear()}`, avant: douze(-12), precedente: cleJour(mois(-1)), suivante: mois(1) <= maintenant ? cleJour(mois(1)) : null };
   }
   const debut = genre === 'mois' ? mois(0) : minuit(t, -((d.getDay() + 6) % 7)), suivant = genre === 'mois' ? mois(1) : minuit(debut, 7), precedent = genre === 'mois' ? mois(-1) : minuit(debut, -7);
   const liste = (a: number, b: number) => { const l: string[] = []; for (let x = a; x < b; x = minuit(x, 1)) l.push(cleJour(x)); return l; };

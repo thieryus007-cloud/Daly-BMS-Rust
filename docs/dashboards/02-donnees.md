@@ -534,10 +534,41 @@ manquent à 00:05, ils sont redemandés à 01:00 et à 06:00.
 
 | Libellé | Calcul |
 |---|---|
-| Autonomie solaire | `min(1, pv_kwh / maison_kwh)` ; sur une période, sommes d'abord |
+| Autonomie solaire | `min(1, pv_kwh / maison_kwh)` ; sur une période, sommes d'abord ; si le réseau a servi, 1 − sa part |
+| Origine de la consommation | direct = `pv_kwh` − `charge_kwh`, batterie = `decharge_kwh`, réseau = `reseau_kwh` (0 si absent) ; parts de leur somme × `maison_kwh`. La somme compte aussi les pertes des convertisseurs : les parts sont justes, les kWh ramenés à la consommation |
+| Moyenne par mois | total / jours relevés × 365 / 12 ; muette avant 28 jours |
 | Équivalent sur le réseau | `maison_kwh` × 0,40 €/kWh (`HR:/api/v1/plan/energie#/parametres/eur_kwh`), qualité `estimee` |
 | Part d'un usage | `usage_kwh / maison_kwh` |
 | Écart à la période précédente | même nombre de jours, même rang ; muet si moins de la moitié des jours existe |
+
+### 7 bis. Jours repris, du 17/12/2025 au 21/12/2026
+
+365 jours ajoutés une fois par `scripts/importer-energie-passee.py`, qui ne modifie jamais un jour portant déjà une
+mesure. Deux sources : l'ancien historique (`metrics-jusqu-au-20261220.redb`, dès le 30/04/2026), résumé par heure
+avec `exporter-heures` (crates/metrics-store), et Victron VRM (`/installations/{id}/stats`, `kwh` et `bs`, par heure),
+lu avec un jeton posé dans un fichier du Pi5. Un jour va de minuit à minuit, heure de Paris.
+
+| Clé | Source, dans l'ordre |
+|---|---|
+| `pv_kwh`, `charge_kwh`, `decharge_kwh` | VRM si le jour y est entier (20 h), sinon la plus grande des deux mesures. Micro-onduleurs compris |
+| `maison_kwh` | `house_power_w` (dès le 04/12/2026) ; compteur ET112 de la maison (dès le 30/04/2026) ; sinon VRM, pertes des convertisseurs comprises : 10 à 12 % de plus |
+| `conso_vrm_jours` | 1 quand `maison_kwh` vient de VRM ; sa somme sur un mois est un nombre de jours |
+| `reseau_kwh` | VRM : réseau vers la maison et vers la batterie. Le réseau n'a plus servi depuis avril 2026 |
+| `eau_kwh`, `clim_kwh`, `obj:tasmota:*` | compteurs Tasmota ; une petite baisse est une reprise après coupure, une chute de plus de moitié une remise à zéro |
+| `sans_detail_kwh` | `maison_kwh` − eau − clim : ces jours n'ont ni `electro_kwh`, ni `froid_kwh`, ni `autres_kwh` |
+| `soc_min_pct`, `soc_max_pct` | VRM, sinon le SmartShunt |
+| `micro_kwh`, `champ:*`, `ext_*`, `pointe_w`, `ensoleillement_kwh_m2` | ancien historique, jours d'au moins 20 h ; absents avant le 30/04/2026 |
+
+Absents : 22 décembre 2025, 29 juillet au 1er août 2026 (ni VRM ni l'ancien historique n'ont de production).
+
+Refaire la reprise (sans `--ecrire`, le programme affiche seulement les mois) :
+
+```
+exporter-heures <copie.redb> solar_yield_kwh house_power_w venus_shunt_energy_in_kwh venus_shunt_energy_out_kwh \
+  venus_shunt_soc_percent pvinv_power_w venus_mppt_yield_today_kwh et112_energy_import_wh \
+  tasmota_energy_total_kwh venus_temp_c irradiance_wm2 > heures.tsv
+sudo python3 importer-energie-passee.py --base /var/lib/santuario-maison/maison.db --heures heures.tsv --jeton <fichier>
+```
 
 ---
 
