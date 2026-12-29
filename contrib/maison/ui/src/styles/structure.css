@@ -35,7 +35,7 @@ main { padding: 24px 28px 48px; max-width: 1560px; width: 100%; margin: 0 auto; 
 .g-8 { grid-column: span 8; } .g-4 { grid-column: span 4; } .g-6 { grid-column: span 6; } .g-12 { grid-column: span 12; }
 .g-5 { grid-column: span 5; } .g-7 { grid-column: span 7; } .g-3 { grid-column: span 3; }
 .pile { display: grid; gap: 20px; align-content: start; }
-.pile > *, .grille > * { min-width: 0; }
+.pile > *, .grille > * { min-width: 0; } .pile:empty { display: none; }
 
 .entete { display: flex; align-items: flex-end; gap: 24px; margin: 4px 0 20px; }
 .entete h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 640; letter-spacing: -.022em; text-wrap: balance; }

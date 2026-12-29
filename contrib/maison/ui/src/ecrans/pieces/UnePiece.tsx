@@ -8,6 +8,7 @@ import { Tuile } from '../../composants/Tuile';
 import { commandes, useActives, useMaintenant, useSujet, useValeurs } from '../../crochets';
 import { pourcent, temperature } from '../../format';
 import type { Piece, Registre, Zone } from '../../types';
+import { CamerasDe } from '../cameras/Cameras';
 import { CourbePiece } from '../appareil/Temperature';
 import { pilotee } from '../lumieres/calculs';
 import { composer, nomIci, phrasePiece, seuils, voisines, type CarteDe } from './calculs';
@@ -44,7 +45,7 @@ export function UnePiece({ z, r, p }: { z: Zone; r: Registre; p: Piece | undefin
       <Entete surtitre={etage?.nom ?? 'Dehors'} titre={z.nom} phrase={p && phrasePiece({ ...p, vide: !l.length }, unites, allumees.length, maintenant)}
         droite={p?.temperature_c != null && <div className="dehors"><b className="tab">{temperature(p.temperature_c)}</b><div className="petit att tab">{p.humidite_pct === null ? (p.q === 'estimee' ? 'sonde de l’unité' : '') : `${pourcent(p.humidite_pct)} d’humidité`}</div></div>} />
       {liens.length > 1 && <Onglets liste={liens.map((x) => [`/pieces/${x.id}`, x.nom] as const)} actif={`/pieces/${z.id}`} libelle={`Pièces, ${etage?.nom ?? 'dehors'}`} />}
-      {seule ? <div className="pile rangee">{l.map(rendre)}</div> : <div className="grille fusion"><div className="g-7 pile">{cote('gauche')}</div><div className="g-5 pile">{cote('droite')}</div></div>}
+      {seule ? <div className="pile rangee"><CamerasDe lieu={z.id} ordre={0} />{l.map(rendre)}</div> : <div className="grille fusion"><div className="g-7 pile"><CamerasDe lieu={z.id} ordre={0} />{cote('gauche')}</div><div className="g-5 pile">{cote('droite')}</div></div>}
     </>
   );
 }

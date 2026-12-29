@@ -15,6 +15,8 @@ import { LUS, permis } from '../presenter';
 import { Lien } from '../routes';
 import type { ATraiter, Objet, Registre, Synthese } from '../types';
 import { dernierGeste, REPOS_MS } from '../veille';
+import { cameraEntree } from './cameras/calculs';
+import { Vignette } from './cameras/Vignette';
 import { avenir, caseDe, decalage, ligneNuit, objetDe, penombre, profil, rechargement, reveil, type Case, type Gardes, type NomProfil, type Profil } from './kiosque/calculs';
 import { allumees } from './lumieres/calculs';
 
@@ -72,12 +74,14 @@ function Haut({ nom, s, coupee }: { nom: NomProfil; s: Synthese | undefined; cou
 }
 
 function Centre({ nom, s, p }: { nom: NomProfil; s: Synthese; p: Profil }) {
-  const r = useSujet('registre');
+  const r = useSujet('registre'), cameras = useSujet('cameras');
   if (nom === 'salon') return <Journee s={s} />;
   if (nom === 'chambre') return <Piece s={s} lieu={p.lieu} r={r} />;
   // Le bandeau du haut dit déjà les alarmes critiques.
   const l = s.a_traiter.filter((e) => e.genre !== 'alarme' || e.gravite !== 'critique');
   if (l.length) return <Points l={l} />;
+  const camera = cameraEntree(cameras ?? []);
+  if (camera) return <div className="camera-k"><Vignette c={camera} /></div>;
   return r ? <Ajuste max={2.4}><Coupe registre={r} pieces={s.pieces} vue="tout" /></Ajuste> : null;
 }
 /** Autant de points que la place en laisse lire, trois au plus. */

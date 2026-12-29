@@ -1,0 +1,14 @@
+/* Caméras (05-cameras-portier.md § 5) : images de 4 par 3, jamais rognées. */
+.cameras { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .cameras.n-1 { grid-template-columns: minmax(0, 620px); }
+@media (min-width: 1200px) { .g-12 .cameras.n-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .g-12 .cameras.n-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.camera { position: relative; margin: 0; border-radius: 16px; overflow: hidden; background: #10151b; aspect-ratio: 4 / 3; color: #fff; }
+.camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; } .camera .vif { transition: opacity .2s; }
+.camera.muette img { opacity: .4; filter: grayscale(1); } .vide-c { position: absolute; inset: 0; display: grid; place-items: center; color: rgb(255 255 255 / .45); } .vide-c svg { width: 34px; height: 34px; }
+.camera figcaption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 26px 14px 10px; font-size: 13px; background: linear-gradient(transparent, rgb(0 0 0 / .72)); }
+.camera figcaption a { font-size: 15px; font-weight: 620; color: inherit; text-decoration: none; } .camera figcaption .etire::after { z-index: 1; border-radius: 16px; }
+.direct-c { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: rgb(0 0 0 / .66); font-size: 12.5px; font-weight: 600; } .direct-c::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff5247; }
+.pied-c { flex-wrap: wrap; margin-top: 14px; gap: 10px 20px; } .grand-c { display: grid; gap: 14px; }
+.mur-c { position: fixed; inset: 0; z-index: 60; background: #000; display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); outline: none; } .mur-c.n-1 { grid-template-columns: 1fr; }
+.mur-c .camera { border-radius: 0; aspect-ratio: auto; background: #000; } .mur-c .fermer { position: absolute; top: 14px; right: 14px; color: #fff; background: rgb(0 0 0 / .5); }
+.camera-k { display: grid; place-items: center; container-type: size; } .camera-k .camera { height: min(100cqh, 75cqw); }
+@media (max-width: 767px) { .camera figcaption { padding: 22px 10px 8px; } .camera figcaption a { font-size: 14px; } .cameras { gap: 10px; } .mur-c { grid-template-columns: 1fr; } }

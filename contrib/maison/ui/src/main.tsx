@@ -8,6 +8,7 @@ import './styles/musique.css';
 import './styles/systeme.css';
 import './styles/recherche.css';
 import './styles/kiosque.css';
+import './styles/cameras.css';
 import { App } from './App';
 import { surveillerOnglet } from './crochets';
 import { demarrerAnnonces } from './gestes';

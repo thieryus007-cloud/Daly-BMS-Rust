@@ -14,6 +14,7 @@ import { moments } from '../dessins/moments';
 import { heure, minuit, puissance } from '../format';
 import { useRoute } from '../routes';
 import type { Acces, Objet, Registre, Synthese } from '../types';
+import { Cameras } from './cameras/Cameras';
 import { bornesNuit, demarrage, montrerNuit, phraseNuit, phraseSecurite, presences, type Serie } from './securite/calculs';
 import { useEtats, useJournal } from './securite/donnees';
 import { Lignes } from './securite/Journal';
@@ -35,6 +36,7 @@ function Ecran({ r, s }: { r: Registre; s: Synthese }) {
     <>
       <Entete titre="Sécurité" phrase={phraseSecurite(points, ici, dernier ? { nom: dernier.nom, ts: dernier.v!.ts! } : null, maintenant)} />
       <div className="grille fusion">
+        <div className="g-12 pile"><Cameras ordre={1} /></div>
         <div className="g-7 pile"><Passages l={l} /></div>
         <div className="g-5 pile">
           <Portes r={r} />

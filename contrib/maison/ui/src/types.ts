@@ -242,8 +242,8 @@ export interface Acces {
 export interface Appel { id: number; ts: number; camera: string; nom: string; etat: 'sonne' | 'repondu' | 'ignore' | 'manque'; par: string | null }
 
 export interface Camera {
-  id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant;
-  direct: 'mjpeg' | 'webrtc' | null; portier: boolean; parole: boolean; gache: boolean;
+  id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant; coupee: boolean; // `coupee` : l'utilisateur a coupé les caméras
+  direct: 'mjpeg' | 'webrtc' | null; ecrans: number; portier: boolean; parole: boolean; gache: boolean; // `ecrans` : ceux qui regardent le direct
 }
 
 export interface Systeme {

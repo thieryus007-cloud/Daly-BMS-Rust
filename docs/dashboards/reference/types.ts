@@ -1,6 +1,6 @@
 /**
  * Contrat entre le service `santuario-maison` et son interface : forme de chaque sujet.
- * Source unique : à copier dans `contrib/maison/ui/src/types.ts` ; les structures Rust ont les mêmes noms.
+ * Source unique : les documents du service ont exactement ces champs (scripts/contrat.mjs).
  *
  * Unités : W, kWh, °C, %, V, A, Hz. Horodatages : ms Unix. `null` = inconnu, affiché « — », jamais 0.
  * Origine et calcul de chaque champ : docs/dashboards/02-donnees.md.
@@ -242,8 +242,8 @@ export interface Acces {
 export interface Appel { id: number; ts: number; camera: string; nom: string; etat: 'sonne' | 'repondu' | 'ignore' | 'manque'; par: string | null }
 
 export interface Camera {
-  id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant;
-  direct: 'mjpeg' | 'webrtc' | null; portier: boolean; parole: boolean; gache: boolean;
+  id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant; coupee: boolean; // `coupee` : l'utilisateur a coupé les caméras
+  direct: 'mjpeg' | 'webrtc' | null; ecrans: number; portier: boolean; parole: boolean; gache: boolean; // `ecrans` : ceux qui regardent le direct
 }
 
 export interface Systeme {

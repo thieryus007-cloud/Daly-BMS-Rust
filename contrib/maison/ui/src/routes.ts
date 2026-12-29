@@ -58,7 +58,7 @@ export function aller(vers: string) {
 /** Change l'adresse sans rien ajouter à l'historique : fermer une feuille. */
 export function remplacer(vers: string) { history.replaceState(history.state, '', vers); prevenir(); }
 /** Feuilles ouvertes par l'adresse, sur n'importe quel écran ; une seule à la fois. */
-export const FEUILLES = ['appareil', 'reglages', 'automatisme', 'favoris'] as const;
+export const FEUILLES = ['appareil', 'reglages', 'automatisme', 'favoris', 'camera'] as const;
 export type NomFeuille = (typeof FEUILLES)[number];
 export function sansFeuille(): string { const u = new URL(location.href); FEUILLES.forEach((x) => u.searchParams.delete(x)); return u.pathname + u.search; }
 export const fermerFeuille = () => remplacer(sansFeuille());

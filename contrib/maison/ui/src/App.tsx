@@ -9,14 +9,14 @@ import { ecranDe, Lien, useRoute, useTitre } from './routes';
 import { forcerSombre } from './theme';
 import { useRetour } from './veille';
 
-const FeuilleAppareil = lazy(() => import('./ecrans/FeuilleAppareil')), FeuilleReglages = lazy(() => import('./composants/FeuilleReglages')), FeuilleAutomatisme = lazy(() => import('./ecrans/FeuilleAutomatisme'));
+const FeuilleAppareil = lazy(() => import('./ecrans/FeuilleAppareil')), FeuilleReglages = lazy(() => import('./composants/FeuilleReglages')), FeuilleAutomatisme = lazy(() => import('./ecrans/FeuilleAutomatisme')), FeuilleCamera = lazy(() => import('./ecrans/FeuilleCamera'));
 const Kiosque = lazy(() => import('./ecrans/Kiosque')), Favoris = lazy(() => import('./ecrans/Favoris')), Recherche = lazy(() => import('./composants/Recherche'));
 
 export function App() {
-  const { chemin, parametres } = useRoute(), appareil = parametres.get('appareil'), reglages = parametres.get('reglages'), automatisme = parametres.get('automatisme'), favoris = parametres.has('favoris'), mural = /^\/kiosque\/(salon|entree|chambre)\/?$/.exec(chemin)?.[1] as 'salon' | 'entree' | 'chambre' | undefined, cherche = useRechercheOuverte(), ecran = ecranDe(chemin), Page = ecran?.page;
+  const { chemin, parametres } = useRoute(), appareil = parametres.get('appareil'), reglages = parametres.get('reglages'), automatisme = parametres.get('automatisme'), favoris = parametres.has('favoris'), camera = parametres.get('camera'), mural = /^\/kiosque\/(salon|entree|chambre)\/?$/.exec(chemin)?.[1] as 'salon' | 'entree' | 'chambre' | undefined, cherche = useRechercheOuverte(), ecran = ecranDe(chemin), Page = ecran?.page;
   useTitre(ecran ? (ecran.chemin === '/' ? '' : ecran.titre) : 'Adresse inconnue');
   useLayoutEffect(() => forcerSombre(!!mural || !!ecran?.sombre), [mural, ecran]);
-  useRetour(chemin, !!mural, !!(appareil || reglages || automatisme));
+  useRetour(chemin, !!mural, !!(appareil || reglages || automatisme || camera));
   const dessus = (
     <>
       {/* La feuille d'un appareil ou d'un programme s'ouvre par-dessus n'importe quel écran. */}
@@ -24,6 +24,7 @@ export function App() {
       {ecran && !appareil && reglages && <Barriere key={reglages}><Suspense fallback={null}><FeuilleReglages id={reglages} /></Suspense></Barriere>}
       {ecran && !appareil && !reglages && automatisme && <Barriere key={automatisme}><Suspense fallback={null}><FeuilleAutomatisme id={automatisme} /></Suspense></Barriere>}
       {ecran && !appareil && !reglages && !automatisme && favoris && <Barriere><Suspense fallback={null}><Favoris /></Suspense></Barriere>}
+      {ecran && !appareil && !reglages && !automatisme && !favoris && camera && <Barriere key={camera}><Suspense fallback={null}><FeuilleCamera id={camera} /></Suspense></Barriere>}
       <AnnonceExtinction />
       <div id="annonces" className="hors-vue" aria-live="polite" />
     </>
