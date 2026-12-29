@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Le Pi5 ne répond pas · Maison</title>
+    <link rel="stylesheet" href="/socle/design-tokens.css" />
+    <script src="/hors-ligne.js"></script>
+    <style>
+      html { color-scheme: light; } html[data-theme="sombre"] { color-scheme: dark; }
+      body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--s-fond); color: var(--s-texte); font: 16px/1.5 "Socle Inter", system-ui, sans-serif; }
+      main { max-width: 42ch; padding: 32px 24px; }
+      img { width: 56px; height: 56px; }
+      h1 { margin: 24px 0 8px; font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }
+      p { margin: 0 0 24px; } .att { margin: 16px 0 0; font-size: 14px; color: var(--s-texte-attenue); font-variant-numeric: tabular-nums; }
+      button { min-height: 48px; padding: 0 20px; font: inherit; font-weight: 600; color: inherit; background: var(--s-surface); border: 1px solid var(--s-bordure); border-radius: 12px; cursor: pointer; }
+      button:focus-visible { outline: 3px solid var(--s-proc-normal); outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icone.svg" alt="" />
+      <h1>Le Pi5 ne répond pas.</h1>
+      <p>Cet écran revient seul dès qu’il répond. Hors de la maison, c’est normal : le Pi5 n’est joignable que depuis le Wi-Fi de la maison.</p>
+      <button type="button" id="essayer">Réessayer</button>
+      <p class="att" id="dernier" role="status"></p>
+    </main>
+  </body>
+</html>

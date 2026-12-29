@@ -16,6 +16,7 @@ export const ECRANS: Ecran[] = [
   { chemin: '/automatismes', titre: 'Automatismes', icone: 'workflow', plus: true, page: lazy(() => import('./ecrans/Automatismes')) },
   { chemin: '/systeme', titre: 'Système', icone: 'gauge', plus: true, page: lazy(() => import('./ecrans/Systeme')) },
   { chemin: '/kiosque', titre: 'Écrans muraux', icone: 'monitor', plus: true, page: lazy(() => import('./ecrans/Kiosques')) },
+  { chemin: '/telephone', titre: 'Téléphone', icone: 'smartphone', plus: true, page: lazy(() => import('./ecrans/Telephone')) },
   { chemin: '/appareils', titre: 'Appareils', icone: 'plug', rail: 'bas', page: lazy(() => import('./ecrans/Appareils')) },
   { chemin: '/alarmes', titre: 'Alarmes', icone: 'bell', rail: 'bas', page: lazy(() => import('./ecrans/Alarmes')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },

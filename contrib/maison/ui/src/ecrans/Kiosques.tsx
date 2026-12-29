@@ -12,7 +12,7 @@ import { CASES, NOMS, profil, type Gardes, type NomProfil, type Profil, type Quo
 
 const AUCUN: Gardes = {};
 const DIT: Record<NomProfil, string> = { salon: 'L’heure, la batterie et le ruban du jour.', entree: 'L’heure, l’état de la maison, et ce qui est à traiter ou la coupe.', chambre: 'L’heure en grand, la température de la pièce et le réveil suivant.' };
-const POSER = ['Sur l’écran à fixer, ouvrir cette page, puis « Ouvrir » sous le profil voulu.', 'Toucher « Plein écran ».', 'Dans les réglages de l’appareil, empêcher la mise en veille : la page ne peut pas le faire elle-même sans HTTPS.', 'Sur Android, épingler l’application ; sur iPad, choisir « Accès guidé ».', 'Baisser la luminosité : l’écran marque moins et la batterie s’use moins.'];
+const POSER = ['Sur l’écran à fixer, ouvrir cette page, puis « Ouvrir » sous le profil voulu.', 'Toucher « Plein écran ».', 'Dans les réglages de l’appareil, empêcher la mise en veille : depuis l’adresse sécurisée (écran Téléphone), la page le fait elle-même.', 'Sur Android, épingler l’application ; sur iPad, choisir « Accès guidé ».', 'Baisser la luminosité : l’écran marque moins et la batterie s’use moins.'];
 
 /** Écrans muraux : choisir un profil, et ce qu'il montre (ecrans/12-kiosque.md § 1, § 3 et § 6). */
 export default function Kiosques() {

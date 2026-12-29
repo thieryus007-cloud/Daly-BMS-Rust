@@ -41,4 +41,6 @@
 
 /* Réglage des profils, dans Plus › Écrans muraux. */
 .champs-k { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .champ-k { display: grid; gap: 4px; font-size: 13px; color: var(--s-texte-attenue); min-width: 0; } .champ-k .saisie { width: 100%; min-width: 0; } .champ-k.large { grid-column: 1 / -1; }
+.tel p { margin: 0; }
+.fait { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; } .fait svg { color: var(--s-proc-normal); }
 .etapes-k { margin: 0; padding-left: 20px; display: grid; gap: 8px; max-width: 80ch; }

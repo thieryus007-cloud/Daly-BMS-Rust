@@ -1,6 +1,6 @@
 import {
   Activity, BatteryCharging, BatteryLow, Bell, BellOff, Cctv, Check, CircleAlert, CircleDot, CircleQuestionMark, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, CloudOff, Coffee, CookingPot, Disc3, DoorClosed, Droplet, Download, Droplets, Ellipsis,
-  ExternalLink, Fan, Flame, Footprints, Gauge, Hand, House, Info, Layers, Lightbulb, Lock, Minus, Moon, Music2, OctagonAlert, Pause, Monitor, Play, Plug, Plus, Power, Refrigerator, RefreshCw, Search, Shield, SkipBack, SkipForward, Snowflake,
+  ExternalLink, Fan, Flame, Footprints, Gauge, Hand, House, Info, Layers, Lightbulb, Lock, Minus, Moon, Music2, OctagonAlert, Pause, Monitor, Play, Plug, Plus, Power, Refrigerator, RefreshCw, Search, Shield, SkipBack, SkipForward, Smartphone, Snowflake,
   Star, Sun, Thermometer, TriangleAlert, Warehouse, WashingMachine, Wind, Workflow, X, Zap, type LucideIcon,
 } from 'lucide-react';
 
@@ -9,7 +9,7 @@ const ICONES = {
   activity: Activity, 'battery-charging': BatteryCharging, 'battery-low': BatteryLow, bell: Bell, 'bell-off': BellOff, cctv: Cctv, check: Check, 'circle-alert': CircleAlert, 'circle-dot': CircleDot, 'chevron-down': ChevronDown, 'chevron-up': ChevronUp, monitor: Monitor, star: Star, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight,
   'clock-3': Clock3, 'cloud-off': CloudOff, coffee: Coffee, 'cooking-pot': CookingPot, 'disc-3': Disc3, 'door-closed': DoorClosed, droplet: Droplet, download: Download, droplets: Droplets, ellipsis: Ellipsis, 'external-link': ExternalLink, fan: Fan,
   flame: Flame, footprints: Footprints, gauge: Gauge, hand: Hand, house: House, info: Info, layers: Layers, lightbulb: Lightbulb, lock: Lock, minus: Minus, moon: Moon, 'music-2': Music2, 'octagon-alert': OctagonAlert,
-  pause: Pause, play: Play, plug: Plug, plus: Plus, power: Power, refrigerator: Refrigerator, 'refresh-cw': RefreshCw, search: Search, shield: Shield, 'skip-back': SkipBack, 'skip-forward': SkipForward, snowflake: Snowflake, sun: Sun, thermometer: Thermometer, 'triangle-alert': TriangleAlert,
+  pause: Pause, play: Play, plug: Plug, plus: Plus, power: Power, refrigerator: Refrigerator, 'refresh-cw': RefreshCw, search: Search, shield: Shield, 'skip-back': SkipBack, 'skip-forward': SkipForward, smartphone: Smartphone, snowflake: Snowflake, sun: Sun, thermometer: Thermometer, 'triangle-alert': TriangleAlert,
   warehouse: Warehouse, 'washing-machine': WashingMachine, wind: Wind, workflow: Workflow, x: X, zap: Zap,
 } satisfies Record<string, LucideIcon>;
 export type NomIcone = keyof typeof ICONES;
