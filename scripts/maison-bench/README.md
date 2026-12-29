@@ -10,3 +10,7 @@ node servir.mjs calme             # l'interface sur un jeu enregistré, http://1
 node enregistrer.mjs nuit --base=calme               # nouvel enregistrement, en lecture seule, anonymisé
 node enregistrer.mjs calme --instant=2026-12-27T14:00   # état passé, reconstitué avec l'historique
 ```
+
+`vecu.mjs` fait vivre l'amont pendant un essai : journal des automatismes, alarmes qu'on déclenche, met en pause
+ou reconnaît, événements et traces de décision. `traces`, `evenements`, `regles_alertes` et `acces` ont été
+enregistrés une fois, dans `calme`, adresses et noms retirés ; `enregistrer.mjs` ne les renouvelle pas.

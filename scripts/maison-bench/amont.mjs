@@ -7,12 +7,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as tcp } from 'node:net';
 import { pathToFileURL } from 'node:url';
+import { RETENUS, vecu } from './vecu.mjs';
 
 export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
 
 /** Jours d'avant la veille : la même journée, plus ou moins forte. */
 const ALLURE = [1, 1, 0.92, 1.08, 0.45, 0.97, 0.8];
-const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur', 'programmes'];
+const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'compteurs', 'departs', 'shelly', 'regles', 'toshiba', 'toshiba_regles', 'lecteur', 'programmes', 'regles_alertes', 'traces', 'evenements'];
 /** Un jeu, complété par sa base, puis modifié par ses `changements` ({cle, chemin, valeur}). */
 export function lireJeu(nom) {
   const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
@@ -33,6 +34,7 @@ export function changer(jeu, { cle, chemin, point, valeur, ts, ...reste }) {
 function courtier(port) {
   const clients = new Map(), chaine = s => { const b = Buffer.from(s); return Buffer.concat([Buffer.from([b.length >> 8, b.length & 255]), b]); };
   const correspond = (f, s) => { const a = f.split('/'), b = s.split('/'); return a.every((x, i) => x === '#' || (b[i] !== undefined && (x === '+' || x === b[i]))) && (a.at(-1) === '#' || a.length === b.length); };
+  const trame = (sujet, x) => { const b = Buffer.concat([chaine(sujet), Buffer.from(x)]), l = b.length < 128 ? [b.length] : [(b.length & 127) | 128, b.length >> 7]; return Buffer.concat([Buffer.from([0x30, ...l]), b]); };
   const s = tcp(c => {
     let t = Buffer.alloc(0); clients.set(c, []); c.on('close', () => clients.delete(c)); c.on('error', () => clients.delete(c));
     c.on('data', d => {
@@ -43,12 +45,12 @@ function courtier(port) {
         const genre = t[0] >> 4, corps = t.subarray(i, i + n); t = t.subarray(i + n);
         if (genre === 1) c.write(Buffer.from([0x20, 2, 0, 0]));
         else if (genre === 12) c.write(Buffer.from([0xd0, 0]));
-        else if (genre === 8) { const f = []; for (let k = 2; k < corps.length;) { const l = corps.readUInt16BE(k); f.push(corps.toString('utf8', k + 2, k + 2 + l)); k += 3 + l; } clients.get(c).push(...f); c.write(Buffer.concat([Buffer.from([0x90, 2 + f.length]), corps.subarray(0, 2), Buffer.alloc(f.length)])); }
+        else if (genre === 8) { const f = []; for (let k = 2; k < corps.length;) { const l = corps.readUInt16BE(k); f.push(corps.toString('utf8', k + 2, k + 2 + l)); k += 3 + l; } clients.get(c).push(...f); c.write(Buffer.concat([Buffer.from([0x90, 2 + f.length]), corps.subarray(0, 2), Buffer.alloc(f.length)])); for (const [sujet, x] of RETENUS) if (f.some(y => correspond(y, sujet))) c.write(trame(sujet, x)); }
       }
     });
   });
   return { serveur: s.listen(port, '127.0.0.1'), abonnements: () => [...clients.values()].flat(),
-    publier: (sujet, x = '{}') => { const b = Buffer.concat([chaine(sujet), Buffer.from(x)]), l = b.length < 128 ? [b.length] : [(b.length & 127) | 128, b.length >> 7]; for (const [c, f] of clients) if (f.some(y => correspond(y, sujet))) c.write(Buffer.concat([Buffer.from([0x30, ...l]), b])); } };
+    publier: (sujet, x = '{}') => { for (const [c, f] of clients) if (f.some(y => correspond(y, sujet))) c.write(trame(sujet, x)); } };
 }
 
 export async function demarrer(nom, ports = PORTS) {
@@ -73,7 +75,9 @@ export async function demarrer(nom, ports = PORTS) {
   };
   /** Une pièce chauffée de 5 h à 8 h et de 17 h à 22 h. */
   const enHeures = ts => (ts - new Date(ts).setHours(0, 0, 0, 0)) / 3600000, chauffe = ts => { const h = enHeures(ts); return (h > 5 && h < 8) || (h > 17 && h < 22); }, piece = ts => 15.2 + 1.6 * Math.sin(((enHeures(ts) - 14) / 24) * 2 * Math.PI) + (chauffe(ts) ? 1.1 : 0);
-  const mesure = q => { const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), lu = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N], e = typeof lu === 'number' && t < veille ? lu * ALLURE[Math.round((veille - t) / 86400) % 7] : lu; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
+  const mesure = q => {
+    if (/toshiba_ac_power\{|tasmota_power_w\{id="6"\}$/.test(q.searchParams.get('query'))) { const t = q.searchParams.get('time'), r = courbe({ searchParams: new URLSearchParams({ query: q.searchParams.get('query'), start: t, end: t, step: 60 }) }).data.result; return { status: 'success', data: { resultType: 'vector', result: r.map(x => ({ metric: {}, value: x.values.at(-1) })) } }; }
+    const N = q.searchParams.get('query').replace(/\[\d+/g, '[N'), t = Number(q.searchParams.get('time')), lu = jeu.docs.energie[t > veille ? 'jour' : 'veille'][N], e = typeof lu === 'number' && t < veille ? lu * ALLURE[Math.round((veille - t) / 86400) % 7] : lu; return { status: 'success', data: { resultType: 'vector', result: e === null || e === undefined ? [] : [{ metric: {}, value: [t, String(e)] }] } }; };
   /** Allumages d'une lampe et puissance d'une prise : une journée type, décalée selon le numéro ; le dernier état est celui du jeu. */
   const MARCHES = [[6.7, 7.4], [12.9, 13.3], [18.1, 22.8]], PRISES = { 8: h => (h % 1 < 0.35 ? 46 + (h % 0.35) * 8 : 1.2), 25: h => (h % 1.5 < 0.6 ? 88 : 0.4), 21: h => (Math.abs(h - 7.2) < 0.04 || Math.abs(h - 13.6) < 0.04 ? 1890 : 0), 24: h => (h > 18.5 && h < 23 ? 34 : 0.3) };
   const journees = f => { const l = []; for (let d = new Date(2026, 11, 22).getTime(); d <= jeu.maintenant(); d += 86400000) l.push(...f(d)); return l; };
@@ -88,8 +92,8 @@ export async function demarrer(nom, ports = PORTS) {
   const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
   const routes = {
     hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
-      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', '/api/historique': historique },
-    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
+      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
+    daly: { '/api/v1/matter': 'matter', '/api/v1/alerts/etat': 'alertes', '/api/v1/alerts/rules': 'regles_alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
       ...Object.fromEntries([1, 2, 3].map(n => [`/api/v1/bms/${n}/status`, frais(`bms${n}`)])), '/api/v1/venus/mppt': frais('mppt'), '/api/v1/venus/inverter': frais('multiplus'), '/api/v1/venus/inverter-rs': frais('rs'),
       '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly'), '/api/v1/toshiba': 'toshiba', '/api/v1/toshiba/rules': frais('toshiba_regles') },
     em: { '/api/rules-status': 'regles' },
@@ -117,6 +121,7 @@ export async function demarrer(nom, ports = PORTS) {
     // home-rules répond une fois l'état changé.
     [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
   ];
+  const note = vecu(jeu, { allumages, commandes: ordres });
   /** `sourds` : acceptent sans rien faire ; `refus` : message d'erreur par appareil. */
   let docile = null;
   const commander = (chemin, corps) => {
@@ -133,7 +138,7 @@ export async function demarrer(nom, ports = PORTS) {
   /** `genre` : muette (ne répond pas), 500, coupe (connexion fermée), lente (3 s) ; absent : fin de panne. */
   const pilote = {
     changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
-    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu,
+    panne: ({ source, genre }) => { pannes[source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu, lever: a => { note.alarme.lever(a); mqtt.publier('santuario/alerts/etat/resume'); }, baisser: c => { note.alarme.baisser(c); mqtt.publier('santuario/alerts/etat/resume'); },
     jouer: () => directs.forEach(d => d.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`)),
   };
   const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {
@@ -150,7 +155,7 @@ export async function demarrer(nom, ports = PORTS) {
     });
   }).listen(ports[source], '127.0.0.1'));
   await Promise.all([...serveurs, mqtt.serveur].map(s => new Promise((ok, non) => { if (s.listening) ok(); s.once('listening', ok).once('error', non); })));
-  return { ...pilote, arreter: () => [...serveurs, mqtt.serveur].forEach(s => { s.closeAllConnections?.(); s.close(); }) };
+  return { ...pilote, base: `http://127.0.0.1:${ports.hr}`, arreter: () => [...serveurs, mqtt.serveur].forEach(s => { s.closeAllConnections?.(); s.close(); }) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

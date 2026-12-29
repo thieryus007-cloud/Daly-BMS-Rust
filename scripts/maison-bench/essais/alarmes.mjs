@@ -1,0 +1,36 @@
+// Alarmes : apparition, « J’ai vu », retour à la normale, sommeil et réveil, instance à caractères spéciaux, refus, 40 à la fois.
+export const jeu = 'alarme', commandes = true;
+export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) => {
+  amont.obeir();
+  const INSTANCE = '{"é":"a:b/c \\"d\\" & %20","n":1}', corps = () => amont.recu().map(r => [r.chemin.replace('/api/v1/alerts/', ''), JSON.parse(r.corps)]), oublier = () => { amont.recu().length = 0; };
+  const absent = (page, motif, ms = 9000) => page.waitForFunction(m => !new RegExp(m).test(document.body.innerText.replace(/[\u00a0\u202f]/g, ' ')), { timeout: ms, polling: 50 }, motif);
+  const ligne = nom => `::-p-xpath(//div[contains(@class,"item")][.//*[contains(normalize-space(.),"${nom}")]])`, bouton = (nom, t) => `::-p-xpath(//div[contains(@class,"item")][.//*[contains(normalize-space(.),"${nom}")]]//button[text()="${t}"])`;
+  const page = await ouvrir('/alarmes'); await texte(page, 'Deux points à traiter'); await texte(page, 'Batterie 360 Ah · 84 mV'); await texte(page, '18 %');
+  assert.equal(await page.$eval('.rail a[href="/alarmes"] .pastille-n', e => `${e.textContent} ${e.className}`), '2 pastille-n critique');
+
+  // Ailleurs, l'alarme critique se voit et s'annonce ; ni sur l'Accueil ni ici.
+  assert.equal(await page.$('.alerte'), null); const autre = await ouvrir('/confort', { isole: true }); await autre.waitForSelector('.alerte'); assert.match(await autre.$eval('.alerte', e => e.textContent), /Batterie très basse/);
+  assert.equal(await autre.$eval('#annonces', e => e.textContent), 'Alarme critique : Batterie très basse.');
+
+  // Cycle complet d'une alarme à l'instance difficile.
+  amont.lever({ regle: 'essai', instance: INSTANCE, description: 'Essai du banc', etiquettes: 'n=1' }); await texte(page, 'Trois points à traiter');
+  assert.ok(await page.$(ligne('Essai du banc'))); await page.click(bouton('Essai du banc', 'J’ai vu')); await texte(page, 'Actives, déjà vues'); await texte(page, 'Deux points à traiter');
+  assert.deepEqual(corps(), [['etat/acquitter', { regle: 'essai', instance: INSTANCE }]], 'instance rendue à l’identique'); oublier();
+  amont.baisser({ regle: 'essai', instance: INSTANCE }); await absent(page, 'Actives, déjà vues'); await texte(page, 'Terminées depuis 7 jours'); await texte(page, 'Essai du banc'); 
+
+  // Sommeil d'une heure, puis réveil.
+  await page.click(bouton('Écart de cellules élevé', 'Plus tard')); await page.click(bouton('Écart de cellules élevé', '1 h')); await texte(page, 'En sommeil'); await texte(page, 'jusqu’à 15:0');
+  assert.deepEqual(corps().map(x => [x[0], x[1].duree_s]), [['etat/sommeil', 3600]]); oublier();
+  await page.click(bouton('Écart de cellules élevé', 'Réveiller')); await absent(page, 'En sommeil'); await texte(page, 'Deux points à traiter'); assert.deepEqual(corps(), [['silences/1/expire', {}]]); oublier();
+
+  // Refus : dit sur la ligne, l'alarme reste.
+  const critique = 'alarme:batterie_basse:{}'; amont.obeir({ refus: { [critique]: 'règle inconnue' } }); await page.click(bouton('Batterie très basse', 'J’ai vu')); await texte(page, '[Rr]ègle inconnue'); await texte(page, 'Deux points à traiter');
+  amont.obeir(); await autre.click('.alerte button'); await autre.waitForFunction(() => !document.querySelector('.alerte'), { timeout: 9000 }); await absent(page, 'Deux points à traiter'); oublier();
+
+  // Quarante d'un coup : l'Accueil en montre trois.
+  const debut = Date.now(); for (let i = 0; i < 39; i++) amont.lever({ regle: `serie_${i}`, description: `Alarme de série ${i}` });
+  await texte(page, '40 points à traiter'); assert.equal(await page.$$eval('.traiter .item', l => l.length), 41, 'quarante à traiter, une déjà vue'); dire(`40 alarmes affichées en ${Date.now() - debut} ms`);
+  const image = await page.evaluate(() => new Promise(ok => { const t = performance.now(); let n = 0, pire = 0, avant = t; const f = x => { pire = Math.max(pire, x - avant); avant = x; window.scrollBy(0, 40); if (n++ < 40) requestAnimationFrame(f); else ok(pire); }; requestAnimationFrame(f); })); dire(`défilement, pire image ${Math.round(image)} ms`); assert.ok(image < 200);
+  const accueil = await ouvrir('/', { isole: true }); await texte(accueil, 'Et 37 autres'); assert.equal(await accueil.$$eval('.traiter .item', l => l.length), 3);
+  await pause(100); assert.deepEqual(corps(), []); assert.ok(service.base);
+};

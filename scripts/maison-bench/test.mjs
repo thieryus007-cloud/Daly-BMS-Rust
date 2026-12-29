@@ -42,7 +42,9 @@ async function essai(nom) {
   lignes.forEach(l => console.log(l));
 }
 // Huit à la fois : au-delà, le navigateur ralentit et les délais mesurés ne disent plus rien.
-const file = [...tous]; await Promise.all(Array.from({ length: 8 }, async () => { while (file.length) await essai(file.shift()); }));
+// `direct` mesure des dixièmes de seconde : il passe après les autres, sans voisin.
+const file = tous.filter(n => n !== 'direct'); await Promise.all(Array.from({ length: 8 }, async () => { while (file.length) await essai(file.shift()); }));
+if (tous.includes('direct')) await essai('direct');
 // Edge met parfois plus d'une minute à se fermer : les essais sont finis, on n'attend pas.
 await Promise.race([navigateur.close().catch(() => {}), pause(3000)]); navigateur.process()?.kill();
 process.exit(echecs ? 1 : 0);
