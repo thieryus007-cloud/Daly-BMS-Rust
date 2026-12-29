@@ -16,5 +16,6 @@ ou reconnaît, événements et traces de décision. `traces`, `evenements`, `reg
 enregistrés une fois, dans `calme`, adresses et noms retirés ; `enregistrer.mjs` ne les renouvelle pas. Il en va de
 même de `moniteur`, `ble` et `memoire`.
 
-Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en service) et `duree` (60 s à défaut).
+Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en service), `duree` (60 s à défaut) et
+`cameras` : autant de caméras dessinées par `cameras.mjs`, avec leur relais ; aucune vraie image dans le dépôt.
 `amont.panne({ source })` coupe un service, `amont.panne({ chemin })` une seule route.

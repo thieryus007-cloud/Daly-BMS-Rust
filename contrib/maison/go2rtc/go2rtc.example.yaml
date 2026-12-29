@@ -1,0 +1,8 @@
+# /etc/go2rtc/go2rtc.yaml (root, droits 600), jamais dans le dépôt une fois rempli.
+app: { modules: [api, http, mjpeg] }     # rien d'autre : ni exec, ni rtsp, ni webrtc
+api:
+  listen: "127.0.0.1:1984"               # obligatoire : cette API sait changer sa propre configuration
+  allow_paths: [/api/streams, /api/frame.jpeg, /api/stream.mjpeg]
+log: { level: warn }
+streams:
+  cam-1: http://<adresse de la caméra 1>:8080/

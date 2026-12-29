@@ -56,11 +56,12 @@ esp32_camera_web_server:
 
 ### go2rtc
 
-Binaire `go2rtc_linux_arm64` 1.11.0 ([publication](https://github.com/AlexxIT/go2rtc/releases)),
-empreinte SHA-256 notée dans le compte rendu ; `/usr/local/bin/go2rtc`, utilisateur système `go2rtc`,
-unité `go2rtc.service` (`Nice=5`, `CPUQuota=100%`, `NoNewPrivileges`, `ProtectSystem=strict`).
+`contrib/maison/go2rtc/installer.sh` : binaire `go2rtc_linux_arm64` 1.11.0
+([publication](https://github.com/AlexxIT/go2rtc/releases)), empreinte SHA-256 contrôlée, unité
+`go2rtc.service` (utilisateur créé à la volée, un cœur et 256 Mo au plus, aucune adresse d'Internet
+joignable). Il refuse de s'installer si l'API n'écoute pas sur 127.0.0.1.
 
-`/etc/go2rtc/go2rtc.yaml` (droits 640, jamais dans le dépôt) :
+`/etc/go2rtc/go2rtc.yaml` (root, droits 600, jamais dans le dépôt ; modèle `go2rtc.example.yaml`) :
 
 ```yaml
 app: { modules: [api, http, mjpeg] }     # rien d'autre : ni exec, ni rtsp, ni webrtc
@@ -78,7 +79,8 @@ streams:
 - `modules` limite aussi ce que go2rtc peut lancer. Au lot 11 s'ajoutent `ws`, `webrtc`
   (`listen: ":8555"`), et `rtsp` ou `doorbird` selon le portier.
 - Le flux JPEG passe sans transcodage. go2rtc ouvre la caméra au premier spectateur et la ferme après
-  le dernier (vérifié dans son code, version 1.11.0).
+  le dernier. Mesuré sur le Pi5 avec une fausse caméra qui n'accepte qu'un lecteur : trois écrans, une
+  seule connexion ; deux directs prennent 1 % d'un cœur et 25 Mo.
 
 Retour arrière : `sudo systemctl disable --now go2rtc`. Les écrans affichent alors la dernière image.
 
@@ -100,18 +102,20 @@ flux = "cam-1"                       # nom dans go2rtc
 | Champ | Source |
 |---|---|
 | `id`, `nom`, `lieu`, `portier`, `parole`, `gache` | configuration |
-| `en_ligne` | une image reçue depuis moins de 3 cadences |
+| `en_ligne` | une image reçue, et moins de trois demandes manquées de suite |
 | `image_ts` | heure de la dernière image |
+| `coupee` | « Couper les caméras » : tous les écrans le savent aussitôt |
+| `ecrans` | écrans qui regardent le direct |
 | `direct` | `mjpeg` pour les XIAO ; `webrtc` pour une source H.264 |
 
 | Route | Réponse |
 |---|---|
 | `GET /api/v1/maison/cameras/{id}/image` | dernière image gardée en mémoire, `image/jpeg`, `no-store` ; 503 si aucune |
-| `GET /api/v1/maison/cameras/{id}/direct` | relais de `http://127.0.0.1:1984/api/stream.mjpeg?src=<flux>` ; 503 « Deux directs sont déjà ouverts. » |
+| `GET /api/v1/maison/cameras/{id}/direct` | relais de `http://127.0.0.1:1984/api/stream.mjpeg?src=<flux>` ; 503 « Deux directs sont déjà ouverts. », 502 « Le direct ne répond pas. » |
 
 - **Cadence** : une image toutes les 10 s pour les caméras affichées, toutes les 60 s sinon ; une seule
   requête à la fois par caméra ; délai 5 s ; 1 Mo au plus.
-- **Bornes** : 2 directs à la fois pour toute la maison ; un direct s'arrête après 5 min (« Toujours
+- **Bornes** : 2 caméras en direct à la fois pour toute la maison, 8 écrans par direct ; un direct s'arrête après 5 min (« Toujours
   là ? », bouton « Continuer »), et dès que la page est cachée ou la connexion fermée.
 - Une image par caméra en mémoire, jamais sur le disque.
 - `{id}` doit exister dans la configuration : aucune adresse ne vient de la page.
@@ -122,13 +126,14 @@ flux = "cam-1"                       # nom dans go2rtc
 
 | Où | Quoi |
 |---|---|
-| Sécurité | grille de 2 × 2 (ecrans/07-securite.md § 8) ; « Mur d’images » : plein écran, images seules |
+| Sécurité | grille (ecrans/07-securite.md § 8) ; « Mur d’images » : plein écran, images seules |
 | Pièce ou extérieur | la caméra de la zone |
-| Kiosque `entree` | une image toutes les 10 s, jamais de direct permanent |
+| Kiosque `entree` | s'il n'y a rien à traiter, une image toutes les 10 s : celle du portier, sinon la première ; jamais de direct permanent |
 | Accueil | rien : une image de caméra n'y répond à aucune question |
 
 `<img src="/api/v1/maison/cameras/cam-1/image?t=<image_ts>">` : l'image change quand `image_ts` change.
-Direct : `<img src="…/direct">`, retiré du document pour l'arrêter. Texte de remplacement : « Caméra 1,
+En grand : `?camera=cam-1`, sur n'importe quel écran. Direct : `<img src="…/direct">`, dont l'adresse est vidée
+avant de le retirer du document : sans cela, le navigateur garde parfois la connexion. Texte de remplacement : « Caméra 1,
 image de 13:20 ».
 
 ---
@@ -224,7 +229,7 @@ sequenceDiagram
 - Chambre ou salle de bain : le service refuse au démarrage un `lieu` dont la zone contient `chambre` ou
   `salle-de-bain`, sauf si la caméra porte `piece_privee = true` (choix écrit de l'utilisateur).
 - Un témoin « En direct » reste visible tant qu'un direct est ouvert, avec le nombre d'écrans.
-- « Couper les caméras » : interrupteur dans Sécurité ; le service n'ouvre plus aucune image (la caméra
+- « Couper les caméras » : interrupteur dans Sécurité (préférence `cameras`) ; le service n'ouvre plus aucune image (la caméra
   reste alimentée ; l'écran le dit).
 - Aucune image dans le dépôt, une capture d'essai ou un journal : le banc utilise des images
   dessinées.

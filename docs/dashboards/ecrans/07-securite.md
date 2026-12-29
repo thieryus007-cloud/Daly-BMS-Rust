@@ -102,10 +102,11 @@ Une journée à la fois, ‹ › pour changer ; 14 jours pour les présences, 30
 
 ## 8. Caméras (lot 9) et appel (lot 11)
 
-Grille de 2 × 2, une caméra par case ; contrat, cadences et limites dans `05-cameras-portier.md`.
+En tête de l'écran : une caméra par case, quatre de front à partir de 1 200 px, 2 × 2 au-dessous ; contrat, cadences et limites dans `05-cameras-portier.md`.
 
 - Case : image, nom, « il y a 4 s ». Appui : la caméra en grand, en direct ; un seul direct à la fois par
   écran, coupé quand la page est cachée.
+- Aucune caméra configurée : la carte n'existe pas.
 - Caméra muette : dernière image atténuée, « Pas d’image depuis 18:04 ».
 - « Aucun enregistrement. » écrit sous la grille : c'est un choix, il se dit.
 - Un appel au portier s'affiche par-dessus tous les écrans (04 § 2, `Fenetre` plein écran).

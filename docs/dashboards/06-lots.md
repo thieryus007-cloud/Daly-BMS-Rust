@@ -311,6 +311,11 @@ au réseau ; 3. une caméra mise à jour (PowerShell), 24 h d'essai : images re�
 
 **Fini quand** : 05 § 10, points 1 à 5.
 
+**Reste, caméras alimentées** : 1. dans le dossier du projet des caméras, ajouter à `common.yaml` le bloc de
+05 § 3 (accepté par ESPHome 2026.8.0), puis mettre à jour `xiao-cam-1` ; 2. remplir
+`/etc/go2rtc/go2rtc.yaml` et les blocs `[[camera]]`, lancer `contrib/maison/go2rtc/installer.sh`, redémarrer
+`santuario-maison` ; 3. 24 h d'essai ; 4. les trois autres.
+
 ---
 
 ## 15. Lot 10 — HTTPS local, application, notifications

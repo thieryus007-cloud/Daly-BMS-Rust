@@ -1,0 +1,29 @@
+# Relais des directs des caméras (docs/dashboards/05-cameras-portier.md § 3). N'écoute que sur 127.0.0.1.
+[Unit]
+Description=go2rtc : relais des caméras pour santuario-maison
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# La configuration porte l'adresse des caméras : seul root la lit, systemd en donne une copie au service.
+LoadCredential=go2rtc.yaml:/etc/go2rtc/go2rtc.yaml
+ExecStart=/usr/local/bin/go2rtc -config ${CREDENTIALS_DIRECTORY}/go2rtc.yaml
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+Nice=5
+CPUQuota=100%
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+# Les images ne sortent pas de la maison : aucune adresse d'Internet n'est joignable.
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.0.0/16
+
+[Install]
+WantedBy=multi-user.target
