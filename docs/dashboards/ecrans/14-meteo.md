@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Route | `/meteo` ; entrée « Météo » du menu, et la température du dehors en haut de l'Accueil |
-| Sujets | `meteo`, `plan` |
+| Sujets | `meteo`, `plan`, `synthese` |
 | Lot | 13 |
 | Source | OpenWeatherMap, lu par le Pi5 seulement : aucune page ne parle à Internet |
 
@@ -28,7 +28,7 @@
 | Alerte (une par alerte) | 12 | titre, émetteur, début et fin, texte. Formule complète seulement |
 | Maintenant | 4 | ciel, température, ressenti ; vent et côté d'où il vient, rafales, humidité, point de rosée, pression, nuages, indice UV, visibilité, lever et coucher ; « OpenWeatherMap, il y a 4 min » |
 | Heure par heure | 8 | 24 h en bande (heure, ciel, température, risque de pluie dès 10 %), puis une courbe de 48 h : Température, Pluie ou Vent |
-| Jours à venir | 8 | ciel, texte, risque et quantité de pluie, **soleil attendu en kWh** (sujet `plan`, prévision du planificateur), minimum et maximum sur une échelle commune |
+| Jours à venir | 8 | ciel, texte, risque et quantité de pluie, **soleil attendu en kWh** (aujourd'hui : `synthese.energie.soleil_prevu_kwh`, le nombre de l'Accueil ; demain : sujet `plan`), minimum et maximum sur une échelle commune |
 
 Une valeur que la formule ne donne pas n'a pas de ligne. Au-dessous de 1 200 px : une colonne, « Maintenant » d'abord.
 

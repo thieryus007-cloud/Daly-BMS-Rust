@@ -18,7 +18,7 @@ const degre = (v: Nombre) => (v === null ? ABSENT : `${nombre(v)}°`), kmh = (v:
 
 /** `/meteo` : quel temps fait-il, et que faut-il prévoir (docs/dashboards/ecrans/14-meteo.md). */
 export default function Meteo() {
-  const m = useSujet('meteo'), plan = useSujet('plan'), maintenant = useMaintenant(30000);
+  const m = useSujet('meteo'), plan = useSujet('plan'), prevu = useSujet('synthese')?.energie.soleil_prevu_kwh, maintenant = useMaintenant(30000);
   if (!m) return <><Entete titre="Météo" phrase={<Attente />} /><Silhouette hauteur={420} /></>;
   const n = m.maintenant, manque = MANQUE[m.etat];
   if (!n) return <><Entete titre="Météo" /><Carte><Vide icone="cloud-off" texte={manque ?? 'Pas de météo.'} /></Carte></>;
@@ -35,7 +35,7 @@ export default function Meteo() {
         <Maintenant n={n} ts={m.ts} ordre={1} />
         <div className="g-8 pile">
           <Heures m={m} maintenant={maintenant} />
-          {m.jours.length > 0 && <Carte titre={`${m.jours.length} jours à venir`} ordre={3}><div className="liste">{m.jours.map((j) => <Jour key={j.jour} j={j} jours={m.jours} plan={plan} maintenant={maintenant} />)}</div></Carte>}
+          {m.jours.length > 0 && <Carte titre={`${m.jours.length} jours à venir`} ordre={3}><div className="liste">{m.jours.map((j) => <Jour key={j.jour} j={j} jours={m.jours} soleil={soleilDe(j.jour, maintenant, prevu, plan)} maintenant={maintenant} />)}</div></Carte>}
         </div>
       </div>
     </>
@@ -77,12 +77,15 @@ function Heures({ m, maintenant }: { m: Document; maintenant: number }) {
   );
 }
 
-function Jour({ j, jours, plan, maintenant }: { j: MeteoJour; jours: MeteoJour[]; plan: Plan | null | undefined; maintenant: number }) {
-  const t = jourDe(j.jour)!, nom = j.jour === cleJour(maintenant) ? 'Aujourd’hui' : j.jour === cleJour(minuit(maintenant, 1)) ? 'Demain' : jourLong(t).split(' ').slice(0, 2).join(' '), p = place(j, jours), soleil = plan?.jours.find((x) => x.jour === j.jour)?.soleil_kwh;
+/** Aujourd'hui : le nombre de l'Accueil (compteur, puis reste prévu), juste même si la courbe du jour a un trou. */
+const soleilDe = (jour: string, maintenant: number, prevu: Nombre | undefined, plan: Plan | null | undefined): Nombre => (jour === cleJour(maintenant) ? prevu : plan?.jours.find((x) => x.jour === jour)?.soleil_kwh) ?? null;
+
+function Jour({ j, jours, soleil, maintenant }: { j: MeteoJour; jours: MeteoJour[]; soleil: Nombre; maintenant: number }) {
+  const t = jourDe(j.jour)!, nom = j.jour === cleJour(maintenant) ? 'Aujourd’hui' : j.jour === cleJour(minuit(maintenant, 1)) ? 'Demain' : jourLong(t).split(' ').slice(0, 2).join(' '), p = place(j, jours);
   return (
     <div className="rang jour-m">
       <span className="fort">{nom}</span><Icone nom={iconeCiel(j.ciel)} />
-      <span className="col" style={{ gap: 0 }}><span>{j.texte || nomCiel(j.ciel)}</span><span className="petit att tab">{[(j.pluie_pct ?? 0) >= 10 && `${pourcent(j.pluie_pct)} de risque de pluie${j.pluie_mm ? `, ${mm(j.pluie_mm)}` : ''}`, soleil !== undefined && `soleil ${energie(soleil)}`].filter(Boolean).join(' · ')}</span></span>
+      <span className="col" style={{ gap: 0 }}><span>{j.texte || nomCiel(j.ciel)}</span><span className="petit att tab">{[(j.pluie_pct ?? 0) >= 10 && `${pourcent(j.pluie_pct)} de risque de pluie${j.pluie_mm ? `, ${mm(j.pluie_mm)}` : ''}`, soleil !== null && `soleil ${energie(soleil)}`].filter(Boolean).join(' · ')}</span></span>
       <span className="tab att droite">{degre(j.min_c)}</span><span className="etendue-m" aria-hidden="true">{p && <i style={{ left: `${p.gauche}%`, width: `${p.largeur}%` } as CSSProperties} />}</span><b className="tab">{degre(j.max_c)}</b>
     </div>
   );

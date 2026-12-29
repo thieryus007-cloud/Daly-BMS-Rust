@@ -21,6 +21,7 @@ export default async ({ aide, service, ouvrir, texte, assert, dire, pause }) => 
   if (process.env.CAPTURES) await page.screenshot({ path: join(process.env.CAPTURES, 'meteo-1440.png'), fullPage: true });
   await page.evaluate(() => [...document.querySelectorAll('.segments button')].find(b => b.textContent === 'Pluie').click()); await texte(page, 'Pluie');
   const tel = await ouvrir('/meteo', { largeur: 390 }); await texte(tel, '8 jours à venir'); assert.ok(await large(tel), 'téléphone : déborde');
+  const prevu = (await (await fetch(`${service.base}/api/v1/maison/instantane?sujets=synthese`)).json()).synthese.energie.soleil_prevu_kwh; await texte(tel, `soleil ${prevu.toFixed(1).replace('.', ',')}`); // le nombre de l'Accueil
   if (process.env.CAPTURES) await tel.screenshot({ path: join(process.env.CAPTURES, 'meteo-390.png'), fullPage: true });
   const accueil = await ouvrir('/'); await accueil.waitForSelector('a.dehors svg'); await accueil.click('a.dehors'); await accueil.waitForFunction(() => location.pathname === '/meteo');
   // Formule gratuite après un redémarrage, puis clé refusée : l'écran le dit et garde ce qu'il montrait.
