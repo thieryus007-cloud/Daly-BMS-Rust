@@ -15,13 +15,13 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   // Cycle complet d'une alarme à l'instance difficile.
   amont.lever({ regle: 'essai', instance: INSTANCE, description: 'Essai du banc', etiquettes: 'n=1' }); await texte(page, 'Trois points à traiter');
   assert.ok(await page.$(ligne('Essai du banc'))); await page.click(bouton('Essai du banc', 'J’ai vu')); await texte(page, 'Actives, déjà vues'); await texte(page, 'Deux points à traiter');
-  assert.deepEqual(corps(), [['etat/acquitter', { regle: 'essai', instance: INSTANCE }]], 'instance rendue à l’identique'); oublier();
+  await amont.arrive(1); assert.deepEqual(corps(), [['etat/acquitter', { regle: 'essai', instance: INSTANCE }]], 'instance rendue à l’identique'); oublier();
   amont.baisser({ regle: 'essai', instance: INSTANCE }); await absent(page, 'Actives, déjà vues'); await texte(page, 'Terminées depuis 7 jours'); await texte(page, 'Essai du banc'); 
 
   // Sommeil d'une heure, puis réveil.
   await page.click(bouton('Écart de cellules élevé', 'Plus tard')); await page.click(bouton('Écart de cellules élevé', '1 h')); await texte(page, 'En sommeil'); await texte(page, 'jusqu’à 15:0');
-  assert.deepEqual(corps().map(x => [x[0], x[1].duree_s]), [['etat/sommeil', 3600]]); oublier();
-  await page.click(bouton('Écart de cellules élevé', 'Réveiller')); await absent(page, 'En sommeil'); await texte(page, 'Deux points à traiter'); assert.deepEqual(corps(), [['silences/1/expire', {}]]); oublier();
+  await amont.arrive(1); assert.deepEqual(corps().map(x => [x[0], x[1].duree_s]), [['etat/sommeil', 3600]]); oublier();
+  await page.click(bouton('Écart de cellules élevé', 'Réveiller')); await absent(page, 'En sommeil'); await texte(page, 'Deux points à traiter'); await amont.arrive(1); assert.deepEqual(corps(), [['silences/1/expire', {}]]); oublier();
 
   // Refus : dit sur la ligne, l'alarme reste.
   const critique = 'alarme:batterie_basse:{}'; amont.obeir({ refus: { [critique]: 'règle inconnue' } }); await page.click(bouton('Batterie très basse', 'J’ai vu')); await texte(page, '[Rr]ègle inconnue'); await texte(page, 'Deux points à traiter');

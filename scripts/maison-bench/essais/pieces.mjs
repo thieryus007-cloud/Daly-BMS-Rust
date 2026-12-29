@@ -7,7 +7,7 @@ export default async ({ amont, service, ouvrir, texte, assert }) => {
 
   // L'ampoule de la vue « Lumières » commande sans ouvrir la pièce.
   await page.locator('::-p-xpath(//button[@role="tab"][text()="Lumières"])').click(); await page.click('.ampoule[aria-label="Éteindre, Chambre 1"]'); await page.waitForSelector('.ampoule[aria-label="Allumer, Chambre 1"]', { timeout: 3000 });
-  assert.deepEqual(amont.recu().map(r => `${r.chemin} ${r.corps}`), ['/api/v1/matter/nodes/2/command {"action":"off"}']); assert.equal(await page.evaluate(() => location.pathname), '/pieces');
+  await amont.arrive(1); assert.deepEqual(amont.recu().map(r => `${r.chemin} ${r.corps}`), ['/api/v1/matter/nodes/2/command {"action":"off"}']); assert.equal(await page.evaluate(() => location.pathname), '/pieces');
   await page.click('.ampoule[aria-label="Allumer, Chambre 1"]'); await page.waitForSelector('.ampoule[aria-label="Éteindre, Chambre 1"]', { timeout: 3000 });
 
   // Une pièce : ses cartes, ses noms courts, ses voisines.

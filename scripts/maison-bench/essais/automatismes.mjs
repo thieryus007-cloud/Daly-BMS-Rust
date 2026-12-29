@@ -20,10 +20,10 @@ export default async ({ amont, service, ouvrir, texte, assert, pause }) => {
 
   // Une pause : dite dans la liste, dans la phrase et dans la feuille de l'appareil ; puis remise.
   await page.goto(`${service.base}/automatismes`); await texte(page, '24 en service'); const nano = '[role="switch"][aria-label^="Veilleuse"]';
-  await page.click(nano); await texte(page, '23 en service\\. Un en pause\\.', 5000); assert.deepEqual(envoyees(), ['/api/automatismes/veilleuse-nanoleaf/etat {"etat":"inactif"}']); oublier();
+  await page.click(nano); await texte(page, '23 en service\\. Un en pause\\.', 5000); await amont.arrive(1); assert.deepEqual(envoyees(), ['/api/automatismes/veilleuse-nanoleaf/etat {"etat":"inactif"}']); oublier();
   assert.equal(await compter(rangs), 24, 'il reste dans « En service »'); await texte(page, 'En pause, ');
   await page.goto(`${service.base}/lumieres?appareil=matter:26`); await texte(page, 'Automatismes liés'); await texte(page, 'En pause, '); await page.locator('.feuille .autos a.etire').click(); await texte(page, 'Ce qu’il fait'); await texte(page, 'jusqu’à ce qu’il soit remis en service');
-  await page.click(`.feuille ${nano}`); await pause(900); assert.deepEqual(envoyees(), ['/api/automatismes/veilleuse-nanoleaf/etat {"etat":"actif"}']); assert.equal(await page.$eval(`.feuille ${nano}`, e => e.getAttribute('aria-checked')), 'true'); oublier();
+  await page.click(`.feuille ${nano}`); await pause(900); await amont.arrive(1); assert.deepEqual(envoyees(), ['/api/automatismes/veilleuse-nanoleaf/etat {"etat":"actif"}']); assert.equal(await page.$eval(`.feuille ${nano}`, e => e.getAttribute('aria-checked')), 'true'); oublier();
   // Une pause faite dans la page existante se voit ici sans recharger.
   await page.goto(`${service.base}/automatismes`); await texte(page, '24 en service'); amont.jeu.docs.automatismes.automatismes.find(a => a.id === 'presence-sdb2').etat = 'inactif'; await texte(page, '23 en service\\. Un en pause\\.', 25000);
 };

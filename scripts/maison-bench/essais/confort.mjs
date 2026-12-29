@@ -13,10 +13,10 @@ export default async ({ amont, ouvrir, texte, dire, assert, pause }) => {
   assert.deepEqual(puts(), [['chauffe-eau-programme', 1, 93]], 'deux appuis, un seul envoi');
   await texte(p, 'Batterie minimum pour chauffer\\s+93 %');
   await p.evaluate(() => [...document.querySelectorAll('button.lien')].find(b => b.textContent === 'Rétablir').click()); await p.waitForFunction(() => !document.body.innerText.includes('Avant :')); await texte(p, 'Batterie minimum pour chauffer\\s+95 %');
-  assert.deepEqual(puts().at(-1), ['chauffe-eau-programme', 1, 95]);
+  await amont.arrive(2); assert.deepEqual(puts().at(-1), ['chauffe-eau-programme', 1, 95]);
   // Un réglage qui en contredit un autre ne part pas.
   await appuyer('Turbo tenu tant qu’elle reste au-dessus de', 'End'); await texte(p, 'Le turbo doit s’arrêter sous 98 %'); await pause(500); assert.equal(puts().length, 2, 'rien n’est envoyé');
-  await p.evaluate(() => document.querySelector('.feuille [role=switch]').click()); await p.waitForFunction(() => document.querySelector('.feuille [role=switch]').getAttribute('aria-checked') === 'false'); assert.deepEqual(puts().at(-1), ['chauffe-eau-programme', 6, false]);
+  await p.evaluate(() => document.querySelector('.feuille [role=switch]').click()); await p.waitForFunction(() => document.querySelector('.feuille [role=switch]').getAttribute('aria-checked') === 'false'); await amont.arrive(3); assert.deepEqual(puts().at(-1), ['chauffe-eau-programme', 6, false]);
   await p.keyboard.press('Escape'); await p.waitForFunction(() => !location.search && !document.querySelector('.feuille'));
   // Climatiseurs : la priorité déjà prise s'échange.
   await p.evaluate(() => [...document.querySelectorAll('a.btn')].find(x => x.textContent === 'Régler le budget').click()); await texte(p, 'Priorité de Shorai-31');

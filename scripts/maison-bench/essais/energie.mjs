@@ -47,6 +47,18 @@ export default async ({ amont, service, ouvrir, texte, assert, dire, pause }) =>
     await q.locator('[role=tab] ::-p-text(Graphique), [role=tab]::-p-text(Graphique)').click(); await q.waitForSelector('.g-8 [data-etat=pret]'); await pause(150);
     const b = await (await q.$('.g-8 .graphique')).boundingBox(); await q.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.7); await texte(q, 'Jeudi 24 décembre'); await q.close();
   };
+  // Le mois a son meilleur jour ; l'année additionne les mois, et dit ce qui lui manque (lot 12).
+  const annee = async () => {
+    const lire = async c => (await (await fetch(`${service.base}/api/v1/maison/energie/${c}`)).json()), jours = await lire('jours?debut=2026-12-01&fin=2026-12-31'), an = await lire('mois?debut=2026-01&fin=2026-12');
+    for (const cle of ['pv_kwh', 'maison_kwh', 'eau_kwh', 'perdu_kwh']) { const [x, y] = [jours.jours, an.mois].map(l => l.reduce((s, j) => s + (j.valeurs[cle] ?? 0), 0)); assert.ok(Math.abs(x - y) < 0.1, `${cle} : ${x} par jours, ${y} par mois`); }
+    const n = an.mois[0].jours, q = await ouvrir('/energie/historique?periode=mois', { isole: true }); await texte(q, 'Le meilleur jour'); await texte(q, 'Le jour le plus gourmand'); await texte(q, `${n} jours sur 31`);
+    await q.locator('nav[aria-label="Durée"] a[href*="annee"]').click(); await texte(q, 'L’année'); await texte(q, `${n} jours sur 365`); await texte(q, 'Pas encore de période à comparer'); await texte(q, 'L’historique commence le');
+    assert.equal(await q.$eval('button[aria-label="Année suivante"]', b => b.disabled), true); assert.match(await (await fetch(service.base + await q.$eval('a[download]', a => a.getAttribute('href')))).text(), new RegExp(`2026-12;${n};31;`));
+    await q.locator('[role=tab] ::-p-text(Tableau), [role=tab]::-p-text(Tableau)').click(); await q.waitForSelector('tfoot'); assert.equal(await q.$$eval('tbody tr', l => l.length), 12); await texte(q, `${n} sur 31`);
+    // Un appui sur décembre ouvre ce mois.
+    await q.locator('[role=tab] ::-p-text(Graphique), [role=tab]::-p-text(Graphique)').click(); await q.waitForSelector('.g-8 [data-etat=pret]'); await pause(150);
+    const b = await (await q.$('.g-8 .graphique')).boundingBox(); await q.mouse.click(b.x + b.width * 0.97, b.y + b.height * 0.7); await texte(q, 'Décembre 2026'); assert.match(q.url(), /periode=mois&debut=2026-12-01/); await q.close();
+  };
   const batteries = async () => {
     const q = await ouvrir('/energie/batteries', { isole: true }); await texte(q, '358 Ah sur 360'); await texte(q, 'Le BMS charge plus doucement');
     const c = await q.$$eval('.cellules', l => l.map(x => [...x.children].map(i => i.title))); assert.equal(c.length, 3);
@@ -66,5 +78,5 @@ export default async ({ amont, service, ouvrir, texte, assert, dire, pause }) =>
     await g.waitForSelector('iframe.synoptique'); assert.match(await g.$eval('iframe', i => i.src), /^http:\/\/127\.0\.0\.1:8080\/dashboard\/visualization$/); assert.ok((await (await g.$('iframe')).boundingBox()).height > 480);
     await texte(t, 'Le synoptique demande un grand écran'); assert.equal(await t.$('iframe'), null); await Promise.all([g.close(), t.close()]);
   };
-  await Promise.all([jour(), historique(), batteries(), solaire(), usages(), synoptique()]);
+  await Promise.all([jour(), historique(), annee(), batteries(), solaire(), usages(), synoptique()]);
 };

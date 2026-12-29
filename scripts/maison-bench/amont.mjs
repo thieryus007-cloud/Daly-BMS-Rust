@@ -143,7 +143,10 @@ export async function demarrer(nom, ports = PORTS) {
   const pilote = {
     changer: c => { changer(jeu, c); if (c.reveil !== false && c.point?.startsWith('matter:')) mqtt.publier(`santuario/matter/node/${c.point.match(/\d+/)[0]}/state`); },
     /** `chemin` : une seule route, comme un service relayé qui s'arrête. */
-    panne: ({ source, chemin, genre }) => { pannes[chemin ?? source] = genre; }, recu: () => recu, comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu, lever: a => { note.alarme.lever(a); mqtt.publier('santuario/alerts/etat/resume'); }, baisser: c => { note.alarme.baisser(c); mqtt.publier('santuario/alerts/etat/resume'); },
+    panne: ({ source, chemin, genre }) => { pannes[chemin ?? source] = genre; }, recu: () => recu,
+    /** L'écran change avant que la requête n'arrive : on attend `n` écritures non lues, 2 s au plus. */
+    arrive: async n => { for (let i = 0; i < 100 && recu.length < n; i++) await new Promise(r => setTimeout(r, 20)); },
+    comptes: () => comptes, abonnements: mqtt.abonnements, publier: mqtt.publier, obeir: (o = {}) => { docile = o; }, jeu, lever: a => { note.alarme.lever(a); mqtt.publier('santuario/alerts/etat/resume'); }, baisser: c => { note.alarme.baisser(c); mqtt.publier('santuario/alerts/etat/resume'); },
     jouer: () => directs.forEach(d => d.write(`data: ${JSON.stringify(jeu.docs.lecteur)}\n\n`)),
   };
   const serveurs = Object.keys(routes).map(source => createServer((r, rep) => {

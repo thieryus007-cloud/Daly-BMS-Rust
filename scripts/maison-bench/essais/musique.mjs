@@ -9,11 +9,11 @@ export default async ({ amont, service, ouvrir, texte, assert, pause }) => {
   assert.deepEqual((await lire('.album .fort')).slice(0, 4), ['Houle', 'Delta', 'Aube', 'Écume']); assert.equal((await lire('.album .fort')).length, 8);
   assert.equal((await lire('.choix-m')).filter(t => t.startsWith('Marée basse')).length, 1); assert.equal(await page.$eval('[aria-label="Lancer Jamais écoutés"]', e => e.disabled), true); await texte(page, 'Dimanche matin\\s*1.titre');
   await pause(1500); assert.deepEqual(envoyees(), [], 'aucun son sans un geste');
-  await page.click('[aria-label="Lancer Mix du jour"]'); await texte(page, 'Titre lancé', 2500); await texte(page, 'En lecture\\.'); assert.deepEqual(envoyees(), ['jouer {"auto":"mix"}']); oublier();
-  await page.click('[aria-label="Delta : autres choix"]'); await page.locator('.suites ::-p-text(Lire ensuite)').click(); await texte(page, 'Ce sera lu ensuite\\.'); await pause(500); assert.deepEqual(envoyees(), ['ensuite {"album":4}']); oublier();
-  await page.click('[aria-label="Dimanche matin : autres choix"]'); await page.locator('.suites ::-p-text(Ajouter à la file)').click(); await texte(page, 'Ajouté à la file\\.'); await pause(500); assert.deepEqual(envoyees(), ['ajouter {"liste":1}']); oublier();
-  await page.click('[aria-label="Lancer Lanterne"]'); await pause(500); assert.deepEqual(envoyees(), ['jouer {"titres":[12]}']); oublier();
-  await page.click('.lecteur-carte [aria-label="Mettre en pause"]'); await page.waitForSelector('.lecteur-carte [aria-label="Lire"]', { timeout: 2000 }); await texte(page, 'En pause\\.', 2500); await pause(400); assert.deepEqual(envoyees(), ['pause {}']); oublier();
+  await page.click('[aria-label="Lancer Mix du jour"]'); await texte(page, 'Titre lancé', 2500); await texte(page, 'En lecture\\.'); await amont.arrive(1); assert.deepEqual(envoyees(), ['jouer {"auto":"mix"}']); oublier();
+  await page.click('[aria-label="Delta : autres choix"]'); await page.locator('.suites ::-p-text(Lire ensuite)').click(); await texte(page, 'Ce sera lu ensuite\\.'); await pause(500); await amont.arrive(1); assert.deepEqual(envoyees(), ['ensuite {"album":4}']); oublier();
+  await page.click('[aria-label="Dimanche matin : autres choix"]'); await page.locator('.suites ::-p-text(Ajouter à la file)').click(); await texte(page, 'Ajouté à la file\\.'); await pause(500); await amont.arrive(1); assert.deepEqual(envoyees(), ['ajouter {"liste":1}']); oublier();
+  await page.click('[aria-label="Lancer Lanterne"]'); await pause(500); await amont.arrive(1); assert.deepEqual(envoyees(), ['jouer {"titres":[12]}']); oublier();
+  await page.click('.lecteur-carte [aria-label="Mettre en pause"]'); await page.waitForSelector('.lecteur-carte [aria-label="Lire"]', { timeout: 2000 }); await texte(page, 'En pause\\.', 2500); await pause(400); await amont.arrive(1); assert.deepEqual(envoyees(), ['pause {}']); oublier();
   // Changement fait depuis la page existante : l'écran suit en moins de 2 s.
   Object.assign(amont.jeu.docs.lecteur, { etat: 'lecture', titre: { ...amont.jeu.docs.lecteur.titre, id: 9, titre: 'Choisi ailleurs' } }); amont.jouer(); await texte(page, 'Choisi ailleurs', 2000);
   // Le thème choisi revient sur les autres écrans.
