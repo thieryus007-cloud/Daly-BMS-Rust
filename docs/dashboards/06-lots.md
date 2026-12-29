@@ -311,13 +311,12 @@ au réseau ; 3. une caméra mise à jour (PowerShell), 24 h d'essai : images re�
 
 **Fini quand** : 05 § 10, points 1 à 5.
 
-**Fait pour `xiao-cam-3`** (en essai, sans `lieu`) : go2rtc installé, caméra dans Sécurité, orientation réglable.
+**Fait** : go2rtc installé ; les quatre caméras ont les mêmes réglages et une adresse fixe, gardés après redémarrage ;
+`xiao-cam-3` est dans Sécurité (en essai, sans `lieu`), orientation réglable.
 
-**Reste, si l'utilisateur garde ces caméras** : 1. dans le dossier du projet des caméras, ajouter à `common.yaml` le bloc de
-05 § 3 (accepté par ESPHome 2026.8.0) et le gain au démarrage, déjà en essai sur `xiao-cam-3`, puis mettre à jour les
-autres une par une ; 2. pour chacune,
-une ligne dans `/etc/go2rtc/go2rtc.yaml` et un bloc `[[camera]]`, puis redémarrer `go2rtc` et `santuario-maison` ;
-3. adresses réservées dans le routeur ; 4. 24 h d'essai.
+**Reste, si l'utilisateur garde ces caméras** : 1. adresses réservées dans le routeur ; 2. pour montrer les autres, une ligne
+dans `/etc/go2rtc/go2rtc.yaml` et un bloc `[[camera]]` pour chacune, puis redémarrer `go2rtc` et `santuario-maison` ;
+3. leur emplacement (`lieu`) ; 4. 24 h d'essai.
 
 ---
 

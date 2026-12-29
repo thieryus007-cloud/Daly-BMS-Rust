@@ -21,11 +21,10 @@ aux lots 0 à 8.
 ## 2. Matériel présent
 
 Quatre XIAO ESP32-S3 Sense, capteur OV3660, micrologiciel ESPHome (`xiao-cam-1` à `xiao-cam-4`) :
-800 × 600, JPEG, 12 images/s au plus, Wi-Fi 2,4 GHz. Emplacements à choisir par l'utilisateur.
+1600 × 1200, JPEG, 5 à 9 images/s, Wi-Fi 2,4 GHz, adresses fixes. Emplacements à choisir par l'utilisateur.
 
-Configuration : dossier `XIAO-ESP32-S3-Sense/esphome` du projet nRF (fichier commun `common.yaml`, un
-fichier par caméra). Elle n'expose aujourd'hui que l'API ESPHome et une page web ; il faut y ajouter la
-sortie d'images.
+Configuration : dossier `XIAO-ESP32-S3-Sense/esphome` du projet nRF (réglages dans le fichier commun
+`common.yaml` ; nom et adresse dans un fichier par caméra). Les quatre donnent une vidéo et une photo.
 
 **Limites vérifiées dans le code d'ESPHome** (`esp32_camera_web_server`) : un seul lecteur par port, un
 nouveau lecteur chasse le précédent ; une image manquée pendant 5 s ferme le flux.
@@ -36,7 +35,7 @@ nouveau lecteur chasse le précédent ; une image manquée pendant 5 s ferme le 
 
 ### Caméras
 
-Ajouter à `common.yaml` :
+En place sur les quatre, dans `common.yaml` :
 
 ```yaml
 esp32_camera_web_server:
