@@ -11,7 +11,8 @@ imports. Cet écran est sa **télécommande** : rapide, dans la même navigation
 | Sujets | `musique` ; routes `/musique/{listes,albums,historique,pochette}` du service |
 | Lots | 3 (tuile et feuille de l'enceinte), 6 (écran) |
 
-**Toujours sombre**, comme la page existante (`data-theme="sombre"` sur `main`).
+**Toujours sombre**, comme la page existante, menu compris : le thème choisi pour les autres écrans est gardé
+et revient en quittant celui-ci. Le bouton de thème n'y figure pas.
 
 ---
 
@@ -21,8 +22,8 @@ imports. Cet écran est sa **télécommande** : rapide, dans la même navigation
 |---|---|---|
 | Lecteur | gauche (5) | § 2 |
 | Lancer | droite (7) | § 3 |
-| Écoutés récemment | droite | 6 derniers titres, appui pour rejouer |
-| Page complète | en-tête | bouton « Ouvrir Musique » |
+| Écoutés récemment | droite | 6 derniers titres, chacun une fois ; appui pour rejouer |
+| Page complète | en-tête | bouton « Ouvrir la bibliothèque » (icône seule sur téléphone) |
 
 ---
 
@@ -37,8 +38,8 @@ position, commandes, volume.
 | Précédent, suivant | `piste` = `precedent`, `suivant` |
 | Volume | `volume`, 0 à `volume_max` ; `Glisse`, envoi au relâcher |
 
-- Dans la feuille : pochette de 88 px, mêmes commandes, lien « Bibliothèque et file d’attente » vers la page
-  existante.
+- Dans la feuille : pochette de 88 px, mêmes commandes, lien « Lancer une liste ou un album » vers cet écran.
+- Sur la tuile : lire et mettre en pause, quand un titre est choisi.
 - La position avance seule entre deux messages et se recale à chacun ; **elle ne se déplace pas d'ici**
   (la page complète le permet).
 - `etat = absente` : « L’enceinte n’est pas connectée. », commandes grisées. `arret` : « Rien ne joue. » et
@@ -52,12 +53,13 @@ position, commandes, volume.
 
 | Groupe | Source | Commande |
 |---|---|---|
-| Listes automatiques | `listes#/auto` : `cle`, `nom`, `contenu`, `titres` | `jouer`, `{"auto": "<cle>"}` |
+| Listes du moment | `listes#/auto` : `cle`, `nom`, `contenu`, `titres` | `jouer`, `{"auto": "<cle>"}` |
 | Mes listes | `listes#/listes` : `id`, `nom`, `titres` | `jouer`, `{"liste": <id>}` |
-| Albums écoutés | `albums` (8) : `id`, `album`, `artiste`, `pochette_de` | `jouer`, `{"album": <id>}` |
+| Albums | `albums` (8, les derniers écoutés d'abord) : `id`, `album`, `artiste`, `pochette_de` | `jouer`, `{"album": <id>}` |
+| Écoutés récemment | `historique` : `titre_id`, `titre`, `artiste`, `debut_ts` | `jouer`, `{"titres": [<id>]}` |
 
-Appui : la musique remplace la file. Appui long ou menu « … » : « Lire ensuite », « Ajouter à la file »
-(`ensuite`, `ajouter`). Une liste vide est grisée.
+Appui : la musique remplace la file. Bouton « … » : « Lire ensuite », « Ajouter à la file » (`ensuite`,
+`ajouter`, même contenu). Une liste vide est grisée ; « Mes listes » disparaît s'il n'y en a pas.
 
 ---
 
@@ -65,10 +67,10 @@ Appui : la musique remplace la file. Appui long ou menu « … » : « Lire ensu
 
 | Route | Amont | Rendu |
 |---|---|---|
-| `/musique/listes` | `HR:/musique/api/v1/musique/listes` | `auto`, `listes`, tels quels |
-| `/musique/albums?limite=8` | `HR:/musique/api/v1/musique/albums?limite=8` | tel quel |
-| `/musique/historique?limite=6` | `HR:/musique/api/v1/musique/historique?limite=6` | `ecoutes` : `titre`, `artiste`, `titre_id`, `debut_ts` |
-| `/musique/pochette/{id}` | `…/titres/{id}/pochette` | octets de l'image, type d'origine, `Cache-Control: public, max-age=86400` ; 2 Mo au plus |
+| `/musique/listes` | `HR:/musique/api/v1/musique/listes` | `ListesMusique` : `auto`, `listes` |
+| `/musique/albums` | `HR:/musique/api/v1/musique/albums` et `HR:/musique/api/v1/musique/historique?limite=200` | `Album[]`, 8 : l'amont trie par nom, le service met les derniers écoutés d'abord |
+| `/musique/historique` | `HR:/musique/api/v1/musique/historique?limite=60` | `TitreEcoute[]`, 6 titres distincts ; `debut_ts` en millisecondes |
+| `/musique/pochette/{id}` | `…/titres/{id}/pochette` | octets de l'image, type d'origine, gardée une heure par le navigateur ; 4 Mo au plus |
 
 `id` est un entier, contrôlé avant l'appel ; aucune adresse ne vient de la page.
 
@@ -79,6 +81,7 @@ Appui : la musique remplace la file. Appui long ou menu « … » : « Lire ensu
 - **Aucun son ne part sans un geste** : ni à l'ouverture, ni à la reconnexion, ni pendant un essai. Le
   banc utilise le faux amont.
 - Pas de second état du lecteur : tout vient du sujet `musique`.
+- Service musique muet : chaque bloc le dit, le reste de la maison fonctionne.
 - Les annonces parlées et le réveil sont des automatismes : ils se règlent dans l'écran Automatismes.
 
 ---

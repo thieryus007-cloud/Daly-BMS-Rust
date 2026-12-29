@@ -16,9 +16,12 @@ Créer, modifier, simuler et activer un automatisme restent dans la page existan
 ## 1. Liste
 
 - `h1` « Automatismes » ; phrase : « 24 en service. Prochain : préchauffage à 14:30. »
-- Vues : « En service », « À l’arrêt », « Tous ». Par défaut « En service » ; les automatismes à l'arrêt
-  sont des versions gardées en réserve.
-- Regroupés par thème, d'après les `objets`, première ligne vraie :
+- Vues : « En service », « À l’arrêt », « Tous ». Par défaut « En service », qui garde aussi ceux mis en
+  pause d'ici : on les y retrouve pour les remettre. « À l’arrêt » : des versions gardées en réserve.
+- **Noms et phrases simples** : `[maison.automatismes]` donne à chaque automatisme en service un nom d'une
+  ligne, une phrase et, s'il est `pausable`, la conséquence d'une pause. Un automatisme absent de cette table
+  prend le nom de home-rules sans ses parenthèses et la première phrase de sa description.
+- Regroupés par thème (`theme`), d'après les `objets`, première ligne vraie :
 
 | Thème | Condition |
 |---|---|
@@ -30,15 +33,18 @@ Créer, modifier, simuler et activer un automatisme restent dans la page existan
 | Appareils | une prise |
 | Surveillance | sinon |
 
-**Un rang** : icône du thème, nom, première phrase de la description, « Dernier : 18:07 » ; puces
-« Prioritaire », « Brouillon », « En pause », « Observe » ; interrupteur pour les seuls automatismes de
-`pausables`. Une erreur (`erreur`) : ligne en couleur d'alarme avec le texte.
+Ordre des cartes : Lumières, Climatisation, Eau chaude, Musique et annonces, Appareils, Énergie, Surveillance.
+
+**Un rang** : nom, phrase, « Dernier : 18:07 » ; puces « Prioritaire », « En pause », « Suspendu », « Observe »,
+« Brouillon » (seulement s'il observe encore : home-rules garde l'origine d'un brouillon après sa mise en
+service) ; interrupteur pour les seuls automatismes de `pausables`. Une erreur (`erreur`) : ligne en couleur
+d'alarme avec le texte.
 
 ---
 
 ## 2. Mettre en pause
 
-`[commandes] pausables`, rempli au lot 6 :
+`[commandes] pausables`, dans les valeurs par défaut du service :
 
 ```toml
 pausables = ["annonce-batterie", "annonce-lave-linge", "bouton-chambre", "chambre2-froid-nuit",
@@ -49,14 +55,16 @@ pausables = ["annonce-batterie", "annonce-lave-linge", "bouton-chambre", "chambr
 
 **Jamais dans cette liste** : les prioritaires (chauffe-eau, Shorai, budget), les programmes de réglage
 (Toshiba, DEYE), la bouilloire (c'est sa coupure de sécurité), `surveillance-froid`, `piles-faibles`,
-`lave-linge-programme`. Le service refuse au démarrage une liste qui contient un automatisme
-`prioritaire`.
+`lave-linge-programme`. Deux contrôles au démarrage, chacun avec un arrêt et un message : la configuration ne
+nomme ni programme (`…-programme`), ni `surveillance-froid`, ni `piles-faibles`, ni un automatisme sans phrase
+de pause ; aucun de ceux qu'elle nomme n'est `prioritaire` pour home-rules. Un automatisme devenu prioritaire
+ensuite perd son interrupteur, et sa commande est refusée.
 
 - Interrupteur : `automatisme:<id>`, `etat` = `inactif` ou `actif`.
 - **Une pause se voit** : puce « En pause » dans la liste, rappel dans la feuille des appareils
   concernés, et dans « À traiter » pour un prioritaire arrêté ailleurs.
 - Mettre en pause un automatisme de lumière dit sa conséquence : « En pause, la présence n’allume plus
-  la salle de bain 2. »
+  la salle de bain 2. » Cette phrase remplace la description du rang et se lit dans la feuille de l'appareil.
 - Une pause n'a pas de fin automatique ; la phrase le dit.
 
 ---
@@ -66,13 +74,14 @@ pausables = ["annonce-batterie", "annonce-lave-linge", "bouton-chambre", "chambr
 | Partie | Contenu |
 |---|---|
 | Titre | nom, état, puces, interrupteur s'il est `pausable` |
-| Ce qu’il fait | description complète |
+| Ce qu’il fait | la phrase, et la description complète repliée |
 | Appareils | tuiles des `objets` |
 | Réglages | § 4, si `reglages` |
-| Derniers déclenchements | `GET /automatismes/<id>/journal` : 20 entrées, phrase du déclencheur (02 § 9) et actions (« Lampe de la chambre 1 allumée ») ; les entrées sans action sont regroupées (« 12 évaluations sans effet ») |
+| Derniers déclenchements | `GET /automatismes/<id>/journal` : `EntreeJournal[]`, 20 au plus sur 200 lues : phrase du déclencheur (02 § 9), actions (« Chambre 1 allumée »), erreur ; les évaluations sans effet qui se suivent n'en font qu'une (« 12 évaluations sans effet ») |
 | Pied | « Ouvrir l’éditeur » : `:8092/#/automatisme/<id>`, ou `:8092/programmes?id=<id>` pour un programme |
 
-Source du journal : `HR:/api/journal?automatisme=shorai-32-programme&limite=20`.
+Source du journal : `HR:/api/journal?automatisme=shorai-32-programme&limite=20`. Une décision publiée se lit par sa
+raison ; un réglage changé, par son nom simple et sa valeur, sans l'adresse de l'écran qui l'a envoyé.
 
 ---
 

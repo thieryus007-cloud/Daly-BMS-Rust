@@ -77,7 +77,7 @@ la pièce est superflu (« Lampe », « Shorai-32 », « Climat ») : l'écran l
 | bouton | « Pile 97 % » ; « Dernier geste 18:07 » au lot 5 | — | — | feuille |
 | clim | « Chauffe · 20 °C », « Arrêtée » ; « Manuel jusqu’à 00:00 » se lit sur `CarteClim` et la feuille | — | — | feuille |
 | eau | « Chauffe · 52 °C », « 32 °C » | — | — | feuille |
-| enceinte | titre, « En pause » ou « Rien ne joue » | — (lire et mettre en pause au lot 6) | — | feuille |
+| enceinte | titre, « En pause » ou « Rien ne joue » | lire ou mettre en pause, si un titre est choisi | — | feuille |
 | batterie, solaire, énergie | valeur principale | — | — | feuille |
 
 - **Le corps de la tuile est un lien** vers la feuille ; l'action est un bouton à part, au-dessus

@@ -256,8 +256,9 @@ d'une lampe ; `acces.commande` faux, aucune route de commande de porte.
 
 **Lire** : ecrans/08-musique.md ; ecrans/09-automatismes.md ; 02 § 8 (`automatismes`, `musique`), § 9.
 
-**Fichiers** : `src/musique.rs` (lectures relayées), `src/journal.rs`, `pausables` dans la configuration
-du Pi5 ; `ecrans/{Musique,Automatismes,FeuilleAutomatisme}.tsx`.
+**Fichiers** : `src/lecteur.rs` (lectures relayées), `src/journal.rs`, `pausables` et `[maison.automatismes]` dans
+les valeurs par défaut ; `ecrans/{Musique,Automatismes,FeuilleAutomatisme}.tsx`, `ecrans/appareil/Lecteur.tsx`,
+`composants/Reglages.tsx`.
 
 **Étapes** : 1. routes de lecture et pochettes ; 2. écran Musique ; 3. liste par thème, pause, feuille,
 derniers déclenchements ; 4. banc, captures, recette, installation, essai réel : une pause puis une

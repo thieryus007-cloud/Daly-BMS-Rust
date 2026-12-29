@@ -93,7 +93,7 @@ contrib/maison/
     historique.rs  courbes à la demande (lot 2)
     reglages.rs    réglages d'un programme (lot 4)
     pourquoi.rs    chaîne de décision mise en phrases (lot 5)   evenements.rs  journal de la maison (lot 5)
-    journal.rs     derniers déclenchements (lot 6)              musique.rs     lectures relayées (lot 6)
+    journal.rs     derniers déclenchements (lot 6)              lecteur.rs     flux du lecteur, pochettes, bibliothèque
     direct.rs      (référence) flux vers les pages
     commandes.rs   (référence) traduction des commandes
     suivi.rs       envoi, relecture, journal des commandes
@@ -153,7 +153,10 @@ client_id = "santuario-maison"   # propre au service, jamais celui d'un autre
 [commandes]
 actives = false            # lecture seule ; vrai à partir du lot 3
 proteges = ["matter:8", "matter:25"]
-pausables = []             # identifiants d'automatismes ; rempli au lot 6
+pausables = ["annonce-batterie", "annonce-lave-linge", "bouton-chambre", "chambre2-froid-nuit",
+             "lave-linge-fin", "molette-b1-canal1", "molette-b2-canal1", "molette-b2-musique",
+             "molette-b3-canal1", "presence-sdb2", "presence-sdb3", "reveil-musique-semaine",
+             "veilleuse-nanoleaf"]     # jamais un prioritaire ni un programme : le service refuse de démarrer
 reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-programme",
              "shorai-31-programme", "shorai-32-programme", "shorai-33-programme",
              "toshiba-reglages-programme"]
@@ -166,6 +169,7 @@ hors_piece = ["matter:20"]       # sa température n'est jamais celle de sa piè
 capacite_wh = 66500
 reserve_pct = 20
 # … noms courts, champs solaires, usages : tables du document 02, § 3, 4 et 6
+# [maison.automatismes] : nom simple, phrase et effet d'une pause, ecrans/09-automatismes.md § 1
 # [maison.reglages], [maison.services], [maison.synonymes] : ecrans 09, 11 et 13
 # [[camera]], [portier] : 05-cameras-portier.md § 4 et § 8, dans la configuration du Pi5 seulement
 ```
@@ -173,7 +177,8 @@ reserve_pct = 20
 Contrôles au démarrage, chacun avec un message clair et un arrêt : adresse d'écoute valide,
 dossier de l'interface présent (`index.html`), `client_id` différent de `home-rules`,
 `santuario-collecteur`, `santuario-planificateur`, `santuario-musique` ; si `actives = true`,
-`proteges` contient `matter:8` et `matter:25`.
+`proteges` contient `matter:8` et `matter:25` ; `pausables` ne nomme ni un programme, ni une surveillance, ni un
+automatisme prioritaire de home-rules (s'il est muet au démarrage, le contrôle se fait à chaque commande).
 
 ## 5. Flux direct
 
