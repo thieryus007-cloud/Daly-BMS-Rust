@@ -33,6 +33,17 @@ reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-progra
              "shorai-31-programme", "shorai-32-programme", "shorai-33-programme",
              "toshiba-reglages-programme"]
 
+[cameras]
+go2rtc = "http://127.0.0.1:1984"   # relais des directs ; il n'écoute que sur le Pi5 (05-cameras-portier.md § 3)
+
+# Une caméra, dans /etc/santuario-maison/config.toml seulement, jamais dans le dépôt :
+# [[camera]]
+# id = "cam-1"
+# nom = "Caméra 1"
+# lieu = "jardin-4"                    # identifiant d'une pièce ou d'un extérieur
+# image = "http://<adresse>:8081/"     # une image à la demande
+# flux = "cam-1"                       # nom dans go2rtc ; sans lui, pas de direct
+
 [maison]
 intermittents = ["matter:6"]     # souvent coupée à l'interrupteur : jamais une anomalie
 favoris = ["matter:2", "matter:7", "toshiba:Shorai-32", "lg:chauffe-eau", "musique:enceinte", "matter:21"]

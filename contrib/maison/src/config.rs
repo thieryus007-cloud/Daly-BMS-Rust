@@ -20,6 +20,38 @@ pub struct Config {
     pub mqtt: Mqtt,
     pub commandes: Commandes,
     pub maison: Maison,
+    pub cameras: Cameras,
+    /// Une par caméra, dans la configuration du Pi5 seulement : elles portent des adresses.
+    #[serde(default)]
+    pub camera: Vec<Camera>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cameras {
+    pub go2rtc: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Camera {
+    pub id: String,
+    pub nom: String,
+    /// Identifiant d'une pièce ou d'un extérieur du registre.
+    pub lieu: Option<String>,
+    /// Adresse d'une image à la demande.
+    pub image: String,
+    /// Nom du flux dans go2rtc ; absent : pas de direct.
+    pub flux: Option<String>,
+    #[serde(default)]
+    pub portier: bool,
+    #[serde(default)]
+    pub parole: bool,
+    #[serde(default)]
+    pub gache: bool,
+    /// Choix écrit de l'utilisateur : une caméra dans une chambre ou une salle de bain.
+    #[serde(default)]
+    pub piece_privee: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -183,6 +215,26 @@ impl Config {
         if !(1..=400).contains(&self.amont.jours_brut) || self.amont.delai_ms < 200 {
             bail!("[amont] jours_brut (1 à 400) ou delai_ms (200 au moins) hors plage");
         }
+        self.controler_cameras()
+    }
+
+    /// Les messages nomment la caméra, jamais son adresse.
+    fn controler_cameras(&self) -> Result<()> {
+        // L'API de go2rtc sait changer sa configuration : elle ne doit exister que sur le Pi5 lui-même.
+        if !self.cameras.go2rtc.starts_with("http://127.0.0.1:") {
+            bail!("[cameras] go2rtc : il doit écouter sur 127.0.0.1, et nulle part ailleurs");
+        }
+        for (i, c) in self.camera.iter().enumerate() {
+            if c.id.is_empty() || !c.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || self.camera[..i].iter().any(|x| x.id == c.id) {
+                bail!("[[camera]] id « {} » : lettres, chiffres et tirets, une seule fois", c.id);
+            }
+            if !c.image.starts_with("http://") {
+                bail!("[[camera]] {} : `image` doit être une adresse http://", c.id);
+            }
+            if !c.piece_privee && c.lieu.as_ref().is_some_and(|l| ["chambre", "salle-de-bain"].iter().any(|x| l.contains(x))) {
+                bail!("[[camera]] {} : une chambre ou une salle de bain demande `piece_privee = true`", c.id);
+            }
+        }
         Ok(())
     }
 }
@@ -215,6 +267,13 @@ mod tests {
             assert!(refuse(&format!("[commandes]\npausables = [\"{p}\"]")).contains(p));
         }
         assert!(refuse("[commandes]\npausables = [\"inconnu\"]").contains("phrase"));
+        let camera = |plus: &str| format!("[[camera]]\nid = \"cam-1\"\nnom = \"Caméra 1\"\nimage = \"http://192.0.2.1:8081/\"\n{plus}");
+        assert!(refuse(&camera("lieu = \"etage-4-chambre-1\"")).contains("piece_privee"));
+        assert!(refuse(&(camera("") + &camera(""))).contains("une seule fois"));
+        assert!(refuse("[cameras]\ngo2rtc = \"http://0.0.0.0:1984\"").contains("127.0.0.1"));
+        for plus in ["lieu = \"jardin-4\"", "lieu = \"etage-4-chambre-1\"\npiece_privee = true"] {
+            assert!(Config::analyser(&camera(plus)).unwrap().controler_regles().is_ok());
+        }
         assert!(essai().controler_regles().is_ok());
         assert!(Config::analyser("[commandes]\nactives = true").unwrap().controler_regles().is_ok());
     }

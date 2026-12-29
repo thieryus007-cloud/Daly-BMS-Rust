@@ -5,6 +5,7 @@
 
 mod amont;
 mod base;
+mod cameras;
 mod commandes;
 mod config;
 mod direct;
@@ -83,6 +84,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(m.clone().tenir());
     tokio::spawn(m.clone().tenir_energie());
     tokio::spawn(lecteur::tenir(m.clone()));
+    tokio::spawn(cameras::tenir(m.clone()));
     if mqtt {
         tokio::spawn(eveil::ecouter(m.clone()));
     }

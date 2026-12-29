@@ -101,6 +101,7 @@ pub struct Maison {
     publication: Mutex<()>,
     pub garde: crate::historique::Garde,
     pub suivi: crate::suivi::Suivi,
+    pub cameras: crate::cameras::Cameras,
     releve: AtomicBool,
     jour: tokio::sync::Mutex<Option<(i64, JourEnergie)>>,
 }
@@ -142,6 +143,7 @@ impl Maison {
             publication: Mutex::default(),
             garde: Default::default(),
             suivi: Default::default(),
+            cameras: crate::cameras::Cameras::nouvelles(&config)?,
             releve: AtomicBool::new(false),
             jour: tokio::sync::Mutex::new(None),
             config,
@@ -173,6 +175,12 @@ impl Maison {
         self.amonts.write().unwrap().preferences = p;
         self.publier("registre");
         self.publier("synthese");
+        self.publier("cameras");
+    }
+
+    /// « Couper les caméras » : plus aucune image n'est demandée, montrée ni gardée.
+    pub fn cameras_coupees(&self) -> bool {
+        self.amonts.read().unwrap().preferences.get("cameras").is_some_and(|p| p.valeur["coupees"] == true)
     }
 
     /// Reconstruit un sujet et l'envoie s'il a changé.
@@ -183,6 +191,8 @@ impl Maison {
             if let Some(p) = sujets::points::construire(&a) {
                 self.magasin.poser_points(ts, p);
             }
+        } else if s == "cameras" {
+            self.magasin.poser_document(s, ts, &self.cameras.construire(&self.config, self.cameras_coupees()));
         } else if let Some(d) = sujets::construire(s, &a, &self.config, ts) {
             self.magasin.poser_document(s, ts, &d);
         }
@@ -303,6 +313,7 @@ impl Maison {
         let (mut tic, mut refait) = (tokio::time::interval(Duration::from_millis(TIC_MS)), 0);
         tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.publier("acces");
+        self.publier("cameras");
         loop {
             tic.tick().await;
             self.annoncer_bascules();

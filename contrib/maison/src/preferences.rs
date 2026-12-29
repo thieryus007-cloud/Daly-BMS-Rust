@@ -82,6 +82,10 @@ pub fn controler(cle: &str, v: &Value) -> Result<(), String> {
             Some(m) if m.len() <= 3 && m.values().all(Value::is_object) => Ok(()),
             _ => Err("trois profils au plus".into()),
         },
+        "cameras" => match v.as_object() {
+            Some(m) if m.len() == 1 && m.get("coupees").is_some_and(Value::is_boolean) => Ok(()),
+            _ => Err("« coupees » attendu, vrai ou faux".into()),
+        },
         _ => Err(format!("préférence inconnue : {cle}")),
     }
 }
@@ -103,7 +107,7 @@ mod tests {
 
     #[test]
     fn formes_acceptees() {
-        for (k, v) in [("favoris", json!(["toshiba:Shorai-32"])), ("courts", json!({"matter:2": "Lit"})), ("pieces", json!({"etage-3": ["etage-3-cuisine"]})), ("kiosque", json!({"salon": {}}))] {
+        for (k, v) in [("favoris", json!(["toshiba:Shorai-32"])), ("courts", json!({"matter:2": "Lit"})), ("pieces", json!({"etage-3": ["etage-3-cuisine"]})), ("kiosque", json!({"salon": {}})), ("cameras", json!({"coupees": true}))] {
             assert_eq!(controler(k, &v), Ok(()), "{k}");
         }
         for (k, v) in [("favoris", json!([1])), ("favoris", json!(["a", "b", "c", "d", "e", "f", "g", "h", "i"])), ("favoris", json!(["<b>"])), ("courts", json!({"matter:2": "Un nom beaucoup trop long"})), ("autre", json!(1)), ("kiosque", json!([]))] {

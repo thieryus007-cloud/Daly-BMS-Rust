@@ -14,13 +14,14 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tower::ServiceExt;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::ServeDir;
 
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{evenements, journal, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
+use crate::{cameras, evenements, journal, lecteur, lectures, pourquoi, reglages, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -55,6 +56,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/energie/jours", get(lectures::energie_jours))
         .route("/energie/mois", get(lectures::energie_mois))
         .route("/historique", get(lectures::courbes))
+        .route("/cameras/{id}/image", get(cameras::image))
+        .route("/cameras/{id}/direct", get(cameras::direct))
         .route("/ruban", get(lectures::ruban_jour))
         .route("/evenements", get(evenements::lister))
         .route("/pourquoi", get(pourquoi::expliquer))
@@ -67,7 +70,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/socle/design-tokens.css", get(|| async { statique("text/css; charset=utf-8", socle::interface::JETONS_CSS.as_bytes()) }))
         .route("/socle/inter.woff2", get(|| async { statique("font/woff2", socle::interface::POLICE_WOFF2) }))
         .fallback(fichier)
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(NotForContentType::const_new("multipart/"))))
         .layer(DefaultBodyLimit::max(CORPS_MAX))
         .layer(middleware::from_fn(garder))
         .with_state(m)
