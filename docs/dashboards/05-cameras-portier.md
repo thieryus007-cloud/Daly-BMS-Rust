@@ -52,6 +52,12 @@ esp32_camera_web_server:
 - L'API reste sans chiffrement (choix du projet d'origine).
 - Contrôler avant : caméra alimentée et joignable ; adresse réservée dans le routeur ; sens de l'image.
 - Retour arrière : retirer le bloc et refaire la mise à jour.
+- **Lumière** : l'option `agc_gain_ceiling` d'ESPHome ne convient pas au capteur OV3660 (elle envoie un numéro d'option là
+  où le pilote attend des seizièmes) et laisse l'image sombre. Écrire la valeur au démarrage :
+  `on_boot` → `esp_camera_sensor_get()->set_gainceiling(s, (gainceiling_t) 248)`. Mesuré dans la même pièce : lumière
+  moyenne 49, puis 134 sur 255.
+- **Taille et fluidité** mesurées sur `xiao-cam-3`, signal −43 dBm : 800 × 600 à 9,2 images/s ; 1024 × 768 à 8,8 ;
+  1600 × 1200 à 5,5 ; 2048 × 1536 à 3,6. Pas d'éclairage infrarouge : dans le noir, elle ne voit rien.
 - Wi-Fi : viser un signal de −65 dBm ou mieux ; au-dessous de −75, passer à 640 × 480 et 8 images/s.
 
 ### go2rtc
