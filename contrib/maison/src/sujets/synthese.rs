@@ -122,21 +122,11 @@ fn prochain(a: &Amonts, c: &Config, maintenant: i64) -> Option<(i64, String)> {
         l.extend((0..ts.len()).filter(|i| chauffe(*i) && (*i == 0 || !chauffe(i - 1))).filter_map(|i| Some((ts[i].as_i64()? - calcul::QUART, "eau chaude".into()))));
     }
     for x in a.liste("automatismes", "/automatismes").iter().filter(|x| x["etat"] == "actif") {
-        let declencheurs = x["declencheurs"].as_array().map_or(&[][..], Vec::as_slice);
         // Une surveillance qui se contrôle aussi à heure fixe n'est pas un rendez-vous.
-        if declencheurs.iter().any(|d| d["type"] == "etat") {
+        if x["declencheurs"].as_array().is_some_and(|l| l.iter().any(|d| d["type"] == "etat")) {
             continue;
         }
-        for d in declencheurs.iter().filter(|d| d["type"] == "heure") {
-            let Some((h, m)) = texte(d, "a").split_once(':').and_then(|(h, m)| Some((h.parse::<i64>().ok()?, m.parse::<i64>().ok()?))) else { continue };
-            for j in 0..2 {
-                let jour = horloge::jour(maintenant) + chrono::Days::new(j);
-                let voulu = d["jours"].as_array().is_none_or(|l| l.iter().any(|n| n.as_u64() == Some(u64::from(chrono::Datelike::weekday(&jour).number_from_monday()))));
-                if voulu {
-                    l.push((horloge::minuit(jour) + h * 3600 + m * 60, minuscule(&automatismes::nom(x, c))));
-                }
-            }
-        }
+        l.extend(automatismes::prochain(x, maintenant).map(|t| (t / 1000, minuscule(&automatismes::nom(x, c)))));
     }
     l.into_iter().filter(|x| x.0 > s && x.0 <= s + 86_400).min_by_key(|x| x.0)
 }

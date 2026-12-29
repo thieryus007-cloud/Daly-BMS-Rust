@@ -1,12 +1,14 @@
 //! Sujet `automatismes` (docs/dashboards/02-donnees.md § 8, ecrans/09-automatismes.md § 1).
 
+use chrono::{Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
 use super::registre::Registre;
 use super::{texte, Amonts};
 use crate::config::Config;
+use crate::horloge::local;
 
-pub fn construire(a: &Amonts, c: &Config) -> Option<Value> {
+pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     a.json("automatismes")?;
     // Sans le registre, le genre des appareils manque et le thème serait faux.
     let r = super::registre::construire(a, c)?;
@@ -16,11 +18,26 @@ pub fn construire(a: &Amonts, c: &Config) -> Option<Value> {
             "id": id, "nom": nom(x, c), "phrase": simple.map_or_else(|| premiere_phrase(texte(x, "description")), |s| s.phrase.clone()), "description": x["description"].as_str().unwrap_or(""),
             "theme": theme(&objets(x), &r), "genre": x["genre"], "etat": x["etat"],
             "prioritaire": x["prioritaire"] == true, "brouillon": brouillon(x), "suspendu": raison(&x["suspendu"]), "erreur": raison(&x["derniere_erreur"]),
-            "dernier": x["dernier_ms"], "objets": objets(x), "reglages": c.commandes.reglables.iter().any(|r| r == id),
+            "dernier": x["dernier_ms"], "prochain": prochain(x, maintenant), "objets": objets(x), "reglages": c.commandes.reglables.iter().any(|r| r == id),
             "sans_geste": sans_geste(x), "pausable": pausable(x, c), "pause": simple.and_then(|s| s.pause.as_ref()).filter(|_| pausable(x, c)),
         })
     };
     Some(a.liste("automatismes", "/automatismes").iter().map(un).collect())
+}
+
+/// Prochain départ à heure fixe d'un automatisme en service (« 07:00 », jours 1 à 7 du lundi au dimanche, tous à défaut).
+pub fn prochain(x: &Value, maintenant: i64) -> Option<i64> {
+    if x["etat"] != "actif" || raison(&x["suspendu"]).is_some() {
+        return None;
+    }
+    let ici = local(maintenant).naive_local();
+    let un = |d: &Value| {
+        let h = NaiveTime::parse_from_str(d["a"].as_str()?, "%H:%M").ok()?;
+        let permis = |j: NaiveDate| d["jours"].as_array().is_none_or(|l| l.is_empty() || l.iter().any(|n| n.as_u64().map(|n| if n == 0 { 7 } else { n }) == Some(j.weekday().number_from_monday().into())));
+        (0..8).map(|n| (ici.date() + Days::new(n)).and_time(h)).find(|t| *t > ici && permis(t.date()))
+    };
+    let t = x["declencheurs"].as_array()?.iter().filter(|d| d["type"] == "heure").filter_map(un).min()?;
+    Local.from_local_datetime(&t).earliest().map(|t| t.timestamp_millis())
 }
 
 /// home-rules garde l'origine d'un brouillon après sa mise en service : seul celui qui observe encore en est un.
@@ -97,8 +114,8 @@ mod tests {
     use super::*;
 
     fn calme() -> Vec<Value> {
-        let (a, _) = crate::sujets::contrat::jeu("calme");
-        construire(&a, &crate::config::essai()).unwrap().as_array().unwrap().clone()
+        let (a, ts) = crate::sujets::contrat::jeu("calme");
+        construire(&a, &crate::config::essai(), ts).unwrap().as_array().unwrap().clone()
     }
 
     #[test]
@@ -135,6 +152,20 @@ mod tests {
         c.commandes.pausables.extend(["chauffe-eau-programme".into(), "shorai-decision".into()]);
         assert!(controler(&amont, &c).unwrap_err().to_string().contains("shorai-decision"));
         assert!(!pausable(&json!({"id": "chauffe-eau-programme", "prioritaire": true}), &c));
+    }
+
+    #[test]
+    fn prochain_depart() {
+        // Mardi 29 décembre 2026, 06:59 puis 07:00 : aujourd'hui, puis demain ; vendredi soir : lundi.
+        let t = |j, h, m| Local.with_ymd_and_hms(2026, 12, j, h, m, 0).unwrap().timestamp_millis();
+        let x = |etat: &str, d: Value| json!({"etat": etat, "declencheurs": [{"type": "point", "cle": "on"}, d]});
+        let semaine = json!({"type": "heure", "a": "07:00", "jours": [1, 2, 3, 4, 5]});
+        assert_eq!(prochain(&x("actif", semaine.clone()), t(29, 6, 59)), Some(t(29, 7, 0)));
+        assert_eq!(prochain(&x("actif", semaine.clone()), t(29, 7, 0)), Some(t(30, 7, 0)));
+        assert_eq!(prochain(&x("actif", semaine.clone()), t(25, 20, 0)), Some(t(28, 7, 0)));
+        assert_eq!(prochain(&x("actif", json!({"type": "heure", "a": "07:00"})), t(26, 8, 0)), Some(t(27, 7, 0)), "tous les jours à défaut");
+        assert_eq!(prochain(&x("inactif", semaine), t(29, 6, 0)), None);
+        assert_eq!(prochain(&x("actif", json!({"type": "soleil", "a": "coucher"})), t(29, 6, 0)), None);
     }
 
     #[test]

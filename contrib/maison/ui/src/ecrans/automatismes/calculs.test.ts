@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Automatisme } from '../../types';
 import { enPause, etatDit, groupes, phraseAutomatismes } from './calculs';
 
-const a = (id: string, plus: Partial<Automatisme> = {}): Automatisme => ({ id, nom: id, phrase: '', description: '', theme: 'lumieres', genre: 'graphe', etat: 'actif', prioritaire: false, brouillon: false, suspendu: null, erreur: null, dernier: null, objets: [], reglages: false, sans_geste: false, pausable: false, pause: null, ...plus });
+const a = (id: string, plus: Partial<Automatisme> = {}): Automatisme => ({ id, nom: id, phrase: '', description: '', theme: 'lumieres', genre: 'graphe', etat: 'actif', prioritaire: false, brouillon: false, suspendu: null, erreur: null, dernier: null, prochain: null, objets: [], reglages: false, sans_geste: false, pausable: false, pause: null, ...plus });
 const ids = (l: Automatisme[], vue: 'service' | 'arret' | 'tous') => groupes(l, vue).map((g) => `${g.nom} : ${g.liste.map((x) => x.id).join(', ')}`);
 
 test('une pause faite d’ici reste dans « En service » ; une version en réserve, non', () => {

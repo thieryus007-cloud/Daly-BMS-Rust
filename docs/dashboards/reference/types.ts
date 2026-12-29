@@ -222,7 +222,8 @@ export interface Automatisme {
   id: string; nom: string; phrase: string; description: string; genre: 'graphe' | 'programme'; etat: 'actif' | 'observation' | 'inactif'; // nom et phrase simples ; description de home-rules
   theme: 'musique' | 'climatisation' | 'eau' | 'lumieres' | 'energie' | 'appareils' | 'surveillance';
   prioritaire: boolean; brouillon: boolean; suspendu: string | null; erreur: string | null;
-  dernier: Instant; objets: string[]; reglages: boolean; // réglages modifiables par curseur
+  dernier: Instant; prochain: Instant; // prochain : départ à heure fixe, s'il est en service
+  objets: string[]; reglages: boolean; // réglages modifiables par curseur
   sans_geste: boolean; pausable: boolean; pause: string | null; // part d'une présence, d'une heure ou du soleil ; pause permise d'ici, et ce qu'elle change
 }
 

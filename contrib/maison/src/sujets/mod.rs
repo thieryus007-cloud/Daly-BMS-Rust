@@ -86,7 +86,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "synthese" => synthese::construire(a, c, maintenant),
         "ruban" => ruban::construire(a, maintenant),
         "alarmes" => alarmes::construire(a, c),
-        "automatismes" => automatismes::construire(a, c),
+        "automatismes" => automatismes::construire(a, c, maintenant),
         "batteries" => batteries::construire(a, c, maintenant),
         "solaire" => solaire::construire(a, c, maintenant),
         "reseaux" => reseaux::construire(a, c, maintenant),
