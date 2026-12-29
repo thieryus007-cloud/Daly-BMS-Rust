@@ -1,10 +1,11 @@
 mod config;
 mod device;
+mod ordre;
 mod protocol;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rumqttc::{AsyncClient, Event, Incoming, LastWill, MqttOptions, QoS};
 use tokio::sync::mpsc;
@@ -65,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
     let (mqtt_client, mut event_loop) = AsyncClient::new(mqtt_options, 32);
 
     let (event_tx, mut event_rx) = mpsc::channel::<(String, device::Event)>(64);
-    let mut command_txs: HashMap<String, mpsc::Sender<device::Command>> = HashMap::new();
+    let mut command_txs: HashMap<String, mpsc::Sender<device::Recu>> = HashMap::new();
 
     for dev in &cfg.devices {
         let secret_key = protocol::decode_hex_key(&dev.api_secret_key)
@@ -73,7 +74,7 @@ async fn main() -> anyhow::Result<()> {
         let auth_key = protocol::decode_hex_key(&dev.api_auth_key)
             .map_err(|e| anyhow::anyhow!("api_auth_key invalide pour '{}': {e}", dev.name))?;
 
-        let (cmd_tx, cmd_rx) = mpsc::channel::<device::Command>(8);
+        let (cmd_tx, cmd_rx) = mpsc::channel::<device::Recu>(8);
         command_txs.insert(dev.name.clone(), cmd_tx);
 
         let device_cfg = device::DeviceConfig {
@@ -167,48 +168,24 @@ async fn main() -> anyhow::Result<()> {
                     warn!("commande reçue pour un appareil inconnu: '{name}'");
                     continue;
                 };
-                let action = String::from_utf8_lossy(&publish.payload)
-                    .trim()
-                    .to_lowercase();
-                // Les capabilities booléennes de Homey (onoff/button via MQTT Hub) publient
-                // "true"/"on"/"1" en plus (voire à la place) du "trigger" attendu — accepté
-                // comme synonyme. Le "false"/"off"/"0" du relâchement est un non-événement
-                // volontairement ignoré (silencieux) : le déclencher aussi doublerait
-                // l'impulsion physique à chaque pression (validé 2026-07-15 avec Homey).
-                const FRONT_MONTANT: [&str; 4] = ["trigger", "true", "on", "1"];
-                const FRONT_DESCENDANT: [&str; 3] = ["false", "off", "0"];
-                let command = if is_secondary {
-                    if FRONT_MONTANT.contains(&action.as_str()) {
-                        Some(device::Command::TriggerSecondary)
-                    } else if FRONT_DESCENDANT.contains(&action.as_str()) {
-                        debug!(
-                            "[{name}] front descendant '{action}' ignoré sur la sortie secondaire"
-                        );
-                        None
-                    } else {
-                        warn!("[{name}] action secondaire inconnue '{action}' (seul 'trigger' est supporté)");
-                        None
-                    }
-                } else {
-                    match action.as_str() {
-                        "open" => Some(device::Command::Open),
-                        "close" => Some(device::Command::Close),
-                        "query" => Some(device::Command::Query),
-                        _ if FRONT_MONTANT.contains(&action.as_str()) => {
-                            Some(device::Command::Trigger)
-                        }
-                        _ if FRONT_DESCENDANT.contains(&action.as_str()) => {
-                            debug!("[{name}] front descendant '{action}' ignoré");
-                            None
-                        }
-                        other => {
-                            warn!("[{name}] action inconnue '{other}'");
-                            None
+                let message = String::from_utf8_lossy(&publish.payload);
+                match ordre::lire(
+                    &message,
+                    publish.retain,
+                    is_secondary,
+                    cfg.mqtt.ordre_date,
+                    now_epoch(),
+                ) {
+                    ordre::Lecture::Ordre(command) => {
+                        // Jamais d'attente ici : la file pleine (boîtier injoignable) bloquerait MQTT.
+                        if cmd_tx.try_send((command, Instant::now())).is_err() {
+                            warn!("[{name}] ordre {command:?} abandonné : boîtier injoignable");
                         }
                     }
-                };
-                if let Some(command) = command {
-                    let _ = cmd_tx.send(command).await;
+                    ordre::Lecture::Rien => debug!("[{name}] rien à faire pour '{message}'"),
+                    ordre::Lecture::Refus(raison) => {
+                        warn!("[{name}] ordre '{message}' ignoré : {raison}")
+                    }
                 }
             }
             Ok(_) => {}

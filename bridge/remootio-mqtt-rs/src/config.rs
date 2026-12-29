@@ -21,6 +21,9 @@ pub struct MqttConfig {
     pub port: u16,
     pub user: Option<String>,
     pub password: Option<String>,
+    /// N'accepter que les ordres datés (`{"action":…,"ts":…}`) : plus d'ordre en un mot.
+    #[serde(default)]
+    pub ordre_date: bool,
 }
 
 impl Default for MqttConfig {
@@ -30,6 +33,7 @@ impl Default for MqttConfig {
             port: default_mqtt_port(),
             user: None,
             password: None,
+            ordre_date: false,
         }
     }
 }

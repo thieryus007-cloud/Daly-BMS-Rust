@@ -157,8 +157,9 @@ image de 13:20 ».
 remplis :
 
 1. Le boîtier Remootio répond de nouveau (`availability` = `online`).
-2. Le pont `bridge/remootio-mqtt-rs` n'exécute que des ordres frais : il ignore tout message retenu, et
-   n'accepte qu'un ordre daté (`{"action":"trigger","ts":…}`) de moins de 10 s. Des tests le prouvent.
+2. Le pont `bridge/remootio-mqtt-rs` n'exécute que des ordres frais. **Fait** : il ignore tout message
+   retenu et tout ordre daté (`{"action":"trigger","ts":…}`) de plus de 10 s, tests à l'appui. **Reste** :
+   `[mqtt] ordre_date = true` dans sa configuration, pour refuser aussi les ordres sans date.
 3. Les sujets de commande sont contrôlés juste avant la mise en service.
 4. L'utilisateur a accepté, par écrit, d'ouvrir une porte depuis ces écrans, qui n'ont pas de mot de
    passe.

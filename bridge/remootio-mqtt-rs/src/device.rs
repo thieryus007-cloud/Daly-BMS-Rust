@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 
+use crate::ordre::VALIDITE;
 use crate::protocol::{self, EncryptedFrame};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,9 @@ pub enum Command {
     TriggerSecondary,
     Query,
 }
+
+/// Un ordre et l'instant où il a été reçu : il se périme dans la file.
+pub type Recu = (Command, Instant);
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -42,7 +46,7 @@ pub struct DeviceConfig {
 /// coupures, attend avant de retenter. Ne retourne jamais (sauf process kill).
 pub async fn run(
     cfg: DeviceConfig,
-    mut cmd_rx: mpsc::Receiver<Command>,
+    mut cmd_rx: mpsc::Receiver<Recu>,
     event_tx: mpsc::Sender<(String, Event)>,
 ) {
     loop {
@@ -58,7 +62,7 @@ pub async fn run(
 
 async fn run_once(
     cfg: &DeviceConfig,
-    cmd_rx: &mut mpsc::Receiver<Command>,
+    cmd_rx: &mut mpsc::Receiver<Recu>,
     event_tx: &mpsc::Sender<(String, Event)>,
 ) -> anyhow::Result<()> {
     let url = format!("ws://{}:8080/", cfg.ip);
@@ -128,8 +132,12 @@ async fn run_once(
                 }
                 write.send(Message::Text(r#"{"type":"PING"}"#.into())).await?;
             }
-            Some(cmd) = cmd_rx.recv() => {
+            Some((cmd, recu)) = cmd_rx.recv() => {
                 debug!("[{}] commande reçue: {:?}", cfg.name, cmd);
+                if recu.elapsed() > VALIDITE {
+                    warn!("[{}] commande {:?} ignorée : reçue il y a {} s", cfg.name, cmd, recu.elapsed().as_secs());
+                    continue;
+                }
                 if !authenticated {
                     warn!("[{}] commande {:?} ignorée : session non authentifiée", cfg.name, cmd);
                     continue;

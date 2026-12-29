@@ -26,6 +26,7 @@ même choix que `bridge/matter-toshiba-rs`) : zéro impact sur le build/CI de
   (frame `AUTH` → `CHALLENGE` → `sessionKey`), keepalive PING/PONG, réception
   des `StateChange`/réponses `QUERY`, envoi des commandes. Reconnexion
   automatique en boucle si la session tombe.
+- `src/ordre.rs` — lecture **pure** d'un ordre MQTT et contrôle de sa fraîcheur, avec ses tests.
 - `src/main.rs` — config TOML, client MQTT (`rumqttc`), routage des topics
   `.../set` et `.../secondary/set` vers le bon appareil, republication de
   l'état/disponibilité.
@@ -39,6 +40,16 @@ santuario/remootio/<name>/set                open | close | trigger | query   (c
 santuario/remootio/<name>/secondary/set      trigger                          (commande sortie 2, à publier)
 santuario/remootio/bridge/availability       online | offline   (LWT du pont lui-même)
 ```
+
+### Ordres frais seulement
+
+- Un message **retenu** par le serveur n'est jamais exécuté ; un message vide non plus.
+- Un ordre peut être daté : `{"action":"trigger","ts":<secondes Unix>}`. Il est refusé à plus de 10 s de
+  l'heure du pont, dans un sens comme dans l'autre.
+- `[mqtt] ordre_date = true` refuse en plus les ordres en un mot (`trigger`, `open`…). Par défaut : faux.
+- Un ordre reçu pendant que le boîtier est injoignable se périme en 10 s : il ne part pas au retour du
+  boîtier.
+- Chaque refus est au journal, avec sa raison.
 
 Voir `bridge/remootio-mqtt/README.md` §"Cette installation" pour la cartographie
 réelle sortie 1 (garage, `trigger`) / sortie 2 (gâche électrique, `trigger` sur
@@ -57,8 +68,8 @@ réelle sortie 1 (garage, `trigger`) / sortie 2 (gâche électrique, `trigger` s
 cargo test
 ```
 
-Couvre uniquement `protocol.rs` (chiffrement/déchiffrement/MAC/rebouclage
-d'`action id`) — aucune dépendance réseau, s'exécute sur n'importe quelle machine.
+Couvre `protocol.rs` (chiffrement/déchiffrement/MAC/rebouclage d'`action id`) et
+`ordre.rs` (messages retenus, dates, mots acceptés) — aucune dépendance réseau, s'exécute sur n'importe quelle machine.
 
 ## Installation / build
 

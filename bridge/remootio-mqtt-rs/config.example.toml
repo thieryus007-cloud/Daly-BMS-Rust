@@ -5,6 +5,7 @@
 [mqtt]
 host = "127.0.0.1"     # broker Mosquitto local du Pi5
 port = 1883
+# ordre_date = true    # n'accepter que {"action":"trigger","ts":<secondes Unix>} ; défaut = false
 # user     = "..."     # seulement si une ACL Mosquitto est activée
 # password = "..."
 
