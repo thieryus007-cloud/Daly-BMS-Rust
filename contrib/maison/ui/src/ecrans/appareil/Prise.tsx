@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Icone } from '../../composants/Icone';
 import { Interrupteur } from '../../composants/Interrupteur';
 import { Paires } from '../../composants/Listes';
+import { Pourquoi } from '../../composants/Pourquoi';
 import { Segments } from '../../composants/Segments';
 import { useBascule } from '../../composants/Tuile';
 import { useActives, useCommande, useMaintenant, usePoints, useSujet } from '../../crochets';
@@ -14,7 +15,7 @@ import { permis } from '../../presenter';
 import type { Objet } from '../../types';
 import { valeur } from '../energie/calculs';
 import { Automatismes, Echec, Partie } from './Communs';
-import { Pourquoi } from './Lampe';
+import { Empeche } from './Lampe';
 import { ecrire } from './valeurs';
 
 const watts = (v: number) => (v >= 1000 ? `${nombre(v / 1000, v % 1000 ? 1 : 0)} kW` : `${nombre(v, v % 1 ? 1 : 0)} W`);
@@ -49,9 +50,10 @@ export function Prise({ o, joignable }: { o: Objet; joignable: boolean }) {
       {o.protege ? <div className="note"><Icone nom="lock" />Reste toujours alimenté : se coupe à la prise elle-même.</div> : tableau ? <div className="note"><Icone nom="info" />Se commande au tableau électrique.</div> : (
         <div className="col" style={{ gap: 14 }}>
           <div className="ligne"><span className="fort">Marche</span><span className="pousse"><Interrupteur marche={a ? a.marche : lire('on')?.v === true} libelle={o.court} desactive={!a || a.desactive} surChoix={basculer} /></span></div>
-          <Echec objet={o.id} cles={['on']} /><Pourquoi joignable={joignable} actives={actives} />
+          <Echec objet={o.id} cles={['on']} /><Empeche joignable={joignable} actives={actives} />
         </div>
       )}
+      {!tableau && !o.protege && <Pourquoi o={o} relire={lire('on')?.ts ?? 0} />}
       <Consommation o={o} plus={plus} />
       {o.id === 'matter:3' && <Linge />}
       <Automatismes objet={o.id} />

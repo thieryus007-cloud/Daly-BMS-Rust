@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Choisir } from '../../composants/Choisir';
 import { Icone } from '../../composants/Icone';
 import { Paires } from '../../composants/Listes';
+import { Pourquoi } from '../../composants/Pourquoi';
 import { Silhouette } from '../../composants/Silhouette';
 import { Vide } from '../../composants/Vide';
 import { useSujet } from '../../crochets';
@@ -11,7 +12,7 @@ import { pageExistante } from '../../routes';
 import type { Objet } from '../../types';
 import { BALAYAGES, choisirMode, HORS_GEL, mention, MODES, NIVEAUX, POSITIONS, PREREGLAGES, RARES, sansConsigne, VENTILATIONS } from './reglages';
 import { Automatismes, Echec, Repli } from './Communs';
-import { Pourquoi } from './Lampe';
+import { Empeche } from './Lampe';
 import { CourbePiece } from './Temperature';
 import { useUnite } from './useUnite';
 
@@ -53,8 +54,9 @@ export function Clim({ o }: { o: Objet; joignable: boolean }) {
           <Choisir nom="Balayage" valeurs={BALAYAGES} actif={u.balayage} desactive={fige || !marche} surChoix={(v) => regler({ swing: v })} />
         </Rubrique>
         <Echec objet={o.id} cles={['reglage', 'suspension']} />
-        <Pourquoi joignable={u.en_ligne} actives={actives} />
+        <Empeche joignable={u.en_ligne} actives={actives} />
       </div>
+      <Pourquoi o={o} relire={Number(marche) + (u.consigne_c ?? 0) * 10 + (u.regle.suspendue ? 5000 : 0)} />
       <CourbePiece point={capteur ? `${capteur.id}/temperature_c` : `${o.id}/current_temp`} clim={o.id} bas={u.regle.relance_sous_c} haut={u.regle.arret_a_c} />
       <Paires liste={[['Dehors', temperature(exterieur)], u.unite_c === null || !capteur ? null : ['Sonde de l’unité', degres(u.unite_c)]]} />
       <Automatismes objet={o.id} />

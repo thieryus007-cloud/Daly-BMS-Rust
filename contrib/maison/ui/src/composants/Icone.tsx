@@ -1,12 +1,12 @@
 import {
-  Activity, BatteryCharging, BatteryLow, Bell, BellOff, CircleAlert, CircleDot, CircleQuestionMark, ChevronLeft, ChevronRight, Clock3, CloudOff, Coffee, Disc3, DoorClosed, Droplet, Download, Droplets, Ellipsis,
+  Activity, BatteryCharging, BatteryLow, Bell, BellOff, Check, CircleAlert, CircleDot, CircleQuestionMark, ChevronLeft, ChevronRight, Clock3, CloudOff, Coffee, Disc3, DoorClosed, Droplet, Download, Droplets, Ellipsis,
   ExternalLink, Fan, Flame, Footprints, Gauge, Hand, House, Info, Layers, Lightbulb, Lock, Minus, Moon, Music2, OctagonAlert, Pause, Play, Plug, Plus, Power, Refrigerator, RefreshCw, Search, Shield, SkipBack, SkipForward, Snowflake,
   Sun, Thermometer, TriangleAlert, Warehouse, WashingMachine, Wind, Workflow, X, Zap, type LucideIcon,
 } from 'lucide-react';
 
 /** Noms lucide utilisés par les écrans et par les documents du service (`icone`). */
 const ICONES = {
-  activity: Activity, 'battery-charging': BatteryCharging, 'battery-low': BatteryLow, bell: Bell, 'bell-off': BellOff, 'circle-alert': CircleAlert, 'circle-dot': CircleDot, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight,
+  activity: Activity, 'battery-charging': BatteryCharging, 'battery-low': BatteryLow, bell: Bell, 'bell-off': BellOff, check: Check, 'circle-alert': CircleAlert, 'circle-dot': CircleDot, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight,
   'clock-3': Clock3, 'cloud-off': CloudOff, coffee: Coffee, 'disc-3': Disc3, 'door-closed': DoorClosed, droplet: Droplet, download: Download, droplets: Droplets, ellipsis: Ellipsis, 'external-link': ExternalLink, fan: Fan,
   flame: Flame, footprints: Footprints, gauge: Gauge, hand: Hand, house: House, info: Info, layers: Layers, lightbulb: Lightbulb, lock: Lock, minus: Minus, moon: Moon, 'music-2': Music2, 'octagon-alert': OctagonAlert,
   pause: Pause, play: Play, plug: Plug, plus: Plus, power: Power, refrigerator: Refrigerator, 'refresh-cw': RefreshCw, search: Search, shield: Shield, 'skip-back': SkipBack, 'skip-forward': SkipForward, snowflake: Snowflake, sun: Sun, thermometer: Thermometer, 'triangle-alert': TriangleAlert,

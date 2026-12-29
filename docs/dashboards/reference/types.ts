@@ -104,6 +104,7 @@ export interface ATraiter {
   actions: ('acquitter' | 'sommeil' | 'reprendre' | 'normal')[]; // normal : « c'est habituel pour cet appareil »
   alarme: { regle: string; instance: string } | null;
   automatisme: string | null;
+  objet: string | null;       // appareil concerné : sa feuille s'ouvre
 }
 export interface Conseil { genre: 'lave_linge' | 'aerer'; lieu: string | null; titre: string; detail: string; pourquoi: string[]; fin_ts: number }
 
@@ -210,7 +211,10 @@ export interface Alarmes {
 }
 export interface Alarme {
   regle: string; instance: string; description: string; gravite: 'critique' | 'haute' | 'moyenne' | 'basse'; origine: string;
-  active: boolean; acquittee: boolean; depuis: number; valeur: Nombre;
+  active: boolean; acquittee: boolean; depuis: number;
+  mesure: string | null;      // « 84 mV »
+  sujet: string;              // ce qu'elle concerne : « Batterie 360 Ah », ou les étiquettes amont
+  objet: string | null;       // appareil reconnu
   sommeil: { silence: number; jusqu_ms: number; motif: string } | null; masquee_par: string | null;
 }
 
@@ -269,7 +273,8 @@ export interface Pourquoi {
 }
 export interface Evenement {
   id: string; ts: number; type: string; gravite: 'critique' | 'haute' | 'moyenne' | 'basse' | 'info';
-  objet: string | null; texte: string; par: string | null; // par : « page /dashboard/toshiba, Safari »
+  objet: string | null; texte: string; par: string | null; // par : « page Toshiba, Safari (macOS) »
+  duree_ms: Nombre;           // d'une alarme terminée
 }
 export interface EtatService {
   service: string; commit: string; demarre_ts: number; commandes: boolean; pages: number;

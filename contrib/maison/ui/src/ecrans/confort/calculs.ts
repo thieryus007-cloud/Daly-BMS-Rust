@@ -1,6 +1,6 @@
 /** Phrases de l'écran Confort et de l'eau chaude : fonctions pures (docs/dashboards/ecrans/04-confort.md). */
-import { heure, irradiance, nombre, pourcent } from '../../format';
-import type { Clim, Creneau, Eau, Nombre, Objet, Registre, Synthese } from '../../types';
+import { heure, nombre, pourcent } from '../../format';
+import type { Clim, Creneau, Nombre, Objet, Registre, Synthese } from '../../types';
 
 const PIECES = ['', 'Une pièce est', 'Deux pièces sont', 'Trois pièces sont'];
 const pieces = (n: number, quoi: string) => `${PIECES[n] ?? `${n} pièces sont`} ${quoi}${n > 1 ? 's' : ''}.`;
@@ -27,21 +27,6 @@ export const MODES_EAU: Record<string, [titre: string, sous: string]> = { VACATI
 export function creneauEau(c: Creneau | null, maintenant: number): string {
   if (!c) return 'Aucun prévu';
   return c.debut_ts <= maintenant ? `jusqu’à ${heure(c.fin_ts, maintenant)}` : `${heure(c.debut_ts, maintenant)} – ${heure(c.fin_ts, maintenant).replace(/^demain /, '')}`;
-}
-
-/** La raison de la règle en phrase ; une raison inconnue reste lisible telle quelle. */
-export function raisonEau(e: Eau, maintenant: number): string | null {
-  const r = e.raison?.trim();
-  if (!r) return null;
-  const autre = e.prochain && e.prochain.debut_ts > maintenant ? ` : ${creneauEau(e.prochain, maintenant)}` : '';
-  const phrases: Record<string, string> = {
-    'SOC bas': e.soc_min_pct === null ? 'Attend que la batterie se remplisse.' : `Attend que la batterie atteigne ${pourcent(e.soc_min_pct)}.`,
-    'irradiance faible': `Attend plus de soleil${e.irradiance_min_wm2 === null ? '' : ` (${irradiance(e.irradiance_min_wm2)} au moins)`}.`,
-    'cuve à température cible': 'L’eau est à la température voulue.', 'batterie en décharge': 'Attend que le soleil couvre la maison.', 'batterie pleine': 'La batterie est pleine : le soleil en trop chauffe l’eau.',
-    'conditions OK': 'Le soleil suffit : l’eau chauffe.', 'hors créneau du plan': `Le plan a choisi un autre moment${autre}.`, 'réseau connecté': 'Réseau électrique connecté : la chauffe attend.',
-    'données manquantes : mode conservé': 'Une mesure manque : dernier mode gardé.',
-  };
-  return phrases[r] ?? r[0].toUpperCase() + r.slice(1) + (/[.!?]$/.test(r) ? '' : '.');
 }
 
 /** Décision du budget en phrase : première lettre en capitale. */

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useHistorique, useMaintenant, useSujet } from '../crochets';
 import { Cuve } from '../dessins/Cuve';
-import { auPlus, creneauEau, MODES_EAU, raisonEau } from '../ecrans/confort/calculs';
+import { auPlus, creneauEau, MODES_EAU } from '../ecrans/confort/calculs';
 import { ABSENT, age, consigne, energie, heure, pourcent, puissance } from '../format';
 import { Lien } from '../routes';
 import { Carte } from './Carte';
@@ -18,7 +18,7 @@ export function EtatEau() {
   const max = useMemo(() => auPlus(d?.series[0]?.valeurs ?? []), [d]);
   if (!e) return <Silhouette hauteur={220} />;
   if (e.q === 'absente') return <Vide icone="cloud-off" texte="Le chauffe-eau n’a pas encore donné de nouvelles." />;
-  const raison = raisonEau(e, maintenant), chauffe = e.mode === 'HEAT_PUMP' || e.mode === 'TURBO', titre = e.mode ? MODES_EAU[e.mode][0] : 'Mode inconnu', vieille = e.lu_ts !== null && maintenant - e.lu_ts > RELU_MS;
+  const raison = e.raison, chauffe = e.mode === 'HEAT_PUMP' || e.mode === 'TURBO', titre = e.mode ? MODES_EAU[e.mode][0] : 'Mode inconnu', vieille = e.lu_ts !== null && maintenant - e.lu_ts > RELU_MS;
   return (
     <div className="eau">
       <Cuve temperature={e.temperature_c} cible={e.cible_c} />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { direct, useLien, useMaintenant, useSujet } from '../crochets';
 import { ECRANS, ecranDe, Lien, useRoute, type Ecran } from '../routes';
+import { useAnnonces } from './Alerte';
 import { BoutonTheme } from './BoutonTheme';
 import { Icone } from './Icone';
 
@@ -41,30 +42,30 @@ function Bandeau() {
 export function Cadre({ children }: { children: ReactNode }) {
   const { chemin } = useRoute(), actif = ecranDe(chemin);
   // Suivi par tout écran : la liaison existe donc partout, même sur une page sans donnée.
-  const alarmes = useSujet('alarmes')?.resume.a_traiter ?? 0;
-  const entree = (e: Ecran) => (
+  const resume = useSujet('alarmes')?.resume, alarmes = resume?.a_traiter ?? 0;
+  useAnnonces();
+  const entree = (e: Ecran, porteur: string) => (
     <Lien key={e.chemin} vers={e.chemin} aria-current={e === actif ? 'page' : undefined}>
       <Icone nom={e.icone} /><span>{e.titre}</span>
-      {alarmes > 0 && e === porteur && <b className="pastille-n" title={`${alarmes} à traiter`}>{alarmes}</b>}
+      {alarmes > 0 && e.chemin === porteur && <b className={resume!.critiques_a_traiter ? 'pastille-n critique' : 'pastille-n'} title={`${alarmes} à traiter`}>{alarmes}</b>}
     </Lien>
   );
-  // La pastille va à l'écran Alarmes, à défaut à l'Accueil qui les montre.
-  const porteur = ECRANS.find((e) => e.chemin === '/alarmes') ?? ECRANS[0];
+  // Sur un téléphone, l'écran Alarmes est rangé dans Plus : la pastille aussi.
   const bas = ECRANS.filter((e) => e.rail === 'bas');
   return (
     <div className="app">
       <a className="evite" href="#contenu">Aller au contenu</a>
       <nav className="rail" aria-label="Navigation principale">
         <Marque />
-        {ECRANS.filter((e) => e.rail === 'haut').map((e) => entree(e))}
+        {ECRANS.filter((e) => e.rail === 'haut').map((e) => entree(e, '/alarmes'))}
         <BoutonTheme classe="theme en-bas" />
-        {bas.map((e) => entree(e))}
+        {bas.map((e) => entree(e, '/alarmes'))}
       </nav>
       <div style={{ minWidth: 0 }}>
         <Bandeau />
         <main id="contenu" tabIndex={-1}>{children}</main>
       </div>
-      <nav className="bas" aria-label="Navigation">{ECRANS.filter((e) => e.barre).map((e) => entree(e))}</nav>
+      <nav className="bas" aria-label="Navigation">{ECRANS.filter((e) => e.barre).map((e) => entree(e, '/plus'))}</nav>
     </div>
   );
 }

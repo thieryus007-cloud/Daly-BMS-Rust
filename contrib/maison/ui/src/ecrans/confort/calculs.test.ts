@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import type { Clim, Eau, Registre, Synthese, UniteClim } from '../../types';
-import { auPlus, creneauEau, decisionBudget, humiditeEnMots, mesurees, phraseConfort, raisonEau } from './calculs';
+import type { Clim, Registre, Synthese, UniteClim } from '../../types';
+import { auPlus, creneauEau, decisionBudget, humiditeEnMots, mesurees, phraseConfort } from './calculs';
 
-const T = new Date(2026, 11, 27, 14).getTime(), H = 3600000, net = (t: string | null) => t?.replace(/[\u00a0\u202f]/g, ' ');
+const T = new Date(2026, 11, 27, 14).getTime(), H = 3600000;
 const unite = (id: string, plus: Partial<UniteClim> = {}, regle: Partial<UniteClim['regle']> = {}): UniteClim => ({
   id: `toshiba:Shorai-${id}`, lieu: `z${id}`, en_ligne: true, q: 'mesuree', marche: false, mode: 'off', consigne_c: 20, unite_c: 15, piece_c: 14.8, piece_source: 'Climat', preset: 'eco', niveau_pct: 50, ventilation: 'auto', balayage: 'off', autonettoyage: false, ...plus,
   regle: { pilotage: 'auto', texte: null, jusqua: '00:00', suspendue: null, delestee: false, relance_sous_c: 16, arret_a_c: 18, priorite: 1, ...regle },
@@ -24,22 +24,6 @@ test('phrase de l’écran : une ligne du tableau par cas', () => {
   expect(f([unite('31', { ...chaud, en_ligne: false })])).toBe('Aucun climatiseur en marche.');
 });
 
-const eau = (raison: string | null, plus: Partial<Eau> = {}): Eau => ({ q: 'mesuree', temperature_c: 37, cible_c: 45, mode: 'VACATION', puissance_w: 2, jour_kwh: 0.03, relais_ferme: true, lu_ts: T, raison, soc_min_pct: 95, irradiance_min_wm2: 200, plafond_c: 60, repli: false, prochain: null, ...plus });
-test('raison de l’eau : chaque ligne du tableau, puis une raison inconnue', () => {
-  const p = { debut_ts: T + 22 * H + H / 2, fin_ts: T + 24 * H }, f = (r: string | null, plus?: Partial<Eau>) => net(raisonEau(eau(r, plus), T));
-  expect(f('SOC bas')).toBe('Attend que la batterie atteigne 95 %.');
-  expect(f('SOC bas', { soc_min_pct: null })).toBe('Attend que la batterie se remplisse.');
-  expect(f('irradiance faible')).toBe('Attend plus de soleil (200 W/m² au moins).');
-  expect(f('cuve à température cible')).toBe('L’eau est à la température voulue.');
-  expect(f('batterie en décharge')).toBe('Attend que le soleil couvre la maison.');
-  expect(f('batterie pleine')).toBe('La batterie est pleine : le soleil en trop chauffe l’eau.');
-  expect(f('conditions OK')).toBe('Le soleil suffit : l’eau chauffe.');
-  expect(f('hors créneau du plan', { prochain: p })).toBe('Le plan a choisi un autre moment : demain 12:30 – 14:00.');
-  expect(f('hors créneau du plan')).toBe('Le plan a choisi un autre moment.');
-  expect(f('réseau connecté')).toBe('Réseau électrique connecté : la chauffe attend.');
-  expect(f('données manquantes : mode conservé')).toBe('Une mesure manque : dernier mode gardé.');
-  expect([f('nouvelle raison'), f(null)]).toEqual(['Nouvelle raison.', undefined]);
-});
 test('créneau, budget, humidité, maximum', () => {
   expect([creneauEau(null, T), creneauEau({ debut_ts: T - H, fin_ts: T + H / 4 }, T), creneauEau({ debut_ts: T + H, fin_ts: T + 2 * H }, T)]).toEqual(['Aucun prévu', 'jusqu’à 14:15', '15:00 – 16:00']);
   expect([decisionBudget('budget respecté'), decisionBudget(null)]).toEqual(['Budget respecté', null]);

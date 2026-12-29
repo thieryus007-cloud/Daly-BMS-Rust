@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Alerte } from './Alerte';
 import { BoutonTheme } from './BoutonTheme';
 
 /** Un seul par écran : il porte le `h1`. */
 export function Entete({ titre, phrase, droite, surtitre }: { titre: ReactNode; phrase?: ReactNode; droite?: ReactNode; surtitre?: ReactNode }) {
   return (
+    <>
     <header className="entete">
       <div>
         {surtitre && <div className="petit att">{surtitre}</div>}
@@ -13,5 +15,7 @@ export function Entete({ titre, phrase, droite, surtitre }: { titre: ReactNode; 
       {droite}
       <BoutonTheme classe="theme-tel tel-seul" />
     </header>
+    <Alerte />
+    </>
   );
 }

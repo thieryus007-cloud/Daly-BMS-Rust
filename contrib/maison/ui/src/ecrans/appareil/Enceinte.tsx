@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Glisse } from '../../composants/Glisse';
 import { Icone } from '../../composants/Icone';
+import { Pourquoi } from '../../composants/Pourquoi';
 import { Silhouette } from '../../composants/Silhouette';
 import { Vide } from '../../composants/Vide';
 import { useActives, useCommande, useMaintenant, useSujet } from '../../crochets';
@@ -8,7 +9,7 @@ import { nombre } from '../../format';
 import { pageExistante } from '../../routes';
 import type { Lecteur, Objet } from '../../types';
 import { Automatismes, Echec } from './Communs';
-import { Pourquoi } from './Lampe';
+import { Empeche } from './Lampe';
 
 const mss = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** Entre deux messages, la position avance seule, sans dépasser la fin. */
@@ -37,7 +38,8 @@ export function Enceinte({ o }: { o: Objet; joignable: boolean }) {
         <Glisse haut min={0} max={max} saut={1} grandSaut={3} valeur={v} libelle="Volume" dire={(x) => `${Math.round(x)} sur ${max}`} desactive={fige || l.volume === null} surChoix={regler} surGlisse={setGlisse} />
       </div>
       <Echec objet={o.id} cles={['lecture', 'piste', 'volume']} />
-      <Pourquoi joignable actives={actives} />
+      <Empeche joignable actives={actives} />
+      <Pourquoi o={o} relire={l.etat === 'lecture' ? 1 : 0} />
       <a className="lien" href={pageExistante(':8092/musique/')}>Bibliothèque et file d’attente<Icone nom="external-link" /></a>
       <Automatismes objet={o.id} />
     </>
