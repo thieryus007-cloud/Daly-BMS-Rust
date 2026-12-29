@@ -97,11 +97,15 @@ contrib/maison/
     direct.rs      (référence) flux vers les pages
     commandes.rs   (référence) traduction des commandes
     suivi.rs       envoi, relecture, journal des commandes
+    cameras.rs     dernière image, directs relayés (lot 9)
+    https.rs       adresse sécurisée (lot 10)
+    notifications.rs webpush.rs   alarmes critiques vers les téléphones (lot 10)
     preferences.rs base.rs web.rs
+  https/certificat.sh   go2rtc/
   ui/
     index.html  package.json  package-lock.json  tsconfig.json  vite.config.ts  contrat.json (engendré)
     scripts/       contrat.mjs budget.mjs
-    public/        manifest.webmanifest, icônes
+    public/        manifest.webmanifest, icônes, service-worker.js, hors-ligne.html, hors-ligne.js
     src/main.tsx  App.tsx  routes.ts  types.ts  direct.ts  commande.ts  crochets.ts  api.ts  format.ts
     src/styles/    jetons.css base.css structure.css composants.css ecrans.css
     src/composants/  src/dessins/  src/ecrans/
@@ -113,7 +117,8 @@ contrib/maison/
 `query`), `reqwest` 0.12 (`rustls-tls`, `json`, `stream`, sans défauts), `rumqttc` 0.25 (sans
 défauts), `rusqlite` 0.31 `bundled`, `tower-http` ≥ 0.6.8 (`fs`, `compression-gzip`,
 avec `tower` 0.5 `util`), `chrono` 0.4 (`clock`, `std`, `serde`), `serde`, `serde_json`, `toml` 0.8, `tracing`,
-`tracing-subscriber`, `anyhow`, `futures-util` 0.3, `socle = { path = "../../crates/socle" }`.
+`tracing-subscriber`, `anyhow`, `futures-util` 0.3, `tokio-rustls` 0.26, `rustls-pki-types` 1, `ring` 0.17, `base64` 0.22 (déjà
+amenés par `reqwest` : rien de plus à compiler), `socle = { path = "../../crates/socle" }`.
 `rust-version = "1.88"`, `[workspace]` vide, profil `release` de `contrib/musique/Cargo.toml`.
 
 **Interface** : `react` et `react-dom` 18.3.1, `echarts` 5.5.0 (chargé à la demande, lot 2),
@@ -132,6 +137,14 @@ argument ne contient que ce qui diffère (une table se complète, toute autre va
 [http]
 ecoute = "0.0.0.0:8100"
 ui = "/usr/local/share/santuario-maison/ui"
+
+[https]
+ecoute = ""                     # vide : pas en service ; "0.0.0.0:8443" sur le Pi5
+dossier = "/etc/santuario-maison/tls"   # autorite.crt, serveur.crt, serveur.key
+
+[notifications]
+contact = "mailto:maison@example.com"   # demandé par la norme ; jamais une vraie adresse
+hotes = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"]
 
 [donnees]
 fichier = "/var/lib/santuario-maison/maison.db"
@@ -425,6 +438,11 @@ Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taill
 | `GET /api/v1/maison/musique/pochette/{id}` | image d'un titre, relayée ; `id` entier, 4 Mo au plus, gardée une heure par le navigateur |
 | `GET /api/v1/maison/musique/{listes\|albums\|historique}` | lectures relayées (lot 6, ecrans/08-musique.md) |
 | `GET /api/v1/maison/cameras/{id}/{image\|direct}` | 05-cameras-portier.md (lot 9) |
+| `GET /api/v1/maison/https` | `{"port":8443,"expire":"2029-03-08","simple":8100}` ; `port` nul si l'adresse sécurisée n'est pas en service (lot 10) |
+| `GET /maison.crt` | certificat de l'autorité de la maison, public ; 404 sans adresse sécurisée |
+| `GET /api/v1/maison/notifications` | `{"cle":"…","appareils":[{"id","nom","cree_ts","recu_ts"}]}`, jamais l'adresse d'un abonnement |
+| `POST /api/v1/maison/notifications` | abonner ce navigateur : `{"point","p256dh","auth"}` ; douze appareils au plus |
+| `DELETE …/notifications/{id}`, `POST …/notifications/{id}/essai` | retirer un appareil ; lui envoyer un essai, un toutes les 5 s au plus |
 | `GET /socle/design-tokens.css`, `/socle/inter.woff2` | `socle::interface::{JETONS_CSS, POLICE_WOFF2}` |
 | `GET /assets/*` | fichiers hachés : `Cache-Control: public, max-age=31536000, immutable` |
 | tout autre `GET` sans extension | `index.html`, `Cache-Control: no-cache` |
@@ -446,6 +464,11 @@ Erreurs : toujours `{"erreur":"phrase en français"}`.
   le réseau local. Rien ne doit la rendre accessible d'Internet.
 - **Corps** : 32 Ko au plus. **Adresse d'une caméra ou d'un portier** : configuration du Pi5
   seulement, jamais dans une réponse, un journal ou le dépôt.
+- **Adresse sécurisée** (lot 10) : les mêmes routes en HTTPS sur 8443. Jamais d'en-tête HSTS : il vaut pour tout
+  l'hôte et obligerait les autres pages du Pi5 (`:8080`, `:8092`) à passer en HTTPS. Clé de l'autorité : lisible par
+  root seul ; l'autorité ne vaut que pour l'adresse et le nom du Pi5.
+- **Notifications** (lot 10) : le service n'écrit qu'aux services de notification de `[notifications] hotes`, en HTTPS ;
+  l'adresse d'un abonnement ne sort ni dans une réponse, ni dans un journal. Le contenu est chiffré pour l'appareil.
 - **Journaux** : ni corps de requête, ni identifiant matériel.
 - `index.html` n'a aucun script en ligne : tout vient de `/assets`.
 
@@ -562,6 +585,14 @@ sudo install -m 644 santuario-maison.service /etc/systemd/system/ && sudo system
 sudo systemctl enable --now santuario-maison
 ```
 
+**Adresse sécurisée** (lot 10), une fois, puis de nouveau avant l'échéance du certificat :
+
+```bash
+sudo sh certificat.sh /etc/santuario-maison/tls <adresse du Pi5> <nom du Pi5>.local
+# la première fois, dans /etc/santuario-maison/config.toml :  [https]  ecoute = "0.0.0.0:8443"
+sudo systemctl restart santuario-maison
+```
+
 Retour arrière complet : `sudo systemctl disable --now santuario-maison`. Rien d'autre ne dépend
 de lui.
 
@@ -589,7 +620,7 @@ binaire lit la nouvelle base.
 ## 17. Base de données
 
 ```sql
-PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA user_version = 1;
+PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA user_version = 2;
 CREATE TABLE energie_jour(            -- 02-donnees.md § 7
   jour TEXT NOT NULL,                 -- « 2026-12-26 », jour local
   cle  TEXT NOT NULL,                 -- « pv_kwh »
@@ -602,6 +633,11 @@ CREATE TABLE commande(
   par TEXT NOT NULL,                  -- « page /lumieres, 192.0.2.10, Firefox (Windows) »
   etat TEXT NOT NULL, message TEXT, delai_ms INTEGER);
 CREATE INDEX commande_ts ON commande(ts);
+CREATE TABLE abonnement(              -- notifications : un navigateur
+  id TEXT PRIMARY KEY, point TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, nom TEXT NOT NULL,
+  cree_ts INTEGER NOT NULL, recu_ts INTEGER) WITHOUT ROWID;
+CREATE TABLE annonce(                 -- alarmes critiques déjà annoncées, 30 jours
+  cle TEXT PRIMARY KEY, depuis INTEGER NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID;
 ```
 
 Une connexion, dans une tâche bloquante dédiée ; écritures regroupées ; purge des commandes chaque
@@ -615,6 +651,7 @@ il est en place. L'écran Historique exporte aussi les agrégats en CSV.
 - Publier sur `santuario/#`, ou s'abonner à `santuario/#` en entier.
 - Recalculer une règle, une alarme ou une prévision : reprendre celle du service qui la décide.
 - Ajouter une route qui relaie une adresse donnée par la page.
+- Envoyer l'en-tête HSTS, ou faire pointer une notification vers un hôte donné par la page.
 - Envoyer une commande « pour essayer » vers la vraie maison pendant le développement.
 - Redémarrer `matter-gateway`, `home-rules`, `daly-bms` ou `energy-manager`.
 - Mettre un texte ou un nombre d'exemple dans l'interface quand la donnée manque.

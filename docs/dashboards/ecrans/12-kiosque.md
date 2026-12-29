@@ -49,7 +49,7 @@ bandeau, et montre un à trois points selon la place. La batterie dit « pleine 
 1. Sur l'appareil à fixer, ouvrir `http://<adresse du Pi5>:8100/kiosque`, puis « Ouvrir » sous le profil voulu.
 2. « Plein écran » : bouton affiché tant que la page n'y est pas (l'API exige un geste).
 3. Empêcher la mise en veille **dans l'appareil** : sans HTTPS, une page ne peut pas garder l'écran
-   allumé. En HTTPS (lot 10), la page le demande d'elle-même (`navigator.wakeLock`).
+   allumé. Par l'adresse sécurisée (écran Téléphone), la page le demande d'elle-même (`navigator.wakeLock`).
 4. Tablette Android : épingler l'application, ou un navigateur de kiosque ; iPad : « Accès guidé ».
 5. Luminosité basse et chargeur sur une prise commandée limitent le marquage et l'usure de la batterie.
 

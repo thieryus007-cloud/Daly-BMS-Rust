@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Routes | `/plus` ; recherche : fenêtre sur tout écran |
+| Routes | `/plus`, `/telephone` ; recherche : fenêtre sur tout écran |
 | Sujets | `registre`, `automatismes`, `alarmes` |
 | Lots | 0 (thème, liens), 8 (recherche, kiosques, préférences), 10 (application installée, notifications) |
 
@@ -12,7 +12,7 @@
 
 | Groupe | Entrées |
 |---|---|
-| Écrans | Confort, Lumières, Musique, Alarmes (avec pastille), Automatismes, Appareils, Système, Écrans muraux |
+| Écrans | Confort, Lumières, Musique, Alarmes (avec pastille), Automatismes, Appareils, Système, Écrans muraux, Téléphone |
 | Cet écran | Thème (Automatique, Clair, Sombre) ; Favoris ; « Recharger » |
 | Pages existantes | § 2 |
 | À propos | version, « Liaison directe » ou « coupée », adresse du service |
@@ -74,23 +74,35 @@ Ctrl+K (Cmd+K sur Mac), `/` hors d'un champ, ou l'icône `search` de l'en-tête.
 - « Tirer pour recharger » du navigateur : laissé tel quel ; la page se remet à jour seule de toute
   façon.
 - **Ajouter à l'écran d'accueil** : `manifest.webmanifest` (nom « Maison », icônes 192 et 512 px,
-  `display: standalone`) et `apple-touch-icon` dès le lot 0 : l'icône ouvre l'écran. Installation complète,
-  hors ligne et notifications demandent HTTPS (lot 10).
+  `display: standalone`) et `apple-touch-icon` : l'icône ouvre l'écran. Page hors ligne et notifications demandent
+  l'adresse sécurisée (§ 5).
 
 ---
 
-## 5. Lot 10 : HTTPS local, application, notifications
+## 5. Adresse sécurisée, application, notifications
 
-| Étape | Contenu |
+Écran **Téléphone** (`/telephone`, dans Plus), trois cartes dans l'ordre à suivre. Il reconnaît l'appareil (iPhone,
+Android, ordinateur) et ne montre que ses étapes ; ce qui est fait se lit « Cet appareil l'utilise. », « Maison est
+installée sur cet appareil. », « Cet appareil est prévenu. ».
+
+| Élément | Contenu |
 |---|---|
-| Certificat | autorité locale propre à la maison (`mkcert` sur le PC), certificat pour `santuario.local` et l'adresse du Pi5 ; autorité installée sur chaque appareil ; clé privée seulement sur le Pi5 |
-| Service | seconde écoute `0.0.0.0:8443` (`axum-server`, `rustls`) ; 8100 reste ouvert |
-| Application | `service-worker.js` : garde la coquille (JS, CSS, police), **jamais les données** ; hors ligne : « Le Pi5 ne répond pas. » |
-| Notifications | Web Push (VAPID, clé privée sur le Pi5) ; abonnement par appareil ; envoi pour les alarmes critiques et l'appel au portier seulement ; Telegram reste en place |
-| Conséquence | le synoptique en iframe est bloqué depuis HTTPS : l'onglet n'offre que le lien |
+| Adresse | `https://<adresse du Pi5>:8443`, ou `pi5compute.local` ; `http://…:8100` reste ouvert et ne change pas |
+| Certificat | `contrib/maison/https/certificat.sh`, lancé sur le Pi5 : une autorité « Maison Santuario » (dix ans) et le certificat du Pi5 (800 jours : un iPhone refuse au-delà de 825). L'autorité ne vaut que pour l'adresse et le nom du Pi5 (`nameConstraints`) ; sa clé ne quitte pas le Pi5 |
+| Sur chaque appareil | télécharger `maison.crt` depuis l'écran, l'installer : geste de la personne, une fois par appareil |
+| Service | seconde écoute, `[https] ecoute = "0.0.0.0:8443"` (`https.rs`, `rustls`) ; sans certificat lisible, l'adresse simple marche quand même et le journal dit pourquoi |
+| Application | `service-worker.js` garde une seule page, « Le Pi5 ne répond pas. », **jamais une donnée** ; elle réessaie toutes les cinq secondes et rend l'écran demandé dès que le Pi5 répond. Hors de la maison, elle dit que c'est normal |
+| Notifications | Web Push : chiffré pour l'appareil (RFC 8291), signé par une clé créée sur le Pi5 (`notifications.cle`, à côté de la base) ; `webpush.rs`, `notifications.rs` |
+| Ce qui part | une alarme **critique** en cours, ni vue, ni en sommeil, ni masquée : une seule fois, même après un redémarrage ; revenue, pas avant 30 min. Trois essais (0, 10 et 60 s) ; gardée quatre heures pour un téléphone éteint. L'appel au portier s'y ajoutera au lot 11 |
+| Telegram | ne change pas : c'est le moteur d'alarmes qui l'envoie |
+| Synoptique | en HTTPS le navigateur bloque le cadre : l'onglet n'offre que le lien |
 
-L'envoi d'une notification passe par le service de push du fabricant du navigateur (Google, Apple,
-Mozilla) : contenu chiffré, mais hors du réseau local. À accepter par l'utilisateur avant le lot.
+L'envoi passe par le service de notification du fabricant du navigateur (Google, Apple, Microsoft, Mozilla) : contenu
+chiffré, mais hors du réseau local. Rien ne lui donne le nom ni l'adresse de l'utilisateur.
+
+**iPhone** : les notifications n'existent que pour l'application posée sur l'écran d'accueil (iOS 16.4 ou plus).
+**Refaire le certificat** avant son échéance, dite sur l'écran : relancer `certificat.sh`, puis redémarrer
+`santuario-maison` ; les téléphones n'ont rien à refaire.
 
 ---
 
@@ -102,3 +114,5 @@ Mozilla) : contenu chiffré, mais hors du réseau local. À accepter par l'utili
    choix vaut pour toutes (essai `theme`).
 3. iPhone et Android réels, en portrait : barre du bas jamais couverte, aucun zoom involontaire.
 4. Tous les liens du § 2 répondent (contrôle automatique : code 200).
+5. Adresse sécurisée, abonnement, alarme critique, page hors ligne : essais `https` et `telephone` du banc. Sur un
+   iPhone et un Android réels : cadenas sans avertissement, essai reçu écran éteint.

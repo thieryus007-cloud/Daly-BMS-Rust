@@ -1,7 +1,7 @@
 # santuario-maison
 
 Tableaux de bord de la maison : un service qui réunit ce que `daly-bms-server`, `home-rules` et
-`energy-manager` publient déjà, et l'interface qui l'affiche. Port 8100.
+`energy-manager` publient déjà, et l'interface qui l'affiche. Port 8100 ; 8443 en HTTPS, pour les téléphones.
 
 - Plan et avancement : [docs/PLAN-dashboards-maison.md](../../docs/PLAN-dashboards-maison.md)
 - Architecture, contrat, construction, installation, retour arrière :

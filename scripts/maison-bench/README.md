@@ -16,6 +16,10 @@ ou reconnaît, événements et traces de décision. `traces`, `evenements`, `reg
 enregistrés une fois, dans `calme`, adresses et noms retirés ; `enregistrer.mjs` ne les renouvelle pas. Il en va de
 même de `moniteur`, `ble` et `memoire`.
 
+`pousse.mjs` est un service de notification et un téléphone : il contrôle la signature et déchiffre avec la bibliothèque
+de Node, sans rien partager avec le service.
+
 Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en service), `duree` (60 s à défaut) et
-`cameras` : autant de caméras dessinées par `cameras.mjs`, avec leur relais ; aucune vraie image dans le dépôt.
+`cameras` : autant de caméras dessinées par `cameras.mjs`, avec leur relais ; aucune vraie image dans le dépôt. `preparer(port)` rend ce qu'il lui
+faut avant le service et sa `configuration`. `CAPTURES=<dossier>` garde les images des essais qui en font.
 `amont.panne({ source })` coupe un service, `amont.panne({ chemin })` une seule route.

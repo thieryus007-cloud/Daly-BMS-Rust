@@ -321,12 +321,14 @@ au réseau ; 3. une caméra mise à jour (PowerShell), 24 h d'essai : images re�
 ## 15. Lot 10 — HTTPS local, application, notifications
 
 **Demande** : accord pour installer une autorité de certification sur chaque appareil, et pour le passage
-des notifications par le service du navigateur.
+des notifications par le service du navigateur (donné le 28/12/2026).
 
 **Lire** : ecrans/13-plus-recherche-telephone.md § 5 ; 01 § 12.
 
 **Fini quand** : cadenas valide sur les téléphones de la maison ; installation « Maison » hors ligne
 lisible (« Le Pi5 ne répond pas. ») ; une notification d'essai reçue ; `http://…:8100` inchangé.
+
+**Reste, sur chaque téléphone** : ouvrir `http://<adresse du Pi5>:8100/telephone` et suivre les trois cartes.
 
 ---
 
