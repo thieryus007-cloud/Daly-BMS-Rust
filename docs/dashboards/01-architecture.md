@@ -417,7 +417,7 @@ masqués, kiosques). Le thème et le dernier onglet d'une page restent dans le n
 | `intermittents` | objets dont l'absence est habituelle (s'ajoute à la configuration) | 100 |
 | `pieces` | `{"etage-3":["etage-3-cuisine",…]}` | zones connues |
 | `kiosque` | `{"salon":{…}}` (ecrans/12-kiosque.md § 6) | 3 profils |
-| `cameras` | `{"coupees":false}` (05-cameras-portier.md § 9) | — |
+| `cameras` | `{"coupees":false,"angles":{"cam-1":90}}` ; angles de 45 en 45, de 0 à 315 (05-cameras-portier.md § 5 et 9) | — |
 
 L'interface n'en garde qu'une copie par page, relue à chaque écran. En cas de 409 : « C’est habituel » et les réglages
 d'une feuille refont le geste sur la valeur relue ; les favoris et les écrans muraux la montrent et le disent.

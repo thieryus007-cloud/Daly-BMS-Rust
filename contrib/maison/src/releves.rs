@@ -185,7 +185,10 @@ impl Maison {
 
     /// « Couper les caméras » : plus aucune image n'est demandée, montrée ni gardée.
     pub fn cameras_coupees(&self) -> bool {
-        self.amonts.read().unwrap().preferences.get("cameras").is_some_and(|p| p.valeur["coupees"] == true)
+        self.choix_cameras()["coupees"] == true
+    }
+    pub fn choix_cameras(&self) -> serde_json::Value {
+        self.amonts.read().unwrap().preferences.get("cameras").map(|p| p.valeur.clone()).unwrap_or_default()
     }
 
     /// Reconstruit un sujet et l'envoie s'il a changé.
@@ -197,7 +200,7 @@ impl Maison {
                 self.magasin.poser_points(ts, p);
             }
         } else if s == "cameras" {
-            self.magasin.poser_document(s, ts, &self.cameras.construire(&self.config, self.cameras_coupees()));
+            self.magasin.poser_document(s, ts, &self.cameras.construire(&self.config, &self.choix_cameras()));
         } else if let Some(d) = sujets::construire(s, &a, &self.config, ts) {
             self.magasin.poser_document(s, ts, &d);
         }

@@ -112,6 +112,7 @@ flux = "cam-1"                       # nom dans go2rtc
 | `image_ts` | heure de la dernière image |
 | `coupee` | « Couper les caméras » : tous les écrans le savent aussitôt |
 | `ecrans` | écrans qui regardent le direct |
+| `angle` | orientation choisie dans la fiche de la caméra : 0, 45, 90… 315, sens des aiguilles d'une montre |
 | `direct` | `mjpeg` pour les XIAO ; `webrtc` pour une source H.264 |
 
 | Route | Réponse |
@@ -134,10 +135,17 @@ flux = "cam-1"                       # nom dans go2rtc
 |---|---|
 | Sécurité | grille (ecrans/07-securite.md § 8) ; « Mur d’images » : plein écran, images seules |
 | Pièce ou extérieur | la caméra de la zone |
-| Kiosque `entree` | s'il n'y a rien à traiter, une image toutes les 10 s : celle du portier, sinon la première ; jamais de direct permanent |
+| Kiosque `entree` | s'il n'y a rien à traiter, une image toutes les 10 s : celle du portier, sinon la première qui a un `lieu` ; jamais de direct permanent |
 | Accueil | rien : une image de caméra n'y répond à aucune question |
 
 `<img src="/api/v1/maison/cameras/cam-1/image?t=<image_ts>">` : l'image change quand `image_ts` change.
+**Orientation** : dans la fiche de la caméra, deux boutons tournent l'image de 45° à gauche ou à droite, « Remettre droite » la
+remet à 0. Le choix vaut pour tous les écrans (préférence `cameras`, champ `angles`) et pour la vignette, le direct et le mur
+d'images. L'image est réduite pour tenir entière dans son cadre de 4 par 3 : la page tourne l'image, la caméra ne change pas.
+
+**Caméra en essai** : une `[[camera]]` sans `lieu` se montre dans Sécurité seulement, jamais dans une pièce ni sur l'écran
+mural de l'entrée.
+
 En grand : `?camera=cam-1`, sur n'importe quel écran. Direct : `<img src="…/direct">`, dont l'adresse est vidée
 avant de le retirer du document : sans cela, le navigateur garde parfois la connexion. Texte de remplacement : « Caméra 1,
 image de 13:20 ».
@@ -250,5 +258,7 @@ sequenceDiagram
 3. Troisième direct refusé avec son message ; caméra coupée : « Pas d’image depuis… ».
 4. go2rtc injoignable depuis un autre appareil du réseau (port 1984 fermé).
 5. Processeur du Pi5 avec 2 directs : moins de 10 % d'un cœur au total.
-6. Appel : affiché en moins de 2 s sur trois écrans ; « Ignorer » le ferme partout ; un jeton faux est
+6. Orientation changée sur un écran : les autres suivent sans recharger, l'image ne dépasse jamais de son cadre, et couper
+   puis rétablir les caméras la garde.
+7. Appel : affiché en moins de 2 s sur trois écrans ; « Ignorer » le ferme partout ; un jeton faux est
    refusé ; la gâche ne s'ouvre qu'au bout du geste.

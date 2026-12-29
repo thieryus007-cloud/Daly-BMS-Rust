@@ -47,15 +47,16 @@ impl Cameras {
         Ok(Self { http, vues: Mutex::new(c.camera.iter().map(|x| (x.id.clone(), Vue::default())).collect()) })
     }
 
-    /// Sujet `cameras`.
-    pub fn construire(&self, c: &Config, coupees: bool) -> Value {
+    /// Sujet `cameras`. `choix` : la préférence de même nom, pour que tous les écrans suivent aussitôt.
+    pub fn construire(&self, c: &Config, choix: &Value) -> Value {
+        let coupees = choix["coupees"] == true;
         let vues = self.vues.lock().unwrap();
         c.camera.iter().map(|x| {
             let v = &vues[&x.id];
             let image = v.image.as_ref().filter(|_| !coupees);
             json!({
                 "id": x.id, "nom": x.nom, "lieu": x.lieu, "coupee": coupees, "en_ligne": image.is_some() && v.echecs < ECHECS, "image_ts": image.map(|i| i.1),
-                "direct": x.flux.as_ref().map(|_| "mjpeg"), "ecrans": v.ecrans, "portier": x.portier, "parole": x.parole, "gache": x.gache,
+                "direct": x.flux.as_ref().map(|_| "mjpeg"), "ecrans": v.ecrans, "angle": choix["angles"][&x.id].as_i64().unwrap_or(0), "portier": x.portier, "parole": x.parole, "gache": x.gache,
             })
         }).collect()
     }
@@ -227,7 +228,7 @@ mod tests {
     async fn images_directs_et_coupure() {
         static OUVERTS: AtomicUsize = AtomicUsize::new(0);
         let (m, r) = maison(&OUVERTS).await;
-        let doc = || m.cameras.construire(&m.config, m.cameras_coupees());
+        let doc = || m.cameras.construire(&m.config, &m.choix_cameras());
         assert_eq!((demander(&r, "/cam-1/image").await.status().as_u16(), demander(&r, "/autre/image").await.status().as_u16()), (503, 404), "rien encore ; caméra inconnue");
         assert!(!doc().to_string().contains("127.0.0.1"), "aucune adresse vers les pages");
 
@@ -247,7 +248,8 @@ mod tests {
         assert_eq!(doc()[0]["ecrans"], 0, "la place est rendue dès que l'écran part");
 
         // Couper : plus d'image, et le direct ouvert s'arrête.
-        m.poser_preferences([("cameras".to_string(), crate::preferences::Preference { version: 1, valeur: json!({"coupees": true}) })].into());
+        m.poser_preferences([("cameras".to_string(), crate::preferences::Preference { version: 1, valeur: json!({"coupees": true, "angles": {"cam-1": 135}}) })].into());
+        assert_eq!((&doc()[0]["angle"], &doc()[1]["angle"]), (&json!(135), &json!(0)));
         assert_eq!((demander(&r, "/cam-1/image").await.status().as_u16(), demander(&r, "/cam-1/direct").await.status().as_u16()), (503, 503));
         tokio::time::timeout(Duration::from_secs(2), axum::body::to_bytes(c.into_body(), usize::MAX)).await.expect("direct arrêté").unwrap();
         assert_eq!((&doc()[1]["ecrans"], &doc()[0]["en_ligne"], &doc()[0]["image_ts"]), (&json!(0), &json!(false), &Value::Null));
@@ -261,7 +263,7 @@ mod tests {
         let m = Maison::nouvelle(c, Base::memoire()).await.unwrap();
         let r = Router::new().route("/{id}/direct", get(direct)).with_state(m.clone());
         assert_eq!(demander(&r, "/cam-1/direct").await.status(), 502);
-        assert_eq!(m.cameras.construire(&m.config, false)[0]["ecrans"], 0);
+        assert_eq!(m.cameras.construire(&m.config, &Value::Null)[0]["ecrans"], 0);
         let e = m.cameras.demander("http://127.0.0.1:9/").await.unwrap_err();
         assert!(!e.contains("127.0.0.1"), "l'adresse ne va pas dans le journal : {e}");
     }

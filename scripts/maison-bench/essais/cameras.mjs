@@ -32,6 +32,15 @@ export default async ({ cam, service, ouvrir, texte, assert, dire, pause }) => {
   const lente = deux[1]; await lente.evaluateOnNewDocument(() => { const s = window.setTimeout; window.setTimeout = (f, ms, ...x) => s(f, ms === 300000 ? 1500 : ms, ...x); });
   await lente.reload(); await texte(lente, 'Toujours là'); await tenir('direct arrêté', () => cam.directs(2) === 0); await lente.evaluate(() => [...document.querySelectorAll('.feuille .btn')].find(x => x.textContent === 'Continuer').click()); await tenir('direct continué', () => cam.directs(2) === 1); await lente.close();
 
+  // Orientation : réglée sur un écran, vue sur les autres sans recharger, et l'image tient toujours dans son cadre.
+  const fiche = await ouvrir('/securite?camera=cam-2', { isole: true, largeur: 390 }); await texte(fiche, 'Orientation'); await page.evaluate(() => { window.__meme = 1; });
+  const tenue = p => p.$$eval('.camera', l => l.filter(f => f.querySelector('img')).map(f => { const a = f.getBoundingClientRect(), b = f.querySelector('img').getBoundingClientRect(); return Math.max(a.left - b.left, b.right - a.right, a.top - b.top, b.bottom - a.bottom); }).reduce((x, y) => Math.max(x, y), -1e9));
+  const vers = (p, a) => p.waitForFunction(a => [...document.querySelectorAll('.camera')].some(f => f.style.getPropertyValue('--r') === a), { timeout: 5000 }, a), droite = '[aria-label="Tourner de 45° vers la droite"]';
+  await fiche.click(droite); const t0 = Date.now(); await vers(page, '45deg'); dire(`orientation vue sur l'autre écran en ${Date.now() - t0} ms`); assert.ok(await tenue(page) < 1 && await tenue(fiche) < 1, 'image tournée hors de son cadre');
+  await fiche.evaluate(s => { const b = document.querySelector(s); b.click(); b.click(); }, droite); await vers(page, '135deg'); await texte(fiche, '135°'); assert.ok(await tenue(page) < 1 && await tenue(fiche) < 1);
+  await fiche.click('[aria-label="Tourner de 45° vers la gauche"]'); await vers(page, '90deg'); assert.ok(await tenue(fiche) < 1); assert.equal(await page.evaluate(() => window.__meme), 1, 'page rechargée');
+  assert.deepEqual((await sujet()).map(c => c.angle), [0, 90, 0, 0]); assert.equal(await fiche.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await fiche.close();
+
   // Mur d'images, pièce, écran de l'entrée.
   await page.evaluate(() => [...document.querySelectorAll('button')].find(x => /Mur d’images/.test(x.textContent)).click()); await page.waitForFunction(() => document.querySelectorAll('.mur-c .camera').length === 4); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.mur-c'));
   const piece = await ouvrir('/pieces/jardin-4', { isole: true }); await texte(piece, 'Caméra 1'); await piece.goto(`${service.base}/kiosque/entree`); await piece.waitForFunction(() => document.querySelector('.camera-k img')?.naturalWidth === 800); assert.equal(cam.directs(1), 0, 'jamais de direct sur un écran mural'); await piece.close();
@@ -41,4 +50,5 @@ export default async ({ cam, service, ouvrir, texte, assert, dire, pause }) => {
   await page.click('[role=switch][aria-label="Couper les caméras"]'); await texte(page, 'aucune image n’est prise'); await texte(vues[2], 'Les caméras sont coupées'); await tenir('directs coupés', () => cam.directs(3) === 0); await pause(700);
   const n = [1, 2, 3].map(cam.demandes); await pause(11500); assert.deepEqual([1, 2, 3].map(cam.demandes), n, 'aucune demande une fois coupées'); assert.equal((await fetch(`${service.base}/api/v1/maison/cameras/cam-1/image`)).status, 503);
   await page.click('[role=switch][aria-label="Couper les caméras"]'); await page.waitForFunction(() => document.querySelectorAll('.cameras img').length >= 3);
+  assert.equal((await sujet())[1].angle, 90, 'la coupure garde les orientations');
 };

@@ -57,6 +57,11 @@ fn identifiant(x: &str) -> bool {
     !x.is_empty() && x.len() <= 64 && x.chars().all(|c| c.is_ascii_alphanumeric() || ":-_.".contains(c))
 }
 
+/// Orientation de chaque caméra : 0, 45, 90… 315.
+fn angles(v: &Value) -> bool {
+    v.as_object().is_some_and(|m| m.len() <= 16 && m.iter().all(|(id, a)| identifiant(id) && a.as_i64().is_some_and(|a| (0..360).contains(&a) && a % 45 == 0)))
+}
+
 /// Message si la valeur n'a pas la forme attendue pour cette clé.
 pub fn controler(cle: &str, v: &Value) -> Result<(), String> {
     let ids = |v: &Value, max: usize| match v.as_array() {
@@ -83,8 +88,8 @@ pub fn controler(cle: &str, v: &Value) -> Result<(), String> {
             _ => Err("trois profils au plus".into()),
         },
         "cameras" => match v.as_object() {
-            Some(m) if m.len() == 1 && m.get("coupees").is_some_and(Value::is_boolean) => Ok(()),
-            _ => Err("« coupees » attendu, vrai ou faux".into()),
+            Some(m) if m.keys().all(|k| k == "coupees" || k == "angles") && m.get("coupees").is_some_and(Value::is_boolean) && m.get("angles").is_none_or(angles) => Ok(()),
+            _ => Err("« coupees », vrai ou faux, et des angles de 45° en 45° attendus".into()),
         },
         _ => Err(format!("préférence inconnue : {cle}")),
     }
@@ -107,10 +112,10 @@ mod tests {
 
     #[test]
     fn formes_acceptees() {
-        for (k, v) in [("favoris", json!(["toshiba:Shorai-32"])), ("courts", json!({"matter:2": "Lit"})), ("pieces", json!({"etage-3": ["etage-3-cuisine"]})), ("kiosque", json!({"salon": {}})), ("cameras", json!({"coupees": true}))] {
+        for (k, v) in [("favoris", json!(["toshiba:Shorai-32"])), ("courts", json!({"matter:2": "Lit"})), ("pieces", json!({"etage-3": ["etage-3-cuisine"]})), ("kiosque", json!({"salon": {}})), ("cameras", json!({"coupees": true})), ("cameras", json!({"coupees": false, "angles": {"cam-3": 315}}))] {
             assert_eq!(controler(k, &v), Ok(()), "{k}");
         }
-        for (k, v) in [("favoris", json!([1])), ("favoris", json!(["a", "b", "c", "d", "e", "f", "g", "h", "i"])), ("favoris", json!(["<b>"])), ("courts", json!({"matter:2": "Un nom beaucoup trop long"})), ("autre", json!(1)), ("kiosque", json!([]))] {
+        for (k, v) in [("favoris", json!([1])), ("favoris", json!(["a", "b", "c", "d", "e", "f", "g", "h", "i"])), ("favoris", json!(["<b>"])), ("courts", json!({"matter:2": "Un nom beaucoup trop long"})), ("autre", json!(1)), ("kiosque", json!([])), ("cameras", json!({"angles": {}})), ("cameras", json!({"coupees": false, "angles": {"cam-3": 30}})), ("cameras", json!({"coupees": false, "angles": {"cam-3": 360}})), ("cameras", json!({"coupees": false, "x": 1}))] {
             assert!(controler(k, &v).is_err(), "{k} {v}");
         }
     }

@@ -243,7 +243,7 @@ export interface Appel { id: number; ts: number; camera: string; nom: string; et
 
 export interface Camera {
   id: string; nom: string; lieu: string | null; en_ligne: boolean; image_ts: Instant; coupee: boolean; // `coupee` : l'utilisateur a coupé les caméras
-  direct: 'mjpeg' | 'webrtc' | null; ecrans: number; portier: boolean; parole: boolean; gache: boolean; // `ecrans` : ceux qui regardent le direct
+  direct: 'mjpeg' | 'webrtc' | null; ecrans: number; angle: number; portier: boolean; parole: boolean; gache: boolean; // `ecrans` : ceux qui regardent le direct ; `angle` : 0, 45… 315, sens des aiguilles d'une montre
 }
 
 export interface Systeme {

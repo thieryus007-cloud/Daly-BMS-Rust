@@ -106,6 +106,7 @@ En tête de l'écran : une caméra par case, quatre de front à partir de 1 200 
 
 - Case : image, nom, « il y a 4 s ». Appui : la caméra en grand, en direct ; un seul direct à la fois par
   écran, coupé quand la page est cachée.
+- Fiche de la caméra : le direct, puis « Orientation » (45° à gauche, 45° à droite, « Remettre droite »), pour tous les écrans.
 - Aucune caméra configurée : la carte n'existe pas.
 - Caméra muette : dernière image atténuée, « Pas d’image depuis 18:04 ».
 - « Aucun enregistrement. » écrit sous la grille : c'est un choix, il se dit.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icone } from '../../composants/Icone';
 import { useMaintenant } from '../../crochets';
 import type { Camera } from '../../types';
-import { adresseImage, enDirect, etatImage, texteImage } from './calculs';
+import { adresseImage, enDirect, etatImage, pose, texteImage } from './calculs';
 
 const PAUSE_MS = 300000;
 type Etat = 'attente' | 'direct' | 'demander' | 'refus';
@@ -25,7 +25,7 @@ export function Direct({ c }: { c: Camera }) {
   const reprendre = () => { setEtat('attente'); setTour((n) => n + 1); };
   return (
     <div className="grand-c">
-      <figure className={`camera${etat === 'direct' || c.en_ligne ? '' : ' muette'}`}>
+      <figure className={`camera${etat === 'direct' || c.en_ligne ? '' : ' muette'}`} style={pose(c.angle)}>
         {src ? <img src={src} alt={texteImage(c, maintenant)} width={800} height={600} /> : <span className="vide-c"><Icone nom="cctv" /></span>}
         {ouvert && <img key={tour} ref={poser} className="vif" src={`${adresse}?t=${tour}`} alt="" style={{ opacity: etat === 'direct' ? 1 : 0 }} onLoad={() => setEtat('direct')} onError={() => void rater()} />}
         {etat === 'direct' && ouvert ? <span className="direct-c">{enDirect(Math.max(1, c.ecrans))}</span> : <figcaption><span /><span className="tab">{etatImage(c, maintenant)}</span></figcaption>}
