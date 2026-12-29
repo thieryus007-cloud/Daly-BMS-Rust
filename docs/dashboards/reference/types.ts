@@ -28,6 +28,7 @@ export interface Sujets {
   acces: Acces;
   cameras: Camera[];
   systeme: Systeme;
+  meteo: Meteo;
 }
 export type Sujet = keyof Sujets;
 
@@ -254,6 +255,22 @@ export interface Systeme {
 }
 /** `inconnu` : on ne le voit qu'à travers un service muet. */
 export type EtatVie = 'repond' | 'muet' | 'inconnu';
+
+// ── Météo ───────────────────────────────────────────────────────────────────────────────
+
+/** Prévisions d'OpenWeatherMap (ecrans/14-meteo.md) ; `estimee` : un modèle, jamais une mesure d'ici. */
+export interface Meteo {
+  etat: 'ok' | 'attente' | 'sans_cle' | 'sans_position' | 'cle_refusee' | 'muette'; q: Qualite; ts: Instant; phrase: string | null; // `ts` : dernière réponse
+  maintenant: {
+    temperature_c: Nombre; ressenti_c: Nombre; humidite_pct: Nombre; rosee_c: Nombre; pression_hpa: Nombre; vent_kmh: Nombre; rafale_kmh: Nombre; vent_deg: Nombre;
+    nuages_pct: Nombre; uv: Nombre; visibilite_m: Nombre; pluie_mm_h: Nombre; ciel: Ciel; texte: string; nuit: boolean; lever_ts: Instant; coucher_ts: Instant;
+  } | null;
+  pas_h: number; heures: MeteoHeure[]; jours: MeteoJour[];                 // pas_h : 1, ou 3 avec la formule gratuite
+  alertes: { titre: string; emetteur: string; debut_ts: number; fin_ts: number; texte: string }[];
+}
+export type Ciel = 'clair' | 'eclaircies' | 'couvert' | 'brume' | 'bruine' | 'pluie' | 'neige' | 'orage';
+export interface MeteoHeure { ts: number; temperature_c: Nombre; pluie_pct: Nombre; pluie_mm: Nombre; vent_kmh: Nombre; ciel: Ciel; nuit: boolean } // début de l'heure
+export interface MeteoJour { jour: string; min_c: Nombre; max_c: Nombre; pluie_pct: Nombre; pluie_mm: Nombre; vent_kmh: Nombre; ciel: Ciel; texte: string }
 
 // ── Réponses des autres routes (01-architecture.md § 9 à 11) ────────────────────────────
 

@@ -335,12 +335,20 @@ lisible (« Le Pi5 ne répond pas. ») ; une notification d'essai reçue ; `http
 
 ## 16. Lot 11 — Portier vidéo
 
-**Demande** : appareil acheté (05 § 7) et installé ; lots 9 et 10 faits ; accord écrit pour la gâche.
+**Matériel** : UniFi G6 Pro Entry et Door Hub Mini, attendus à la mi-janvier 2027.
+
+**Demande** : la préparation de 05 § 7 faite ; accord écrit pour l'ouverture (étape 11.3 seulement).
 
 **Lire** : 05 § 6 à 10 ; ecrans/07-securite.md § 8. Maquette : `E.appel`.
 
-**Fini quand** : 05 § 10, point 7 ; un appel manqué laisse une image et une ligne au journal ; couper le
-portier du réseau n'empêche rien d'autre.
+| Étape | Contenu | Fini quand |
+|---|---|---|
+| 11.1 Voir | `[unifi]`, client Protect et Access en lecture, caméra dans Sécurité (WebRTC), position de la porte | direct en moins de 2 s ; porte ouverte à la main : l'écran le dit en moins de 3 s |
+| 11.2 Sonner | événements, fenêtre d'appel, image au journal, Telegram, notification du téléphone | 05 § 10, point 7 ; un appel manqué laisse une image et une ligne au journal |
+| 11.3 Ouvrir | `Verrou` vers le Door Hub Mini | 05 § 10, points 8 et 9 |
+| 11.4 Parler | son du portier, puis micro si l'essai de 05 § 8 réussit | une phrase entendue dans les deux sens, ou la limite écrite à l'écran |
+
+Chaque étape s'installe seule. À chacune : couper le portier ou la console du réseau n'empêche rien d'autre.
 
 ---
 
@@ -356,3 +364,15 @@ qu'elle existe), résumé mensuel (« Le meilleur jour », « Le jour le plus go
 
 **Fini quand** : la somme des mois égale la somme des jours à 0,1 kWh près ; un mois incomplet le dit
 (« 18 jours sur 31 »).
+
+---
+
+## 18. Lot 13 — Météo
+
+**Demande** : une clé OpenWeatherMap, posée par l'utilisateur dans un fichier du Pi5.
+
+**Lire** : ecrans/14-meteo.md.
+
+**Fichiers** : `src/meteo.rs`, `src/sujets/meteo.rs`, `ui/src/ecrans/Meteo.tsx` ; banc `meteo.mjs` et `essais/meteo.mjs`.
+
+**Fini quand** : les cinq points de ecrans/14-meteo.md § 3.

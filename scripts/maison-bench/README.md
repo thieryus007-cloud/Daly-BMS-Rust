@@ -20,6 +20,7 @@ même de `moniteur`, `ble` et `memoire`.
 de Node, sans rien partager avec le service.
 
 Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en service), `duree` (60 s à défaut) et
+`meteo` : un OpenWeatherMap inventé (`meteo.mjs`), aux deux formules ; la clé d'essai ne doit jamais ressortir.
 `cameras` : autant de caméras dessinées par `cameras.mjs`, avec leur relais ; aucune vraie image dans le dépôt. `preparer(port)` rend ce qu'il lui
 faut avant le service et sa `configuration`. `CAPTURES=<dossier>` garde les images des essais qui en font.
 `amont.panne({ source })` coupe un service, `amont.panne({ chemin })` une seule route.

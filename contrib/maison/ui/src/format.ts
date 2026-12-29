@@ -40,10 +40,10 @@ const minuit = (ts: number, jours = 0): number => { const d = new Date(ts); d.se
 export { minuit };
 const SEMAINE = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 
-/** « 13:18 », « hier 18:20 », « lun. 18:20 », « 15/07 ». */
+/** « 13:18 », « demain 09:00 », « hier 18:20 », « lun. 18:20 », « 15/07 ». */
 export function heure(ts: N, maintenant: number): string {
   if (!ts) return ABSENT;
-  if (ts >= minuit(maintenant)) return ts < minuit(maintenant, 1) ? hhmm(ts) : `demain ${hhmm(ts)}`;
+  if (ts >= minuit(maintenant)) return ts < minuit(maintenant, 1) ? hhmm(ts) : ts < minuit(maintenant, 2) ? `demain ${hhmm(ts)}` : `${SEMAINE[new Date(ts).getDay()]} ${hhmm(ts)}`;
   if (ts >= minuit(maintenant, -1)) return `hier ${hhmm(ts)}`;
   const d = new Date(ts);
   return ts >= minuit(maintenant, -6) ? `${SEMAINE[d.getDay()]} ${hhmm(ts)}` : `${deux(d.getDate())}/${deux(d.getMonth() + 1)}`;

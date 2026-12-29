@@ -68,6 +68,27 @@ suppression des 72 appuis rejoués du BILRESA :
   git, copie séparée sur le NVMe, `nice -n 19`, `-j 2`). Modèle à suivre pour un service
   passerelle : `contrib/ble-gateway` (utilisateur système dédié, MQTT retenu, page du Pi5).
 
+## Qui commande quoi (relevé du 29/12/2026)
+
+Relevé par les annonces du réseau (mDNS), sans rien demander aux appareils.
+
+| | Constat |
+|---|---|
+| Appareils dans l'application | 28. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
+| Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17 et 20 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
+| Jamais dans Home Assistant | nœuds 21 à 32 |
+| **Dans Home Assistant, pas dans l'application** | **deux** : son nœud 20 (alimenté : lampe ou prise) et son nœud 43 (sur pile : sans doute le MYGGBETT, contact de porte). La Maison d'Apple les a aussi |
+| Sans réponse ce jour-là | 6 (Viviana), 18 (SDB3), 19 (Cuisine), 20 (Thingy de l'entrée), 26 (Nanoleaf L1) |
+
+**Ajouter un des deux** : Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage » ; saisir le code affiché dans
+`/dashboard/matter`, onglet « Mise en service ». Pour le capteur sur pile : ouvrir et fermer la porte pendant l'ajout, pour le garder éveillé.
+
+**Retirer Home Assistant** : la passerelle est administratrice, elle peut effacer l'accès de Home Assistant de chaque appareil (commande
+`RemoveFabric`). Aujourd'hui son `remove` ne retire que l'accès du Pi5 : à écrire. Pour revenir en arrière il faudrait remettre chaque appareil
+en service dans Home Assistant : jamais sans l'accord de l'utilisateur, et seulement quand rien ne dépend plus de Home Assistant.
+
+---
+
 ## 1. État au 16/12/2026
 
 ### 1.1 BLE : en place

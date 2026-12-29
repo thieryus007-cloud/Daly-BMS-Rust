@@ -14,7 +14,9 @@ import { Coupe } from '../dessins/Coupe';
 import { Ruban } from '../dessins/Ruban';
 import { age, energie as kwh, hhmm, nombre, puissancePaire, puissanceSignee, temperature, type Paire } from '../format';
 import { useListe } from '../preferences';
-import type { Energie, Synthese } from '../types';
+import { Lien } from '../routes';
+import type { Energie, Meteo, Synthese } from '../types';
+import { iconeCiel } from './meteo/calculs';
 
 const NIVEAUX = { abondante: 'Abondante', suffisante: 'Suffisante', a_economiser: 'À économiser' };
 const PERIODES = [['jour', 'Aujourd’hui'], ['48h', '48 h']] as const;
@@ -22,13 +24,13 @@ const VUES = [['tout', 'Tout'], ['temperature', 'Température'], ['lumieres', 'L
 const RESUMES = [['securite', 'shield', 'Sécurité'], ['confort', 'thermometer', 'Confort'], ['lumieres', 'lightbulb', 'Lumières'], ['automatismes', 'workflow', 'Automatismes']] as const;
 const RESERVE = 20;
 
-function Dehors({ d }: { d: Synthese['dehors'] }) {
-  const maintenant = useMaintenant(5000);
+function Dehors({ d, m }: { d: Synthese['dehors']; m: Meteo | null | undefined }) {
+  const maintenant = useMaintenant(5000), ciel = m?.q === 'estimee' ? m.maintenant : null;
   return (
-    <div className="dehors">
-      <b className="tab">{temperature(d.temperature_c)}</b>
+    <Lien vers="/meteo" className="dehors" aria-label={`Météo : ${ciel ? `${ciel.texte}, ` : ''}${temperature(d.temperature_c)} dehors`}>
+      <b className="tab">{ciel && <Icone nom={iconeCiel(ciel.ciel, ciel.nuit)} />}{temperature(d.temperature_c)}</b>
       <div className="petit att tab">{d.q === 'estimee' ? 'dehors, estimé' : 'dehors'} · {hhmm(maintenant)}</div>
-    </div>
+    </Lien>
   );
 }
 
@@ -52,7 +54,7 @@ function Chiffres({ e }: { e: Energie }) {
 }
 
 export default function Accueil() {
-  const s = useSujet('synthese'), ruban = useSujet('ruban'), registre = useSujet('registre'), favoris = (useListe('favoris').liste ?? []).slice(0, 8);
+  const s = useSujet('synthese'), ruban = useSujet('ruban'), registre = useSujet('registre'), meteo = useSujet('meteo'), favoris = (useListe('favoris').liste ?? []).slice(0, 8);
   const [periode, setPeriode] = useChoix('maison.ruban', PERIODES), [vue, setVue] = useChoix('maison.coupe', VUES);
   if (!s) {
     return <><Entete titre="Maison" phrase={<Attente />} /><div className="grille accueil"><div className="g-8 pile"><Silhouette hauteur={124} /><Silhouette hauteur={330} /></div><div className="g-4 pile"><Silhouette hauteur={240} /></div></div></>;
@@ -60,7 +62,7 @@ export default function Accueil() {
   const critique = s.ton === 'critique';
   return (
     <>
-      <Entete titre={critique ? <span className="ligne critique"><Icone nom="octagon-alert" />{s.titre}</span> : s.titre} phrase={s.phrase} droite={<Dehors d={s.dehors} />} />
+      <Entete titre={critique ? <span className="ligne critique"><Icone nom="octagon-alert" />{s.titre}</span> : s.titre} phrase={s.phrase} droite={<Dehors d={s.dehors} m={meteo} />} />
       <div className="grille accueil">
         <div className="g-8 pile">
           <Chiffres e={s.energie} />

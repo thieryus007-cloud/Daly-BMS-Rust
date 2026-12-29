@@ -10,6 +10,7 @@ export const ECRANS: Ecran[] = [
   { chemin: '/energie', titre: 'Énergie', icone: 'zap', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Energie')) },
   { chemin: '/pieces', titre: 'Pièces', icone: 'layers', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Pieces')) },
   { chemin: '/confort', titre: 'Confort', icone: 'thermometer', rail: 'haut', page: lazy(() => import('./ecrans/Confort')) },
+  { chemin: '/meteo', titre: 'Météo', icone: 'cloud-sun', rail: 'haut', page: lazy(() => import('./ecrans/Meteo')) },
   { chemin: '/lumieres', titre: 'Lumières', icone: 'lightbulb', rail: 'haut', page: lazy(() => import('./ecrans/Lumieres')) },
   { chemin: '/securite', titre: 'Sécurité', icone: 'shield', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Securite')) },
   { chemin: '/musique', titre: 'Musique', icone: 'music-2', rail: 'haut', sombre: true, page: lazy(() => import('./ecrans/Musique')) },

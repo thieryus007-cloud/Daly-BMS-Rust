@@ -79,6 +79,7 @@ utilisées.
 | Énergie (7 onglets) | D'où vient-elle, où va-t-elle, en aurai-je assez ? | `/energie` | [02](dashboards/ecrans/02-energie.md) |
 | Pièces (23) | Comment va cette pièce ? | `/pieces` | [03](dashboards/ecrans/03-pieces.md) |
 | Confort | Fait-il bon, et pourquoi chauffe-t-on ? | `/confort` | [04](dashboards/ecrans/04-confort.md) |
+| Météo | Quel temps fait-il, et que prévoir ? | `/meteo` | [14](dashboards/ecrans/14-meteo.md) |
 | Lumières | Qu'est-ce qui est allumé ? | `/lumieres` | [05](dashboards/ecrans/05-lumieres.md) |
 | Appareils | Où est-il, marche-t-il, pourquoi a-t-il fait cela ? | `/appareils` | [06](dashboards/ecrans/06-appareils.md) |
 | Sécurité | Est-il passé quelqu'un ? | `/securite` | [07](dashboards/ecrans/07-securite.md) |
@@ -185,7 +186,8 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Lot 12 : mois et année | **en service** (`b23c052`) ; somme des mois égale à celle des jours, au banc et sur la maison réelle ; vue « Année » vérifiée aussi avec deux années fabriquées. L’historique commence le 22 décembre 2026 : elle se remplit mois après mois |
 | Lot 9 : caméras | **en service** (`ca573da`), avec go2rtc et les quatre XIAO, en essai : elles se montrent dans Sécurité seulement. Orientation de l’image par pas de 45°, pour tous les écrans. Vérifié au banc (32 essais, quatre caméras dessinées) et avec la vraie caméra : direct en 1 s, trois écrans pour une seule connexion, orientation vue sur les autres écrans en 27 ms, connexion fermée quand personne ne regarde. Aucun enregistrement (choix de l’utilisateur). Mêmes réglages et adresse fixe pour les quatre ; deux directs à la fois au plus. **Attend le choix de l’utilisateur** : garder ces caméras ou en prendre d’un autre type |
 | Lot 10 : adresse sécurisée, application, notifications | **en service** (`683fa4a`), `https://<adresse du Pi5>:8443` ; vérifié au banc (32 essais : message déchiffré et signature contrôlée par une autre bibliothèque, alarme critique reçue en 3,1 s et une seule fois, page hors ligne revenue seule) et depuis la production : notification d’essai reçue dans un vrai Chrome en 0,9 s. essayé sur un téléphone de la maison et validé par l’utilisateur le 29/12/2026 |
-| Lot 11 : portier | appareil attendu à la mi-janvier 2027 ; accord écrit à donner pour la gâche |
+| Lot 11 : portier UniFi G6 Pro Entry et Door Hub Mini | **préparé** (`dashboards/05-cameras-portier.md` § 7 et 8, quatre étapes au `06-lots.md` § 16) ; appareils attendus à la mi-janvier 2027. À prévoir avant : alimentation PoE++, contact de porte, applications Protect et Access ; accord écrit à donner pour l’ouverture |
+| Lot 13 : Météo (OpenWeatherMap) | vérifié au banc (clé absente, posée, refusée, formule gratuite) ; attend la clé de l’utilisateur |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
 Retour à la version précédente, sans la caméra : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-camera3 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-camera3 /usr/local/bin/santuario-maison && sudo cp -p /etc/santuario-maison/config.toml.bak-20261229-camera3 /etc/santuario-maison/config.toml && sudo systemctl restart santuario-maison && sudo systemctl disable --now go2rtc`.
@@ -238,4 +240,4 @@ point est une décision séparée.
 | Lot 8 | écrans muraux : quel appareil, quelle pièce | les trois profils existent, sans écran dédié |
 | Lot 9 | emplacement et nom des quatre caméras | « Caméra 1 » à « Caméra 4 » |
 | Lot 10 | HTTPS local et notifications | Telegram continue seul |
-| Lot 11 | modèle du portier | appareil PoE, à API locale et relais intégré |
+| Lot 11 | injecteur ou switch PoE++, contact de porte, applications Protect et Access | `dashboards/05-cameras-portier.md` § 7 |

@@ -22,10 +22,22 @@ pub struct Config {
     pub mqtt: Mqtt,
     pub commandes: Commandes,
     pub maison: Maison,
+    pub meteo: Meteo,
     pub cameras: Cameras,
     /// Une par caméra, dans la configuration du Pi5 seulement : elles portent des adresses.
     #[serde(default)]
     pub camera: Vec<Camera>,
+}
+
+/// Position : dans la configuration du Pi5 seulement.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Meteo {
+    pub source: String,
+    /// Fichier d'une ligne qui porte la clé.
+    pub cle: PathBuf,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -235,6 +247,13 @@ impl Config {
         if !self.https.ecoute.is_empty() && self.https.ecoute.parse::<std::net::SocketAddr>().is_err() {
             bail!("[https] ecoute : adresse invalide « {} »", self.https.ecoute);
         }
+        // La clé voyage dans l'adresse demandée : jamais en clair hors de ce poste.
+        if !["https://", "http://127.0.0.1:"].iter().any(|d| self.meteo.source.starts_with(d)) {
+            bail!("[meteo] source : il faut une adresse https://");
+        }
+        if self.meteo.latitude.is_some_and(|x| x.abs() > 90.0) || self.meteo.longitude.is_some_and(|x| x.abs() > 180.0) {
+            bail!("[meteo] latitude ou longitude hors plage");
+        }
         self.controler_cameras()
     }
 
@@ -295,6 +314,8 @@ mod tests {
             assert!(Config::analyser(&camera(plus)).unwrap().controler_regles().is_ok());
         }
         assert!(refuse("[https]\necoute = \"8443\"").contains("[https]"));
+        assert!(refuse("[meteo]\nsource = \"http://192.0.2.1\"").contains("https://"));
+        assert!(refuse("[meteo]\nlatitude = 91.0").contains("hors plage"));
         assert!(essai().controler_regles().is_ok());
         assert!(Config::analyser("[commandes]\nactives = true").unwrap().controler_regles().is_ok());
     }

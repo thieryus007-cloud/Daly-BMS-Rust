@@ -110,6 +110,7 @@ En tête de l'écran : une caméra par case, quatre de front à partir de 1 200 
 - Aucune caméra configurée : la carte n'existe pas.
 - Caméra muette : dernière image atténuée, « Pas d’image depuis 18:04 ».
 - « Aucun enregistrement. » écrit sous la grille : c'est un choix, il se dit.
+- Portier UniFi (lot 11) : une case de plus, et la carte « Porte d’entrée » (05 § 7).
 - Un appel au portier s'affiche par-dessus tous les écrans (04 § 2, `Fenetre` plein écran).
 
 ---

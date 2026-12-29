@@ -1,7 +1,7 @@
 # 05 — Caméras, portier vidéo, garage
 
-Ce document prépare trois ajouts : les quatre caméras déjà en possession (lot 9), le portier vidéo à
-acheter (lot 11), la commande du garage et de la gâche (après un préalable). Rien ici n'est nécessaire
+Ce document prépare trois ajouts : les quatre caméras déjà en possession (lot 9), le portier vidéo
+UniFi (lot 11), la commande du garage et de la gâche (après un préalable). Rien ici n'est nécessaire
 aux lots 0 à 8.
 
 ---
@@ -176,26 +176,90 @@ seule publication MQTT du service.
 
 ---
 
-## 7. Choisir un portier vidéo
+## 7. Portier UniFi : matériel et préparation
 
-| Critère | Demandé | Pourquoi |
+Choix de l'utilisateur (29/12/2026) : **UniFi G6 Pro Entry** (`UVC-G6-PRO-ENTRY`) et **Door Hub Mini** (`UA-Hub-Door-Mini`),
+attendus à la mi-janvier 2027. La console est le routeur de la maison, un Dream Router 7 (UDR7).
+
+| Appareil | Ce qui compte ici |
+|---|---|
+| [G6 Pro Entry](https://techspecs.ui.com/unifi/door-access/uvc-g6-pro-entry) | caméra 12 Mpx, seconde caméra 8 Mpx vers le sol (colis), écran 3″, micro et haut-parleur, PoE+ (18 W au plus), IP55 |
+| [Door Hub Mini](https://techspecs.ui.com/unifi/door-access/ua-hub-door-mini) | entrée **PoE++**, deux sorties PoE+ dont une pour le portier, une sortie de gâche (contact sec 30 V 1 A, ou 12 V 1 A), entrées « bouton de sortie » et « position de la porte », pose à l'intérieur, UniFi Access 2.5.2 ou plus |
+| [UDR7](https://techspecs.ui.com/unifi/cloud-gateways/udr7) | un seul port PoE, 15,4 W : **ne suffit ni au Door Hub Mini ni au portier** |
+
+### À prévoir avant la pose
+
+1. **Alimentation** : un injecteur ou un switch PoE++ (802.3bt, 60 W) pour le Door Hub Mini ; le portier se branche sur la sortie
+   PoE+ du Door Hub Mini.
+2. **Câbles** : réseau (Cat 6) de la console au Door Hub Mini, puis au portier ; deux fils vers la gâche ; deux fils vers un contact
+   magnétique de porte.
+3. **Contact de porte** : à poser. C'est lui qui donne la vraie position (« ouverte », « fermée ») ; sans lui, l'écran dirait
+   seulement « Impulsion envoyée ».
+4. **Gâche** : relever sa tension, son courant, et si elle ouvre à l'arrivée ou à la coupure du courant. Au-delà de 1 A ou de
+   30 V, il faut un relais entre les deux.
+5. **Console** : installer **UniFi Protect** (caméra, sonnerie) et **UniFi Access** (porte), à jour ; adresses fixes ; un nom de
+   porte simple.
+6. **Enregistrement** : Protect enregistre de lui-même sur la carte de la console. Pour respecter le § 9, le régler sur « Jamais »
+   pour cette caméra, sauf avis contraire de l'utilisateur.
+7. **Encodage** : H.264 (désactiver l'encodage amélioré, H.265), que tous les navigateurs lisent sans transcodage.
+
+### Ce que l'application lira et commandera
+
+Tout passe par la console, sur le réseau de la maison, sans compte en ligne. Interfaces publiées par Ubiquiti :
+[Protect](https://developer.ui.com/protect),
+[Access](https://help.ui.com/hc/en-us/articles/25769197902615).
+
+| Besoin | Interface | Appel |
 |---|---|---|
-| Local | image, sonnette et ouverture sans compte ni nuage | la maison est autonome |
-| Image | RTSP en H.264, ou WebRTC | lu par go2rtc, sans transcodage |
-| Sonnette | appel HTTP, MQTT ou événement ONVIF sur le réseau local | appel affiché en moins de 2 s |
-| Alimentation | PoE | pas de pile, pas de Wi-Fi à la porte |
-| Gâche | relais dans l'appareil, commandable localement | sinon la gâche passe par le boîtier du garage (§ 6) |
-| Son | micro et haut-parleur, G.711 ou Opus | parole dans les deux sens |
+| Image | Protect, `https://<console>/proxy/protect/integration/v1`, en-tête `X-API-KEY` | `GET cameras/{id}/snapshot` |
+| Direct | idem | `POST cameras/{id}/rtsps-stream` (qualité `medium`, et `package` pour les colis) → adresse RTSPS, port 7441, lue par go2rtc |
+| Sonnerie | idem, WebSocket | `subscribe/events`, événement `ring` |
+| Position, verrou | Access, `https://<console>:12445/api/v1/developer`, jeton `Bearer` | `GET doors/{id}` ; WebSocket `devices/notifications` |
+| Ouvrir | idem | `PUT doors/{id}/unlock` |
 
-| Famille | Local | Gâche | Remarque |
-|---|---|---|---|
-| [DoorBird](https://www.home-assistant.io/integrations/doorbird/) | oui, API locale | relais commandables | appels HTTP à la sonnerie ; go2rtc a une source `doorbird` |
-| [Reolink](https://www.home-assistant.io/integrations/reolink/) (sonnettes) | oui | pas de relais indiqué | appui sur la sonnette signalé ; gâche par le § 6 |
-| [UniFi Protect](https://www.home-assistant.io/integrations/unifiprotect/) | oui, avec une console UniFi OS | selon le modèle | demande cette console et UniFi Protect 7.2.105 ou plus |
-| Matter 1.5 (caméras et sonnettes) | oui, par définition | prévu par la norme | [norme récente](https://csa-iot.org/newsroom/matter-1-5-introduces-cameras-closures-and-enhanced-energy-management-capabilities/) ; la passerelle du Pi5 ne gère pas encore ces types |
+Configuration du Pi5 (jamais dans le dépôt) :
 
-**Recommandation** : un portier PoE à API locale et relais intégré, du type DoorBird. Vérifier avant
-l'achat, dans sa notice : adresse RTSP locale, appel HTTP à la sonnerie, commande locale du relais.
+```toml
+[unifi]
+console = "https://<console>"
+certificat = "/etc/santuario-maison/unifi.pem"           # certificat de la console, relevé à la pose : le seul accepté
+cle_protect = "/etc/santuario-maison/unifi-protect.cle"  # fichiers root:santuario-maison, 640
+cle_access = "/etc/santuario-maison/unifi-access.cle"
+porte = "<identifiant de la porte dans Access>"
+ouverture = false                                        # vrai seulement à l'étape 11.3
+
+[[camera]]
+id = "portier"
+nom = "Portier"
+flux = "portier"
+unifi = "<identifiant de la caméra dans Protect>"        # remplace `image`
+portier = true
+```
+
+- Les clés sont créées par l'utilisateur dans la console, puis posées par lui dans un fichier. **Celle de Protect donne tous les
+  droits** ([il n'existe pas de clé en lecture seule](https://uiprotect.readthedocs.io/)) : la traiter comme un mot de passe. Celle d'Access d'abord avec les
+  seuls droits de lecture ; le droit d'ouvrir s'ajoute à l'étape 11.3.
+- Aucun identifiant UniFi, adresse RTSPS ou clé ne part vers une page ou un journal : la page ne connaît que `portier`.
+- go2rtc : modules `rtsp`, `ws` et `webrtc` en plus, `webrtc.listen: ":8555"`, source `rtspx://<console>:7441/<jeton>`
+  ([sans `?enableSrtp`](https://github.com/AlexxIT/go2rtc)). L'adresse change
+  si le flux est recréé : le service la relit au démarrage et après un échec.
+- WebSocket coupé : reprise après 1, 2, 5, 10 puis 30 s ; au-delà d'une minute, « Portier injoignable » dans Sécurité et dans Système.
+- La serrure reste utilisable sans le Pi5 : bouton de sortie, badge et application UniFi ne passent pas par lui.
+
+### Dans Sécurité
+
+| Partie | Contenu |
+|---|---|
+| Caméra | une case de plus dans la grille ; la fiche ajoute « Colis » (seconde caméra) et « Dernier appel » |
+| Carte « Porte d’entrée » | position (`ouverte`, `fermée`, `inconnue`), depuis quand, dernière ouverture et par quel moyen (écran, badge, bouton) |
+| « Glisser pour ouvrir » | étape 11.3, mêmes règles qu'au § 6 : jamais de nouvel essai, une fois par 10 s, jamais si la console est injoignable, au journal et sur Telegram |
+| Alerte | porte restée ouverte plus de 10 min (règle de la page Alertes, en observation d'abord) |
+
+Contrat à ajouter dans `types.ts` à l'étape 11.1 : `Acces.entree: { position: 'ouverte' | 'fermee' | 'inconnue'; verrou: 'ferme' | 'ouvert' |
+'injoignable'; depuis: Instant; dernier: { ts: number; moyen: string } | null } | null`. `Camera` a déjà `portier`, `parole` et `gache`.
+
+Avec la gâche sur le Door Hub Mini, elle ne passe plus par le boîtier du garage : le préalable du § 6 ne concerne alors que la porte du
+garage. L'accord écrit de l'utilisateur (point 4) reste demandé pour les deux.
 
 ---
 
@@ -206,7 +270,7 @@ sequenceDiagram
   participant S as Portier
   participant M as santuario-maison
   participant P as Tous les écrans ouverts
-  S->>M: POST /api/v1/maison/portier/sonnette (jeton local)
+  S->>M: événement « ring » (WebSocket de la console)
   M->>S: une image
   M-->>P: sujet « acces », appel : { etat : sonne }
   P->>M: répondre, ignorer ou ouvrir
@@ -214,8 +278,8 @@ sequenceDiagram
 ```
 
 - `Cadre` et les kiosques suivent le sujet `acces` en permanence : l'appel s'affiche partout.
-- `[portier]` (Pi5 seulement) : `camera = "portier"`, `jeton_fichier`, `relais_url`, `garde_image_jours = 7`.
-- Route `sonnette` : jeton comparé en temps constant ; au plus un appel par 5 s.
+- Un même appui arrive parfois en plusieurs messages : un appel par 5 s au plus, reconnu à l'identifiant de l'événement.
+- L'image de l'appel est gardée 7 jours (`garde_image_jours`, 0 pour aucune) : la seule image écrite sur le disque.
 - Un appel dure 45 s : sans réponse, `manque`, et une ligne dans « Ce qui s’est passé » avec son image.
 - Hors de l'écran : Telegram avec l'image ; notification du téléphone si le lot 10 est fait.
 
@@ -223,11 +287,14 @@ sequenceDiagram
 
 | Bouton | Effet | Condition |
 |---|---|---|
-| Répondre | son dans les deux sens (WebRTC) | page en HTTPS et micro permis ; sinon absent, avec « La parole demande l’adresse sécurisée. » |
-| Dire « J’arrive » | message enregistré joué par le portier | si le portier le permet |
-| Glisser pour ouvrir | relais du portier, ou § 6 | gâche configurée |
+| Écouter | son du portier (WebRTC) | toujours |
+| Répondre | micro vers le portier | page en HTTPS, micro permis, et essai ci-dessous réussi ; sinon « Pour parler, ouvrez l’application UniFi. » |
+| Glisser pour ouvrir | Door Hub Mini, `PUT doors/{id}/unlock` | `[unifi] ouverture = true` |
 | Ignorer | ferme sur tous les écrans | toujours |
 
+- **Point incertain : la parole vers le portier.** go2rtc ne sait pas envoyer le son d'un navigateur à UniFi Protect. L'interface de
+  Protect ouvre une session de parole (`POST cameras/{id}/talkback-session`) vers laquelle le Pi5 enverrait le son du micro.
+  À essayer dès la pose, avant d'écrire l'écran ; en cas d'échec, la parole reste dans l'application UniFi.
 - Le focus va sur la fenêtre, pas sur un bouton : une touche appuyée par hasard n'ouvre rien.
 - Sonnerie : courte, sur les seuls écrans qui l'ont demandée (« Plus › Cet écran › Sonner ici ») ; un
   navigateur ne joue un son qu'après un premier geste sur la page.
@@ -261,5 +328,9 @@ sequenceDiagram
 5. Processeur du Pi5 avec 2 directs : moins de 10 % d'un cœur au total.
 6. Orientation changée sur un écran : les autres suivent sans recharger, l'image ne dépasse jamais de son cadre, et couper
    puis rétablir les caméras la garde.
-7. Appel : affiché en moins de 2 s sur trois écrans ; « Ignorer » le ferme partout ; un jeton faux est
-   refusé ; la gâche ne s'ouvre qu'au bout du geste.
+7. Appel : affiché en moins de 2 s sur trois écrans ; « Ignorer » le ferme partout ; deux messages pour un appui ne font qu'un appel.
+8. Ouverture : seulement au bout du geste ; deux gestes en 10 s n'ouvrent qu'une fois ; refusée quand la console est injoignable ou
+   `ouverture = false` ; au journal avec son auteur.
+9. Porte ouverte par l'écran puis refermée : la position suit le contact, jamais la commande.
+10. Faux serveur UniFi au banc (`scripts/maison-bench/unifi.mjs`) : appel, porte, coupure, clé refusée. Aucune clé ni adresse dans le
+    journal ou vers une page.

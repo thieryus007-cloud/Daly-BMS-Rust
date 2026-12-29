@@ -18,6 +18,7 @@ mod https;
 mod journal;
 mod lecteur;
 mod lectures;
+mod meteo;
 mod mois;
 mod notifications;
 mod pourquoi;
@@ -92,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(m.clone().tenir_energie());
     tokio::spawn(lecteur::tenir(m.clone()));
     tokio::spawn(cameras::tenir(m.clone()));
+    tokio::spawn(meteo::tenir(m.clone()));
     notifications::preparer(&m);
     tokio::spawn(notifications::tenir(m.clone()));
     if mqtt {

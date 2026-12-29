@@ -11,6 +11,7 @@ pub mod clim;
 pub mod contrat;
 pub mod eau;
 pub mod memoire;
+pub mod meteo;
 pub mod musique;
 pub mod pieces;
 pub mod plan;
@@ -96,6 +97,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "musique" => musique::construire(a),
         "acces" => acces::construire(a),
         "systeme" => systeme::construire(a, c, maintenant),
+        "meteo" => meteo::construire(a, maintenant),
         _ => None,
     }
 }

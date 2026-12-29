@@ -41,6 +41,11 @@ reglables = ["bouilloire-programme", "chauffe-eau-programme", "lave-linge-progra
              "shorai-31-programme", "shorai-32-programme", "shorai-33-programme",
              "toshiba-reglages-programme"]
 
+[meteo]                    # OpenWeatherMap ; sans clé, l'écran le dit et rien n'est demandé (ecrans/14-meteo.md)
+source = "https://api.openweathermap.org"
+cle = "/etc/santuario-maison/openweathermap.cle"   # une ligne, root:santuario-maison, 640 ; jamais dans le dépôt
+# latitude et longitude : dans le fichier du Pi5 seulement
+
 [cameras]
 go2rtc = "http://127.0.0.1:1984"   # relais des directs ; il n'écoute que sur le Pi5 (05-cameras-portier.md § 3)
 

@@ -18,7 +18,7 @@ test('une valeur inconnue n’est jamais zéro', () => {
   expect([f.nombre(undefined), f.nombre(NaN), f.heure(null, T), f.age(null, T)]).toEqual(['—', '—', '—', '—']);
 });
 test('heures, durées, âges', () => {
-  expect([T - h, T - 19 * h, T - 30 * h - 24 * h, T - 24 * h * 160, T + 20 * h].map((t) => f.heure(t, T))).toEqual(['12:20', 'hier 18:20', 'ven. 07:20', '20/07', 'demain 09:20']);
+  expect([T - h, T - 19 * h, T - 30 * h - 24 * h, T - 24 * h * 160, T + 20 * h, T + 44 * h].map((t) => f.heure(t, T))).toEqual(['12:20', 'hier 18:20', 'ven. 07:20', '20/07', 'demain 09:20', 'mar. 09:20']);
   expect([47 * 60000, 200 * 60000, 2 * h, 55 * h].map(f.duree).map(lisible)).toEqual(['47 min', '3 h 20', '2 h', '2 j']);
   expect([T - 4000, T - 34 * 60000, T - 26 * h].map((t) => lisible(f.age(t, T)))).toEqual(['il y a 4 s', 'il y a 34 min', 'hier 11:20']);
 });

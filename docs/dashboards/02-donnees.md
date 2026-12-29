@@ -730,6 +730,12 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 
 05-cameras-portier.md § 4.
 
+### `meteo`
+
+OpenWeatherMap (ecrans/14-meteo.md § 2) : toujours une estimation, jamais une mesure de la maison. `ciel` vient du code du temps
+(2xx orage, 3xx bruine, 5xx pluie, 6xx neige, 7xx brume, 800 clair, 801 et 802 éclaircies, 803 et 804 couvert), `nuit` de la
+lettre de l'icône. Vent en km/h (la source donne des m/s).
+
 ---
 
 ## 9. Historiques
