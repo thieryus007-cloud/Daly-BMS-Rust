@@ -246,11 +246,13 @@ export interface Camera {
 }
 
 export interface Systeme {
-  pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; charge: number[]; depuis_s: Nombre };
-  services: { nom: string; actif: boolean }[];
-  sources: { nom: string; age_s: Nombre; etat: 'ok' | 'lente' | 'muette'; detail: string }[];
-  radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; en_ligne: boolean; detail: string }[];
+  phrase: string;
+  pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; charge: number[]; depuis_s: Nombre; q: Qualite };
+  services: { nom: string; etat: EtatVie; vu_ts: Instant }[];
+  radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; etat: EtatVie; lieu: string | null; detail: string; vu_ts: Instant }[];
 }
+/** `inconnu` : on ne le voit qu'à travers un service muet. */
+export type EtatVie = 'repond' | 'muet' | 'inconnu';
 
 // ── Réponses des autres routes (01-architecture.md § 9 à 11) ────────────────────────────
 

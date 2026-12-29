@@ -18,7 +18,7 @@ use crate::sujets::{self, Amonts, Doc};
 
 pub struct Route {
     pub cle: &'static str,
-    source: Source,
+    pub source: Source,
     /// `{debut}`, `{quart}`, `{maintenant}` : 48 h avant, dernier quart d'heure, à l'instant (secondes Unix).
     chemin: &'static str,
     /// Sujets qui en dépendent : (sujet, cadence affichée, cadence de repos), en secondes.
@@ -37,13 +37,13 @@ pub const ROUTES: &[Route] = &[
     route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
-    route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600)], &[]),
+    route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600), ("systeme", 10, 600)], &[]),
     route("automatismes", Source::HomeRules, "/api/automatismes", &[("automatismes", 10, 60), ("synthese", 10, 60)], &[]),
     route("alertes", Source::Daly, "/api/v1/alerts/etat", &[("alarmes", 5, 15), ("synthese", 5, 15)], &[]),
     // Pour l'unité de la mesure d'une alarme.
     route("regles_alertes", Source::Daly, "/api/v1/alerts/rules", &[("alarmes", 600, 600), ("synthese", 600, 600)], &[]),
     route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60), ("clim", 30, 60)], &[]),
-    route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("eau", 60, 300)], &["santuario/plan/energie"]),
+    route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("eau", 60, 300), ("systeme", 60, 300)], &["santuario/plan/energie"]),
     route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300)], &["santuario/plan/energie"]),
     // Chauffe-eau (départ 6) et lave-linge (prise 3) : les blocs passés du ruban.
     route("eau", Source::Daly, "/api/v1/query_range?query=avg_over_time(tasmota_power_w%7Bid%3D%226%22%7D%5B900s%5D)&start={debut}&end={quart}&step=900", &[("ruban", 60, 600)], &[]),
@@ -58,11 +58,15 @@ pub const ROUTES: &[Route] = &[
     route("compteurs", Source::Daly, "/api/v1/et112", &[("reseaux", 5, 60)], &[]),
     route("departs", Source::Daly, "/api/v1/tasmota", &[("reseaux", 5, 60)], &[]),
     route("shelly", Source::Daly, "/api/v1/shelly", &[("reseaux", 5, 60)], &[]),
-    route("regles", Source::EnergyManager, "/api/rules-status", &[("reseaux", 5, 60), ("eau", 5, 60)], &["santuario/em/water_heater/#"]),
+    route("regles", Source::EnergyManager, "/api/rules-status", &[("reseaux", 5, 60), ("eau", 5, 60), ("systeme", 5, 60)], &["santuario/em/water_heater/#"]),
     route("toshiba", Source::Daly, "/api/v1/toshiba", &[("clim", 3, 15)], &["santuario/toshiba/+/state"]),
     route("toshiba_regles", Source::Daly, "/api/v1/toshiba/rules", &[("clim", 3, 15)], &["santuario/toshiba_rules/status"]),
     // Affiché : le flux du lecteur donne les changements (lecteur.rs), ce relevé ne sert qu'à recaler.
-    route("lecteur", Source::HomeRules, "/musique/api/v1/musique/lecteur", &[("musique", 30, 30)], &[]),
+    route("lecteur", Source::HomeRules, "/musique/api/v1/musique/lecteur", &[("musique", 30, 30), ("systeme", 10, 30)], &[]),
+    // Écran Système : le Pi5, les relais Bluetooth, et la preuve que le collecteur d'événements répond.
+    route("moniteur", Source::Daly, "/api/v1/monitor/status", &[("systeme", 5, 60)], &[]),
+    route("ble", Source::Daly, "/api/v1/ble", &[("systeme", 10, 600)], &[]),
+    route("memoire", Source::HomeRules, "/api/v1/socle/evenements?limite=1", &[("systeme", 10, 600)], &[]),
 ];
 
 fn chemin(modele: &str, ts_ms: i64) -> String {
@@ -247,6 +251,7 @@ impl Maison {
                 if r.cle == "valeurs" {
                     Arc::make_mut(&mut a.memoire).noter(json["valeurs"].as_array().map_or(&[], Vec::as_slice), ts);
                 }
+                a.pannes.remove(r.cle);
                 a.docs.insert(r.cle, Arc::new(Doc { json, ts }));
             }
             r.pour.iter().for_each(|(s, ..)| self.publier(s));
@@ -258,6 +263,9 @@ impl Maison {
             (suivis[i].en_cours, suivis[i].echec) = (false, echec);
             encore
         };
+        if encore && self.amonts.write().unwrap().noter_panne(r.cle) {
+            self.publier("systeme");
+        }
         // Enceinte débranchée : ce qu'elle jouait hier n'est plus vrai.
         if encore && r.cle == "lecteur" {
             self.recevoir("lecteur", json!({}));

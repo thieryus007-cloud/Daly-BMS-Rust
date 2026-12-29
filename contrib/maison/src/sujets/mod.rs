@@ -20,6 +20,7 @@ pub mod reseaux;
 pub mod ruban;
 pub mod solaire;
 pub mod synthese;
+pub mod systeme;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -45,6 +46,8 @@ pub struct Amonts {
     pub docs: HashMap<&'static str, Arc<Doc>>,
     /// Sources muettes, avec la date de leur dernière réponse.
     pub muettes: Vec<(Source, i64)>,
+    /// Routes en échec deux fois de suite, avec la date de leur dernière réponse.
+    pub pannes: HashMap<&'static str, Option<i64>>,
     pub preferences: Preferences,
     pub memoire: Arc<memoire::Memoire>,
     /// Agrégats du jour en cours.
@@ -54,6 +57,11 @@ pub struct Amonts {
 impl Amonts {
     pub fn json(&self, cle: &str) -> Option<&Value> {
         self.docs.get(cle).map(|d| &d.json)
+    }
+    /// Retient la dernière réponse d'une route qui n'aboutit plus ; vrai la première fois.
+    pub fn noter_panne(&mut self, cle: &'static str) -> bool {
+        let vu = self.docs.get(cle).map(|d| d.ts);
+        self.pannes.insert(cle, vu).is_none()
     }
     pub fn muette(&self, s: Source) -> bool {
         self.muettes.iter().any(|(x, _)| *x == s)
@@ -87,6 +95,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "eau" => eau::construire(a, maintenant),
         "musique" => musique::construire(a),
         "acces" => acces::construire(a),
+        "systeme" => systeme::construire(a, c, maintenant),
         _ => None,
     }
 }

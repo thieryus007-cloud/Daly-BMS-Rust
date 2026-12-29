@@ -80,6 +80,8 @@ pub struct Maison {
     pub champs: BTreeMap<String, Champ>,
     pub reglages: BTreeMap<String, Reglage>,
     pub automatismes: BTreeMap<String, Automatisme>,
+    /// Nom en clair de chaque service de l'écran Système.
+    pub services: BTreeMap<String, String>,
     pub energie: Energie,
 }
 

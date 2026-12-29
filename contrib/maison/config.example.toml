@@ -181,6 +181,19 @@ veilleuse-nanoleaf = { nom = "Veilleuse du soir", phrase = "Allume la Nanoleaf a
 
 # Compteurs des agrégats journaliers (02-donnees.md § 7). `matter:` : numéros de nœud ; `tasmota` :
 # numéros de départ.
+# Nom en clair des services de l'écran Système (ecrans/11-systeme.md § 2).
+[maison.services]
+daly-bms-server = "Mesures et alarmes"
+home-rules = "Automatismes"
+energy-manager = "Règles d’énergie"
+matter-gateway = "Appareils Matter"
+ble-gateway = "Capteurs Bluetooth"
+santuario-planificateur = "Plan d’énergie"
+santuario-collecteur = "Mémoire des événements"
+santuario-musique = "Musique"
+mosquitto = "Messagerie interne"
+venus-mqtt = "Boîtier Victron"
+
 [maison.energie]
 eau = 6                    # départ tasmota du chauffe-eau
 clim = 1                   # départ tasmota de l'unité extérieure
