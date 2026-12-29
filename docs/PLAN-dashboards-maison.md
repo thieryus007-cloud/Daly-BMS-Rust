@@ -183,11 +183,13 @@ un préalable de sécurité. Tout est décrit dans [05-cameras-portier.md](dashb
 | Lot 7 : Système | **en service** (`69eb2e5`), en lecture seule ; vérifié au banc (25 essais : un service coupé se voit en 48 s, un service relayé en 12 s) et sur la maison réelle : deux relais Bluetooth muets signalés, aucun identifiant matériel ; Accueil à 100,6 Ko sur 120 |
 | Lot 8 : écrans muraux, favoris, recherche | **en service** (`0f5c586`) ; vérifié au banc (29 essais : cinq tailles d’écran sans débordement, luminance de nuit 0,24 %, retour à l’écran mural après une minute sans toucher, mémoire stable) et sur la maison réelle ; une lettre de recherche en 5 ms ; Accueil à 105,1 Ko sur 120 |
 | Lot 12 : mois et année | **en service** (`b23c052`) ; somme des mois égale à celle des jours, au banc et sur la maison réelle ; vue « Année » vérifiée aussi avec deux années fabriquées. L’historique commence le 22 décembre 2026 : elle se remplit mois après mois |
-| Lot 9 : caméras | en cours |
-| Lots 10 et 11 | à faire, dans l’ordre de `dashboards/06-lots.md` |
+| Lot 9 : caméras | **service et écrans en service** (`c8abbc1`), sans caméra configurée : rien ne s’affiche ; vérifié au banc avec quatre caméras dessinées (connexions fermées en 52 ms au plus, troisième direct refusé, coupure immédiate) et avec le vrai go2rtc sur le Pi5 (trois écrans, une seule connexion à la caméra). **Attend que les caméras soient alimentées** : `dashboards/06-lots.md` § 14 |
+| Lot 10 : adresse sécurisée, application, notifications | **en service** (`683fa4a`), `https://<adresse du Pi5>:8443` ; vérifié au banc (32 essais : message déchiffré et signature contrôlée par une autre bibliothèque, alarme critique reçue en 3,1 s et une seule fois, page hors ligne revenue seule) et depuis la production : notification d’essai reçue dans un vrai Chrome en 0,9 s. **Attend l’installation du certificat sur chaque téléphone**, écran Téléphone |
+| Lot 11 : portier | attend l’appareil et l’accord écrit pour la gâche |
 
 Page : `http://192.168.1.141:8100/`. Retrait : `sudo systemctl disable --now santuario-maison`.
-Retour à la version précédente : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-lot12 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-lot12 /usr/local/bin/santuario-maison && sudo systemctl restart santuario-maison`.
+Retour à la version précédente, qui ne connaît pas `[https]` et refuserait la configuration actuelle : `cd /usr/local/share/santuario-maison && sudo mv ui ui.retire && sudo cp -r ui.bak-20261229-lot10 ui && sudo install -m 755 /usr/local/bin/santuario-maison.bak-20261229-lot10 /usr/local/bin/santuario-maison && sudo cp -p /etc/santuario-maison/config.toml.bak-20261229-https /etc/santuario-maison/config.toml && sudo systemctl restart santuario-maison`.
+Adresse sécurisée seule : `[https] ecoute = ""` puis redémarrer. Certificat à refaire avant le **8 mars 2029** (`dashboards/01-architecture.md` § 16).
 Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = true` dans
 `/etc/santuario-maison/config.toml` ; `false` puis `sudo systemctl restart santuario-maison` les coupe.
 
