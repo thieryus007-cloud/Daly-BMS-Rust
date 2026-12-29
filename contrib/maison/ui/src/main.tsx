@@ -5,6 +5,7 @@ import './styles/structure.css';
 import './styles/composants.css';
 import './styles/ecrans.css';
 import './styles/musique.css';
+import './styles/systeme.css';
 import { App } from './App';
 import { surveillerOnglet } from './crochets';
 import { demarrerAnnonces } from './gestes';

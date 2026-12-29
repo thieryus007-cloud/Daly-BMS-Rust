@@ -14,6 +14,7 @@ export const ECRANS: Ecran[] = [
   { chemin: '/securite', titre: 'Sécurité', icone: 'shield', rail: 'haut', barre: true, page: lazy(() => import('./ecrans/Securite')) },
   { chemin: '/musique', titre: 'Musique', icone: 'music-2', rail: 'haut', sombre: true, page: lazy(() => import('./ecrans/Musique')) },
   { chemin: '/automatismes', titre: 'Automatismes', icone: 'workflow', plus: true, page: lazy(() => import('./ecrans/Automatismes')) },
+  { chemin: '/systeme', titre: 'Système', icone: 'gauge', plus: true, page: lazy(() => import('./ecrans/Systeme')) },
   { chemin: '/appareils', titre: 'Appareils', icone: 'plug', rail: 'bas', page: lazy(() => import('./ecrans/Appareils')) },
   { chemin: '/alarmes', titre: 'Alarmes', icone: 'bell', rail: 'bas', page: lazy(() => import('./ecrans/Alarmes')) },
   { chemin: '/plus', titre: 'Plus', icone: 'ellipsis', rail: 'bas', barre: true, page: lazy(() => import('./ecrans/Plus')) },

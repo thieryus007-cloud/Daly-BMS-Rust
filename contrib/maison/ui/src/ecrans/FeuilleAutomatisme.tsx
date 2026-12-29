@@ -4,7 +4,7 @@ import { Reglages } from '../composants/Reglages';
 import { Silhouette } from '../composants/Silhouette';
 import { Tuile } from '../composants/Tuile';
 import { Vide } from '../composants/Vide';
-import { useMaintenant, useSujet } from '../crochets';
+import { useActives, useMaintenant, useSujet } from '../crochets';
 import { heure } from '../format';
 import { useLecture } from '../lecture';
 import { pageExistante, remplacer, useRoute } from '../routes';
@@ -22,13 +22,13 @@ export default function FeuilleAutomatisme({ id }: { id: string }) {
 }
 
 function Contenu({ a, fermer }: { a: Automatisme; fermer: () => void }) {
-  const p = usePause(a), theme = THEMES.find((t) => t[0] === a.theme)!;
+  const p = usePause(a), actives = useActives(), theme = THEMES.find((t) => t[0] === a.theme)!;
   return (
     <Feuille icone={theme[2]} titre={a.nom} sous={`${theme[1]} · ${etatDit(a).toLowerCase()}`} surFermeture={fermer}>
       <Puces a={a} pause={false} />
       {a.erreur !== null && <div className="echec-ligne" role="alert"><Icone nom="triangle-alert" /><span>{a.erreur || 'Cet automatisme est en erreur.'}</span></div>}
       {a.suspendu && <div className="note"><Icone nom="info" /><span>{a.suspendu}</span></div>}
-      {a.pausable && (
+      {a.pausable && actives !== 'non' && (
         <div className="col" style={{ gap: 6 }}>
           <div className="ligne"><span className="fort">En service</span><span className="pousse"><Marche a={a} p={p} /></span></div>
           {p.echec ? <span className="petit defaut" role="alert">{p.echec}</span> : !p.marche && a.pause && <span className="petit att">{a.pause} Cela dure jusqu’à ce qu’il soit remis en service.</span>}

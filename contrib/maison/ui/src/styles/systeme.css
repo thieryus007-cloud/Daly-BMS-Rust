@@ -1,0 +1,11 @@
+/* ── Système ───────────────────────────────────────────────────────────── */
+.mesures-pi5 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; --c: var(--s-proc-normal); }
+.mesures-pi5 > div { display: grid; gap: 8px; align-content: start; } .mesures-pi5.perime { opacity: .6; }
+.mesures-pi5 .attention { --c: var(--s-proc-marche); } .mesures-pi5 .fort:is(div) { --c: var(--s-alarme-haute); font-weight: inherit; }
+.vie .point { width: 10px; height: 10px; border-radius: 5px; flex: none; background: var(--m-batterie); } .vie .petit { color: var(--s-texte-attenue); }
+.vie.muet .point { background: var(--s-alarme-haute); } .vie.muet .petit { color: var(--s-alarme-critique); font-weight: 600; } .vie.inconnu .point { background: none; box-shadow: inset 0 0 0 2px var(--s-qualite-perimee); }
+.groupe-radio + .groupe-radio { margin-top: 18px; }
+.systeme h3 { margin: 22px 0 6px; font-size: 13px; line-height: 20px; font-weight: 650; }
+.liens-diag { display: flex; flex-wrap: wrap; gap: 4px 20px; } .liens-diag .lien { min-height: 40px; }
+@media (max-width: 1199px) { .systeme > .pile { display: contents; } .systeme > .pile > * { grid-column: span 12; } }
+@media (max-width: 767px) { .mesures-pi5 { gap: 16px; } }

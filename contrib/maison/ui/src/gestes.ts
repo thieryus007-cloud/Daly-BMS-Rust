@@ -16,6 +16,9 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'suspension') return valeur === 'none' ? 'Retour à l’automatique' : 'Automatique suspendu';
   if (cle === 'lecture') return valeur === true ? 'Lecture' : 'Pause';
   if (cle === 'piste') return valeur === 'suivant' ? 'Titre suivant' : 'Titre précédent';
+  if (cle === 'acquitter') return 'Vue';
+  if (cle === 'sommeil') return 'Mise en sommeil';
+  if (cle === 'reveiller') return 'Réveillée';
   if (cle === 'jouer') return 'Musique lancée';
   if (cle === 'ensuite') return 'Ajoutée pour la suite';
   if (cle === 'ajouter') return 'Ajoutée à la file';
