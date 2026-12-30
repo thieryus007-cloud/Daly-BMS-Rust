@@ -13,6 +13,9 @@ base = "/var/lib/santuario-musique/musique.db"
 taches = 2
 # Nouveau passage sur les dossiers, en minutes (0 = seulement au démarrage et sur demande).
 intervalle_min = 60
+# Entre deux passages, regard sur les dossiers en secondes : dès qu'une copie est terminée, un
+# passage part (0 = jamais).
+surveillance_s = 30
 
 # Un bloc par dossier. Lecture seule : aucun fichier n'est jamais modifié. Un dossier
 # injoignable garde ses titres dans la base ; ils sont marqués indisponibles.

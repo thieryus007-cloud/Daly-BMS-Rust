@@ -69,7 +69,7 @@ async fn main() -> anyhow::Result<()> {
     let base = stockage::Stockage::ouvrir(&config.stockage.base)?;
     let ecoute = tokio::net::TcpListener::bind(&config.http.ecoute).await?;
     tracing::info!("écoute sur http://{}", config.http.ecoute);
-    let intervalle = config.analyse.intervalle_min;
+    let (intervalle, surveillance) = (config.analyse.intervalle_min, config.analyse.surveillance_s);
     let coeur = Arc::new(scan::Coeur::nouveau(config, base));
     let lecteur = lecteur::Lecteur::nouveau(coeur.clone())?.map(Arc::new);
     if let (Some(l), Some(c)) = (&lecteur, &coeur.config.lecteur) {
@@ -92,6 +92,22 @@ async fn main() -> anyhow::Result<()> {
             tokio::time::sleep(Duration::from_secs(intervalle * 60)).await;
         }
     });
+    if surveillance > 0 {
+        let c = coeur.clone();
+        tokio::spawn(async move {
+            let mut avant = None;
+            loop {
+                tokio::time::sleep(Duration::from_secs(surveillance)).await;
+                let c = c.clone();
+                avant = tokio::task::spawn_blocking(move || {
+                    c.surveiller(&mut avant);
+                    avant
+                })
+                .await
+                .unwrap_or(None);
+            }
+        });
+    }
     let p = &coeur.config.paroles;
     let paroles = p.actives.then(|| paroles::Chercheur::nouveau(&p.adresse)).transpose()?.map(Arc::new);
     // Une page ouverte garde sa liaison en direct : l'arrêt ne l'attend pas plus de 2 s.

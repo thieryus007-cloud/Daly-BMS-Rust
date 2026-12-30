@@ -1,7 +1,9 @@
 //! Passage sur les dossiers (nouveaux fichiers, modifiés, disparus), puis analyse du son.
+//! Entre deux passages, une surveillance légère en lance un dès qu'un dossier a changé.
 //! Les fichiers sont ouverts en lecture seule.
 
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -19,6 +21,8 @@ pub struct Coeur {
     en_cours: AtomicBool,
     /// Dossiers illisibles au dernier passage : (nom, erreur).
     pub injoignables: Mutex<Vec<(String, String)>>,
+    /// Empreinte des dossiers au début du dernier passage.
+    lue: Mutex<Option<u64>>,
 }
 
 pub type Partage = Arc<Coeur>;
@@ -33,9 +37,20 @@ fn cle(racine: &Path, p: &Path) -> Option<String> {
     Some(morceaux?.join("/"))
 }
 
+/// Contenu d'un dossier et de ses sous-dossiers, sans les entrées cachées.
+fn parcours(racine: &Path) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> {
+    WalkDir::new(racine).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+}
+
+fn hacher(v: impl Hash) -> u64 {
+    let mut h = DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish()
+}
+
 impl Coeur {
     pub fn nouveau(config: Config, base: Stockage) -> Self {
-        Self { config, base: Mutex::new(base), en_cours: AtomicBool::new(false), injoignables: Mutex::new(vec![]) }
+        Self { config, base: Mutex::new(base), en_cours: AtomicBool::new(false), injoignables: Mutex::new(vec![]), lue: Mutex::new(None) }
     }
 
     pub fn base(&self) -> MutexGuard<'_, Stockage> {
@@ -58,6 +73,8 @@ impl Coeur {
             }
         }
         let _fin = Fin(&self.en_cours);
+        // Avant la lecture : un changement survenu pendant le passage en demandera un autre.
+        *self.lue.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.empreinte());
         let noms: Vec<String> = self.config.dossiers.iter().map(|d| d.nom.clone()).collect();
         match self.base().oublier_sauf(&noms) {
             Ok(0) => {}
@@ -88,6 +105,38 @@ impl Coeur {
         true
     }
 
+    /// Chemins, tailles et dates des fichiers audio, sans les ouvrir ; un dossier illisible compte comme tel.
+    fn empreinte(&self) -> u64 {
+        let mut somme = 0u64;
+        for d in &self.config.dossiers {
+            if std::fs::read_dir(&d.chemin).is_err() {
+                somme = somme.wrapping_add(hacher((&d.nom, "illisible")));
+                continue;
+            }
+            for e in parcours(&d.chemin).flatten().filter(|e| e.file_type().is_file() && audio::extension(e.path()).is_some()) {
+                if let Ok(m) = e.metadata() {
+                    somme = somme.wrapping_add(hacher((&d.nom, e.path(), m.len(), m.modified().ok())));
+                }
+            }
+        }
+        somme
+    }
+
+    /// Un tour de surveillance : passage si les dossiers ont changé depuis le dernier et n'ont plus
+    /// bougé depuis le tour précédent, `avant` (une copie en cours attend sa fin). Bloquant.
+    pub fn surveiller(&self, avant: &mut Option<u64>) -> bool {
+        if self.en_cours() {
+            return false;
+        }
+        let vue = self.empreinte();
+        let stable = avant.replace(vue) == Some(vue);
+        if !stable || *self.lue.lock().unwrap_or_else(|e| e.into_inner()) == Some(vue) {
+            return false;
+        }
+        tracing::info!("dossiers modifiés : nouveau passage");
+        self.passer()
+    }
+
     fn regrouper(&self) {
         if let Err(e) = self.base().regrouper() {
             tracing::error!("regroupement : {e:#}");
@@ -101,8 +150,7 @@ impl Coeur {
         }
         let connus = self.base().connus(nom)?;
         let (mut vus, mut inchanges, mut poses, mut complet) = (HashSet::new(), vec![], 0, true);
-        let visible = |e: &walkdir::DirEntry| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.');
-        for entree in WalkDir::new(racine).into_iter().filter_entry(visible) {
+        for entree in parcours(racine) {
             let entree = match entree {
                 Ok(e) => e,
                 Err(e) => {
@@ -207,5 +255,42 @@ mod tests {
         c.passer();
         assert_eq!(tout().iter().filter(|t| t.disponible).count(), 2);
         assert!(c.base().a_analyser().unwrap().is_empty());
+    }
+
+    #[test]
+    fn surveillance_des_dossiers() {
+        let d = crate::essai::dossier("surveillance");
+        let m = d.join("m");
+        std::fs::create_dir_all(m.join("sous")).unwrap();
+        audio::tests::wav(&m.join("un.wav"), 0.5, 1, "a");
+        let config = Config::analyser(&format!(
+            "[stockage]\nbase='x'\n[[dossiers]]\nnom='m'\nchemin='{}'\n", m.display()
+        ))
+        .unwrap();
+        let c = Coeur::nouveau(config, Stockage::memoire());
+        let titres = || c.base().chercher(&Demande { doublons: true, limite: 9, ..Default::default() }).unwrap().0.iter().filter(|t| t.disponible).count();
+        let mut avant = None;
+        assert!(c.passer());
+        assert!(!c.surveiller(&mut avant) && !c.surveiller(&mut avant), "rien n'a changé");
+
+        // Copie en cours : on attend un tour sans changement, puis un seul passage.
+        audio::tests::wav(&m.join("sous/deux.wav"), 0.5, 1, "b");
+        assert!(!c.surveiller(&mut avant));
+        audio::tests::wav(&m.join("sous/trois.wav"), 0.7, 1, "c");
+        assert!(!c.surveiller(&mut avant) && titres() == 1);
+        assert!(c.surveiller(&mut avant) && titres() == 3);
+        assert!(!c.surveiller(&mut avant));
+
+        // Un fichier qui n'est pas de la musique ne compte pas ; un titre retiré, si.
+        std::fs::write(m.join("notes.txt"), b"x").unwrap();
+        assert!(!c.surveiller(&mut avant) && !c.surveiller(&mut avant));
+        std::fs::remove_file(m.join("un.wav")).unwrap();
+        assert!(!c.surveiller(&mut avant) && c.surveiller(&mut avant) && titres() == 2);
+
+        // Disque débranché, puis rebranché.
+        std::fs::rename(&m, d.join("ailleurs")).unwrap();
+        assert!(!c.surveiller(&mut avant) && c.surveiller(&mut avant) && titres() == 0);
+        std::fs::rename(d.join("ailleurs"), &m).unwrap();
+        assert!(!c.surveiller(&mut avant) && c.surveiller(&mut avant) && titres() == 2);
     }
 }

@@ -255,8 +255,8 @@ désigne une liste par son nom.
 
 **Passer en local** : filtre qui réunit par album les titres YouTube Music sans fichier, favoris et
 plus écoutés d'abord, avec un lien de recherche chez Qobuz et chez Bandcamp, qui vendent des
-fichiers sans verrou. Une fois les fichiers déposés dans le dossier de musique, le passage suivant
-(toutes les heures) les réunit à leur version YouTube Music et les joue à sa place. Les titres
+fichiers sans verrou. Une fois les fichiers déposés dans le dossier de musique, le passage
+qui suit (moins d'une minute) les réunit à leur version YouTube Music et les joue à sa place. Les titres
 YouTube Music ne sont pas téléchargés : les conditions du service l'interdisent. Le nom de l'album
 et de l'artiste ne part chez le vendeur qu'au clic.
 
@@ -282,13 +282,15 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - **Dossier partagé** pour déposer des albums : `\\192.168.1.141\musique` depuis Windows,
   `smb://192.168.1.141/musique` depuis un Mac ; utilisateur `musique`, mot de passe hors du dépôt. Samba, réglé par
   `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins. Les nouveaux morceaux sont vus
-  au passage suivant (60 min), ou tout de suite : `curl -X POST -H 'X-Santuario: 1' 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
+  tout seuls : toutes les 30 s (`[analyse] surveillance_s`), le service compare noms, tailles et dates des fichiers, et relit
+  les dossiers dès qu'ils ont changé et ne bougent plus. Sans attendre : bouton « Actualiser » de la page, ou
+  `curl -X POST -H 'X-Santuario: 1' 127.0.0.1:8097/api/v1/musique/passage`. Un passage complet a lieu aussi toutes les heures. Changer le mot de passe :
   `sudo smbpasswd musique`.
 - **SSD USB `Data500`** (512 Go, NTFS pour être rempli depuis Windows) : second dossier de musique, `Musique` à la racine du
   disque, vu en `/mnt/data500/Musique`, sous-dossiers compris. Il se branche sur la prise **USB 3.2 type A** du boîtier ;
   l'USB-C du boîtier ne sert qu'à l'alimentation et au secours depuis un PC. Il se monte seul au branchement :
   `/etc/udev/rules.d/99-data500.rules` reconnaît l'étiquette et lance `mnt-data500.mount`, dont les options sont dans
-  `/etc/fstab` (`ntfs3`, propriétaire `musique`). Ses titres arrivent au passage suivant. Débranché, ils restent en base,
+  `/etc/fstab` (`ntfs3`, propriétaire `musique`). Ses titres arrivent dans la minute. Débranché, ils restent en base,
   marqués indisponibles, et le NVMe n'est pas concerné. Partagé aussi, disque entier : `\\192.168.1.141\data500`, même
   utilisateur que `musique` ; disque absent, le partage refuse la connexion et rien ne s'écrit sur l'eMMC.
   Avant de le débrancher du Pi5 : `sudo smbcontrol smbd close-share data500 && sudo umount /mnt/data500`. Avant de le

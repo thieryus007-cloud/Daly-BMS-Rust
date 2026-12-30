@@ -9,7 +9,7 @@
 body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.45 system-ui,sans-serif}
 main{padding:20px 16px 60px;min-width:0}
 h1{font-size:22px;margin:0 0 2px}
-#resume,.doux{color:var(--doux)}#resume{margin:0 0 14px}
+#resume,.doux{color:var(--doux)}#resume{margin:0}#biblio{margin-bottom:10px}
 #alerte{color:var(--alerte);margin:0 0 12px}#alerte:empty{display:none}
 :where(main,.volet,#lecteur) :is(input,button){font:inherit;color:inherit;background:var(--surface);border:1px solid var(--bord);border-radius:8px;padding:9px 12px}
 :where(main,.volet,#lecteur) button{cursor:pointer}:where(main,.volet,#lecteur) button:hover{border-color:var(--accent)}
@@ -121,7 +121,7 @@ button.im{padding:0;font-size:16px}button.im.p{background-size:cover;color:#fff;
 <script src="/socle/barre.js" defer></script>
 </head>
 <body><div id="page"><main>
-<h1>Musique</h1><p id="resume">Chargement…</p><p id="alerte" role="status"></p>
+<h1>Musique</h1><div class="tete" id="biblio"><p id="resume">Chargement…</p><div class="acts"><button id="relire" title="Relire les dossiers de musique maintenant">Actualiser</button></div></div><p id="alerte" role="status"></p>
 <input id="q" type="search" placeholder="Titre, artiste, album" aria-label="Rechercher" autocomplete="off">
 <nav id="filtres" aria-label="Sources et listes"></nav>
 <div class="tete"><p id="compte" class="doux" aria-live="polite"></p><div class="acts"><button id="lire" hidden>Jouer l'album</button><button id="tout" hidden></button><button id="edit" hidden>Modifier</button><button id="nomme" hidden>Renommer</button><button id="suppr" hidden>Supprimer la liste</button></div></div>
@@ -307,15 +307,25 @@ async function charger(suite){
     if(quoi==='album'&&r.titres[0])$('compte').textContent=`${r.titres[0].album} · ${r.total} titre${r.total>1?'s':''}`;
   }catch(e){if(n===tour)$('compte').textContent='Lecture impossible : '+e.message}}
 function puce(nom,f){const b=el('button','',nom);b.dataset.f=f;b.setAttribute('aria-pressed',f===filtre);b.onclick=()=>aller(f);return b}
-let prochainEtat;
+let prochainEtat,dispo=null,avantLecture=null,relu=false;
+// Bibliothèque changée (bouton, copie dans un dossier, disque branché) : liste rechargée, puis un seul message.
+function suivreDossiers(e){
+  const d=e.sources.reduce((a,s)=>a+s.disponibles,0),b=$('relire'),lit=e.passage_en_cours&&!e.sources.some(s=>s.a_analyser);
+  b.disabled=e.passage_en_cours;b.textContent=e.passage_en_cours?'Actualisation…':'Actualiser';
+  if(dispo!==null&&d!==dispo){avantLecture??=dispo;if(!edite&&decalage<=PAS)charger()}
+  else if(!lit&&(avantLecture!==null||relu)){
+    const n=d-(avantLecture??d),t=Math.abs(n),s=t>1?'s':'';
+    avis(n>0?`${t} nouveau${t>1?'x':''} titre${s}`:n<0?`${t} titre${s} de moins`:'Bibliothèque à jour');avantLecture=null;relu=false}
+  dispo=d}
 async function etat(){clearTimeout(prochainEtat);
   try{const [e,l]=await Promise.all([lire('etat'),lire('listes')]);
     const n=e.sources.reduce((a,s)=>a+s.titres,0),h=e.sources.reduce((a,s)=>a+s.duree_ms,0)/36e5,r=e.sources.reduce((a,s)=>a+s.a_analyser,0);
     $('resume').textContent=`${n} titres, ${Math.round(h)} h de musique`+(r?` — analyse du son : encore ${r}`:'');
+    suivreDossiers(e);
     $('alerte').textContent=e.dossiers_injoignables.length?'Dossier injoignable : '+e.dossiers_injoignables.map(d=>d.dossier).join(', '):'';
     autos=Object.fromEntries(l.auto.map(a=>[a.cle,a.contenu]));mesListes=l.listes;const neuve=el('button','','＋ Nouvelle liste');neuve.onclick=nouvelle;
     $('filtres').replaceChildren(puce('Tout',''),puce('♥ Mes favoris','auto=coeur'),...l.auto.filter(a=>a.cle!=='coeur').map(a=>puce(a.nom,'auto='+a.cle)),puce('Albums','albums'),puce('Historique','historique'),...(e.sources.some(s=>s.source==='youtube')?[puce('Passer en local','local')]:[]),...e.sources.map(s=>puce(s.source==='youtube'?'YouTube Music':s.source,'source='+encodeURIComponent(s.source))),...l.listes.map(x=>puce('Liste : '+x.nom,'liste='+x.id)),neuve);
-    clearTimeout(prochainEtat);prochainEtat=setTimeout(etat,e.passage_en_cours?3000:60000);
+    clearTimeout(prochainEtat);prochainEtat=setTimeout(etat,e.passage_en_cours||avantLecture!==null?3000:30000);
   }catch(e){$('resume').textContent='Service injoignable';clearTimeout(prochainEtat);prochainEtat=setTimeout(etat,10000)}}
 async function ordre(a,o={},b){if(b)b.disabled=true;
   try{await poster('lecteur/'+a,o);$('cer').textContent='';return true}
@@ -431,5 +441,8 @@ $('tout').onclick=async e=>{const b=e.target;if(await ordre('ajouter',ensemble()
 $('pp').onclick=()=>ordre(arret?'reprendre':'pause',{},$('pp'));$('rest').onclick=()=>ordre('restaurer',{},$('rest'));
 $('vol').oninput=e=>{volTenu=true;son(+e.target.value)};$('vol').onchange=async e=>{await ordre('volume',{volume:+e.target.value});volTenu=false};
 let attente;$('q').oninput=()=>{edite=false;clearTimeout(attente);attente=setTimeout(charger,120)};
+$('relire').onclick=async()=>{$('relire').disabled=true;
+  try{await poster('passage',{})}catch(e){if(!/déjà en cours/.test(e.message)){avis('Actualisation impossible : '+e.message);etat();return}}
+  relu=true;setTimeout(etat,800)};
 $('plus').onclick=()=>charger(true);etat();charger();lecteur();
 </script></body></html>

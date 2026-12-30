@@ -77,11 +77,12 @@ pub struct Stockage {
 pub struct Analyse {
     pub taches: usize,
     pub intervalle_min: u64,
+    pub surveillance_s: u64,
 }
 
 impl Default for Analyse {
     fn default() -> Self {
-        Self { taches: 2, intervalle_min: 60 }
+        Self { taches: 2, intervalle_min: 60, surveillance_s: 30 }
     }
 }
 
