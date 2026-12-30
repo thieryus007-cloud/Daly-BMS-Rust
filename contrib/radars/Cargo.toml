@@ -1,0 +1,30 @@
+[package]
+name = "santuario-radars"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Relais des radars de présence HLK-LD6001A et HLK-LD6001B (docs/dashboards/ecrans/15-presence.md)"
+publish = false
+rust-version = "1.88"
+
+# Hors du workspace du dépôt, comme le planificateur : son Cargo.lock est à part.
+[workspace]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+rumqttc = { version = "0.25", default-features = false }
+rusqlite = { version = "0.31", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

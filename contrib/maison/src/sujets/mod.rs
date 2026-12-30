@@ -16,6 +16,7 @@ pub mod musique;
 pub mod pieces;
 pub mod plan;
 pub mod points;
+pub mod radars;
 pub mod registre;
 pub mod reseaux;
 pub mod ruban;
@@ -98,6 +99,7 @@ pub fn construire(s: Sujet, a: &Amonts, c: &Config, maintenant: i64) -> Option<V
         "acces" => acces::construire(a),
         "systeme" => systeme::construire(a, c, maintenant),
         "meteo" => meteo::construire(a, maintenant),
+        "radars" => Some(radars::construire(a)),
         _ => None,
     }
 }

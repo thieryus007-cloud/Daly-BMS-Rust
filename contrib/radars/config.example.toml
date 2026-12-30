@@ -1,0 +1,22 @@
+# santuario-radars : valeurs par défaut, embarquées dans le binaire. /etc/santuario-radars/config.toml ne contient que
+# ce qui diffère. Les radars ne sont pas ici : ils s'ajoutent depuis l'application (écran Présence, « Ajouter un radar »).
+
+[http]
+ecoute = "127.0.0.1:8102"    # santuario-maison est le seul client ; jamais ouvert au réseau
+
+[donnees]
+fichier = "/var/lib/santuario-radars/radars.db"
+jours = 30                   # carte des positions
+
+[mqtt]
+actif = true
+hote = "127.0.0.1"
+port = 1883
+client_id = "santuario-radars"
+
+[radars]
+periode_ms = 1000            # une demande par seconde et par radar, sur une seule connexion
+delai_ms = 4000              # une réponse plus lente est un échec
+muet_s = 20                  # sans réponse depuis ce délai : présence inconnue, jamais « personne »
+fige_s = 30                  # la carte répond, mais le radar n'envoie plus rien
+locales = false              # essais seulement : accepte 127.0.0.1:port comme adresse d'un radar

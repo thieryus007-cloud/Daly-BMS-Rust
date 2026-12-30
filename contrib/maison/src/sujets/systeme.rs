@@ -34,6 +34,7 @@ const SERVICES: &[(&str, Preuve)] = &[
     ("santuario-planificateur", Preuve::Plan),
     ("santuario-collecteur", Preuve::Relais("memoire")),
     ("santuario-musique", Preuve::Relais("lecteur")),
+    ("santuario-radars", Preuve::Source(Source::Radars)),
     ("mosquitto", Preuve::Moniteur(&["mosquitto", "mosquitto-broker"])),
     ("venus-mqtt", Preuve::Moniteur(&["venus-mqtt"])),
     ("go2rtc", Preuve::Moniteur(&["go2rtc"])),

@@ -27,13 +27,13 @@ async function essai(nom) {
   try {
     const amont = await demarrer(jeu, ports); nettoyer.push(() => amont.arreter());
     const cam = cameras ? await poserCameras(navigateur, 18204 + n * 5 % 1000, cameras) : null; if (cam) nettoyer.push(() => cam.arreter());
-    const aide = preparer ? await preparer(18204 + n * 5 % 1000) : null; if (aide) nettoyer.push(() => aide.arreter());
-    const service = await lancer({ port: n, ports, horloge: amont.jeu.maintenant, commandes, plus: (cam ?? aide)?.configuration }); nettoyer.push(() => service.fermer());
+    const aide = preparer ? await preparer(18204 + n * 5 % 1000, amont) : null; if (aide) nettoyer.push(() => aide.arreter());
+    const service = await lancer({ port: n, ports, horloge: amont.jeu.maintenant, commandes, radars: aide?.radars, plus: (cam ?? aide)?.configuration }); nettoyer.push(() => service.fermer());
     const contexte = await navigateur.createBrowserContext(), erreurs = []; nettoyer.push(() => contexte.close());
     /** `isole` : la page a son propre navigateur ; à six pages ouvertes, le direct de chacune prendrait toutes les connexions permises vers un serveur. */
     const ouvrir = async (chemin, { largeur = 1440, hauteur = 900, isole = false } = {}) => {
       const page = await (isole ? await navigateur.createBrowserContext().then(c => (nettoyer.push(() => c.close()), c)) : contexte).newPage(); await page.setViewport({ width: largeur, height: hauteur, isMobile: largeur < 768, hasTouch: largeur < 768 });
-      page.on('pageerror', e => erreurs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !(commandes || cameras || preparer ? /ERR_CONNECTION|ERR_INCOMPLETE_CHUNKED|net::ERR|fetching the script|status of (4|503)/ : /ERR_CONNECTION|ERR_INCOMPLETE_CHUNKED|net::ERR/).test(m.text())) erreurs.push(m.text()); });
+      page.on('pageerror', e => erreurs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !(commandes || cameras || preparer ? /ERR_CONNECTION|ERR_INCOMPLETE_CHUNKED|net::ERR|fetching the script|status of (4|50[23])/ : /ERR_CONNECTION|ERR_INCOMPLETE_CHUNKED|net::ERR/).test(m.text())) erreurs.push(m.text()); });
       await page.goto(service.base + chemin, { waitUntil: 'load' }); return page;
     };
     const texte = async (page, motif, ms = 8000) => { try { await page.waitForFunction(m => new RegExp(m).test(document.body.innerText.replace(/[\u00a0\u202f]/g, ' ')), { timeout: ms, polling: 20 }, motif); } catch { throw new Error(`« ${motif} » absent de l’écran :\n${(await page.evaluate(() => document.body.innerText)).slice(0, 900)}`); } };

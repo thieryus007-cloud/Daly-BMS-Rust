@@ -6,7 +6,7 @@
 #   sh installer-binaire-pi5.sh <service> <commit> <suffixe> [--ui] [--essai]
 #
 # service : home-rules | daly-bms-server | santuario-planificateur | santuario-mcp | energy-manager
-#           | santuario-musique | santuario-maison
+#           | santuario-musique | santuario-maison | santuario-radars
 # commit  : celui que la construction a écrit dans SOURCE-COMMIT (refus s'il diffère, ou si le
 #           binaire est plus ancien que ce fichier : construction pas faite ou échouée).
 # suffixe : nom des sauvegardes, *.bak-AAAAMMJJ-<suffixe> ; refus si l'une existe déjà (une
@@ -62,6 +62,10 @@ case $SERVICE in
     CONSTRUIT=$S/target-maison/release/santuario-maison; SRC=$S/src-maison/SOURCE-COMMIT
     UNITE=santuario-maison; GARDE=0
     SANTE=http://127.0.0.1:8100/api/v1/maison/etat ;;
+  santuario-radars)
+    CONSTRUIT=$S/target-radars/release/santuario-radars; SRC=$S/src-radars/SOURCE-COMMIT
+    UNITE=santuario-radars; GARDE=0
+    SANTE=http://127.0.0.1:8102/api/sante ;;
   *) echo "service inconnu : $SERVICE"; exit 2 ;;
 esac
 BIN=/usr/local/bin/$SERVICE
@@ -73,7 +77,7 @@ esac
 B=bak-$D-$X
 
 pids() {
-  for s in daly-bms energy-manager mosquitto-broker ble-gateway matter-gateway home-rules santuario-mcp santuario-collecteur santuario-planificateur santuario-musique santuario-maison; do
+  for s in daly-bms energy-manager mosquitto-broker ble-gateway matter-gateway home-rules santuario-mcp santuario-collecteur santuario-planificateur santuario-musique santuario-maison santuario-radars; do
     printf "%s=%s " $s "$(systemctl show -p MainPID --value $s)"
   done
   echo

@@ -1,0 +1,37 @@
+[Unit]
+Description=santuario-radars : lecture des radars de présence HLK-LD6001A et HLK-LD6001B, pour santuario-maison et home-rules
+After=network-online.target mosquitto-broker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=santuario-radars
+Group=santuario-radars
+ExecStart=/usr/local/bin/santuario-radars --config /etc/santuario-radars/config.toml
+Restart=on-failure
+RestartSec=5
+Environment=RUST_LOG=info
+# Base SQLite (radars, carte des positions) : /var/lib/santuario-radars, créé par systemd pour l'utilisateur du service.
+StateDirectory=santuario-radars
+StateDirectoryMode=0750
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+# Cartes des radars, broker et boucle locale ; rien ne sort de la maison.
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

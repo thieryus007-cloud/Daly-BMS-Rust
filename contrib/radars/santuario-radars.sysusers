@@ -1,0 +1,3 @@
+# /usr/lib/sysusers.d/santuario-radars.conf — utilisateur système du relais des radars
+# (pas de DynamicUser : le Pi5 n'a pas le module nss « systemd », voir ble-gateway).
+u santuario-radars - "santuario-radars (radars de présence)" - /usr/sbin/nologin

@@ -1,4 +1,4 @@
-//! Abonnement MQTT : états et événements des passerelles Matter et BLE, plans d'appareil du
+//! Abonnement MQTT : états et événements des passerelles Matter et BLE, radars de présence, plans d'appareil du
 //! planificateur, et sujets des objets décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`). Le service publie son statut
 //! (`<prefixe>/status`, testament `offline`) et ses compteurs (`<prefixe>/stats`).
 
@@ -14,6 +14,7 @@ const SUJETS: &[&str] = &[
     "santuario/matter/node/+/state",
     "santuario/matter/node/+/event",
     "santuario/ble/+/state",
+    "santuario/radar/+/state",
     // Plans d'appareil du planificateur (bloc `Plan`) ; `prevision` et `energie` ignorés.
     "santuario/plan/+",
 ];

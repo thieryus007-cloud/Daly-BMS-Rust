@@ -10,6 +10,7 @@ import './styles/recherche.css';
 import './styles/kiosque.css';
 import './styles/cameras.css';
 import './styles/meteo.css';
+import './styles/presence.css';
 import { App } from './App';
 import { demarrerApplication } from './application';
 import { surveillerOnglet } from './crochets';

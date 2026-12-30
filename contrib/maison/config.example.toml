@@ -21,6 +21,7 @@ jours_commandes = 90
 daly = "http://127.0.0.1:8080"
 home_rules = "http://127.0.0.1:8092"
 energy_manager = "http://127.0.0.1:8081"
+radars = "http://127.0.0.1:8102"        # relais des radars de présence ; "" : pas de radar (ecrans/15-presence.md)
 delai_ms = 4000            # par requête
 jours_brut = 7             # profondeur des courbes ; 60 quand l'historique sera sur le NVMe
 
@@ -215,6 +216,7 @@ ble-gateway = "Capteurs Bluetooth"
 santuario-planificateur = "Plan d’énergie"
 santuario-collecteur = "Mémoire des événements"
 santuario-musique = "Musique"
+santuario-radars = "Radars de présence"
 mosquitto = "Messagerie interne"
 venus-mqtt = "Boîtier Victron"
 go2rtc = "Vidéo des caméras"

@@ -84,7 +84,7 @@ contrib/maison/
     eveil.rs       abonnements MQTT (lecture seule) → sujet à relever
     sujets/        un fichier par sujet : fonction pure « documents amont → document du contrat »
       points.rs registre.rs ruban.rs alarmes.rs batteries.rs solaire.rs clim.rs eau.rs reseaux.rs
-      plan.rs automatismes.rs musique.rs acces.rs cameras.rs systeme.rs
+      plan.rs automatismes.rs musique.rs acces.rs cameras.rs systeme.rs meteo.rs radars.rs
       synthese.rs a_traiter.rs pieces.rs   l'Accueil et ses pastilles
       memoire.rs   derniers changements et débuts d'absence, que l'amont ne date pas
       contrat.rs   tests : champs de types.ts, aucun identifiant matériel, sur les jeux du banc
@@ -98,6 +98,7 @@ contrib/maison/
     commandes.rs   (référence) traduction des commandes
     suivi.rs       envoi, relecture, journal des commandes
     cameras.rs     dernière image, directs relayés (lot 9)
+    radars.rs      ajout, réglages et lectures des radars, transmis à santuario-radars (lot 14)
     https.rs       adresse sécurisée (lot 10)
     notifications.rs webpush.rs   alarmes critiques vers les téléphones (lot 10)
     preferences.rs base.rs web.rs
@@ -236,7 +237,7 @@ traité le même message) et au plus un relevé toutes les 400 ms.
 | Sujet | Sources (GET) | Affiché | Repos | Réveil MQTT | Lot |
 |---|---|---|---|---|---|
 | `registre` | HR `/api/v1/socle/registre`, `/api/objets`, `/api/lieux` ; D `/api/v1/matter` (nœuds sans point) ; préférences | 300 | 600 | — | 0 |
-| `points` | HR `/api/v1/socle/valeurs` | 2 | 15 | `santuario/matter/node/+/state`, `santuario/ble/+/state`, `santuario/toshiba/+/state` | 0 |
+| `points` | HR `/api/v1/socle/valeurs` | 2 | 15 | `santuario/matter/node/+/state`, `santuario/ble/+/state`, `santuario/radar/+/state`, `santuario/toshiba/+/state` | 0 |
 | `synthese` | calcul sur les derniers documents ; D `/api/v1/venus/temperatures` (30 s) ; HR `/api/v1/plan/energie` ; agrégats du jour | 2 | 15 | — | 1 |
 | `ruban` | HR `/api/v1/plan/prevision?passe_h=48`, `/api/v1/plan/energie` ; D `query_range` (eau) ; HR `/api/historique` (lave-linge) | 60 | 300 | `santuario/plan/energie` | 1 |
 | `alarmes` | D `/api/v1/alerts/etat` | 5 | 15 | — | 1 |
@@ -251,8 +252,10 @@ traité le même message) et au plus un relevé toutes les 400 ms.
 | `acces` | MQTT seul (garage) ; `points` (portes) | message | message | `santuario/remootio/garage/+`, `santuario/remootio/bridge/availability` | 5 |
 | `systeme` | D `/api/v1/monitor/status`, `/api/v1/ble`, `/api/v1/matter` ; HR `/api/v1/plan/energie`, `/api/v1/socle/evenements?limite=1`, `/musique/api/v1/musique/lecteur` ; EM `/api/rules-status` ; état interne des sources et des relevés | 5 | 60 | — | 7 |
 | `cameras` | go2rtc `/api/streams` ; dernières images | 10 | 60 | — | 9 |
+| `radars` | R `/api/v1/radars` ; pièce et nom : HR `/api/lieux`, `/api/objets` | 1 | 60 | `santuario/radar/+/state` | 14 |
 
-D = daly-bms-server, HR = home-rules, EM = energy-manager.
+D = daly-bms-server, HR = home-rules, EM = energy-manager, R = santuario-radars (127.0.0.1:8102 ; `[amont] radars = ""` :
+pas de radar, et aucune surveillance de ce service).
 
 **Un sujet = une fonction pure** `construire(&Amonts, &Config, maintenant) -> Document`, sans
 réseau ni horloge cachée, testée avec des documents enregistrés (07-recette.md § 2).
@@ -438,6 +441,8 @@ Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taill
 | `GET /api/v1/maison/musique/pochette/{id}` | image d'un titre, relayée ; `id` entier, 4 Mo au plus, gardée une heure par le navigateur |
 | `GET /api/v1/maison/musique/{listes\|albums\|historique}` | lectures relayées (lot 6, ecrans/08-musique.md) |
 | `GET /api/v1/maison/cameras/{id}/{image\|direct}` | 05-cameras-portier.md (lot 9) |
+| `POST /api/v1/maison/radars/essai`, `POST …/radars` `{"adresse","nom"?,"lieu"?}` | essayer une adresse sans rien garder ; ajouter un radar et ranger sa pièce chez home-rules (lot 14) |
+| `PUT`, `DELETE …/radars/{id}` ; `GET …/{points\|carte\|reglages}` ; `PUT …/{reglages\|zones\|piece}` ; `POST …/redemarrer` | transmis à santuario-radars, avec sa phrase en cas de refus ; écritures refusées (403) si les commandes ne sont pas en service |
 | `GET /api/v1/maison/https` | `{"port":8443,"expire":"2029-03-08","simple":8100}` ; `port` nul si l'adresse sécurisée n'est pas en service (lot 10) |
 | `GET /maison.crt` | certificat de l'autorité de la maison, public ; 404 sans adresse sécurisée |
 | `GET /api/v1/maison/notifications` | `{"cle":"…","appareils":[{"id","nom","cree_ts","recu_ts"}]}`, jamais l'adresse d'un abonnement |

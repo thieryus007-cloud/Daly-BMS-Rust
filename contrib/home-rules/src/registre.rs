@@ -33,6 +33,8 @@ const REDITES: &[&str] = &["color_temp_mireds", "ct_min_mireds", "ct_max_mireds"
 const FRAICHEUR_MQTT_S: u32 = 120;
 /// Capteurs BLE : trame au mouvement, et au moins toutes les quelques minutes.
 const FRAICHEUR_BLE_S: u32 = 1800;
+/// Radars : au changement, et toutes les minutes.
+const FRAICHEUR_RADAR_S: u32 = 180;
 /// Matter : publié au changement ; la disponibilité de la passerelle fait foi.
 const FRAICHEUR_MATTER_S: u32 = 3600;
 
@@ -64,6 +66,9 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
         Some(Modele { libelle, type_valeur, unite, etiquettes, calcul: false, enumeration: &[] })
     };
     match (famille, cle) {
+        // Radars de présence (santuario-radars) ; `occupied` est décrit plus bas, pour tous.
+        ("radar", "people") => m("Personnes", N, None, &["sensor", "occupancy"]),
+        ("radar", "rssi") => m("Signal", N, Some(Dbm), &["sensor", "signal", "diag"]),
         // Capteurs BLE (XIAO) : nombres 0/1 pour les états.
         ("ble", "temperature") => m("Température", N, Some(DegreCelsius), &["sensor", "temp"]),
         ("ble", "battery") => m("Pile", N, Some(Pourcent), &["sensor", "soc", "diag"]),
@@ -502,6 +507,7 @@ impl Contexte<'_> {
         let (maj, fraicheur_s) = match o.source {
             "matter" | "musique" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
             "ble" => (ModeMaj::Periodique, FRAICHEUR_BLE_S),
+            "radar" => (ModeMaj::Periodique, FRAICHEUR_RADAR_S),
             _ => (ModeMaj::Periodique, FRAICHEUR_MQTT_S),
         };
 
@@ -581,6 +587,10 @@ impl Contexte<'_> {
                     source.service = Service::BleGateway;
                     source.sujet = Some(format!("santuario/ble/{n}/state"));
                     source.pointeur = Some(format!("/{cle}"));
+                }
+                "radar" => {
+                    source.sujet = Some(format!("santuario/radar/{}/state", o.id.trim_start_matches("radar:")));
+                    source.pointeur = Some(format!("/values/{cle}"));
                 }
                 _ if moy.is_some() => {}
                 _ if mppt.is_some() => {
@@ -923,6 +933,7 @@ instances = [273, 288]
             objet("matter:2", "matter", "lampe", true, json!({"on": true, "brightness_pct": 50.0, "onoff_ep": 1, "color_temp_mireds": 370})),
             objet("matter:8", "matter", "prise", false, json!({"on": true, "power_w": 56.0})),
             objet("ble:abc", "ble", "capteur", true, json!({"temperature": 4.3, "name": "XIAO", "last_seen": 1000, "via": "x"})),
+            objet("radar:6001a-01", "radar", "presence", true, json!({"occupied": true, "people": 2, "rssi": -60})),
             objet("bms:1", "mqtt", "batterie", true, json!({"soc_pct": 93.4, "cellule_max_v": 3.322, "alarmes": {"LowSoc": 0}})),
             objet("et112:8", "mqtt", "energie", true, json!({"power_w": 573.4, "energie_import_kwh": 6299.2})),
             objet("energie:bilan", "mqtt", "energie", true, json!({"maison_w": 615.2, "rendement_jour_kwh": 24.59})),
@@ -1013,6 +1024,9 @@ instances = [273, 288]
         assert_eq!(pv.nature, Nature::Calcul);
         assert_eq!(pv.source.serie.as_deref(), Some("sum(venus_mppt_power_w{instance=~\"273|288\"})"));
 
+        let radar = r.point("radar:6001a-01/people").expect("radar");
+        assert_eq!((radar.source.sujet.as_deref(), radar.source.pointeur.as_deref(), radar.fraicheur_s), (Some("santuario/radar/6001a-01/state"), Some("/values/people"), FRAICHEUR_RADAR_S));
+        assert_eq!(r.point("radar:6001a-01/occupied").map(|p| p.type_valeur), Some(TypeValeur::Booleen));
         let ble = r.point("ble:abc/temperature").expect("ble");
         assert_eq!((ble.source.service, ble.fraicheur_s), (Service::BleGateway, FRAICHEUR_BLE_S));
     }

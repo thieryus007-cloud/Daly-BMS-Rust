@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 const DEFAUT: &str = include_str!("../config.example.toml");
 /// Identifiants MQTT des autres services : deux clients de même nom se chassent l'un l'autre.
-const CLIENTS_PRIS: &[&str] = &["home-rules", "santuario-collecteur", "santuario-planificateur", "santuario-musique", "energy-manager", "daly-bms"];
+const CLIENTS_PRIS: &[&str] = &["home-rules", "santuario-collecteur", "santuario-planificateur", "santuario-musique", "santuario-radars", "energy-manager", "daly-bms"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +103,8 @@ pub struct Amonts {
     pub daly: String,
     pub home_rules: String,
     pub energy_manager: String,
+    /// Relais des radars de présence ; vide : aucun radar, et aucun écran n'en parle.
+    pub radars: String,
     pub delai_ms: u64,
     pub jours_brut: u32,
 }

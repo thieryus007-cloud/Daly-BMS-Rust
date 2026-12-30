@@ -19,7 +19,7 @@ pub type Sujet = &'static str;
 /// Tous les sujets, dans l'ordre d'envoi des instantanés.
 pub const SUJETS: &[Sujet] = &[
     "registre", "points", "synthese", "ruban", "alarmes", "batteries", "solaire", "clim", "eau", "reseaux", "plan",
-    "automatismes", "musique", "acces", "cameras", "systeme", "meteo",
+    "automatismes", "musique", "acces", "cameras", "systeme", "meteo", "radars",
 ];
 
 /// Valeur d'un point : valeur arrondie, qualité, horodatage (ms), appareil joignable.

@@ -10,7 +10,7 @@ use super::{construire, points, Amonts, Doc};
 const CLES: &[&str] = &[
     "registre", "valeurs", "objets", "lieux", "matter", "automatismes", "alertes", "temperatures", "plan", "prevision", "linge", "eau",
     "bms1", "bms2", "bms3", "mppt", "multiplus", "rs", "ats", "compteurs", "departs", "shelly", "regles",
-    "toshiba", "toshiba_regles", "lecteur", "regles_alertes", "acces", "moniteur", "ble", "memoire", "meteo",
+    "toshiba", "toshiba_regles", "lecteur", "regles_alertes", "acces", "moniteur", "ble", "memoire", "meteo", "radars",
 ];
 
 /// Jeu enregistré, complété par sa base et ses changements ; rend aussi son heure (ms).
@@ -99,7 +99,7 @@ fn identifiant_materiel(texte: &str) -> Option<String> {
 #[test]
 fn chaque_document_respecte_le_contrat() {
     let contrat: Value = serde_json::from_str(include_str!("../../ui/contrat.json")).unwrap();
-    for nom in ["calme", "nuit", "alarme", "degrade"] {
+    for nom in ["calme", "nuit", "alarme", "degrade", "presence"] {
         for (sujet, d) in documents(nom) {
             conforme(&d, &contrat["Sujets"]["champs"][sujet], &contrat, sujet).unwrap_or_else(|e| panic!("{nom} : {e}"));
         }
@@ -112,7 +112,7 @@ fn chaque_document_respecte_le_contrat() {
 
 #[test]
 fn aucun_identifiant_materiel() {
-    for nom in ["calme", "nuit", "alarme", "degrade"] {
+    for nom in ["calme", "nuit", "alarme", "degrade", "presence"] {
         for (sujet, d) in documents(nom) {
             assert_eq!(identifiant_materiel(&d.to_string()), None, "{nom}, {sujet}");
         }

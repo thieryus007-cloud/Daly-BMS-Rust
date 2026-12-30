@@ -90,7 +90,7 @@ fn historique(id: &str, p: &Value) -> Option<&'static str> {
     if p["source"]["serie"].is_string() {
         return Some("serie");
     }
-    let evenements = id.starts_with("matter:") || id.starts_with("ble:") || (id.starts_with("toshiba:") && id.ends_with("/temp_piece_c")) || id == "musique:enceinte/lecture";
+    let evenements = id.starts_with("matter:") || id.starts_with("ble:") || id.starts_with("radar:") || (id.starts_with("toshiba:") && id.ends_with("/temp_piece_c")) || id == "musique:enceinte/lecture";
     evenements.then_some("evenements")
 }
 

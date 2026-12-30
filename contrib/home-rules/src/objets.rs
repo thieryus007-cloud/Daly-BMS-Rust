@@ -130,6 +130,25 @@ pub fn depuis_ble(id: &str, charge: &[u8], maintenant_s: i64) -> Option<Objet> {
     })
 }
 
+/// État d'un radar de présence publié par `santuario-radars` (`santuario/radar/<id>/state`). Radar muet : indisponible,
+/// avec sa dernière valeur ; ce n'est jamais une absence. `None` : message vide (radar retiré) ou illisible.
+pub fn depuis_radar(id: &str, charge: &[u8], maintenant_s: i64) -> Option<Objet> {
+    let v: Value = serde_json::from_slice(charge).ok()?;
+    let valeurs = v.get("values")?.as_object()?.clone();
+    Some(Objet {
+        id: format!("radar:{id}"),
+        nom: v.get("name").and_then(Value::as_str).unwrap_or(id).to_string(),
+        genre: "presence".into(),
+        genres: vec!["presence".into()],
+        source: "radar",
+        disponible: v.get("available").and_then(Value::as_bool).unwrap_or(false),
+        valeurs,
+        maj_s: v.get("updated_at").and_then(Value::as_i64).unwrap_or(maintenant_s),
+        vendor_id: None,
+        product_id: None,
+    })
+}
+
 /// Appui de bouton normalisé.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Appui {
@@ -236,6 +255,14 @@ mod tests {
     fn bouton_ordinaire() {
         let a = appui_matter(None, "5", br#"{"endpoint":2,"event":"multi_press_complete","presses":1}"#).unwrap();
         assert_eq!((a.objet.as_str(), a.bouton, a.canal, a.geste.as_str()), ("matter:5", 2, None, "appui"));
+    }
+
+    #[test]
+    fn radar_de_presence() {
+        let o = depuis_radar("6001a-01", br#"{"name":"Radar salon","model":"ld6001a","available":false,"values":{"occupied":true,"people":2,"rssi":-60},"updated_at":100}"#, 160).unwrap();
+        assert_eq!((o.id.as_str(), o.nom.as_str(), o.genre.as_str(), o.disponible), ("radar:6001a-01", "Radar salon", "presence", false));
+        assert_eq!((&o.valeurs["occupied"], &o.valeurs["people"], o.maj_s), (&json!(true), &json!(2), 100), "muet : la dernière valeur, dite indisponible");
+        assert!(depuis_radar("6001a-01", b"", 1).is_none() && depuis_radar("6001a-01", b"{}", 1).is_none());
     }
 
     #[test]

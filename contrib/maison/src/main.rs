@@ -23,6 +23,7 @@ mod mois;
 mod notifications;
 mod pourquoi;
 mod preferences;
+mod radars;
 mod reglages;
 mod releves;
 mod suivi;

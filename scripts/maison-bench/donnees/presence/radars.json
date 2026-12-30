@@ -1,0 +1,87 @@
+{
+ "radars": [
+  {
+   "absence_s": 30,
+   "cibles": [
+    {
+     "dedans": true,
+     "h": 1.1,
+     "id": 3,
+     "u": 0.7,
+     "v": 2.01,
+     "vu": -0.01,
+     "vv": -0.58
+    }
+   ],
+   "depuis": 1798376394004,
+   "etat": "direct",
+   "genre_zone": "surveillee",
+   "id": "6001a-01",
+   "modele": "HLK-LD6001A",
+   "nom": "Radar 6001A-01",
+   "personnes": 1,
+   "piece": {
+    "decalage_m": 2,
+    "hauteur_m": 2.5,
+    "largeur_m": 4,
+    "longueur_m": 4,
+    "mur": false,
+    "radar_h_m": 1.5
+   },
+   "portee_m": 4,
+   "presence": true,
+   "presence_ts": 1798376394003,
+   "quarts": 0,
+   "radar": [
+    2,
+    2,
+    2.5
+   ],
+   "sante": {
+    "allume_ts": 1798374780000,
+    "recuperations": 0,
+    "rssi_dbm": -72,
+    "trames_s": 6,
+    "version": "NOP_2.11-20260525-minesemi"
+   },
+   "zones": []
+  },
+  {
+   "absence_s": 30,
+   "cibles": [],
+   "depuis": 1798376396020,
+   "etat": "muet",
+   "genre_zone": "ignoree",
+   "id": "6001b-01",
+   "modele": "HLK-LD6001B",
+   "nom": "Radar cantina",
+   "personnes": null,
+   "piece": {
+    "decalage_m": 2,
+    "hauteur_m": 2.5,
+    "largeur_m": 4,
+    "longueur_m": 4,
+    "mur": false,
+    "radar_h_m": 1.5
+   },
+   "portee_m": 4,
+   "presence": null,
+   "presence_ts": null,
+   "quarts": 0,
+   "radar": [
+    2,
+    2,
+    2.5
+   ],
+   "sante": {
+    "allume_ts": 1798374780000,
+    "recuperations": 0,
+    "rssi_dbm": -78,
+    "trames_s": 6,
+    "version": "1.2D"
+   },
+   "zones": []
+  }
+ ],
+ "ts": 1798376399510
+}

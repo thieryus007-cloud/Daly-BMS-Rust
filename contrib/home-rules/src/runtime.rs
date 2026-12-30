@@ -690,6 +690,24 @@ impl Runtime {
                     }
                 }
             }
+            ["santuario", "radar", id, "state"] => {
+                let oid = format!("radar:{id}");
+                let ancien = self.catalogue.get(&oid).map(|o| o.vue(&self.lieux, maintenant_s));
+                match objets::depuis_radar(id, charge, maintenant_s) {
+                    Some(o) => {
+                        let nouveau = o.vue(&self.lieux, maintenant_s);
+                        self.inserer(o);
+                        self.noter_historique(&oid, &nouveau);
+                        if self.arme {
+                            self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
+                        }
+                    }
+                    None => {
+                        self.catalogue.remove(&oid);
+                        programme::oublier(&oid);
+                    }
+                }
+            }
             _ => {}
         }
         // Objets décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`) : tous les sujets,

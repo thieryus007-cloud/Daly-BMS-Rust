@@ -377,3 +377,16 @@ qu'elle existe), vue « 12 mois » glissante, origine de la consommation, résum
 **Fichiers** : `src/meteo.rs`, `src/sujets/meteo.rs`, `ui/src/ecrans/Meteo.tsx` ; banc `meteo.mjs` et `essais/meteo.mjs`.
 
 **Fini quand** : les cinq points de ecrans/14-meteo.md § 3.
+
+---
+
+## 19. Lot 14 — Radars de présence
+
+**Demande** : l'adresse IP de chaque radar, donnée dans l'application.
+
+**Lire** : ecrans/15-presence.md ; `contrib/radars/README.md`.
+
+**Fichiers** : service `contrib/radars` ; home-rules (`objets.rs`, `registre.rs`, `runtime.rs` : objets `radar:<id>`) ; `src/radars.rs`,
+`src/sujets/radars.rs`, `ui/src/ecrans/Presence.tsx`, `ui/src/ecrans/presence/` ; banc `radars.mjs` et `essais/presence.mjs`.
+
+**Fini quand** : les six points de ecrans/15-presence.md § 5.

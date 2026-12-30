@@ -30,7 +30,7 @@ export function ecrire(p: PointDef, v: Valeur['v'] | undefined): string {
 }
 const NOMS: Record<string, string> = {
   on: 'Marche', brightness_pct: 'Luminosité', color_temp_k: 'Teinte', color_mode: 'Mode de couleur', hue_deg: 'Couleur', saturation_pct: 'Saturation', power_w: 'Puissance', energy_kwh: 'Compteur', current_a: 'Courant', voltage_v: 'Tension', battery_pct: 'Pile',
-  battery_v: 'Tension de la pile', battery_low: 'Pile', occupied: 'Présence', illuminance_lx: 'Éclairement', temperature_c: 'Température', humidity_pct: 'Humidité', pressure_hpa: 'Pression', motion: 'Mouvement', relais: 'Disjoncteur', energie_jour_kwh: 'Aujourd’hui',
+  battery_v: 'Tension de la pile', battery_low: 'Pile', occupied: 'Présence', illuminance_lx: 'Éclairement', temperature_c: 'Température', humidity_pct: 'Humidité', pressure_hpa: 'Pression', motion: 'Mouvement', people: 'Personnes', rssi: 'Signal', relais: 'Disjoncteur', energie_jour_kwh: 'Aujourd’hui',
 };
 /** Nom d'un point : le nôtre s'il est courant, sinon celui du registre. */
 export const nommer = (p: PointDef): string => NOMS[p.cle] ?? capitale(p.nom);

@@ -15,7 +15,7 @@ export interface Permis { marche: boolean; niveau: number | null; desactive: boo
 
 /** Points lus par genre ; le premier qui existe dit la qualité de la tuile. */
 export const LUS: Record<Genre, string[]> = {
-  lampe: ['on', 'brightness_pct', 'color_temp_k', 'color_mode', 'hue_deg', 'saturation_pct'], prise: ['on', 'relais', 'power_w'], presence: ['occupied'], climat: ['temperature_c', 'humidity_pct'],
+  lampe: ['on', 'brightness_pct', 'color_temp_k', 'color_mode', 'hue_deg', 'saturation_pct'], prise: ['on', 'relais', 'power_w'], presence: ['occupied', 'people'], climat: ['temperature_c', 'humidity_pct'],
   bouton: ['battery_pct'], mouvement: ['motion'], enceinte: ['lecture', 'titre', 'etat'], clim: ['power', 'mode', 'target_temp'], eau: ['temp_c', 'power_w'], batterie: ['soc_pct'],
   solaire: ['power_w', 'pv_w', 'irradiance_wm2'], energie: ['maison_w', 'power_w', 'source'], acces: [], camera: [],
 };
@@ -67,7 +67,7 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
       if (o.id === 'matter:21') return { classes, etat: tourne ? `Chauffe · ${puissance(w)}` : 'Prête' };
       return { classes, etat: o.protege ? `${puissance(w)} · toujours alimenté` : puissance(w) };
     }
-    case 'presence': return p.v ? { classes: MARCHE, etat: 'Quelqu’un' } : { etat: `Personne depuis ${heure(p.ts, maintenant)}` };
+    case 'presence': return p.v ? { classes: MARCHE, etat: (n('people') ?? 0) > 1 ? `${n('people')} personnes` : 'Quelqu’un' } : { etat: `Personne depuis ${heure(p.ts, maintenant)}` };
     case 'mouvement': return p.v ? { classes: MARCHE, etat: 'Bouge' } : { etat: `Calme depuis ${heure(p.ts, maintenant)}` };
     case 'climat': return { etat: [temperature(n('temperature_c')), n('humidity_pct') === null ? '' : pourcent(n('humidity_pct'))].filter(Boolean).join(' · ') };
     case 'bouton': return { etat: `Pile ${pourcent(n('battery_pct'))}` };

@@ -45,6 +45,7 @@ diffère de la maquette.
 | Confort | `/confort` | `thermometer` | dans Plus |
 | Lumières | `/lumieres` | `lightbulb` | dans Plus |
 | Sécurité | `/securite` | `shield` | oui |
+| Présence | `/presence` | `radar` | dans Plus |
 | Musique | `/musique` | `music-2` | dans Plus |
 | Alarmes (en bas) | `/alarmes` | `bell` | pastille sur Plus |
 | Plus (en bas) | `/plus` | `ellipsis` | oui |

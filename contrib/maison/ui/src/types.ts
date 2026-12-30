@@ -29,6 +29,7 @@ export interface Sujets {
   cameras: Camera[];
   systeme: Systeme;
   meteo: Meteo;
+  radars: Radar[];
 }
 export type Sujet = keyof Sujets;
 
@@ -268,6 +269,26 @@ export interface Meteo {
   pas_h: number; heures: MeteoHeure[]; jours: MeteoJour[];                 // pas_h : 1, ou 3 avec la formule gratuite
   alertes: { titre: string; emetteur: string; debut_ts: number; fin_ts: number; texte: string }[];
 }
+
+// ── Radars de présence (ecrans/15-presence.md) ──────────────────────────────────────────
+
+/** Repère de la pièce vue de dessus, en mètres : `u` vers la droite, `v` vers le bas, `h` au-dessus du sol. */
+export interface CibleRadar { id: number; u: number; v: number; h: number; vu: number; vv: number; dedans: boolean } // `dedans` faux : derrière un mur, jamais comptée
+export interface PieceRadar { largeur_m: number; longueur_m: number; hauteur_m: number; radar_h_m: number; decalage_m: number; mur: boolean }
+export interface ZoneRadar { active: boolean; u1: number; v1: number; u2: number; v2: number }
+export interface Radar {
+  id: string; nom: string; modele: string; lieu: string | null;              // « 6001a-01 » ; l'objet du registre est « radar:6001a-01 »
+  etat: 'attente' | 'direct' | 'muet' | 'fige'; depuis: Instant;              // fige : la carte répond, le radar ne mesure plus
+  presence: boolean | null; personnes: Nombre; presence_ts: Instant;          // null : on ne sait pas, ce n'est jamais « personne »
+  cibles: CibleRadar[]; piece: PieceRadar | null; radar: number[] | null; quarts: number;
+  portee_m: Nombre; zones: ZoneRadar[]; genre_zone: 'surveillee' | 'ignoree'; absence_s: number;
+  sante: { version: string | null; trames_s: Nombre; rssi_dbm: Nombre; allume_ts: Instant; recuperations: Nombre };
+}
+/** Réglages lus dans la carte, avec leurs bornes ; `relu` : ce que le radar dit appliquer. */
+export interface ReglageRadar { cle: string; nom: string; aide: string; unite: string | null; min: number; max: number; pas: number; avance: boolean; valeur: Nombre; relu: Nombre }
+export interface ReglagesRadar { adresse: string; reglages: ReglageRadar[]; zones: ZoneRadar[]; genre_zone: Radar['genre_zone']; piece: PieceRadar | null; memoire_o: Nombre; cote_max_m: number; hauteur_max_m: number }
+export interface EssaiRadar { modele: string; version: string | null; nom: string; piece: PieceRadar | null; personnes: Nombre; deja: string | null }
+
 export type Ciel = 'clair' | 'eclaircies' | 'couvert' | 'brume' | 'bruine' | 'pluie' | 'neige' | 'orage';
 export interface MeteoHeure { ts: number; temperature_c: Nombre; pluie_pct: Nombre; pluie_mm: Nombre; vent_kmh: Nombre; ciel: Ciel; nuit: boolean } // début de l'heure
 export interface MeteoJour { jour: string; min_c: Nombre; max_c: Nombre; pluie_pct: Nombre; pluie_mm: Nombre; vent_kmh: Nombre; ciel: Ciel; texte: string }

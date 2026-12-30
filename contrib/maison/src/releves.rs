@@ -34,7 +34,7 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 pub const ROUTES: &[Route] = &[
     // `points` a besoin des définitions, `automatismes` du genre des appareils : le registre passe en premier.
     route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600), ("clim", 300, 600), ("eau", 300, 600), ("automatismes", 300, 600)], &[]),
-    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/toshiba/+/state"]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/radar/+/state", "santuario/toshiba/+/state"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600), ("systeme", 10, 600)], &[]),
@@ -66,6 +66,8 @@ pub const ROUTES: &[Route] = &[
     // Écran Système : le Pi5, les relais Bluetooth, et la preuve que le collecteur d'événements répond.
     route("moniteur", Source::Daly, "/api/v1/monitor/status", &[("systeme", 5, 60)], &[]),
     route("ble", Source::Daly, "/api/v1/ble", &[("systeme", 10, 600)], &[]),
+    // Un plan affiché suit les personnes à la seconde ; la présence elle-même passe par `valeurs`.
+    route("radars", Source::Radars, "/api/v1/radars", &[("radars", 1, 60), ("systeme", 10, 60)], &["santuario/radar/+/state"]),
     route("memoire", Source::HomeRules, "/api/v1/socle/evenements?limite=1", &[("systeme", 10, 600)], &[]),
 ];
 
@@ -226,7 +228,7 @@ impl Maison {
     fn dues(&self) -> Vec<usize> {
         let (ts, mut suivis) = (maintenant_ms(), self.suivis.lock().unwrap());
         let mut l = Vec::new();
-        for (i, r) in ROUTES.iter().enumerate() {
+        for (i, r) in ROUTES.iter().enumerate().filter(|(_, r)| self.amont.installee(r.source)) {
             let cadence = r.pour.iter().map(|(s, a, repos)| if self.magasin.affiche(s) { *a } else { *repos }).min().unwrap_or(600) * 1000;
             // Source muette : un seul essai à la fois, toutes les 15 s.
             let muette = self.amont.muette(r.source).is_some();
@@ -322,6 +324,7 @@ impl Maison {
         tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.publier("acces");
         self.publier("cameras");
+        self.publier("radars");
         loop {
             tic.tick().await;
             self.annoncer_bascules();
@@ -334,7 +337,7 @@ impl Maison {
                 tokio::spawn(self.clone().relever(i));
             }
             // Une source que rien n'interroge est tout de même surveillée.
-            for s in SOURCES {
+            for s in SOURCES.into_iter().filter(|s| self.amont.installee(*s)) {
                 if maintenant_ms() - self.amont.essai(s) >= MUETTE_MS && !self.occupee(s) {
                     let m = self.clone();
                     tokio::spawn(async move { m.amont.lire(s, s.pouls()).await.map(drop) });

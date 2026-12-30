@@ -122,6 +122,8 @@ export async function demarrer(nom, ports = PORTS) {
     }]],
     // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.
     [/^\/api\/automatismes\/([\w-]+)\/consignes\/([\w-]+)$/, ([, id, bloc], { valeur }) => [`automatisme:${id}`, () => { jeu.docs.programmes[id].blocks[bloc].outputs.out.value = valeur; }, 0]],
+    // La pièce d'un appareil : le document des lieux est rendu entier.
+    [/^\/api\/lieux$/, (_, lieux) => ['lieux', () => { jeu.docs.lieux = lieux; }, 0]],
     // home-rules répond une fois l'état changé.
     [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
   ];

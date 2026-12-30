@@ -107,7 +107,7 @@ fn planificateur() -> String {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjetMqtt {
-    /// Identifiant stable, `famille:nom` (`victron:smartshunt`) ; jamais `matter:` ni `ble:`.
+    /// Identifiant stable, `famille:nom` (`victron:smartshunt`) ; jamais `matter:`, `ble:` ni `radar:`.
     pub id: String,
     pub nom: String,
     #[serde(default = "genre_capteur")]
@@ -301,8 +301,8 @@ impl Config {
         let ids = self.objets_mqtt.iter().map(|o| o.id.as_str()).chain(self.mppt.as_ref().map(|m| m.id.as_str()));
         for id in ids {
             anyhow::ensure!(
-                !id.is_empty() && !id.starts_with("matter:") && !id.starts_with("ble:") && !id.starts_with(crate::musique::FAMILLE),
-                "objet MQTT « {id} » : identifiant vide ou réservé aux passerelles (matter:, ble:, musique:)"
+                !id.is_empty() && !id.starts_with("matter:") && !id.starts_with("ble:") && !id.starts_with("radar:") && !id.starts_with(crate::musique::FAMILLE),
+                "objet MQTT « {id} » : identifiant vide ou réservé aux passerelles (matter:, ble:, radar:, musique:)"
             );
             anyhow::ensure!(vus.insert(id), "objet MQTT « {id} » décrit deux fois");
         }

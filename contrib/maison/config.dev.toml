@@ -11,6 +11,7 @@ fichier = "dev-maison.db"
 daly = "http://192.168.1.141:8080"
 home_rules = "http://192.168.1.141:8092"
 energy_manager = "http://192.168.1.141:8081"
+radars = "http://127.0.0.1:8102"    # santuario-radars lancé sur ce PC ; celui du Pi5 n'écoute que chez lui
 
 [mqtt]
 actif = false

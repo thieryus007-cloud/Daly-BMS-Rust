@@ -775,6 +775,12 @@ OpenWeatherMap (ecrans/14-meteo.md § 2) : toujours une estimation, jamais une m
 (2xx orage, 3xx bruine, 5xx pluie, 6xx neige, 7xx brume, 800 clair, 801 et 802 éclaircies, 803 et 804 couvert), `nuit` de la
 lettre de l'icône. Vent en km/h (la source donne des m/s).
 
+### `radars`
+
+`R:/api/v1/radars` (contrib/radars/README.md), à deux champs près : `lieu` est la pièce rangée chez
+home-rules (`/api/lieux`, table `affectations`, objet `radar:<id>`), et `nom` celui de cet objet s'il le connaît. `presence` et `personnes` valent `null` quand le radar se tait,
+et relais muet : tous les radars passent à `muet`, sans cible. Jamais d'adresse IP dans ce document.
+
 ---
 
 ## 9. Historiques

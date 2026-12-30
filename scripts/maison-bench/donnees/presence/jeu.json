@@ -1,0 +1,130 @@
+{
+ "ts": 1798376400000,
+ "base": "calme",
+ "changements": [
+  {
+   "cle": "objets",
+   "chemin": "/-",
+   "valeur": {
+    "genre": "presence",
+    "protege": false,
+    "id": "radar:6001a-01",
+    "nom": "Radar séjour"
+   }
+  },
+  {
+   "cle": "registre",
+   "chemin": "/points/-",
+   "valeur": {
+    "cle": "occupied",
+    "type": "booleen",
+    "nature": "mesure",
+    "maj": "periodique",
+    "fraicheur_s": 180,
+    "id": "radar:6001a-01/occupied",
+    "objet": "radar:6001a-01",
+    "nom": "Radar séjour · Présence",
+    "source": {}
+   }
+  },
+  {
+   "cle": "registre",
+   "chemin": "/points/-",
+   "valeur": {
+    "cle": "people",
+    "type": "nombre",
+    "nature": "mesure",
+    "maj": "periodique",
+    "fraicheur_s": 180,
+    "id": "radar:6001a-01/people",
+    "objet": "radar:6001a-01",
+    "nom": "Radar séjour · Personnes",
+    "source": {}
+   }
+  },
+  {
+   "cle": "valeurs",
+   "chemin": "/valeurs/-",
+   "valeur": {
+    "ts": 1798376395000,
+    "disponible": true,
+    "qualite": "mesuree",
+    "point": "radar:6001a-01/occupied",
+    "valeur": true
+   }
+  },
+  {
+   "cle": "valeurs",
+   "chemin": "/valeurs/-",
+   "valeur": {
+    "ts": 1798376395000,
+    "disponible": true,
+    "qualite": "mesuree",
+    "point": "radar:6001a-01/people",
+    "valeur": 1
+   }
+  },
+  {
+   "cle": "objets",
+   "chemin": "/-",
+   "valeur": {
+    "genre": "presence",
+    "protege": false,
+    "id": "radar:6001b-01",
+    "nom": "Radar cantina"
+   }
+  },
+  {
+   "cle": "registre",
+   "chemin": "/points/-",
+   "valeur": {
+    "cle": "occupied",
+    "type": "booleen",
+    "nature": "mesure",
+    "maj": "periodique",
+    "fraicheur_s": 180,
+    "id": "radar:6001b-01/occupied",
+    "objet": "radar:6001b-01",
+    "nom": "Radar cantina · Présence",
+    "source": {}
+   }
+  },
+  {
+   "cle": "registre",
+   "chemin": "/points/-",
+   "valeur": {
+    "cle": "people",
+    "type": "nombre",
+    "nature": "mesure",
+    "maj": "periodique",
+    "fraicheur_s": 180,
+    "id": "radar:6001b-01/people",
+    "objet": "radar:6001b-01",
+    "nom": "Radar cantina · Personnes",
+    "source": {}
+   }
+  },
+  {
+   "cle": "valeurs",
+   "chemin": "/valeurs/-",
+   "valeur": {
+    "ts": 1798376395000,
+    "disponible": false,
+    "qualite": "perimee",
+    "point": "radar:6001b-01/occupied",
+    "valeur": true
+   }
+  },
+  {
+   "cle": "valeurs",
+   "chemin": "/valeurs/-",
+   "valeur": {
+    "ts": 1798376395000,
+    "disponible": false,
+    "qualite": "perimee",
+    "point": "radar:6001b-01/people",
+    "valeur": 2
+   }
+  }
+ ]
+}

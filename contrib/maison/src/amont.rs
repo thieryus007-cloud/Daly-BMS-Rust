@@ -4,30 +4,33 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode};
 use serde_json::{json, Value};
 
 use crate::commandes::{Amont as Service, Requete};
 use crate::config::Amonts;
 use crate::horloge::maintenant_ms;
 use crate::suivi::Origine;
+use crate::web::{erreur, Erreur};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Daly = 0,
     HomeRules = 1,
     EnergyManager = 2,
+    /// Relais des radars de présence ; facultatif.
+    Radars = 3,
 }
-pub const SOURCES: [Source; 3] = [Source::Daly, Source::HomeRules, Source::EnergyManager];
+pub const SOURCES: [Source; 4] = [Source::Daly, Source::HomeRules, Source::EnergyManager, Source::Radars];
 const MUETTE_MS: i64 = 45_000;
 
 impl Source {
     pub fn nom(self) -> &'static str {
-        ["daly-bms-server", "home-rules", "energy-manager"][self as usize]
+        ["daly-bms-server", "home-rules", "energy-manager", "santuario-radars"][self as usize]
     }
     /// Route légère, demandée quand aucun relevé n'a interrogé la source depuis 15 s.
     pub fn pouls(self) -> &'static str {
-        ["/api/v1/alerts/etat", "/api/sante", "/api/rules-status"][self as usize]
+        ["/api/v1/alerts/etat", "/api/sante", "/api/rules-status", "/api/sante"][self as usize]
     }
 }
 
@@ -80,18 +83,26 @@ pub enum Echec {
 
 pub struct Amont {
     client: reqwest::Client,
-    bases: [String; 3],
-    etats: Mutex<[Etat; 3]>,
+    /// Vide : cette source n'est pas installée.
+    bases: [String; 4],
+    etats: Mutex<[Etat; 4]>,
 }
 
 impl Amont {
     pub fn nouveau(c: &Amonts) -> reqwest::Result<Self> {
         let client = reqwest::Client::builder().timeout(Duration::from_millis(c.delai_ms)).pool_idle_timeout(Duration::from_secs(30)).no_proxy().build()?;
         let base = |b: &str| b.trim_end_matches('/').to_string();
-        Ok(Self { client, bases: [base(&c.daly), base(&c.home_rules), base(&c.energy_manager)], etats: Mutex::default() })
+        Ok(Self { client, bases: [base(&c.daly), base(&c.home_rules), base(&c.energy_manager), base(&c.radars)], etats: Mutex::default() })
+    }
+
+    pub fn installee(&self, s: Source) -> bool {
+        !self.bases[s as usize].is_empty()
     }
 
     pub async fn lire(&self, s: Source, chemin: &str) -> Result<Value, String> {
+        if !self.installee(s) {
+            return Err("service absent".into());
+        }
         let debut = Instant::now();
         let r = async {
             let r = self.client.get(format!("{}{chemin}", self.bases[s as usize])).send().await.map_err(|e| (true, raison(&e)))?;
@@ -149,6 +160,30 @@ impl Amont {
         Err(if code == StatusCode::GATEWAY_TIMEOUT { Echec::Silence(dit) } else { Echec::Refus(dit) })
     }
 
+    /// Demande transmise telle quelle : la réponse de la source revient, et son refus garde son code et sa phrase.
+    pub async fn relayer(&self, s: Source, methode: Method, chemin: &str, corps: Option<&Value>, o: &Origine, delai: Duration) -> Result<Value, Erreur> {
+        let muet = || erreur(StatusCode::BAD_GATEWAY, format!("{} ne répond pas.", s.nom()));
+        if !self.installee(s) {
+            return Err(muet());
+        }
+        let mut q = self.client.request(methode, format!("{}{chemin}", self.bases[s as usize])).timeout(delai).header("x-santuario", "1").header("x-forwarded-for", &o.adresse);
+        for (nom, valeur) in [("referer", &o.page), ("user-agent", &o.navigateur)] {
+            if let Some(v) = valeur {
+                q = q.header(nom, v);
+            }
+        }
+        if let Some(c) = corps {
+            q = q.json(c);
+        }
+        let r = q.send().await.map_err(|_| muet())?;
+        let code = r.status();
+        let j = r.json::<Value>().await.unwrap_or(Value::Null);
+        if code.is_success() {
+            return Ok(j);
+        }
+        Err(erreur(code, j["erreur"].as_str().map_or_else(|| format!("Refusé ({}).", code.as_u16()), |t| t.chars().take(200).collect::<String>())))
+    }
+
     /// Dernier essai de cette source (ms) ; 0 : jamais.
     pub fn essai(&self, s: Source) -> i64 {
         self.etats.lock().unwrap()[s as usize].essai_ts
@@ -174,6 +209,7 @@ impl Amont {
         let (ts, e) = (maintenant_ms(), self.etats.lock().unwrap());
         SOURCES
             .iter()
+            .filter(|s| self.installee(**s))
             .map(|s| {
                 let x = &e[*s as usize];
                 json!({"nom": s.nom(), "etat": x.mot(), "age_s": x.ok_ts.map(|t| (ts - t) / 1000), "latence_ms": x.latence_ms, "echecs": x.echecs})

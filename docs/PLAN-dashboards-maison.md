@@ -89,6 +89,7 @@ utilisées.
 | Système | L'informatique va-t-elle bien ? | `/systeme` | [11](dashboards/ecrans/11-systeme.md) |
 | Kiosques (3) | L'essentiel, vu à trois mètres | `/kiosque/…` | [12](dashboards/ecrans/12-kiosque.md) |
 | Plus, recherche, téléphone | | `/plus` | [13](dashboards/ecrans/13-plus-recherche-telephone.md) |
+| Présence | Qui est dans la pièce, et où ? | `/presence` | [15](dashboards/ecrans/15-presence.md) |
 
 **Navigation** : un rail à gauche sur grand écran, cinq entrées en bas sur téléphone (Accueil, Énergie,
 Pièces, Sécurité, Plus). Tout appareil s'ouvre dans la même feuille, depuis n'importe quel écran.

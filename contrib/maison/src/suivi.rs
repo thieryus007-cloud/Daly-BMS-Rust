@@ -42,12 +42,12 @@ pub struct Origine {
 }
 
 impl Origine {
-    fn lire(h: &HeaderMap, x: &Extensions) -> Self {
+    pub fn lire(h: &HeaderMap, x: &Extensions) -> Self {
         let lire = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
         let adresse = x.get::<ConnectInfo<SocketAddr>>().map_or_else(|| "locale".into(), |c| c.0.ip().to_canonical().to_string());
         Self { page: lire("referer"), navigateur: lire("user-agent"), adresse }
     }
-    fn par(&self) -> String {
+    pub fn par(&self) -> String {
         socle::origine::decrire(self.page.as_deref(), Some(&self.adresse), self.navigateur.as_deref())
     }
 }

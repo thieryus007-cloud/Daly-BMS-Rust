@@ -19,7 +19,7 @@ function Mesures({ o, cles }: { o: Objet; cles: string[] }) {
 const passages = (ms: number, fois: number) => (fois ? `${fois} passage${fois > 1 ? 's' : ''}, ${duree(ms)} de présence en tout.` : 'Aucun passage sur cette période.');
 const mouvements = (_: number, fois: number) => (fois ? `${fois} mouvement${fois > 1 ? 's' : ''}.` : 'Aucun mouvement sur cette période.');
 
-export const Presence = ({ o }: { o: Objet }) => <><Mesures o={o} cles={['illuminance_lx', 'battery_pct', 'battery_low']} /><Passe point={`${o.id}/occupied`} dire={passages} lueur="var(--m-solaire)" /><Automatismes objet={o.id} /></>;
+export const Presence = ({ o }: { o: Objet }) => <>{o.id.startsWith('radar:') && <Lien className="btn" vers={`/presence/${o.id.slice(6)}`}><Icone nom="radar" />Voir le plan en direct</Lien>}<Mesures o={o} cles={['people', 'illuminance_lx', 'battery_pct', 'battery_low']} /><Passe point={`${o.id}/occupied`} dire={passages} lueur="var(--m-solaire)" /><Automatismes objet={o.id} /></>;
 export const Mouvement = ({ o }: { o: Objet }) => <><Passe point={`${o.id}/motion`} dire={mouvements} lueur="var(--m-solaire)" /><Mesures o={o} cles={['battery_pct', 'battery_low']} /><Automatismes objet={o.id} /></>;
 export const Bouton = ({ o }: { o: Objet }) => <><Mesures o={o} cles={['battery_pct', 'battery_low']} /><Automatismes objet={o.id} /></>;
 export function Climat({ o }: { o: Objet }) {
