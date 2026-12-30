@@ -10,15 +10,16 @@ import { useLecture, type Lecture } from '../lecture';
 import { pageExistante } from '../routes';
 import type { Album, ListesMusique, TitreEcoute } from '../types';
 import { Empeche } from './appareil/Lampe';
-import { ENCEINTE, Lecteur, Pochette } from './appareil/Lecteur';
+import { ENCEINTE, Pochette } from './appareil/Lecteur';
+import { GrandLecteur } from './musique/GrandLecteur';
 
 const titres = (n: number) => (n ? `${nombre(n)} titre${n > 1 ? 's' : ''}` : 'Aucun titre');
 const SUITES = [['ensuite', 'Lire ensuite'], ['ajouter', 'Ajouter à la file']] as const;
 
 /** Télécommande de la musique ; la bibliothèque complète reste dans sa page (ecrans/08-musique.md). */
 export default function Musique() {
-  const l = useSujet('musique'), actives = useActives(), id = l?.titre?.id ?? 0;
-  const listes = useLecture<ListesMusique>('musique/listes', 10), albums = useLecture<Album[]>('musique/albums', 10), recents = useLecture<TitreEcoute[]>('musique/historique', 5, id), maintenant = useMaintenant(60000);
+  const l = useSujet('musique'), actives = useActives(), id = l?.titre?.id ?? 0, [range, setRange] = useState(0);
+  const listes = useLecture<ListesMusique>('musique/listes', 10, range), albums = useLecture<Album[]>('musique/albums', 10), recents = useLecture<TitreEcoute[]>('musique/historique', 5, id), maintenant = useMaintenant(60000);
   if (!l) return <Attente />;
   const muet = l.etat === 'absente', fige = actives !== 'oui' || muet;
   const phrase = muet ? 'L’enceinte n’est pas connectée.' : l.etat === 'lecture' && l.titre ? 'En lecture.' : l.etat === 'pause' ? 'En pause.' : 'Rien ne joue.';
@@ -26,7 +27,7 @@ export default function Musique() {
     <>
       <Entete titre="Musique" phrase={phrase} droite={<a className="btn pousse ouvrir" href={pageExistante(':8092/musique/')} aria-label="Ouvrir la bibliothèque"><span>Ouvrir la bibliothèque</span><Icone nom="external-link" /></a>} />
       <div className="grille musique">
-        <section className="carte g-5 col lecteur-carte" aria-label="Lecteur"><Lecteur l={l} grand /><Empeche joignable={!muet} actives={actives} /></section>
+        <section className="carte g-5 col lecteur-carte" aria-label="Lecteur"><GrandLecteur l={l} surListe={() => setRange((n) => n + 1)} /><Empeche joignable={!muet} actives={actives} /></section>
         <div className="g-7 pile">
           <Carte titre="Listes du moment">{contenu(listes, 200, (x) => <div className="listes-m">{x.auto.map((a) => <Choix key={a.cle} corps={{ auto: a.cle }} nom={a.nom} sous={a.contenu} fin={titres(a.titres)} vide={!a.titres} fige={fige} />)}</div>)}</Carte>
           {listes.donnees && listes.donnees.listes.length > 0 && <Carte titre="Mes listes"><div className="listes-m">{listes.donnees.listes.map((x) => <Choix key={x.id} corps={{ liste: x.id }} nom={x.nom} fin={titres(x.titres)} vide={!x.titres} fige={fige} />)}</div></Carte>}

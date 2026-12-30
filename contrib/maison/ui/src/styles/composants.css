@@ -77,6 +77,9 @@ a.chiffre { color: inherit; text-decoration: none; }
 .glisse > i::after { content: ""; position: absolute; right: 7px; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: rgb(255 255 255 / .85); }
 .glisse.haut { height: 56px; border-radius: 16px; }
 .glisse.haut > i { border-radius: 16px 8px 8px 16px; } .glisse.haut > i::after { top: 16px; bottom: 16px; }
+/* Position dans un titre : un trait fin, une poignée, et de la place pour le doigt autour. */
+.glisse.fin { height: 28px; border-radius: 8px; background: linear-gradient(color-mix(in srgb, var(--s-texte) 20%, transparent) 0 0) center / 100% 6px no-repeat; overflow: visible; }
+.glisse.fin > i { top: 11px; bottom: 11px; border-radius: 3px; background: var(--s-texte); } .glisse.fin > i::after { right: -8px; top: -5px; bottom: auto; width: 16px; height: 16px; border-radius: 8px; background: var(--s-texte); }
 .glisse.teinte { background: linear-gradient(90deg, #ffb25e, #ffe9cf 38%, #ffffff 58%, #cfe0ff); box-shadow: inset 0 0 0 1px var(--s-bordure); }
 .glisse.teinte > b { position: absolute; top: 7px; bottom: 7px; left: clamp(7px, calc(var(--p) - 20px), calc(100% - 47px)); width: 40px; border-radius: 11px; border: 3px solid #fff; box-shadow: 0 0 0 1px rgb(28 36 48 / .35), 0 2px 8px rgb(0 0 0 / .3); }
 .pastilles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
@@ -102,6 +105,7 @@ a.chiffre { color: inherit; text-decoration: none; }
 .modes button[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); box-shadow: none; } .modes button:disabled { opacity: .45; cursor: default; }
 .btn.rond { width: 48px; height: 48px; padding: 0; border-radius: 24px; } .btn.grand-rond { width: 64px; height: 64px; border-radius: 32px; } .btn.petit-rond { width: 40px; height: 40px; }
 .choix-libre { display: flex; flex-wrap: wrap; gap: 8px; } .choix-libre .btn[aria-pressed="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; }
+.transport { justify-content: center; gap: 16px; } .volume-m { gap: 12px; } .volume-m .glisse { flex: 1; min-width: 0; }
 .lecteur { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; }
 .pochette { aspect-ratio: 1; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--s-surface-2); color: var(--s-texte-attenue); box-shadow: inset 0 0 0 1px var(--s-bordure); } .pochette img { width: 100%; height: 100%; object-fit: cover; display: block; }
 

@@ -22,6 +22,13 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'jouer') return 'Musique lancée';
   if (cle === 'ensuite') return 'Ajoutée pour la suite';
   if (cle === 'ajouter') return 'Ajoutée à la file';
+  if (cle === 'favori') return (valeur as { favori?: boolean })?.favori ? 'Mis dans les favoris' : 'Retiré des favoris';
+  if (cle === 'position') return 'Position changée';
+  if (cle === 'mode') return 'Ordre de lecture changé';
+  if (cle === 'restaurer') return 'Lecture d’avant remise';
+  if (cle === 'aller') return 'Titre choisi dans la file';
+  if (cle === 'retirer') return 'Titre retiré de la file';
+  if (cle === 'deplacer') return 'Titre déplacé dans la file';
   if (cle === 'volume') return `Volume ${nombre(n)}`;
   if (cle === 'etat') return valeur === 'actif' ? 'Remis en service' : 'Mis en pause';
   if (cle.startsWith('consigne:')) return 'Réglage changé';

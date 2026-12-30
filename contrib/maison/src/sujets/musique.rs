@@ -24,7 +24,8 @@ pub fn construire(a: &Amonts) -> Option<Value> {
         "volume": l["volume"], "volume_max": l["volume_max"], "titre": titre.or(autre), "position_ms": l["position_ms"],
         // Une position qui n'avance pas n'a pas d'heure : le document ne change pas à chaque relevé.
         "position_ts": (l["etat"] == "lecture").then_some(ts), "duree_ms": l["duree_ms"],
-        "aleatoire": l["aleatoire"] == true, "repetition": l["repetition"].as_str().filter(|r| matches!(*r, "tout" | "titre")).unwrap_or("non"),
+        // Rang dans la file ; absent si l'enceinte joue autre chose. `a_restaurer` : on peut revenir à ce qui jouait avant.
+        "piste": l["piste"].as_u64(), "a_restaurer": l["a_restaurer"] == true, "aleatoire": l["aleatoire"] == true, "repetition": l["repetition"].as_str().filter(|r| matches!(*r, "tout" | "titre")).unwrap_or("non"),
     }))
 }
 
@@ -43,11 +44,13 @@ mod tests {
             a.docs.insert("lecteur", Arc::new(Doc { json, ts: 1 }));
             construire(&a).unwrap()
         };
-        let d = poser(json!({"etat": "lecture", "volume": 6, "volume_max": 15, "titre": {"id": 7, "titre": "Un air", "artiste": "Quelqu'un", "source": "fichier", "pochette": true, "favori": false}, "position_ms": 10, "duree_ms": 20, "repetition": "titre"}));
+        let d = poser(json!({"etat": "lecture", "volume": 6, "volume_max": 15, "titre": {"id": 7, "titre": "Un air", "artiste": "Quelqu'un", "source": "fichier", "pochette": true, "favori": false}, "position_ms": 10, "duree_ms": 20, "repetition": "titre", "piste": 4, "a_restaurer": true}));
         assert_eq!((&d["etat"], &d["titre"]["titre"], &d["titre"]["album"], &d["repetition"], &d["aleatoire"]), (&json!("lecture"), &json!("Un air"), &Value::Null, &json!("titre"), &json!(false)));
+        assert_eq!((&d["piste"], &d["a_restaurer"]), (&json!(4), &json!(true)));
         assert!(d["titre"].get("source").is_none() && d["position_ts"] == 1);
         let d = poser(json!({"etat": "arrêt", "titre": null, "autre": null, "position_ms": 0}));
         assert_eq!((&d["etat"], &d["titre"], &d["position_ts"]), (&json!("arret"), &Value::Null, &Value::Null));
+        assert_eq!((&d["piste"], &d["a_restaurer"]), (&Value::Null, &json!(false)));
         let d = poser(json!({"etat": "inconnu", "titre": null, "autre": "Radio du téléphone"}));
         assert_eq!((&d["etat"], &d["titre"]["titre"], &d["volume"]), (&json!("absente"), &json!("Radio du téléphone"), &Value::Null));
     }

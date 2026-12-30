@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as tcp } from 'node:net';
 import { pathToFileURL } from 'node:url';
-import { bibliotheque } from './musique.mjs';
+import { bibliotheque, effet, rangements } from './musique.mjs';
 import { RETENUS, vecu } from './vecu.mjs';
 
 export const PORTS = { daly: 18080, hr: 18092, em: 18081, mqtt: 18883 };
@@ -117,9 +117,10 @@ export async function demarrer(nom, ports = PORTS) {
     [/^\/musique\/api\/v1\/musique\/lecteur\/(\w+)$/, ([, action], corps) => ['musique:enceinte', () => {
       const lance = { titre: { ...jeu.docs.lecteur.titre, id: 3, titre: 'Titre lancé', pochette: false }, position_ms: 0, duree_ms: 180000, etat: 'lecture' };
       const l = jeu.docs.lecteur, suite = { id: 2, titre: 'Deuxième titre', artiste: 'Artiste', album: 'Album', pochette: true, favori: false };
-      Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 }, jouer: lance }[action]);
+      Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 }, jouer: lance, ...effet(jeu, action, corps) }[action]);
       pilote.changer({ point: 'musique:enceinte/lecture', valeur: l.etat === 'lecture' }); pilote.changer({ point: 'musique:enceinte/volume', valeur: l.volume }); pilote.jouer();
-    }]],
+    }, ...(['retirer', 'deplacer'].includes(action) ? [0] : [])]], // le service répond une fois la file changée
+    ...rangements(jeu),
     // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.
     [/^\/api\/automatismes\/([\w-]+)\/consignes\/([\w-]+)$/, ([, id, bloc], { valeur }) => [`automatisme:${id}`, () => { jeu.docs.programmes[id].blocks[bloc].outputs.out.value = valeur; }, 0]],
     // La pièce d'un appareil : le document des lieux est rendu entier, et home-rules refuse une table vide (`null`) ou inconnue.
@@ -138,7 +139,7 @@ export async function demarrer(nom, ports = PORTS) {
       if (refus) return [{ ok: false, error: refus }, 502];
       if (docile.sourds?.includes(objet)) return [{ ok: true }, 200];
       if (delai) setTimeout(effet, delai); else effet();
-      return [{ ok: true }, 200];
+      return [{ ok: true, ...f[4] }, 200];
     }
     return [{ erreur: 'le banc ne commande rien' }, 405];
   };

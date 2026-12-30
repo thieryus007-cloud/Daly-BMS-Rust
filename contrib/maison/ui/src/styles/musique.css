@@ -17,6 +17,18 @@
 .lecteur.grand-lecteur { grid-template-columns: minmax(0, 1fr); gap: 20px; justify-items: center; }
 .grand-lecteur .pochette { width: min(100%, 320px); border-radius: 20px; } .grand-lecteur .pochette > svg { width: 88px; height: 88px; }
 .grand-lecteur > .col { width: 100%; text-align: center; } .titre-joue { font-size: 22px; line-height: 30px; font-weight: 640; letter-spacing: -.015em; }
+/* Commandes de la carte de lecture ; un volet prend la place de la pochette. */
+.ronds-m { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
+.lecteur-carte .btn.rond[aria-pressed="true"], .lecteur-carte .btn.rond[aria-expanded="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; } .btn.favori[aria-pressed="true"] svg { fill: currentColor; }
+.avis-m { margin: -8px 0; text-align: center; }
+.volet-m { width: 100%; height: min(420px, 60vh); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 20px; background: var(--s-surface-2); overflow: hidden; } .volet-m > h2, .volet-m > p { margin: 0; }
+.file-m, .texte-m, .lignes-m { flex: 1; min-height: 0; overflow-y: auto; margin: 0; scrollbar-width: thin; position: relative; }
+.file-m { list-style: none; padding: 0; } .file-m li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 12px; } .file-m li.ici { background: var(--s-surface); box-shadow: inset 3px 0 0 var(--s-texte); }
+.aller-m { display: grid; text-align: left; min-height: 44px; align-content: center; padding: 0 6px; color: inherit; } .aller-m:disabled { opacity: .6; cursor: default; }
+.texte-m { white-space: pre-line; line-height: 26px; }
+.lignes-m p { margin: 0; padding: 7px 0; font-size: 17px; line-height: 24px; color: var(--s-texte-attenue); } .lignes-m p[aria-current] { color: var(--s-texte); font-weight: 700; }
+.decaler { justify-content: center; gap: 12px; }
+.fenetre.vers-liste { max-height: 100%; overflow-y: auto; outline: none; } .choix-listes { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; } .choix-listes .btn { justify-content: space-between; gap: 12px; } .vers-liste .champ-nom { margin: 0; }
 .listes-m { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 .choix-m { position: relative; border-radius: 14px; background: var(--s-surface-2); min-width: 0; }
 .lancer { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 64px; padding: 10px 52px 10px 12px; border-radius: 14px; text-align: left; color: inherit; }
@@ -33,5 +45,5 @@
 .album .suites { padding: 8px 0 0; }
 
 @media (max-width: 1199px) { .colonnes { columns: 1; } .lecteur-carte { position: static; } }
-@media (min-width: 768px) and (max-width: 1199px) { .lecteur.grand-lecteur { grid-template-columns: 200px minmax(0, 1fr); } .grand-lecteur .pochette { width: 200px; } .grand-lecteur > .col { text-align: left; } }
+@media (min-width: 768px) and (max-width: 1199px) { .lecteur.grand-lecteur { grid-template-columns: 200px minmax(0, 1fr); } .grand-lecteur .pochette { width: 200px; } .grand-lecteur > .col { text-align: left; } .lecteur.grand-lecteur:has(.volet-m) { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) { .btn.ouvrir { width: 44px; padding: 0; justify-content: center; } .btn.ouvrir span { display: none; } .colonnes > * { margin-bottom: 14px; } .listes-m { grid-template-columns: minmax(0, 1fr); } .albums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lecteur-carte { padding: 18px 16px; gap: 18px; } .grand-lecteur .pochette { width: min(72vw, 280px); } }

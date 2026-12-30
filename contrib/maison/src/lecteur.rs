@@ -1,18 +1,20 @@
-//! Enceinte : le flux du service de musique, suivi seulement tant qu'une page l'affiche ; pochettes, listes, albums et
-//! derniers titres, lus à la demande (docs/dashboards/ecrans/08-musique.md § 4).
+//! Enceinte : le flux du service de musique, suivi seulement tant qu'une page l'affiche ; pochettes, listes, albums,
+//! derniers titres, file et paroles, lus à la demande ; titre rangé dans une liste (docs/dashboards/ecrans/08-musique.md § 4).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, Extensions, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::time::Instant;
 
 use crate::amont::Source;
 use crate::releves::Maison;
+use crate::suivi::Origine;
 use crate::web::{erreur, Erreur};
 
 const FLUX: &str = "/musique/api/v1/musique/lecteur/direct";
@@ -95,8 +97,10 @@ pub async fn pochette(State(m): State<Arc<Maison>>, Path(id): Path<i64>) -> Resu
 const API: &str = "/musique/api/v1/musique";
 const ALBUMS: usize = 8;
 const TITRES: usize = 6;
+/// Les paroles d'un titre jamais demandé sont cherchées sur Internet par le service de musique.
+const DELAI: Duration = Duration::from_secs(20);
 
-/// `listes`, `albums` ou `historique`.
+/// `listes`, `albums`, `historique`, `file`, ou `position` (lue à l'instant, pour suivre les paroles).
 pub async fn bibliotheque(State(m): State<Arc<Maison>>, Path(quoi): Path<String>) -> Result<Json<Value>, Erreur> {
     let lire = |chemin: &'static str| {
         let m = m.clone();
@@ -111,8 +115,57 @@ pub async fn bibliotheque(State(m): State<Arc<Maison>>, Path(quoi): Path<String>
         "listes" => listes(&lire("listes").await?),
         "albums" => albums(&lire("albums").await?, &lire("historique?limite=200").await?),
         "historique" => recents(&lire("historique?limite=60").await?),
+        "file" => file(&lire("lecteur/file").await?),
+        "position" => {
+            let l = lire("lecteur").await?;
+            json!({"titre": l["titre"]["id"], "lecture": l["etat"] == "lecture", "position_ms": l["position_ms"]})
+        }
         _ => return Err(erreur(StatusCode::NOT_FOUND, "Adresse inconnue.")),
     }))
+}
+
+/// Texte ou lignes minutées. Rien n'est cherché tant que personne n'ouvre les paroles.
+pub async fn paroles(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions) -> Result<Json<Value>, Erreur> {
+    let p = m.amont.relayer(Source::HomeRules, Method::GET, &format!("{API}/titres/{id}/paroles"), None, &Origine::lire(&h, &x), DELAI).await?;
+    let lignes: Vec<_> = liste(&p, "lignes").iter().map(|l| json!({"ms": l["ms"], "texte": l["texte"]})).collect();
+    Ok(Json(json!({"etat": p["etat"], "texte": p["texte"], "lignes": lignes, "decalage_ms": p["decalage_ms"].as_i64().unwrap_or(0)})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decalage {
+    decalage_ms: i64,
+}
+
+pub async fn decaler(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions, Json(d): Json<Decalage>) -> Result<Json<Value>, Erreur> {
+    let corps = json!({"decalage_ms": d.decalage_ms});
+    m.amont.relayer(Source::HomeRules, Method::POST, &format!("{API}/titres/{id}/paroles"), Some(&corps), &Origine::lire(&h, &x), DELAI).await.map(|_| Json(corps))
+}
+
+/// Un titre à mettre dans une liste existante, ou dans une nouvelle.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rangement {
+    titre: i64,
+    liste: Option<i64>,
+    nom: Option<String>,
+}
+
+impl Rangement {
+    /// Adresse et corps de la demande faite au service de musique.
+    fn demande(&self) -> Option<(String, Value)> {
+        match (self.liste, self.nom.as_deref().map(str::trim)) {
+            (Some(id), None) => Some((format!("{API}/listes/{id}"), json!({"action": "ajouter", "titres": [self.titre]}))),
+            (None, Some(nom)) if (1..=100).contains(&nom.chars().count()) => Some((format!("{API}/listes"), json!({"nom": nom, "titres": [self.titre]}))),
+            _ => None,
+        }
+    }
+}
+
+pub async fn ranger(State(m): State<Arc<Maison>>, h: HeaderMap, x: Extensions, Json(r): Json<Rangement>) -> Result<Json<Value>, Erreur> {
+    let (chemin, corps) = r.demande().ok_or_else(|| erreur(StatusCode::UNPROCESSABLE_ENTITY, "Choisissez une liste, ou donnez un nom de 100 lettres au plus."))?;
+    let j = m.amont.relayer(Source::HomeRules, Method::POST, &chemin, Some(&corps), &Origine::lire(&h, &x), DELAI).await?;
+    Ok(Json(json!({"ajoutes": j["ajoutes"]})))
 }
 
 fn liste<'a>(v: &'a Value, cle: &str) -> &'a [Value] {
@@ -131,6 +184,11 @@ fn albums(tous: &Value, ecoutes: &Value) -> Value {
     let mut l: Vec<&Value> = liste(tous, "albums").iter().collect();
     l.sort_by_key(|x| rang(x));
     l.iter().take(ALBUMS).map(|x| json!({"id": x["id"], "album": x["album"], "artiste": x["artiste"], "titres": x["titres"], "pochette_de": x["pochette_de"]})).collect()
+}
+
+/// File de l'enceinte ; `piste` et `adresse` se renvoient ensemble pour agir sur un titre.
+fn file(f: &Value) -> Value {
+    liste(f, "file").iter().map(|x| json!({"piste": x["piste"], "adresse": x["adresse"], "titre": x["titre"], "artiste": x["artiste"], "duree_ms": x["duree_ms"]})).collect()
 }
 
 /// Les derniers titres, chacun une fois.
@@ -155,6 +213,16 @@ mod tests {
         let l = listes(&json!({"auto": [{"cle": "mix", "nom": "Mix du jour", "contenu": "…", "titres": 40, "autre": 1}], "listes": [{"id": 1, "nom": "À moi", "titres": 0, "maj_ts": 5}]}));
         assert_eq!(l, json!({"auto": [{"cle": "mix", "nom": "Mix du jour", "contenu": "…", "titres": 40}], "listes": [{"id": 1, "nom": "À moi", "titres": 0}]}));
         assert_eq!((listes(&json!({})), recents(&Value::Null)), (json!({"auto": [], "listes": []}), json!([])));
+    }
+
+    #[test]
+    fn file_et_rangement() {
+        let f = file(&json!({"file": [{"piste": 1, "adresse": "x:1", "id": 7, "titre": "A", "artiste": null, "duree_ms": 1000}]}));
+        assert_eq!(f, json!([{"piste": 1, "adresse": "x:1", "titre": "A", "artiste": null, "duree_ms": 1000}]));
+        let r = |liste: Option<i64>, nom: Option<&str>| Rangement { titre: 7, liste, nom: nom.map(String::from) }.demande();
+        assert_eq!(r(Some(3), None).unwrap(), (format!("{API}/listes/3"), json!({"action": "ajouter", "titres": [7]})));
+        assert_eq!(r(None, Some(" Soir ")).unwrap(), (format!("{API}/listes"), json!({"nom": "Soir", "titres": [7]})));
+        assert!([r(None, None), r(None, Some("  ")), r(Some(3), Some("Soir")), r(None, Some(&"a".repeat(101)))].iter().all(Option::is_none));
     }
 
     #[test]

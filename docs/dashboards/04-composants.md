@@ -105,7 +105,7 @@ la pièce est superflu (« Lampe », « Shorai-32 », « Climat ») : l'écran l
 `role="switch"`. Affiche la valeur **voulue** pendant la demande, la valeur relue sinon. Envoie un état
 explicite. Désactivé quand la liaison est coupée ou l'appareil injoignable.
 
-### `Glisse` (luminosité, volume)
+### `Glisse` (luminosité, volume, position)
 
 | Point | Règle |
 |---|---|
@@ -118,6 +118,7 @@ explicite. Désactivé quand la liaison est coupée ou l'appareil injoignable.
 | Pourquoi pas Radix Slider | il prend le curseur au premier contact : un geste vertical réglerait la lampe |
 | Lampe éteinte | curseur gris à 0 ; le glisser l'allume à la valeur choisie |
 | `relatif` | réglage d'un programme : la barre part de `min`, les flèches avancent d'un `pas`, Page de cinq |
+| `fin` | position dans un titre : trait de 6 px et poignée ronde, 28 px de haut pour le doigt |
 
 ### `Teinte`
 

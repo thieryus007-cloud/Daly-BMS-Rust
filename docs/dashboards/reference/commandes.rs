@@ -97,6 +97,15 @@ fn texte<'a>(v: &'a Value, permis: &[&str], quoi: &str) -> Result<&'a str, Refus
         None => invalide(format!("{quoi} : {v} refusé ({})", permis.join(", "))),
     }
 }
+/// Titre de la file de l'enceinte : son rang et son adresse, tels que lus ; l'amont refuse si la file a changé.
+fn dans_la_file(v: &Value, avec_place: bool) -> Result<Value, Refus> {
+    let rang = |k: &str| v[k].as_u64().filter(|n| (1..=100_000).contains(n));
+    match (rang("piste"), v["adresse"].as_str().filter(|a| (1..=2000).contains(&a.len())), rang("devant")) {
+        (Some(piste), Some(adresse), Some(devant)) if avec_place => Ok(json!({"piste": piste, "adresse": adresse, "devant": devant})),
+        (Some(piste), Some(adresse), _) if !avec_place => Ok(json!({"piste": piste, "adresse": adresse})),
+        _ => invalide("file : rang et adresse attendus"),
+    }
+}
 fn egal(point: String, valeur: Value, tolerance: f64) -> Attendu {
     Attendu { point, pointeur: None, valeur, tolerance }
 }
@@ -190,6 +199,19 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
                 }
                 "piste" => (texte(v, &["suivant", "precedent"], "piste")?, json!({}), vec![]),
                 "jouer" | "ensuite" | "ajouter" if v.is_object() => (action, v.clone(), vec![]),
+                "position" => (action, json!({"position_ms": nombre(v, 0.0, 86_400_000.0, "position")? as i64}), vec![]),
+                "mode" => {
+                    let repetition = texte(&v["repetition"], &["non", "tout", "titre"], "répétition")?;
+                    (action, json!({"aleatoire": booleen(&v["aleatoire"], "lecture aléatoire")?, "repetition": repetition}), vec![])
+                }
+                "restaurer" => (action, json!({}), vec![]),
+                "aller" | "retirer" => (action, dans_la_file(v, false)?, vec![]),
+                "deplacer" => (action, dans_la_file(v, true)?, vec![]),
+                "favori" => {
+                    let Some(titre) = v["titre"].as_i64().filter(|n| *n > 0) else { return invalide("favori : titre attendu") };
+                    let requete = poster(Amont::HomeRules, format!("/musique/api/v1/musique/titres/{titre}/favori"), json!({"favori": booleen(&v["favori"], "favori")?}));
+                    return Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(8) });
+                }
                 _ => return invalide(format!("musique : {action} refusé")),
             };
             let requete = poster(Amont::HomeRules, format!("/musique/api/v1/musique/lecteur/{nom}"), corps);
@@ -338,6 +360,21 @@ mod tests {
             assert!(matches!(demander(o, k, json!(true)), Err(Refus::Invalide(_))), "{o}/{k}");
         }
         assert!(demander("musique:enceinte", "volume", json!(16)).is_err());
+        // Position, ordre de lecture, file, favori : ce que sait faire la page de la bibliothèque, valeurs contrôlées.
+        let part = |cle: &str, v: Value| demander("musique:enceinte", cle, v).map(|p| (p.requetes[0].chemin.rsplit('/').next().unwrap().to_string(), p.requetes[0].corps.clone()));
+        assert_eq!(part("position", json!(61_000)).unwrap(), ("position".into(), json!({"position_ms": 61_000})));
+        assert_eq!(part("mode", json!({"aleatoire": true, "repetition": "titre"})).unwrap().1, json!({"aleatoire": true, "repetition": "titre"}));
+        assert_eq!(part("restaurer", json!(true)).unwrap(), ("restaurer".into(), json!({})));
+        assert_eq!(part("aller", json!({"piste": 3, "adresse": "x:1"})).unwrap().1, json!({"piste": 3, "adresse": "x:1"}));
+        assert_eq!(part("deplacer", json!({"piste": 3, "adresse": "x:1", "devant": 2})).unwrap().1, json!({"piste": 3, "adresse": "x:1", "devant": 2}));
+        let f = demander("musique:enceinte", "favori", json!({"titre": 7, "favori": true})).unwrap();
+        assert_eq!((f.requetes[0].chemin.as_str(), &f.requetes[0].corps), ("/musique/api/v1/musique/titres/7/favori", &json!({"favori": true})));
+        for (cle, v) in [
+            ("position", json!(-1)), ("mode", json!({"aleatoire": true})), ("mode", json!({"aleatoire": 1, "repetition": "non"})), ("aller", json!({"piste": 0, "adresse": "x"})),
+            ("retirer", json!({"piste": 2})), ("deplacer", json!({"piste": 2, "adresse": "x"})), ("favori", json!({"titre": "7/../9", "favori": true})), ("effacer", json!({})),
+        ] {
+            assert!(part(cle, v.clone()).is_err(), "{cle} {v}");
+        }
         let eteint = Contexte { actives: false, ..contexte() };
         let d = Demande { objet: "matter:2".into(), cle: "on".into(), valeur: json!(true), id_client: "t".into() };
         assert_eq!(preparer(&d, &eteint), Err(Refus::Desactivees));

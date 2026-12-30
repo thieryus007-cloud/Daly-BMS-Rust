@@ -309,7 +309,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `matter:14` | Présence-escalier-1 | présence | Escalier 1 | | S P |
 | `matter:4` | Présence-escalier-2 | présence | Escalier 2 | | S P |
 | `matter:17` | Présence-couloir-3 | présence | Escalier 3 | | S P |
-| `musique:enceinte` | Enceinte | enceinte | Enceinte | `lecture`, `volume`, `piste`, `jouer`, `ensuite`, `ajouter` | M A |
+| `musique:enceinte` | Enceinte | enceinte | Enceinte | `lecture`, `volume`, `piste`, `jouer`, `ensuite`, `ajouter`, `position`, `mode`, `favori`, `restaurer`, `aller`, `retirer`, `deplacer` | M A |
 
 **Hors registre, affichés aussi** : les 5 champs solaires (§ 6), la température extérieure
 (`D:/api/v1/venus/temperatures#/temperatures/[temp_type=Outdoor]/temp_c`), la porte du garage et la
@@ -742,7 +742,8 @@ réglages et le journal sont lus à l'ouverture d'une feuille.
 ### `musique`
 
 `HR:/musique/api/v1/musique/lecteur` : `etat`, `volume`, `volume_max`, `titre.*` (`pochette` : une
-image existe), `position_ms`, `duree_ms`, `aleatoire`, `repetition`. `position_ts` : heure de
+image existe), `position_ms`, `duree_ms`, `aleatoire`, `repetition`, `piste` (rang dans la file ; `null`
+quand la source n'est pas la file), `a_restaurer`. `position_ts` : heure de
 `position_ms`, en lecture seulement ; la page affiche `position_ms + maintenant − position_ts` et se
 recale à chaque message. `etat` amont « arrêt » et « chargement » : `arret` et `lecture`.
 

@@ -232,6 +232,7 @@ export interface Automatisme {
 export interface Lecteur {
   etat: 'lecture' | 'pause' | 'arret' | 'absente'; volume: Nombre; volume_max: Nombre;
   titre: { id: number | null; titre: string; artiste: string | null; album: string | null; pochette: boolean; favori: boolean } | null;
+  piste: number | null; a_restaurer: boolean; // rang dans la file, absent hors de la file ; retour possible à ce qui jouait avant
   position_ms: Nombre; position_ts: Instant; duree_ms: Nombre; aleatoire: boolean; repetition: 'non' | 'tout' | 'titre'; // position_ts : heure de position_ms, en lecture seulement
 }
 

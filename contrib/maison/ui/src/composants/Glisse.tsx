@@ -5,7 +5,8 @@ const CLAVIER_MS = 300, SEUIL_PX = 6;
 interface Proprietes {
   valeur: number | null; min?: number; max?: number; pas?: number; saut?: number; grandSaut?: number;
   libelle: string; dire: (v: number) => string;
-  couleur?: string; haut?: boolean; teinte?: boolean; desactive?: boolean;
+  couleur?: string; haut?: boolean; fin?: boolean; // fin : trait et poignée (position dans un titre)
+  teinte?: boolean; desactive?: boolean;
   relatif?: boolean; // la barre part de `min`, pas de zéro (réglages d'un programme)
   surChoix: (v: number) => void; surGlisse?: (v: number | null) => void;
 }
@@ -15,7 +16,7 @@ export const borner = (v: number, min: number, max: number, pas: number): number
  * Curseur : la valeur suit le doigt, l'envoi part au relâcher. Au doigt, il ne se prend qu'après 6 px à
  * l'horizontale : un geste vertical fait défiler la page sans toucher à la lampe.
  */
-export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSaut = 10, libelle, dire, couleur, haut, teinte, relatif, desactive, surChoix, surGlisse }: Proprietes) {
+export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSaut = 10, libelle, dire, couleur, haut, fin, teinte, relatif, desactive, surChoix, surGlisse }: Proprietes) {
   const ref = useRef<HTMLDivElement>(null), [local, poser] = useState<number | null>(null), geste = useRef<{ x: number; pris: boolean } | null>(null), attente = useRef<{ v: number; id: number } | null>(null);
   const choisir = useRef(surChoix); choisir.current = surChoix;
   const montrer = (v: number | null) => { poser(v); surGlisse?.(v); };
@@ -46,7 +47,7 @@ export function Glisse({ valeur, min = 1, max = 100, pas = 1, saut = 5, grandSau
     attente.current = { v: x, id: window.setTimeout(() => { partir(); montrer(null); }, CLAVIER_MS) };
   };
   return (
-    <div ref={ref} className={`glisse${haut ? ' haut' : ''}${teinte ? ' teinte' : ''}`} role="slider" tabIndex={desactive ? -1 : 0} aria-label={libelle} aria-disabled={desactive || undefined}
+    <div ref={ref} className={`glisse${haut ? ' haut' : ''}${fin ? ' fin' : ''}${teinte ? ' teinte' : ''}`} role="slider" tabIndex={desactive ? -1 : 0} aria-label={libelle} aria-disabled={desactive || undefined}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={relatif ? (v ?? min) : Math.max(min, Math.round(v ?? min))} aria-valuetext={v === null || (!teinte && v < min) ? 'éteinte' : dire(v)}
       style={{ '--p': `${(100 * part).toFixed(1)}%`, ...(couleur && { '--g': couleur }) } as CSSProperties}
       onPointerDown={bas} onPointerMove={bouge} onPointerUp={lacher} onPointerCancel={abandon} onKeyDown={touche}>
