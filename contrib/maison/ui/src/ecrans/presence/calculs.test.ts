@@ -26,6 +26,12 @@ describe('phrases', () => {
     expect(phraseTous([radar({ personnes: 2 }), radar({ etat: 'fige', presence: null, personnes: null })])).toBe('2 personnes en ce moment. Un radar ne répond pas.');
     expect(phraseTous([])).toBe('Aucun radar pour l’instant.');
   });
+  it('deux radars dans une pièce ne comptent pas deux fois', () => {
+    const a = radar({ lieu: 'chambre', personnes: 1 }), b = radar({ id: '6001b-01', lieu: 'chambre', personnes: 2 });
+    expect(phraseTous([a, b])).toBe('2 personnes en ce moment.');
+    expect(phraseTous([a, { ...b, lieu: 'salon' }])).toBe('3 personnes en ce moment.');
+    expect(phraseTous([{ ...a, lieu: null }, { ...b, lieu: null }])).toBe('3 personnes en ce moment.');
+  });
   it('dit où est une personne', () => {
     expect(direCible(cible(1, 2.1, 1.6), radar())).toBe('sous le radar, immobile');
     expect(direCible(cible(1, 0.5, 1.5, { vu: 0.4 }), radar())).toBe('à 1,5\u00a0m du radar, se déplace');

@@ -122,8 +122,8 @@ export async function demarrer(nom, ports = PORTS) {
     }]],
     // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.
     [/^\/api\/automatismes\/([\w-]+)\/consignes\/([\w-]+)$/, ([, id, bloc], { valeur }) => [`automatisme:${id}`, () => { jeu.docs.programmes[id].blocks[bloc].outputs.out.value = valeur; }, 0]],
-    // La pièce d'un appareil : le document des lieux est rendu entier.
-    [/^\/api\/lieux$/, (_, lieux) => ['lieux', () => { jeu.docs.lieux = lieux; }, 0]],
+    // La pièce d'un appareil : le document des lieux est rendu entier, et home-rules refuse une table vide (`null`) ou inconnue.
+    [/^\/api\/lieux$/, (_, lieux) => ['lieux', () => { jeu.docs.lieux = lieux; }, 0, Object.values(lieux).includes(null) ? 'lieux : invalid type: null, expected a map' : Object.keys(lieux).find(k => !['etages', 'zones', 'affectations', 'noms', 'non_essentiels'].includes(k))]],
     // home-rules répond une fois l'état changé.
     [/^\/api\/automatismes\/([\w-]+)\/etat$/, ([, id], { etat }) => [`automatisme:${id}`, () => { jeu.docs.automatismes.automatismes.find(x => x.id === id).etat = etat; }, 0]],
   ];
@@ -133,7 +133,8 @@ export async function demarrer(nom, ports = PORTS) {
   const commander = (chemin, corps) => {
     for (const [motif, faire] of docile ? ordres : []) {
       const m = motif.exec(chemin), f = m && faire(m, JSON.parse(corps || '{}')); if (!f) continue;
-      const [objet, effet, delai = docile.delai ?? 300] = f, refus = docile.refus?.[objet];
+      const [objet, effet, delai = docile.delai ?? 300, invalide] = f, refus = docile.refus?.[objet];
+      if (invalide) return [{ erreur: invalide }, 422];
       if (refus) return [{ ok: false, error: refus }, 502];
       if (docile.sourds?.includes(objet)) return [{ ok: true }, 200];
       if (delai) setTimeout(effet, delai); else effet();

@@ -98,7 +98,7 @@ Pièces, Sécurité, Plus). Tout appareil s'ouvre dans la même feuille, depuis 
 
 ## 4. Tous les appareils
 
-Les 63 appareils du registre ont leur place ; la table complète est dans
+Les 65 appareils du registre ont leur place ; la table complète est dans
 [02-donnees.md](dashboards/02-donnees.md) § 4.
 
 | Famille | Nombre | Écrans |
@@ -207,7 +207,7 @@ Branche `feat/maison`. Commandes vers les appareils : `[commandes] actives = tru
 | Document | Contenu |
 |---|---|
 | [01-architecture.md](dashboards/01-architecture.md) | service, flux, commandes, historique, sécurité, installation |
-| [02-donnees.md](dashboards/02-donnees.md) | origine, calcul et libellé de chaque valeur ; les 63 appareils |
+| [02-donnees.md](dashboards/02-donnees.md) | origine, calcul et libellé de chaque valeur ; les 65 appareils |
 | [03-systeme-visuel.md](dashboards/03-systeme-visuel.md) | couleurs, typographie, grille, états, mots |
 | [04-composants.md](dashboards/04-composants.md) | tuiles, commandes, dessins, graphiques |
 | [ecrans/](dashboards/ecrans) | un document par écran |

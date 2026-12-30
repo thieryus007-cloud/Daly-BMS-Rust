@@ -29,7 +29,8 @@ réglages et leurs zones diffèrent. Aucun micrologiciel n'est changé.
 ## 2. Tous les radars
 
 Une carte par radar : plan réduit en direct, nom, pièce, et « 2 personnes », « Personne depuis 09:12 » ou « Muet depuis
-09:12 ». Phrase de tête : le total des radars qui répondent, puis ceux qui se taisent.
+09:12 ». Phrase de tête : le total des radars qui répondent, puis ceux qui se taisent. Deux radars dans
+une même pièce voient les mêmes personnes : la pièce compte pour le plus grand des deux nombres.
 
 **Ajouter un radar** :
 

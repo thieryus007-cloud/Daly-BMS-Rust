@@ -22,9 +22,15 @@ export function etatRadar(r: Radar, maintenant: number): string {
   if (r.etat === 'attente' || r.presence === null) return 'En attente';
   return r.presence ? compter(r.personnes ?? 1) : r.presence_ts ? `Personne depuis ${a(r.presence_ts, maintenant)}` : 'Personne';
 }
+/** Deux radars dans une même pièce voient les mêmes personnes : la pièce compte pour le plus grand des deux. */
+export function compterTous(l: Radar[]): number {
+  const parPiece = new Map<string, number>();
+  for (const r of l) parPiece.set(r.lieu ?? `radar:${r.id}`, Math.max(parPiece.get(r.lieu ?? `radar:${r.id}`) ?? 0, r.personnes ?? 0));
+  return [...parPiece.values()].reduce((s, n) => s + n, 0);
+}
 export function phraseTous(l: Radar[]): string {
   if (!l.length) return 'Aucun radar pour l’instant.';
-  const vus = l.filter((r) => r.etat === 'direct'), n = vus.reduce((s, r) => s + (r.personnes ?? 0), 0), muets = l.filter((r) => r.etat === 'muet' || r.etat === 'fige').length;
+  const vus = l.filter((r) => r.etat === 'direct'), n = compterTous(vus), muets = l.filter((r) => r.etat === 'muet' || r.etat === 'fige').length;
   const qui = !vus.length ? '' : n ? `${compter(n)} en ce moment.` : 'Personne en ce moment.', silence = muets ? (muets === 1 ? 'Un radar ne répond pas.' : `${muets} radars ne répondent pas.`) : '';
   return [qui, silence].filter(Boolean).join(' ') || 'En attente des premières mesures.';
 }

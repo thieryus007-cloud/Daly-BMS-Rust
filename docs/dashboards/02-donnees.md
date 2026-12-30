@@ -84,7 +84,7 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 |---|---|---|---|---|
 | `lampe` | matter 2, 6, 7, 18, 19, 26 | `lightbulb` (matter:26 : `moon`) | « 82 % · 2 700 K » | « Éteinte » |
 | `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
-| `presence` | matter 4, 9 à 17 | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
+| `presence` | matter 4, 9 à 17 ; radars | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
 | `climat` | matter 20, 30, 31 | `thermometer` | « 14,8 °C · 70 % » | — |
 | `bouton` | matter 5, 27, 28, 29 | `disc-3` (matter:5 : `circle-dot`) | « Dernier geste 18:07 » | — |
 | `mouvement` | les 3 capteurs BLE | `door-closed` (`activity` pour E818) | « Bouge » | « Calme depuis 11:42 » |
@@ -211,7 +211,7 @@ de mouvement ; nom du registre coupé à 14 caractères, sur un mot entier.
 
 ---
 
-## 4. Les 63 appareils
+## 4. Les 65 appareils
 
 Tous figurent dans l'écran Appareils ; la dernière colonne donne les autres écrans.
 **A** Accueil, **É** Énergie, **P** Pièces, **C** Confort, **L** Lumières, **S** Sécurité,
@@ -266,6 +266,8 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `matter:30` | Temperature-32 | climat | Chambre 2 | | P C A |
 | `toshiba:Shorai-32` | Climatiseur de la chambre 2 | clim | Shorai-32 | `reglage`, `suspension` | P C A |
 | `ble:<id>` | XIAO-DOOR 499C, capteur de porte de la chambre 2 | mouvement | Porte chambre 2 | | P S |
+| `radar:6001a-01` | Radar 6001A-01 | présence | Chambre 1 | | S P Présence |
+| `radar:6001b-01` | Radar 6001B-01 | présence | Chambre 1 | | S P Présence |
 
 ### Étage 4 et jardin
 

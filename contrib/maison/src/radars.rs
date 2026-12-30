@@ -50,7 +50,8 @@ fn ranger_dans(lieux: &mut Value, id: &str, lieu: Option<&str>, renomme: bool) {
         let a = lieux["affectations"].as_object_mut().expect("table");
         if z.is_empty() { drop(a.remove(&id)) } else { drop(a.insert(id.clone(), json!(z))) }
     }
-    if let Some(n) = lieux["noms"].as_object_mut().filter(|_| renomme) {
+    // `get_mut` : indexer une table absente la créerait vide (`null`), et home-rules refuserait tout le document.
+    if let Some(n) = lieux.get_mut("noms").and_then(Value::as_object_mut).filter(|_| renomme) {
         n.remove(&id);
     }
 }
@@ -185,6 +186,6 @@ mod tests {
         assert_eq!(l["affectations"], json!({"matter:2": "a"}));
         let mut vide = json!({"zones": []});
         ranger_dans(&mut vide, "6001b-01", Some("salon"), true);
-        assert_eq!(vide["affectations"], json!({"radar:6001b-01": "salon"}));
+        assert_eq!(vide, json!({"zones": [], "affectations": {"radar:6001b-01": "salon"}}), "rien d'ajouté que la pièce");
     }
 }

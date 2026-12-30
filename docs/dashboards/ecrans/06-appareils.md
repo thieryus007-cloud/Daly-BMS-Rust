@@ -13,7 +13,7 @@
 
 ## 1. Liste
 
-- `h1` « Appareils » ; phrase : « 63 appareils, 3 ne répondent pas. »
+- `h1` « Appareils » ; phrase : « 65 appareils, 3 ne répondent pas. »
 - Champ de recherche (nom, pièce, étage, genre, identifiant), sans accents ni majuscules ; filtre à chaque
   frappe. Tous les mots comptent ; « sdb » vaut « salle de bain » ; un chiffre seul est un nombre entier.
 - Vues (`Segments`) : « Tous », « Injoignables », « Piles », « Masqués » (s'il y en a). Filtres : genre et
@@ -154,7 +154,7 @@ Source : `HR:/api/v1/socle/traces?appareil=toshiba:Shorai-32#/contexte`.
 
 ## 6. À vérifier
 
-1. Les 63 objets s'ouvrent, y compris `matter:19` et `matter:29` (sans point) et les trois capteurs BLE.
+1. Les 65 objets s'ouvrent, y compris `matter:19` et `matter:29` (sans point) et les trois capteurs BLE.
 2. Recherche « sdb » et « salle de bain » : mêmes lampes et capteurs attendus.
 3. « Pourquoi ? » sur trois contextes enregistrés (chauffe, délestage, manuel) et sur un contexte vide.
 4. Une lampe allumée par une molette, par une présence, par la page, et à la main : quatre réponses
