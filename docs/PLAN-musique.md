@@ -275,7 +275,8 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Page : menu Maison → Musique, ou `http://<Pi5>:8092/musique/`. home-rules relaie `/musique/…`
   vers le service (`contrib/home-rules/src/musique.rs`, `[socle] musique`), sans authentification,
   comme ses autres pages.
-- Musique sur le NVMe, dans `/mnt/nvme/musique` (`chemin` de `/etc/santuario-musique/config.toml`). Volume limité à 15.
+- Musique sur le NVMe, dans `/mnt/nvme/musique` (`chemin` de `/etc/santuario-musique/config.toml`). Volume de 0 à 100, comme
+  dans l'application Sonos (`[lecteur] volume_max`, le baisser pose une limite).
   Cache des conversions de 5 Go, aussi sur le NVMe : `/mnt/nvme/santuario-musique/conversions`, monté à sa place
   habituelle par `santuario-musique.service.d/nvme.conf`. Sans NVMe, le service démarre, les titres sont indisponibles
   et les annonces restent possibles ; la base et ses sauvegardes restent sur l'eMMC.
@@ -340,7 +341,8 @@ volume sont remis ; une musique en pause reste en pause. Rien n'est dit si l'enc
 rien n'est relancé si quelqu'un a mis en pause ou lancé autre chose pendant l'annonce.
 
 **Limites** :
-- volume plafonné par `volume_max` du service (15), quel que soit l'automatisme ;
+- volume plafonné par `volume_max` du service, réglé à 100 : chaque automatisme donne donc son propre
+  volume (6 à 9 pour ceux en service), et la molette avance d'un cran à la fois ;
 - montée ou baisse de 60 min au plus, abandonnée dès que quelqu'un change le volume ou met en
   pause ; un arrêt du service l'abandonne aussi ;
 - un ordre sur une pièce entière (« tout éteindre ») ne touche pas l'enceinte, sauf si le genre
