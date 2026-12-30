@@ -300,7 +300,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
   `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
   dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
-- Version installée : `da59338` (30/12). Retour : `santuario-musique.bak-20261230-surveillance`, à côté du
+- Version installée : `722282e` (30/12). Retour : `santuario-musique.bak-20261230-trames`, à côté du
   binaire (l'installateur garde la dernière sauvegarde de chaque programme). Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire** : l'utilisateur copie ses autres fichiers (PC, Mac mini) dans le dossier partagé.
