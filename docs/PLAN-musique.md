@@ -284,6 +284,13 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins, un seul dossier. Les nouveaux morceaux sont vus
   au passage suivant (60 min), ou tout de suite : `curl -X POST 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
   `sudo smbpasswd musique`.
+- **SSD USB `Data500`** (512 Go, NTFS pour être rempli depuis Windows) : second dossier de musique, `Musique` à la racine du
+  disque, vu en `/mnt/data500/Musique`, sous-dossiers compris. Il se branche sur la prise **USB 3.2 type A** du boîtier ;
+  l'USB-C du boîtier ne sert qu'à l'alimentation et au secours depuis un PC. Il se monte seul au branchement :
+  `/etc/udev/rules.d/99-data500.rules` reconnaît l'étiquette et lance `mnt-data500.mount`, dont les options sont dans
+  `/etc/fstab` (`ntfs3`, propriétaire `musique`). Ses titres arrivent au passage suivant. Débranché, ils restent en base,
+  marqués indisponibles, et le NVMe n'est pas concerné. Avant de le débrancher : `sudo umount /mnt/data500` ; sous
+  Windows, « Éjecter », sinon le Pi5 refuse de monter le disque.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
