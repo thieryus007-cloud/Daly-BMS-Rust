@@ -19,6 +19,8 @@ pub const DUREE_MAX_MS: i64 = 20 * 60_000;
 /// Marge gardée sous le maximum (dBTP).
 const PIC_MAX_DB: f64 = -1.0;
 const BLOC: usize = 4096;
+/// Version de la conversion, dans le nom des fichiers gardés : la changer les fait refaire.
+const VERSION: u32 = 2;
 
 /// Correction de volume : atteint la cible sans que le pic dépasse la marge.
 pub fn gain_db(lufs: Option<f64>, pic_db: Option<f64>, cible: f64) -> f64 {
@@ -172,7 +174,12 @@ fn ecrire_flac(pistes: &Voies, hz: u32, gain: f64, sortie: &Path) -> anyhow::Res
     for i in 0..n {
         ech.extend(pistes.iter().map(|p| (f64::from(p[i]) * g).round().clamp(-8_388_608.0, 8_388_607.0) as i32));
     }
-    let config = flacenc::config::Encoder::default().into_verified().map_err(|e| anyhow::anyhow!("encodeur : {e:?}"))?;
+    let mut config = flacenc::config::Encoder::default();
+    // La prédiction fixe est retenue sur une taille estimée ou calculée sur 28 bits, fausse pour un son
+    // fort en 24 bits : des trames sortent plusieurs fois plus grosses que le son brut, et l'enceinte
+    // abandonne le titre. Sans elle, la taille réelle est comparée à celle du son brut.
+    config.subframe_coding.use_fixed = false;
+    let config = config.into_verified().map_err(|e| anyhow::anyhow!("encodeur : {e:?}"))?;
     let source = flacenc::source::MemSource::from_samples(&ech, voies, 24, hz as usize);
     let mut flux = flacenc::encode_with_fixed_block_size(&config, source, BLOC).map_err(|e| anyhow::anyhow!("encodage : {e:?}"))?;
     // L'encodeur compte le dernier bloc, plus court, dans la taille minimale. La norme l'exclut : sans
@@ -221,7 +228,7 @@ impl Cache {
     pub fn obtenir(&self, entree: &Path, cle: &str, gain: f64, voisins: &Voisins) -> anyhow::Result<PathBuf> {
         let _tour = self.tour.lock().unwrap_or_else(|e| e.into_inner());
         std::fs::create_dir_all(&self.dossier)?;
-        let p = self.dossier.join(format!("{cle}_{gain:+.1}.flac"));
+        let p = self.dossier.join(format!("{cle}_{gain:+.1}_v{VERSION}.flac"));
         if !p.exists() {
             convertir(entree, &p, gain, voisins)?;
             self.purger(&p)?;
@@ -285,6 +292,36 @@ mod tests {
         assert!(x.iter().zip(&y).all(|(x, y)| (x * g - y).abs() < 1e-6));
         let e = audio::etiquettes(&b).unwrap();
         assert_eq!((e.hz, e.bits, e.duree_ms), (Some(48_000), Some(24), 2000));
+    }
+
+    /// Un son fort et peu prévisible : au pire, une trame contient le son brut. L'enceinte abandonne
+    /// un titre dont les trames sont plus grosses.
+    #[test]
+    fn trame_jamais_plus_grosse_que_le_son_brut() {
+        let d = crate::essai::dossier("trames");
+        let mut x = 1u32;
+        let mut bruit = || -> Vec<f32> {
+            (0..5 * BLOC + 100)
+                .map(|_| {
+                    x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (f64::from(x >> 8) / 8_388_608.0 - 1.0) as f32
+                })
+                .collect()
+        };
+        // Une voie seule aussi : en stéréo, le choix entre les voies peut masquer une trame ratée.
+        for v in [vec![bruit()], vec![bruit(), bruit()]] {
+            // Niveaux serrés : certains débordements de l'encodeur ne touchent que quelques trames sur mille.
+            for force in (1..=250).map(|k| f64::from(k) / 250.0) {
+                let p = d.join("t.flac");
+                ecrire_flac(&v, 48_000, force, &p).unwrap();
+                let f = std::fs::read(&p).unwrap();
+                assert!(f.len() <= (v[0].len() * 3 + 16) * v.len() + 200, "{} voie(s), force {force} : fichier de {} octets", v.len(), f.len());
+                let max = u32::from_be_bytes([0, f[15], f[16], f[17]]) as usize;
+                assert!(max <= BLOC * v.len() * 3 + 16, "{} voie(s), force {force} : trame de {max} octets", v.len());
+                let y = lire(&p).2;
+                assert!(y.chunks(v.len()).zip(&v[0]).all(|(y, x)| (y[0] - x * force as f32).abs() < 1e-6));
+            }
+        }
     }
 
     #[test]
