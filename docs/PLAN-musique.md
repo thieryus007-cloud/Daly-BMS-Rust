@@ -282,7 +282,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - **Dossier partagé** pour déposer des albums : `\\192.168.1.141\musique` depuis Windows,
   `smb://192.168.1.141/musique` depuis un Mac ; utilisateur `musique`, mot de passe hors du dépôt. Samba, réglé par
   `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins, un seul dossier. Les nouveaux morceaux sont vus
-  au passage suivant (60 min), ou tout de suite : `curl -X POST 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
+  au passage suivant (60 min), ou tout de suite : `curl -X POST -H 'X-Santuario: 1' 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
   `sudo smbpasswd musique`.
 - **SSD USB `Data500`** (512 Go, NTFS pour être rempli depuis Windows) : second dossier de musique, `Musique` à la racine du
   disque, vu en `/mnt/data500/Musique`, sous-dossiers compris. Il se branche sur la prise **USB 3.2 type A** du boîtier ;
