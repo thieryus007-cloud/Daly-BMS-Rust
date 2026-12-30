@@ -82,7 +82,7 @@ fn candidats() -> Vec<Candidat> {
         },
         Candidat {
             etat: "a_preciser",
-            detail: Some("changements de source fréquents (relevés sur 24 h) : dire si une bascule doit alerter ; règle en observation d'abord"),
+            detail: Some("une bascule est rare : dire si elle doit alerter ; règle en observation d'abord"),
             above: Some(0.0),
             cooldown_secs: 1800,
             ..c(

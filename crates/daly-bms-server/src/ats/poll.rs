@@ -37,6 +37,12 @@
 //! | 0x206D  | Mode opératoire (MN)             |
 //! | 0x2700  | Registre forçage position (FC=06)|
 //! | 0x2800  | Registre télécommande (FC=06)    |
+//!
+//! ## Registre muet
+//!
+//! Il arrive à l'ATS de ne pas répondre à une lecture. Le registre est alors relu une fois ;
+//! s'il reste muet, le relevé entier est ignoré et compté comme une erreur. Un registre muet
+//! ne vaut jamais 0 : pour 0x0050, 0 veut dire « au neutre, en manuel ».
 
 use super::types::{
     ActiveSource, AtsCommand, AtsSnapshot, FaultCode, OperationMode, PhaseStatus,
@@ -65,20 +71,47 @@ const FC06_RESPONSE_LEN: usize = 8;
 // Lecture d'un registre unique (FC=03, count=1)
 // =============================================================================
 
-/// Lit un seul registre Modbus et retourne sa valeur, ou None en cas d'erreur.
-async fn read_reg(bus: &SharedBus, addr: u8, reg: u16) -> Option<u16> {
-    let req = modbus_rtu::build_fc03(addr, reg, 1);
-    let resp_len = modbus_rtu::response_len(1);
+/// Source des registres : le bus en service, une suite de réponses dans les essais.
+trait Lecteur {
+    async fn lire(&mut self, reg: u16) -> Option<u16>;
+}
 
-    tokio::time::sleep(Duration::from_millis(INTER_REG_DELAY_MS)).await;
+struct LecteurBus<'a> {
+    bus:  &'a SharedBus,
+    addr: u8,
+}
 
-    match bus.transact_with_timeout(&req, resp_len, ATS_TIMEOUT_MS).await {
-        Ok(resp) => match modbus_rtu::parse_read_response(addr, 0x03, &resp) {
-            Ok(regs) if !regs.is_empty() => Some(regs[0]),
-            _ => None,
-        },
-        Err(_) => None,
+impl Lecteur for LecteurBus<'_> {
+    /// Lit un seul registre Modbus et retourne sa valeur, ou None en cas d'erreur.
+    async fn lire(&mut self, reg: u16) -> Option<u16> {
+        let req = modbus_rtu::build_fc03(self.addr, reg, 1);
+        let resp_len = modbus_rtu::response_len(1);
+
+        tokio::time::sleep(Duration::from_millis(INTER_REG_DELAY_MS)).await;
+
+        match self.bus.transact_with_timeout(&req, resp_len, ATS_TIMEOUT_MS).await {
+            Ok(resp) => match modbus_rtu::parse_read_response(self.addr, 0x03, &resp) {
+                Ok(regs) if !regs.is_empty() => Some(regs[0]),
+                _ => None,
+            },
+            Err(_) => None,
+        }
     }
+}
+
+/// Registre facultatif : relu une fois s'il est muet.
+async fn facultatif<L: Lecteur>(l: &mut L, reg: u16) -> Option<u16> {
+    match l.lire(reg).await {
+        Some(v) => Some(v),
+        None    => l.lire(reg).await,
+    }
+}
+
+/// Registre obligatoire : muet deux fois de suite, le relevé est ignoré.
+async fn obligatoire<L: Lecteur>(l: &mut L, reg: u16, nom: &str) -> anyhow::Result<u16> {
+    facultatif(l, reg)
+        .await
+        .ok_or_else(|| anyhow::anyhow!("Registre {reg:#06x} ({nom}) muet deux fois, relevé ignoré"))
 }
 
 // =============================================================================
@@ -141,13 +174,16 @@ where
     );
 
     // Détection du modèle au démarrage
-    let model = detect_model(&bus, addr).await;
+    let mut lecteur = LecteurBus { bus: &bus, addr };
+    let model = detect_model(&mut lecteur).await;
+    // Le statut des phases (0x004F) a-t-il déjà répondu ? Voir `poll_ats`.
+    let mut phases_connues = false;
     info!(addr = format!("{:#04x}", addr), model = %model, "Modèle ATS détecté");
 
     let mut consecutive_errors: u32 = 0;
 
     loop {
-        match poll_ats(&bus, addr, &cfg.name, &model).await {
+        match poll_ats(&mut lecteur, addr, &cfg.name, &model, &mut phases_connues).await {
             Ok(snap) => {
                 debug!(
                     addr   = format!("{:#04x}", addr),
@@ -182,9 +218,8 @@ where
 // Détection du modèle
 // =============================================================================
 
-async fn detect_model(bus: &SharedBus, addr: u8) -> String {
-    tokio::time::sleep(Duration::from_millis(INTER_REG_DELAY_MS)).await;
-    match read_reg(bus, addr, 0x2065).await {
+async fn detect_model<L: Lecteur>(l: &mut L) -> String {
+    match facultatif(l, 0x2065).await {
         Some(_) => "MN".to_string(),
         None    => "BN".to_string(),
     }
@@ -194,29 +229,30 @@ async fn detect_model(bus: &SharedBus, addr: u8) -> String {
 // Lecture d'un snapshot complet (un registre à la fois)
 // =============================================================================
 
-async fn poll_ats(
-    bus:   &SharedBus,
+async fn poll_ats<L: Lecteur>(
+    l:     &mut L,
     addr:  u8,
     name:  &str,
     model: &str,
+    phases_connues: &mut bool,
 ) -> anyhow::Result<AtsSnapshot> {
 
     // ── Tensions source 1 ────────────────────────────────────────────────────
-    let v1a = read_reg(bus, addr, 0x0006).await.ok_or_else(|| anyhow::anyhow!("Timeout 0x0006 (v1a)"))? as f32;
-    let v1b = read_reg(bus, addr, 0x0007).await.unwrap_or(0) as f32;
-    let v1c = read_reg(bus, addr, 0x0008).await.unwrap_or(0) as f32;
+    let v1a = obligatoire(l, 0x0006, "v1a").await? as f32;
+    let v1b = obligatoire(l, 0x0007, "v1b").await? as f32;
+    let v1c = obligatoire(l, 0x0008, "v1c").await? as f32;
 
     // ── Tensions source 2 ────────────────────────────────────────────────────
-    let v2a = read_reg(bus, addr, 0x0009).await.unwrap_or(0) as f32;
-    let v2b = read_reg(bus, addr, 0x000A).await.unwrap_or(0) as f32;
-    let v2c = read_reg(bus, addr, 0x000B).await.unwrap_or(0) as f32;
+    let v2a = obligatoire(l, 0x0009, "v2a").await? as f32;
+    let v2b = obligatoire(l, 0x000A, "v2b").await? as f32;
+    let v2c = obligatoire(l, 0x000B, "v2c").await? as f32;
 
     // ── Version SW ───────────────────────────────────────────────────────────
-    let sw_version = read_reg(bus, addr, 0x000C).await.unwrap_or(0) as f32 / 100.0;
+    let sw_version = obligatoire(l, 0x000C, "version").await? as f32 / 100.0;
 
     // ── Fréquences (MN seulement) ─────────────────────────────────────────
     let (freq1_hz, freq2_hz) = if model == "MN" {
-        match read_reg(bus, addr, 0x000D).await {
+        match facultatif(l, 0x000D).await {
             Some(freq) => (Some(((freq >> 8) & 0xFF) as u8), Some((freq & 0xFF) as u8)),
             None       => (None, None),
         }
@@ -225,16 +261,22 @@ async fn poll_ats(
     };
 
     // ── Tensions max enregistrées ─────────────────────────────────────────
-    let max1_v = read_reg(bus, addr, 0x000F).await.unwrap_or(0);
-    let max2_v = read_reg(bus, addr, 0x0012).await.unwrap_or(0);
+    let max1_v = obligatoire(l, 0x000F, "max1").await?;
+    let max2_v = obligatoire(l, 0x0012, "max2").await?;
 
     // ── Compteurs & runtime ───────────────────────────────────────────────
-    let cnt1      = read_reg(bus, addr, 0x0015).await.unwrap_or(0);
-    let cnt2      = read_reg(bus, addr, 0x0016).await.unwrap_or(0);
-    let runtime_h = read_reg(bus, addr, 0x0017).await.unwrap_or(0);
+    let cnt1      = obligatoire(l, 0x0015, "cnt1").await?;
+    let cnt2      = obligatoire(l, 0x0016, "cnt2").await?;
+    let runtime_h = obligatoire(l, 0x0017, "runtime").await?;
 
     // ── Statut tensions phases (0x004F) ───────────────────────────────────
-    let pwr = read_reg(bus, addr, 0x004F).await.unwrap_or(0);
+    // Obligatoire seulement s'il a déjà répondu : un modèle qui ne l'a pas garde ses phases
+    // « normales » au lieu de faire ignorer tous ses relevés.
+    let pwr = match facultatif(l, 0x004F).await {
+        Some(v) => { *phases_connues = true; v }
+        None if *phases_connues => anyhow::bail!("Registre 0x004f (phases) muet deux fois, relevé ignoré"),
+        None => 0,
+    };
     let s1a = PhaseStatus::from_bits(((pwr >> 8)  & 0x03) as u8);
     let s1b = PhaseStatus::from_bits(((pwr >> 10) & 0x03) as u8);
     let s1c = PhaseStatus::from_bits(((pwr >> 12) & 0x03) as u8);
@@ -248,7 +290,7 @@ async fn poll_ats(
     // bit 1 = Mode           : 1=Auto, 0=Manuel
     // bit 8 = Télécommande   : 1=active, 0=inactive
     // bits 5-7 = Code défaut
-    let sw = read_reg(bus, addr, 0x0050).await.unwrap_or(0);
+    let sw = obligatoire(l, 0x0050, "commutateur").await?;
     let sw1_raw    = (sw & 0x0008) != 0;
     let sw2_raw    = (sw & 0x0010) != 0;
     let middle_off = !sw1_raw && !sw2_raw;
@@ -267,23 +309,23 @@ async fn poll_ats(
     };
 
     // ── Config Modbus (optionnel) ─────────────────────────────────────────
-    let modbus_addr     = read_reg(bus, addr, 0x0100).await;
-    let modbus_baud_code = read_reg(bus, addr, 0x0101).await;
+    let modbus_addr     = facultatif(l, 0x0100).await;
+    let modbus_baud_code = facultatif(l, 0x0101).await;
 
     // ── T1 et T2 — tous modèles (Qwen reference : toujours lus, BN et MN) ──
-    let t1_s = read_reg(bus, addr, 0x2069).await;
-    let t2_s = read_reg(bus, addr, 0x206A).await;
+    let t1_s = facultatif(l, 0x2069).await;
+    let t2_s = facultatif(l, 0x206A).await;
 
     // ── Registres MN uniquement ───────────────────────────────────────────
     let (operation_mode, uv1, uv2, ov1, ov2, t3_s, t4_s) = if model == "MN" {
         (
-            read_reg(bus, addr, 0x206D).await.map(OperationMode::from_u16),
-            read_reg(bus, addr, 0x2065).await,
-            read_reg(bus, addr, 0x2066).await,
-            read_reg(bus, addr, 0x2067).await,
-            read_reg(bus, addr, 0x2068).await,
-            read_reg(bus, addr, 0x206B).await,
-            read_reg(bus, addr, 0x206C).await,
+            facultatif(l, 0x206D).await.map(OperationMode::from_u16),
+            facultatif(l, 0x2065).await,
+            facultatif(l, 0x2066).await,
+            facultatif(l, 0x2067).await,
+            facultatif(l, 0x2068).await,
+            facultatif(l, 0x206B).await,
+            facultatif(l, 0x206C).await,
         )
     } else {
         (None, None, None, None, None, None, None)
@@ -347,4 +389,103 @@ pub async fn execute_ats_command(
     );
 
     Ok(())
+}
+
+// =============================================================================
+// Essais
+// =============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// ATS du modèle BN en service sur l'entrée I ; `muets` : lectures sans réponse à venir,
+    /// par registre.
+    struct Faux {
+        valeurs: HashMap<u16, u16>,
+        muets:   HashMap<u16, u32>,
+    }
+
+    impl Faux {
+        fn bn() -> Self {
+            let valeurs = HashMap::from([
+                (0x0006, 238), (0x0007, 235), (0x0008, 235), (0x0009, 229), (0x000A, 232), (0x000B, 232),
+                (0x000C, 256), (0x000F, 303), (0x0012, 295), (0x0015, 95), (0x0016, 41), (0x0017, 533),
+                (0x004F, 0), (0x0050, 0x0011), (0x0100, 6), (0x0101, 1), (0x2069, 0), (0x206A, 30),
+            ]);
+            Self { valeurs, muets: HashMap::new() }
+        }
+
+        fn muet(mut self, reg: u16, fois: u32) -> Self {
+            self.muets.insert(reg, fois);
+            self
+        }
+    }
+
+    impl Lecteur for Faux {
+        async fn lire(&mut self, reg: u16) -> Option<u16> {
+            if let Some(n) = self.muets.get_mut(&reg).filter(|n| **n > 0) {
+                *n -= 1;
+                return None;
+            }
+            self.valeurs.get(&reg).copied()
+        }
+    }
+
+    async fn releve(f: &mut Faux, phases_connues: &mut bool) -> anyhow::Result<AtsSnapshot> {
+        poll_ats(f, 6, "ATS", "BN", phases_connues).await
+    }
+
+    #[tokio::test]
+    async fn releve_normal() {
+        let mut f = Faux::bn();
+        assert_eq!(detect_model(&mut f).await, "BN");
+        let s = releve(&mut f, &mut false).await.unwrap();
+        assert_eq!(s.active_source, ActiveSource::Source1);
+        assert!(s.sw_mode && s.sw1_closed && !s.sw2_closed && !s.middle_off);
+        assert_eq!((s.v1a, s.v2c, s.cnt1, s.cnt2, s.t2_s), (238.0, 232.0, 95, 41, Some(30)));
+    }
+
+    #[tokio::test]
+    async fn vraies_positions() {
+        for (sw, attendue) in [(0x0009, ActiveSource::Source2), (0x0001, ActiveSource::Neutral)] {
+            let mut f = Faux::bn();
+            f.valeurs.insert(0x0050, sw);
+            assert_eq!(releve(&mut f, &mut false).await.unwrap().active_source, attendue);
+        }
+    }
+
+    /// Un silence isolé, sur n'importe quel registre, ne change rien au relevé.
+    #[tokio::test]
+    async fn un_silence_est_relu() {
+        let registres: Vec<u16> = Faux::bn().valeurs.keys().copied().collect();
+        for reg in registres {
+            let s = releve(&mut Faux::bn().muet(reg, 1), &mut true).await.unwrap();
+            assert_eq!(s.active_source, ActiveSource::Source1, "{reg:#06x}");
+            assert_eq!((s.sw_mode, s.v1b, s.max1_v, s.cnt1, s.cnt2, s.runtime_h), (true, 235.0, 303, 95, 41, 533), "{reg:#06x}");
+        }
+    }
+
+    /// Muet deux fois : relevé ignoré, jamais un neutre, un compteur ou une tension à 0.
+    #[tokio::test]
+    async fn deux_silences_font_ignorer_le_releve() {
+        for reg in [0x0006, 0x0007, 0x0008, 0x0009, 0x000A, 0x000B, 0x000C, 0x000F, 0x0012, 0x0015, 0x0016, 0x0017, 0x004F, 0x0050] {
+            let e = releve(&mut Faux::bn().muet(reg, 2), &mut true).await.unwrap_err().to_string();
+            assert!(e.contains(&format!("{reg:#06x}")), "{e}");
+        }
+    }
+
+    /// Un modèle sans statut des phases reste lu ; dès qu'il a répondu, son silence compte.
+    #[tokio::test]
+    async fn phases_jamais_lues() {
+        let mut connues = false;
+        let mut f = Faux::bn();
+        f.valeurs.remove(&0x004F);
+        assert_eq!(releve(&mut f, &mut connues).await.unwrap().s1a, PhaseStatus::Normal);
+        assert!(!connues);
+        releve(&mut Faux::bn(), &mut connues).await.unwrap();
+        assert!(connues);
+        assert!(releve(&mut f, &mut connues).await.is_err());
+    }
 }

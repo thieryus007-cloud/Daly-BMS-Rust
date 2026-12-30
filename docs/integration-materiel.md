@@ -938,6 +938,17 @@ address = <nouvelle_adresse>
 
 Puis `sudo systemctl restart daly-bms`.
 
+#### Registre muet
+
+L'ATS ne répond pas toujours à une lecture (chaque registre est lu séparément, délai 150 ms).
+Le registre est relu une fois. S'il reste muet, **le relevé entier est ignoré** : la dernière
+valeur connue reste affichée, le journal porte
+`Registre 0x0050 (commutateur) muet deux fois, relevé ignoré` et l'erreur est comptée pour
+l'appareil. Un registre muet ne vaut jamais 0 : pour 0x0050, 0 veut dire « au neutre, en
+manuel », donc une fausse bascule.
+
+**Vraie bascule ou non** : les compteurs `cnt1` et `cnt2` augmentent à chaque vraie bascule.
+
 #### Problème : Commandes ignorées (pas d'effet)
 
 **Cause la plus fréquente** : Télécommande non activée avant le forçage.
