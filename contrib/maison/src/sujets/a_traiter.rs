@@ -61,6 +61,7 @@ fn porteuse(id: &str) -> Option<Source> {
     match id.split(':').next().unwrap_or("") {
         "bms" | "victron" | "et112" | "ats" | "tasmota" | "shelly" | "capteur" | "energie" => Some(Source::Daly),
         "lg" | "toshiba" | "deye" => Some(Source::EnergyManager),
+        "radar" => Some(Source::Radars),
         _ => None,
     }
 }
@@ -226,5 +227,21 @@ mod tests {
         assert_eq!(vus.iter().map(|e| (e.0.as_str(), e.1)).collect::<Vec<_>>(), [("home-rules ne répond plus", "haute")], "une source muette masque ses appareils");
         assert_eq!(vus[0].2, "Dernières valeurs connues : 13:55.");
         assert!(liste("calme", |a| a.muettes.push((Source::Daly, 1_798_376_400_000 - MINUTE))).is_empty(), "moins de 2 min");
+    }
+
+    #[test]
+    fn radar_muet() {
+        // Muet depuis une demi-heure : dit une fois, et plus du tout quand c'est leur relais qui se tait.
+        let vieillir = |a: &mut Amonts| {
+            let mut json = a.docs["valeurs"].json.clone();
+            json["valeurs"].as_array_mut().unwrap().iter_mut().filter(|v| super::super::texte(v, "point").starts_with("radar:6001b")).for_each(|v| v["ts"] = (1_798_376_400_000 - 30 * MINUTE).into());
+            let ts = a.docs["valeurs"].ts;
+            a.docs.insert("valeurs", std::sync::Arc::new(super::super::Doc { json, ts }));
+        };
+        assert!(liste("presence", |_| ()).is_empty(), "quelques secondes sans Wi-Fi ne sont pas une anomalie");
+        let vus = liste("presence", vieillir);
+        assert_eq!((vus.len(), vus[0].1, vus[0].2.as_str()), (1, "basse", "Cantina, Séjour"), "{vus:?}");
+        let vus = liste("presence", |a| { vieillir(a); a.muettes.push((Source::Radars, 1_798_376_400_000 - 5 * MINUTE)) });
+        assert_eq!(vus.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), ["santuario-radars ne répond plus"]);
     }
 }
