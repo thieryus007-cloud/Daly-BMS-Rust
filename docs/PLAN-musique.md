@@ -281,7 +281,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   et les annonces restent possibles ; la base et ses sauvegardes restent sur l'eMMC.
 - **Dossier partagé** pour déposer des albums : `\\192.168.1.141\musique` depuis Windows,
   `smb://192.168.1.141/musique` depuis un Mac ; utilisateur `musique`, mot de passe hors du dépôt. Samba, réglé par
-  `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins, un seul dossier. Les nouveaux morceaux sont vus
+  `contrib/musique/smb.conf` : réseau local seulement, SMB 2 au moins. Les nouveaux morceaux sont vus
   au passage suivant (60 min), ou tout de suite : `curl -X POST -H 'X-Santuario: 1' 127.0.0.1:8097/api/v1/musique/passage`. Changer le mot de passe :
   `sudo smbpasswd musique`.
 - **SSD USB `Data500`** (512 Go, NTFS pour être rempli depuis Windows) : second dossier de musique, `Musique` à la racine du
@@ -289,8 +289,10 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   l'USB-C du boîtier ne sert qu'à l'alimentation et au secours depuis un PC. Il se monte seul au branchement :
   `/etc/udev/rules.d/99-data500.rules` reconnaît l'étiquette et lance `mnt-data500.mount`, dont les options sont dans
   `/etc/fstab` (`ntfs3`, propriétaire `musique`). Ses titres arrivent au passage suivant. Débranché, ils restent en base,
-  marqués indisponibles, et le NVMe n'est pas concerné. Avant de le débrancher : `sudo umount /mnt/data500` ; sous
-  Windows, « Éjecter », sinon le Pi5 refuse de monter le disque.
+  marqués indisponibles, et le NVMe n'est pas concerné. Partagé aussi, disque entier : `\\192.168.1.141\data500`, même
+  utilisateur que `musique` ; disque absent, le partage refuse la connexion et rien ne s'écrit sur l'eMMC.
+  Avant de le débrancher du Pi5 : `sudo smbcontrol smbd close-share data500 && sudo umount /mnt/data500`. Avant de le
+  débrancher de Windows : icône « Retirer le périphérique en toute sécurité », sinon le Pi5 refuse de le monter.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
