@@ -100,6 +100,7 @@ pub fn all_subscriptions(
         "santuario/persist/pvinv_baseline".to_string(),
         "santuario/persist/yield_yesterday".to_string(),
         "santuario/persist/deye_state".to_string(),
+        publish::COMPTEURS_BATTERIE.to_string(),
     ]);
 
     // --- Tasmota du chauffe-eau (`victron.tasmota_waterheater_id`, logic::tasmota) ---
@@ -186,4 +187,6 @@ pub mod publish {
     pub const PVINV_BASELINE:  &str = "santuario/persist/pvinv_baseline";
     pub const YIELD_YESTERDAY: &str = "santuario/persist/yield_yesterday";
     pub const DEYE_STATE:      &str = "santuario/persist/deye_state";
+    /// Ah et repères des kWh du jour de la batterie (`persist::batterie`).
+    pub const COMPTEURS_BATTERIE: &str = "santuario/persist/compteurs_batterie";
 }

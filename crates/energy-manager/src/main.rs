@@ -80,11 +80,12 @@ async fn main() -> anyhow::Result<()> {
         Arc::new(RwLock::new(logic::deye_command::reglages::EtatReglages::new(&cfg.deye)));
     supervise::spawn_critical(logic::deye_command::reglages::task(bus.subscribe_mqtt(), deye_reglages.clone()));
 
+    // --- Spawn persist MQTT watcher (retained topics at startup) : récepteur créé avant le
+    //     client MQTT, pour ne manquer aucun message retenu reçu à la connexion ---
+    spawn_persist_watcher(bus.subscribe_mqtt(), state.clone());
+
     // --- Spawn MQTT client ---
     mqtt::client::spawn(&cfg.mqtt, topics, bus.clone(), receivers.mqtt_out_rx).await?;
-
-    // --- Spawn persist MQTT watcher (retained topics at startup) ---
-    spawn_persist_watcher(bus.clone(), state.clone());
 
     // Section Toshiba partagée : `pilotes` et `decision_max_age_secs` rechargeables à chaud
     // (POST /api/v1/em/rules/reload {"name":"toshiba_ac"}).
@@ -184,12 +185,14 @@ async fn wait_for_shutdown_signal() {
 }
 
 /// Subscribes to MQTT retained topics for persist restoration.
-fn spawn_persist_watcher(bus: AppBus, state: Arc<RwLock<EnergyState>>) {
+fn spawn_persist_watcher(
+    mut rx: tokio::sync::broadcast::Receiver<Arc<types::MqttIncoming>>,
+    state: Arc<RwLock<EnergyState>>,
+) {
     // spawn_critical (audit 2026-06 §9) : la boucle sort normalement sur
     // RecvError::Closed — la restauration des baselines s'arrêtait alors en
     // silence. Fin de boucle = restart propre par systemd.
     supervise::spawn_critical(async move {
-        let mut rx = bus.subscribe_mqtt();
         loop {
             let msg = match rx.recv().await {
                 Ok(m) => m,
@@ -210,6 +213,9 @@ fn spawn_persist_watcher(bus: AppBus, state: Arc<RwLock<EnergyState>>) {
                 }
                 "santuario/persist/deye_state" => {
                     persist::deye_state::on_retained_deye_state(msg.payload_str(), &state).await;
+                }
+                crate::mqtt::topics::publish::COMPTEURS_BATTERIE => {
+                    persist::batterie::on_retained_compteurs(msg.payload_str(), &state).await;
                 }
                 _ => {}
             }

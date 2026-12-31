@@ -235,7 +235,12 @@ pub struct EnergyState {
     pub ah_charged_today: f64,
     pub ah_discharged_today: f64,
     pub ah_last_ts: Option<DateTime<Utc>>,
+    /// Jour local des compteurs (`persist::batterie::jour_local`).
     pub ah_last_day: i32,
+    /// Première mesure de courant comptée depuis le démarrage du service.
+    pub ah_premier_ts: Option<DateTime<Utc>>,
+    /// Compteurs du service précédent déjà repris (`persist::batterie`).
+    pub batterie_reprise: bool,
 
     // --- SmartShunt kWh from native History/ChargedEnergy & DischargedEnergy ---
     pub shunt_charged_today_kwh:         f64,

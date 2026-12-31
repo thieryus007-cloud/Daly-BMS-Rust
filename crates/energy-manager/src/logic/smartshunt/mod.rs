@@ -10,7 +10,7 @@
 /// Falls back to system/0/Dc/Battery/* aggregates when direct shunt paths are absent.
 mod rules;
 
-use chrono::{Datelike, Utc};
+use chrono::Utc;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
@@ -19,6 +19,7 @@ use tracing::{debug, info, warn};
 use crate::bus::AppBus;
 use crate::config::VictronConfig;
 use crate::mqtt::topics::publish;
+use crate::persist::batterie::{self, jour_local};
 use crate::types::{EnergyState, LiveEvent, MqttIncoming, MqttOutgoing};
 
 pub async fn spawn(vic: Arc<VictronConfig>, bus: AppBus, state: Arc<RwLock<EnergyState>>) {
@@ -37,6 +38,7 @@ async fn run(vic: Arc<VictronConfig>, bus: AppBus, state: Arc<RwLock<EnergyState
     let t_state   = format!("N/{pid}/battery/{shunt}/State");
 
     let mut rx = bus.subscribe_mqtt();
+    let mut retenu_le = Utc::now();
 
     loop {
         let msg = match rx.recv().await {
@@ -54,6 +56,14 @@ async fn run(vic: Arc<VictronConfig>, bus: AppBus, state: Arc<RwLock<EnergyState
         ).await {
             if dirty {
                 publish_state(&bus, &state).await;
+                // Compteurs du jour gardés pour le prochain démarrage (persist::batterie).
+                if Utc::now() - retenu_le >= batterie::PERIODE {
+                    retenu_le = Utc::now();
+                    let releve = batterie::relever(&*state.read().await);
+                    if let Some(c) = releve {
+                        bus.publish(MqttOutgoing::retained(publish::COMPTEURS_BATTERIE, &c)).await;
+                    }
+                }
             }
         }
     }
@@ -134,7 +144,7 @@ async fn handle(
 
     } else if is_charged {
         if let Some(kwh) = msg.victron_value::<f64>() {
-            let day_key = now.date_naive().num_days_from_ce();
+            let day_key = jour_local(now);
 
             // Pure-Rust decision: whether to capture the charged baseline.
             let decision = rules::baseline_decision(
@@ -156,7 +166,7 @@ async fn handle(
 
     } else if is_discharged {
         if let Some(kwh) = msg.victron_value::<f64>() {
-            let day_key = now.date_naive().num_days_from_ce();
+            let day_key = jour_local(now);
 
             let decision = rules::baseline_decision(
                 false,
@@ -202,25 +212,19 @@ async fn handle(
     Some(true)
 }
 
-fn integrate_ah(s: &mut EnergyState, current_a: f64, now: chrono::DateTime<Utc>) {
-    let day_key = now.date_naive().num_days_from_ce();
+/// Ah du jour : courant × temps écoulé depuis la mesure précédente, remis à zéro à minuit (heure locale).
+pub(crate) fn integrate_ah(s: &mut EnergyState, current_a: f64, now: chrono::DateTime<Utc>) {
+    let day_key = jour_local(now);
     if s.ah_last_day != day_key {
         s.ah_charged_today    = 0.0;
         s.ah_discharged_today = 0.0;
         s.ah_last_day         = day_key;
     }
     if let Some(prev_ts) = s.ah_last_ts {
-        let delta_ms = (now - prev_ts).num_milliseconds();
-        if delta_ms > 0 && delta_ms < 600_000 {
-            let delta_h = delta_ms as f64 / 3_600_000.0;
-            if current_a > 0.0 {
-                s.ah_charged_today    += current_a * delta_h;
-            } else if current_a < 0.0 {
-                s.ah_discharged_today += (-current_a) * delta_h;
-            }
-        }
+        batterie::compter(s, current_a, now - prev_ts);
     }
     s.ah_last_ts = Some(now);
+    s.ah_premier_ts.get_or_insert(now);
 }
 
 async fn publish_state(bus: &AppBus, state: &Arc<RwLock<EnergyState>>) {

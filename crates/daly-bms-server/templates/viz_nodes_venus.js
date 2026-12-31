@@ -99,13 +99,17 @@ function SmartShuntNode({ data }) {
   const [vmCharge,    setVmCharge]    = useState(null);
   const [vmDischarge, setVmDischarge] = useState(null);
 
+  // Repli demandé seulement si l'energy-manager ne fournit pas les Ah : moyenne du courant
+  // depuis minuit (sous-requête PromQL à la minute) × heures écoulées.
+  const repli = !!live && (ahChaLive == null || ahDisLive == null);
   useEffect(function() {
+    if (!repli) return;
     async function fetchDailyTotals() {
       const now = new Date();
-      const h = Math.max(1, Math.round(now.getHours() + now.getMinutes() / 60));
-      const win = h + 'h';
-      const qDis = '-avg_over_time(clamp_max(venus_shunt_current_a,0)[' + win + '])*' + h;
-      const qCha = '-avg_over_time(clamp_min(venus_shunt_current_a,0)[' + win + '])*' + h;
+      const min = Math.max(5, now.getHours() * 60 + now.getMinutes());
+      const win = '[' + min + 'm:1m])*' + (min / 60).toFixed(4);
+      const qDis = 'avg_over_time(clamp_max(venus_shunt_current_a,0)' + win;
+      const qCha = 'avg_over_time(clamp_min(venus_shunt_current_a,0)' + win;
       try {
         const [rDis, rCha] = await Promise.all([
           fetch('/api/v1/query?query=' + encodeURIComponent(qDis)).then(r => r.ok ? r.json() : null),
@@ -127,7 +131,7 @@ function SmartShuntNode({ data }) {
     fetchDailyTotals();
     const t = setInterval(fetchDailyTotals, 60000);
     return () => clearInterval(t);
-  }, []);
+  }, [repli]);
 
   // Valeur affichée : energy-manager en priorité, repli sur le recalcul PromQL.
   const chargeAh    = ahChaLive != null ? Math.abs(ahChaLive) : vmCharge;
