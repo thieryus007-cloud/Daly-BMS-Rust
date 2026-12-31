@@ -224,7 +224,9 @@ ok(await waitText('#alert-count-label', 'événement'), 'journal chargé : ' + a
 ok(await page.$eval('#panel-graphe', e => e.hidden), 'graphe masqué');
 await page.focus('#tab-journal');
 await page.keyboard.press('ArrowLeft');
-ok(await page.evaluate(() => document.activeElement.id) === 'tab-graphe' && !(await page.$eval('#panel-graphe', e => e.hidden)), 'flèche gauche → onglet Graphe');
+ok(await page.evaluate(() => document.activeElement.id) === 'tab-indicateurs' && !(await page.$eval('#panel-indicateurs', e => e.hidden)), 'flèche gauche → onglet Indicateurs');
+await page.keyboard.press('Home');
+ok(await page.evaluate(() => document.activeElement.id) === 'tab-graphe' && !(await page.$eval('#panel-graphe', e => e.hidden)), 'touche Début → onglet Graphe');
 await sleep(500);
 nodes = await flowNodes();
 ok(nodes.length >= 4 && nodes.every(n => n.w > 50), 'graphe visible après retour');

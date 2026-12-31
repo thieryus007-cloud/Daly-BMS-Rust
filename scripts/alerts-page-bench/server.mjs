@@ -101,7 +101,8 @@ async function realStatus() {
   const s = JSON.parse(r.text);
   mock.natives = s.native.map(n => n.id);
   if (!mock.versions.length) {
-    mock.file = { interval_secs: s.interval_secs, notify: s.notify, rules: s.promql.map(p => Object.fromEntries(RULE_KEYS.map(k => [k, p[k] ?? null]))), routing: defaultRouting() };
+    // Notifications éteintes au départ, quel que soit le réglage en service : le parcours les active.
+    mock.file = { interval_secs: s.interval_secs, notify: false, rules: s.promql.map(p => Object.fromEntries(RULE_KEYS.map(k => [k, p[k] ?? null]))), routing: defaultRouting() };
     const v = commit('fichier', s.rules_file, mock.file);
     v.saved_at_ms = Date.now() - 3 * 3600e3;
   }

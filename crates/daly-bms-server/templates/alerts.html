@@ -473,7 +473,9 @@ function showTab(name, focus) {
     if (on && focus) tab.focus();
   }
   if (name !== 'graphe' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
-  if (name === 'graphe' && location.hash) history.replaceState(null, '', location.pathname + location.search);
+  // Vers le Graphe : seule l'adresse d'un autre onglet est retirée. #routage, #promql:… et #bms:…
+  // désignent une entrée du Graphe, lue ensuite par l'éditeur (alerts_editor.js, keyOfHash).
+  if (name === 'graphe' && AL_TABS.includes(location.hash.slice(1))) history.replaceState(null, '', location.pathname + location.search);
   if (window.socleBarre && window.socleBarre.marquer) window.socleBarre.marquer();
   if (name === 'journal') {
     loadAlerts();
