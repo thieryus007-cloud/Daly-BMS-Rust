@@ -107,6 +107,28 @@
   .mt-actions { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.6rem; }
   .mt-input { padding:.35rem .5rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.82rem; }
   .mt-wide { margin-bottom:1.3rem; }
+  .cm-steps { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.7rem; }
+  .cm-steps h4 { margin:0 0 .5rem; font-size:.84rem; font-weight:600; }
+  .cm-steps ol.st { list-style:none; margin:0; padding:0; display:grid; gap:.42rem; }
+  .cm-steps .st li { display:grid; grid-template-columns:20px 1fr auto; gap:0 .55rem; font-size:.82rem; line-height:1.35; }
+  .cm-steps .ic { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:.68rem; font-weight:700; line-height:1; border:1.5px solid var(--border); color:var(--muted); }
+  .cm-steps .done .ic { background:var(--green); border-color:var(--green); color:#fff; }
+  .cm-steps .failed .ic { background:var(--red); border-color:var(--red); color:#fff; }
+  .cm-steps .running .ic { border-color:var(--accent); border-right-color:transparent; animation:cm-spin 1s linear infinite; }
+  .cm-steps .pending .lb { color:var(--muted); }
+  .cm-steps .running .lb, .cm-steps .failed .lb { font-weight:600; }
+  .cm-steps .dt { grid-column:2 / -1; font-size:.76rem; color:var(--muted); }
+  .cm-steps .failed .dt { color:var(--red); }
+  .cm-steps .tm { font-size:.74rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .cm-steps .nt { font-size:.76rem; color:var(--muted); margin:0 0 .5rem; }
+  .cm-advice { margin-top:.8rem; padding:.6rem .75rem; border-radius:var(--radius-sm); background:rgba(217,119,6,.12); font-size:.82rem; line-height:1.45; }
+  .cm-advice b { display:block; margin-bottom:.25rem; }
+  .cm-advice ol { margin:0; padding-left:1.15rem; display:grid; gap:.3rem; }
+  .cm-steps details { margin-top:.6rem; font-size:.74rem; color:var(--muted); } .cm-steps summary { cursor:pointer; }
+  .cm-steps details code { overflow-wrap:anywhere; }
+  .cm-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  @keyframes cm-spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .cm-steps .running .ic { animation:none; } }
   .mt-note { font-size:.74rem; color:var(--muted); line-height:1.55; margin-top:.6rem; }
   .mt-empty { text-align:center; color:var(--muted); padding:2rem; }
 
@@ -280,11 +302,13 @@
         <span class="l">Code</span><input class="mt-input" id="cm-code" autocomplete="off" spellcheck="false" placeholder="MT:… ou 11 chiffres">
         <span class="l">Nom</span><input class="mt-input" id="cm-label" maxlength="64" placeholder="ex. Lampe salon">
       </div>
-      <div class="mt-actions"><button class="mt-btn primary" id="cm-go">Mettre en service</button><span class="mt-msg" id="cm-msg" style="margin:0"></span></div>
+      <div class="mt-actions"><button class="mt-btn primary" id="cm-go">Mettre en service</button><span class="mt-msg" id="cm-msg" style="margin:0" role="status"></span></div>
+      <div class="cm-steps" id="cm-steps" hidden></div>
       <div class="mt-note">
         Saisir le code de l'appareil (QR « MT:… » ou 11 chiffres, tirets acceptés) : le Pi5 choisit seul la méthode.<br>
         • <b>Appareil neuf ou réinitialisé</b> (Thread) : le brancher près du dongle Bluetooth du Pi5 juste avant. Le Pi5 le trouve en Bluetooth, lui remet le réseau Thread (lu sur un OTBR), l'ajoute à cette page et active ses commandes. 1 à 2 minutes.<br>
         • Appareil déjà dans Home Assistant : HA → Paramètres → Appareils et services → Matter → l'appareil → <i>Partager l'appareil</i>. HA ouvre une fenêtre de 5 minutes et affiche un code ; le coller ici. HA garde l'appareil (deux fabrics).<br>
+        • Appareil dans la Maison d'Apple : l'accessoire → ⚙ → <i>Activer le mode jumelage</i>, puis coller ici le code affiché.<br>
         • Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.<br>
         Le code n'est ni enregistré ni journalisé.
       </div>
@@ -1208,7 +1232,9 @@
   });
 
   // Mise en service : l'étape en cours vient de la passerelle (gateway/stats → commissioning).
-  const cm = { busy: false, pending: false, started: 0 };
+  // prev : début de la mise en service affichée avant le clic (à ne plus montrer ensuite).
+  const cm = { busy: false, pending: false, started: 0, prev: null, failed: false, html: '' };
+  const cmState = () => ((data.gateway || {}).stats || {}).commissioning;
   function cmShow(r) {
     const m = $('cm-msg');
     if (r.ok) {
@@ -1217,12 +1243,38 @@
       m.className = 'mt-msg ok';
     } else { m.textContent = `Échec : ${r.message || r.error}`; m.className = 'mt-msg err'; }
   }
+  // Étapes de la mise en service en cours ou de la dernière, avec ce qu'il faut faire en cas d'arrêt.
+  const CM_STATE = { pending: ['', 'à faire'], running: ['', 'en cours'], done: ['✓', 'fait'], failed: ['✕', 'échec'] };
+  function cmSteps(c) {
+    const shown = c && Array.isArray(c.steps) && c.since !== cm.prev;
+    const box = $('cm-steps');
+    box.hidden = !shown;
+    if (!shown) { cm.html = ''; return; }
+    const now = Date.now() / 1000;
+    const title = c.running ? `Mise en service en cours${c.attempt > 1 ? ' (second essai)' : ''}`
+      : `Dernière mise en service : ${c.ok ? 'réussie' : 'échouée'}, ${fmtTime((c.at || 0) * 1000)}`;
+    const rows = c.steps.map(s => {
+      const [icon, word] = CM_STATE[s.state] || CM_STATE.pending;
+      const sec = s.from ? Math.max(0, Math.round((s.to || now) - s.from)) : null;
+      return `<li class="${esc(s.state)}"><span class="ic" aria-hidden="true">${icon}</span><span class="lb">${esc(s.label)}<span class="cm-sr"> : ${word}</span></span>`
+        + `<span class="tm">${sec === null ? '' : `${sec} s`}</span>${s.detail ? `<span class="dt">${esc(cap(s.detail))}</span>` : ''}</li>`;
+    }).join('');
+    const advice = (c.advice || []).length ? `<div class="cm-advice"><b>À faire</b><ol>${c.advice.map(a => `<li>${esc(a)}</li>`).join('')}</ol></div>` : '';
+    const tech = c.technical ? `<details><summary>Détail technique</summary><code>${esc(c.technical)}</code></details>` : '';
+    const html = `<h4>${esc(title)}</h4>${c.note ? `<p class="nt">${esc(c.note)}</p>` : ''}<ol class="st">${rows}</ol>${advice}${tech}`;
+    if (html !== cm.html) { box.innerHTML = html; cm.html = html; }
+    // Arrêt expliqué par les étapes : le message technique n'est plus que dans le détail.
+    if (cm.failed && c.ok === false) { cm.failed = false; $('cm-msg').textContent = 'Échec : voir ci-dessous.'; }
+  }
   function renderCommission() {
-    const c = ((data.gateway || {}).stats || {}).commissioning;
-    if (!cm.busy || !c || (c.since || c.at || 0) < cm.started - 5) return;
+    const c = cmState();
+    cmSteps(c);
+    if (!cm.busy || !c || c.since === cm.prev) return;
     if (c.running) {
       const s = Math.max(0, Math.round(Date.now() / 1000 - cm.started));
-      $('cm-msg').textContent = `${cap(c.message || 'mise en service en cours')}… (${s} s)`; $('cm-msg').className = 'mt-msg';
+      const i = (c.steps || []).findIndex(x => x.id === c.step);
+      const where = i >= 0 ? `Étape ${i + 1} sur ${c.steps.length} : ` : '';
+      $('cm-msg').textContent = `${where}${where ? c.message : cap(c.message || 'mise en service en cours')}… (${s} s)`; $('cm-msg').className = 'mt-msg';
     } else if (cm.pending) {
       cm.busy = cm.pending = false; $('cm-go').disabled = false; cmShow(c);
     }
@@ -1232,14 +1284,17 @@
     const m = $('cm-msg');
     if (!code) { m.textContent = 'Code manquant'; m.className = 'mt-msg err'; return; }
     $('cm-go').disabled = true; m.textContent = 'Mise en service en cours…'; m.className = 'mt-msg';
-    Object.assign(cm, { busy: true, pending: false, started: Date.now() / 1000 });
+    Object.assign(cm, { busy: true, pending: false, failed: false, started: Date.now() / 1000, prev: (cmState() || {}).since || null });
     try {
       const j = await post('/api/v1/matter/commission', { code, label: label || null });
       $('cm-code').value = '';
       if (j.pending) { cm.pending = true; m.textContent = 'Toujours en cours : le résultat s\'affichera ici.'; return; }
       cm.busy = false; cmShow(j);
-    } catch (e) { cm.busy = false; m.textContent = `Échec : ${e.message}`; m.className = 'mt-msg err'; }
-    finally { if (!cm.pending) $('cm-go').disabled = false; }
+    } catch (e) { cm.busy = false; cm.failed = true; m.textContent = `Échec : ${e.message}`; m.className = 'mt-msg err'; }
+    finally {
+      if (!cm.pending) $('cm-go').disabled = false;
+      load();
+    }
   });
 
   // ------------------------------------------------------------ onglets fixes

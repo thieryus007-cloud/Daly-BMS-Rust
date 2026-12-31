@@ -150,29 +150,71 @@ http.createServer(async (req, res) => {
   if (p === '/api/v1/matter/commission') {
     if (typeof b.code !== 'string') return send(res, 400, { ok: false, error: "code d'appairage manquant" });
     if (b.code === 'MT:BAD') return send(res, 400, { ok: false, error: "code d'appairage invalide" });
-    // Comme la passerelle : étapes publiées dans gateway/stats → commissioning. « MT:LENT » simule
-    // une mise en service par IP plus longue que l'attente HTTP (réponse « pending »).
-    const st = state.gateway.stats, slow = b.code === 'MT:LENT', ble = !slow;
-    const phase = (step, message) => { st.commissioning = { running: true, step, message, since: now() }; };
+    // Comme la passerelle : étapes publiées dans gateway/stats → commissioning (src/steps.rs).
+    // « MT:LENT » : par IP, plus long que l'attente HTTP (réponse « pending »). « MT:ANNONCE » :
+    // appareil jamais visible sur le réseau, second essai puis conseil de remise à zéro.
+    // « MT:RIEN » : aucune annonce.
+    const st = state.gateway.stats, slow = b.code === 'MT:LENT', never = b.code === 'MT:ANNONCE', none = b.code === 'MT:RIEN', ble = !slow && !none;
+    const LABELS = { search: "Recherche de l'appareil", dataset: 'Lecture des réglages du réseau Thread', link: 'Connexion et vérification du code',
+      identity: "Vérification de l'identité de l'appareil", access: 'Accès donné au Pi5', network: "Connexion de l'appareil au réseau Thread",
+      announce: 'Appareil visible sur le réseau', finish: 'Session sécurisée et fin' };
+    const since = Date.now() / 1000;
+    let attempt = 1, note = null, steps = [];
+    const reset = ids => { steps = ids.map(id => ({ id, label: LABELS[id], state: 'pending', detail: null, from: null, to: null })); };
+    const BLE_STEPS = Object.keys(LABELS), IP_STEPS = BLE_STEPS.filter(x => x !== 'dataset' && x !== 'network');
+    const publish = extra => { st.commissioning = { running: false, attempt, since, at: now(), steps: structuredClone(steps), note, advice: [], ...extra }; };
+    const phase = (id, detail = null, to = 'running', extra = {}) => {
+      const i = steps.findIndex(s => s.id === id), t = now();
+      steps.slice(0, i).forEach(s => { s.state = 'done'; s.from ??= t; s.to ??= t; });
+      Object.assign(steps[i], { state: to, detail: detail ?? steps[i].detail, from: steps[i].from ?? t, to: to === 'running' ? null : t });
+      publish({ running: to === 'running', step: id, message: LABELS[id], ...extra });
+    };
     const id = Math.max(...state.nodes.map(n => n.node_id)) + 1;
     const finish = () => {
       state.nodes.push(node(id, b.label || `Nœud ${id}`, ble ? 'plug' : 'light', ble ? { on: false, onoff_ep: 1 } : { on: false, onoff_ep: 1, level: 254, brightness_pct: 100, level_ep: 1 },
         { control: ble, vendor_id: 0xFFF1, product_id: 0x8010 }));
       if (ble) { st.control_allow = [...st.control_allow, id]; st.control_auto = [...st.control_auto, id]; }
       const r = { ok: true, node_id: id, vendor_id: 0xFFF1, product_id: 0x8010, method: ble ? 'ble' : 'ip', control: ble };
-      st.commissioning = { running: false, ok: true, node_id: id, method: r.method, control: r.control, message: `nœud ${id} mis en service`, at: now() };
+      phase('finish', null, 'done', { ok: true, node_id: id, method: r.method, control: r.control, message: `nœud ${id} mis en service` });
       return r;
     };
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     if (slow) {
-      phase('ip_commission', 'mise en service par le réseau IP');
+      reset(IP_STEPS);
+      phase('search', "pas d'annonce Bluetooth : recherche sur le réseau");
       setTimeout(finish, 7000);
       await sleep(1000);
       return send(res, 200, { ok: true, pending: true, message: "mise en service toujours en cours : le résultat s'affichera sur la page" });
     }
-    phase('ble_scan', "recherche de l'appareil en Bluetooth");
+    if (none) {
+      reset(IP_STEPS);
+      phase('search', 'aucune annonce, ni en Bluetooth ni sur le réseau', 'failed', { ok: false, message: 'arrêt', technical: 'discovery',
+        advice: ["Appareil neuf ou remis à zéro : le débrancher puis le rebrancher près du Pi5 (ou retirer la pile 10 s), et relancer aussitôt : il ne s'annonce que quelques minutes.",
+          "Appareil déjà dans Home Assistant ou dans la Maison d'Apple : y ouvrir le partage et saisir le code affiché alors, pas celui de l'étiquette.",
+          "Si rien n'y fait, le remettre à zéro (voir sa notice) : il quitte alors toutes les autres applications."] });
+      return send(res, 502, { ok: false, error: 'échec de la mise en service par IP : discovery' });
+    }
+    reset(BLE_STEPS);
+    phase('search');
     await sleep(3500);
-    phase('ble_commission', 'mise en service Bluetooth puis Thread (1 à 2 min)');
+    phase('dataset', 'lus sur otbr-3');
+    phase('link');
+    if (never) {
+      const stop = () => phase('announce', 'connecté à Thread, mais jamais visible sur le réseau en 60 s', 'failed', { ok: false, message: 'arrêt',
+        technical: 'driver: commissioning: CASE session establishment failed',
+        advice: ["Remettre l'appareil à zéro, puis relancer avec le même code. Capteur IKEA TIMMERFLOTTE : appuyer 10 s sur le bouton intérieur, à côté de °C/°F, jusqu'à la fin du compte à rebours.",
+          "Si l'échec se répète après la remise à zéro : regarder l'onglet OTBR (routeurs Thread) et noter l'heure de l'essai."] });
+      phase('announce');
+      stop();
+      attempt = 2; note = 'Premier essai arrêté à « Appareil visible sur le réseau » : second essai automatique.';
+      reset(BLE_STEPS);
+      phase('search');
+      await sleep(3500);
+      phase('announce');
+      await sleep(3500);
+      stop();
+      return send(res, 502, { ok: false, error: 'échec de la mise en service Bluetooth : CASE session establishment failed' });
+    }
     await sleep(3500);
     return send(res, 200, finish());
   }

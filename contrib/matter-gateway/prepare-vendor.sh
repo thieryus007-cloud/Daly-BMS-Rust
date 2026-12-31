@@ -10,7 +10,9 @@
 #   avec filtre d'événements (après un redémarrage de la passerelle, l'appareil ne renvoie pas
 #   les événements déjà reçus) ; échéance de réponse réarmée à chaque morceau du rapport
 #   d'amorçage, comme chip (un appareil endormi reçoit chaque accusé à son réveil suivant :
-#   un amorçage en plusieurs morceaux dépassait les 30 s d'une seule échéance).
+#   un amorçage en plusieurs morceaux dépassait les 30 s d'une seule échéance) ;
+# - matter-commissioning 0.11.0 + matter-commissioning-0.11.0-progress.patch : chaque étape
+#   franchie est signalée (la bibliothèque ne donne que le résultat final), déroulement inchangé.
 # Cargo.toml redirige ces crates vers vendor/ ([patch.crates-io]). Sans effet pour un dossier
 # déjà prêt pour cette version et ce correctif.
 set -eu
@@ -46,3 +48,6 @@ prepare matter-ble 0.3.4 \
 prepare matter-controller 0.19.0 \
     e8adabc387c0b202312c9fa12bf8323368046ee136441e4098a9a1a4144cff0e \
     patches/matter-controller-0.19.0-santuario.patch
+prepare matter-commissioning 0.11.0 \
+    515d0077a74a46b4ae05d23b6c01103d9f672c02b274384a617c59b147d2cf47 \
+    patches/matter-commissioning-0.11.0-progress.patch

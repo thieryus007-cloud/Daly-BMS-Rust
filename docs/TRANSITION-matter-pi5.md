@@ -68,24 +68,29 @@ suppression des 72 appuis rejoués du BILRESA :
   git, copie séparée sur le NVMe, `nice -n 19`, `-j 2`). Modèle à suivre pour un service
   passerelle : `contrib/ble-gateway` (utilisateur système dédié, MQTT retenu, page du Pi5).
 
-## Qui commande quoi (relevé du 29/12/2026)
+## Qui commande quoi (relevé du 31/12/2026)
 
-Relevé par les annonces du réseau (mDNS), sans rien demander aux appareils.
+Relevé par les annonces du réseau (mDNS) et l'inventaire de Home Assistant du 16/12, sans rien
+demander aux appareils.
 
 | | Constat |
 |---|---|
-| Appareils dans l'application | 31, dont 26 répondent. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
+| Appareils dans l'application | 34 (nœuds 2 à 35), dont 28 répondent. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
 | Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17 et 20 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
-| Jamais dans Home Assistant | nœuds 21 à 32 |
-| **Dans Home Assistant, pas dans l'application** | **deux** : son nœud 20 (alimenté : lampe ou prise) et son nœud 43 (sur pile : sans doute le MYGGBETT, contact de porte). La Maison d'Apple les a aussi |
-| Sans réponse ce jour-là | 6 (Viviana), 18 (SDB3), 19 (Cuisine), 20 (Thingy de l'entrée), 26 (Nanoleaf L1) : en général éteints, sans alimentation (utilisateur). Pas une anomalie ; à reprendre plus tard |
+| Jamais dans Home Assistant | nœuds 21 à 35 |
+| **Dans Home Assistant, pas dans l'application** | **deux** qui répondent, aussi dans la Maison d'Apple : son nœud 20 (annonce identique à celle des ampoules KAJPLATS : sans doute la sixième) et son nœud 43 (capteur IKEA sur pile : le MYGGBETT, contact de porte) |
+| Dans son inventaire, sans réponse | prises GRILLPLATS « Cuisine 2 » et « Prise-ch-T », Nanoleaf Sense+ (interrupteur sans fil), serrure Sciener (Wi-Fi, jardin), et une ampoule KAJPLATS : éteints ou absents |
 
-**Ajouter un des deux** : Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage » ; saisir le code affiché dans
-`/dashboard/matter`, onglet « Mise en service ». Pour le capteur sur pile : ouvrir et fermer la porte pendant l'ajout, pour le garder éveillé.
+**Ajouter un des deux** : Home Assistant → Paramètres → Appareils et services → Matter → l'appareil → « Partager l'appareil »
+(ou Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage »), puis saisir le code affiché dans
+`/dashboard/matter`, onglet « Mise en service », dans les 5 minutes. Contact de porte : ouvrir et fermer la porte pendant
+l'ajout, pour le garder éveillé. Un appareil ajouté ainsi est en lecture seule : commandes à autoriser dans `[control] allow`.
 
-**Retirer Home Assistant** : la passerelle est administratrice, elle peut effacer l'accès de Home Assistant de chaque appareil (commande
-`RemoveFabric`). Aujourd'hui son `remove` ne retire que l'accès du Pi5 : à écrire. Pour revenir en arrière il faudrait remettre chaque appareil
-en service dans Home Assistant : jamais sans l'accord de l'utilisateur, et seulement quand rien ne dépend plus de Home Assistant.
+**Retirer Home Assistant** : sans utilité pour l'application, qui est déjà administratrice. Appareil par appareil, depuis Home
+Assistant : page de l'appareil → menu ⋮ → Supprimer, appareil allumé (sinon son accès reste dans l'appareil). La passerelle
+pourrait aussi l'effacer (`RemoveFabric`) : à écrire, son `remove` ne retire que l'accès du Pi5. Pour revenir en arrière il
+faudrait remettre chaque appareil en service dans Home Assistant : jamais sans l'accord de l'utilisateur, et seulement quand
+rien ne dépend plus de Home Assistant.
 
 ---
 
@@ -430,16 +435,19 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    (TRANSITION-ble-pi5.md § 5.2).
 8. **Mise en service sans HA (Bluetooth vers Thread)** : en service depuis le 17/12 09:04Z.
    - Page `/dashboard/matter`, onglet Mise en service : l'utilisateur saisit le code (QR
-     `MT:…` ou 11 chiffres) et un nom ; l'étape en cours s'affiche (`gateway/stats` →
-     `commissioning`).
+     `MT:…` ou 11 chiffres) et un nom ; chaque étape s'affiche, faite, en cours ou en échec,
+     avec la cause de l'arrêt et quoi faire, dont la remise à zéro (`gateway/stats` →
+     `commissioning`, `contrib/matter-gateway/README.md` « Étapes affichées »).
    - La passerelle cherche l'appareil en Bluetooth par le discriminateur du code (15 s,
      dongle UB500 `hci1` : `[ble] enabled = true`, `adapter = "hci1"` dans
      `/etc/matter-gateway/config.toml`). Trouvé : jeu de données Thread lu sur un OTBR en
      ligne (en mémoire, et seulement s'il a le même Extended PAN ID que les appareils Thread
      déjà en place), puis mise en service Bluetooth puis Thread (`commission_ble`). Aucune
      annonce : mise en service par IP (appareil déjà sur le réseau, fenêtre ouverte par HA) ;
-     en cas d'échec, la page conseille de débrancher puis rebrancher l'appareil près du Pi5
-     (un appareil neuf ne s'annonce qu'un temps après sa mise sous tension).
+     un appareil neuf ne s'annonce qu'un temps après sa mise sous tension.
+   - Capteur qui rejoint Thread sans jamais s'annoncer (échec répété à « Appareil visible sur
+     le réseau ») : le remettre à zéro, puis relancer avec le même code. Vérifié le 31/12 sur un
+     TIMMERFLOTTE (nœud 35) : bouton intérieur à côté de °C/°F, 10 s.
    - Appareil mis en service en Bluetooth : commandes autorisées d'office, le Pi5 étant son
      seul contrôleur (`[control] auto_allow_ble = true`, liste
      `/var/lib/matter-gateway/auto_allow.json`, retirée avec le nœud).
@@ -447,7 +455,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      `prepare-vendor.sh` (empreintes de l'index crates.io vérifiées, `patches/`) : matter-ble
      0.3.4 (choix de l'adaptateur par son nom) et matter-controller 0.19.0 (file d'abonnement
      de 1024 rapports, abonnement avec filtre d'événements, échéance de réponse réarmée à
-     chaque morceau d'amorçage), `patches/matter-controller-0.19.0-santuario.patch`.
+     chaque morceau d'amorçage), `patches/matter-controller-0.19.0-santuario.patch`, et
+     matter-commissioning 0.11.0 (étape franchie signalée à la passerelle).
    - Le 17/12 : 5 prises IKEA GRILLPLATS neuves (nœuds 21 à 25), chacune en service en
      23 à 27 s. Première, « Bouilloire » : trouvée en Bluetooth en 1 s, jeu de données lu sur
      otbr-1 (réseau Santuario, celui des appareils Thread déjà en place), abonnée 11 s plus
@@ -468,7 +477,7 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
      essais arrivés à cette étape le 17/12, réseau calme), 75 s après le début : compatible
      avec la recherche de l'adresse Thread de l'appareil, limitée à 60 s par
      matter-commissioning ; une relance immédiate réussit. La passerelle relance donc
-     d'elle-même, une fois (étape « nouvel essai automatique » sur la page), et journalise
+     d'elle-même, une fois (« second essai » sur la page), et journalise
      la cause (« CASE establishment failed », trace de débogage du seul module
      `matter_commissioning::driver::commission`).
    - Session CASE vers un appareil endormi (hors mise en service) : matter-commissioning

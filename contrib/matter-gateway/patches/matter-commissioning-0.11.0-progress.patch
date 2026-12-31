@@ -1,0 +1,79 @@
+diff -ruN a/src/driver/commission.rs b/src/driver/commission.rs
+--- a/src/driver/commission.rs
++++ b/src/driver/commission.rs
+@@ -609,6 +609,7 @@
+     let peer_addr =
+         resolve_operational_with_attempts(discovery, compressed, peer_node_id, resolve_attempts)
+             .await?;
++    crate::driver::progress::report(crate::driver::Progress::OperationalFound);
+     let peer_fabric_id = credentials.fabric_id;
+     let sid = run_case(
+         transport,
+@@ -1224,6 +1225,7 @@
+ 
+     loop {
+         let action = sm.poll().map_err(DriverError::from)?;
++        crate::driver::progress::report(crate::driver::Progress::Stage(sm.stage()));
+         match action {
+             Action::Invoke {
+                 session,
+diff -ruN a/src/driver/mod.rs b/src/driver/mod.rs
+--- a/src/driver/mod.rs
++++ b/src/driver/mod.rs
+@@ -19,6 +19,7 @@
+ mod error;
+ mod exchange;
+ mod pase;
++mod progress;
+ mod unsecured;
+ 
+ pub use case::{
+@@ -36,6 +37,7 @@
+     MAX_READ_CHUNK_BYTES,
+ };
+ pub use pase::{run_pase, run_pase_with};
++pub use progress::{set_progress_hook, Progress};
+ pub use unsecured::{
+     decode_unsecured, encode_unsecured, encode_unsecured_reply, parse_status_report,
+     random_exchange_id, require_handshake_opcode, require_handshake_opcode_any,
+diff -ruN a/src/driver/progress.rs b/src/driver/progress.rs
+--- a/src/driver/progress.rs
++++ b/src/driver/progress.rs
+@@ -0,0 +1,37 @@
++//! Santuario (matter-gateway): progress of the running commissioning.
++//!
++//! The driver only returns its final result, so a caller cannot say which step
++//! is running or, for a CASE failure, whether the device was ever found on the
++//! operational network. This module reports each step to one process-wide hook.
++//! It never carries message contents, and changes nothing in the sequence.
++
++use std::sync::OnceLock;
++
++use crate::Stage;
++
++/// One step reported by the driver.
++#[derive(Copy, Clone, Debug, PartialEq, Eq)]
++#[non_exhaustive]
++pub enum Progress {
++    /// The state machine reached this stage. The first one reported follows
++    /// PASE: the pairing code has been accepted.
++    Stage(Stage),
++    /// The device's operational address was found; the CASE handshake follows.
++    OperationalFound,
++}
++
++type Hook = Box<dyn Fn(Progress) + Send + Sync>;
++
++static HOOK: OnceLock<Hook> = OnceLock::new();
++
++/// Installs the hook. Only the first call has an effect; returns whether this
++/// one did. The hook runs on the commissioning task and must return quickly.
++pub fn set_progress_hook(hook: impl Fn(Progress) + Send + Sync + 'static) -> bool {
++    HOOK.set(Box::new(hook)).is_ok()
++}
++
++pub(crate) fn report(progress: Progress) {
++    if let Some(hook) = HOOK.get() {
++        hook(progress);
++    }
++}

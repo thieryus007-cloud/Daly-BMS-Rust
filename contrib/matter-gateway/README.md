@@ -31,7 +31,7 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 | Sujet | Retenu | Contenu |
 |-------|--------|---------|
 | `gateway/status` | oui | `online` / `offline` (testament MQTT) |
-| `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning` : `running`, `step`, `message`, puis `ok`, `node_id`, `method`) |
+| `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning`, voir « Étapes affichées ») |
 | `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control` ; vide = appareil retiré |
 | `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` ; jamais les événements livrés à l'abonnement (mémoire de l'appareil, appuis faits pendant une coupure) |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
@@ -90,6 +90,34 @@ Un appareil neuf n'émet son annonce Bluetooth qu'un temps après sa mise sous t
 résultat) est publié dans `gateway/stats` et affiché par la page ; une requête HTTP abandonnée
 n'interrompt pas la mise en service, et un appareil qui aboutit après le délai est rattrapé.
 
+### Étapes affichées
+
+`commissioning` donne `running`, `attempt` (2 pour le second essai automatique), `step`,
+`message`, `steps`, `note`, `advice`, puis `ok` et soit `node_id`, `method`, `control`, soit
+`technical` (message de la bibliothèque, sans le code). Chaque étape a `id`, `label`, `state`
+(`pending`, `running`, `done`, `failed`), `detail`, `from` et `to` (secondes Unix).
+
+| Étape | Finie quand | Bluetooth | Par IP |
+|-------|-------------|:-:|:-:|
+| `search` | l'annonce de l'appareil est vue | ✓ | ✓ |
+| `dataset` | un OTBR a donné les réglages Thread | ✓ | |
+| `link` | l'appareil a accepté le code (session PASE) | ✓ | ✓ |
+| `identity` | son certificat de fabricant est vérifié | ✓ | ✓ |
+| `access` | le certificat de la fabric Pi5 est installé | ✓ | ✓ |
+| `network` | il a rejoint Thread (`ConnectNetworkResponse`) | ✓ | |
+| `announce` | son adresse est trouvée par mDNS (60 s au plus) | ✓ | ✓ |
+| `finish` | la session CASE est ouverte et la mise en service close | ✓ | ✓ |
+
+`advice` : quoi faire, le plus utile d'abord, selon l'étape et l'erreur (`src/steps.rs`). La
+remise à zéro d'usine vient en premier quand l'appareil a rejoint Thread sans jamais
+s'annoncer ; un appareil partagé par une autre application n'y est pas invité, elle l'en
+retirerait. Par IP, la recherche et l'ouverture de session se suivent dans la bibliothèque :
+`search` et `link` se terminent ensemble.
+
+La bibliothèque ne donne que le résultat final : le correctif
+`patches/matter-commissioning-0.11.0-progress.patch` lui fait signaler chaque étape
+(`set_progress_hook`), sans changer le déroulement.
+
 Adaptateur Bluetooth : `[ble] adapter` (nom BlueZ, `hci1` = dongle USB du Pi5). matter-ble 0.3.4
 prend sinon le premier adaptateur listé par BlueZ, dans un ordre non garanti : d'où le correctif
 `patches/matter-ble-0.3.4-adapter.patch` (fonction `set_adapter_name`). La recherche est un
@@ -111,8 +139,8 @@ d'office (aucun autre contrôleur). La page affiche « Lecture seule » sur les 
 
 ```bash
 # Compilation (copie de travail sur le NVMe, jamais pendant un build de production).
-# Paquet libdbus-1-dev (Bluetooth) ; vendor/ d'abord : matter-ble et matter-controller
-# téléchargés sur crates.io (empreinte vérifiée) puis corrigés (patches/).
+# Paquet libdbus-1-dev (Bluetooth) ; vendor/ d'abord : matter-ble, matter-controller et
+# matter-commissioning téléchargés sur crates.io (empreinte vérifiée) puis corrigés (patches/).
 sudo apt install libdbus-1-dev
 ./prepare-vendor.sh
 nice -n 19 cargo build --release -j 2

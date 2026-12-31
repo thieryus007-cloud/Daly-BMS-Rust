@@ -21,6 +21,7 @@ mod mqtt;
 mod nodecache;
 mod otbr;
 mod ping;
+mod steps;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -129,6 +130,7 @@ async fn main() -> Result<()> {
     let listen = cfg.http.listen.clone();
     let memo = nodecache::NodeCache::load(&cfg.node_cache_file())?;
     let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow, memo);
+    gw.watch_commissioning();
 
     let n = gw.start_known_nodes().await?;
     tracing::info!("{n} nœud(s) connu(s), abonnements lancés");

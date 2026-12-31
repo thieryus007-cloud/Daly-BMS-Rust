@@ -1066,8 +1066,6 @@ dependencies = [
 [[package]]
 name = "matter-commissioning"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "515d0077a74a46b4ae05d23b6c01103d9f672c02b274384a617c59b147d2cf47"
 dependencies = [
  "base64",
  "bitflags",

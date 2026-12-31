@@ -277,13 +277,17 @@ await page.type('#cm-code', 'MT:FAUX-CODE-DE-TEST');
 await page.type('#cm-label', 'Prise bureau');
 await click('#cm-go');
 ok(await page.$eval('#cm-go', e => e.disabled), 'bouton désactivé pendant la mise en service');
-await waitFor(() => document.querySelector('#cm-msg').textContent.includes("Recherche de l'appareil en Bluetooth"), 'étape : recherche Bluetooth');
+await waitFor(() => document.querySelector('#cm-msg').textContent.includes("Étape 1 sur 8 : Recherche de l'appareil"), 'étape 1 sur 8 : recherche');
+ok((await page.$$eval('#cm-steps .st li', l => l.map(e => e.className).join(' '))) === 'running' + ' pending'.repeat(7), 'huit étapes : la première en cours, les autres à faire');
 await page.screenshot({ path: `${SHOTS}/16-mise-en-service-etape.png` });
-await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Mise en service Bluetooth puis Thread'), 'étape : Bluetooth puis Thread');
+await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Étape 3 sur 8'), 'étape 3 sur 8 : connexion et code');
 ok(/\(\d+ s\)/.test(await txt('#cm-msg')), 'durée écoulée affichée');
 await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Mis en service'), 'mise en service');
 ok((await txt('#cm-msg')).includes('nœud 11 (Bluetooth → Thread), commandes activées'), 'résultat : nœud 11, Bluetooth, commandes activées');
 ok(!(await page.$eval('#cm-go', e => e.disabled)), 'bouton réactivé');
+await waitFor(() => document.querySelectorAll('#cm-steps .done').length === 8, 'huit étapes faites');
+ok((await page.$$('#cm-steps .done')).length === 8 && !(await page.$('#cm-steps .cm-advice')), 'réussite : huit étapes faites, aucun conseil');
+ok((await txt('#cm-steps h4')).includes('réussie'), 'réussite annoncée au-dessus des étapes');
 ok((await page.$eval('#cm-code', e => e.value)) === '', 'code effacé du champ');
 ok(await page.evaluate(() => localStorage.length === 0 || !Object.values(localStorage).some(v => v.includes('FAUX'))), 'code jamais stocké dans le navigateur');
 await waitFor(() => document.querySelector('.mt-card[data-node="11"]'), 'nouvelle carte');
@@ -294,11 +298,33 @@ await page.screenshot({ path: `${SHOTS}/06-mise-en-service.png`, fullPage: true 
 // Réponse HTTP « toujours en cours » : le résultat arrive ensuite par l'état de la passerelle.
 await page.type('#cm-code', 'MT:LENT');
 await click('#cm-go');
-await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Toujours en cours'), 'réponse « toujours en cours »');
+await waitFor(() => document.querySelector('#cm-msg').textContent.includes('Étape 1 sur 6'), 'réponse « toujours en cours » : étape affichée');
 ok(await page.$eval('#cm-go', e => e.disabled), 'bouton toujours désactivé');
 await waitFor(() => document.querySelector('#cm-msg').textContent.includes('nœud 12 (réseau IP)'), 'résultat publié ensuite', 15000);
 ok(!(await txt('#cm-msg')).includes('commandes activées'), 'par IP : commandes non activées d\'office');
 ok(!(await page.$eval('#cm-go', e => e.disabled)), 'bouton réactivé après le résultat');
+ok((await page.$$('#cm-steps .done')).length === 6, 'par IP : six étapes, sans celles du Bluetooth');
+// Appareil jamais visible sur le réseau : second essai, puis conseil de remise à zéro.
+await page.type('#cm-code', 'MT:ANNONCE');
+await click('#cm-go');
+await waitFor(() => /second essai/.test(document.querySelector('#cm-steps h4')?.textContent || ''), 'second essai');
+ok((await txt('#cm-steps .nt')).includes('Premier essai arrêté'), 'second essai : arrêt du premier rappelé');
+await waitFor(() => document.querySelector('#cm-msg').textContent.includes('voir ci-dessous'), 'échec expliqué');
+ok((await txt('#cm-msg')) === 'Échec : voir ci-dessous.', 'échec : le message renvoie aux étapes');
+ok((await page.$$('#cm-steps .done')).length === 6 && (await txt('#cm-steps .failed')).includes('jamais visible'), 'échec : six étapes faites, la septième en échec avec sa cause');
+ok((await txt('#cm-steps .cm-advice li')).startsWith("Remettre l'appareil à zéro"), 'premier conseil : remise à zéro');
+ok((await txt('#cm-steps details')).includes('CASE session'), 'message technique dans le détail');
+await page.$eval('#cm-steps', e => e.scrollIntoView({ block: 'center' }));
+await page.screenshot({ path: `${SHOTS}/17-mise-en-service-echec.png` });
+// La dernière mise en service reste affichée après un rechargement de la page.
+await page.reload({ waitUntil: 'domcontentloaded' });
+await waitFor(() => document.querySelector('#cm-steps .failed'), 'dernière mise en service après rechargement');
+ok((await txt('#cm-steps h4')).startsWith('Dernière mise en service : échouée'), 'rechargement : dernière mise en service affichée');
+await page.$eval('#cm-code', e => { e.value = ''; });
+await page.type('#cm-code', 'MT:RIEN');
+await click('#cm-go');
+await waitFor(() => document.querySelector('#cm-steps .failed')?.textContent.includes('aucune annonce') || document.querySelector('#cm-steps .failed')?.textContent.includes('Aucune annonce'), 'aucune annonce');
+ok((await txt('#cm-steps .cm-advice')).includes('ouvrir le partage'), 'aucune annonce : le partage est proposé avant la remise à zéro');
 
 console.log('— Réseau Matter');
 await tab('network');

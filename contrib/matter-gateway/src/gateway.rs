@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use matter_ble::advert::CommissionableAdvert;
 use matter_ble::central::{BleCentral, CentralError};
 use matter_codec::Tag;
-use matter_commissioning::driver::DriverError;
+use matter_commissioning::driver::{set_progress_hook, DriverError};
 use matter_commissioning::{parse_manual_code, parse_qr, CommissioningError, SetupPayload};
 use matter_controller::{
     AttributePath, AttributeReport, CommandPath, EventFilter, EventPath, EventReport, ImStatus,
@@ -28,6 +28,7 @@ use crate::mqtt::Publisher;
 use crate::nodecache::NodeCache;
 use crate::otbr;
 use crate::ping;
+use crate::steps::{Diagnosis, StepId, Track};
 
 /// Délai entre deux démarrages d'abonnement au lancement (étalement).
 const STAGGER: Duration = Duration::from_secs(2);
@@ -248,7 +249,7 @@ pub struct Gateway {
     tasks: Mutex<HashMap<u64, AbortHandle>>,
     commissioning: Arc<tokio::sync::Mutex<()>>,
     /// Mise en service en cours ou dernière terminée (publiée dans `gateway/stats`).
-    commission_state: Mutex<Json>,
+    track: Arc<Mutex<Option<Track>>>,
     /// Pings simultanés au plus (`PINGS_MAX`).
     pings: tokio::sync::Semaphore,
     started_at: u64,
@@ -275,7 +276,7 @@ impl Gateway {
             memo: Mutex::new(memo),
             tasks: Mutex::new(HashMap::new()),
             commissioning: Arc::new(tokio::sync::Mutex::new(())),
-            commission_state: Mutex::new(Json::Null),
+            track: Arc::new(Mutex::new(None)),
             pings: tokio::sync::Semaphore::new(PINGS_MAX),
             started_at: now_s(),
         })
@@ -627,9 +628,29 @@ impl Gateway {
             "fabric_label": self.cfg.controller.fabric_label,
             "otbr": self.cfg.otbr.len(),
             "ble": { "enabled": self.cfg.ble.enabled, "adapter": self.cfg.ble.adapter },
-            "commissioning": lock(&self.commission_state).clone(),
+            "commissioning": lock(&self.track).as_ref().map(Track::json),
             "at": now_s(),
         })
+    }
+
+    /// Suit la bibliothèque pendant une mise en service : chaque étape franchie est publiée. À
+    /// appeler une fois, au démarrage.
+    pub fn watch_commissioning(self: &Arc<Self>) {
+        let track = self.track.clone();
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let tell = changed.clone();
+        set_progress_hook(move |p| {
+            if lock(&track).as_mut().is_some_and(|t| t.progress(p, now_s())) {
+                tell.notify_one();
+            }
+        });
+        let gw = self.clone();
+        tokio::spawn(async move {
+            loop {
+                changed.notified().await;
+                gw.publish_stats().await;
+            }
+        });
     }
 
     pub async fn publish_stats(&self) {
@@ -733,8 +754,10 @@ impl Gateway {
         payload: &SetupPayload,
         label: Option<String>,
     ) -> Result<Json, ApiError> {
+        *lock(&self.track) = Some(Track::new(now_s()));
         let ble = self.cfg.ble.enabled && {
-            self.set_phase("ble_scan", "recherche de l'appareil en Bluetooth").await;
+            tracing::info!("mise en service : recherche de l'appareil en Bluetooth");
+            self.publish_stats().await;
             match ble_find(payload, Duration::from_secs(self.cfg.ble.scan_s)).await {
                 Ok(adv) => {
                     tracing::info!(
@@ -742,6 +765,7 @@ impl Gateway {
                         produit = %format!("0x{:04X}", adv.product_id),
                         "appareil trouvé en Bluetooth"
                     );
+                    self.on_track(|t, _| t.found(adv.vendor_id, adv.product_id));
                     true
                 }
                 Err(CentralError::ScanTimeout) => {
@@ -759,21 +783,31 @@ impl Gateway {
             if is_case_failure(&res) {
                 // Réseau Thread remis à l'appareil, mais session CASE impossible (en général, son
                 // adresse Thread pas trouvée dans les 60 s de matter-commissioning) : l'appareil
-                // se remet en attente de mise en service, une relance réussit.
+                // se remet en attente de mise en service, une relance peut réussir.
                 tracing::warn!("étape CASE échouée : nouvel essai automatique");
-                self.set_phase("ble_retry", "étape CASE échouée : nouvel essai automatique").await;
+                self.record_failure(&res, BLE_COMMISSION_TIMEOUT, code);
+                let first = lock(&self.track).clone();
+                self.on_track(Track::retry);
+                self.publish_stats().await;
                 tokio::time::sleep(CASE_RETRY_DELAY).await;
                 match ble_find(payload, CASE_RETRY_SCAN).await {
                     Ok(_) => res = self.ble_attempt(code, label.clone()).await?,
-                    Err(e) => tracing::warn!("pas de nouvel essai, plus d'annonce Bluetooth : {e}"),
+                    Err(e) => {
+                        tracing::warn!("pas de nouvel essai, plus d'annonce Bluetooth : {e}");
+                        *lock(&self.track) = first;
+                        self.on_track(|t, _| t.note("Pas de second essai : l'appareil ne s'annonce plus en Bluetooth."));
+                    }
                 }
             }
             (res, BLE_COMMISSION_TIMEOUT)
         } else {
-            self.set_phase("ip_commission", "mise en service par le réseau IP").await;
+            tracing::info!("mise en service : par le réseau IP");
+            self.on_track(Track::by_ip);
+            self.publish_stats().await;
             let fut = self.controller.commission(code, label.clone());
             (tokio::time::timeout(COMMISSION_TIMEOUT, fut).await, COMMISSION_TIMEOUT)
         };
+        self.record_failure(&res, limit, code);
         let info = match res {
             Err(_) => {
                 self.clone().adopt_later(ble);
@@ -787,17 +821,8 @@ impl Gateway {
             }
             Ok(Err(e)) => {
                 let err = redact(&format!("{e:#}"), code);
-                return Err(ApiError::Device(if ble {
-                    format!("échec de la mise en service Bluetooth : {err}")
-                } else if self.cfg.ble.enabled {
-                    format!(
-                        "échec de la mise en service par IP : {err}. Aucune annonce Bluetooth pour ce \
-                         code : un appareil neuf ou réinitialisé ne s'annonce qu'un temps après sa \
-                         mise sous tension, le débrancher puis le rebrancher près du Pi5"
-                    )
-                } else {
-                    format!("échec de la mise en service par IP : {err}")
-                }));
+                let how = if ble { "Bluetooth" } else { "par IP" };
+                return Err(ApiError::Device(format!("échec de la mise en service {how} : {err}")));
             }
             Ok(Ok(info)) => info,
         };
@@ -863,9 +888,15 @@ impl Gateway {
 
     /// Un essai de mise en service Bluetooth puis Thread, jeu de données lu sur un OTBR.
     async fn ble_attempt(&self, code: &str, label: Option<String>) -> Result<Attempt, ApiError> {
-        self.set_phase("dataset", "lecture du jeu de données Thread sur un OTBR").await;
-        let dataset = self.thread_dataset().await?;
-        self.set_phase("ble_commission", "mise en service Bluetooth puis Thread (1 à 2 min)").await;
+        tracing::info!("mise en service : lecture du jeu de données Thread sur un OTBR");
+        self.on_track(|t, now| t.begin(StepId::Dataset, now));
+        self.publish_stats().await;
+        let dataset = self.thread_dataset().await.inspect_err(|e| {
+            self.on_track(|t, now| t.fail(&t.no_dataset(), &e.message(), now));
+        })?;
+        tracing::info!("mise en service : Bluetooth puis Thread (1 à 2 min)");
+        self.on_track(|t, now| t.begin(StepId::Link, now));
+        self.publish_stats().await;
         let fut = self.controller.commission_ble(code, NetworkCredentials::Thread(dataset), label);
         Ok(tokio::time::timeout(BLE_COMMISSION_TIMEOUT, fut).await)
     }
@@ -909,6 +940,7 @@ impl Gateway {
                         appareils_thread = ids.len(),
                         "jeu de données Thread lu (gardé en mémoire)"
                     );
+                    self.on_track(|t, _| t.detail(StepId::Dataset, &format!("lus sur {}", o.name)));
                     return Ok(ds);
                 }
                 Err(e) => {
@@ -920,34 +952,39 @@ impl Gateway {
         Err(ApiError::Device(format!("jeu de données Thread introuvable ({last})")))
     }
 
-    async fn set_phase(&self, step: &str, message: &str) {
-        tracing::info!("mise en service : {message}");
-        *lock(&self.commission_state) = json!({
-            "running": true,
-            "step": step,
-            "message": message,
-            "since": now_s(),
+    /// Modifie le suivi de la mise en service en cours.
+    fn on_track(&self, f: impl FnOnce(&mut Track, u64)) {
+        if let Some(t) = lock(&self.track).as_mut() {
+            f(t, now_s());
+        }
+    }
+
+    /// Note où un essai s'est arrêté et quoi faire (rien si l'essai a réussi).
+    fn record_failure(&self, res: &Attempt, limit: Duration, code: &str) {
+        self.on_track(|t, now| {
+            let (d, technical) = match res {
+                Ok(Ok(_)) => return,
+                Ok(Err(e)) => (t.diagnose(e), redact(&format!("{e:#}"), code)),
+                Err(_) => (t.timed_out(limit.as_secs()), "délai dépassé".to_owned()),
+            };
+            tracing::warn!("mise en service arrêtée à « {} » : {}", d.step.label(), d.detail);
+            t.fail(&d, &technical, now);
         });
-        self.publish_stats().await;
     }
 
     async fn finish_commission(&self, res: &Result<Json, ApiError>) {
-        let j = match res {
-            Ok(v) => json!({
-                "running": false,
-                "ok": true,
-                "node_id": v["node_id"],
-                "method": v["method"],
-                "control": v["control"],
-                "message": format!("nœud {} mis en service", v["node_id"]),
-                "at": now_s(),
-            }),
+        match res {
+            Ok(v) => self.on_track(|t, now| t.succeed(v, now)),
             Err(e) => {
                 tracing::warn!("mise en service échouée : {}", e.message());
-                json!({ "running": false, "ok": false, "message": e.message(), "at": now_s() })
+                self.on_track(|t, now| {
+                    if t.is_running() {
+                        let d = Diagnosis { step: t.current(), detail: e.message(), advice: Vec::new() };
+                        t.fail(&d, &e.message(), now);
+                    }
+                });
             }
-        };
-        *lock(&self.commission_state) = j;
+        }
         self.publish_stats().await;
     }
 
