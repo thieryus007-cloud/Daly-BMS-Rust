@@ -242,7 +242,7 @@ depuis 30 jours), « Jamais écoutés ». Un titre quitté deux fois avant le ti
 hasard. Une liste sans titre n'apparaît pas : au début, seuls le mix et « Jamais écoutés » sont là.
 
 **Page** : toujours en thème sombre (choix de l'utilisateur, 27/12). Une **carte de lecture** remplace la
-barre du bas : colonne fixe à droite, ou bandeau collé en haut sous 1050 px, qui s'ouvre en grand au
+barre du bas : colonne fixe à droite, ou bandeau collé en haut sous 1138 px, qui s'ouvre en grand au
 toucher. Pochette, titres précédent et suivant, position réglable, aléatoire, répétition, volume,
 coupure du son, cœur ; paroles et file s'ouvrent dans la carte. Le cœur marque le morceau, toutes copies
 réunies (table `favoris` de `musique.db`) ; filtre « Mes favoris », liste automatique `coeur`, utilisable
@@ -317,7 +317,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
   `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
   dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
-- Version installée : `a7053e4` (31/12). Retour : `santuario-musique.bak-20261231-m4a`, à côté du
+- Version installée : `6b495d5` (31/12). Retour : `santuario-musique.bak-20261231-habillage`, à côté du
   binaire (l'installateur garde la dernière sauvegarde de chaque programme). Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire** : l'utilisateur copie ses autres fichiers (PC, Mac mini) dans le dossier partagé.

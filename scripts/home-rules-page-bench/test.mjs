@@ -30,7 +30,12 @@ await nettoyer();
 const sante = await api('/api/sante');
 if (!sante.json?.arme) { console.error('instance d’essai non armée'); process.exit(2); }
 const objets = (await api('/api/objets')).json;
-if (objets.some(o => o.commandable)) { console.error('Refus : l’instance a des objets commandables (proprietaire non vide).'); process.exit(2); }
+// Lampes et prises Matter : commandables d'après la page Matter, même avec `proprietaire = []`. Leurs
+// commandes ne partent que par `[matter] passerelle` ; PASSERELLE_INJOIGNABLE=1 dit que cette adresse
+// a été contrôlée (voir README.md). Tout autre objet commandable : refus.
+const commandables = objets.filter(o => o.commandable).map(o => o.id);
+if (commandables.some(id => !id.startsWith('matter:'))) { console.error('Refus : objets commandables hors Matter (proprietaire non vide).'); process.exit(2); }
+if (commandables.length && process.env.PASSERELLE_INJOIGNABLE !== '1') { console.error('Refus : contrôler que la passerelle de l’instance est injoignable, puis PASSERELLE_INJOIGNABLE=1.'); process.exit(2); }
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -146,7 +151,8 @@ await attendre(() => [...document.querySelectorAll('button')].some(b => b.textCo
 await cliquerTexte('button', 'Simuler');
 await attendre(() => document.querySelector('.hr-bandeau'), 'bandeau de simulation', 10000);
 const bandeau = await page.$eval('.hr-bandeau', e => e.textContent);
-ok(/Lumière Thiery · brightness \d+ · refusee/.test(bandeau), `bandeau : action luminosité jugée (refusée : aucun objet autorisé sur l’essai) — « ${bandeau.slice(0, 90)} »`);
+const jugement = commandables.includes('matter:2') ? 'simulee' : 'refusee';
+ok(new RegExp(`Lumière Thiery · brightness \\d+ · ${jugement}`).test(bandeau), `bandeau : action luminosité jugée (${jugement}) — « ${bandeau.slice(0, 90)} »`);
 const traces = await page.$$eval('.grl-dg__simulator__nodes-list__node', l => l.map(e => e.textContent));
 ok(traces.some(t => t.includes('Niveau')) && traces.some(t => t.includes('Régler la luminosité')), `trace nœud par nœud (${traces.length} lignes)`);
 await page.screenshot({ path: `${SHOTS}/02-simulation.png` });
@@ -328,12 +334,12 @@ console.log('— Journal et thème');
 await page.goto(BASE + '/#/journal', { waitUntil: 'networkidle2' });
 await attendre(() => document.querySelector('.ant-table'), 'journal');
 ok(!!(await page.$('.ant-table')), 'page Journal');
-await page.click('.hr-entete .ant-switch'); await sleep(400);
+await page.click('#socle-rail button.sb-fin'); await sleep(400);
 ok((await page.evaluate(() => document.documentElement.dataset.theme)) === 'sombre', 'thème sombre');
 await page.goto(BASE + '/#/automatisme/molette-b1-canal1', { waitUntil: 'networkidle2' });
 await sleep(2000);
 await page.screenshot({ path: `${SHOTS}/08-sombre.png` });
-await page.click('.hr-entete .ant-switch'); await sleep(200);
+await page.click('#socle-rail button.sb-fin'); await sleep(200);
 
 ok(erreurs.length === 0, `aucune erreur JavaScript${erreurs.length ? ' : ' + erreurs.join(' | ') : ''}`);
 await browser.close();

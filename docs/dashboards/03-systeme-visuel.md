@@ -236,9 +236,9 @@ ordinateur et tablette, dans l'en-tête sur téléphone. Il dit ce qu'il fera : 
 |---|---|
 | Trois états | Automatique (celui de l'appareil), Clair, Sombre ; choix complet dans « Plus » |
 | Un appui | l'autre aspect ; s'il est celui de l'appareil, le choix redevient Automatique : la page suivra de nouveau le jour et la nuit |
-| Portée | toutes les pages de ce navigateur ; les autres onglets ouverts changent en même temps |
-| Mémoire | `localStorage["maison.theme"]` ; `?theme=clair` ou `?theme=sombre` l'impose sans le garder (captures, écrans muraux) |
-| Pages existantes | `:8080` et `:8092` gardent leur propre bouton ; elles ne sont pas modifiées |
+| Portée | toutes les pages de la maison dans ce navigateur, `:8080` et `:8092` comprises ; un autre onglet suit dès qu'il revient au premier plan |
+| Mémoire | cookie `santuario_theme` (il vaut pour tous les ports ; `crates/socle/interface/theme.js` lit et écrit le même) ; `?theme=clair` ou `?theme=sombre` l'impose sans le garder (captures, écrans muraux) |
+| Pages existantes | même menu, mêmes jetons, même bouton (`crates/socle/interface/`) ; la bibliothèque musicale est toujours sombre |
 
 Le thème sombre se pose par `<html data-theme="sombre">`, comme dans home-rules.
 

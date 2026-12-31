@@ -45,9 +45,13 @@ proteges = ["matter:8", "matter:25"]
 sh ~/emmc-rust/essai/essai.sh demarrer     # journal : ~/emmc-rust/essai/service.log
 ```
 
-`test.mjs` refuse de tourner si un objet est commandable et tant que l'instance n'est pas
-armée (`"arme": true` dans `/api/sante`, quelques secondes après la connexion MQTT) : pour ce
-banc, relancer l'instance avec `proprietaire = []`, puis remettre `["matter:21"]`
+`test.mjs` refuse de tourner si un objet hors Matter est commandable. Les lampes et les prises
+autorisées dans la page Matter le sont toujours ; leurs commandes partent seulement par
+`[matter] passerelle` : contrôler sur le Pi5 que cette adresse n'écoute pas
+(`curl -m 2 http://127.0.0.1:9/` en échec), puis lancer avec `PASSERELLE_INJOIGNABLE=1`. Le banc
+refuse aussi tant que l'instance n'est pas armée (`"arme": true` dans `/api/sante`, quelques
+secondes après la connexion MQTT) : pour ce banc, relancer l'instance avec `proprietaire = []`,
+puis remettre `["matter:21"]`
 (`programmes.mjs` ajoute une commande de la bouilloire depuis le panneau Objets ; la passerelle
 est injoignable, rien ne part). Les automatismes d'exemple (`molette-b1-canal1`,
 `bouton-chambre`, copiés depuis `contrib/home-rules/exemples/`) sont dans

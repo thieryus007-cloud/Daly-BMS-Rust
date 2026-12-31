@@ -70,7 +70,7 @@ page.on('console', m => { if (m.type() === 'error' && !/Cross-Origin-Opener-Poli
 page.on('pageerror', e => erreurs.push('pageerror: ' + e.message));
 let texteInvite = null;
 page.on('dialog', async d => { if (d.type() === 'prompt') await d.accept(texteInvite ?? d.defaultValue()); else await d.accept(); });
-page.on('request', r => { const u = r.url(); if (!u.startsWith(BASE) && !u.startsWith('data:')) externes.add(u); });
+page.on('request', r => { const u = r.url(); if (!u.startsWith(BASE) && !u.startsWith('data:') && !u.includes(':8080/api/v1/alerts/etat')) externes.add(u); });   // sauf le compteur d'alarmes du menu commun
 
 async function attendre(fn, what, timeout = 8000, ...args) {
   try { await page.waitForFunction(fn, { timeout }, ...args); return true; } catch { console.log('     (attente expirée : ' + what + ')'); return false; }
@@ -352,7 +352,7 @@ ok(await boutonActif('Enregistrer') === true, 'retour à la version en service, 
 
 // ── 4 bis. Liens entre les deux éditeurs ─────────────────────────────────────────
 console.log('— Liens entre éditeurs');
-const retour = await page.evaluate(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('Automatismes'))?.getAttribute('href'));
+const retour = await page.evaluate(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('Automatismes') && !a.closest('[id^="socle-"]'))?.getAttribute('href'));
 ok(retour === '/#/automatismes?onglet=programmes', `retour vers la liste des programmes (${retour})`);
 await page.goto(`${BASE}/#/automatismes?onglet=programmes`, { waitUntil: 'networkidle2' });
 await attendre((id) => !!document.querySelector(`a[href="/programmes?id=${id}"]`), 'programme dans l’onglet Programmes', 8000, ID);
@@ -487,7 +487,7 @@ ok(nouveau?.santuario?.etat === 'observation' && Object.keys(nouveau.programme?.
 await page.goto(`${BASE}/#/automatismes?onglet=programmes`, { waitUntil: 'networkidle2' });
 await cliquerBouton('Nouveau programme');
 await attendre(() => document.querySelector('.ant-modal input#nom'), 'fenêtre de création');
-ok(await page.evaluate(() => document.querySelector('.ant-modal-title')?.textContent) === 'Nouveau programme Logic-Mesh' && !(await page.$('.ant-modal input[type=radio]')), 'onglet Programmes : création d’un programme (sans modèle de graphe)');
+ok(await page.evaluate(() => document.querySelector('.ant-modal-title')?.textContent) === 'Nouveau programme Logic-Mesh' && await page.evaluate(() => document.querySelector('.ant-modal .ant-radio-wrapper-checked')?.textContent.startsWith('Vide')), 'onglet Programmes : création d’un programme, vide par défaut');
 await page.click('.ant-modal input#nom'); await page.keyboard.type('Banc liste'); await sleep(200);
 await Promise.all([
   page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 10000 }).catch(() => null),

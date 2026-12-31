@@ -619,18 +619,24 @@ légèrement négatif.
 **État de la phase 7.** En production depuis le 24/12 (87690e1 ; daly-bms-server installé à
 13:51 UTC, home-rules à 13:56 UTC) :
 
-- **Navigation unique.** Barre commune `crates/socle/interface/barre.js` servie par les deux
-  services (`/socle/barre.js`, avec `/socle/design-tokens.css` et `/socle/inter.woff2`) :
-  - groupes par niveau ISA-101 : vue d'ensemble (N1) ; énergie, maison, automatismes,
-    alarmes, changements (N2) ; fiches d'appareil (N3, repérées dans la zone de droite) ;
-    diagnostic (N4) ;
-  - toutes les pages de daly-bms-server (gabarit `base.html`) et de home-rules (interface et
-    éditeur de programmes) l'affichent ; chaque page du menu répond (22 adresses) ;
-  - une icône devant chaque page des menus ; c'est la seule navigation : daly-bms-server n'a
-    plus de barre latérale (0b321ab, installé le 25/12 à 09:37 UTC), l'état du flux temps réel et la qualité
-    des sources sont dans la barre du haut de ses pages ;
-  - police Inter, la même que l'interface de daly-bms-server, servie localement ;
-  - pastille du groupe Alarmes : alarmes à traiter, rouge s'il y en a une critique.
+- **Navigation et habillage uniques.** Les pages de `daly-bms-server` (:8080), de home-rules (:8092,
+  éditeurs et bibliothèque musicale compris) et l'application de la maison (:8100) ont le même menu,
+  la même police (Inter), les mêmes couleurs et le même thème. Source unique,
+  `crates/socle/interface/`, servie sous `/socle/` par les deux services (`docs/contrats-socle.md` § 1) :
+  - `barre.js` et `barre.css` : écrans de la maison à gauche (en bas sous 768 px) ; en haut, les
+    pages du groupe en onglets et « Toutes les pages » (23 adresses) ; niveau ISA-101 dans
+    l'infobulle de l'onglet affiché (N1 vue d'ensemble, N2 fonction, N3 fiche, N4 diagnostic). Les écrans
+    de gauche sont ceux de `contrib/maison/ui/src/routes.ts` : `routes.test.ts` refuse un écart ;
+  - pastille de l'entrée Alarmes : alarmes à traiter, rouge s'il y en a une critique ;
+  - `theme.js` : clair, sombre ou automatique, choisi une fois pour tous les ports (cookie
+    `santuario_theme`) ; une page toujours sombre porte `data-toujours-sombre` (musique) ;
+  - `design-tokens.css` : couleurs, formes, police ; `icones.svg` : icônes Lucide (ISC) ;
+  - dans un cadre (Énergie › Synoptique), la page n'affiche pas son menu (`data-cadre`).
+- **Ce qui garde son dessin.** Synoptique (blocs, liaisons, animations : `viz_*.js`, `visualization.css`,
+  `viz_base.css`), télécommande Toshiba, graphes GoRules et Logic-Mesh : seul leur cadre est commun.
+- **Écrire une page de :8080.** `base.html` donne les cartes, onglets, boutons et tableaux ; couleurs par
+  variables seulement ; `ico('nom')` pour une icône ; `graphique(element)` à la place d'`echarts.init`
+  (accepte `'var(--red)'` et `'var(--red)/25'`, suit le thème).
 - **Page Changements** (home-rules, `#/changements`) : tous les `changement` du collecteur,
   filtres période, source, domaine, auteur et texte, diff et retour dépliables, lien vers
   l'automatisme ou la fiche de l'appareil. home-rules publie ses propres changements
