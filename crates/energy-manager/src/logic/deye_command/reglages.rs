@@ -165,6 +165,9 @@ pub struct EtatReglages {
     pub refus: Option<String>,
     /// Voies dont l'arrêt est demandé (identifiant du Shelly, voie).
     pub arrets: BTreeSet<(String, u8)>,
+    /// Demandes reçues, arrêt ou marche : l'ordre direct a déjà bougé le relais, chacune fait
+    /// réémettre l'état voulu, coupure de la règle comprise, sans attendre la resynchronisation.
+    pub demandes: u64,
 }
 
 /// État partagé entre la tâche de lecture, la boucle de décision et le serveur.
@@ -172,7 +175,7 @@ pub type Partage = Arc<RwLock<EtatReglages>>;
 
 impl EtatReglages {
     pub fn new(cfg: &DeyeConfig) -> Self {
-        EtatReglages { demarrage: cfg.clone(), pilote: cfg.reglages_pilote, fichier: Reglages::de(cfg), recus: None, refus: None, arrets: BTreeSet::new() }
+        EtatReglages { demarrage: cfg.clone(), pilote: cfg.reglages_pilote, fichier: Reglages::de(cfg), recus: None, refus: None, arrets: BTreeSet::new(), demandes: 0 }
     }
 
     /// Voies de ce Shelly dont l'arrêt est demandé.
@@ -242,6 +245,7 @@ pub async fn task(mut rx: broadcast::Receiver<Arc<MqttIncoming>>, etat: Partage)
         };
         if let Some((shelly, voie, on)) = demande(&msg.topic, &msg.payload) {
             let mut e = etat.write().await;
+            e.demandes += 1;
             let change = if on { e.arrets.remove(&(shelly, voie)) } else { e.arrets.insert((shelly, voie)) };
             if change {
                 info!("DEYE: voie {voie} {}", if on { "rendue à la règle" } else { "arrêtée à la demande" });

@@ -237,15 +237,15 @@ async fn run(
     // Réglages en service et état publié au tick précédent : changement journalisé / republié.
     let mut derniers_reglages: Option<(reglages::Reglages, &'static str)> = None;
     let mut dernier_etat: Option<String> = None;
-    let mut derniers_arrets = etat_reglages.read().await.arrets_de(shelly_id);
+    let mut demandes_vues = etat_reglages.read().await.demandes;
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
                 let now = Utc::now();
-                let (cfg_eff, en_service, arrets) = {
+                let (cfg_eff, en_service, arrets, demandes) = {
                     let e = etat_reglages.read().await;
-                    (e.effective(), e.en_service(), e.arrets_de(shelly_id))
+                    (e.effective(), e.en_service(), e.arrets_de(shelly_id), e.demandes)
                 };
                 if derniers_reglages != Some(en_service) {
                     info!("DEYE: réglages en service ({}) : {}", en_service.1, en_service.0.texte());
@@ -253,9 +253,9 @@ async fn run(
                 }
                 let inputs = read_inputs(&state, &cfg_eff, now).await;
                 apply(&mut controller, &inputs, now, &cfg_eff, &bus, shelly_id, &channels, &arrets, &state).await;
-                if derniers_arrets != arrets {
+                if demandes_vues != demandes {
                     send_shelly(&bus, shelly_id, &channels, controller.relay_on, &arrets).await;
-                    derniers_arrets.clone_from(&arrets);
+                    demandes_vues = demandes;
                 }
                 let etat = reglages::etat_json(
                     controller.relay_on,
