@@ -188,6 +188,10 @@ ne répond qu'à elle.
 - **Titres locaux** : convertis en FLAC 24 bits / 48 kHz au volume visé (−16 LUFS). Un FLAC
   24/192 de 2 min 44 est converti en 1,2 s ; il a été joué en entier sur l'enceinte, puis la
   lecture d'avant a été remise à sa position et à son volume.
+- **Titres de plus de 20 minutes** (MP3, FLAC, M4A à 48 kHz au plus) : envoyés tels quels, donc à leur
+  propre volume, non corrigé ; dans un autre format, ils sont refusés. Un M4A plus court est
+  converti comme les autres. Les `.m4p` (Apple Music) sont protégés : illisibles hors des
+  applications d'Apple, ils sont ignorés.
 - **File d'attente** : c'est la file de l'enceinte elle-même. Ajout (après la piste en cours ou à
   la fin), déplacement et retrait vérifiés sur une file de 500 titres, revenue à l'identique,
   sans coupure de la lecture. Aucune commande ne vide la file.
@@ -313,7 +317,7 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
   `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
   dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
-- Version installée : `a0e2f3f` (31/12). Retour : `santuario-musique.bak-20261231-corbeille`, à côté du
+- Version installée : `a7053e4` (31/12). Retour : `santuario-musique.bak-20261231-m4a`, à côté du
   binaire (l'installateur garde la dernière sauvegarde de chaque programme). Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire** : l'utilisateur copie ses autres fichiers (PC, Mac mini) dans le dossier partagé.
