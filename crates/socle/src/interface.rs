@@ -60,7 +60,7 @@ mod tests {
     fn pages() -> Vec<(String, String)> {
         let mut v = Vec::new();
         for l in BARRE_JS.lines().filter(|l| l.contains("pages:") || l.trim().starts_with("['") || l.trim().starts_with("[\"")) {
-            for (service, marque) in [("daly", "DALY + '"), ("home-rules", "HR + '")] {
+            for (service, marque) in [("daly", "DALY + '"), ("home-rules", "HR + '"), ("maison", "MAISON + '")] {
                 for (i, _) in l.match_indices(marque) {
                     let reste = &l[i + marque.len()..];
                     let fin = reste.find('\'').expect("adresse fermée");
@@ -74,14 +74,12 @@ mod tests {
     #[test]
     fn barre_relie_les_deux_services() {
         let p = pages();
-        assert_eq!(p.len(), 23, "{p:?}");
+        assert_eq!(p.len(), 22, "{p:?}");
         let daly: Vec<&str> = p.iter().filter(|(s, _)| s == "daly").map(|(_, c)| c.as_str()).collect();
         let hr: Vec<&str> = p.iter().filter(|(s, _)| s == "home-rules").map(|(_, c)| c.as_str()).collect();
         for c in [
-            "/dashboard",
             "/dashboard/visualization",
             "/dashboard/alerts",
-            "/dashboard/alerts#encours",
             "/dashboard/alerts#indicateurs",
             "/dashboard/toshiba",
             "/dashboard/logs",
@@ -91,6 +89,10 @@ mod tests {
         for c in ["/#/automatismes", "/#/appareils", "/#/journal", "/#/energie", "/#/changements", "/musique/"] {
             assert!(hr.contains(&c), "{c} absent : {hr:?}");
         }
+        // Écrans de l'application : leurs anciennes pages n'existent plus.
+        let maison: Vec<&str> = p.iter().filter(|(s, _)| s == "maison").map(|(_, c)| c.as_str()).collect();
+        assert_eq!(maison, ["/energie/batteries", "/energie/usages", "/alarmes"]);
+        assert!(!daly.iter().any(|c| *c == "/dashboard" || c.contains("tasmota") || c.contains("et112") || c.contains("#encours")));
         // Aucune adresse écrite en dur : l'hôte vient de la page (l'espace de noms SVG n'en est pas une).
         let sans_svg = BARRE_JS.replace("http://www.w3.org/2000/svg", "");
         assert!(!sans_svg.contains("192.168.") && !sans_svg.contains("http://") && !sans_svg.contains("https://"));

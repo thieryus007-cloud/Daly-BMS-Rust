@@ -64,7 +64,7 @@ await page.goto(BASE + '/dashboard/alerts', { waitUntil: 'domcontentloaded' });
 ok(await waitText('.al-group', 'Règles PromQL'), 'liste des règles affichée');
 const rows = await page.$$eval('.al-row', r => r.map(x => x.textContent));
 ok(rows.length >= 20, 'nombre de règles : ' + rows.length);
-ok((await text('#tab-graphe')).includes('Graphe') && (await page.$eval('#panel-journal', e => e.hidden)), 'onglet Graphe actif, Journal masqué');
+ok(!(await page.$eval('#panel-graphe', e => e.hidden)) && (await page.$eval('#panel-journal', e => e.hidden)), 'règles affichées, journal masqué');
 await sleep(800);
 let nodes = await flowNodes();
 ok(nodes.length >= 4 && nodes.every(n => n.w > 50), 'graphe ReactFlow : ' + nodes.map(n => n.id).join(' → '));
@@ -217,16 +217,21 @@ await clickText('.al-toolbar .al-btn', 'Annuler les modifications');
 ok(dialogs.some(d => d.includes('Abandonner')), 'confirmation avant abandon');
 ok(!(await text('.al-toolbar')).includes('Enregistrer'), 'brouillon abandonné');
 
-console.log('8. Onglet Journal');
-await page.click('#tab-journal');
-ok(await page.evaluate(() => location.hash) === '#journal', 'adresse #journal');
+console.log('8. Journal et indicateurs, par le menu');
+const vue = v => page.waitForFunction(x => ['graphe', 'indicateurs', 'journal'].every(p => document.getElementById('panel-' + p).hidden === (p !== x)), { timeout: 4000 }, v).then(() => true, () => false);
+// Le menu commun vise le port 8080 : ses liens sont reproduits ici sur l'adresse du banc.
+await page.evaluate(() => { window.__sansRecharge = 1; document.body.insertAdjacentHTML('beforeend', ['', '#indicateurs', '#journal'].map((h, i) => `<a id="lien-${i}" href="/dashboard/alerts${h}" style="position:fixed;z-index:9999;background:#fff;bottom:${i * 22 + 4}px;left:45%">lien ${i}</a>`).join('')); });
+await page.click('#lien-2');
+ok(await vue('journal') && await page.evaluate(() => location.hash) === '#journal', '#journal → journal seul');
 ok(await waitText('#alert-count-label', 'événement'), 'journal chargé : ' + await text('#alert-count-label'));
-ok(await page.$eval('#panel-graphe', e => e.hidden), 'graphe masqué');
-await page.focus('#tab-journal');
-await page.keyboard.press('ArrowLeft');
-ok(await page.evaluate(() => document.activeElement.id) === 'tab-indicateurs' && !(await page.$eval('#panel-indicateurs', e => e.hidden)), 'flèche gauche → onglet Indicateurs');
-await page.keyboard.press('Home');
-ok(await page.evaluate(() => document.activeElement.id) === 'tab-graphe' && !(await page.$eval('#panel-graphe', e => e.hidden)), 'touche Début → onglet Graphe');
+await page.click('#lien-1');
+ok(await vue('indicateurs') && await page.waitForSelector('#isa-kpi .isa-compte', { timeout: 4000 }).then(() => true, () => false), '#indicateurs → indicateurs seuls, chargés');
+await page.click('#lien-0');
+ok(await vue('graphe') && await page.evaluate(() => !/indicateurs|journal/.test(location.hash) && window.__sansRecharge === 1), 'Règles d\'alerte depuis une autre vue : sans rechargement');
+await page.goBack();
+ok(await vue('indicateurs'), 'précédent → indicateurs');
+await page.click('#lien-0');
+await vue('graphe');
 await sleep(500);
 nodes = await flowNodes();
 ok(nodes.length >= 4 && nodes.every(n => n.w > 50), 'graphe visible après retour');
@@ -237,7 +242,7 @@ await page.goto('about:blank');
 await page.goto(BASE + '/dashboard/alerts#journal', { waitUntil: 'domcontentloaded' });
 ok(await waitText('#alert-count-label', 'événement') && !(await page.$eval('#panel-journal', e => e.hidden)), 'journal affiché d\'emblée');
 await sleep(800);
-await page.click('#tab-graphe');
+await page.evaluate(() => { location.hash = '#graphe'; });
 await sleep(800);
 nodes = await flowNodes();
 ok(nodes.length >= 4 && nodes.every(n => n.w > 50), 'graphe correctement dimensionné après ouverture sur Journal');
@@ -281,9 +286,9 @@ await hitTest('routage (lecture)');
 await page.evaluate(() => { window.__sansRecharge = 1; location.hash = '#bms:cell_ovp'; });
 ok(await waitText('.al-rule-hdr h2', 'cell_ovp'), '#bms:cell_ovp sans rechargement → règle native');
 await page.evaluate(() => { location.hash = '#journal'; });
-ok(await page.waitForFunction(() => !document.getElementById('panel-journal').hidden, { timeout: 4000 }).then(() => true, () => false), '#journal sans rechargement → onglet Journal');
+ok(await page.waitForFunction(() => !document.getElementById('panel-journal').hidden, { timeout: 4000 }).then(() => true, () => false), '#journal sans rechargement → journal');
 await page.goBack();
-ok(await page.waitForFunction(() => !document.getElementById('panel-graphe').hidden && location.hash === '#bms:cell_ovp', { timeout: 4000 }).then(() => true, () => false), 'précédent → onglet Graphe, #bms:cell_ovp');
+ok(await page.waitForFunction(() => !document.getElementById('panel-graphe').hidden && location.hash === '#bms:cell_ovp', { timeout: 4000 }).then(() => true, () => false), 'précédent → règles, #bms:cell_ovp');
 await page.evaluate(() => { location.hash = '#routage'; });
 ok(await waitText('.al-rule-hdr h2', 'routage') && await page.evaluate(() => window.__sansRecharge === 1), '#routage sans rechargement → vue du routage');
 await sleep(600);
@@ -381,6 +386,13 @@ ok(!dialogs.slice(nDialogs).some(d => d.includes('routage')), 'aucune confirmati
 }
 const writes = (await (await fetch(BASE + '/__posts')).json()).map(x => x.path);
 ok(writes.every(w => w.startsWith('/api/v1/alerts/')), 'écritures limitées aux points simulés : ' + [...new Set(writes)].join(', '));
+
+// En dernier : la page quitte le banc.
+{
+  const partie = page.waitForRequest(r => r.isNavigationRequest() && new URL(r.url()).port === '8100', { timeout: 5000 }).then(r => new URL(r.url()).pathname, () => 'aucune');
+  await page.evaluate(() => { location.hash = '#encours'; });
+  ok(await partie === '/alarmes', '#encours → écran Alarmes de l\'application');
+}
 
 const realErrors = consoleErrors.filter(e => !/fonts\.g|jsdelivr|ERR_|Failed to load resource|ws\/bms\/stream/.test(e));
 ok(realErrors.length === 0, 'aucune erreur JavaScript' + (realErrors.length ? ' : ' + realErrors.join(' | ') : ''));

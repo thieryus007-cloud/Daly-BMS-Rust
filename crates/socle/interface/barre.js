@@ -49,15 +49,15 @@
     ['/plus', 'Plus', 'ellipsis', 'bas', true]
   ];
 
-  /* Pages : [libellé, adresse, icône, écran de la maison dont elles relèvent, onglet court].
+  /* Pages : [libellé, adresse, icône, écran de la maison dont elles relèvent, onglet court]. Batteries,
+     départs et alarmes en cours sont des écrans de l'application : le menu y mène depuis les autres pages.
      `aussi` : pages d'un autre groupe, montrées en plus dans les onglets ([groupe, libellé]). */
   var MENU = [
     { titre: 'Énergie', niveau: 2, pages: [
       ['Synoptique', DALY + '/dashboard/visualization', 'network', '/energie'],
       ['Énergie : prévision et plan', HR + '/#/energie', 'trending-up', '/energie', 'Prévision et plan'],
-      ['Batteries BMS', DALY + '/dashboard', 'battery-charging', '/energie', 'Batteries'],
-      ['Compteurs ET112', DALY + '/dashboard/et112', 'gauge', '/energie', 'Compteurs'],
-      ['Prises Tasmota', DALY + '/dashboard/tasmota', 'plug', '/energie', 'Prises'],
+      ['Batteries', MAISON + '/energie/batteries', 'battery-charging', '/energie'],
+      ['Départs et compteurs', MAISON + '/energie/usages', 'plug', '/energie'],
       ['ATS CHINT', DALY + '/dashboard/ats', 'git-compare-arrows', '/energie', 'Commutateur']
     ] },
     { titre: 'Maison', niveau: 2, pages: [
@@ -73,7 +73,7 @@
       ['Changements', HR + '/#/changements', 'refresh-cw', '/plus']
     ] },
     { titre: 'Alarmes', niveau: 2, pages: [
-      ['Alarmes en cours', DALY + '/dashboard/alerts#encours', 'bell', '/alarmes', 'En cours'],
+      ['Alarmes en cours', MAISON + '/alarmes', 'bell', '/alarmes', 'En cours'],
       ['Indicateurs', DALY + '/dashboard/alerts#indicateurs', 'chart-column', '/alarmes'],
       ["Règles d'alerte", DALY + '/dashboard/alerts', 'pencil-ruler', '/alarmes'],
       ['Journal des alarmes', DALY + '/dashboard/alerts#journal', 'notebook-text', '/alarmes', 'Journal']
@@ -89,9 +89,7 @@
 
   /* Pages de niveau 3 (fiche d'un appareil), rattachées à la page qui les liste. */
   var FICHES = [
-    { motif: /^\/dashboard\/bms\/[^/]+$/, groupe: 'Énergie', de: 'Batteries BMS', nom: "Fiche d'un BMS", port: '8080' },
-    { motif: /^\/dashboard\/et112\/[^/]+$/, groupe: 'Énergie', de: 'Compteurs ET112', nom: "Fiche d'un compteur ET112", port: '8080' },
-    { motif: /^\/dashboard\/tasmota\/[^/]+$/, groupe: 'Énergie', de: 'Prises Tasmota', nom: "Fiche d'une prise Tasmota", port: '8080' },
+    { motif: /^\/dashboard\/bms\/[^/]+$/, groupe: 'Énergie', de: 'Batteries', nom: "Fiche d'un BMS", port: '8080' },
     { motif: /^\/visualization\/?$/, groupe: 'Énergie', de: 'Synoptique', nom: 'Synoptique', port: '8080' },
     { motif: /^\/programmes\/?$/, groupe: 'Automatismes', de: 'Automatismes', nom: 'Éditeur de programme', port: '8092' }
   ];

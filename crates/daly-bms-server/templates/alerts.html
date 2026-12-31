@@ -10,7 +10,7 @@
 
 
 
-  .al-tab:focus-visible, .al-btn:focus-visible, .al-row:focus-visible, .al-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .al-btn:focus-visible, .al-row:focus-visible, .al-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* Éditeur */
   .al-layout { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
@@ -121,30 +121,16 @@
   .al-pre { margin: 0; max-height: 420px; overflow: auto; padding: 0.6rem 0.75rem; background: var(--surface); color: var(--text); border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .al-hint { margin: 0.6rem 0 0; font-size: 0.86rem; color: var(--muted); }
   @media (max-width: 700px) { .al-list { max-width: none; } .al-hdr-actions { margin-left: 0; } }
-  /* ── Cycle de vie ISA-18.2 : alarmes en cours et indicateurs ── */
-  .isa-resume { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+  /* ── Indicateurs ISA-18.2 ── */
   .isa-compte { display: flex; flex-direction: column; min-width: 130px; padding: 12px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
   .isa-compte b { font-size: 1.35rem; line-height: 1.2; }
   .isa-compte span { font-size: 0.86rem; color: var(--muted); }
-  .isa-compte.a-traiter b { color: var(--s-alarme-haute, var(--orange)); }
-  .isa-compte.critique b { color: var(--s-alarme-critique, var(--red)); }
   .isa-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.9rem; }
   .isa-table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
   .isa-table th { text-align: left; font-size: 0.86rem; font-weight: 700; color: var(--muted); padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border); }
   .isa-table td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
   .isa-table tr:last-child td { border-bottom: none; }
-  .isa-prio { width: 4px; padding: 0 !important; }
-  .isa-prio.critical { background: var(--s-alarme-critique, var(--red)); }
-  .isa-prio.warning { background: var(--s-alarme-haute); }
-  .isa-etat { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
-  .isa-etat.active_non_acquittee { background: var(--s-alarme-critique, var(--red)); color: var(--s-alarme-texte-sur, #fff); }
-  .isa-etat.revenue_non_acquittee { border-color: var(--s-alarme-haute, var(--orange)); color: var(--s-alarme-haute, var(--orange)); }
-  .isa-etat.active_acquittee { background: var(--surface2); color: var(--text); border-color: var(--border); }
-  .isa-etat.en_sommeil { border-color: var(--s-alarme-sommeil, var(--purple)); color: var(--s-alarme-sommeil, var(--purple)); }
   .isa-sous { display: block; font-size: 0.86rem; color: var(--muted); margin-top: 0.15rem; }
-  .isa-boutons { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-  .isa-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; padding: 0.75rem; margin-bottom: 0.9rem; }
-  .isa-form .al-field { display: flex; flex-direction: column; gap: 0.2rem; }
   .isa-vide { padding: 1.5rem; text-align: center; color: var(--muted); }
   .isa-kpi { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
   .isa-kpi .isa-compte { min-width: 0; }
@@ -182,53 +168,13 @@
 </div>
 {% else %}
 
-<div class="al-tabs" role="tablist" aria-label="Vues des alertes">
-  <button type="button" class="al-tab" role="tab" id="tab-graphe" aria-controls="panel-graphe" aria-selected="true">Graphe</button>
-  <button type="button" class="al-tab" role="tab" id="tab-encours" aria-controls="panel-encours" aria-selected="false" tabindex="-1">En cours <span id="isa-onglet-n" class="al-chip chip-crit" hidden></span></button>
-  <button type="button" class="al-tab" role="tab" id="tab-indicateurs" aria-controls="panel-indicateurs" aria-selected="false" tabindex="-1">Indicateurs</button>
-  <button type="button" class="al-tab" role="tab" id="tab-journal" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Journal</button>
-</div>
-
-<!-- Onglet principal : règles en graphe, lecture et édition -->
-<section id="panel-graphe" role="tabpanel" aria-labelledby="tab-graphe">
+<!-- Trois vues ; le menu commun passe de l'une à l'autre. Vue principale : règles en graphe, lecture et édition. -->
+<section id="panel-graphe" aria-label="Règles d'alerte">
   <div id="al-editor"><div class="bms-card al-empty">Chargement…</div></div>
 </section>
 
-<!-- Onglet En cours : cycle de vie ISA-18.2 (docs/contrats-socle.md § 5.2) -->
-<section id="panel-encours" role="tabpanel" aria-labelledby="tab-encours" hidden>
-  <div id="isa-resume" class="isa-resume"></div>
-  <div class="isa-actions">
-    <button type="button" class="al-btn" id="isa-ack-revenues" hidden>Acquitter les alarmes revenues</button>
-    <button type="button" class="al-btn" id="isa-maint-ouvrir" aria-expanded="false" aria-controls="isa-maint">Maintenance…</button>
-    <span class="al-fhint" id="isa-msg" role="status"></span>
-  </div>
-  <form id="isa-maint" class="bms-card isa-form" hidden>
-    <div class="al-field" style="flex:2 1 260px;">
-      <label for="isa-maint-filtres">Filtres (un par ligne)</label>
-      <textarea id="isa-maint-filtres" class="al-input" rows="2" placeholder='bms_id="0x02"'></textarea>
-      <span class="al-fhint">Toutes les alarmes dont les étiquettes correspondent sont mises en sommeil.</span>
-    </div>
-    <div class="al-field">
-      <label for="isa-maint-duree">Durée</label>
-      <select id="isa-maint-duree" class="al-input"></select>
-    </div>
-    <div class="al-field" style="flex:2 1 220px;">
-      <label for="isa-maint-motif">Motif (obligatoire)</label>
-      <input id="isa-maint-motif" class="al-input" maxlength="200" placeholder="Remplacement d'une cellule du pack 2">
-    </div>
-    <button type="submit" class="al-btn">Mettre en maintenance</button>
-  </form>
-  <div id="isa-liste" class="bms-card"><div class="isa-vide">Chargement…</div></div>
-  <p class="al-fhint" style="margin-top:0.6rem;">
-    Cycle ISA-18.2 : une alarme active non acquittée demande une action ; acquittée, elle reste visible tant
-    qu'elle est active ; revenue à la normale sans acquittement, elle attend l'acquittement. En sommeil, elle
-    n'est plus notifiée jusqu'à la fin de la durée (ou au réveil). « Masquée par » : une cause racine active
-    la couvre (inhibition du routage).
-  </p>
-</section>
-
-<!-- Onglet Indicateurs : charge d'alarmes (ISA-18.2) -->
-<section id="panel-indicateurs" role="tabpanel" aria-labelledby="tab-indicateurs" hidden>
+<!-- Indicateurs : charge d'alarmes (ISA-18.2) -->
+<section id="panel-indicateurs" aria-label="Indicateurs" hidden>
   <div class="isa-actions">
     <label class="al-fhint" for="isa-jours">Période</label>
     <select id="isa-jours" class="al-input" style="width:auto;">
@@ -251,8 +197,8 @@
   </div>
 </section>
 
-<!-- Onglet Journal -->
-<section id="panel-journal" role="tabpanel" aria-labelledby="tab-journal" hidden>
+<!-- Journal -->
+<section id="panel-journal" aria-label="Journal des alarmes" hidden>
   <!-- Stats bar -->
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;margin-bottom:1.25rem;">
     <div class="bms-card" style="padding:1rem;text-align:center;">
@@ -456,25 +402,17 @@ function resetFilters() {
   loadAlerts();
 }
 
-// ── Onglets : Graphe (principal) et Journal (#journal) ─────────────────────────
-const AL_TABS = ['graphe', 'encours', 'indicateurs', 'journal'];
-// Onglet désigné par l'adresse : #encours, #indicateurs, #journal ; sinon le Graphe.
+// ── Vues : règles (sans fragment), #indicateurs, #journal ──────────────────────
+const AL_TABS = ['graphe', 'indicateurs', 'journal'];
 function tabFromHash() {
   const h = location.hash.slice(1);
   return AL_TABS.includes(h) ? h : 'graphe';
 }
-function showTab(name, focus) {
-  for (const t of AL_TABS) {
-    const on = t === name;
-    const tab = document.getElementById('tab-' + t);
-    tab.setAttribute('aria-selected', on ? 'true' : 'false');
-    tab.tabIndex = on ? 0 : -1;
-    document.getElementById('panel-' + t).hidden = !on;
-    if (on && focus) tab.focus();
-  }
+function showTab(name) {
+  for (const t of AL_TABS) document.getElementById('panel-' + t).hidden = t !== name;
   if (name !== 'graphe' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
-  // Vers le Graphe : seule l'adresse d'un autre onglet est retirée. #routage, #promql:… et #bms:…
-  // désignent une entrée du Graphe, lue ensuite par l'éditeur (alerts_editor.js, keyOfHash).
+  // Vers les règles : seule l'adresse d'une autre vue est retirée. #routage, #promql:… et #bms:…
+  // désignent une entrée du graphe, lue ensuite par l'éditeur (alerts_editor.js, keyOfHash).
   if (name === 'graphe' && AL_TABS.includes(location.hash.slice(1))) history.replaceState(null, '', location.pathname + location.search);
   if (window.socleBarre && window.socleBarre.marquer) window.socleBarre.marquer();
   if (name === 'journal') {
@@ -486,26 +424,32 @@ function showTab(name, focus) {
   }
   document.dispatchEvent(new CustomEvent('al-tab', { detail: name }));
 }
-if (document.getElementById('tab-graphe')) {
-  for (const t of AL_TABS) {
-    const tab = document.getElementById('tab-' + t);
-    tab.addEventListener('click', () => showTab(t, false));
-    tab.addEventListener('keydown', e => {
-      const i = AL_TABS.indexOf(t);
-      let j = null;
-      if (e.key === 'ArrowRight') j = (i + 1) % AL_TABS.length;
-      else if (e.key === 'ArrowLeft') j = (i + AL_TABS.length - 1) % AL_TABS.length;
-      else if (e.key === 'Home') j = 0;
-      else if (e.key === 'End') j = AL_TABS.length - 1;
-      if (j != null) { e.preventDefault(); showTab(AL_TABS[j], true); }
-    });
-  }
-  showTab(tabFromHash(), false);
-  // Adresse changée sans rechargement (lien interne, barre, précédent/suivant) : l'onglet
-  // désigné s'ouvre, toute autre adresse ramène au Graphe.
-  window.addEventListener('hashchange', () => {
+// Les alarmes en cours sont un écran de l'application de la maison.
+function versAlarmes() {
+  if (location.hash !== '#encours') return false;
+  location.replace(location.protocol + '//' + location.hostname + ':8100/alarmes');
+  return true;
+}
+if (!versAlarmes() && document.getElementById('panel-graphe')) {
+  showTab(tabFromHash());
+  // Adresse changée sans rechargement (menu, précédent/suivant) : la vue désignée s'ouvre, toute
+  // autre adresse ramène aux règles.
+  const suivre = () => {
+    if (versAlarmes()) return;
     const t = tabFromHash();
-    if (document.getElementById('panel-' + t).hidden) showTab(t, false);
+    if (document.getElementById('panel-' + t).hidden) showTab(t);
+  };
+  window.addEventListener('hashchange', suivre);
+  window.addEventListener('popstate', suivre);
+  // « Règles d'alerte » n'a pas de fragment : depuis une autre vue, le navigateur rechargerait la
+  // page et perdrait un brouillon en cours.
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest && ev.target.closest('a[href]');
+    if (!a || a.hash || a.origin !== location.origin || a.pathname !== location.pathname) return;
+    if (ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || !document.getElementById('panel-graphe').hidden) return;
+    ev.preventDefault();
+    history.pushState(null, '', a.pathname);
+    showTab('graphe');
   });
 }
 </script>
