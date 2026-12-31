@@ -313,6 +313,7 @@ impl Rs485DeviceStats {
 pub struct ProcessInfo {
     pub pid:         u32,
     pub name:        String,
+    /// Mesuré entre les deux derniers relevés (30 s) ; 100 = un cœur.
     pub cpu_percent: f32,
     pub mem_percent: f32,
     pub mem_rss_mb:  f32,
@@ -351,7 +352,7 @@ pub struct MonitorSnapshot {
     pub uptime_secs: u64,
     /// Actions prises automatiquement (ex: "Redémarré mosquitto").
     pub auto_actions: Vec<String>,
-    /// Top processus triés par CPU% décroissant.
+    /// Les 20 processus qui consomment le plus entre les deux derniers relevés.
     #[serde(default)]
     pub processes: Vec<ProcessInfo>,
     /// Mémoire totale en Mo.

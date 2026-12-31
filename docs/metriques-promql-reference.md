@@ -557,7 +557,7 @@ pvinv_power_w
 |------------------------------|----------|----------------------------|
 | `pi5_service_active`         | `name`   | Service systemd actif (0/1)|
 | `pi5_network_service_active` | `name`   | Service réseau actif (0/1) |
-| `pi5_process_cpu_percent`    | `process`| CPU par processus (%)      |
+| `pi5_process_cpu_percent`    | `process`| CPU des 20 processus les plus actifs, moyenne entre deux relevés (30 s), 100 = un cœur ; avant le 31/12/2026 : moyenne depuis le démarrage du processus |
 | `pi5_process_mem_mb`         | `process`| Mémoire par processus (MB) |
 
 ---

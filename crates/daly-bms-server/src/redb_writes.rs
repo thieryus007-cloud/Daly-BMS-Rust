@@ -1094,12 +1094,14 @@ pub fn write_monitor(writer: &Writer, rl: &RateLimiter, snap: &crate::state::Mon
         if proc.cpu_percent < 0.1 && proc.mem_rss_mb < 5.0 {
             continue; // ignore bruit
         }
-        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("pi5_process_cpu_percent:{}", proc.name),
+        // Fils du noyau (« kworker/u17:2-hci1 ») : leur suffixe change sans cesse, une seule série.
+        let name = proc.name.split('/').next().unwrap_or_default();
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("pi5_process_cpu_percent:{name}"),
              || Sample::new("pi5_process_cpu_percent", ts, proc.cpu_percent as f64)
-                .with_label("process", proc.name.clone()));
-        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("pi5_process_mem_mb:{}", proc.name),
+                .with_label("process", name));
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("pi5_process_mem_mb:{name}"),
              || Sample::new("pi5_process_mem_mb", ts, proc.mem_rss_mb as f64)
-                .with_label("process", proc.name.clone()));
+                .with_label("process", name));
     }
 }
 
