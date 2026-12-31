@@ -1,5 +1,5 @@
 //! Enceinte : le flux du service de musique, suivi seulement tant qu'une page l'affiche ; pochettes, listes, albums,
-//! derniers titres, file et paroles, lus à la demande ; titre rangé dans une liste (docs/dashboards/ecrans/08-musique.md § 4).
+//! derniers titres, file et paroles, lus à la demande ; titre rangé dans une liste, supprimé ou remis (docs/dashboards/ecrans/08-musique.md § 4).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -100,7 +100,8 @@ const TITRES: usize = 6;
 /// Les paroles d'un titre jamais demandé sont cherchées sur Internet par le service de musique.
 const DELAI: Duration = Duration::from_secs(20);
 
-/// `listes`, `albums`, `historique`, `file`, ou `position` (lue à l'instant, pour suivre les paroles).
+/// `listes`, `albums`, `historique`, `file`, `voisins` du titre en cours, ou `position` (lue à l'instant, pour suivre
+/// les paroles).
 pub async fn bibliotheque(State(m): State<Arc<Maison>>, Path(quoi): Path<String>) -> Result<Json<Value>, Erreur> {
     let lire = |chemin: &'static str| {
         let m = m.clone();
@@ -116,6 +117,10 @@ pub async fn bibliotheque(State(m): State<Arc<Maison>>, Path(quoi): Path<String>
         "albums" => albums(&lire("albums").await?, &lire("historique?limite=200").await?),
         "historique" => recents(&lire("historique?limite=60").await?),
         "file" => file(&lire("lecteur/file").await?),
+        "voisins" => {
+            let (f, l) = tokio::try_join!(lire("lecteur/file"), lire("lecteur"))?;
+            voisins(&f, &l)
+        }
         "position" => {
             let l = lire("lecteur").await?;
             json!({"titre": l["titre"]["id"], "lecture": l["etat"] == "lecture", "position_ms": l["position_ms"]})
@@ -140,6 +145,25 @@ pub struct Decalage {
 pub async fn decaler(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions, Json(d): Json<Decalage>) -> Result<Json<Value>, Erreur> {
     let corps = json!({"decalage_ms": d.decalage_ms});
     m.amont.relayer(Source::HomeRules, Method::POST, &format!("{API}/titres/{id}/paroles"), Some(&corps), &Origine::lire(&h, &x), DELAI).await.map(|_| Json(corps))
+}
+
+/// Ce que la suppression d'un morceau emporterait, à dire avant de confirmer.
+pub async fn copies(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions) -> Result<Json<Value>, Erreur> {
+    let c = m.amont.relayer(Source::HomeRules, Method::GET, &format!("{API}/titres/{id}/copies"), None, &Origine::lire(&h, &x), DELAI).await?;
+    let copies: Vec<_> = liste(&c, "copies").iter().map(|k| json!({"source": k["source"], "fichier": k["fichier"].is_string(), "octets": k["octets"]})).collect();
+    Ok(Json(json!({"titre": c["titre"], "jours": c["jours"], "copies": copies})))
+}
+
+/// Met le morceau à la corbeille du service de musique ; `corbeille` sert à le remettre.
+pub async fn supprimer(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions) -> Result<Json<Value>, Erreur> {
+    crate::radars::permis(&m)?;
+    let r = m.amont.relayer(Source::HomeRules, Method::POST, &format!("{API}/titres/{id}/supprimer"), Some(&json!({})), &Origine::lire(&h, &x), DELAI).await?;
+    Ok(Json(json!({"titre": r["titre"], "corbeille": r["corbeille"]})))
+}
+
+pub async fn remettre(State(m): State<Arc<Maison>>, Path(id): Path<i64>, h: HeaderMap, x: Extensions) -> Result<Json<Value>, Erreur> {
+    crate::radars::permis(&m)?;
+    m.amont.relayer(Source::HomeRules, Method::POST, &format!("{API}/corbeille/{id}/remettre"), Some(&json!({})), &Origine::lire(&h, &x), DELAI).await.map(|_| Json(json!({"remis": id})))
 }
 
 /// Un titre à mettre dans une liste existante, ou dans une nouvelle.
@@ -191,6 +215,16 @@ fn file(f: &Value) -> Value {
     liste(f, "file").iter().map(|x| json!({"piste": x["piste"], "adresse": x["adresse"], "titre": x["titre"], "artiste": x["artiste"], "duree_ms": x["duree_ms"]})).collect()
 }
 
+/// Titres d'avant et d'après dans la file. En lecture aléatoire, l'enceinte ne dit pas ce qui vient ensuite.
+fn voisins(f: &Value, l: &Value) -> Value {
+    let piste = l["piste"].as_u64().filter(|p| *p > 0 && l["aleatoire"] != true);
+    let element = |rang: Option<u64>| {
+        let x = rang.and_then(|r| liste(f, "file").get(r as usize)).filter(|x| x["adresse"].is_string())?;
+        Some(json!({"piste": x["piste"], "adresse": x["adresse"], "titre": x["titre"], "id": x["id"]}))
+    };
+    json!({"avant": element(piste.and_then(|p| p.checked_sub(2))), "apres": element(piste)})
+}
+
 /// Les derniers titres, chacun une fois.
 fn recents(h: &Value) -> Value {
     let mut vus: Vec<i64> = vec![];
@@ -223,6 +257,16 @@ mod tests {
         assert_eq!(r(Some(3), None).unwrap(), (format!("{API}/listes/3"), json!({"action": "ajouter", "titres": [7]})));
         assert_eq!(r(None, Some(" Soir ")).unwrap(), (format!("{API}/listes"), json!({"nom": "Soir", "titres": [7]})));
         assert!([r(None, None), r(None, Some("  ")), r(Some(3), Some("Soir")), r(None, Some(&"a".repeat(101)))].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn titres_voisins() {
+        let f = json!({"file": (1..=3).map(|i| json!({"piste": i, "adresse": format!("x:{i}"), "id": if i == 3 { Value::Null } else { json!(i) }, "titre": format!("T{i}"), "duree_ms": 1})).collect::<Vec<_>>()});
+        let v = |piste: Value, aleatoire: bool| voisins(&f, &json!({"piste": piste, "aleatoire": aleatoire}));
+        assert_eq!(v(json!(2), false), json!({"avant": {"piste": 1, "adresse": "x:1", "titre": "T1", "id": 1}, "apres": {"piste": 3, "adresse": "x:3", "titre": "T3", "id": null}}));
+        assert_eq!((&v(json!(1), false)["avant"], &v(json!(3), false)["apres"]), (&Value::Null, &Value::Null), "bouts de la file");
+        let rien = json!({"avant": null, "apres": null});
+        assert_eq!((v(json!(2), true), v(Value::Null, false), v(json!(0), false)), (rien.clone(), rien.clone(), rien));
     }
 
     #[test]

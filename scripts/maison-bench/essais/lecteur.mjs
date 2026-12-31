@@ -5,13 +5,13 @@ export default async ({ amont, ouvrir, texte, assert, pause }) => {
   const parties = async (n = 1) => { await amont.arrive(n); const r = amont.recu().map(x => `${x.chemin.split('/musique/').pop()} ${x.corps}`); amont.recu().length = 0; return r; };
   const page = await ouvrir('/musique'), C = '.lecteur-carte ', b = n => `${C}button[aria-label="${n}"]`, presse = n => page.$eval(b(n), e => e.getAttribute('aria-pressed')), attendre = (s, ms = 2500) => page.waitForSelector(s, { timeout: ms }), photo = async n => { if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/${n}.png` }); };
   const cliquer = async n => { await page.click(b(n)); await pause(350); };
-  await texte(page, 'Break the Night'); await texte(page, '11 sur 100'); await pause(500); assert.deepEqual(amont.recu(), [], 'rien sans un geste'); await photo('lecteur-1440');
+  await texte(page, 'Break the Night'); await texte(page, '11 sur 100'); await texte(page, 'YouTube Music'); await attendre(b('Titre suivant : Deuxième titre')); assert.equal(await page.$('.voisin-m.avant'), null, 'premier de la file'); await pause(500); assert.deepEqual(amont.recu(), [], 'rien sans un geste'); await photo('lecteur-1440');
 
   await cliquer('Favori'); await attendre(`${b('Favori')}[aria-pressed="true"]`); assert.deepEqual(await parties(), ['titres/1/favori {"favori":true}']);
   await cliquer('Favori'); await attendre(`${b('Favori')}[aria-pressed="false"]`); assert.deepEqual(await parties(), ['titres/1/favori {"favori":false}']);
 
   // Ordre de lecture : aléatoire, puis les trois répétitions, sans changer l'autre réglage.
-  await cliquer('Lecture aléatoire'); await attendre(`${b('Lecture aléatoire')}[aria-pressed="true"]`); assert.deepEqual(await parties(), ['lecteur/mode {"aleatoire":true,"repetition":"non"}']); await pause(500);
+  await cliquer('Lecture aléatoire'); await attendre(`${b('Lecture aléatoire')}[aria-pressed="true"]`); await page.waitForFunction(() => !document.querySelector('.voisin-m')); assert.deepEqual(await parties(), ['lecteur/mode {"aleatoire":true,"repetition":"non"}']); await pause(500);
   for (const [avant, apres, mode] of [['Répétition : non', 'Répétition : toute la file', 'tout'], ['Répétition : toute la file', 'Répétition : ce titre', 'titre'], ['Répétition : ce titre', 'Répétition : non', 'non']]) { await cliquer(avant); await attendre(b(apres)); assert.deepEqual(await parties(), [`lecteur/mode {"aleatoire":true,"repetition":"${mode}"}`]); assert.equal(await presse(apres), String(mode !== 'non')); await pause(500); }
 
   // Couper le son, puis retrouver le même volume.
@@ -40,11 +40,23 @@ export default async ({ amont, ouvrir, texte, assert, pause }) => {
   await ouvrirListes(); await choisir('Dimanche matin'); await texte(page, 'Déjà dans « Dimanche matin »\\.'); await parties();
   await ouvrirListes(); await page.type('.fenetre input', 'Dimanche matin'); await page.keyboard.press('Enter'); await texte(page, 'existe déjà'); await parties(); await page.type('.fenetre input', ' 2'); await page.keyboard.press('Enter'); await texte(page, 'Ajouté à « Dimanche matin 2 »\\.'); assert.deepEqual(await parties(), ['listes {"nom":"Dimanche matin 2","titres":[3]}']); assert.equal(await page.$('.fenetre'), null);
 
+  // Voisine : un appui lance ce titre-là, pas « le suivant ». Elles reviennent avec la lecture dans l'ordre.
+  const voisine = async n => { await attendre(b(n)); const z = await page.$eval(b(n), e => { const r = e.getBoundingClientRect(); return [e.classList.contains('avant') ? r.left + 15 : r.right - 15, r.y + r.height / 2]; }); await page.mouse.click(...z); await pause(350); };
+  await cliquer('Lecture aléatoire'); await parties(); await attendre(b('Titre précédent : Break the Night')); await photo('lecteur-voisines'); await voisine('Titre suivant : Deuxième titre'); assert.deepEqual(await parties(), ['lecteur/aller {"adresse":"banc:2","piste":3}']); await texte(page, 'Deuxième titre'); await pause(600);
+
+  // Supprimer : la fenêtre dit ce qui part ; « Annuler » ne fait rien ; « Remettre » reste proposé.
+  const demander = async () => { await cliquer('Supprimer ce morceau'); await attendre('.fenetre[role="alertdialog"]'); return page.$eval('.fenetre', e => e.textContent); }, repondre = async t => { await page.click(`.fenetre .btn${t === 'Annuler' ? ':not(.danger)' : '.danger'}`); await pause(300); };
+  assert.match(await demander(), /« Deuxième titre ».*Il n’a pas de fichier.*30 jours/); await repondre('Annuler'); assert.deepEqual(amont.recu(), []);
+  await demander(); await page.keyboard.press('Enter'); await pause(300); assert.deepEqual(amont.recu(), [], 'Entrée ne supprime pas');
+  await demander(); await photo('lecteur-supprimer'); await repondre('Supprimer'); assert.deepEqual(await parties(), ['titres/2/supprimer {}']); await texte(page, '« Deuxième titre » est supprimé\\.'); await page.waitForFunction(() => document.querySelector('.titre-joue')?.textContent === 'Amarre', { timeout: 4000 }); await photo('lecteur-supprime');
+  await page.click('.avis-m .lien'); assert.deepEqual(await parties(), ['corbeille/2/remettre {}']); await texte(page, '« Deuxième titre » est remis\\.');
+  await voisine('Titre précédent : Phare'); await pause(500); await voisine('Titre précédent : Break the Night'); await page.waitForFunction(() => document.querySelector('.titre-joue')?.textContent === 'Break the Night', { timeout: 4000 }); amont.recu().length = 0; assert.match(await demander(), /Ses 2 fichiers partent à la corbeille \(nvme, data500, 40.Mo\)/); await repondre('Annuler');
+
   await cliquer('Remettre la lecture d’avant'); assert.deepEqual(await parties(), ['lecteur/restaurer {}']); await page.waitForFunction(s => !document.querySelector(s), { timeout: 3000 }, b('Remettre la lecture d’avant'));
 
   // Téléphone : tout tient dans la largeur, chaque bouton fait au moins 40 px.
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await pause(400); await photo('lecteur-390'); await page.$eval(b('Ajouter à une liste'), e => e.click()); await attendre('.fenetre.vers-liste .choix-listes'); await photo('lecteur-liste-390'); await page.keyboard.press('Escape'); await pause(300);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'débordement'); assert.ok(await page.$$eval(`${C}button`, x => x.length >= 10 && x.every(e => { const r = e.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && r.left >= 0 && r.right <= innerWidth; })));
   // Une autre source (téléphone, télévision) : ni file, ni favori, ni position.
-  Object.assign(l, { titre: null, autre: 'Radio du téléphone', piste: null, duree_ms: 0 }); amont.jouer(); await texte(page, 'Radio du téléphone'); for (const n of ['Favori', 'Ajouter à une liste', 'Lecture aléatoire']) assert.equal(await page.$eval(b(n), e => e.disabled), true, n);
+  Object.assign(l, { titre: null, autre: 'Radio du téléphone', piste: null, duree_ms: 0 }); amont.jouer(); await texte(page, 'Radio du téléphone'); for (const n of ['Favori', 'Ajouter à une liste', 'Supprimer ce morceau', 'Lecture aléatoire']) assert.equal(await page.$eval(b(n), e => e.disabled), true, n);
 };

@@ -15,12 +15,17 @@
 /* ── Musique ───────────────────────────────────────────────────────────── */
 .lecteur-carte { display: grid; gap: 22px; position: sticky; top: 24px; padding: 24px; }
 .lecteur.grand-lecteur { grid-template-columns: minmax(0, 1fr); gap: 20px; justify-items: center; }
-.grand-lecteur .pochette { width: min(100%, 320px); border-radius: 20px; } .grand-lecteur .pochette > svg { width: 88px; height: 88px; }
+.grand-lecteur .pochette { width: 100%; border-radius: 20px; } .grand-lecteur .pochette > svg { width: 30%; height: 30%; }
+/* La pochette entre ses voisines, à demi cachées derrière elle. */
+.scene-m { position: relative; width: 100%; display: grid; place-items: center; } .cadre-m { position: relative; z-index: 1; width: min(72%, 320px); } .cadre-m > .pochette { box-shadow: 0 14px 36px rgb(0 0 0 / .3); }
+.voisin-m { position: absolute; top: 50%; width: min(42%, 190px); padding: 0; border-radius: 14px; opacity: .5; transform: translateY(-50%); transition: opacity .15s; } .voisin-m .pochette { border-radius: 14px; } .voisin-m.avant { left: 0; } .voisin-m.apres { right: 0; }
+.voisin-m:hover:not(:disabled), .voisin-m:focus-visible { opacity: .85; }
+.source-m { position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: 99px; background: rgb(10 13 18 / .72); color: #fff; font-size: 12px; line-height: 18px; font-weight: 640; }
 .grand-lecteur > .col { width: 100%; text-align: center; } .titre-joue { font-size: 22px; line-height: 30px; font-weight: 640; letter-spacing: -.015em; }
 /* Commandes de la carte de lecture ; un volet prend la place de la pochette. */
 .ronds-m { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
 .lecteur-carte .btn.rond[aria-pressed="true"], .lecteur-carte .btn.rond[aria-expanded="true"] { background: var(--m-marche-fond); color: var(--m-marche-encre); border-color: transparent; } .btn.favori[aria-pressed="true"] svg { fill: currentColor; }
-.avis-m { margin: -8px 0; text-align: center; }
+.avis-m { margin: -8px 0; text-align: center; } .avis-m .lien { margin-left: 10px; min-height: 32px; font-weight: 640; color: var(--s-texte); text-decoration: underline; text-underline-offset: 3px; }
 .volet-m { width: 100%; height: min(420px, 60vh); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 20px; background: var(--s-surface-2); overflow: hidden; } .volet-m > h2, .volet-m > p { margin: 0; }
 .file-m, .texte-m, .lignes-m { flex: 1; min-height: 0; overflow-y: auto; margin: 0; scrollbar-width: thin; position: relative; }
 .file-m { list-style: none; padding: 0; } .file-m li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 12px; } .file-m li.ici { background: var(--s-surface); box-shadow: inset 3px 0 0 var(--s-texte); }
@@ -45,5 +50,5 @@
 .album .suites { padding: 8px 0 0; }
 
 @media (max-width: 1199px) { .colonnes { columns: 1; } .lecteur-carte { position: static; } }
-@media (min-width: 768px) and (max-width: 1199px) { .lecteur.grand-lecteur { grid-template-columns: 200px minmax(0, 1fr); } .grand-lecteur .pochette { width: 200px; } .grand-lecteur > .col { text-align: left; } .lecteur.grand-lecteur:has(.volet-m) { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 767px) { .btn.ouvrir { width: 44px; padding: 0; justify-content: center; } .btn.ouvrir span { display: none; } .colonnes > * { margin-bottom: 14px; } .listes-m { grid-template-columns: minmax(0, 1fr); } .albums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lecteur-carte { padding: 18px 16px; gap: 18px; } .grand-lecteur .pochette { width: min(72vw, 280px); } }
+@media (min-width: 768px) and (max-width: 1199px) { .scene-m { max-width: 480px; } }
+@media (max-width: 767px) { .btn.ouvrir { width: 44px; padding: 0; justify-content: center; } .btn.ouvrir span { display: none; } .colonnes > * { margin-bottom: 14px; } .listes-m { grid-template-columns: minmax(0, 1fr); } .albums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lecteur-carte { padding: 18px 16px; gap: 18px; } .ronds-m { gap: 8px; } .ronds-m .btn.rond { width: 46px; height: 46px; min-width: 0; } }

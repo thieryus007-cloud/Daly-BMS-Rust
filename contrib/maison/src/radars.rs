@@ -29,7 +29,8 @@ fn controler(id: &str) -> Result<(), Erreur> {
     if bon { Ok(()) } else { Err(erreur(StatusCode::NOT_FOUND, "Radar inconnu.")) }
 }
 
-fn permis(m: &Maison) -> Result<(), Erreur> {
+/// Ce qui agit hors du suivi des commandes suit le même interrupteur.
+pub(crate) fn permis(m: &Maison) -> Result<(), Erreur> {
     if m.config.commandes.actives { Ok(()) } else { Err(erreur(StatusCode::FORBIDDEN, "Les commandes ne sont pas encore en service sur ces écrans.")) }
 }
 

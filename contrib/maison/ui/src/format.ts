@@ -32,6 +32,8 @@ export const ecart = (mv: N): string => joindre(paire(mv, 0, 'mV'));
 export const courant = (a: N): string => joindre(paire(a, 1, 'A'));
 export const irradiance = (w: N): string => joindre(paire(w, 0, 'W/m²'));
 export const eclairement = (lx: N): string => joindre(paire(lx, 0, 'lx'));
+/** Taille d'un fichier : 12 Mo, 3,1 Go, 53 Go. */
+export const octets = (o: N): string => (o !== null && o !== undefined && o < 1e6 ? 'moins de 1 Mo' : o !== null && o !== undefined && o < 999.5e6 ? joindre(paire(o / 1e6, 0, 'Mo')) : joindre(paire(o === null || o === undefined ? o : o / 1e9, o !== null && o !== undefined && o < 9.95e9 ? 1 : 0, 'Go')));
 export const argent = (e: N): string => joindre(paire(e, e !== null && e !== undefined && Math.abs(e) < 9.995 ? 2 : 0, '€'));
 
 const deux = (n: number) => String(n).padStart(2, '0');

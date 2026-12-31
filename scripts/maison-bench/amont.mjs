@@ -120,7 +120,7 @@ export async function demarrer(nom, ports = PORTS) {
       Object.assign(l, { reprendre: { etat: 'lecture' }, pause: { etat: 'pause' }, volume: { volume: corps.volume }, suivant: { titre: suite, position_ms: 0, etat: 'lecture' }, precedent: { position_ms: 0 }, jouer: lance, ...effet(jeu, action, corps) }[action]);
       pilote.changer({ point: 'musique:enceinte/lecture', valeur: l.etat === 'lecture' }); pilote.changer({ point: 'musique:enceinte/volume', valeur: l.volume }); pilote.jouer();
     }, ...(['retirer', 'deplacer'].includes(action) ? [0] : [])]], // le service répond une fois la file changée
-    ...rangements(jeu),
+    ...rangements(jeu, () => pilote.jouer()),
     // Réglage d'un programme : la valeur vivante du bloc change, comme dans la page Automatismes.
     [/^\/api\/automatismes\/([\w-]+)\/consignes\/([\w-]+)$/, ([, id, bloc], { valeur }) => [`automatisme:${id}`, () => { jeu.docs.programmes[id].blocks[bloc].outputs.out.value = valeur; }, 0]],
     // La pièce d'un appareil : le document des lieux est rendu entier, et home-rules refuse une table vide (`null`) ou inconnue.

@@ -73,6 +73,9 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/automatismes/{id}/journal", get(journal::lire))
         .route("/musique/{quoi}", get(lecteur::bibliotheque))
         .route("/musique/ranger", post(lecteur::ranger))
+        .route("/musique/copies/{id}", get(lecteur::copies))
+        .route("/musique/supprimer/{id}", post(lecteur::supprimer))
+        .route("/musique/remettre/{id}", post(lecteur::remettre))
         .route("/musique/paroles/{id}", get(lecteur::paroles).post(lecteur::decaler))
         .route("/musique/pochette/{id}", get(lecteur::pochette));
     Router::new()
