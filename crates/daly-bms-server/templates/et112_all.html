@@ -6,7 +6,7 @@
 {% block content %}
 
 <div class="page-hdr">
-  <h1>⚡ Compteurs ET112</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Compteurs ET112</h1>
   <div class="page-hdr-meta">
     <span><strong style="color:var(--text)">{{ device_count }}</strong> appareil(s) configuré(s)</span>
     <span class="sep">·</span>
@@ -23,10 +23,10 @@
   <div class="bms-hdr {% if !d.connected %}bms-hdr-offline{% else if d.service_type == "pvinverter" %}bms-hdr-pv{% else if d.service_type == "heatpump" %}bms-hdr-heat{% endif %}">
     <div class="bms-hdr-left">
       <span id="state-{{ d.address }}">
-        {% if d.connected %}<span class="bms-live"><span class="live-dot"></span>LIVE</span>{% else %}<span style="font-size:0.62rem;color:var(--muted2)">○ Données absentes</span>{% endif %}
+        {% if d.connected %}<span class="bms-live"><span class="live-dot"></span>LIVE</span>{% else %}<span style="font-size:0.79rem;color:var(--muted2)">○ Données absentes</span>{% endif %}
       </span>
       <span class="bms-hdr-name">
-        {% if d.service_type == "pvinverter" %}☀{% else if d.service_type == "heatpump" %}🌡{% else %}⚡{% endif %}
+        {% if d.service_type == "pvinverter" %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#sun"/></svg>{% else if d.service_type == "heatpump" %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#thermometer"/></svg>{% else %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg>{% endif %}
         {{ d.name }}
       </span>
     </div>
@@ -62,17 +62,17 @@
   {# Énergie — toujours affichée (« --- » si aucune donnée) #}
   <div class="istrip c2">
     <div class="icell">
-      <span class="i-lbl">⬇ Importée</span>
+      <span class="i-lbl"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#arrow-down"/></svg> Importée</span>
       <span class="i-val {% if d.connected %}ok{% else %}muted{% endif %}" id="imp-{{ d.address }}">{% if d.connected %}{{ d.energy_import_kwh|f2 }} kWh{% else %}---{% endif %}</span>
     </div>
     <div class="icell">
-      <span class="i-lbl">⬆ Exportée</span>
+      <span class="i-lbl"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#arrow-up"/></svg> Exportée</span>
       <span class="i-val {% if d.connected %}blue{% else %}muted{% endif %}" id="exp-{{ d.address }}">{% if d.connected %}{{ d.energy_export_kwh|f2 }} kWh{% else %}---{% endif %}</span>
     </div>
   </div>
 
   <div style="padding:0.5rem 0.75rem;display:flex;justify-content:flex-end;border-top:1px solid var(--border);">
-    <a href="/dashboard/et112/{{ d.address }}" class="btn btn-outline" style="font-size:0.72rem;padding:0.3rem 0.7rem;">Détails →</a>
+    <a href="/dashboard/et112/{{ d.address }}" class="btn btn-outline" style="font-size:0.86rem;padding:0.3rem 0.7rem;">Détails →</a>
   </div>
 
 </div>
@@ -107,7 +107,7 @@ async function updateAll() {
     if (iv) { iv.textContent = NA; iv.className = 'kpi4-val muted'; }
     if (im) { im.textContent = NA; im.className = 'i-val muted'; }
     if (ex) { ex.textContent = NA; ex.className = 'i-val muted'; }
-    if (st) st.innerHTML = '<span style="font-size:0.62rem;color:var(--muted2)">○ Données absentes</span>';
+    if (st) st.innerHTML = '<span style="font-size:0.79rem;color:var(--muted2)">○ Données absentes</span>';
     if (card) card.style.opacity = '0.85';
   }
 

@@ -129,10 +129,10 @@
         {/each}
       </div>
       {#if !o.commandable}
-        <div class="mb-1 text-xs text-amber-600">Hors de la liste « proprietaire » : la commande sera refusée.</div>
+        <div class="mb-1 text-xs text-(--s-attention)">Hors de la liste « proprietaire » : la commande sera refusée.</div>
       {/if}
       {#if o.protege}
-        <div class="mb-1 text-xs text-amber-600">Objet protégé : jamais éteint par un automatisme.</div>
+        <div class="mb-1 text-xs text-(--s-attention)">Objet protégé : jamais éteint par un automatisme.</div>
       {/if}
     {:else}
       <div class="mb-1 text-xs text-muted-foreground">Lecture seule.</div>
@@ -211,7 +211,7 @@
           <button type="button" class="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-accent" onclick={() => (ouverts[o.id] = !ouverts[o.id])}>
             {#if ouverts[o.id]}<ChevronDown class="h-3.5 w-3.5 shrink-0" />{:else}<ChevronRight class="h-3.5 w-3.5 shrink-0" />{/if}
             <span class="truncate">{genreObjet(o.genre).icone} {o.nom}</span>
-            {#if o.etat.disponible === false}<span class="text-xs text-amber-600">indisponible</span>{/if}
+            {#if o.etat.disponible === false}<span class="text-xs text-(--s-attention)">indisponible</span>{/if}
             {#if Object.values(model.roles).includes(o.id)}<span class="ml-auto text-xs text-primary">rôle</span>{/if}
           </button>
           {#if ouverts[o.id]}

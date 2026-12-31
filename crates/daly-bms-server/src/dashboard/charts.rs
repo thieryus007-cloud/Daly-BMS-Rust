@@ -9,15 +9,16 @@
 use daly_bms_core::types::BmsSnapshot;
 use std::collections::BTreeMap;
 
-// ─── Palette couleurs (light theme) ─────────────────────────────────────────
+// ─── Couleurs : variables de la page, calculées par `teintes` (base.html) ─────
+// « /NN » : opacité en pour cent.
 const C_BG:      &str = "transparent";
-const C_MUTED:   &str = "#57606a";
-const C_GRID:    &str = "#e8ecf0";
-const C_AXIS:    &str = "#d0d7de";
-const C_BLUE:    &str = "#0969da";
-const C_GREEN:   &str = "#1a7f37";
-const C_YELLOW:  &str = "#9a6700";
-const C_RED:     &str = "#cf222e";
+const C_MUTED:   &str = "var(--muted)";
+const C_GRID:    &str = "var(--border)";
+const C_AXIS:    &str = "var(--border)";
+const C_BLUE:    &str = "var(--accent)";
+const C_GREEN:   &str = "var(--green)";
+const C_YELLOW:  &str = "var(--yellow)";
+const C_RED:     &str = "var(--red)";
 
 // =============================================================================
 // Barres — tensions des cellules (amélioré)
@@ -71,7 +72,7 @@ pub fn cell_voltages_bar(
             let label     = if is_min { "MIN" } else if is_max { "MAX" } else { "" };
             let show_lbl  = !label.is_empty();
             format!(
-                r#"{{"value":{v:.4},"itemStyle":{{"color":"{c}","borderRadius":[3,3,0,0]}},"label":{{"show":{sl},"formatter":"{lbl}","position":"top","fontSize":8,"fontWeight":"bold","color":"{c}"}}}}"#,
+                r#"{{"value":{v:.4},"itemStyle":{{"color":"{c}","borderRadius":[3,3,0,0]}},"label":{{"show":{sl},"formatter":"{lbl}","position":"top","fontSize":11,"fontWeight":"bold","color":"{c}"}}}}"#,
                 v   = v,
                 c   = color,
                 sl  = show_lbl,
@@ -99,7 +100,7 @@ pub fn cell_voltages_bar(
   "xAxis": {{
     "type":      "category",
     "data":      [{labels}],
-    "axisLabel": {{ "color": "{muted}", "fontSize": 9 }},
+    "axisLabel": {{ "color": "{muted}", "fontSize": 11 }},
     "axisLine":  {{ "lineStyle": {{ "color": "{axis}" }} }}
   }},
   "yAxis": {{
@@ -107,7 +108,7 @@ pub fn cell_voltages_bar(
     "min":       {y_min:.3},
     "max":       {y_max:.3},
     "splitNumber": 4,
-    "axisLabel": {{ "color": "{muted}", "formatter": "{{value}} V", "fontSize": 9 }},
+    "axisLabel": {{ "color": "{muted}", "formatter": "{{value}} V", "fontSize": 11 }},
     "splitLine": {{ "lineStyle": {{ "color": "{grid}", "type": "dashed" }} }}
   }},
   "series": [{{
@@ -124,7 +125,7 @@ pub fn cell_voltages_bar(
           "show": true,
           "formatter": "moy {avg:.3} V",
           "color": "{yellow}",
-          "fontSize": 9,
+          "fontSize": 11,
           "position": "insideEndTop"
         }}
       }}]
@@ -203,11 +204,11 @@ pub fn cell_boxplot(
         let is_bal = balances.get(&k).copied().unwrap_or(0) != 0;
 
         let (fill, border) = if is_min {
-            ("rgba(248,81,73,0.25)", C_RED)
+            ("var(--red)/25", C_RED)
         } else if is_max {
-            ("rgba(63,185,80,0.25)", C_GREEN)
+            ("var(--s-batterie)/25", C_GREEN)
         } else {
-            ("rgba(88,166,255,0.15)", C_BLUE)
+            ("var(--accent)/15", C_BLUE)
         };
 
         // box data avec itemStyle individuel (format! regular — pas de raw string ici)
@@ -227,7 +228,7 @@ pub fn cell_boxplot(
 
     // Série scatter (balance indicator) — toujours présente pour permettre setOption JS
     let scatter_json = format!(
-        "{{\"type\":\"scatter\",\"data\":[{data}],\"symbol\":\"diamond\",\"symbolSize\":10,\"itemStyle\":{{\"color\":\"{yellow}\"}},\"z\":10,\"label\":{{\"show\":true,\"formatter\":\"\u{26a1}\",\"position\":\"top\",\"fontSize\":10,\"color\":\"{yellow}\"}}}}",
+        "{{\"type\":\"scatter\",\"data\":[{data}],\"symbol\":\"diamond\",\"symbolSize\":10,\"itemStyle\":{{\"color\":\"{yellow}\"}},\"z\":10,\"label\":{{\"show\":true,\"formatter\":\"\u{26a1}\",\"position\":\"top\",\"fontSize\":11,\"color\":\"{yellow}\"}}}}",
         data   = bal_scatter.join(","),
         yellow = C_YELLOW,
     );
@@ -250,13 +251,13 @@ pub fn cell_boxplot(
   "xAxis": {{
     "type":      "category",
     "data":      [{labels}],
-    "axisLabel": {{ "color": "{muted}", "fontSize": 9 }},
+    "axisLabel": {{ "color": "{muted}", "fontSize": 11 }},
     "axisLine":  {{ "lineStyle": {{ "color": "{axis}" }} }}
   }},
   "yAxis": {{
     "type":      "value",
     "scale":     true,
-    "axisLabel": {{ "color": "{muted}", "formatter": "{{value}} V", "fontSize": 9 }},
+    "axisLabel": {{ "color": "{muted}", "formatter": "{{value}} V", "fontSize": 11 }},
     "splitLine": {{ "lineStyle": {{ "color": "{grid}", "type": "dashed" }} }}
   }},
   "series": [
@@ -265,13 +266,13 @@ pub fn cell_boxplot(
       "data":     [{data}],
       "boxWidth": ["20%", "45%"],
       "itemStyle": {{
-        "color":       "rgba(88,166,255,0.15)",
+        "color":       "var(--accent)/15",
         "borderColor": "{blue}",
         "borderWidth": 1.5
       }},
       "emphasis": {{
         "itemStyle": {{
-          "color":       "rgba(88,166,255,0.30)",
+          "color":       "var(--accent)/30",
           "borderColor": "{blue}",
           "borderWidth": 2
         }}
@@ -281,8 +282,8 @@ pub fn cell_boxplot(
   ]
 }}"#,
         bg      = C_BG,
-        surface = "#ffffff",
-        text    = "#1f2328",
+        surface = "var(--surface)",
+        text    = "var(--text)",
         n       = history.len(),
         labels  = labels.join(", "),
         data    = box_data.join(", "),

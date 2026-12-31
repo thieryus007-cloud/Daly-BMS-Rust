@@ -6,8 +6,8 @@
 {% block content %}
 
 <div class="page-hdr">
-  <a href="/dashboard/et112" class="btn btn-outline" style="font-size:0.75rem;padding:0.3rem 0.7rem;">← Retour</a>
-  <h1>⚡ {{ name }}</h1>
+  <a href="/dashboard/et112" class="btn btn-outline" style="font-size:0.86rem;padding:0.3rem 0.7rem;">← Retour</a>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> {{ name }}</h1>
   <span class="badge {% if connected %}ok{% else %}muted{% endif %}" id="conn-badge">
     {% if connected %}● Connecté{% else %}○ Données absentes{% endif %}
   </span>
@@ -25,7 +25,7 @@
     <span style="font-size:1.3rem">○</span>
     <div>
       <div style="font-weight:600;color:var(--text2)">Données absentes</div>
-      <div style="font-size:0.75rem;color:var(--muted)">Aucune donnée reçue pour <code>{{ addr_hex }}</code> (entrée non raccordée ou hors ligne).</div>
+      <div style="font-size:0.86rem;color:var(--muted)">Aucune donnée reçue pour <code>{{ addr_hex }}</code> (entrée non raccordée ou hors ligne).</div>
     </div>
   </div>
 </div>
@@ -35,46 +35,46 @@
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Puissance</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;
                 color:{% if !connected %}var(--muted){% else if power_w >= 0.0 %}var(--green){% else %}var(--accent){% endif %}" id="val-power">
       {% if connected %}{{ power_w|f1 }} W{% else %}---{% endif %}
     </div>
-    <div style="font-size:0.65rem;color:var(--muted);margin-top:0.2rem">
+    <div style="font-size:0.79rem;color:var(--muted);margin-top:0.2rem">
       {% if !connected %}—{% else if power_w >= 0.0 %}Import{% else %}Export{% endif %}
     </div>
   </div>
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Tension</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--accent){% else %}var(--muted){% endif %}" id="val-voltage">
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--accent){% else %}var(--muted){% endif %}" id="val-voltage">
       {% if connected %}{{ voltage_v|f1 }} V{% else %}---{% endif %}
     </div>
   </div>
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Courant</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--orange){% else %}var(--muted){% endif %}" id="val-current">
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--orange){% else %}var(--muted){% endif %}" id="val-current">
       {% if connected %}{{ current_a|f2 }} A{% else %}---{% endif %}
     </div>
   </div>
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Facteur puissance</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--text2){% else %}var(--muted){% endif %}" id="val-pf">
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--text2){% else %}var(--muted){% endif %}" id="val-pf">
       {% if connected %}{{ power_factor|f3 }}{% else %}---{% endif %}
     </div>
   </div>
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Fréquence</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--text){% else %}var(--muted){% endif %}" id="val-freq">
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--text){% else %}var(--muted){% endif %}" id="val-freq">
       {% if connected %}{{ frequency_hz|f2 }} Hz{% else %}---{% endif %}
     </div>
   </div>
 
   <div class="card card-p" style="text-align:center;">
     <div class="card-title" style="margin-bottom:0.3rem">Puiss. apparente</div>
-    <div style="font-size:2.2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:var(--muted)" id="val-apparent">
+    <div style="font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--muted)" id="val-apparent">
       {% if connected %}{{ apparent_power_va|f1 }} VA{% else %}---{% endif %}
     </div>
   </div>
@@ -84,18 +84,18 @@
 {# ─── Énergie cumulée ─────────────────────────────────────────────────── #}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.25rem;">
   <div class="card card-p">
-    <div class="card-title">⬇ Énergie importée</div>
-    <div style="font-size:2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--green){% else %}var(--muted){% endif %}" id="val-import">
+    <div class="card-title"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#arrow-down"/></svg> Énergie importée</div>
+    <div style="font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--green){% else %}var(--muted){% endif %}" id="val-import">
       {% if connected %}{{ energy_import_kwh|f3 }} kWh{% else %}---{% endif %}
     </div>
-    <div style="font-size:0.65rem;color:var(--muted);margin-top:0.4rem">{% if connected %}{{ energy_import_wh|f0 }} Wh brut cumulé{% else %}—{% endif %}</div>
+    <div style="font-size:0.79rem;color:var(--muted);margin-top:0.4rem">{% if connected %}{{ energy_import_wh|f0 }} Wh brut cumulé{% else %}—{% endif %}</div>
   </div>
   <div class="card card-p">
-    <div class="card-title">⬆ Énergie exportée</div>
-    <div style="font-size:2rem;font-weight:800;font-family:'JetBrains Mono',monospace;color:{% if connected %}var(--accent){% else %}var(--muted){% endif %}" id="val-export">
+    <div class="card-title"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#arrow-up"/></svg> Énergie exportée</div>
+    <div style="font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums;color:{% if connected %}var(--accent){% else %}var(--muted){% endif %}" id="val-export">
       {% if connected %}{{ energy_export_kwh|f3 }} kWh{% else %}---{% endif %}
     </div>
-    <div style="font-size:0.65rem;color:var(--muted);margin-top:0.4rem">{% if connected %}{{ energy_export_wh|f0 }} Wh brut cumulé{% else %}—{% endif %}</div>
+    <div style="font-size:0.79rem;color:var(--muted);margin-top:0.4rem">{% if connected %}{{ energy_export_wh|f0 }} Wh brut cumulé{% else %}—{% endif %}</div>
   </div>
 </div>
 
@@ -123,34 +123,34 @@ const ADDR = "{{ address }}";
 const chartDom = document.getElementById('chart-power');
 let myChart = null;
 if (chartDom) {
-  myChart = echarts.init(chartDom);
+  myChart = graphique(chartDom);
   myChart.setOption({
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#21262d',
-      borderColor: '#30363d',
-      textStyle: { color: '#e6edf3', fontSize: 11 },
+      backgroundColor: 'var(--surface)',
+      borderColor: 'var(--border)',
+      textStyle: { color: 'var(--text)', fontSize: 12 },
       formatter: p => p[0].name + '<br/>Puissance : <b>' + p[0].value + ' W</b>'
     },
     xAxis: {
       type: 'category', data: [],
-      axisLine: { lineStyle: { color: '#30363d' } },
-      axisLabel: { color: '#6e7681', fontSize: 10 },
+      axisLine: { lineStyle: { color: 'var(--border)' } },
+      axisLabel: { color: 'var(--muted)', fontSize: 11 },
       boundaryGap: false,
     },
     yAxis: {
       type: 'value',
       axisLine: { show: false },
-      axisLabel: { color: '#6e7681', fontSize: 10 },
-      splitLine: { lineStyle: { color: '#21262d' } },
+      axisLabel: { color: 'var(--muted)', fontSize: 11 },
+      splitLine: { lineStyle: { color: 'var(--border)/60' } },
     },
     series: [{
       name: 'Puissance', type: 'line', data: [],
       smooth: true, symbol: 'none',
-      lineStyle: { color: '#58a6ff', width: 2 },
+      lineStyle: { color: 'var(--s-maison)', width: 2 },
       areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-        colorStops: [{ offset: 0, color: 'rgba(88,166,255,0.25)' }, { offset: 1, color: 'rgba(88,166,255,0.02)' }]
+        colorStops: [{ offset: 0, color: 'var(--s-maison)/28' }, { offset: 1, color: 'var(--s-maison)/3' }]
       }},
     }],
     grid: { left: 50, right: 16, top: 16, bottom: 30 },

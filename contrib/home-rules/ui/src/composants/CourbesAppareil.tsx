@@ -8,6 +8,7 @@ import type * as echarts from 'echarts';
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { api, ErreurApi } from '../api';
+import { jeton, useSombre } from '../theme';
 import type { EvenementSocle, ExportSocle } from '../types';
 import { Graphique } from './Graphique';
 
@@ -15,7 +16,6 @@ type Serie = ExportSocle['series'][number];
 
 /** Trois premières couleurs de la palette catégorielle, validées ensemble en clair et en sombre. */
 const COULEURS = { clair: ['#257de0', '#f47230', '#00b894'], sombre: ['#338ced', '#e76624', '#00a888'] };
-const TEXTE_SECONDAIRE = { clair: '#666666', sombre: '#9c9c9c' };
 const PAR_CARTE = 3;
 const PAS_S = 60;
 
@@ -54,8 +54,7 @@ export const CourbesAppareil: React.FC<{
 }> = ({ appareil, debut, fin, jour, evenements, surInstant }) => {
   const [donnees, setDonnees] = useState<ExportSocle | null>(null);
   const [erreur, setErreur] = useState<string>();
-  const sombre = document.documentElement.dataset.theme === 'sombre';
-  const theme = sombre ? 'sombre' : 'clair';
+  const theme = useSombre() ? 'sombre' : 'clair';
 
   useEffect(() => {
     let actif = true;
@@ -87,7 +86,7 @@ export const CourbesAppareil: React.FC<{
 
   const option = (c: { unite: string; series: Serie[] }, derniere: boolean): echarts.EChartsOption => {
     const couleurs = COULEURS[theme];
-    const gris = TEXTE_SECONDAIRE[theme];
+    const gris = jeton('--s-texte-attenue');
     const etat = c.unite === '';
     const lignes = TRAITS.flatMap((x) =>
       (traits[x.type] ?? []).map((ts) => ({ xAxis: ts, lineStyle: { type: x.trait, color: gris, width: 1, opacity: 0.55 } })),

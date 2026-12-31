@@ -7,8 +7,8 @@
  * couleur est réservée aux écarts (alarmes par priorité, qualité de donnée dégradée). Une
  * même couleur a partout le même sens.
  *
- * Thème clair par défaut ; sombre avec <html class="dark"> (daly-bms-server) ou
- * <html data-theme="sombre"> (home-rules).
+ * Thème clair par défaut ; sombre avec <html class="dark"> ou <html data-theme="sombre">, posés par
+ * /socle/theme.js.
  */
 :root {
   /* Surfaces et texte */
@@ -41,18 +41,24 @@
   --s-qualite-perimee: #c98a12;
   --s-qualite-absente: #9aa3ae;
 
-  /* Niveaux de navigation ISA-101 */
-  --s-niveau-1: #2a5fb8;
-  --s-niveau-2: #4b6584;
-  --s-niveau-3: #5f6f82;
-  --s-niveau-4: #7a6a55;
+  /* Textes d'état (contraste d'au moins 4,5 sur les surfaces) */
+  --s-bon: #0a7d5a;
+  --s-attention: #8a6100;
+  --s-fond-bon: #e3f4ee;
+  --s-fond-attention: #fbf1d5;
+  --s-fond-critique: #fbe6e6;
+  --s-fond-accent: #e6eefa;
 
-  /* Barre de navigation commune (toujours sombre, quel que soit le thème de la page) */
-  --s-barre-fond: #1d2430;
-  --s-barre-texte: #d7dde6;
-  --s-barre-attenue: #8f9aab;
-  --s-barre-survol: #2b3442;
-  --s-barre-actif: #3a4658;
+  /* En marche, choisi, action principale */
+  --s-marche-fond: #1c2430;
+  --s-marche-encre: #ffffff;
+
+  /* Couleurs des grandeurs : les mêmes que dans l'application de la maison */
+  --s-solaire: #f2a600;
+  --s-batterie: #00b894;
+  --s-maison: #257de0;
+  --s-eau: #f47230;
+  --s-clim: #6a4ce2;
 
   /* Formes et rythme */
   --s-rayon: 8px;
@@ -62,6 +68,11 @@
   --s-espace-3: 12px;
   --s-espace-4: 16px;
   --s-ombre: 0 1px 3px rgba(20, 28, 40, 0.08), 0 4px 14px rgba(20, 28, 40, 0.06);
+  --s-rayon-carte: 20px;
+  --s-rayon-tuile: 16px;
+  --s-rayon-bouton: 12px;
+  --s-ombre-carte: 0 1px 2px rgb(28 36 48 / 0.05), 0 6px 20px -12px rgb(28 36 48 / 0.18);
+  --s-ombre-feuille: 0 24px 64px -16px rgb(28 36 48 / 0.38);
 
   /* Typographie : Inter, la police de l'interface de daly-bms-server (servie localement par
      les deux services, voir @font-face plus bas) ; chiffres tabulaires pour les valeurs. */
@@ -93,12 +104,27 @@ html[data-theme="sombre"] {
   --s-qualite-prevue: #a896d8;
   --s-qualite-perimee: #e0a63a;
   --s-qualite-absente: #6e7886;
+  --s-bon: #3ecf9f;
+  --s-attention: #f5c542;
+  --s-fond-bon: #17332c;
+  --s-fond-attention: #3a3017;
+  --s-fond-critique: #3f2226;
+  --s-fond-accent: #1f2f49;
+  --s-marche-fond: #e3e8ee;
+  --s-marche-encre: #12161c;
+  --s-solaire: #d28e05;
+  --s-batterie: #00a888;
+  --s-maison: #338ced;
+  --s-eau: #e76624;
+  --s-clim: #9887ef;
   --s-ombre: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3);
+  --s-ombre-carte: 0 0 0 1px rgb(255 255 255 / 0.03);
+  --s-ombre-feuille: 0 24px 64px -8px rgb(0 0 0 / 0.7);
 }
 
 /* Inter 5.3.2 (sous-ensemble latin, graisses 100 à 900), SIL Open Font License 1.1
    (Inter-OFL.txt) : servie par daly-bms-server et home-rules sous /socle/inter.woff2, sans
-   accès à Internet. Chargée seulement quand un élément l'utilise (barre de navigation). */
+   accès à Internet. */
 @font-face {
   font-family: "Socle Inter";
   font-style: normal;

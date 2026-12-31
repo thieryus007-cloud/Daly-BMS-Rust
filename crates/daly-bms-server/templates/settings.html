@@ -6,86 +6,87 @@
 {% block content %}
 <style>
   .pb-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.75rem; }
-  .pb-head h1 { font-size:1.25rem; margin:0; }
-  .pb-pwd { display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--muted); }
-  .pb-pwd input { width:9rem; padding:0.25rem 0.4rem; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text); }
-  .pb-banner { font-size:0.75rem; padding:0.45rem 0.7rem; border-radius:4px; margin-bottom:0.75rem; }
-  .pb-banner.off { background:rgba(207,34,46,0.08); color:var(--red); border:1px solid rgba(207,34,46,0.25); }
-  .pb-banner.on  { background:rgba(26,127,55,0.08); color:var(--green); border:1px solid rgba(26,127,55,0.25); }
+  .pb-head h1 { display:none; }
+  .pb-pwd { display:flex; align-items:center; gap:0.5rem; font-size:0.86rem; color:var(--muted); }
+  .pb-pwd input { width:11rem; min-height:36px; padding:0 12px; border:1px solid var(--border); border-radius:11px; background:var(--surface); color:var(--text); font:inherit; font-size:14px; }
+  .pb-banner { font-size:13px; line-height:20px; padding:10px 16px; border-radius:14px; margin-bottom:18px; }
+  .pb-banner.off { background:var(--s-fond-critique); color:var(--red); }
+  .pb-banner.on  { background:var(--s-fond-bon); color:var(--green); }
 
-  .pb-tabs { display:flex; gap:0.25rem; border-bottom:2px solid var(--border); }
-  .pb-tab { padding:0.5rem 1.1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0; background:var(--surface2); color:var(--muted); font-weight:600; font-size:0.85rem; }
-  .pb-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
 
-  .pb-shell { display:grid; grid-template-columns:170px 1fr 120px; min-height:560px; border:1px solid var(--border); border-top:none; background:var(--surface); }
-  .pb-menu { border-right:1px solid var(--border); padding:0.5rem 0; display:flex; flex-direction:column; }
-  .pb-menu button { display:flex; align-items:center; gap:0.55rem; text-align:left; padding:0.65rem 0.8rem; border:none; background:none; color:var(--text); cursor:pointer; font-size:0.8rem; }
+
+
+
+  @media (max-width:900px) { .pb-shell { grid-template-columns:minmax(0,1fr) !important; } .pb-menu, .pb-actions { flex-direction:row !important; flex-wrap:wrap; border:0 !important; } .pb-actions button { flex:1 1 130px; } .pb-grid { grid-template-columns:minmax(0,1fr) !important; } .mon-top, .mon-bottom, .eng { grid-template-columns:minmax(0,1fr) !important; } .mon-tiles { grid-template-columns:repeat(2,1fr) !important; } .cells { grid-template-columns:3.5rem repeat(5,1fr) !important; } }
+  .pb-shell { display:grid; grid-template-columns:200px minmax(0,1fr) 130px; min-height:560px; background:var(--surface); border-radius:var(--radius) var(--radius) 0 0; box-shadow:var(--shadow); overflow:hidden; }
+  .pb-menu { border-right:1px solid var(--border); padding:12px 10px; display:flex; flex-direction:column; gap:4px; }
+  .pb-menu button { display:flex; align-items:center; gap:10px; text-align:left; min-height:42px; padding:0 12px; border:none; border-radius:11px; background:none; color:var(--text2); cursor:pointer; font:inherit; font-size:13px; font-weight:550; }
   .pb-menu button .ic { font-size:1.15rem; width:1.4rem; text-align:center; }
-  .pb-menu button.active { background:#f5c400; color:#1b1b1b; font-weight:700; }
+  .pb-menu button.active { background:var(--plein); color:var(--sur-plein); font-weight:650; }
   .pb-main { padding:0.75rem 1rem; overflow:auto; }
-  .pb-actions { border-left:1px solid var(--border); padding:0.6rem 0.5rem; display:flex; flex-direction:column; gap:0.6rem; }
-  .pb-actions button { display:flex; flex-direction:column; align-items:center; gap:0.2rem; padding:0.6rem 0.3rem; border:1px solid var(--border); border-radius:6px; background:var(--surface2); color:var(--text); cursor:pointer; font-size:0.72rem; }
+  .pb-actions { border-left:1px solid var(--border); padding:12px 10px; display:flex; flex-direction:column; gap:10px; }
+  .pb-actions button { display:flex; flex-direction:column; align-items:center; gap:4px; padding:12px 6px; border:1px solid var(--border); border-radius:14px; background:var(--surface2); color:var(--text2); cursor:pointer; font:inherit; font-size:12px; font-weight:550; }
   .pb-actions button .ic { font-size:1.4rem; }
   .pb-actions button:disabled { opacity:0.45; cursor:not-allowed; }
 
   .pb-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:0.4rem 1.6rem; }
   .pb-group { margin-bottom:0.9rem; }
-  .pb-group h3 { text-align:center; font-size:0.85rem; font-weight:600; margin:0.4rem 0 0.35rem; }
-  .pb-row { display:grid; grid-template-columns:minmax(150px,1.5fr) minmax(70px,0.8fr) 2.6rem minmax(90px,1fr) 4.4rem; align-items:center; gap:0.4rem; padding:0.16rem 0; border-bottom:1px solid var(--surface2); font-size:0.76rem; }
-  .pb-row .cur { color:#1a9c3e; font-family:monospace; font-weight:600; text-align:right; }
-  .pb-row .unit { color:var(--muted); font-size:0.7rem; }
-  .pb-row input, .pb-row select { width:100%; padding:0.18rem 0.35rem; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:monospace; font-size:0.76rem; }
-  .pb-row input.changed, .pb-row select.changed { border-color:#f5c400; background:rgba(245,196,0,0.12); }
-  .pb-row .set { background:#f5c400; color:#1b1b1b; border:none; border-radius:3px; padding:0.22rem 0; cursor:pointer; font-weight:600; font-size:0.72rem; }
+  .pb-group h3 { text-align:center; font-size:0.96rem; font-weight:600; margin:0.4rem 0 0.35rem; }
+  .pb-row { display:grid; grid-template-columns:minmax(150px,1.5fr) minmax(70px,0.8fr) 2.6rem minmax(90px,1fr) 4.4rem; align-items:center; gap:0.4rem; padding:0.16rem 0; border-bottom:1px solid var(--surface2); font-size:0.93rem; }
+  .pb-row .cur { color:var(--green); font-variant-numeric:tabular-nums; font-weight:600; text-align:right; }
+  .pb-row .unit { color:var(--muted); font-size:0.86rem; }
+  .pb-row input, .pb-row select { width:100%; min-height:30px; padding:0 9px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); font:inherit; font-variant-numeric:tabular-nums; font-size:13px; }
+  .pb-row input.changed, .pb-row select.changed { border-color:var(--s-alarme-moyenne); background:var(--s-fond-attention); }
+  .pb-row .set { min-height:30px; background:var(--plein); color:var(--sur-plein); border:none; border-radius:9px; padding:0; cursor:pointer; font:inherit; font-weight:600; font-size:12px; }
   .pb-row .set:disabled { background:var(--surface2); color:var(--muted); cursor:not-allowed; }
-  .pb-row.locked .lbl::after { content:" 🔒"; }
-  .pb-row .res { grid-column:1 / -1; font-size:0.7rem; }
+  .pb-row.locked .lbl::after { content:" (verrouillé)"; color:var(--muted); }
+  .pb-row .res { grid-column:1 / -1; font-size:0.86rem; }
   .pb-row .res.ok { color:var(--green); }
   .pb-row .res.err { color:var(--red); }
-  .pb-note { font-size:0.72rem; color:var(--muted); margin:0.4rem 0; }
-  .pb-loading { color:var(--muted); font-size:0.8rem; padding:1rem 0; }
-  .pb-error { color:var(--red); font-size:0.8rem; padding:0.5rem 0; }
+  .pb-note { font-size:0.86rem; color:var(--muted); margin:0.4rem 0; }
+  .pb-loading { color:var(--muted); font-size:0.93rem; padding:1rem 0; }
+  .pb-error { color:var(--red); font-size:0.93rem; padding:0.5rem 0; }
 
   /* ── Surveillance ── */
   .mon-top { display:grid; grid-template-columns:2fr 1.2fr; gap:1rem; }
   .mon-tiles { display:grid; grid-template-columns:repeat(4, 1fr); gap:0.6rem 1rem; }
   .tile { display:flex; align-items:center; gap:0.55rem; }
-  .tile .ic { width:2.5rem; height:2.5rem; border:2px solid var(--text); border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1rem; }
-  .tile .t { font-size:0.7rem; color:var(--muted); }
-  .tile .v { font-size:1rem; font-weight:700; color:#1a9c3e; }
-  .mon-status { display:grid; grid-template-columns:repeat(3, auto); gap:0 1.4rem; font-size:0.72rem; align-content:start; }
+  .tile .ic { width:2.5rem; height:2.5rem; background:var(--surface3); border-radius:12px; display:flex; align-items:center; justify-content:center; font-weight:650; font-size:15px; color:var(--text2); }
+  .tile .t { font-size:0.86rem; color:var(--muted); }
+  .tile .v { font-size:1rem; font-weight:700; color:var(--green); }
+  .mon-status { display:grid; grid-template-columns:repeat(3, auto); gap:0 1.4rem; font-size:0.86rem; align-content:start; }
   .mon-col { display:grid; grid-template-columns:auto auto; gap:0.2rem 0.5rem; align-content:start; }
   .mon-status .k { color:var(--muted); text-align:right; }
-  .mon-status .v { color:#1a9c3e; font-weight:600; }
-  .mon-status .v.on { color:#d29922; }
+  .mon-status .v { color:var(--green); font-weight:600; }
+  .mon-status .v.on { color:var(--yellow); }
   .mon-sec { margin-top:0.9rem; border-top:1px solid var(--border); padding-top:0.6rem; }
-  .mon-sec h3 { text-align:center; font-size:0.8rem; margin:0 0 0.4rem; color:var(--muted); font-weight:600; }
-  .cells { display:grid; grid-template-columns:3.5rem repeat(10, 1fr); gap:0.25rem 0.4rem; font-size:0.74rem; font-family:monospace; }
+  .mon-sec h3 { text-align:center; font-size:0.93rem; margin:0 0 0.4rem; color:var(--muted); font-weight:600; }
+  .cells { display:grid; grid-template-columns:3.5rem repeat(10, 1fr); gap:0.25rem 0.4rem; font-size:0.86rem; font-variant-numeric:tabular-nums; }
   .cells .rk { color:var(--muted); }
-  .cells .c { color:#1a9c3e; }
-  .cells .c.max { color:#1f6feb; font-weight:700; }
-  .cells .c.min { color:#d29922; font-weight:700; }
+  .cells .c { color:var(--green); }
+  .cells .c.max { color:var(--accent); font-weight:700; }
+  .cells .c.min { color:var(--yellow); font-weight:700; }
   .cells .c.bal { text-decoration:underline; }
   .mon-bottom { display:grid; grid-template-columns:1.3fr 1.6fr 1fr; gap:1rem; }
-  .alarm-list { font-size:0.74rem; }
+  .alarm-list { font-size:0.86rem; }
   .alarm-list .a { padding:0.12rem 0; }
   .alarm-list .a.state { color:var(--muted); }
   .alarm-list .a.fault { color:var(--red); }
-  .kv { display:grid; grid-template-columns:auto auto auto auto; gap:0.15rem 0.6rem; font-size:0.74rem; }
+  .kv { display:grid; grid-template-columns:auto auto auto auto; gap:0.15rem 0.6rem; font-size:0.86rem; }
   .kv .k { color:var(--muted); text-align:right; }
-  .kv .v { color:#1a9c3e; font-weight:600; }
-  .pb-footer { display:flex; gap:2rem; flex-wrap:wrap; font-size:0.72rem; color:var(--muted); border:1px solid var(--border); border-top:none; padding:0.35rem 0.8rem; background:var(--surface2); }
+  .kv .v { color:var(--green); font-weight:600; }
+  .pb-footer { display:flex; gap:4px 2rem; flex-wrap:wrap; font-size:12px; line-height:18px; color:var(--muted); border-top:1px solid var(--border); border-radius:0 0 var(--radius) var(--radius); padding:10px 20px; background:var(--surface2); box-shadow:var(--shadow); }
 
   /* ── Ingénierie ── */
   .eng { display:grid; grid-template-columns:1fr 1.3fr; gap:1.2rem; }
   .cmds { display:grid; grid-template-columns:1fr 1fr; gap:0.45rem 0.8rem; max-width:440px; margin:0 auto; }
-  .cmds button { padding:0.35rem 0.4rem; border:1px solid var(--border); border-radius:3px; background:var(--surface2); color:var(--text); cursor:pointer; font-size:0.75rem; }
+  .cmds button { min-height:36px; padding:4px 10px; border:1px solid var(--border); border-radius:11px; background:var(--surface2); color:var(--text2); cursor:pointer; font:inherit; font-size:12px; font-weight:550; }
   .cmds button:disabled { opacity:0.45; cursor:not-allowed; }
-  .cmd-res { font-size:0.72rem; min-height:1.1em; text-align:center; margin-top:0.4rem; }
+  .cmd-res { font-size:0.86rem; min-height:1.1em; text-align:center; margin-top:0.4rem; }
 </style>
 
 <div class="pb-head">
-  <h1>⚙️ Paramétrages BMS</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#settings"/></svg> Paramétrages BMS</h1>
   <label class="pb-pwd">Mot de passe d'écriture
     <input type="password" id="pb-password" autocomplete="off" placeholder="mot de passe Daly">
   </label>
@@ -97,23 +98,23 @@
 {% else %}
 <div class="pb-tabs" id="pb-tabs">
   {% for bms in bms_list %}
-  <div class="pb-tab" data-addr="{{ bms.address }}" onclick="pbSelectBms({{ bms.address }})">🔋 {{ bms.name }}</div>
+  <div class="pb-tab" data-addr="{{ bms.address }}" onclick="pbSelectBms({{ bms.address }})"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#battery-charging"/></svg> {{ bms.name }}</div>
   {% endfor %}
 </div>
 <div class="pb-shell">
   <nav class="pb-menu" id="pb-menu">
-    <button data-screen="monitoring" onclick="pbSelectScreen('monitoring')"><span class="ic">📊</span>Surveillance des données</button>
-    <button data-screen="active_balancing" onclick="pbSelectScreen('active_balancing')"><span class="ic">⚖️</span>Équilibrage actif</button>
-    <button data-screen="parameter_rw" onclick="pbSelectScreen('parameter_rw')"><span class="ic">🎚️</span>Paramètres</button>
-    <button data-screen="manufacturing" onclick="pbSelectScreen('manufacturing')"><span class="ic">🏭</span>Fabrication</button>
-    <button data-screen="engineering" onclick="pbSelectScreen('engineering')"><span class="ic">🔧</span>Ingénierie</button>
+    <button data-screen="monitoring" onclick="pbSelectScreen('monitoring')"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#chart-column"/></svg></span>Surveillance des données</button>
+    <button data-screen="active_balancing" onclick="pbSelectScreen('active_balancing')"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#scale"/></svg></span>Équilibrage actif</button>
+    <button data-screen="parameter_rw" onclick="pbSelectScreen('parameter_rw')"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#sliders-horizontal"/></svg></span>Paramètres</button>
+    <button data-screen="manufacturing" onclick="pbSelectScreen('manufacturing')"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#factory"/></svg></span>Fabrication</button>
+    <button data-screen="engineering" onclick="pbSelectScreen('engineering')"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#wrench"/></svg></span>Ingénierie</button>
   </nav>
   <main class="pb-main" id="pb-main"></main>
   <aside class="pb-actions">
-    <button id="act-read" onclick="pbReadAll(true)"><span class="ic">🔍</span>Tout lire</button>
-    <button id="act-write" onclick="pbWriteChanged()"><span class="ic">✏️</span>Écrire les modifications</button>
-    <button id="act-load" onclick="document.getElementById('pb-file').click()"><span class="ic">📂</span>Charger un fichier</button>
-    <button id="act-save" onclick="pbSaveFile()"><span class="ic">💾</span>Enregistrer le fichier</button>
+    <button id="act-read" onclick="pbReadAll(true)"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#search"/></svg></span>Tout lire</button>
+    <button id="act-write" onclick="pbWriteChanged()"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#pencil"/></svg></span>Écrire les modifications</button>
+    <button id="act-load" onclick="document.getElementById('pb-file').click()"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#folder-open"/></svg></span>Charger un fichier</button>
+    <button id="act-save" onclick="pbSaveFile()"><span class="ic"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#save"/></svg></span>Enregistrer le fichier</button>
     <input type="file" id="pb-file" accept=".json,application/json" style="display:none" onchange="pbLoadFile(this)">
   </aside>
 </div>
@@ -430,9 +431,9 @@ function monitoringHtml() {
   const power = l.power_w === null ? '—' : (l.power_w / 1000).toFixed(3) + ' kW';
   let html = '<div class="mon-top"><div class="mon-tiles">'
     + tile('V', 'Tension totale', fmtVal(l.voltage) + ' V') + tile('%', 'SOC', fmtVal(l.soc) + ' %')
-    + tile('⚡', 'MOS charge', onOff(l.chg_mos)) + tile('W', 'Puissance', power)
-    + tile('A', 'Courant', fmtVal(l.current) + ' A') + tile('♥', 'SOH', fmtVal(l.soh) + ' %')
-    + tile('⚡', 'MOS décharge', onOff(l.dsg_mos)) + tile('∿', 'Vie', fmtVal(l.life))
+    + tile(ico('zap'), 'MOS charge', onOff(l.chg_mos)) + tile('W', 'Puissance', power)
+    + tile('A', 'Courant', fmtVal(l.current) + ' A') + tile(ico('heart'), 'SOH', fmtVal(l.soh) + ' %')
+    + tile(ico('zap'), 'MOS décharge', onOff(l.dsg_mos)) + tile('∿', 'Vie', fmtVal(l.life))
     + '</div><div class="mon-status">';
   const col = function(rows) {
     return '<div class="mon-col">' + rows.map(function(r) {
@@ -473,7 +474,7 @@ function monitoringHtml() {
   }
   html += '</div></div>';
   // Alarmes, extrêmes
-  html += '<div class="mon-sec mon-bottom"><div><h3>⚠ Liste des alarmes</h3><div class="alarm-list">';
+  html += '<div class="mon-sec mon-bottom"><div><h3>' + ico('triangle-alert') + ' Liste des alarmes</h3><div class="alarm-list">';
   if (!l.alarms.length) html += '<div class="a state">Aucune alarme</div>';
   l.alarms.forEach(function(a) {
     html += '<div class="a ' + (a.IsState ? 'state' : 'fault') + '">' + esc(a.Label) + (a.Level ? ' — niveau ' + a.Level : '') + '</div>';
@@ -501,7 +502,7 @@ function monitoringHtml() {
 
 function activeBalanceHeadHtml() {
   return '<div class="mon-tiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:0.8rem">'
-    + '<div class="tile"><div class="ic">⚖</div><div><div class="t">État de l\'équilibrage actif</div><div class="v" id="ab-state">—</div></div></div>'
+    + '<div class="tile"><div class="ic">' + ico('scale') + '</div><div><div class="t">État de l\'équilibrage actif</div><div class="v" id="ab-state">—</div></div></div>'
     + '<div class="tile"><div class="ic">A</div><div><div class="t">Courant d\'équilibrage</div><div class="v" id="ab-current">—</div></div></div>'
     + '<div class="tile"><div class="ic">⌖</div><div><div class="t">Cellules en équilibrage</div><div class="v" id="ab-cells">—</div></div></div>'
     + '</div><p class="pb-note">Version du module : <b id="ab-version">—</b></p>';
@@ -521,7 +522,7 @@ function engineeringHeadHtml() {
   PB.catalog.commands.forEach(function(c) {
     cmds += '<button ' + (PB.catalog.write_enabled ? '' : 'disabled') + ' onclick="pbCommand(\'' + c.key + '\')">' + esc(c.label) + '</button>';
   });
-  cmds += '<button disabled title="Jamais exposé">Calibration du courant 1 🔒</button><button disabled title="Jamais exposé">Calibration du courant 2 🔒</button>';
+  cmds += '<button disabled title="Jamais exposé">Calibration du courant 1 ' + ico('lock') + '</button><button disabled title="Jamais exposé">Calibration du courant 2 ' + ico('lock') + '</button>';
   return '<div class="eng"><div><h3 style="text-align:center;font-size:0.9rem">Données de mise au point</h3><div class="kv" id="eng-debug" style="grid-template-columns:auto auto auto auto"></div>'
     + '<p class="pb-note">Courant de calibration, offset, facteur et convertisseur de l\'AFE : non transmis par les cartes DL-WNT.</p></div>'
     + '<div><h3 style="text-align:center;font-size:0.9rem">Commandes BMS</h3><div class="cmds">' + cmds + '</div><div class="cmd-res" id="cmd-res"></div></div></div>'

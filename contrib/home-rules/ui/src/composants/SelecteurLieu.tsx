@@ -30,7 +30,7 @@ export const SelecteurLieu: React.FC<Props> = ({ lieux, value, onChange, etages,
     const sans = lieux.zones.filter((x) => !x.etage && x.genre === 'piece');
     if (sans.length) groupes.push({ label: 'Sans étage', options: sans.map((x) => ({ value: x.id, label: x.nom })) });
     const ext = lieux.zones.filter((x) => x.genre === 'exterieur');
-    if (ext.length) groupes.push({ label: 'Extérieurs', options: ext.map((x) => ({ value: x.id, label: `🌳 ${x.nom}` })) });
+    if (ext.length) groupes.push({ label: 'Extérieurs', options: ext.map((x) => ({ value: x.id, label: x.nom })) });
     return groupes;
   }, [lieux, etages]);
 

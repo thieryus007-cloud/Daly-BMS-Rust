@@ -18,9 +18,10 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 
 import { aller } from '../App';
+import { AvecGenre, Icone } from '../composants/Icone';
 import { useCatalogue } from '../contexte';
 import { resumeEtat } from '../etat';
-import { egaux, genre, idLibre, json, slug } from '../outils';
+import { egaux, idLibre, json, slug } from '../outils';
 import type { Etage, Lieux, Objet, Zone } from '../types';
 
 /** Les nouveaux lieux portent un identifiant provisoire, remplacé à l'enregistrement par un
@@ -108,7 +109,7 @@ const LigneZone: React.FC<{
 const PuceObjet: React.FC<{ o: Objet | undefined; id: string }> = ({ o, id }) => (
   <Tooltip title={o ? `${o.id} · ${resumeEtat(o) || 'pas de valeur'} — ouvrir la fiche` : 'absent du catalogue'}>
     <Tag className="hr-puce hr-puce--lien" onClick={() => aller(`#/appareils?appareil=${encodeURIComponent(id)}`)}>
-      {o ? `${genre(o.genre).icone} ${o.nom}` : id}
+      {o ? <AvecGenre g={o.genre}>{o.nom}</AvecGenre> : id}
     </Tag>
   </Tooltip>
 );
@@ -169,8 +170,7 @@ export const PageLieux: React.FC = () => {
     return (
       <div key={z.id} className="hr-lieu-zone">
         <Typography.Text strong>
-          {z.genre === 'exterieur' ? '🌳 ' : ''}
-          {z.nom || '(sans nom)'}
+          {z.genre === 'exterieur' && <Icone nom="tree-pine" />} {z.nom || '(sans nom)'}
         </Typography.Text>
         <div>
           {liste.length ? (

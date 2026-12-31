@@ -112,6 +112,13 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(fs.readFileSync(htmlPath));
   }
+  // Habillage et menu communs, lus dans le dépôt.
+  if (req.method === 'GET' && p.startsWith('/socle/')) {
+    const f = new URL('../../crates/socle/interface/' + p.split('/').pop(), import.meta.url);
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': { css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', woff2: 'font/woff2' }[p.split('.').pop()] });
+    return res.end(fs.readFileSync(f));
+  }
   if (p === '/__reset') { reset(); return send(res, 200, { ok: true }); }
   if (p === '/__posts') return send(res, 200, posts);
   if (p === '/__press') {

@@ -23,6 +23,7 @@
   import PanneauObjets from '../components/PanneauObjets.svelte';
   import ListeChoix from '../components/ListeChoix.svelte';
   import { catalogue } from '#lib/objets.svelte.js';
+  import { theme } from '#lib/theme.svelte.js';
 
   import { blockInstance, cloneWidget } from '#lib/Block.js';
   import { initialiser, nouvelId, pauserDirect, useEngine } from '#lib/Engine.js';
@@ -425,7 +426,7 @@
 </svelte:head>
 
 {#if erreur}
-  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] items-center justify-center p-6">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px)-var(--socle-bas-h,0px))] items-center justify-center p-6">
     <div class="max-w-lg rounded-lg border p-6 shadow">
       <h1 class="mb-2 text-lg font-semibold">Programme indisponible</h1>
       <p class="mb-4 text-sm text-muted-foreground">{erreur}</p>
@@ -433,7 +434,7 @@
     </div>
   </div>
 {:else if pret && !id}
-  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] items-center justify-center p-6">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px)-var(--socle-bas-h,0px))] items-center justify-center p-6">
     <div class="w-full max-w-lg rounded-lg border p-6 shadow">
       <h1 class="mb-4 text-lg font-semibold">Programmes</h1>
       {#if programmes && programmes.length}
@@ -454,12 +455,13 @@
     </div>
   </div>
 {:else}
-  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px))] w-dvw overflow-hidden">
+  <div class="flex h-[calc(100dvh-var(--socle-barre-h,0px)-var(--socle-bas-h,0px))] w-full overflow-hidden">
     <div class="relative flex-1">
       <SvelteFlow
         bind:nodes={model.nodes}
         bind:edges={model.edges}
         {nodeTypes}
+        colorMode={theme.sombre ? 'dark' : 'light'}
         defaultEdgeOptions={{ type: 'smoothstep' }}
         minZoom={0.2}
         maxZoom={4}
@@ -492,8 +494,9 @@
         }}
       >
         <Background patternColor="#aaa" gap={8} />
-        <Controls />
-        <MiniMap class="hidden sm:block" />
+        <!-- Au-dessus de la barre d'outils, qui occupe le bas de la page. -->
+        <Controls class="mb-22! max-sm:mb-36!" />
+        <MiniMap class="mb-22! hidden sm:block" />
         <FitView trigger={fitTrigger} />
         <Panel position="top-left">
           <div class="rounded-lg border bg-background/90 px-3 py-2 shadow-sm">
@@ -502,13 +505,13 @@
               {id} · {original?.santuario.etat ?? ''}
             </div>
             {#if modifie}
-              <div class="mt-1 text-xs font-medium text-amber-600">● Modifications non enregistrées</div>
+              <div class="mt-1 text-xs font-medium text-(--s-attention)">● Modifications non enregistrées</div>
             {/if}
           </div>
         </Panel>
         {#if versionVue}
           <Panel position="top-center">
-            <div class="flex items-center gap-3 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm shadow-sm dark:bg-amber-950">
+            <div class="flex items-center gap-3 rounded-lg border border-(--s-attention) bg-(--s-fond-attention) px-3 py-2 text-sm shadow-sm">
               <span>
                 Version {versionVue.id} du {date.format(new Date(versionVue.ts))} — lecture seule
               </span>

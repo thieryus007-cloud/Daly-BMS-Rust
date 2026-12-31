@@ -5,15 +5,15 @@
 {% block content %}
 <style>
   .ts-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:1.4rem; align-items:start; }
-  .ts-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:1rem; }
+  .ts-card { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px 20px; }
   .ts-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:.8rem; }
-  .ts-name { font-size:1.1rem; font-weight:700; color:var(--text); letter-spacing:.01em; }
-  .ts-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; }
-  .ts-on  { background:rgba(22,163,74,.15); color:var(--green); }
-  .ts-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .ts-name { font-size:15px; line-height:20px; font-weight:650; color:var(--text); }
+  .ts-badge { font-size:0.86rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; }
+  .ts-on  { background:var(--s-fond-bon); color:var(--green); }
+  .ts-off { background:var(--s-fond-critique); color:var(--red); }
   .ts-unk { background:var(--surface3); color:var(--muted); }
-  .ts-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
-  .ts-msg { font-size:.76rem; margin-top:.6rem; min-height:1.1em; text-align:center; }
+  .ts-warn { background:var(--s-fond-attention); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:0.93rem; margin-bottom:.7rem; }
+  .ts-msg { font-size:0.93rem; margin-top:.6rem; min-height:1.1em; text-align:center; }
   .ts-msg.ok { color:var(--green); } .ts-msg.err { color:var(--red); }
 
   /* ---- Boîtier télécommande ---- */
@@ -72,54 +72,52 @@
   .rc-lbl { text-align:center; font-size:.55rem; font-weight:800; letter-spacing:.14em; color:#8a919c; margin-top:12px; }
 
   /* ---- Volets repliables ---- */
-  .ts-more { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.6rem; font-size:.8rem; color:var(--muted); }
+  .ts-more { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.6rem; font-size:0.93rem; color:var(--muted); }
   .ts-more summary { cursor:pointer; font-weight:600; color:var(--text2); list-style:none; }
   .ts-more summary::before { content:'▸ '; } .ts-more[open] summary::before { content:'▾ '; }
-  .ts-row { display:grid; grid-template-columns:110px 1fr; gap:.4rem .6rem; align-items:center; margin:.4rem 0; font-size:.82rem; }
+  .ts-row { display:grid; grid-template-columns:110px 1fr; gap:.4rem .6rem; align-items:center; margin:.4rem 0; font-size:0.93rem; }
   .ts-row label { color:var(--muted); font-weight:500; }
-  .ts-row select { padding:.3rem .45rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.82rem; }
-  .ts-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
-  .ts-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .ts-btn.danger  { background:var(--red); border-color:var(--red); color:#fff; }
+  .ts-row select { padding:.3rem .45rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:0.93rem; }
+  .ts-btn { min-height:34px; padding:0 14px; border-radius:11px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
+  .ts-btn.primary { background:var(--plein); border-color:var(--plein); color:var(--sur-plein); }
+  .ts-btn.danger  { background:var(--surface); border-color:color-mix(in srgb,var(--red) 45%,var(--border)); color:var(--red); }
   .ts-btn:disabled { opacity:.5; cursor:not-allowed; }
   .ts-actions { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.6rem; }
-  .ts-meta { line-height:1.6; font-size:.74rem; margin-top:.4rem; }
-  .ts-meta code { font-family:'JetBrains Mono',monospace; font-size:.71rem; color:var(--text2); }
+  .ts-meta { line-height:1.6; font-size:0.86rem; margin-top:.4rem; }
+  .ts-meta code { font-variant-numeric:tabular-nums; font-size:0.86rem; color:var(--text2); }
 
   /* ---- Consommation + règles ---- */
   .ts-wide { margin-bottom:1.4rem; }
   .cs-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.7rem; margin-bottom:.8rem; }
-  .cs-tile { background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:.55rem .7rem; }
-  .cs-tile .l { font-size:.68rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
-  .cs-tile .v { font-family:'JetBrains Mono',monospace; font-size:1.35rem; font-weight:700; color:var(--text); margin-top:.15rem; }
-  .cs-tile .s { font-size:.72rem; color:var(--muted); margin-top:.1rem; }
+  .cs-tile { background:var(--surface2); border-radius:14px; padding:12px 16px; }
+  .cs-tile .l { font-size:0.86rem; font-weight:700; color:var(--muted); }
+  .cs-tile .v { font-variant-numeric:tabular-nums; font-size:1.35rem; font-weight:700; color:var(--text); margin-top:.15rem; }
+  .cs-tile .s { font-size:0.86rem; color:var(--muted); margin-top:.1rem; }
   .cs-bar { height:6px; border-radius:3px; background:var(--surface3); margin-top:.35rem; overflow:hidden; }
   .cs-bar i { display:block; height:100%; border-radius:3px; background:var(--green); transition:width .4s; }
   .cs-range { display:flex; gap:.4rem; justify-content:flex-end; margin:.2rem 0 .3rem; }
-  .cs-range .ts-btn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .cs-note { font-size:.72rem; color:var(--muted); margin-top:.3rem; }
-  .rl-sum { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; font-size:.8rem; color:var(--text2); margin-bottom:.4rem; }
+  .cs-range .ts-btn.on { background:var(--plein); border-color:var(--plein); color:var(--sur-plein); }
+  .cs-note { font-size:0.86rem; color:var(--muted); margin-top:.3rem; }
+  .rl-sum { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; font-size:0.93rem; color:var(--text2); margin-bottom:.4rem; }
   .rl-sum b { color:var(--text); }
-  .rl-ev { font-size:.75rem; line-height:1.6; max-height:220px; overflow:auto; }
-  .rl-ev code { font-family:'JetBrains Mono',monospace; font-size:.7rem; color:var(--muted); }
-  .ts-rule { border-radius:var(--radius-sm); padding:.45rem .6rem; margin-bottom:.7rem; font-size:.78rem; border:1px solid var(--border); background:var(--surface2); color:var(--text2); }
-  .ts-rule.active { border-color:rgba(47,111,224,.45); }
-  .ts-rule.susp { border-color:rgba(202,138,4,.55); background:rgba(202,138,4,.08); }
+  .rl-ev { font-size:0.86rem; line-height:1.6; max-height:220px; overflow:auto; }
+  .rl-ev code { font-variant-numeric:tabular-nums; font-size:0.86rem; color:var(--muted); }
+  .ts-rule { border-radius:var(--radius-sm); padding:.45rem .6rem; margin-bottom:.7rem; font-size:0.93rem; border:1px solid var(--border); background:var(--surface2); color:var(--text2); }
+  .ts-rule.active { border-color:color-mix(in srgb,var(--accent) 40%,var(--border)); }
+  .ts-rule.susp { border-color:color-mix(in srgb,var(--yellow) 40%,var(--border)); background:var(--s-fond-attention); }
   .ts-rule b { color:var(--text); }
   .ts-rule .acts { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.35rem; }
-  .ts-rule .ts-btn { font-size:.72rem; padding:.22rem .55rem; }
+  .ts-rule .ts-btn { font-size:12px; min-height:30px; padding:0 11px; }
 
-  /* ---- Onglets (même style que la page Paramétrages BMS) ---- */
-  .ts-tabs { display:flex; gap:.25rem; border-bottom:2px solid var(--border); margin-bottom:1.2rem; }
-  .ts-tab { padding:.5rem 1.1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0;
-            background:var(--surface2); color:var(--muted); font-weight:600; font-size:.85rem; user-select:none; }
-  .ts-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
-  .ts-tab-badge { font-size:.68rem; font-weight:700; margin-left:.3rem; }
-  .rl-sec { margin-top:1rem; padding-top:.6rem; border-top:1px solid var(--border); font-weight:700; font-size:.85rem; color:var(--text); }
+
+
+
+
+  .rl-sec { margin-top:1rem; padding-top:.6rem; border-top:1px solid var(--border); font-weight:700; font-size:0.96rem; color:var(--text); }
 </style>
 
 <div class="page-hdr">
-  <h1>❄️ Climatiseurs Toshiba</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#snowflake"/></svg> Climatiseurs Toshiba</h1>
   <div class="page-hdr-meta">
     <span>Màj : <span id="ts-ts">—</span></span>
     <span class="sep">·</span>
@@ -128,8 +126,8 @@
 </div>
 
 <div class="ts-tabs" id="ts-tabs">
-  <div class="ts-tab active" data-tab="units">❄️ Shorai</div>
-  <div class="ts-tab" data-tab="conso">⚡ Consommation</div>
+  <div class="ts-tab active" data-tab="units"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#snowflake"/></svg> Shorai</div>
+  <div class="ts-tab" data-tab="conso"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Consommation</div>
 </div>
 
 <div class="ts-panel" data-panel="units">
@@ -138,7 +136,7 @@
 </div>
 <div id="ts-grid" class="ts-grid"></div>
 <div class="ts-card ts-wide" id="rl-card">
-  <div class="ts-head"><span class="ts-name">🕒 Règles automatiques</span><span class="ts-badge ts-unk" id="rl-mode">—</span></div>
+  <div class="ts-head"><span class="ts-name"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#clock-3"/></svg> Règles automatiques</span><span class="ts-badge ts-unk" id="rl-mode">—</span></div>
   <div class="rl-sum" id="rl-sum">Chargement…</div>
   <div class="rl-sec">Journal des décisions</div>
   <div class="rl-ev" id="rl-events">—</div>
@@ -147,7 +145,7 @@
 
 <div class="ts-panel" data-panel="conso" hidden>
 <div class="ts-card ts-wide" id="cs-card">
-  <div class="ts-head"><span class="ts-name">⚡ Consommation — unité extérieure</span><span class="ts-badge ts-unk" id="cs-src">Tasmota « Climatisation »</span></div>
+  <div class="ts-head"><span class="ts-name"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Consommation — unité extérieure</span><span class="ts-badge ts-unk" id="cs-src">Tasmota « Climatisation »</span></div>
   <div class="cs-tiles">
     <div class="cs-tile"><div class="l">Puissance</div><div class="v" id="cs-p">—</div><div class="s" id="cs-p-s">&nbsp;</div></div>
     <div class="cs-tile"><div class="l">Moyenne 15 min</div><div class="v" id="cs-avg">—</div><div class="cs-bar"><i id="cs-avg-bar" style="width:0"></i></div><div class="s" id="cs-avg-s">budget —</div></div>
@@ -495,7 +493,7 @@
 (function () {
   const CLIM_TASMOTA = 'tongou_3BC764';
   const DEFAULT_UNITS = ['Shorai-31', 'Shorai-32', 'Shorai-33'];
-  const LVL_COLOR = { 50: '#2ea043', 75: '#d29922', 100: '#f85149' };
+  const LVL_COLOR = { 50: 'var(--s-batterie)', 75: 'var(--s-eau)', 100: 'var(--red)' };
   // Réglages d'un créneau « Marche » ([valeur, libellé]) ; '' = non imposé.
   const SLOT_OPTS = {
     mode: [['heat', 'Chauffage'], ['cool', 'Froid'], ['heat_cool', 'Auto'], ['dry', 'Déshum.'], ['fan_only', 'Ventilation']],
@@ -515,7 +513,7 @@
   // Codes historisés toshiba_ac_preset_code (même ordre que redb_writes::TOSHIBA_PRESETS).
   const PRESET_CODES = ['standard', 'hi_power', 'silent_1', 'eco', 'eight_deg', 'sleep', 'floor', 'comfort', 'silent_2', 'fireplace_1', 'fireplace_2'];
   const PRESET_LBL = Object.fromEntries(SLOT_OPTS.preset.filter(([v]) => v));
-  const PRESET_COLOR = { eco: '#2ea043', standard: '#d29922', hi_power: '#f85149' };
+  const PRESET_COLOR = { eco: 'var(--s-batterie)', standard: 'var(--s-eau)', hi_power: 'var(--red)' };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const $ = id => document.getElementById(id);
   const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '—';
@@ -573,7 +571,7 @@
   window.tsRuleBar = function (node) {
     if (!rules || !rules.config) return '';
     const rc = rules.config.units && rules.config.units[node];
-    if (!rc) return '<div class="ts-rule">🕒 Aucune règle pour cette unité.</div>';
+    if (!rc) return '<div class="ts-rule">' + ico('clock-3') + ' Aucune règle pour cette unité.</div>';
     const st = rules.status && rules.status.units ? rules.status.units[node] : null;
     const p = pendingSusp[node] && Date.now() < pendingSusp[node].until ? pendingSusp[node] : null;
     const mode = modeOf(node);
@@ -592,7 +590,7 @@
     }
     const cls = mode === 'auto' && !susp ? 'active' : 'susp';
     const hint = mode === 'observe' ? ' <span style="color:var(--yellow)">— observation, aucune commande envoyée</span>' : '';
-    return `<div class="ts-rule ${cls}">🕒 <b>Règle</b> : ${esc(text)}${hint}<div class="acts"><span class="cs-note">Mode :</span> ${seg}${extra ? ' · ' + extra : ''}</div></div>`;
+    return `<div class="ts-rule ${cls}">${ico('clock-3')} <b>Règle</b> : ${esc(text)}${hint}<div class="acts"><span class="cs-note">Mode :</span> ${seg}${extra ? ' · ' + extra : ''}</div></div>`;
   };
 
   $('ts-grid').addEventListener('click', async e => {
@@ -745,8 +743,8 @@
       { x: s[0], y: s[1] - h / 2, width: Math.max(e[0] - s[0], 1), height: h },
       { x: cs.x, y: cs.y, width: cs.width, height: cs.height });
     const pre = PRESET_CODES[api.value(4)];
-    const fill = pre ? (PRESET_COLOR[pre] || '#8b949e') : (LVL_COLOR[api.value(3)] || '#8b949e');
-    return shape && { type: 'rect', shape, style: { fill } };
+    const fill = pre ? (PRESET_COLOR[pre] || 'var(--muted)') : (LVL_COLOR[api.value(3)] || 'var(--muted)');
+    return shape && { type: 'rect', shape, style: { fill: teintes(fill) } };
   }
 
   let chart = null, daysChart = null;
@@ -766,15 +764,15 @@
     ]);
     const pw = all[0];
     const rooms = units.map((u, i) => ({ u, d: all[1 + 3 * units.length + i] })).filter(r => r.d.length);
-    const ROOM_COLOR = ['#58a6ff', '#bc8cff', '#3fb950'];
+    const ROOM_COLOR = ['var(--s-maison)', 'var(--s-clim)', 'var(--s-batterie)'];
     const segs = units.flatMap((u, i) => bands(all[1 + 3 * i], all[2 + 3 * i], all[3 + 3 * i], i, step));
     const budget = rules && rules.config ? rules.config.budget_w : 900;
-    const axisTxt = { color: '#6e7681', fontSize: 10 };
-    if (!chart) { chart = echarts.init($('cs-chart')); window.addEventListener('resize', () => chart.resize()); }
+    const axisTxt = { color: 'var(--muted)', fontSize: 11 };
+    if (!chart) { chart = graphique($('cs-chart')); window.addEventListener('resize', () => chart.resize()); }
     chart.setOption({
       backgroundColor: 'transparent', animation: false,
       tooltip: {
-        trigger: 'axis', backgroundColor: '#21262d', borderColor: '#30363d', textStyle: { color: '#e6edf3', fontSize: 11 },
+        trigger: 'axis', backgroundColor: 'var(--surface)', borderColor: 'var(--border)', textStyle: { color: 'var(--text)', fontSize: 11 },
         formatter: ps => {
           const p = ps.find(x => x.seriesName === 'Puissance'); if (!p) return '';
           const t = p.value[0];
@@ -787,21 +785,21 @@
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
       grid: [{ left: 56, right: 48, top: 22, height: 205 }, { left: 56, right: 48, top: 258, height: 64 }],
       xAxis: [
-        { type: 'time', gridIndex: 0, min: start * 1000, max: end * 1000, axisLabel: axisTxt, axisLine: { lineStyle: { color: '#30363d' } } },
-        { type: 'time', gridIndex: 1, min: start * 1000, max: end * 1000, axisLabel: { show: false }, axisLine: { lineStyle: { color: '#30363d' } } },
+        { type: 'time', gridIndex: 0, min: start * 1000, max: end * 1000, axisLabel: axisTxt, axisLine: { lineStyle: { color: 'var(--border)' } } },
+        { type: 'time', gridIndex: 1, min: start * 1000, max: end * 1000, axisLabel: { show: false }, axisLine: { lineStyle: { color: 'var(--border)' } } },
       ],
       yAxis: [
-        { type: 'value', gridIndex: 0, name: 'W', nameTextStyle: axisTxt, axisLabel: axisTxt, splitLine: { lineStyle: { color: '#21262d' } } },
-        { type: 'category', gridIndex: 1, data: units, axisLabel: { color: '#8b949e', fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false } },
+        { type: 'value', gridIndex: 0, name: 'W', nameTextStyle: axisTxt, axisLabel: axisTxt, splitLine: { lineStyle: { color: 'var(--border)/60' } } },
+        { type: 'category', gridIndex: 1, data: units, axisLabel: { color: 'var(--muted)', fontSize: 11 }, axisLine: { show: false }, axisTick: { show: false } },
         { type: 'value', gridIndex: 0, position: 'right', name: '°C pièce', nameTextStyle: axisTxt, axisLabel: axisTxt, scale: true, splitLine: { show: false }, show: rooms.length > 0 },
       ],
       series: [
         {
           name: 'Puissance', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: pw, showSymbol: false, sampling: 'lttb',
-          lineStyle: { color: '#d29922', width: 1.6 }, areaStyle: { color: 'rgba(210,153,34,0.12)' },
-          markLine: { symbol: 'none', silent: true, data: [{ yAxis: budget }], lineStyle: { color: '#f85149', type: 'dashed' },
-                      label: { formatter: `budget ${budget} W`, color: '#f85149', fontSize: 10, position: 'insideEndTop' } },
-          markArea: { silent: true, itemStyle: { color: 'rgba(110,118,129,0.13)' }, data: budgetAreas(start * 1000, end * 1000) },
+          lineStyle: { color: 'var(--s-solaire)', width: 2 }, areaStyle: { color: 'var(--s-solaire)/14' },
+          markLine: { symbol: 'none', silent: true, data: [{ yAxis: budget }], lineStyle: { color: 'var(--red)', type: 'dashed' },
+                      label: { formatter: `budget ${budget} W`, color: 'var(--red)', fontSize: 11, position: 'insideEndTop' } },
+          markArea: { silent: true, itemStyle: { color: 'var(--s-proc-normal)/14' }, data: budgetAreas(start * 1000, end * 1000) },
         },
         { name: 'Marche', type: 'custom', xAxisIndex: 1, yAxisIndex: 1, renderItem: renderBand, encode: { x: [0, 1], y: 2 }, data: segs },
         ...rooms.map((r, i) => ({ name: `${r.u} pièce`, type: 'line', xAxisIndex: 0, yAxisIndex: 2, data: r.d, showSymbol: false,
@@ -821,16 +819,16 @@
     }
     const days = [...byDay.keys()].sort();
     const today = days[days.length - 1];
-    if (!daysChart) { daysChart = echarts.init($('cs-days')); window.addEventListener('resize', () => daysChart.resize()); }
+    if (!daysChart) { daysChart = graphique($('cs-days')); window.addEventListener('resize', () => daysChart.resize()); }
     daysChart.setOption({
       backgroundColor: 'transparent', animation: false,
-      title: { text: 'Énergie par jour (kWh)', left: 4, top: 0, textStyle: { color: '#8b949e', fontSize: 11, fontWeight: 600 } },
-      tooltip: { trigger: 'axis', backgroundColor: '#21262d', borderColor: '#30363d', textStyle: { color: '#e6edf3', fontSize: 11 },
+      title: { text: 'Énergie par jour (kWh)', left: 4, top: 0, textStyle: { color: 'var(--muted)', fontSize: 11, fontWeight: 600 } },
+      tooltip: { trigger: 'axis', backgroundColor: 'var(--surface)', borderColor: 'var(--border)', textStyle: { color: 'var(--text)', fontSize: 11 },
                  formatter: ps => `${ps[0].name}${ps[0].name === dm(today.slice(5)) ? ' (en cours)' : ''}<br><b>${ps[0].value.toFixed(2)} kWh</b>` },
       grid: { left: 56, right: 18, top: 28, bottom: 24 },
-      xAxis: { type: 'category', data: days.map(d => dm(d.slice(5))), axisLabel: { color: '#6e7681', fontSize: 10 }, axisLine: { lineStyle: { color: '#30363d' } } },
-      yAxis: { type: 'value', axisLabel: { color: '#6e7681', fontSize: 10 }, splitLine: { lineStyle: { color: '#21262d' } } },
-      series: [{ type: 'bar', data: days.map(d => ({ value: byDay.get(d), itemStyle: { color: d === today ? 'rgba(88,166,255,0.45)' : '#58a6ff' } })), barMaxWidth: 18 }],
+      xAxis: { type: 'category', data: days.map(d => dm(d.slice(5))), axisLabel: { color: 'var(--muted)', fontSize: 11 }, axisLine: { lineStyle: { color: 'var(--border)' } } },
+      yAxis: { type: 'value', axisLabel: { color: 'var(--muted)', fontSize: 11 }, splitLine: { lineStyle: { color: 'var(--border)/60' } } },
+      series: [{ type: 'bar', data: days.map(d => ({ value: byDay.get(d), itemStyle: { color: d === today ? 'var(--s-maison)/45' : 'var(--s-maison)' } })), barMaxWidth: 18 }],
     }, true);
   }
 

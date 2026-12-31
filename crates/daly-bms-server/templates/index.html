@@ -7,7 +7,7 @@
 
 {# ─── Header ────────────────────────────────────────────────────────── #}
 <div class="page-hdr">
-  <h1>🔋 Batteries BMS</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#battery-charging"/></svg> Batteries BMS</h1>
   <div class="page-hdr-meta">
     <div>
       <span class="dot-inline {% if polling %}live{% endif %}"></span>
@@ -32,7 +32,7 @@
 {% if bms_count == 0 %}
 <div class="card">
   <div class="empty-state">
-    <div class="empty-icon">🔌</div>
+    <div class="empty-icon"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#plug"/></svg></div>
     <div class="empty-title">Aucun BMS détecté</div>
     <div class="empty-sub">
       Démarrez le serveur avec <code>--simulate</code> pour tester,<br>
@@ -43,7 +43,7 @@
 {% else %}
 
 {# ─── Grille de cartes BMS ──────────────────────────────────────────── #}
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(540px,1fr));gap:1.25rem;" id="bms-grid">
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,540px),1fr));gap:1.25rem;" id="bms-grid">
 
 {% for bms in bms_list %}
 <a href="/dashboard/bms/{{ bms.address }}" class="bms-card" data-addr="{{ bms.address }}">
@@ -56,7 +56,7 @@
     </div>
     <div class="bms-hdr-right">
       {% if !bms.firmware_sw.is_empty() %}
-        <span style="color:rgba(255,255,255,0.4);font-size:0.58rem;font-family:'JetBrains Mono',monospace">v{{ bms.firmware_sw }}</span>
+        <span style="color:rgba(255,255,255,0.4);font-size:0.79rem;font-variant-numeric:tabular-nums">v{{ bms.firmware_sw }}</span>
       {% endif %}
       <span class="bms-badge">{{ bms.can_id }}</span>
       <span data-socle-source="bms_{{ bms.address_hex }}"></span>
@@ -110,12 +110,12 @@
 
   {# ── Barre SOC ── #}
   <div class="soc-row">
-    <span style="font-family:'JetBrains Mono',monospace;color:var(--muted2);min-width:28px">0%</span>
+    <span style="font-variant-numeric:tabular-nums;color:var(--muted2);min-width:28px">0%</span>
     <div class="soc-track">
       <div class="soc-fill" id="socbar-{{ bms.address }}"
-           style="width:{{ bms.soc|f0 }}%;background:{% if bms.soc < 15.0 %}var(--red){% else if bms.soc < 25.0 %}var(--orange){% else if bms.soc < 40.0 %}var(--yellow){% else %}var(--green){% endif %}"></div>
+           style="width:{{ bms.soc|f0 }}%;background:{% if bms.soc < 15.0 %}var(--red){% else if bms.soc < 25.0 %}var(--orange){% else if bms.soc < 40.0 %}var(--yellow){% else %}var(--s-batterie){% endif %}"></div>
     </div>
-    <span style="font-family:'JetBrains Mono',monospace;min-width:34px;text-align:right" id="soc-pct-{{ bms.address }}">{{ bms.soc|f0 }}%</span>
+    <span style="font-variant-numeric:tabular-nums;min-width:34px;text-align:right" id="soc-pct-{{ bms.address }}">{{ bms.soc|f0 }}%</span>
     <span style="color:var(--muted2)">/ 100%</span>
   </div>
 
@@ -175,6 +175,7 @@ window.onBmsUpdate = function(snaps) {
   snaps.forEach(function(s) {
     const a = s.address;
     function el(id) { return document.getElementById(id + '-' + a); }
+    const socle = el('cells'), card = socle && socle.closest('.bms-card');
     function f1(n) { return (+n).toFixed(1); }
     function f0(n) { return (+n).toFixed(0); }
     function f3(n) { return (+n).toFixed(3); }
@@ -258,7 +259,7 @@ window.onBmsUpdate = function(snaps) {
     if (bar) {
       const soc = Math.max(0, Math.min(100, +s.Soc));
       bar.style.width = soc + '%';
-      bar.style.background = soc < 15 ? 'var(--red)' : soc < 25 ? 'var(--orange)' : soc < 40 ? 'var(--yellow)' : 'var(--green)';
+      bar.style.background = soc < 15 ? 'var(--red)' : soc < 25 ? 'var(--orange)' : soc < 40 ? 'var(--yellow)' : 'var(--s-batterie)';
     }
 
     // Températures

@@ -23,11 +23,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { aller, type OngletAut } from '../App';
 import { api, ErreurApi } from '../api';
+import { AvecGenre, Icone } from '../composants/Icone';
 import { SelecteurLieu } from '../composants/SelecteurLieu';
 import { libelleObjet, SelecteurObjet } from '../composants/SelecteurObjet';
 import { useCatalogue } from '../contexte';
 import { type Modele, MODELES, MODELES_PROGRAMMES, ROLE_LISTE } from '../modeles';
-import { COULEUR_ETAT, date, depuis, genre, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
+import { COULEUR_ETAT, date, depuis, GENRES, ID_VALIDE, idLibre, renouvelerUuids, resumeDeclencheur, slug } from '../outils';
 import type { Besoin, Brouillon, ChangementRejeu, Contenu, EtatAut, EtatBesoin, FicheAut, ListeAut, Objet, ObservationBrouillon, ResultatRejeu, ResultatTest } from '../types';
 
 /** Filtres de la liste et onglet ouvert, gardés pendant la session (retour depuis l'éditeur). */
@@ -205,7 +206,7 @@ export const ApercuRejeu: React.FC<{ id: string; jours?: number }> = ({ id, jour
       </Typography.Text>
       {r.avertissements.map((w, i) => (
         <Typography.Text key={i} type="secondary" className="hr-petit">
-          ⚠ {w}
+          <Icone nom="triangle-alert" /> {w}
         </Typography.Text>
       ))}
     </Space>
@@ -929,7 +930,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           style={{ minWidth: 220 }}
           value={filtres.genres}
           onChange={(genres) => filtrer({ genres })}
-          options={genresPresents.map((g) => ({ value: g, label: `${genre(g).icone} ${GENRES[g]?.nom ?? g}` }))}
+          options={genresPresents.map((g) => ({ value: g, label: <AvecGenre g={g}>{GENRES[g]?.nom ?? g}</AvecGenre> }))}
         />
         <Select<string>
           allowClear
@@ -969,6 +970,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
               : 'Aucun graphe',
         }}
         pagination={false}
+        scroll={{ x: 1180 }}
         columns={[
           {
             title: 'Automatisme',
@@ -1015,7 +1017,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                   {a.id}
                 </Typography.Text>
                 {a.description && (
-                  <Typography.Text type="secondary" className="hr-petit" ellipsis={{ tooltip: a.description }} style={{ maxWidth: 380 }}>
+                  <Typography.Text type="secondary" className="hr-petit" ellipsis={{ tooltip: a.description }} style={{ maxWidth: 310 }}>
                     {a.description}
                   </Typography.Text>
                 )}
@@ -1024,7 +1026,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           },
           {
             title: 'État',
-            width: 290,
+            width: 226,
             render: (_, a) => (
               <Space direction="vertical" size={2}>
                 <Segmented<EtatAut>
@@ -1060,11 +1062,12 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           },
           {
             title: 'Objets',
+            width: 300,
             render: (_, a) => (
               <Space size={[0, 4]} wrap>
                 {Object.keys(a.objets).map((r) => (
                   <Tooltip key={r} title={`rôle « ${r} » → ${a.objets[r]}`}>
-                    <Tag>
+                    <Tag className="hr-role-objet">
                       {r} : {nomRole(a, r)}
                     </Tag>
                   </Tooltip>
@@ -1074,7 +1077,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           },
           {
             title: 'Activité',
-            width: 190,
+            width: 156,
             render: (_, a) => (
               <Space direction="vertical" size={0}>
                 <Tooltip title={date(a.dernier_ms)}>
@@ -1094,7 +1097,7 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
           },
           {
             title: '',
-            width: 150,
+            width: 136,
             render: (_, a) => (
               <Space size={0}>
                 {estProgramme(a) && (
@@ -1107,9 +1110,12 @@ export const Automatismes: React.FC<{ onglet?: OngletAut }> = ({ onglet: ongletR
                   </Tooltip>
                 )}
                 <Tooltip title="Journal">
-                  <Button type="text" onClick={() => aller(`#/journal?automatisme=${encodeURIComponent(a.id)}`)}>
-                    📋
-                  </Button>
+                  <Button
+                    type="text"
+                    aria-label="Journal"
+                    icon={<Icone nom="clipboard-list" />}
+                    onClick={() => aller(`#/journal?automatisme=${encodeURIComponent(a.id)}`)}
+                  />
                 </Tooltip>
                 <Tooltip title="Dupliquer">
                   <Button type="text" icon={<CopyOutlined />} onClick={() => dupliquer(a)} />

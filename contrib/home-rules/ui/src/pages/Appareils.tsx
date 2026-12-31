@@ -25,12 +25,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { aller } from '../App';
 import { api } from '../api';
 import { Chronologie } from '../composants/Chronologie';
+import { AvecGenre } from '../composants/Icone';
 import { BlocJson } from '../composants/JournalTable';
 import { BadgeQualite, libelle, texteValeurPoint } from '../composants/Qualite';
 import { SelecteurLieu } from '../composants/SelecteurLieu';
 import { nomLieu, useCatalogue } from '../contexte';
 import { resumeEtat } from '../etat';
-import { COULEUR_ETAT, duree, estDepart, genre, GENRES, texteValeur } from '../outils';
+import { COULEUR_ETAT, duree, estDepart, GENRES, texteValeur } from '../outils';
 import type { FicheAut, Lieux, Objet, PointSocle, ValeurSocle } from '../types';
 import { definitif, PageLieux, provisoire } from './Lieux';
 import { PageRegistre } from './Registre';
@@ -252,7 +253,7 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
           <Typography.Text copyable>{o.id}</Typography.Text>
         </Descriptions.Item>
         <Descriptions.Item label="Genre">
-          {genre(o.genre).icone} {GENRES[o.genre]?.nom ?? o.genre}
+          <AvecGenre g={o.genre}>{GENRES[o.genre]?.nom ?? o.genre}</AvecGenre>
           {o.genres.length > 1 && (
             <Typography.Text type="secondary"> ({o.genres.map((g) => GENRES[g]?.nom ?? g).join(', ')})</Typography.Text>
           )}
@@ -425,7 +426,7 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
           style={{ minWidth: 220 }}
           value={genres}
           onChange={setGenres}
-          options={presents.map((g) => ({ value: g, label: `${genre(g).icone} ${GENRES[g]?.nom ?? g}` }))}
+          options={presents.map((g) => ({ value: g, label: <AvecGenre g={g}>{GENRES[g]?.nom ?? g}</AvecGenre> }))}
         />
         <Select
           allowClear
@@ -456,9 +457,7 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
             title: 'Appareil',
             render: (_, o) => (
               <Space direction="vertical" size={0}>
-                <span>
-                  {genre(o.genre).icone} {o.nom}
-                </span>
+                <AvecGenre g={o.genre}>{o.nom}</AvecGenre>
                 <Typography.Text type="secondary" className="hr-petit">
                   {o.id}
                 </Typography.Text>
@@ -487,7 +486,7 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
         open={!!appareil}
         width={620}
         onClose={() => ouvrir()}
-        title={choisi ? `${genre(choisi.genre).icone} ${choisi.nom}` : appareil}
+        title={choisi ? <AvecGenre g={choisi.genre}>{choisi.nom}</AvecGenre> : appareil}
         destroyOnClose
       >
         {choisi ? (

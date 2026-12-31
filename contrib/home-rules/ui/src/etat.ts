@@ -35,7 +35,7 @@ export function resumeEtat(o: Objet): string {
   if (typeof e.temperature_c === 'number') p.push(`${e.temperature_c} °C`);
   else if (typeof e.temperature === 'number') p.push(`${e.temperature} °C`);
   if (typeof e.humidity_pct === 'number') p.push(`${e.humidity_pct} %HR`);
-  if (typeof e.battery_pct === 'number') p.push(`🔋 ${Math.round(e.battery_pct)} %`);
-  else if (typeof e.battery === 'number') p.push(`🔋 ${e.battery} %`);
+  if (typeof e.battery_pct === 'number') p.push(`batterie ${Math.round(e.battery_pct)} %`);
+  else if (typeof e.battery === 'number') p.push(`batterie ${e.battery} %`);
   return p.join(' · ');
 }

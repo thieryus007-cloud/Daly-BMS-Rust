@@ -11,13 +11,8 @@
     gap: 0.75rem;
     margin-bottom: 1rem;
   }
-  .kpi-box-lg {
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 0.9rem 1rem;
-  }
-  .kpi-box-lg .kpi-lbl { font-size: 0.58rem; margin-bottom: 0.3rem; }
+  .kpi-box-lg { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 14px 18px; }
+  .kpi-box-lg .kpi-lbl { font-size: 0.79rem; margin-bottom: 0.3rem; }
   .kpi-box-lg .kpi-val { font-size: 1.2rem; }
 </style>
 {% endblock %}
@@ -26,8 +21,8 @@
 
 {# ─── Back + header ────────────────────────────────────────────────────── #}
 <div class="page-hdr" style="margin-bottom:1.25rem">
-  <a href="/dashboard" class="btn btn-outline" style="font-size:0.75rem;padding:0.3rem 0.7rem;">← Retour</a>
-  <h1>🔋 {{ detail.summary.name }}</h1>
+  <a href="/dashboard" class="btn btn-outline" style="font-size:0.86rem;padding:0.3rem 0.7rem;">← Retour</a>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#battery-charging"/></svg> {{ detail.summary.name }}</h1>
   <div class="page-hdr-meta" style="margin-left:auto">
     <span>{{ detail.summary.address_hex }}</span>
     <span class="sep">·</span>
@@ -104,21 +99,21 @@
 {# MOS + min/max #}
 <div class="card" style="padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap">
   <div style="display:flex;align-items:center;gap:0.5rem;">
-    <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:700">MOS</span>
-    <span style="font-size:0.82rem;font-weight:700;color:{% if detail.summary.charge_ok %}var(--green){% else %}var(--red){% endif %}">
-      CHG {% if detail.summary.charge_ok %}✓{% else %}✗{% endif %}
+    <span style="font-size:0.79rem;color:var(--muted);font-weight:700">MOS</span>
+    <span style="font-size:0.93rem;font-weight:700;color:{% if detail.summary.charge_ok %}var(--green){% else %}var(--red){% endif %}">
+      CHG {% if detail.summary.charge_ok %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#check"/></svg>{% else %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#x"/></svg>{% endif %}
     </span>
-    <span style="font-size:0.82rem;font-weight:700;color:{% if detail.summary.discharge_ok %}var(--green){% else %}var(--red){% endif %}">
-      DCH {% if detail.summary.discharge_ok %}✓{% else %}✗{% endif %}
+    <span style="font-size:0.93rem;font-weight:700;color:{% if detail.summary.discharge_ok %}var(--green){% else %}var(--red){% endif %}">
+      DCH {% if detail.summary.discharge_ok %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#check"/></svg>{% else %}<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#x"/></svg>{% endif %}
     </span>
   </div>
-  <div style="font-size:0.75rem;color:var(--muted);">
-    Min : <strong style="color:var(--text);font-family:'JetBrains Mono',monospace">{{ detail.min_cell_id }}</strong>
-    = <span id="kpi-vmin" style="font-family:'JetBrains Mono',monospace;color:var(--red)">{{ detail.min_cell_v|f3 }}</span> V
+  <div style="font-size:0.86rem;color:var(--muted);">
+    Min : <strong style="color:var(--text);font-variant-numeric:tabular-nums">{{ detail.min_cell_id }}</strong>
+    = <span id="kpi-vmin" style="font-variant-numeric:tabular-nums;color:var(--red)">{{ detail.min_cell_v|f3 }}</span> V
   </div>
-  <div style="font-size:0.75rem;color:var(--muted);">
-    Max : <strong style="color:var(--text);font-family:'JetBrains Mono',monospace">{{ detail.max_cell_id }}</strong>
-    = <span id="kpi-vmax" style="font-family:'JetBrains Mono',monospace;color:var(--yellow)">{{ detail.max_cell_v|f3 }}</span> V
+  <div style="font-size:0.86rem;color:var(--muted);">
+    Max : <strong style="color:var(--text);font-variant-numeric:tabular-nums">{{ detail.max_cell_id }}</strong>
+    = <span id="kpi-vmax" style="font-variant-numeric:tabular-nums;color:var(--yellow)">{{ detail.max_cell_v|f3 }}</span> V
   </div>
 </div>
 
@@ -148,16 +143,16 @@
 <div class="card card-p" style="margin-bottom:1rem">
   <div class="card-title">Actions BMS</div>
   <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center">
-    <button onclick="openSocModal()" class="btn btn-outline">⚡ Calibrer SOC</button>
-    <button onclick="openResetModal()" class="btn btn-danger">⚠ Reset BMS</button>
-    <span style="font-size:0.7rem;color:var(--muted)">Mot de passe Daly requis · Inopérant en mode simulateur</span>
+    <button onclick="openSocModal()" class="btn btn-outline"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Calibrer SOC</button>
+    <button onclick="openResetModal()" class="btn btn-danger"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#triangle-alert"/></svg> Reset BMS</button>
+    <span style="font-size:0.86rem;color:var(--muted)">Mot de passe Daly requis · Inopérant en mode simulateur</span>
   </div>
 </div>
 
 {# ─── Modal SOC ───────────────────────────────────────────────────────── #}
 <div id="modal-soc" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeSocModal()">
   <div class="modal-box">
-    <div class="modal-title">⚡ Calibration SOC</div>
+    <div class="modal-title"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Calibration SOC</div>
     <div class="modal-body">
       <div>
         <label class="modal-label">Nouvelle valeur SOC (%)</label>
@@ -167,7 +162,7 @@
         <label class="modal-label">Mot de passe Daly</label>
         <input type="password" id="soc-password" value="12345678" class="modal-input" autocomplete="off">
       </div>
-      <div id="soc-result" style="min-height:1.2em;font-size:0.75rem"></div>
+      <div id="soc-result" style="min-height:1.2em;font-size:0.86rem"></div>
     </div>
     <div class="modal-footer">
       <button onclick="closeSocModal()" class="btn btn-cancel">Annuler</button>
@@ -179,20 +174,20 @@
 {# ─── Modal Reset ─────────────────────────────────────────────────────── #}
 <div id="modal-reset" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeResetModal()">
   <div class="modal-box">
-    <div class="modal-title" style="color:var(--red)">⚠ Reset BMS {{ detail.summary.address_hex }}</div>
+    <div class="modal-title" style="color:var(--red)"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#triangle-alert"/></svg> Reset BMS {{ detail.summary.address_hex }}</div>
     <div class="modal-body">
-      <p style="color:var(--red);font-size:0.78rem;background:rgba(248,81,73,0.08);border:1px solid rgba(248,81,73,0.2);border-radius:6px;padding:0.6rem 0.75rem;">
+      <p style="color:var(--red);font-size:0.93rem;background:var(--s-fond-critique);border:1px solid color-mix(in srgb,var(--red) 40%,var(--border));border-radius:6px;padding:0.6rem 0.75rem;">
         Cette opération réinitialise le BMS. La communication sera interrompue quelques secondes.
       </p>
       <div>
         <label class="modal-label">Mot de passe Daly</label>
         <input type="password" id="reset-password" value="12345678" class="modal-input" autocomplete="off">
       </div>
-      <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.78rem;color:var(--text2);cursor:pointer">
+      <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.93rem;color:var(--text2);cursor:pointer">
         <input type="checkbox" id="reset-confirm" style="width:auto">
         Je confirme le reset du BMS {{ detail.summary.address_hex }}
       </label>
-      <div id="reset-result" style="min-height:1.2em;font-size:0.75rem"></div>
+      <div id="reset-result" style="min-height:1.2em;font-size:0.86rem"></div>
     </div>
     <div class="modal-footer">
       <button onclick="closeResetModal()" class="btn btn-cancel">Annuler</button>
@@ -212,24 +207,12 @@
   const BMS_ADDR = {{ detail.summary.address }};
   window._bmsAddr = BMS_ADDR;
 
-  // ── ECharts dark theme ─────────────────────────────────────────────
-  echarts.registerTheme('dark-ess', {
-    backgroundColor: 'transparent',
-    textStyle: { color: '#8b949e' },
-    axisLine:  { lineStyle: { color: '#30363d' } },
-    splitLine: { lineStyle: { color: '#21262d' } },
-  });
-
   function initChart(domId, optId) {
     const dom = document.getElementById(domId);
     const opt = document.getElementById(optId);
     if (!dom || !opt) return null;
-    const c = echarts.init(dom, 'dark-ess', { renderer: 'svg' });
+    const c = graphique(dom, { renderer: 'svg' });
     const parsed = JSON.parse(opt.textContent);
-    // Injecter les couleurs dark dans les options de base
-    if (parsed.xAxis) { parsed.xAxis.axisLabel = Object.assign({ color: '#6e7681', fontSize: 10 }, parsed.xAxis.axisLabel); }
-    if (parsed.yAxis) { parsed.yAxis.axisLabel = Object.assign({ color: '#6e7681', fontSize: 10 }, parsed.yAxis.axisLabel); }
-    if (parsed.title) { parsed.title.textStyle = Object.assign({ color: '#c9d1d9', fontSize: 11 }, parsed.title.textStyle); }
     c.setOption(parsed);
     return c;
   }
@@ -290,21 +273,21 @@
         var v = +e[1];
         var isMin = Math.abs(v - minV) < 0.0001;
         var isMax = Math.abs(v - maxV) < 0.0001;
-        var color = isMin ? '#f85149' : (isMax ? '#3fb950' : '#58a6ff');
+        var color = isMin ? 'var(--red)' : (isMax ? 'var(--green)' : 'var(--accent)');
         var lbl   = isMin ? 'MIN' : (isMax ? 'MAX' : '');
         return {
           value: v,
           itemStyle: { color: color, borderRadius: [3,3,0,0] },
-          label: { show: !!lbl, formatter: lbl, position: 'top', fontSize: 8, fontWeight: 'bold', color: color }
+          label: { show: !!lbl, formatter: lbl, position: 'top', fontSize: 11, fontWeight: 'bold', color: color }
         };
       });
-      var deltaColor = delta > 100 ? '#f85149' : delta > 50 ? '#d29922' : '#3fb950';
+      var deltaColor = delta > 100 ? 'var(--red)' : delta > 50 ? 'var(--yellow)' : 'var(--green)';
       cCells.setOption({
         title: { text: 'Δ = ' + delta.toFixed(0) + ' mV', textStyle: { color: deltaColor, fontSize: 11 } },
-        yAxis: { min: yMin, max: yMax, axisLabel: { fontSize: 9 } },
+        yAxis: { min: yMin, max: yMax, axisLabel: { fontSize: 11 } },
         series: [{
           data: data,
-          markLine: { data: [{ yAxis: avg, label: { formatter: 'moy ' + avg.toFixed(3) + 'V', color: '#6e7681', fontSize: 9 }, lineStyle: { color: '#444c56', type: 'dashed' } }] }
+          markLine: { data: [{ yAxis: avg, label: { formatter: 'moy ' + avg.toFixed(3) + 'V', color: 'var(--muted)', fontSize: 11 }, lineStyle: { color: 'var(--muted)', type: 'dashed' } }] }
         }]
       });
     }
@@ -335,8 +318,8 @@
             var cShort = 'C' + k.replace(/\D/g,'');
             var isMin  = cShort === currentMinCell;
             var isMax  = cShort === currentMaxCell;
-            var color  = isMin ? 'rgba(248,81,73,0.2)'  : (isMax ? 'rgba(63,185,80,0.2)'  : 'rgba(88,166,255,0.12)');
-            var border = isMin ? '#f85149'               : (isMax ? '#3fb950'               : '#58a6ff');
+            var color  = isMin ? 'var(--red)/20'  : (isMax ? 'var(--s-batterie)/20'  : 'var(--accent)/14');
+            var border = isMin ? 'var(--red)'               : (isMax ? 'var(--green)'               : 'var(--accent)');
             return {
               value: [v[0], v[Math.floor(n/4)], v[Math.floor(n/2)], v[Math.floor(3*n/4)], v[n-1]],
               itemStyle: { color: color, borderColor: border, borderWidth: 2 }
@@ -352,8 +335,8 @@
             }
           });
           cBoxplot.setOption({
-            title: { text: 'Distribution (' + data.length + ' snapshots)', textStyle: { color: '#8b949e', fontSize: 11 } },
-            xAxis: { data: bpLabels, axisLabel: { fontSize: 9, color: '#6e7681' } },
+            title: { text: 'Distribution (' + data.length + ' snapshots)', textStyle: { color: 'var(--muted)', fontSize: 11 } },
+            xAxis: { data: bpLabels, axisLabel: { fontSize: 11, color: 'var(--muted)' } },
             series: [{ data: bpData }, { data: balData }]
           });
         }

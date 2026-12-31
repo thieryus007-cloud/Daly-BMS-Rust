@@ -1,28 +1,56 @@
-//! Interface commune (phase 7) : jetons de conception et barre de navigation, servis tels
-//! quels par daly-bms-server et home-rules sous [`CHEMIN_JETONS`] et [`CHEMIN_BARRE`].
+//! Interface commune (phase 7) : jetons de conception, thème, icônes et menu, servis tels quels
+//! par daly-bms-server et home-rules sous `/socle/…` ([`RESSOURCES`]). Une page les charge par
+//! [`BALISES_HEAD`].
 //!
-//! La barre suit les niveaux ISA-101 (vue d'ensemble, fonction ou zone, appareil,
-//! diagnostic) et relie les pages des deux services (ports 8080 et 8092 du même hôte).
-//! Les jetons réservent la couleur aux écarts : priorités d'alarme, qualité dégradée.
+//! Le menu est celui de l'application de la maison (port 8100) : ses écrans à gauche, les pages
+//! des deux services (ports 8080 et 8092 du même hôte) en onglets, par groupe. Les jetons
+//! réservent la couleur aux écarts : priorités d'alarme, qualité dégradée.
+
+/// Un fichier de l'interface commune, prêt à servir.
+pub struct Ressource {
+    pub chemin: &'static str,
+    pub genre: &'static str,
+    /// Relu à chaque version du service, sauf la police, qui ne change pas.
+    pub cache: &'static str,
+    pub corps: &'static [u8],
+}
 
 pub const CHEMIN_JETONS: &str = "/socle/design-tokens.css";
-pub const CHEMIN_BARRE: &str = "/socle/barre.js";
 pub const CHEMIN_POLICE: &str = "/socle/inter.woff2";
 
 /// Police Inter 5.3.2, sous-ensemble latin variable (graisses 100 à 900), SIL Open Font
-/// License 1.1 (`interface/Inter-OFL.txt`) : police de la barre, comme l'interface de
-/// daly-bms-server, servie sans accès à Internet.
+/// License 1.1 (`interface/Inter-OFL.txt`), servie sans accès à Internet.
 pub const POLICE_WOFF2: &[u8] = include_bytes!("../interface/inter-latin.woff2");
 
 /// Jetons de conception (variables CSS `--s-…`), thèmes clair et sombre.
 pub const JETONS_CSS: &str = include_str!("../interface/design-tokens.css");
 
-/// Barre de navigation commune (script autonome, sans dépendance).
-pub const BARRE_JS: &str = include_str!("../interface/barre.js");
+const THEME_JS: &str = include_str!("../interface/theme.js");
+const BARRE_JS: &str = include_str!("../interface/barre.js");
+const BARRE_CSS: &str = include_str!("../interface/barre.css");
+/// Icônes Lucide 1.96, licence ISC (`interface/Lucide-ISC.txt`), une par `<symbol>`.
+const ICONES_SVG: &str = include_str!("../interface/icones.svg");
 
-/// Balises à placer dans le `<head>` d'une page pour afficher la barre.
-pub const BALISES_HEAD: &str =
-    "<link rel=\"stylesheet\" href=\"/socle/design-tokens.css\">\n<script src=\"/socle/barre.js\" defer></script>";
+const fn relu(chemin: &'static str, genre: &'static str, corps: &'static str) -> Ressource {
+    Ressource { chemin, genre, cache: "no-cache", corps: corps.as_bytes() }
+}
+
+pub const RESSOURCES: &[Ressource] = &[
+    relu(CHEMIN_JETONS, "text/css; charset=utf-8", JETONS_CSS),
+    relu("/socle/barre.css", "text/css; charset=utf-8", BARRE_CSS),
+    relu("/socle/theme.js", "text/javascript; charset=utf-8", THEME_JS),
+    relu("/socle/barre.js", "text/javascript; charset=utf-8", BARRE_JS),
+    relu("/socle/icones.svg", "image/svg+xml", ICONES_SVG),
+    Ressource { chemin: CHEMIN_POLICE, genre: "font/woff2", cache: "public, max-age=86400", corps: POLICE_WOFF2 },
+];
+
+/// Balises à placer dans le `<head>` d'une page : thème posé avant l'affichage, menu ensuite.
+pub const BALISES_HEAD: &str = concat!(
+    "<link rel=\"stylesheet\" href=\"/socle/design-tokens.css\">\n",
+    "<link rel=\"stylesheet\" href=\"/socle/barre.css\">\n",
+    "<script src=\"/socle/theme.js\"></script>\n",
+    "<script src=\"/socle/barre.js\" defer></script>",
+);
 
 #[cfg(test)]
 mod tests {
@@ -63,22 +91,48 @@ mod tests {
         for c in ["/#/automatismes", "/#/appareils", "/#/journal", "/#/energie", "/#/changements", "/musique/"] {
             assert!(hr.contains(&c), "{c} absent : {hr:?}");
         }
-        // Aucune adresse écrite en dur : l'hôte vient de la page.
-        assert!(!BARRE_JS.contains("192.168.") && !BARRE_JS.contains("http://") && !BARRE_JS.contains("https://"));
+        // Aucune adresse écrite en dur : l'hôte vient de la page (l'espace de noms SVG n'en est pas une).
+        let sans_svg = BARRE_JS.replace("http://www.w3.org/2000/svg", "");
+        assert!(!sans_svg.contains("192.168.") && !sans_svg.contains("http://") && !sans_svg.contains("https://"));
     }
 
     #[test]
     fn niveaux_isa_101_et_jetons() {
-        for n in ["niveau: 1", "niveau: 2", "niveau: 4", "niveau: 3"] {
+        for n in ["niveau: 2", "niveau: 4", "niveau: 3"] {
             assert!(BARRE_JS.contains(n), "{n}");
         }
-        for v in ["--s-alarme-critique", "--s-alarme-haute", "--s-alarme-moyenne", "--s-alarme-basse", "--s-qualite-perimee", "--s-barre-fond"] {
-            assert!(JETONS_CSS.contains(v), "{v}");
+        for v in ["--s-alarme-critique", "--s-alarme-haute", "--s-alarme-moyenne", "--s-alarme-basse", "--s-qualite-perimee", "--s-marche-fond", "--s-fond-bon"] {
+            // Une valeur pour le thème clair, une pour le sombre (la qualité garde la sienne).
+            assert!(JETONS_CSS.matches(&format!("{v}:")).count() == 2, "{v}");
         }
-        assert!(BALISES_HEAD.contains(CHEMIN_JETONS) && BALISES_HEAD.contains(CHEMIN_BARRE));
-        // La police de la barre est servie par les deux services et déclarée dans les jetons.
+    }
+
+    #[test]
+    fn balises_et_ressources() {
+        for r in RESSOURCES {
+            assert!(!r.corps.is_empty() && r.chemin.starts_with("/socle/"), "{}", r.chemin);
+            // La police est chargée par les jetons, les icônes par le menu et les pages.
+            assert!(BALISES_HEAD.contains(r.chemin) || r.chemin == CHEMIN_POLICE || r.chemin == "/socle/icones.svg", "{}", r.chemin);
+        }
         assert_eq!(&POLICE_WOFF2[..4], b"wOF2");
         assert!(JETONS_CSS.contains(CHEMIN_POLICE) && JETONS_CSS.contains("--s-police: \"Socle Inter\""));
-        assert!(BARRE_JS.contains("var(--s-police"));
+        assert!(BARRE_CSS.contains("var(--s-police"));
+    }
+
+    /// Chaque icône nommée par le menu existe.
+    #[test]
+    fn icones_du_menu() {
+        let nommees: Vec<&str> = BARRE_JS
+            .lines()
+            .filter(|l| l.trim().starts_with("['") || l.trim().starts_with("[\""))
+            .filter_map(|l| {
+                let champs: Vec<&str> = l.split(", ").collect();
+                champs.get(2).map(|c| c.trim_matches(|x| "'],".contains(x)))
+            })
+            .collect();
+        assert!(nommees.len() > 30, "{nommees:?}");
+        for n in nommees {
+            assert!(ICONES_SVG.contains(&format!("id=\"{n}\"")), "{n}");
+        }
     }
 }

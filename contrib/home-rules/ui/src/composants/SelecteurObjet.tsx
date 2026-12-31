@@ -2,7 +2,7 @@ import { Select, Typography } from 'antd';
 import React, { useMemo } from 'react';
 
 import { nomLieu, useCatalogue } from '../contexte';
-import { genre } from '../outils';
+import { AvecGenre } from './Icone';
 import type { Objet } from '../types';
 
 type Props = {
@@ -20,9 +20,8 @@ type Props = {
   disabled?: boolean;
 };
 
-export function libelleObjet(o: Objet | undefined, id: string): string {
-  return o ? `${genre(o.genre).icone} ${o.nom}` : `${id} (inconnu)`;
-}
+export const libelleObjet = (o: Objet | undefined, id: string): React.ReactNode =>
+  o ? <AvecGenre g={o.genre}>{o.nom}</AvecGenre> : `${id} (inconnu)`;
 
 export const SelecteurObjet: React.FC<Props> = ({
   id,

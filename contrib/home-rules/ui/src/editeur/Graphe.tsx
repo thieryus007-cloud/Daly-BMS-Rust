@@ -27,6 +27,7 @@ import { api } from '../api';
 import { TagAction } from '../composants/JournalTable';
 import { nomLieu, useCatalogue, CtxRoles } from '../contexte';
 import { actionsPour, fusion, genre, json } from '../outils';
+import { Icone } from '../composants/Icone';
 import type { Contenu, Meta, Objet, ResultatSimulation } from '../types';
 import { NOEUDS } from './noeuds';
 
@@ -177,7 +178,7 @@ const PanneauRequete: React.FC<PropsRequete> = ({ defaultRequest, onChange, hasI
             onChange?.(t ?? '');
           }}
           height="100%"
-          theme={document.documentElement.dataset.theme === 'sombre' ? 'vs-dark' : 'light'}
+          theme={window.socleTheme?.sombre() ? 'vs-dark' : 'light'}
           onMount={(_, monaco) => {
             monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({ noSyntaxValidation: true, noSemanticValidation: true });
           }}
@@ -293,19 +294,19 @@ const Bandeau: React.FC<{ s: DerniereSimulation; fermer: () => void }> = ({ s, f
         {r.actions.length ? r.actions.map((a, i) => <TagAction key={i} a={a} />) : <Typography.Text type="secondary">aucune action</Typography.Text>}
         {r.minuteries.map((m) => (
           <Typography.Text key={m.id} className="hr-petit">
-            ⏱ {m.id} dans {m.dans_s} s
+            <Icone nom="timer" /> {m.id} dans {m.dans_s} s
           </Typography.Text>
         ))}
         {r.annuler_minuteries.map((m) => (
           <Typography.Text key={m} className="hr-petit">
-            ⏱ annule {m}
+            <Icone nom="timer" /> annule {m}
           </Typography.Text>
         ))}
         {Object.keys(r.variables).length > 0 && <Typography.Text className="hr-petit">variables {JSON.stringify(r.variables)}</Typography.Text>}
         {Object.keys(r.maison).length > 0 && <Typography.Text className="hr-petit">maison {JSON.stringify(r.maison)}</Typography.Text>}
         {r.notifications.map((m, i) => (
           <Typography.Text key={i} className="hr-petit">
-            ✉ {m}
+            <Icone nom="send" /> {m}
           </Typography.Text>
         ))}
         {r.note && <Typography.Text italic>« {r.note} »</Typography.Text>}

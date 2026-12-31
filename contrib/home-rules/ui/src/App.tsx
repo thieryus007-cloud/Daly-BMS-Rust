@@ -1,8 +1,9 @@
 import { JdmConfigProvider } from '@gorules/jdm-editor';
-import { App as AntApp, Badge, Layout, Menu, Space, Switch, Tag, Tooltip, Typography } from 'antd';
-import React, { useCallback, useEffect, useState } from 'react';
+import { App as AntApp, Badge, Layout, Space, Tag, Tooltip, Typography } from 'antd';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { api } from './api';
+import { Icone } from './composants/Icone';
 import { FournisseurCatalogue } from './contexte';
 import { Automatismes } from './pages/Automatismes';
 import { Changements } from './pages/Changements';
@@ -10,6 +11,7 @@ import { Editeur } from './pages/Editeur';
 import { Energie } from './pages/Energie';
 import { type OngletAppareils, PageAppareils } from './pages/Appareils';
 import { Journal } from './pages/Journal';
+import { themeAntd, useSombre } from './theme';
 import type { Sante } from './types';
 
 export type OngletAut = 'graphes' | 'programmes';
@@ -65,7 +67,7 @@ export function aller(hash: string) {
   location.hash = hash;
 }
 
-const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> = ({ sombre, setSombre }) => {
+const Coquille: React.FC = () => {
   const [route, setRoute] = useState<Route>(lireRoute);
   const [sante, setSante] = useState<Sante | null>(null);
   const [hors, setHors] = useState(false);
@@ -108,29 +110,15 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
     return () => clearInterval(t);
   }, [lireSante]);
 
-  const cle = route.page === 'editeur' ? 'automatismes' : route.page;
-  const tableau = `${location.protocol}//${location.hostname}:8080/dashboard`;
-
   return (
     <Layout className="hr-page">
       <Layout.Header className="hr-entete">
-        <a className="hr-marque" onClick={() => aller('#/automatismes')}>
-          <span className="hr-marque__icone">🏠</span>
-          <span>Automatismes</span>
-        </a>
-        <Menu
-          mode="horizontal"
-          selectedKeys={[cle]}
-          className="hr-menu"
-          onClick={(e) => aller(`#/${e.key}`)}
-          items={[
-            { key: 'automatismes', label: 'Automatismes' },
-            { key: 'appareils', label: 'Appareils' },
-            { key: 'journal', label: 'Journal' },
-            { key: 'energie', label: 'Énergie' },
-            { key: 'changements', label: 'Changements' },
-          ]}
-        />
+        {route.page !== 'automatismes' && (
+          <a className="hr-marque" onClick={() => aller('#/automatismes')}>
+            <Icone nom="workflow" />
+            <span>Automatismes</span>
+          </a>
+        )}
         <Space size="small" className="hr-entete__droite">
           {hors ? (
             <Tag color="red">service injoignable</Tag>
@@ -165,12 +153,6 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
               </Space>
             </Tooltip>
           ) : null}
-          <Tooltip title="Thème sombre">
-            <Switch size="small" checked={sombre} onChange={setSombre} checkedChildren="☾" unCheckedChildren="☀" />
-          </Tooltip>
-          <a href={tableau} className="hr-petit">
-            Tableau de bord ↗
-          </a>
         </Space>
       </Layout.Header>
       <Layout.Content className={route.page === 'editeur' ? 'hr-contenu hr-contenu--plein' : 'hr-contenu'}>
@@ -186,19 +168,13 @@ const Coquille: React.FC<{ sombre: boolean; setSombre: (v: boolean) => void }> =
 };
 
 export const Racine: React.FC = () => {
-  const [sombre, setSombreEtat] = useState(() => localStorage.getItem('home-rules.theme') === 'sombre');
-  const setSombre = (v: boolean) => {
-    setSombreEtat(v);
-    localStorage.setItem('home-rules.theme', v ? 'sombre' : 'clair');
-  };
-  useEffect(() => {
-    document.documentElement.dataset.theme = sombre ? 'sombre' : 'clair';
-  }, [sombre]);
+  const sombre = useSombre();
+  const theme = useMemo(() => themeAntd(sombre), [sombre]);
   return (
-    <JdmConfigProvider theme={{ mode: sombre ? 'dark' : 'light', token: { borderRadius: 6 } }}>
+    <JdmConfigProvider theme={theme}>
       <AntApp>
         <FournisseurCatalogue>
-          <Coquille sombre={sombre} setSombre={setSombre} />
+          <Coquille />
         </FournisseurCatalogue>
       </AntApp>
     </JdmConfigProvider>

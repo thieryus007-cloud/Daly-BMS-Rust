@@ -9,35 +9,35 @@
   .bl-wide { margin-bottom:1.4rem; }
   .bl-head { display:flex; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.7rem; }
   .bl-name { font-size:1.05rem; font-weight:700; color:var(--text); }
-  .bl-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
-  .bl-on  { background:rgba(22,163,74,.15); color:var(--green); }
-  .bl-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .bl-badge { font-size:0.86rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
+  .bl-on  { background:var(--s-fond-bon); color:var(--green); }
+  .bl-off { background:var(--s-fond-critique); color:var(--red); }
   .bl-unk { background:var(--surface3); color:var(--muted); }
-  .bl-rows { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:.82rem; }
+  .bl-rows { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:0.93rem; }
   .bl-rows .l { color:var(--muted); }
-  .bl-rows .v { color:var(--text); font-family:'JetBrains Mono',monospace; font-size:.78rem; word-break:break-word; }
-  .bl-rows .sub { grid-column:1 / -1; color:var(--text2); font-weight:600; font-size:.74rem; text-transform:uppercase; letter-spacing:.04em; margin-top:.45rem; padding-top:.45rem; border-top:1px solid var(--border); }
+  .bl-rows .v { color:var(--text); font-variant-numeric:tabular-nums; font-size:0.93rem; word-break:break-word; }
+  .bl-rows .sub { grid-column:1 / -1; color:var(--text2); font-weight:600; font-size:0.86rem; margin-top:.45rem; padding-top:.45rem; border-top:1px solid var(--border); }
   .bl-rows .v.crash { color:var(--red); font-weight:600; }
   .bl-rows .v.warn  { color:var(--orange); font-weight:600; }
-  .bl-sec { font-weight:700; font-size:.9rem; color:var(--text); margin:0 0 .6rem; }
-  .bl-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
-  .bl-btn.danger { background:var(--red); border-color:var(--red); color:#fff; }
+  .bl-sec { font-weight:700; font-size:0.9rem; color:var(--text); margin:0 0 .6rem; }
+  .bl-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:0.93rem; font-weight:600; }
+  .bl-btn.danger { background:var(--surface); border-color:color-mix(in srgb,var(--red) 45%,var(--border)); color:var(--red); }
   .bl-btn:disabled { opacity:.5; cursor:not-allowed; }
   .bl-actions { display:flex; gap:.5rem; align-items:center; margin-top:.8rem; }
-  .bl-msg { font-size:.76rem; } .bl-msg.ok { color:var(--green); } .bl-msg.err { color:var(--red); }
-  .bl-note { font-size:.72rem; color:var(--muted); margin-top:.6rem; line-height:1.5; }
-  .bl-table { width:100%; border-collapse:collapse; font-size:.8rem; }
-  .bl-table th { text-align:left; color:var(--muted); font-weight:600; font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .bl-msg { font-size:0.93rem; } .bl-msg.ok { color:var(--green); } .bl-msg.err { color:var(--red); }
+  .bl-note { font-size:0.86rem; color:var(--muted); margin-top:.6rem; line-height:1.5; }
+  .bl-table { width:100%; border-collapse:collapse; font-size:0.93rem; }
+  .bl-table th { text-align:left; color:var(--muted); font-weight:600; font-size:0.86rem; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
   .bl-table td { padding:.4rem .5rem; border-bottom:1px solid var(--border); color:var(--text); vertical-align:top; }
-  .bl-table td.n { font-family:'JetBrains Mono',monospace; font-size:.76rem; white-space:nowrap; }
-  .bl-table code { font-family:'JetBrains Mono',monospace; font-size:.7rem; color:var(--muted); }
-  .bl-table details summary { cursor:pointer; color:var(--text2); font-size:.74rem; }
-  .bl-table details pre { margin:.3rem 0 0; font-size:.7rem; white-space:pre-wrap; color:var(--text2); }
+  .bl-table td.n { font-variant-numeric:tabular-nums; font-size:0.93rem; white-space:nowrap; }
+  .bl-table code { font-variant-numeric:tabular-nums; font-size:0.86rem; color:var(--muted); }
+  .bl-table details summary { cursor:pointer; color:var(--text2); font-size:0.86rem; }
+  .bl-table details pre { margin:.3rem 0 0; font-size:0.86rem; white-space:pre-wrap; color:var(--text2); }
   .bl-scroll { overflow-x:auto; }
 </style>
 
 <div class="page-hdr">
-  <h1>📡 Relais BLE</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#radio"/></svg> Relais BLE</h1>
   <div class="page-hdr-meta">
     <span>Màj : <span id="bl-ts">—</span></span>
     <span class="sep">·</span>
@@ -164,7 +164,7 @@
       <td class="n">${esc(sinceEpoch(s.last_seen))}</td>
       <td class="n">${esc(s.via ?? '—')}</td>
       <td class="n">${esc(num(s.rssi, 'dBm'))}</td>
-      <td class="n">${esc(num(s.battery, '%'))}${s.battery_low ? ' ⚠' : ''}</td>
+      <td class="n">${esc(num(s.battery, '%'))}${s.battery_low ? ' ' + ico('triangle-alert') : ''}</td>
       <td class="n">${esc(num(s.voltage, 'V', 3))}</td>
       <td class="n">${esc(num(s.temperature, '°C', 1))}</td>
       <td class="n">${esc(angles)}</td>

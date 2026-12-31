@@ -1,50 +1,48 @@
-/* Éditeur home-rules : mise en page. Couleurs proches du tableau de bord du Pi5
-   (templates/base.html de daly-bms-server). */
-
-:root {
-  --hr-fond: #f0f4f8;
-  --hr-surface: #ffffff;
-  --hr-bord: #d6dce5;
-  --hr-texte-doux: #4b5563;
-  --hr-code: #f6f8fa;
-}
-
-html[data-theme='sombre'] {
-  --hr-fond: #0d1117;
-  --hr-surface: #161b22;
-  --hr-bord: #30363d;
-  --hr-texte-doux: #8b949e;
-  --hr-code: #0d1117;
-}
+/* Automatismes : mise en page. Couleurs, police et thème : jetons du socle
+   (/socle/design-tokens.css), clairs ou sombres selon /socle/theme.js. */
 
 html,
-body,
-#racine {
-  height: 100%;
+body {
   margin: 0;
 }
 
 body {
-  background: var(--hr-fond);
+  background: var(--s-fond);
+  color: var(--s-texte);
+  font-family: var(--s-police);
+}
+
+.hr-icone {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  vertical-align: -0.22em;
+}
+
+.hr-genre {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.hr-genre > .hr-icone {
+  align-self: center;
+  color: var(--s-texte-attenue);
 }
 
 .hr-page {
-  min-height: calc(100vh - var(--socle-barre-h, 0px));
-  background: var(--hr-fond) !important;
+  min-height: calc(100vh - var(--socle-barre-h, 0px) - var(--socle-bas-h, 0px));
+  background: var(--s-fond) !important;
 }
 
 .hr-entete.ant-layout-header {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 52px;
-  line-height: 52px;
-  padding: 0 16px;
-  background: var(--hr-surface);
-  border-bottom: 1px solid var(--hr-bord);
-  position: sticky;
-  top: var(--socle-barre-h, 0px);
-  z-index: 20;
+  height: 44px;
+  line-height: 44px;
+  padding: 0 24px;
+  background: transparent;
 }
 
 .hr-marque {
@@ -58,29 +56,19 @@ body {
   cursor: pointer;
 }
 
-.hr-marque__icone {
-  font-size: 20px;
-}
-
-.hr-menu.ant-menu {
-  flex: 1;
-  min-width: 0;
-  border-bottom: none !important;
-  background: transparent !important;
-  line-height: 50px;
-}
 
 .hr-entete__droite {
+  margin-left: auto;
   line-height: normal;
 }
 
 .hr-contenu {
-  padding: 16px 20px;
+  padding: 4px 24px 24px;
 }
 
 .hr-contenu--plein {
   padding: 0;
-  height: calc(100vh - 52px - var(--socle-barre-h, 0px));
+  height: calc(100vh - 44px - var(--socle-barre-h, 0px) - var(--socle-bas-h, 0px));
   overflow: hidden;
 }
 
@@ -116,8 +104,8 @@ body {
   padding: 8px 10px;
   font-size: 12px;
   line-height: 1.45;
-  background: var(--hr-code);
-  border: 1px solid var(--hr-bord);
+  background: var(--s-surface-2);
+  border: 1px solid var(--s-bordure);
   border-radius: 6px;
   overflow: auto;
   max-height: 480px;
@@ -149,7 +137,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--hr-surface);
+  background: var(--s-surface);
 }
 
 .hr-editeur__entete {
@@ -157,7 +145,7 @@ body {
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--hr-bord);
+  border-bottom: 1px solid var(--s-bordure);
   flex-wrap: wrap;
 }
 
@@ -221,8 +209,13 @@ body {
   position: relative;
 }
 
+html[data-theme='sombre'] {
+  --grl-color-primary-bg-fade: var(--s-surface-2) !important;
+  --grl-color-border-fade: var(--s-bordure) !important;
+}
+
 html[data-theme='sombre'] .grl-dg__graph {
-  background: #0d1117;
+  background: var(--s-fond);
 }
 
 .hr-bandeau {
@@ -230,8 +223,8 @@ html[data-theme='sombre'] .grl-dg__graph {
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--hr-bord);
-  background: rgba(8, 145, 178, 0.08);
+  border-bottom: 1px solid var(--s-bordure);
+  background: var(--s-fond-accent);
 }
 
 .hr-bandeau > .ant-space {
@@ -262,8 +255,8 @@ html[data-theme='sombre'] .grl-dg__graph {
 
 .hr-noeud__alerte {
   padding: 2px 10px 6px;
-  font-size: 11px;
-  color: #dc2626;
+  font-size: 12px;
+  color: var(--s-alarme-critique);
 }
 
 .hr-noeud__form {
@@ -271,12 +264,12 @@ html[data-theme='sombre'] .grl-dg__graph {
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px 10px;
-  border-top: 1px solid var(--hr-bord);
+  border-top: 1px solid var(--s-bordure);
   cursor: default;
 }
 
 .hr-noeud__etiquette {
-  font-size: 11px;
+  font-size: 12px;
   margin-top: 4px;
 }
 
@@ -293,7 +286,7 @@ html[data-theme='sombre'] .grl-dg__graph {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 0;
-  border-bottom: 1px dashed var(--hr-bord);
+  border-bottom: 1px dashed var(--s-bordure);
   font-size: 12px;
 }
 
@@ -320,7 +313,7 @@ html[data-theme='sombre'] .grl-dg__graph {
 
 /* Tests et JSON */
 .hr-editeur-json {
-  border: 1px solid var(--hr-bord);
+  border: 1px solid var(--s-bordure);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -335,13 +328,13 @@ html[data-theme='sombre'] .grl-dg__graph {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 1px solid var(--hr-bord);
+  border: 1px solid var(--s-bordure);
 }
 
 /* Lieux */
 .hr-etage {
   padding: 8px 0 10px;
-  border-bottom: 1px solid var(--hr-bord);
+  border-bottom: 1px solid var(--s-bordure);
 }
 
 .hr-etage__pieces {
@@ -366,7 +359,7 @@ html[data-theme='sombre'] .grl-dg__graph {
 
 .hr-lieu-zone {
   padding: 4px 0 6px 14px;
-  border-left: 3px solid var(--hr-bord);
+  border-left: 3px solid var(--s-bordure);
   margin: 0 0 6px 4px;
 }
 
@@ -374,12 +367,16 @@ html[data-theme='sombre'] .grl-dg__graph {
   margin: 3px 4px 0 0;
 }
 
+.hr-role-objet {
+  white-space: normal;
+}
+
 .hr-puce--lien {
   cursor: pointer;
 }
 
 .hr-puce--lien:hover {
-  border-color: #1677ff;
+  border-color: var(--s-accent);
 }
 
 .hr-ligne-cliquable {
@@ -387,7 +384,7 @@ html[data-theme='sombre'] .grl-dg__graph {
 }
 
 .hr-ligne-choisie > td {
-  background: rgba(22, 119, 255, 0.1) !important;
+  background: var(--s-fond-accent) !important;
 }
 
 .hr-fiche-ligne {
@@ -398,7 +395,7 @@ html[data-theme='sombre'] .grl-dg__graph {
 
 .hr-fiche-ligne__etiquette {
   width: 48px;
-  color: var(--hr-texte-doux);
+  color: var(--s-texte-attenue);
 }
 
 .hr-valeur-composant {
@@ -420,8 +417,8 @@ html[data-theme='sombre'] .grl-dg__graph {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  background: var(--hr-fond);
-  border: 1px solid var(--hr-bord);
+  background: var(--s-fond);
+  border: 1px solid var(--s-bordure);
   border-radius: 6px;
 }
 
@@ -440,6 +437,26 @@ html[data-theme='sombre'] .grl-dg__graph {
   gap: 2px;
 }
 .hr-besoins__raison {
-  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+  color: var(--s-texte-attenue);
   white-space: normal;
+}
+
+/* Un tableau plus large que la page défile dans son cadre. */
+.ant-table-content {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  .hr-entete.ant-layout-header {
+    padding: 0 12px;
+  }
+
+  .hr-contenu .ant-space-compact {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .hr-contenu:not(.hr-contenu--plein) {
+    padding: 4px 12px 20px;
+  }
 }

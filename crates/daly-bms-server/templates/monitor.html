@@ -4,11 +4,11 @@
 
 {% block content %}
 <div class="page-hdr">
-  <h1>🖥 Monitoring Pi5</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#monitor"/></svg> Monitoring Pi5</h1>
   <div class="page-hdr-meta">
     <span>Màj : <span id="mon-ts">—</span></span>
     <span class="sep">·</span>
-    <span id="mon-status-badge" class="bms-badge" style="background:#e2e8f0;color:#64748b">En attente…</span>
+    <span id="mon-status-badge" class="bms-badge" style="background:var(--surface3);color:var(--muted)">En attente…</span>
   </div>
 </div>
 
@@ -17,77 +17,77 @@
   <!-- Services systemd -->
   <div class="bms-card" id="card-systemd">
     <div class="bms-hdr bms-hdr-sky">
-      <div class="bms-hdr-left"><span class="bms-hdr-name">⚙ Services Systemd</span></div>
+      <div class="bms-hdr-left"><span class="bms-hdr-name"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#settings"/></svg> Services Systemd</span></div>
     </div>
-    <div id="systemd-list" style="padding:0.75rem;">
-      <div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>
+    <div id="systemd-list" style="padding:6px 18px 12px;">
+      <div class="empty-state"><div class="empty-icon"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#timer"/></svg></div><div class="empty-title">Chargement…</div></div>
     </div>
   </div>
 
   <!-- NEOHTOP System Overview -->
-  <div class="bms-card" id="card-sysmon" style="background:#0f172a;border:1px solid #1e293b;">
-    <div style="padding:0.7rem 0.9rem;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;">
-      <span style="font-family:monospace;font-weight:700;color:#7dd3fc;font-size:0.85rem;">◈ SYSTEM</span>
-      <span id="neo-uptime" style="font-family:monospace;font-size:0.72rem;color:#475569;">—</span>
+  <div class="bms-card" id="card-sysmon">
+    <div style="padding:14px 18px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <span class="bms-hdr-name">Système</span>
+      <span id="neo-uptime" style="font-variant-numeric:tabular-nums;font-size:0.86rem;color:var(--muted);">—</span>
     </div>
-    <div style="padding:0.75rem 0.9rem;display:flex;flex-direction:column;gap:0.6rem;">
+    <div style="padding:14px 18px 16px;display:flex;flex-direction:column;gap:0.6rem;">
 
       <div>
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
-          <span style="color:#94a3b8;">CPU</span><span id="neo-cpu-val" style="color:#f1f5f9;font-weight:700;">—</span>
+        <div style="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:0.86rem;margin-bottom:3px;">
+          <span style="color:var(--muted);">CPU</span><span id="neo-cpu-val" style="color:var(--text);font-weight:700;">—</span>
         </div>
-        <div style="height:5px;background:#1e293b;border-radius:2px;overflow:hidden;">
-          <div id="neo-cpu-bar" style="height:100%;width:0%;border-radius:2px;transition:width 0.6s;background:#22c55e;"></div>
+        <div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;">
+          <div id="neo-cpu-bar" style="height:100%;width:0%;border-radius:3px;transition:width 0.6s;background:var(--s-batterie);"></div>
         </div>
       </div>
 
       <div id="neo-temp-row" style="display:none;">
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;">
-          <span style="color:#94a3b8;">Temp CPU</span><span id="neo-temp-val" style="font-weight:700;">—</span>
+        <div style="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:0.86rem;">
+          <span style="color:var(--muted);">Temp CPU</span><span id="neo-temp-val" style="font-weight:700;">—</span>
         </div>
       </div>
 
       <div>
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
-          <span style="color:#94a3b8;">RAM</span><span id="neo-ram-val" style="color:#f1f5f9;font-weight:700;">—</span>
+        <div style="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:0.86rem;margin-bottom:3px;">
+          <span style="color:var(--muted);">RAM</span><span id="neo-ram-val" style="color:var(--text);font-weight:700;">—</span>
         </div>
-        <div style="height:5px;background:#1e293b;border-radius:2px;overflow:hidden;">
-          <div id="neo-ram-bar" style="height:100%;width:0%;border-radius:2px;transition:width 0.6s;background:#3b82f6;"></div>
+        <div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;">
+          <div id="neo-ram-bar" style="height:100%;width:0%;border-radius:3px;transition:width 0.6s;background:var(--accent);"></div>
         </div>
       </div>
 
       <div id="neo-swap-row">
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
-          <span style="color:#94a3b8;">Swap</span><span id="neo-swap-val" style="color:#f1f5f9;font-weight:700;">—</span>
+        <div style="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:0.86rem;margin-bottom:3px;">
+          <span style="color:var(--muted);">Swap</span><span id="neo-swap-val" style="color:var(--text);font-weight:700;">—</span>
         </div>
-        <div style="height:4px;background:#1e293b;border-radius:2px;overflow:hidden;">
-          <div id="neo-swap-bar" style="height:100%;width:0%;border-radius:2px;transition:width 0.6s;background:#8b5cf6;"></div>
+        <div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;">
+          <div id="neo-swap-bar" style="height:100%;width:0%;border-radius:3px;transition:width 0.6s;background:var(--purple);"></div>
         </div>
       </div>
 
       <div id="neo-disks" style="display:flex;flex-direction:column;gap:0.6rem;"></div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;margin-top:0.2rem;">
-        <div style="background:#1e293b;border-radius:6px;padding:0.4rem 0.55rem;">
-          <div style="font-family:monospace;font-size:0.63rem;color:#64748b;margin-bottom:1px;">↓ RX/s</div>
-          <div id="neo-rx" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#22c55e;">—</div>
+        <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+          <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:1px;">↓ RX/s</div>
+          <div id="neo-rx" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--green);">—</div>
         </div>
-        <div style="background:#1e293b;border-radius:6px;padding:0.4rem 0.55rem;">
-          <div style="font-family:monospace;font-size:0.63rem;color:#64748b;margin-bottom:1px;">↑ TX/s</div>
-          <div id="neo-tx" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#f97316;">—</div>
+        <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+          <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:1px;">↑ TX/s</div>
+          <div id="neo-tx" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--orange);">—</div>
         </div>
-        <div style="background:#1e293b;border-radius:6px;padding:0.4rem 0.55rem;">
-          <div style="font-family:monospace;font-size:0.63rem;color:#64748b;margin-bottom:1px;">Load 1m</div>
-          <div id="neo-load1" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#f1f5f9;">—</div>
+        <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+          <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:1px;">Load 1m</div>
+          <div id="neo-load1" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--text);">—</div>
         </div>
-        <div style="background:#1e293b;border-radius:6px;padding:0.4rem 0.55rem;">
-          <div style="font-family:monospace;font-size:0.63rem;color:#64748b;margin-bottom:1px;">Load 5m</div>
-          <div id="neo-load5" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#f1f5f9;">—</div>
+        <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+          <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:1px;">Load 5m</div>
+          <div id="neo-load5" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--text);">—</div>
         </div>
       </div>
 
-      <div style="margin-top:0.3rem;border-top:1px solid #1e293b;padding-top:0.55rem;">
-        <div style="font-family:monospace;font-size:0.63rem;color:#64748b;margin-bottom:0.35rem;letter-spacing:0.05em;">SERVICES RÉSEAU</div>
+      <div style="margin-top:0.3rem;border-top:1px solid var(--border);padding-top:0.55rem;">
+        <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:0.35rem;">Services réseau</div>
         <div id="neo-network-list" style="display:flex;flex-direction:column;gap:3px;"></div>
       </div>
 
@@ -95,89 +95,89 @@
   </div>
 
   <!-- Card unique : 3 règles — Courant Victron / Chauffe-eau / DEYE -->
-  <div class="bms-card" id="card-rules" style="background:#0f172a;border:1px solid #1e293b;">
-    <div style="padding:0.7rem 0.9rem;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;">
-      <span style="font-family:monospace;font-weight:700;color:#7dd3fc;font-size:0.85rem;">◈ RÈGLES SYSTÈME</span>
-      <span id="rules-ts" style="font-family:monospace;font-size:0.65rem;color:#475569;">—</span>
+  <div class="bms-card" id="card-rules">
+    <div style="padding:14px 18px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <span class="bms-hdr-name">Règles système</span>
+      <span id="rules-ts" style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);">—</span>
     </div>
-    <div style="padding:0.75rem 0.9rem;display:flex;flex-direction:column;gap:0.85rem;">
+    <div style="padding:14px 18px 16px;display:flex;flex-direction:column;gap:0.85rem;">
 
       <!-- a) Gestion Courant Victron -->
       <div>
-        <div style="font-family:monospace;font-size:0.7rem;font-weight:700;color:#38bdf8;margin-bottom:0.4rem;display:flex;justify-content:space-between;">
-          <span>⚡ Gestion Courant Victron</span>
-          <span id="charge-ts" style="font-weight:400;color:#475569;font-size:0.63rem;">—</span>
+        <div style="font-size:0.93rem;font-weight:650;color:var(--text);margin-bottom:0.4rem;display:flex;justify-content:space-between;">
+          <span><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#zap"/></svg> Gestion Courant Victron</span>
+          <span id="charge-ts" style="font-weight:400;color:var(--muted);font-size:0.79rem;">—</span>
         </div>
         <div style="display:flex;gap:0.4rem;margin-bottom:0.4rem;">
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
-            <div style="font-size:0.6rem;color:#64748b;">Courant max charge</div>
-            <div id="charge-current-val" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#22c55e;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;flex:1;">
+            <div style="font-size:0.79rem;color:var(--muted);">Courant max charge</div>
+            <div id="charge-current-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--green);">—</div>
           </div>
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
-            <div style="font-size:0.6rem;color:#64748b;">Power Assist</div>
-            <div id="charge-assist-val" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#94a3b8;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;flex:1;">
+            <div style="font-size:0.79rem;color:var(--muted);">Power Assist</div>
+            <div id="charge-assist-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--muted);">—</div>
           </div>
         </div>
         <div id="charge-rule-grid" style="display:flex;flex-direction:column;gap:0.35rem;"></div>
       </div>
 
-      <div style="border-top:1px solid #1e293b;"></div>
+      <div style="border-top:1px solid var(--border);"></div>
 
       <!-- b) Gestion Chauffe-eau -->
       <div>
-        <div style="font-family:monospace;font-size:0.7rem;font-weight:700;color:#38bdf8;margin-bottom:0.4rem;display:flex;justify-content:space-between;">
-          <span>🚿 Gestion Chauffe-eau (LG ThinQ)</span>
-          <span id="rules-mode-badge" style="font-size:0.68rem;padding:1px 6px;border-radius:4px;background:#1e293b;color:#475569;">—</span>
+        <div style="font-size:0.93rem;font-weight:650;color:var(--text);margin-bottom:0.4rem;display:flex;justify-content:space-between;">
+          <span><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#shower-head"/></svg> Gestion Chauffe-eau (LG ThinQ)</span>
+          <span id="rules-mode-badge" style="font-size:0.86rem;padding:1px 8px;border-radius:9px;background:var(--surface2);color:var(--muted);">—</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.35rem;margin-bottom:0.4rem;">
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;">
-            <div style="font-size:0.6rem;color:#64748b;">Mode LG</div>
-            <div id="wh-mode-val" style="font-family:monospace;font-size:0.78rem;font-weight:700;color:#7dd3fc;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+            <div style="font-size:0.79rem;color:var(--muted);">Mode LG</div>
+            <div id="wh-mode-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--accent);">—</div>
           </div>
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;">
-            <div style="font-size:0.6rem;color:#64748b;">Temp. actuelle</div>
-            <div id="wh-temp-val" style="font-family:monospace;font-size:0.78rem;font-weight:700;color:#f97316;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+            <div style="font-size:0.79rem;color:var(--muted);">Temp. actuelle</div>
+            <div id="wh-temp-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--orange);">—</div>
           </div>
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;">
-            <div style="font-size:0.6rem;color:#64748b;">Temp. cible</div>
-            <div id="wh-target-val" style="font-family:monospace;font-size:0.78rem;font-weight:700;color:#a78bfa;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;">
+            <div style="font-size:0.79rem;color:var(--muted);">Temp. cible</div>
+            <div id="wh-target-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--purple);">—</div>
           </div>
         </div>
-        <div style="font-family:monospace;font-size:0.62rem;color:#475569;margin-bottom:0.35rem;">LG lu le : <span id="wh-read-ts">—</span></div>
-        <div id="wh-target-warn" style="display:none;font-family:monospace;font-size:0.65rem;color:#fb923c;margin-bottom:0.35rem;"></div>
+        <div style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:0.35rem;">LG lu le : <span id="wh-read-ts">—</span></div>
+        <div id="wh-target-warn" style="display:none;font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--orange);margin-bottom:0.35rem;"></div>
         <div id="rule-grid" style="display:flex;flex-direction:column;gap:0.35rem;"></div>
         <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.35rem;">
-          <span style="font-family:monospace;font-size:0.65rem;color:#475569;">→</span>
-          <span id="rules-decision" style="font-family:monospace;font-size:0.73rem;font-weight:700;color:#94a3b8;">—</span>
+          <span style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);">→</span>
+          <span id="rules-decision" style="font-variant-numeric:tabular-nums;font-size:0.86rem;font-weight:700;color:var(--muted);">—</span>
         </div>
       </div>
 
-      <div style="border-top:1px solid #1e293b;"></div>
+      <div style="border-top:1px solid var(--border);"></div>
 
       <!-- c) Gestion Relais DEYE -->
       <div>
-        <div style="font-family:monospace;font-size:0.7rem;font-weight:700;color:#38bdf8;margin-bottom:0.4rem;display:flex;justify-content:space-between;">
-          <span>🔌 Gestion Relais DEYE</span>
-          <span id="deye-state-badge" style="font-size:0.68rem;padding:1px 6px;border-radius:4px;background:#1e293b;color:#475569;" title="État machine : On / PendingCut / Lockout / Off / PendingRestore">—</span>
+        <div style="font-size:0.93rem;font-weight:650;color:var(--text);margin-bottom:0.4rem;display:flex;justify-content:space-between;">
+          <span><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#plug"/></svg> Gestion Relais DEYE</span>
+          <span id="deye-state-badge" style="font-size:0.86rem;padding:1px 8px;border-radius:9px;background:var(--surface2);color:var(--muted);" title="État machine : On / PendingCut / Lockout / Off / PendingRestore">—</span>
         </div>
         <div style="display:flex;gap:0.4rem;margin-bottom:0.4rem;">
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;display:flex;align-items:center;gap:0.5rem;">
-            <span id="deye-dot" style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:#475569;"></span>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;flex:1;display:flex;align-items:center;gap:0.5rem;">
+            <span id="deye-dot" style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--s-proc-normal);"></span>
             <div>
-              <div style="font-size:0.6rem;color:#64748b;">Relais (2 canaux)</div>
-              <div id="deye-on-val" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#94a3b8;">—</div>
+              <div style="font-size:0.79rem;color:var(--muted);">Relais (2 canaux)</div>
+              <div id="deye-on-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--muted);">—</div>
             </div>
           </div>
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
-            <div id="deye-freq-lbl" style="font-size:0.6rem;color:#64748b;">Fréquence AC</div>
-            <div id="deye-freq-val" style="font-family:monospace;font-size:0.8rem;font-weight:700;color:#94a3b8;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;flex:1;">
+            <div id="deye-freq-lbl" style="font-size:0.79rem;color:var(--muted);">Fréquence AC</div>
+            <div id="deye-freq-val" style="font-variant-numeric:tabular-nums;font-size:0.93rem;font-weight:700;color:var(--muted);">—</div>
           </div>
-          <div style="background:#1e293b;border-radius:5px;padding:0.35rem 0.5rem;flex:1;">
-            <div style="font-size:0.6rem;color:#64748b;">Dernier chgt</div>
-            <div id="deye-change-ts" style="font-family:monospace;font-size:0.7rem;color:#64748b;">—</div>
+          <div style="background:var(--surface2);border-radius:12px;padding:0.5rem 0.75rem;flex:1;">
+            <div style="font-size:0.79rem;color:var(--muted);">Dernier chgt</div>
+            <div id="deye-change-ts" style="font-variant-numeric:tabular-nums;font-size:0.86rem;color:var(--muted);">—</div>
           </div>
         </div>
-        <div id="deye-rule-text" style="font-family:monospace;font-size:0.6rem;color:#475569;margin-bottom:0.35rem;">Coupe ≥ 51,0 Hz (dur ≥ 51,3) · restaure &lt; 51,0 Hz · Fréq+MPPT · 2 DEYE</div>
+        <div id="deye-rule-text" style="font-variant-numeric:tabular-nums;font-size:0.79rem;color:var(--muted);margin-bottom:0.35rem;">Coupe ≥ 51,0 Hz (dur ≥ 51,3) · restaure &lt; 51,0 Hz · Fréq+MPPT · 2 DEYE</div>
         <div id="deye-rule-grid" style="display:flex;flex-direction:column;gap:0.35rem;"></div>
       </div>
 
@@ -187,24 +187,24 @@
   <!-- RS485 Health -->
   <div class="bms-card" id="card-rs485" style="grid-column:1/-1">
     <div class="bms-hdr bms-hdr-indigo">
-      <div class="bms-hdr-left"><span class="bms-hdr-name">🔌 Santé bus RS485</span></div>
+      <div class="bms-hdr-left"><span class="bms-hdr-name"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#plug"/></svg> Santé bus RS485</span></div>
       <div class="bms-hdr-right"><span id="rs485-totals" class="bms-badge">—</span></div>
     </div>
     <div id="rs485-table-wrap" style="padding:0.25rem 0.25rem 0.5rem;overflow-x:auto;">
-      <div class="empty-state"><div class="empty-icon">⏳</div><div class="empty-title">Chargement…</div></div>
+      <div class="empty-state"><div class="empty-icon"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#timer"/></svg></div><div class="empty-title">Chargement…</div></div>
     </div>
   </div>
 
   <!-- NEOHTOP Process list -->
-  <div class="bms-card" id="card-proc" style="grid-column:1/-1;background:#0f172a;border:1px solid #1e293b;">
-    <div style="padding:0.65rem 0.9rem;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;">
-      <span style="font-family:monospace;font-weight:700;color:#7dd3fc;font-size:0.85rem;">◈ PROCESSUS</span>
-      <span style="font-family:monospace;font-size:0.68rem;color:#475569;">top 20 · CPU moyen sur 30 s, 100 % = un cœur</span>
+  <div class="bms-card" id="card-proc" style="grid-column:1/-1">
+    <div style="padding:14px 18px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <span class="bms-hdr-name">Processus</span>
+      <span style="font-variant-numeric:tabular-nums;font-size:0.86rem;color:var(--muted);">top 20 · CPU moyen sur 30 s, 100 % = un cœur</span>
     </div>
     <div style="overflow-x:auto;">
-      <table style="width:100%;border-collapse:collapse;font-family:monospace;font-size:0.76rem;">
+      <table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:0.93rem;">
         <thead>
-          <tr style="color:#475569;text-align:left;border-bottom:1px solid #1e293b;">
+          <tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--border);">
             <th style="padding:0.35rem 0.6rem;font-weight:500;">PID</th>
             <th style="padding:0.35rem 0.6rem;font-weight:500;">NOM</th>
             <th style="padding:0.35rem 0.6rem;font-weight:500;text-align:right;">CPU%</th>
@@ -215,7 +215,7 @@
           </tr>
         </thead>
         <tbody id="proc-tbody">
-          <tr><td colspan="7" style="padding:1rem;text-align:center;color:#475569;">Chargement…</td></tr>
+          <tr><td colspan="7" style="padding:1rem;text-align:center;color:var(--muted);">Chargement…</td></tr>
         </tbody>
       </table>
     </div>
@@ -226,7 +226,7 @@
 
 {% block scripts %}
 <script>
-function barColor(p){return p>85?'#ef4444':p>65?'#eab308':'#22c55e';}
+function barColor(p){return p>85?'var(--red)':p>65?'var(--yellow)':'var(--green)';}
 function fmtUptime(s){
   if(s>=86400)return Math.floor(s/86400)+'j '+Math.floor((s%86400)/3600)+'h';
   if(s>=3600) return Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'m';
@@ -241,15 +241,15 @@ function fmtBytes(b){
 function fmtMb(mb){return mb>=1024?(mb/1024).toFixed(1)+' GB':mb+' MB';}
 function neoBar(pct,col){
   const c=col||barColor(pct);
-  return `<div style="display:inline-block;width:80px;height:5px;background:#1e293b;border-radius:2px;vertical-align:middle;"><div style="width:${Math.min(100,pct)}%;height:100%;border-radius:2px;background:${c};"></div></div>`;
+  return `<div style="display:inline-block;width:80px;height:6px;background:var(--surface3);border-radius:3px;vertical-align:middle;"><div style="width:${Math.min(100,pct)}%;height:100%;border-radius:3px;background:${c};"></div></div>`;
 }
 function stateDot(s){
   const r=s&&s[0];
-  if(r==='R')return '<span style="color:#22c55e;font-weight:700;">R</span>';
-  if(r==='S')return '<span style="color:#3b82f6;">S</span>';
-  if(r==='D')return '<span style="color:#ef4444;font-weight:700;">D</span>';
-  if(r==='Z')return '<span style="color:#ef4444;">Z</span>';
-  return `<span style="color:#475569;">${s||'?'}</span>`;
+  if(r==='R')return '<span style="color:var(--green);font-weight:700;">R</span>';
+  if(r==='S')return '<span style="color:var(--accent);">S</span>';
+  if(r==='D')return '<span style="color:var(--red);font-weight:700;">D</span>';
+  if(r==='Z')return '<span style="color:var(--red);">Z</span>';
+  return `<span style="color:var(--muted);">${s||'?'}</span>`;
 }
 
 async function fetchMonitor(){
@@ -263,18 +263,18 @@ async function fetchMonitor(){
     document.getElementById('mon-ts').textContent=new Date().toLocaleTimeString('fr-FR');
     const allOk=[...(m.services||[]),...(m.network_services||[])].every(s=>s.active)&&(m.disks||[]).every(d=>d.mounted);
     const badge=document.getElementById('mon-status-badge');
-    badge.textContent=allOk?'✅ Nominal':'⚠ Anomalie';
-    badge.style.background=allOk?'#dcfce7':'#fee2e2';
-    badge.style.color=allOk?'#15803d':'#dc2626';
+    badge.innerHTML=allOk?ico('circle-check')+' Nominal':ico('triangle-alert')+' Anomalie';
+    badge.style.background=allOk?'var(--s-fond-bon)':'var(--s-fond-critique)';
+    badge.style.color=allOk?'var(--green)':'var(--red)';
 
     // Services systemd
     const sysEl=document.getElementById('systemd-list');
     if(sysEl&&m.services){
       sysEl.innerHTML=m.services.map(s=>`
         <div style="display:flex;align-items:center;gap:0.6rem;padding:0.4rem 0.1rem;border-bottom:1px solid var(--border)">
-          <span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;background:${s.active?'#16a34a':'#dc2626'};${s.active?'box-shadow:0 0 5px #16a34a66':''}"></span>
-          <span style="flex:1;min-width:0;font-size:0.8rem"><b style="font-weight:600">${s.name}</b>${s.role?` <span style="font-size:0.7rem;color:var(--muted2)">${s.role}</span>`:''}</span>
-          <span style="font-size:0.68rem;color:var(--muted2);font-family:monospace">${s.status}</span>
+          <span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;background:${s.active?'var(--green)':'var(--red)'};${s.active?'box-shadow:0 0 5px transparent':''}"></span>
+          <span style="flex:1;min-width:0;font-size:0.93rem"><b style="font-weight:600">${s.name}</b>${s.role?` <span style="font-size:0.86rem;color:var(--muted2)">${s.role}</span>`:''}</span>
+          <span style="font-size:0.86rem;color:var(--muted2);font-variant-numeric:tabular-nums">${s.status}</span>
         </div>`).join('');
     }
 
@@ -292,7 +292,7 @@ async function fetchMonitor(){
     if(m.cpu_temp_c!=null){
       document.getElementById('neo-temp-row').style.display='block';
       const tc=m.cpu_temp_c;
-      const tc_col=tc>75?'#ef4444':tc>60?'#eab308':'#22c55e';
+      const tc_col=tc>75?'var(--red)':tc>60?'var(--yellow)':'var(--green)';
       document.getElementById('neo-temp-val').innerHTML=`<span style="color:${tc_col}">${tc.toFixed(1)} °C</span>`;
     }
 
@@ -311,13 +311,13 @@ async function fetchMonitor(){
 
     // Disk
     document.getElementById('neo-disks').innerHTML=(m.disks||[]).map(x=>{
-      const c=x.mounted?barColor(x.percent):'#ef4444', go=v=>v.toLocaleString('fr-FR',{maximumFractionDigits:0});
+      const c=x.mounted?barColor(x.percent):'var(--red)', go=v=>v.toLocaleString('fr-FR',{maximumFractionDigits:0});
       return `<div>
-        <div style="display:flex;justify-content:space-between;font-family:monospace;font-size:0.72rem;margin-bottom:3px;">
-          <span style="color:#94a3b8;">${x.name}</span><span style="color:${c};font-weight:700;">${x.mounted?`${go(x.used_gb)} / ${go(x.total_gb)} Go (${x.percent.toFixed(0)}%)`:'absent'}</span>
+        <div style="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;font-size:0.86rem;margin-bottom:3px;">
+          <span style="color:var(--muted);">${x.name}</span><span style="color:${c};font-weight:700;">${x.mounted?`${go(x.used_gb)} / ${go(x.total_gb)} Go (${x.percent.toFixed(0)}%)`:'absent'}</span>
         </div>
-        <div style="height:5px;background:#1e293b;border-radius:2px;overflow:hidden;">
-          <div style="height:100%;width:${x.percent}%;border-radius:2px;background:${c};"></div>
+        <div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;">
+          <div style="height:100%;width:${x.percent}%;border-radius:3px;background:${c};"></div>
         </div>
       </div>`;}).join('');
 
@@ -335,10 +335,10 @@ async function fetchMonitor(){
     const netEl=document.getElementById('neo-network-list');
     if(netEl&&m.network_services){
       netEl.innerHTML=m.network_services.map(s=>`
-        <div style="display:flex;align-items:center;gap:6px;font-family:monospace;font-size:0.72rem;">
-          <span style="width:7px;height:7px;border-radius:50%;background:${s.active?'#22c55e':'#ef4444'};flex-shrink:0;${s.active?'box-shadow:0 0 4px #22c55e66':''}"></span>
-          <span style="color:${s.active?'#94a3b8':'#ef4444'};flex:1">${s.name}</span>
-          <span style="color:#334155;font-size:0.65rem;">${s.status}</span>
+        <div style="display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-size:0.86rem;">
+          <span style="width:7px;height:7px;border-radius:50%;background:${s.active?'var(--green)':'var(--red)'};flex-shrink:0;${s.active?'box-shadow:0 0 4px transparent':''}"></span>
+          <span style="color:${s.active?'var(--muted)':'var(--red)'};flex:1">${s.name}</span>
+          <span style="color:var(--muted);font-size:0.79rem;">${s.status}</span>
         </div>`).join('');
     }
 
@@ -346,18 +346,18 @@ async function fetchMonitor(){
     const procs=m.processes||[];
     const tbody=document.getElementById('proc-tbody');
     if(procs.length===0){
-      tbody.innerHTML='<tr><td colspan="7" style="padding:1rem;text-align:center;color:#475569;">Aucun processus</td></tr>';
+      tbody.innerHTML='<tr><td colspan="7" style="padding:1rem;text-align:center;color:var(--muted);">Aucun processus</td></tr>';
     } else {
       tbody.innerHTML=procs.map(p=>{
-        const cpuC=p.cpu_percent>50?'#ef4444':p.cpu_percent>20?'#eab308':'#22c55e';
-        const memC=p.mem_percent>20?'#ef4444':p.mem_percent>10?'#eab308':'#3b82f6';
-        return `<tr style="border-bottom:1px solid #0f172a;">
-          <td style="padding:0.28rem 0.6rem;color:#475569;">${p.pid}</td>
-          <td style="padding:0.28rem 0.6rem;color:#e2e8f0;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</td>
+        const cpuC=p.cpu_percent>50?'var(--red)':p.cpu_percent>20?'var(--yellow)':'var(--green)';
+        const memC=p.mem_percent>20?'var(--red)':p.mem_percent>10?'var(--yellow)':'var(--accent)';
+        return `<tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:0.28rem 0.6rem;color:var(--muted);">${p.pid}</td>
+          <td style="padding:0.28rem 0.6rem;color:var(--text);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</td>
           <td style="padding:0.28rem 0.6rem;text-align:right;color:${cpuC};font-weight:${p.cpu_percent>5?'700':'400'};">${p.cpu_percent.toFixed(1)}%</td>
           <td style="padding:0.28rem 0.6rem;">${neoBar(Math.min(p.cpu_percent*2,100),cpuC)}</td>
           <td style="padding:0.28rem 0.6rem;text-align:right;color:${memC};">${p.mem_percent.toFixed(1)}%</td>
-          <td style="padding:0.28rem 0.6rem;text-align:right;color:#64748b;">${p.mem_rss_mb.toFixed(0)} MB</td>
+          <td style="padding:0.28rem 0.6rem;text-align:right;color:var(--muted);">${p.mem_rss_mb.toFixed(0)} MB</td>
           <td style="padding:0.28rem 0.6rem;">${stateDot(p.state)}</td>
         </tr>`;
       }).join('');
@@ -374,9 +374,9 @@ function fmtRs485Age(iso){
   if(age<86400)return Math.floor(age/3600)+'h'; return Math.floor(age/86400)+'j';
 }
 function kindBadge(k){
-  const pal={BMS:{bg:'#dbeafe',fg:'#1d4ed8'},ET112:{bg:'#fef3c7',fg:'#a16207'},ATS:{bg:'#f3e8ff',fg:'#7e22ce'},PRALRAN:{bg:'#dcfce7',fg:'#15803d'}};
-  const c=pal[k]||{bg:'#e2e8f0',fg:'#475569'};
-  return `<span style="background:${c.bg};color:${c.fg};padding:2px 6px;border-radius:4px;font-size:0.65rem;font-weight:600">${k}</span>`;
+  const pal={BMS:{bg:'var(--s-fond-accent)',fg:'var(--accent)'},ET112:{bg:'var(--s-fond-attention)',fg:'var(--yellow)'},ATS:{bg:'color-mix(in srgb,var(--purple) 13%,var(--surface))',fg:'var(--purple)'},PRALRAN:{bg:'var(--s-fond-bon)',fg:'var(--green)'}};
+  const c=pal[k]||{bg:'var(--surface3)',fg:'var(--muted)'};
+  return `<span style="background:${c.bg};color:${c.fg};padding:2px 6px;border-radius:4px;font-size:0.79rem;font-weight:600">${k}</span>`;
 }
 async function fetchRs485Health(){
   try{
@@ -388,20 +388,20 @@ async function fetchRs485Health(){
     const rows=devices.map(dev=>{
       const total=(dev.successful_polls||0)+(dev.timeout_count||0)+(dev.crc_error_count||0)+(dev.other_error_count||0);
       const rate=total>0?(dev.successful_polls||0)/total*100:0;
-      const rc=rate>=95?'#16a34a':rate>=80?'#ca8a04':'#dc2626';
+      const rc=rate>=95?'var(--green)':rate>=80?'var(--yellow)':'var(--red)';
       const addr='0x'+(dev.address!=null?dev.address.toString(16).padStart(2,'0'):'?');
       const lastErr=dev.last_error_ts?`<span title="${(dev.last_error_message||'').replace(/"/g,'&quot;')}">${fmtRs485Age(dev.last_error_ts)}</span>`:'—';
-      return `<tr><td style="padding:.4rem .6rem;font-family:monospace;font-weight:600">${addr}</td>
+      return `<tr><td style="padding:.4rem .6rem;font-variant-numeric:tabular-nums;font-weight:600">${addr}</td>
         <td style="padding:.4rem .6rem">${kindBadge(dev.kind||'—')}</td>
         <td style="padding:.4rem .6rem">${dev.name||'—'}</td>
         <td style="padding:.4rem .6rem;text-align:right;color:${rc};font-weight:600">${rate.toFixed(1)}%</td>
-        <td style="padding:.4rem .6rem;text-align:right;font-family:monospace">${dev.successful_polls||0}</td>
-        <td style="padding:.4rem .6rem;text-align:right;font-family:monospace;color:${dev.timeout_count>0?'#dc2626':'inherit'}">${dev.timeout_count||0}</td>
-        <td style="padding:.4rem .6rem;text-align:right;font-family:monospace;color:${dev.crc_error_count>0?'#dc2626':'inherit'}">${dev.crc_error_count||0}</td>
-        <td style="padding:.4rem .6rem;text-align:right;font-size:.7rem;color:var(--muted2)">${fmtRs485Age(dev.last_success_ts)}</td>
-        <td style="padding:.4rem .6rem;text-align:right;font-size:.7rem;color:var(--muted2)">${lastErr}</td></tr>`;
+        <td style="padding:.4rem .6rem;text-align:right;font-variant-numeric:tabular-nums">${dev.successful_polls||0}</td>
+        <td style="padding:.4rem .6rem;text-align:right;font-variant-numeric:tabular-nums;color:${dev.timeout_count>0?'var(--red)':'inherit'}">${dev.timeout_count||0}</td>
+        <td style="padding:.4rem .6rem;text-align:right;font-variant-numeric:tabular-nums;color:${dev.crc_error_count>0?'var(--red)':'inherit'}">${dev.crc_error_count||0}</td>
+        <td style="padding:.4rem .6rem;text-align:right;font-size:0.86rem;color:var(--muted2)">${fmtRs485Age(dev.last_success_ts)}</td>
+        <td style="padding:.4rem .6rem;text-align:right;font-size:0.86rem;color:var(--muted2)">${lastErr}</td></tr>`;
     }).join('');
-    el.innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:.78rem"><thead><tr style="background:var(--bg2);color:var(--muted2);text-align:left;font-size:.7rem">
+    el.innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:0.93rem"><thead><tr style="background:var(--bg2);color:var(--muted2);text-align:left;font-size:0.86rem">
       <th style="padding:.4rem .6rem">Addr</th><th style="padding:.4rem .6rem">Type</th><th style="padding:.4rem .6rem">Nom</th>
       <th style="padding:.4rem .6rem;text-align:right">Succès%</th><th style="padding:.4rem .6rem;text-align:right">OK</th>
       <th style="padding:.4rem .6rem;text-align:right">Timeout</th><th style="padding:.4rem .6rem;text-align:right">CRC</th>
@@ -413,31 +413,31 @@ async function fetchRs485Health(){
     const badge=document.getElementById('rs485-totals');
     if(badge){
       badge.textContent=rate.toFixed(1)+'% ('+(t.successful_polls||0)+'/'+tot+')';
-      badge.style.background=rate>=95?'#dcfce7':rate>=80?'#fef3c7':'#fee2e2';
-      badge.style.color=rate>=95?'#15803d':rate>=80?'#a16207':'#dc2626';
+      badge.style.background=rate>=95?'var(--s-fond-bon)':rate>=80?'var(--s-fond-attention)':'var(--s-fond-critique)';
+      badge.style.color=rate>=95?'var(--green)':rate>=80?'var(--yellow)':'var(--red)';
     }
   } catch(e){}
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function ruleRow(label, ok, valueStr, detail) {
-  const dot = `<span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block;background:${ok?'#22c55e':'#ef4444'};${ok?'box-shadow:0 0 5px #22c55e66':''}"></span>`;
-  return `<div style="display:flex;align-items:center;gap:0.55rem;font-family:monospace;font-size:0.73rem;">
+  const dot = `<span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block;background:${ok?'var(--green)':'var(--red)'};${ok?'box-shadow:0 0 5px transparent':''}"></span>`;
+  return `<div style="display:flex;align-items:center;gap:0.55rem;font-variant-numeric:tabular-nums;font-size:0.86rem;">
     ${dot}
-    <span style="color:#94a3b8;flex:1;">${label}</span>
-    <span style="color:${ok?'#22c55e':'#ef4444'};font-weight:600;">${valueStr}</span>
-    ${detail?`<span style="color:#475569;font-size:0.65rem;">${detail}</span>`:''}
+    <span style="color:var(--muted);flex:1;">${label}</span>
+    <span style="color:${ok?'var(--green)':'var(--red)'};font-weight:600;">${valueStr}</span>
+    ${detail?`<span style="color:var(--muted);font-size:0.79rem;">${detail}</span>`:''}
   </div>`;
 }
 
 // Row with an explicit dot/value colour (green=normal, amber=attention, red=fault).
 // Used by the DEYE card where conditions are not simple pass/fail.
 function statusRow(label, valueStr, color, detail) {
-  return `<div style="display:flex;align-items:center;gap:0.55rem;font-family:monospace;font-size:0.73rem;">
+  return `<div style="display:flex;align-items:center;gap:0.55rem;font-variant-numeric:tabular-nums;font-size:0.86rem;">
     <span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block;background:${color};"></span>
-    <span style="color:#94a3b8;flex:1;">${label}</span>
+    <span style="color:var(--muted);flex:1;">${label}</span>
     <span style="color:${color};font-weight:600;">${valueStr}</span>
-    ${detail?`<span style="color:#475569;font-size:0.65rem;">${detail}</span>`:''}
+    ${detail?`<span style="color:var(--muted);font-size:0.79rem;">${detail}</span>`:''}
   </div>`;
 }
 
@@ -495,17 +495,17 @@ async function fetchRulesStatus() {
     const wh = emR?.water_heater ?? null;
     const whMode = wh?.mode ?? '—';
     // HEAT_PUMP vert, TURBO orange, VACATION / inconnu gris
-    const MODE_COLORS = { HEAT_PUMP: ['#14532d', '#4ade80'], TURBO: ['#431407', '#fb923c'] };
+    const MODE_COLORS = { HEAT_PUMP: ['var(--s-fond-bon)', 'var(--green)'], TURBO: ['var(--s-fond-attention)', 'var(--orange)'] };
     const modeColors = MODE_COLORS[whMode] ?? null;
 
     const badge = document.getElementById('rules-mode-badge');
     if (badge) {
       badge.textContent = whMode;
-      badge.style.background = modeColors ? modeColors[0] : '#1c1917';
-      badge.style.color      = modeColors ? modeColors[1] : '#78716c';
+      badge.style.background = modeColors ? modeColors[0] : 'var(--surface2)';
+      badge.style.color      = modeColors ? modeColors[1] : 'var(--muted)';
     }
     const modeEl = document.getElementById('wh-mode-val');
-    if (modeEl) { modeEl.textContent = whMode; modeEl.style.color = modeColors ? modeColors[1] : '#f87171'; }
+    if (modeEl) { modeEl.textContent = whMode; modeEl.style.color = modeColors ? modeColors[1] : 'var(--red)'; }
     const tempEl = document.getElementById('wh-temp-val');
     if (tempEl) tempEl.textContent = wh?.current_temp_c != null ? wh.current_temp_c.toFixed(1) + ' °C' : '—';
     // Temp. cible = consigne RELUE sur le LG ; écart avec la consigne demandée par la règle
@@ -515,7 +515,7 @@ async function fetchRulesStatus() {
     const tgtEl = document.getElementById('wh-target-val');
     if (tgtEl) {
       tgtEl.textContent = wh?.target_temp_c != null ? wh.target_temp_c.toFixed(1) + ' °C' : '—';
-      tgtEl.style.color = tgtRefused ? '#fb923c' : '#a78bfa';
+      tgtEl.style.color = tgtRefused ? 'var(--orange)' : 'var(--purple)';
     }
     const readTs = document.getElementById('wh-read-ts');
     if (readTs) readTs.textContent = fmtTs(wh?.last_read_ts);
@@ -525,7 +525,7 @@ async function fetchRulesStatus() {
         const maxR = wh?.target_resends_max ?? 3;
         const nR = whRule.target_resends ?? 0;
         const relue = wh?.target_temp_c != null ? wh.target_temp_c.toFixed(0) + ' °C' : '—';
-        tgtWarn.textContent = `⚠ Consigne demandée ${whRule.target_requested_c.toFixed(0)} °C `
+        tgtWarn.textContent = `Consigne demandée ${whRule.target_requested_c.toFixed(0)} °C `
           + `(${whRule.target_requested_mode ?? '—'}), relue ${relue} depuis ${fmtTs(tgtRefused)} — `
           + (nR > maxR ? `renvois abandonnés après ${maxR} : un autre client ThinQ impose-t-il la consigne ?`
                        : `renvoi ${nR}/${maxR}`);
@@ -598,12 +598,12 @@ async function fetchRulesStatus() {
         ruleRow(`Batterie pas en décharge (≥ −${blockW} W)`, batOk,
                 minuteW != null ? fmtW(minuteW) + ' (1 min)' : 'mesure…', batDetail),
         statusRow(`Production bridée (MPPT limités, SOC ≥ ${fullSoc} %)`,
-                  curtailed ? 'oui — décharge tolérée' : 'non', curtailed ? '#38bdf8' : '#64748b', null),
-        graceOn ? statusRow('Démarrage en cours', `${graceWh.toFixed(0)} / ${graceMax} Wh`, '#f59e0b',
+                  curtailed ? 'oui — décharge tolérée' : 'non', curtailed ? 'var(--accent)' : 'var(--muted)', null),
+        graceOn ? statusRow('Démarrage en cours', `${graceWh.toFixed(0)} / ${graceMax} Wh`, 'var(--yellow)',
                             `jusqu'à ${graceTo.toLocaleTimeString('fr-FR')}`) : '',
         statusRow(`Batterie pleine → TURBO (SOC > ${tEnter} %, maintien ≥ ${tExit} %)`,
-                  full ? 'oui' : 'non', full ? '#fb923c' : '#64748b', null),
-        lockOn ? statusRow('Verrou après coupure pour décharge', lockTxt, '#f59e0b',
+                  full ? 'oui' : 'non', full ? 'var(--orange)' : 'var(--muted)', null),
+        lockOn ? statusRow('Verrou après coupure pour décharge', lockTxt, 'var(--yellow)',
                            `jusqu'à ${lockUntil.toLocaleTimeString('fr-FR')}`) : '',
       ].join('');
     }
@@ -614,10 +614,10 @@ async function fetchRulesStatus() {
     if (dec) {
       if (rule.target) {
         dec.textContent = `Cible energy-manager : ${rule.target} — ${rule.reason ?? ''} (${fmtTs(rule.decided_ts)})`;
-        dec.style.color = (MODE_COLORS[rule.target] ?? [null, '#94a3b8'])[1];
+        dec.style.color = (MODE_COLORS[rule.target] ?? [null, 'var(--muted)'])[1];
       } else {
         dec.textContent = 'Cible energy-manager : en attente du premier cycle (≤ 5 min)';
-        dec.style.color = '#94a3b8';
+        dec.style.color = 'var(--muted)';
       }
     }
   } catch(e) { console.warn('fetchRulesStatus/wh:', e); }
@@ -633,12 +633,12 @@ async function fetchRulesStatus() {
     const curEl = document.getElementById('charge-current-val');
     if (curEl) {
       curEl.textContent = currentA != null ? `${currentA} A` : '—';
-      curEl.style.color = currentA != null ? '#22c55e' : '#94a3b8';
+      curEl.style.color = currentA != null ? 'var(--green)' : 'var(--muted)';
     }
     const assEl = document.getElementById('charge-assist-val');
     if (assEl) {
       assEl.textContent = assist != null ? (assist === 1 ? 'ACTIVÉ' : 'Désactivé') : '—';
-      assEl.style.color = assist === 1 ? '#22c55e' : '#94a3b8';
+      assEl.style.color = assist === 1 ? 'var(--green)' : 'var(--muted)';
     }
     const tsEl = document.getElementById('charge-ts');
     if (tsEl) tsEl.textContent = fmtTs(cc?.last_ts);
@@ -659,7 +659,7 @@ async function fetchRulesStatus() {
   // Card c) Relais DEYE
   // ══════════════════════════════════════════════════════════════════════════
   try {
-    const GREEN='#22c55e', AMBER='#eab308', RED='#ef4444', GREY='#64748b';
+    const GREEN='var(--green)', AMBER='var(--yellow)', RED='var(--red)', GREY='var(--muted)';
     const deye      = emR?.deye ?? null;
     const deyeState = deye?.state ?? null;            // On/PendingCut/Lockout/Off/PendingRestore
     const deyeFreq  = deye?.freq_hz ?? null;
@@ -709,23 +709,23 @@ async function fetchRulesStatus() {
     const badge = document.getElementById('deye-state-badge');
     if (badge) {
       badge.textContent = deyeState ?? (relayOn === true ? 'On' : relayOn === false ? 'Off' : '—');
-      badge.style.background = relayOn == null ? '#1e293b' : relayOn ? '#14532d' : '#3a2a0a';
-      badge.style.color      = relayOn == null ? '#475569' : relayOn ? '#4ade80' : '#fbbf24';
+      badge.style.background = relayOn == null ? 'var(--surface2)' : relayOn ? 'var(--s-fond-bon)' : 'var(--s-fond-attention)';
+      badge.style.color      = relayOn == null ? 'var(--muted)' : relayOn ? 'var(--green)' : 'var(--yellow)';
     }
     const dot = document.getElementById('deye-dot');
     if (dot) {
-      dot.style.background = relayOn == null ? '#475569' : relayOn ? '#22c55e' : '#eab308';
-      dot.style.boxShadow  = relayOn ? '0 0 5px #22c55e66' : '';
+      dot.style.background = relayOn == null ? 'var(--muted)' : relayOn ? 'var(--green)' : 'var(--yellow)';
+      dot.style.boxShadow  = relayOn ? '0 0 5px transparent' : '';
     }
     const onEl = document.getElementById('deye-on-val');
     if (onEl) {
       onEl.textContent = relayOn === true ? 'Fermé (DEYE ON)' : relayOn === false ? 'Ouvert (DEYE OFF)' : '—';
-      onEl.style.color = relayOn == null ? '#94a3b8' : relayOn ? '#22c55e' : '#fbbf24';
+      onEl.style.color = relayOn == null ? 'var(--muted)' : relayOn ? 'var(--green)' : 'var(--yellow)';
     }
     const freqEl = document.getElementById('deye-freq-val');
     if (freqEl) {
       freqEl.textContent = deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—';
-      freqEl.style.color = deyeFreq == null ? '#94a3b8'
+      freqEl.style.color = deyeFreq == null ? 'var(--muted)'
         : deyeFreq >= fHard ? RED : deyeFreq >= fHigh ? AMBER : GREEN;
     }
     const chEl = document.getElementById('deye-change-ts');
@@ -754,10 +754,10 @@ async function fetchRulesStatus() {
         statusRow(deyeFreqSrc ? 'Fréquence ' + deyeFreqSrc : 'Fréquence AC',
                   deyeFreq != null ? deyeFreq.toFixed(2) + ' Hz' : '—',
                   deyeFreqStale ? RED : fColor,
-                  deyeFreqStale ? '⚠ télémétrie périmée → traitée nominale (restaure)' : `coupe ≥ ${hz(fHigh)} · dure ≥ ${hz(fHard)}`),
+                  deyeFreqStale ? 'télémétrie périmée → traitée nominale (restaure)' : `coupe ≥ ${hz(fHigh)} · dure ≥ ${hz(fHard)}`),
         statusRow('MPPT (charge)', mpptLabels,
                   deyeMpptStale ? RED : (deyeMpptFull ? AMBER : (mpptStates.some(st => st === 3) ? GREEN : GREY)),
-                  deyeMpptStale ? '⚠ télémétrie périmée → ignorée (ne bloque pas la restauration)'
+                  deyeMpptStale ? 'télémétrie périmée → ignorée (ne bloque pas la restauration)'
                                 : (deyeMpptFull ? 'batterie pleine → coupe DEYE' : (mpptCut ? null : 'coupure batterie pleine désactivée'))),
       ];
       // Restauration : pertinente seulement quand le relais est ouvert (DEYE coupés)
@@ -768,7 +768,7 @@ async function fetchRulesStatus() {
       }
       // Canaux Shelly — état réel de chaque relais (un canal par DEYE), sur la même ligne.
       const chTag = (lbl, out) => {
-        const c = out == null ? '#94a3b8' : out ? GREEN : AMBER;
+        const c = out == null ? 'var(--muted)' : out ? GREEN : AMBER;
         const t = out == null ? '—' : out ? 'Fermé (ON)' : 'Ouvert (OFF)';
         return `${lbl} <span style="color:${c};">${t}</span>`;
       };

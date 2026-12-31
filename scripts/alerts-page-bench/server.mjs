@@ -198,6 +198,13 @@ http.createServer(async (req, res) => {
       if (!fs.existsSync(f)) return send(res, 404, 'introuvable', 'text/plain');
       return send(res, 200, fs.readFileSync(f), p.endsWith('.css') ? 'text/css' : 'text/javascript');
     }
+    // Habillage et menu communs, lus dans le dépôt.
+    if (req.method === 'GET' && p.startsWith('/socle/')) {
+      const f = new URL('../../crates/socle/interface/' + p.split('/').pop(), import.meta.url);
+      if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': { css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', woff2: 'font/woff2' }[p.split('.').pop()] });
+      return res.end(fs.readFileSync(f));
+    }
     if (p === '/__posts') return send(res, 200, posts);
     if (p === '/__reset') { mock.versions = []; mock.rules = null; posts.length = 0; resetRouting(); return send(res, 200, { ok: true }); }
     if (req.method === 'GET' && p === '/api/v1/alerts/routing') return send(res, 200, await routingStatus());

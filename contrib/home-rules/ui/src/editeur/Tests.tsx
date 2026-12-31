@@ -4,6 +4,7 @@ import { Alert, Button, Col, Collapse, Empty, Input, Popconfirm, Row, Space, Too
 import React, { useEffect, useState } from 'react';
 
 import { canon } from '../outils';
+import { jeton } from '../theme';
 import type { CasTest, Contenu, ResultatTest } from '../types';
 import type { DerniereSimulation } from './Graphe';
 
@@ -33,7 +34,7 @@ export const EditeurJson: React.FC<{ valeur: unknown; onChange: (v: any) => void
         <Editor
           language="json"
           value={texte}
-          theme={document.documentElement.dataset.theme === 'sombre' ? 'vs-dark' : 'light'}
+          theme={window.socleTheme?.sombre() ? 'vs-dark' : 'light'}
           onChange={(t) => {
             setTexte(t ?? '');
             try {
@@ -182,9 +183,9 @@ export const Tests: React.FC<Props> = ({ doc, maj, resultats, lancer, enCours, d
                 <Space>
                   {r ? (
                     r.ok ? (
-                      <CheckCircleTwoTone twoToneColor="#16a34a" />
+                      <CheckCircleTwoTone twoToneColor={jeton('--s-bon')} />
                     ) : (
-                      <CloseCircleTwoTone twoToneColor="#dc2626" />
+                      <CloseCircleTwoTone twoToneColor={jeton('--s-alarme-critique')} />
                     )
                   ) : (
                     <span className="hr-pastille" />

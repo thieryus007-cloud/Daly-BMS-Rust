@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 
 {% block title %}Logs Serveur — ESS Monitor{% endblock %}
-{% block page_title %}Logs Serveur{% endblock %}
+{% block page_title %}Journaux{% endblock %}
 
 {% block content %}
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
   <h2 style="font-size:1rem;font-weight:700;">Logs serveur</h2>
   <div style="display:flex;align-items:center;gap:0.75rem;">
-    <span style="font-size:0.75rem;color:var(--muted);" id="log-count">—</span>
-    <label style="font-size:0.75rem;color:var(--muted);display:flex;align-items:center;gap:0.35rem;">
+    <span style="font-size:0.86rem;color:var(--muted);" id="log-count">—</span>
+    <label style="font-size:0.86rem;color:var(--muted);display:flex;align-items:center;gap:0.35rem;">
       <input type="checkbox" id="auto-scroll" checked> Auto-scroll
     </label>
-    <button onclick="clearLogs()" style="font-size:0.72rem;padding:0.2rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);cursor:pointer;color:var(--muted);">
+    <button onclick="clearLogs()" style="font-size:0.86rem;padding:0.2rem 0.6rem;border:1px solid var(--border);border-radius:11px;min-height:34px;padding:0 14px;background:var(--surface);cursor:pointer;color:var(--text2);font-weight:600;">
       Vider
     </button>
   </div>
@@ -19,8 +19,8 @@
 
 <div class="card" style="padding:0;overflow:hidden;">
   <div id="log-container"
-       style="font-family:monospace;font-size:0.72rem;line-height:1.6;
-              max-height:70vh;overflow-y:auto;background:#0d1117;border-radius:var(--radius);">
+       style="font-family:monospace;font-size:0.86rem;line-height:1.6;
+              max-height:70vh;overflow-y:auto;background:var(--surface);border-radius:var(--radius);">
     <div id="log-lines" style="padding:0.5rem 0.75rem;"></div>
   </div>
 </div>
@@ -29,11 +29,11 @@
 {% block scripts %}
 <script>
 const COLORS = {
-  'ERROR': '#f85149',
-  'WARN':  '#e3b341',
-  'INFO':  '#58a6ff',
-  'DEBUG': '#8b949e',
-  'TRACE': '#6e7681',
+  'ERROR': 'var(--red)',
+  'WARN':  'var(--yellow)',
+  'INFO':  'var(--accent)',
+  'DEBUG': 'var(--muted)',
+  'TRACE': 'var(--muted)',
 };
 
 let localLogs = [];
@@ -51,13 +51,13 @@ function render() {
   const wrap = document.getElementById('log-container');
 
   const html = localLogs.map(function(e) {
-    const col = COLORS[e.level] || '#8b949e';
+    const col = COLORS[e.level] || 'var(--muted)';
     const lvl = e.level.padEnd(5, ' ');
     const msg = escapeHtml(e.message);
     return '<div style="white-space:pre-wrap;word-break:break-all;">'
-         + '<span style="color:#6e7681;">' + e.timestamp + '</span> '
+         + '<span style="color:var(--muted);">' + e.timestamp + '</span> '
          + '<span style="color:' + col + ';font-weight:600;">' + lvl + '</span> '
-         + '<span style="color:#e6edf3;">' + msg + '</span>'
+         + '<span style="color:var(--text);">' + msg + '</span>'
          + '</div>';
   }).join('');
   container.innerHTML = html;

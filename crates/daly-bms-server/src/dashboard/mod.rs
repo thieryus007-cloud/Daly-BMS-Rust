@@ -843,37 +843,17 @@ pub fn build_dashboard_router() -> Router<AppState> {
         .route("/dashboard/alerts",            get(dashboard_alerts))
         .route("/dashboard/alerts/graph",      get(redirect_alerts_graph))
         .route("/static/vendor/{file}",        get(vendor::vendor_asset))
-        // Barre de navigation et jetons de conception communs avec home-rules (socle, phase 7).
-        .route(socle::interface::CHEMIN_BARRE,  get(socle_barre))
-        .route(socle::interface::CHEMIN_JETONS, get(socle_jetons))
-        .route(socle::interface::CHEMIN_POLICE, get(socle_police))
+        .merge(socle_interface())
 }
 
-/// `/socle/barre.js` : barre de navigation commune (rechargée à chaque version).
-async fn socle_barre() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")],
-        socle::interface::BARRE_JS,
-    )
-        .into_response()
-}
-
-/// `/socle/inter.woff2` : police de la barre (Inter, OFL), sans accès à Internet.
-async fn socle_police() -> Response {
-    (
-        [(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=86400")],
-        socle::interface::POLICE_WOFF2,
-    )
-        .into_response()
-}
-
-/// `/socle/design-tokens.css` : jetons de conception communs.
-async fn socle_jetons() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")],
-        socle::interface::JETONS_CSS,
-    )
-        .into_response()
+/// `/socle/…` : thème, menu, icônes et police communs aux pages de la maison (socle, phase 7).
+fn socle_interface() -> Router<AppState> {
+    socle::interface::RESSOURCES.iter().fold(Router::new(), |r, f| {
+        r.route(
+            f.chemin,
+            get(move || async move { ([(header::CONTENT_TYPE, f.genre), (header::CACHE_CONTROL, f.cache)], f.corps) }),
+        )
+    })
 }
 
 #[cfg(test)]

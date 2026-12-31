@@ -14,13 +14,13 @@
   const { useState, useEffect, useMemo, useRef, useCallback } = React;
   const { ReactFlow, Background, Controls, Handle, Position, MarkerType } = window.ReactFlow;
 
-  const TYPE_COLOR = { data: '#0891b2', op: '#7c3aed', seuil: '#ea580c', sortie: '#16a34a' };
+  const TYPE_COLOR = { data: 'var(--accent)', op: 'var(--purple)', seuil: 'var(--orange)', sortie: 'var(--green)' };
   const STATE = {
-    ok:   ['Inactive', 'chip-ok', '#16a34a'],
-    pend: ['En attente', 'chip-pend', '#ea580c'],
-    fire: ['Déclenchée', 'chip-fire', '#dc2626'],
-    err:  ['Erreur', 'chip-err', '#7f1d1d'],
-    neu:  ['Non évaluée', 'chip-bms', '#94a3b8'],
+    ok:   ['Inactive', 'chip-ok', 'var(--green)'],
+    pend: ['En attente', 'chip-pend', 'var(--orange)'],
+    fire: ['Déclenchée', 'chip-fire', 'var(--red)'],
+    err:  ['Erreur', 'chip-err', 'var(--red)'],
+    neu:  ['Non évaluée', 'chip-bms', 'var(--muted)'],
   };
   const NODE_LABEL = { data: 'Métrique', op: 'Opération', seuil: 'Seuil', alerte: 'Alerte', sortie: 'Sorties' };
   const ID_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -209,7 +209,7 @@
       });
     }
     n.push({
-      key: 'alerte', type: 'ALERTE', color: r.severity === 'critical' ? '#dc2626' : '#ca8a04', title: r.id || '(sans identifiant)',
+      key: 'alerte', type: 'ALERTE', color: r.severity === 'critical' ? 'var(--red)' : 'var(--yellow)', title: r.id || '(sans identifiant)',
       l1: sevText(r.severity), l2: 'délai ' + (Number.isFinite(cd) ? fmtSecs(cd) : '?') + ' entre notifications', foot: STATE[state][0],
     });
     n.push({ key: 'sortie', type: 'SORTIES', color: TYPE_COLOR.sortie, title: 'Journal + alerts_firing', l1: tg, l2: 'origine promql' });
@@ -226,7 +226,7 @@
     return [
       { key: 'data', type: 'DONNÉES', color: TYPE_COLOR.data, title: c.source, l1: 'lue par le programme Rust', foot: total ? total + (total > 1 ? ' séries' : ' série') : '—' },
       { key: 'seuil', type: 'CONDITION (RUST)', color: TYPE_COLOR.seuil, title: sym + ' ' + fmtNum(c.threshold) + u, l1: 'retour ' + back + ' ' + fmtNum(c.clear) + u, l2: fmtFor(r.for_secs), foot: total ? nOver + ' / ' + total + ' au-delà du seuil' : '—' },
-      { key: 'alerte', type: 'ALERTE', color: r.severity === 'critical' ? '#dc2626' : '#ca8a04', title: r.id, l1: sevText(r.severity), l2: 'délai ' + fmtSecs(r.cooldown_secs) + ' entre notifications', foot: r.firing.length ? 'Déclenchée' : 'Inactive' },
+      { key: 'alerte', type: 'ALERTE', color: r.severity === 'critical' ? 'var(--red)' : 'var(--yellow)', title: r.id, l1: sevText(r.severity), l2: 'délai ' + fmtSecs(r.cooldown_secs) + ' entre notifications', foot: r.firing.length ? 'Déclenchée' : 'Inactive' },
       { key: 'sortie', type: 'SORTIES', color: TYPE_COLOR.sortie, title: 'Journal + alerts_firing', l1: tg, l2: 'origine bms' },
     ];
   }
@@ -292,7 +292,7 @@
     const pairs = props.edges || props.nodes.slice(1).map((n, i) => [props.nodes[i].key, n.key]);
     const edges = pairs.map(e => {
       const on = !!(hl && hl.has(e[0]) && hl.has(e[1]));
-      const color = on ? '#16a34a' : '#94a3b8';
+      const color = on ? 'var(--green)' : 'var(--muted)';
       return {
         id: e[0] + '-' + e[1], source: e[0], target: e[1], type: 'smoothstep',
         animated: props.firing || on, style: { stroke: color, strokeWidth: on ? 3 : 2 },
@@ -383,7 +383,7 @@
         res.episodes.liste.length ? h('ul', { className: 'al-small' }, res.episodes.liste.slice(0, 8).map((e, i) =>
           h('li', { key: i }, e.debut + ' → ' + (e.fin || 'en cours') + ' · ' + e.duree_min + ' min · ' + fmtNum(e.valeur_au_declenchement)
             + (Object.keys(e.instance).length ? ' · ' + Object.entries(e.instance).map(x => x[0] + '=' + x[1]).join(', ') : '')))) : null,
-        res.avertissements.map((a, i) => h('div', { key: 'a' + i, className: 'al-fhint' }, '⚠ ' + a)));
+        res.avertissements.map((a, i) => h('div', { key: 'a' + i, className: 'al-fhint' }, a)));
     }
     return h('div', { className: 'al-field' },
       h('label', { htmlFor: 'al-sim-j' }, 'Simulation sur les derniers jours'),

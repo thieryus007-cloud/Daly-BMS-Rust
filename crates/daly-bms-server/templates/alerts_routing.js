@@ -13,7 +13,7 @@
 
     const RECEIVERS = [['telegram', 'Telegram'], ['mqtt', 'MQTT']];
     const RX_NAME = { telegram: 'Telegram', mqtt: 'MQTT' };
-    const COLOR = { src: '#dc2626', sil: '#64748b', inh: '#7c3aed', route: '#0891b2', def: '#94a3b8', rx: '#16a34a' };
+    const COLOR = { src: 'var(--red)', sil: 'var(--muted)', inh: 'var(--purple)', route: 'var(--accent)', def: 'var(--muted)', rx: 'var(--green)' };
     const NODE_LABEL = { src: 'Notifications', sil: 'Silences', inh: 'Inhibitions', def: 'Par défaut', 'rx:telegram': 'Telegram', 'rx:mqtt': 'MQTT' };
     const KIND = { fired: 'déclenchement', resolved: 'effacement', reminder: 'rappel', released: 'libéré' };
     const DURATIONS = [

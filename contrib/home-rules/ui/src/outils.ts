@@ -103,26 +103,28 @@ export function duree(s: number): string {
   return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ''}`;
 }
 
-export const GENRES: Record<string, { nom: string; icone: string }> = {
-  lampe: { nom: 'Lampe', icone: '💡' },
-  prise: { nom: 'Prise', icone: '🔌' },
-  bouton: { nom: 'Bouton', icone: '🔘' },
-  presence: { nom: 'Présence', icone: '🚶' },
-  contact: { nom: 'Contact', icone: '🚪' },
-  serrure: { nom: 'Serrure', icone: '🔒' },
-  climat: { nom: 'Climat', icone: '🌡️' },
-  luminosite: { nom: 'Luminosité', icone: '🔆' },
-  capteur: { nom: 'Capteur', icone: '📡' },
-  batterie: { nom: 'Batterie', icone: '🔋' },
-  solaire: { nom: 'Solaire', icone: '☀️' },
-  irradiance: { nom: 'Irradiance', icone: '🌤️' },
-  'chauffe-eau': { nom: 'Chauffe-eau', icone: '🚿' },
-  energie: { nom: 'Énergie', icone: '⚡' },
-  enceinte: { nom: 'Enceinte', icone: '🎵' },
-  autre: { nom: 'Autre', icone: '•' },
+/** `icone` : caractère, pour les listes et les nœuds des éditeurs ; `dessin` : icône du socle
+ *  (composants/Icone.tsx), pour les pages. */
+export const GENRES: Record<string, { nom: string; icone: string; dessin: string }> = {
+  lampe: { nom: 'Lampe', icone: '💡', dessin: 'lightbulb' },
+  prise: { nom: 'Prise', icone: '🔌', dessin: 'plug' },
+  bouton: { nom: 'Bouton', icone: '🔘', dessin: 'circle-dot' },
+  presence: { nom: 'Présence', icone: '🚶', dessin: 'footprints' },
+  contact: { nom: 'Contact', icone: '🚪', dessin: 'door-closed' },
+  serrure: { nom: 'Serrure', icone: '🔒', dessin: 'lock' },
+  climat: { nom: 'Climat', icone: '🌡️', dessin: 'thermometer' },
+  luminosite: { nom: 'Luminosité', icone: '🔆', dessin: 'sun' },
+  capteur: { nom: 'Capteur', icone: '📡', dessin: 'radio' },
+  batterie: { nom: 'Batterie', icone: '🔋', dessin: 'battery-charging' },
+  solaire: { nom: 'Solaire', icone: '☀️', dessin: 'sun' },
+  irradiance: { nom: 'Irradiance', icone: '🌤️', dessin: 'cloud-sun' },
+  'chauffe-eau': { nom: 'Chauffe-eau', icone: '🚿', dessin: 'shower-head' },
+  energie: { nom: 'Énergie', icone: '⚡', dessin: 'zap' },
+  enceinte: { nom: 'Enceinte', icone: '🎵', dessin: 'music-2' },
+  autre: { nom: 'Autre', icone: '•', dessin: 'tag' },
 };
 
-export const genre = (g: string) => GENRES[g] ?? { nom: g, icone: '•' };
+export const genre = (g: string) => GENRES[g] ?? { nom: g, icone: '•', dessin: 'tag' };
 
 /** Départ du tableau électrique (Tongou, voies du Shelly) : jamais visé par une action de zone. */
 export const estDepart = (id?: string): boolean => /^(tasmota|shelly):/.test(id ?? '');

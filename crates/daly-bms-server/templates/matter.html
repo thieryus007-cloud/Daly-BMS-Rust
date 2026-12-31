@@ -5,26 +5,26 @@
 {% block content %}
 <style>
   .mt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:1rem; align-items:start; }
-  .mt-card { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); padding:1rem; }
+  .mt-card { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px 20px; }
   .mt-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-bottom:.75rem; }
-  .mt-name { font-size:1.05rem; font-weight:700; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .mt-badge { font-size:.7rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
-  .mt-on  { background:rgba(22,163,74,.15); color:var(--green); }
-  .mt-off { background:rgba(220,38,38,.15); color:var(--red); }
+  .mt-name { font-size:15px; line-height:20px; font-weight:650; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mt-badge { font-size:0.86rem; font-weight:600; padding:.15rem .55rem; border-radius:999px; white-space:nowrap; }
+  .mt-on  { background:var(--s-fond-bon); color:var(--green); }
+  .mt-off { background:var(--s-fond-critique); color:var(--red); }
   .mt-unk { background:var(--surface3); color:var(--muted); }
-  .mt-wait { background:rgba(202,138,4,.14); color:var(--yellow); }
-  .mt-warn { background:rgba(202,138,4,.12); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
-  .mt-err  { background:rgba(220,38,38,.10); color:var(--red); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:.78rem; margin-bottom:.7rem; }
-  .mt-msg { font-size:.76rem; min-height:0; text-align:center; }
+  .mt-wait { background:var(--s-fond-attention); color:var(--yellow); }
+  .mt-warn { background:var(--s-fond-attention); color:var(--yellow); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:0.93rem; margin-bottom:.7rem; }
+  .mt-err  { background:var(--s-fond-critique); color:var(--red); border-radius:var(--radius-sm); padding:.45rem .6rem; font-size:0.93rem; margin-bottom:.7rem; }
+  .mt-msg { font-size:0.93rem; min-height:0; text-align:center; }
   .ha-card .mt-msg:not(:empty) { padding:0 12px 8px; }
   .mt-msg.ok { color:var(--green); } .mt-msg.err { color:var(--red); }
-  .mt-ro { text-align:center; font-size:.62rem; font-weight:700; letter-spacing:.06em; color:var(--muted2); padding:0 12px 10px; text-transform:uppercase; }
+  .mt-ro { text-align:center; font-size:0.79rem; font-weight:700; color:var(--muted2); padding:0 12px 10px; }
   .mt-ro .mt-btn { margin-top:.4rem; text-transform:none; letter-spacing:0; }
 
   /* ---- Cartes des appareils, façon Home Assistant : carte Tile (icône 36 px dans un disque
      teinté à 20 %, nom, état), commandes de la carte (curseurs 40 px, interrupteur), lignes
      d'entités. Couleurs d'état de HA : ambre actif, gris inactif, gris clair indisponible. ---- */
-  .ha-card { --ha-amber:#ffc107; --ha-inactive:#9e9e9e; --ha-unavail:#bdbdbd; --ha-icon:#44739e; padding:0; overflow:hidden; }
+  .ha-card { --ha-amber:var(--s-solaire); --ha-inactive:var(--s-proc-normal); --ha-unavail:var(--s-proc-arret); --ha-icon:var(--accent); padding:0; overflow:hidden; }
   .ha-card .mt-warn { margin:0 12px 10px; }
   .tile { display:flex; align-items:center; gap:10px; min-height:56px; padding:0 10px; }
   .tile-icon { --c:var(--ha-inactive); position:relative; flex:none; width:36px; height:36px; border-radius:50%; border:none; padding:0; margin:0;
@@ -47,8 +47,8 @@
   .ha-slider.off { background:color-mix(in srgb, var(--ha-unavail) 20%, transparent); }
   .ha-slider:disabled { cursor:not-allowed; }
   .ha-slider:focus-visible { box-shadow:0 0 0 2px var(--accent); }
-  .ha-slider::-webkit-slider-thumb { -webkit-appearance:none; width:4px; height:20px; border-radius:2px; background:#fff; border:none; }
-  .ha-slider::-moz-range-thumb { width:4px; height:20px; border-radius:2px; background:#fff; border:none; }
+  .ha-slider::-webkit-slider-thumb { -webkit-appearance:none; width:4px; height:20px; border-radius:2px; background:var(--surface); border:none; }
+  .ha-slider::-moz-range-thumb { width:4px; height:20px; border-radius:2px; background:var(--surface); border:none; }
   .ha-slider::-moz-range-track { background:transparent; }
   .ha-slider.off::-webkit-slider-thumb { opacity:0; }
   .ha-slider.off::-moz-range-thumb { opacity:0; }
@@ -56,9 +56,9 @@
   .ha-slider.ct { background:linear-gradient(to right, var(--grad)); box-shadow:inset 0 1px 3px rgba(0,0,0,.08); }
   .ha-slider.ct.off { filter:saturate(.5); opacity:.4; }
   .ha-slider.ct::-webkit-slider-thumb { width:10px; height:40px; border-radius:4px; box-shadow:0 2px 5px rgba(0,0,0,.2);
-               background:#fff linear-gradient(#8a919c,#8a919c) center/4px 50% no-repeat; }
+               background:#fff linear-gradient(var(--s-proc-normal),var(--s-proc-normal)) center/4px 50% no-repeat; }
   .ha-slider.ct::-moz-range-thumb { width:10px; height:40px; border-radius:4px; box-shadow:0 2px 5px rgba(0,0,0,.2);
-               background:#fff linear-gradient(#8a919c,#8a919c) center/4px 50% no-repeat; }
+               background:#fff linear-gradient(var(--s-proc-normal),var(--s-proc-normal)) center/4px 50% no-repeat; }
   .ha-slider.ct.off::-webkit-slider-thumb { opacity:1; }
   .ha-slider.ct.off::-moz-range-thumb { opacity:1; }
 
@@ -95,76 +95,74 @@
   .ha-heading .sub { flex:none; font-size:12px; font-weight:400; color:var(--muted); }
   .keys { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:0 4px; padding:0 2px 4px; }
 
-  .mt-more { margin:0 12px 10px; border-top:1px solid var(--border); padding-top:.5rem; font-size:.8rem; color:var(--muted); }
+  .mt-more { margin:0 12px 10px; border-top:1px solid var(--border); padding-top:.5rem; font-size:0.93rem; color:var(--muted); }
   .mt-card:not(.ha-card) .mt-more { margin:.9rem 0 0; }
-  .mt-more summary { cursor:pointer; font-weight:600; color:var(--text2); list-style:none; font-size:.76rem; }
+  .mt-more summary { cursor:pointer; font-weight:600; color:var(--text2); list-style:none; font-size:0.93rem; }
   .mt-more summary::before { content:'▸ '; } .mt-more[open] summary::before { content:'▾ '; }
-  .mt-meta { line-height:1.65; font-size:.74rem; margin-top:.4rem; }
-  .mt-meta code { font-family:'JetBrains Mono',monospace; font-size:.71rem; color:var(--text2); }
-  .mt-btn { padding:.35rem .8rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); cursor:pointer; font-size:.8rem; font-weight:600; }
-  .mt-btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .mt-btn.danger  { background:var(--red); border-color:var(--red); color:#fff; }
+  .mt-meta { line-height:1.65; font-size:0.86rem; margin-top:.4rem; }
+  .mt-meta code { font-variant-numeric:tabular-nums; font-size:0.86rem; color:var(--text2); }
+  .mt-btn { min-height:34px; padding:0 14px; border-radius:11px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
+  .mt-btn.primary { background:var(--plein); border-color:var(--plein); color:var(--sur-plein); }
+  .mt-btn.danger  { background:var(--surface); border-color:color-mix(in srgb,var(--red) 45%,var(--border)); color:var(--red); }
   .mt-btn:disabled { opacity:.5; cursor:not-allowed; }
   .mt-actions { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.6rem; }
-  .mt-input { padding:.35rem .5rem; border-radius:var(--radius-sm); border:1px solid var(--border2); background:var(--surface2); color:var(--text); font-size:.82rem; }
+  .mt-input { min-height:38px; padding:0 12px; border-radius:11px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font:inherit; font-size:14px; }
   .mt-wide { margin-bottom:1.3rem; }
   .cm-steps { margin-top:.9rem; border-top:1px solid var(--border); padding-top:.7rem; }
-  .cm-steps h4 { margin:0 0 .5rem; font-size:.84rem; font-weight:600; }
+  .cm-steps h4 { margin:0 0 .5rem; font-size:0.96rem; font-weight:600; }
   .cm-steps ol.st { list-style:none; margin:0; padding:0; display:grid; gap:.42rem; }
-  .cm-steps .st li { display:grid; grid-template-columns:20px 1fr auto; gap:0 .55rem; font-size:.82rem; line-height:1.35; }
-  .cm-steps .ic { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:.68rem; font-weight:700; line-height:1; border:1.5px solid var(--border); color:var(--muted); }
-  .cm-steps .done .ic { background:var(--green); border-color:var(--green); color:#fff; }
-  .cm-steps .failed .ic { background:var(--red); border-color:var(--red); color:#fff; }
+  .cm-steps .st li { display:grid; grid-template-columns:20px 1fr auto; gap:0 .55rem; font-size:0.93rem; line-height:1.35; }
+  .cm-steps .ic { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:0.86rem; font-weight:700; line-height:1; border:1.5px solid var(--border); color:var(--muted); }
+  .cm-steps .done .ic { background:var(--green); border-color:var(--green); color:var(--sur-vif); }
+  .cm-steps .failed .ic { background:var(--red); border-color:var(--red); color:var(--sur-vif); }
   .cm-steps .running .ic { border-color:var(--accent); border-right-color:transparent; animation:cm-spin 1s linear infinite; }
   .cm-steps .pending .lb { color:var(--muted); }
   .cm-steps .running .lb, .cm-steps .failed .lb { font-weight:600; }
-  .cm-steps .dt { grid-column:2 / -1; font-size:.76rem; color:var(--muted); }
+  .cm-steps .dt { grid-column:2 / -1; font-size:0.93rem; color:var(--muted); }
   .cm-steps .failed .dt { color:var(--red); }
-  .cm-steps .tm { font-size:.74rem; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .cm-steps .nt { font-size:.76rem; color:var(--muted); margin:0 0 .5rem; }
-  .cm-advice { margin-top:.8rem; padding:.6rem .75rem; border-radius:var(--radius-sm); background:rgba(217,119,6,.12); font-size:.82rem; line-height:1.45; }
+  .cm-steps .tm { font-size:0.86rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .cm-steps .nt { font-size:0.93rem; color:var(--muted); margin:0 0 .5rem; }
+  .cm-advice { margin-top:.8rem; padding:.6rem .75rem; border-radius:var(--radius-sm); background:var(--s-fond-attention); font-size:0.93rem; line-height:1.45; }
   .cm-advice b { display:block; margin-bottom:.25rem; }
   .cm-advice ol { margin:0; padding-left:1.15rem; display:grid; gap:.3rem; }
-  .cm-steps details { margin-top:.6rem; font-size:.74rem; color:var(--muted); } .cm-steps summary { cursor:pointer; }
+  .cm-steps details { margin-top:.6rem; font-size:0.86rem; color:var(--muted); } .cm-steps summary { cursor:pointer; }
   .cm-steps details code { overflow-wrap:anywhere; }
   .cm-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   @keyframes cm-spin { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion:reduce) { .cm-steps .running .ic { animation:none; } }
-  .mt-note { font-size:.74rem; color:var(--muted); line-height:1.55; margin-top:.6rem; }
+  .mt-note { font-size:0.86rem; color:var(--muted); line-height:1.55; margin-top:.6rem; }
   .mt-empty { text-align:center; color:var(--muted); padding:2rem; }
 
-  /* ---- Onglets (même style que la page des clims) ---- */
   /* Écran étroit : les tableaux défilent dans leur cadre au lieu d'élargir la page. */
   .layout { min-width:0; }
-  .mt-tabs { display:flex; flex-wrap:wrap; gap:.25rem; border-bottom:2px solid var(--border); margin-bottom:1.2rem; }
-  .mt-tab { padding:.5rem 1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0;
-            background:var(--surface2); color:var(--muted); font-weight:600; font-size:.85rem; user-select:none; }
-  .mt-tab.active { background:#f5c400; color:#1b1b1b; border-color:#f5c400; }
-  .mt-tab .cnt { font-size:.68rem; font-weight:700; margin-left:.3rem; }
-  .mt-tab .cnt.bad { color:var(--red); }
-  .mt-tab.active .cnt.bad { color:#8f1d14; }
+
+
+
+
+
+
 
   /* ---- Tableaux (réseau, OTBR) ---- */
-  .mt-table { width:100%; border-collapse:collapse; font-size:.8rem; }
-  .mt-table th { text-align:left; color:var(--muted); font-weight:600; font-size:.7rem; text-transform:uppercase; letter-spacing:.04em; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .mt-table { width:100%; border-collapse:collapse; font-size:0.93rem; }
+  .mt-table th { text-align:left; color:var(--muted); font-weight:600; font-size:0.86rem; padding:.35rem .5rem; border-bottom:1px solid var(--border); white-space:nowrap; }
   .mt-table td { padding:.4rem .5rem; border-bottom:1px solid var(--border); color:var(--text); vertical-align:top; }
-  .mt-table td.n { font-family:'JetBrains Mono',monospace; font-size:.75rem; white-space:nowrap; }
+  .mt-table td.n { font-variant-numeric:tabular-nums; font-size:0.86rem; white-space:nowrap; }
   .mt-scroll { overflow-x:auto; }
-  .mt-kv { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:.82rem; }
-  .mt-kv .l { color:var(--muted); } .mt-kv .v { font-family:'JetBrains Mono',monospace; font-size:.78rem; color:var(--text); }
+  .mt-kv { display:grid; grid-template-columns:150px 1fr; gap:.3rem .6rem; font-size:0.93rem; }
+  .mt-kv .l { color:var(--muted); } .mt-kv .v { font-variant-numeric:tabular-nums; font-size:0.93rem; color:var(--text); }
   .rt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1rem; align-items:start; }
-  .rt-card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:.8rem; }
-  .rt-card.br { border-color:rgba(47,111,224,.55); }
+  .rt-card { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 18px; }
+  .rt-card.br { box-shadow:var(--shadow), 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent); }
   .rt-title { font-weight:700; color:var(--text); display:flex; justify-content:space-between; gap:.4rem; }
-  .rt-sub { font-size:.72rem; color:var(--muted); margin:.15rem 0 .5rem; font-family:'JetBrains Mono',monospace; }
-  .chip { display:inline-block; font-size:.72rem; padding:.15rem .5rem; border-radius:999px; background:var(--surface2); border:1px solid var(--border); margin:.15rem .2rem 0 0; color:var(--text2); }
+  .rt-sub { font-size:0.86rem; color:var(--muted); margin:.15rem 0 .5rem; font-variant-numeric:tabular-nums; }
+  .chip { display:inline-block; font-size:0.86rem; padding:.15rem .5rem; border-radius:999px; background:var(--surface2); border:1px solid var(--border); margin:.15rem .2rem 0 0; color:var(--text2); }
   .chip.sleepy { border-style:dashed; }
   .chip.unknown { color:var(--muted); }
   .q-good { color:var(--green); } .q-mid { color:var(--orange); } .q-bad { color:var(--red); }
   /* ---- Fenêtre de détail (more-info de HA) ---- */
   .ha-card[data-node] .tile-info, .ha-card[data-node] .ent-head, .ha-card[data-node] .ent-info, .ha-card[data-node] .ha-heading span:first-child { cursor:pointer; }
   .row .sw { display:inline-block; width:18px; height:18px; border-radius:50%; vertical-align:middle; border:1px solid rgba(0,0,0,.15); }
-  dialog.mi { --ha-amber:#ffc107; --ha-inactive:#9e9e9e; --ha-unavail:#bdbdbd; --ha-icon:#44739e;
+  dialog.mi { --ha-amber:var(--s-solaire); --ha-inactive:var(--s-proc-normal); --ha-unavail:var(--s-proc-arret); --ha-icon:var(--accent);
               width:min(560px, calc(100vw - 16px)); max-height:calc(100vh - 32px); margin:auto; padding:0; border:none; border-radius:28px;
               background:var(--surface); color:var(--text); box-shadow:0 8px 32px rgba(0,0,0,.28); overflow:hidden; }
   dialog.mi::backdrop { background:rgba(0,0,0,.32); }
@@ -178,8 +176,8 @@
   .mi-ren .mt-input { flex:1; min-width:0; font-size:1rem; }
   .mi-ren[hidden], .mi-x[hidden], .mi-title[hidden] { display:none; }
   .ping-cell { display:flex; align-items:center; gap:6px; white-space:nowrap; }
-  .ping-cell .mt-btn { padding:.2rem .55rem; font-size:.72rem; }
-  .ping-res { font-size:.72rem; }
+  .ping-cell .mt-btn { padding:.2rem .55rem; font-size:0.86rem; }
+  .ping-res { font-size:0.86rem; }
   .mi-body { padding:4px 24px 24px; overflow-y:auto; }
   .mi-big { text-align:center; font-size:36px; line-height:44px; margin-top:12px; }
   .mi-sub { text-align:center; font-size:14px; font-weight:500; color:var(--muted); min-height:20px; margin:4px 0 20px; }
@@ -239,9 +237,9 @@
   .ch-head .cur { color:var(--text); font-weight:500; }
   .ch-plot { position:relative; height:100px; border-bottom:1px solid var(--border); }
   .ch-plot svg { width:100%; height:100%; display:block; overflow:visible; }
-  .ch-plot .ln { fill:none; stroke:#03a9f4; stroke-width:2; stroke-linejoin:round; }
-  .ch-plot .ar { fill:rgba(3,169,244,.12); stroke:none; }
-  .ch-plot .ymax, .ch-plot .ymin { position:absolute; left:2px; font-size:10px; color:var(--muted); background:color-mix(in srgb, var(--surface) 70%, transparent); padding:0 2px; }
+  .ch-plot .ln { fill:none; stroke:var(--s-maison); stroke-width:2; stroke-linejoin:round; }
+  .ch-plot .ar { fill:color-mix(in srgb,var(--s-maison) 13%,transparent); stroke:none; }
+  .ch-plot .ymax, .ch-plot .ymin { position:absolute; left:2px; font-size:11px; color:var(--muted); background:color-mix(in srgb, var(--surface) 70%, transparent); padding:0 2px; }
   .ch-plot .ymax { top:0; } .ch-plot .ymin { bottom:2px; }
   .lg-day { font-size:14px; font-weight:500; margin:14px 0 4px; }
   .lg { position:relative; display:flex; align-items:center; gap:14px; min-height:44px; border-bottom:1px solid var(--border); padding-left:4px; }
@@ -258,7 +256,7 @@
 </style>
 
 <div class="page-hdr">
-  <h1>🏠 Matter</h1>
+  <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#house"/></svg> Matter</h1>
   <div class="page-hdr-meta">
     <span>Màj : <span id="mt-ts">—</span></span>
     <span class="sep">·</span>
@@ -269,17 +267,17 @@
 <div id="mt-gw-banner"></div>
 
 <div class="mt-tabs" id="mt-tabs">
-  <div class="mt-tab" data-tab="light">💡 Lampes<span class="cnt" data-cnt="light"></span></div>
-  <div class="mt-tab" data-tab="plug">🔌 Prises<span class="cnt" data-cnt="plug"></span></div>
-  <div class="mt-tab" data-tab="switch">🎛️ Boutons<span class="cnt" data-cnt="switch"></span></div>
-  <div class="mt-tab" data-tab="occupancy">🚶 Présence<span class="cnt" data-cnt="occupancy"></span></div>
-  <div class="mt-tab" data-tab="climate">🌡️ Température<span class="cnt" data-cnt="climate"></span></div>
-  <div class="mt-tab" data-tab="contact">🚪 Contacts<span class="cnt" data-cnt="contact"></span></div>
-  <div class="mt-tab" data-tab="lock" hidden>🔒 Serrures<span class="cnt" data-cnt="lock"></span></div>
-  <div class="mt-tab" data-tab="other" hidden>❔ Autres<span class="cnt" data-cnt="other"></span></div>
-  <div class="mt-tab" data-tab="commission">➕ Mise en service</div>
-  <div class="mt-tab" data-tab="network">🕸️ Réseau Matter</div>
-  <div class="mt-tab" data-tab="otbr">📶 OTBR<span class="cnt" data-cnt="otbr"></span></div>
+  <div class="mt-tab" data-tab="light"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#lightbulb"/></svg> Lampes<span class="cnt" data-cnt="light"></span></div>
+  <div class="mt-tab" data-tab="plug"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#plug"/></svg> Prises<span class="cnt" data-cnt="plug"></span></div>
+  <div class="mt-tab" data-tab="switch"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#sliders-horizontal"/></svg> Boutons<span class="cnt" data-cnt="switch"></span></div>
+  <div class="mt-tab" data-tab="occupancy"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#footprints"/></svg> Présence<span class="cnt" data-cnt="occupancy"></span></div>
+  <div class="mt-tab" data-tab="climate"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#thermometer"/></svg> Température<span class="cnt" data-cnt="climate"></span></div>
+  <div class="mt-tab" data-tab="contact"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#door-closed"/></svg> Contacts<span class="cnt" data-cnt="contact"></span></div>
+  <div class="mt-tab" data-tab="lock" hidden><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#lock"/></svg> Serrures<span class="cnt" data-cnt="lock"></span></div>
+  <div class="mt-tab" data-tab="other" hidden><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#circle-question-mark"/></svg> Autres<span class="cnt" data-cnt="other"></span></div>
+  <div class="mt-tab" data-tab="commission"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#plus"/></svg> Mise en service</div>
+  <div class="mt-tab" data-tab="network"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#network"/></svg> Réseau Matter</div>
+  <div class="mt-tab" data-tab="otbr"><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#signal"/></svg> OTBR<span class="cnt" data-cnt="otbr"></span></div>
 </div>
 
 <div class="mt-panel" data-panel="light"><div class="mt-grid" data-kind="light"></div><div class="mt-card mt-empty" data-empty="light">Aucune lampe sur la fabric Pi5.</div></div>
@@ -311,7 +309,7 @@
         Saisir le code de l'appareil (QR « MT:… » ou 11 chiffres, tirets acceptés) : le Pi5 choisit seul la méthode.<br>
         • <b>Appareil neuf ou réinitialisé</b> (Thread) : le brancher près du dongle Bluetooth du Pi5 juste avant. Le Pi5 le trouve en Bluetooth, lui remet le réseau Thread (lu sur un OTBR), l'ajoute à cette page et active ses commandes. 1 à 2 minutes.<br>
         • Appareil déjà dans Home Assistant : HA → Paramètres → Appareils et services → Matter → l'appareil → <i>Partager l'appareil</i>. HA ouvre une fenêtre de 5 minutes et affiche un code ; le coller ici. HA garde l'appareil (deux fabrics).<br>
-        • Appareil dans la Maison d'Apple : l'accessoire → ⚙ → <i>Activer le mode jumelage</i>, puis coller ici le code affiché.<br>
+        • Appareil dans la Maison d'Apple : l'accessoire → <svg class="i" aria-hidden="true"><use href="/socle/icones.svg#settings"/></svg> → <i>Activer le mode jumelage</i>, puis coller ici le code affiché.<br>
         • Appareil Wi-Fi ou Ethernet en mode appairage : le code de son étiquette.<br>
         Le code n'est ni enregistré ni journalisé.
       </div>
@@ -334,7 +332,7 @@
   <div class="mt-card mt-wide">
     <div class="mt-head"><span class="mt-name">Appareils Thread</span></div>
     <div class="mt-scroll"><table class="mt-table"><thead><tr><th>Appareil</th><th>Rôle</th><th>RLOC16</th><th>Parent / voisins</th><th>Lien</th><th>Abonnement</th><th>Réabonnements</th><th>Ping IPv6</th></tr></thead><tbody id="nw-nodes"></tbody></table></div>
-    <div class="mt-note">Les enfants sont rattachés à leur routeur parent par la table des voisins Thread (attribut NeighborTable de chaque appareil). RLOC16 suivi de * : déduit des enfants du routeur (attribut absent avant Matter 1.4). Qualité du lien : LQI 3 = bon, 2 = moyen, 1 = faible ; RSSI en dBm. Appareil en pointillés : endormi (rapports espacés, normal). Ping IPv6 : 4 échos envoyés par le Pi5 à l'adresse que l'appareil annonce (préfixe Thread des OTBR), réponses reçues et temps moyen aller-retour ; adresse au survol. Un appareil endormi 💤 ne répond qu'à son réveil : des pertes sont normales.</div>
+    <div class="mt-note">Les enfants sont rattachés à leur routeur parent par la table des voisins Thread (attribut NeighborTable de chaque appareil). RLOC16 suivi de * : déduit des enfants du routeur (attribut absent avant Matter 1.4). Qualité du lien : LQI 3 = bon, 2 = moyen, 1 = faible ; RSSI en dBm. Appareil en pointillés : endormi (rapports espacés, normal). Ping IPv6 : 4 échos envoyés par le Pi5 à l'adresse que l'appareil annonce (préfixe Thread des OTBR), réponses reçues et temps moyen aller-retour ; adresse au survol. Un appareil endormi <svg class="i" aria-hidden="true"><use href="/socle/icones.svg#moon"/></svg> ne répond qu'à son réveil : des pertes sont normales.</div>
   </div>
 </div>
 
@@ -384,7 +382,7 @@
   const MDI = {"lightbulb":"M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z","lightbulb-off":"M12,2C9.76,2 7.78,3.05 6.5,4.68L16.31,14.5C17.94,13.21 19,11.24 19,9A7,7 0 0,0 12,2M3.28,4L2,5.27L5.04,8.3C5,8.53 5,8.76 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H14.73L18.73,22L20,20.72L3.28,4M9,20V21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9Z","power-plug":"M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z","power-plug-off":"M20.84 22.73L15.31 17.2L14.5 18V21H9.5V18L6 14.5V9C6 8.7 6.1 8.41 6.25 8.14L1.11 3L2.39 1.73L22.11 21.46L20.84 22.73M18 14.5V9C18 8 17 7 16 7V3H14V7H10.2L17.85 14.65L18 14.5M10 3H8V4.8L10 6.8V3Z","home":"M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z","home-outline":"M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22","thermometer":"M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z","water-percent":"M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z","gauge":"M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12C20,14.4 19,16.5 17.3,18C15.9,16.7 14,16 12,16C10,16 8.2,16.7 6.7,18C5,16.5 4,14.4 4,12A8,8 0 0,1 12,4M14,5.89C13.62,5.9 13.26,6.15 13.1,6.54L11.81,9.77L11.71,10C11,10.13 10.41,10.6 10.14,11.26C9.73,12.29 10.23,13.45 11.26,13.86C12.29,14.27 13.45,13.77 13.86,12.74C14.12,12.08 14,11.32 13.57,10.76L13.67,10.5L14.96,7.29L14.97,7.26C15.17,6.75 14.92,6.17 14.41,5.96C14.28,5.91 14.15,5.89 14,5.89M10,6A1,1 0 0,0 9,7A1,1 0 0,0 10,8A1,1 0 0,0 11,7A1,1 0 0,0 10,6M7,9A1,1 0 0,0 6,10A1,1 0 0,0 7,11A1,1 0 0,0 8,10A1,1 0 0,0 7,9M17,9A1,1 0 0,0 16,10A1,1 0 0,0 17,11A1,1 0 0,0 18,10A1,1 0 0,0 17,9Z","brightness-5":"M12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z","flash":"M7,2V13H10V22L17,10H13L17,2H7Z","lightning-bolt":"M11 15H6L13 1V9H18L11 23V15Z","sine-wave":"M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z","current-ac":"M12.43 11C12.28 10.84 10 7 7 7S2.32 10.18 2 11V13H11.57C11.72 13.16 14 17 17 17S21.68 13.82 22 13V11H12.43M7 9C8.17 9 9.18 9.85 10 11H4.31C4.78 10.17 5.54 9 7 9M17 15C15.83 15 14.82 14.15 14 13H19.69C19.22 13.83 18.46 15 17 15Z","gesture-tap-button":"M13 5C15.21 5 17 6.79 17 9C17 10.5 16.2 11.77 15 12.46V11.24C15.61 10.69 16 9.89 16 9C16 7.34 14.66 6 13 6S10 7.34 10 9C10 9.89 10.39 10.69 11 11.24V12.46C9.8 11.77 9 10.5 9 9C9 6.79 10.79 5 13 5M20 20.5C19.97 21.32 19.32 21.97 18.5 22H13C12.62 22 12.26 21.85 12 21.57L8 17.37L8.74 16.6C8.93 16.39 9.2 16.28 9.5 16.28H9.7L12 18V9C12 8.45 12.45 8 13 8S14 8.45 14 9V13.47L15.21 13.6L19.15 15.79C19.68 16.03 20 16.56 20 17.14V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.11 2.9 14 4 14H8V12L4 12L4 4H20L20 12H18V14H20V13.96L20.04 14C21.13 14 22 13.09 22 12V4C22 2.9 21.11 2 20 2Z","door-open":"M12,3C10.89,3 10,3.89 10,5H3V19H2V21H22V19H21V5C21,3.89 20.11,3 19,3H12M12,5H19V19H12V5M5,11H7V13H5V11Z","door-closed":"M16,11H18V13H16V11M12,3H19C20.11,3 21,3.89 21,5V19H22V21H2V19H10V5C10,3.89 10.89,3 12,3M12,5V19H19V5H12Z","lock":"M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z","lock-open-variant":"M18 1C15.24 1 13 3.24 13 6V8H4C2.9 8 2 8.89 2 10V20C2 21.11 2.9 22 4 22H16C17.11 22 18 21.11 18 20V10C18 8.9 17.11 8 16 8H15V6C15 4.34 16.34 3 18 3C19.66 3 21 4.34 21 6V8H23V6C23 3.24 20.76 1 18 1M10 13C11.1 13 12 13.89 12 15C12 16.11 11.11 17 10 17C8.9 17 8 16.11 8 15C8 13.9 8.9 13 10 13Z","power":"M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13","router-wireless":"M20.2,5.9L21,5.1C19.6,3.7 17.8,3 16,3C14.2,3 12.4,3.7 11,5.1L11.8,5.9C13,4.8 14.5,4.2 16,4.2C17.5,4.2 19,4.8 20.2,5.9M19.3,6.7C18.4,5.8 17.2,5.3 16,5.3C14.8,5.3 13.6,5.8 12.7,6.7L13.5,7.5C14.2,6.8 15.1,6.5 16,6.5C16.9,6.5 17.8,6.8 18.5,7.5L19.3,6.7M19,13H17V9H15V13H5A2,2 0 0,0 3,15V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V15A2,2 0 0,0 19,13M8,18H6V16H8V18M11.5,18H9.5V16H11.5V18M15,18H13V16H15V18Z","help-circle-outline":"M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z","battery":"M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-alert-variant-outline":"M14 20H6V6H14M14.67 4H13V2H7V4H5.33C4.6 4 4 4.6 4 5.33V20.67C4 21.4 4.6 22 5.33 22H14.67C15.4 22 16 21.4 16 20.67V5.33C16 4.6 15.4 4 14.67 4M21 7H19V13H21V8M21 15H19V17H21V15Z","battery-10":"M16,18H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-20":"M16,17H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-30":"M16,15H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-40":"M16,14H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-50":"M16,13H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-60":"M16,12H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-70":"M16,10H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-80":"M16,9H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","battery-90":"M16,8H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4Z","rotate-right":"M16.89,15.5L18.31,16.89C19.21,15.73 19.76,14.39 19.93,13H17.91C17.77,13.87 17.43,14.72 16.89,15.5M13,17.9V19.92C14.39,19.75 15.74,19.21 16.9,18.31L15.46,16.87C14.71,17.41 13.87,17.76 13,17.9M19.93,11C19.76,9.61 19.21,8.27 18.31,7.11L16.89,8.53C17.43,9.28 17.77,10.13 17.91,11M15.55,5.55L11,1V4.07C7.06,4.56 4,7.92 4,12C4,16.08 7.05,19.44 11,19.93V17.91C8.16,17.43 6,14.97 6,12C6,9.03 8.16,6.57 11,6.09V10L15.55,5.55Z","rotate-left":"M13,4.07V1L8.45,5.55L13,10V6.09C15.84,6.57 18,9.03 18,12C18,14.97 15.84,17.43 13,17.91V19.93C16.95,19.44 20,16.08 20,12C20,7.92 16.95,4.56 13,4.07M7.1,18.32C8.26,19.22 9.61,19.76 11,19.93V17.9C10.13,17.75 9.29,17.41 8.54,16.87L7.1,18.32M6.09,13H4.07C4.24,14.39 4.79,15.73 5.69,16.89L7.1,15.47C6.58,14.72 6.23,13.88 6.09,13M7.11,8.53L5.7,7.11C4.8,8.27 4.24,9.61 4.07,11H6.09C6.23,10.13 6.58,9.28 7.11,8.53Z","close":"M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z","brightness-6":"M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z","palette":"M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z"};
   const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MDI[name] || MDI['help-circle-outline']}"/></svg>`;
   // Couleurs d'état de Home Assistant (thème par défaut).
-  const HA = { amber:'#ffc107', inactive:'#9e9e9e', unavail:'#bdbdbd', icon:'#44739e', red:'#f44336', green:'#4caf50', orange:'#ff9800' };
+  const HA = { amber:'var(--s-solaire)', inactive:'var(--s-proc-normal)', unavail:'var(--s-proc-arret)', icon:'var(--accent)', red:'var(--red)', green:'var(--s-batterie)', orange:'var(--s-eau)' };
 
   let data = { nodes: [], otbr: [], events: [], gateway: {} };
   const nodes = {};            // node_id → état
@@ -680,7 +678,7 @@
           <div class="mt-actions">
             <button class="mt-btn" data-act="resubscribe">Réabonner</button>
             <button class="mt-btn danger" data-act="remove">Retirer du Pi5</button>
-            <label style="font-size:.72rem"><input type="checkbox" data-f="force"> oubli forcé</label>
+            <label style="font-size:0.86rem"><input type="checkbox" data-f="force"> oubli forcé</label>
           </div>
         </div>
       </details>
@@ -1419,7 +1417,7 @@
     };
     $('nw-routers').innerHTML = routers.map(r => `
       <div class="rt-card ${r.br ? 'br' : ''}">
-        <div class="rt-title"><span>${r.br ? '📶 ' : '🔁 '}${esc(r.name)}</span><span class="mt-badge ${r.role === 'leader' ? 'mt-wait' : 'mt-on'}">${esc(ROLE[r.role] || r.role || '—')}</span></div>
+        <div class="rt-title"><span>${ico(r.br ? 'signal' : 'repeat')} ${esc(r.name)}</span><span class="mt-badge ${r.role === 'leader' ? 'mt-wait' : 'mt-on'}">${esc(ROLE[r.role] || r.role || '—')}</span></div>
         <div class="rt-sub">RLOC16 ${hex4(r.rloc16)}${r.inferred ? ' (déduit)' : ''}${r.node ? ` · ${r.neighbors} voisin(s)` : ''}</div>
         ${r.children.length ? r.children.map(chip).join('') : '<span class="chip unknown">aucun enfant Pi5 connu</span>'}
       </div>`).join('') + (orphans.length ? `<div class="rt-card"><div class="rt-title">Parent inconnu</div><div class="rt-sub">table des voisins pas encore reçue</div>${orphans.map(n => `<span class="chip unknown">${esc(n.label)}</span>`).join('')}</div>` : '');
@@ -1433,8 +1431,8 @@
       } else if (t.neighbors) {
         rel = `${t.neighbors.length} voisin(s), ${t.neighbors.filter(x => x.is_child).length} enfant(s)`;
       }
-      return `<tr><td>${esc(n.label)}${n.sleepy ? ' 💤' : ''}</td><td>${esc(ROLE[t.role] || t.role || '—')}</td><td class="n">${hex4(t.rloc16)}${t.rloc16_inferred ? '*' : ''}</td>
-        <td>${rel}</td><td class="n">${lk}</td><td>${badge(n)} <span class="n" style="font-size:.7rem;color:var(--muted)">${ago(n.last_report)}</span></td><td class="n">${esc(n.resubscriptions ?? 0)}</td>
+      return `<tr><td>${esc(n.label)}${n.sleepy ? ' ' + ico('moon') : ''}</td><td>${esc(ROLE[t.role] || t.role || '—')}</td><td class="n">${hex4(t.rloc16)}${t.rloc16_inferred ? '*' : ''}</td>
+        <td>${rel}</td><td class="n">${lk}</td><td>${badge(n)} <span class="n" style="font-size:0.86rem;color:var(--muted)">${ago(n.last_report)}</span></td><td class="n">${esc(n.resubscriptions ?? 0)}</td>
         <td>${pingCell(n)}</td></tr>`;
     }).join('') || '<tr><td colspan="8" class="mt-empty">Aucun appareil Thread sur la fabric Pi5</td></tr>';
   }

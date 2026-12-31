@@ -114,7 +114,7 @@ export const JsonBrut: React.FC<Props> = ({ id, doc, appliquer }) => {
           language="json"
           value={texte}
           onChange={(t) => setTexte(t ?? '')}
-          theme={document.documentElement.dataset.theme === 'sombre' ? 'vs-dark' : 'light'}
+          theme={window.socleTheme?.sombre() ? 'vs-dark' : 'light'}
           options={{ minimap: { enabled: false }, fontSize: 12, tabSize: 2, automaticLayout: true, scrollBeyondLastLine: false }}
         />
       </div>

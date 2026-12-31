@@ -1,21 +1,23 @@
 /*
- * Barre de navigation commune du socle Santuario (docs/PLAN-socle-supervision.md, phase 7).
+ * Menu commun des pages de la maison (docs/PLAN-socle-supervision.md, phase 7).
  * Source unique : crates/socle/interface/barre.js, servie telle quelle par daly-bms-server
  * (:8080) et home-rules (:8092) sous /socle/barre.js. Une page l'inclut par
  *
+ *   <link rel="stylesheet" href="/socle/design-tokens.css">
+ *   <link rel="stylesheet" href="/socle/barre.css">
+ *   <script src="/socle/theme.js"></script>
  *   <script src="/socle/barre.js" defer></script>
  *
- * La barre est fixée en haut de la fenêtre. Sa hauteur est publiée dans la variable CSS
- * --socle-barre-h (0 tant qu'elle n'est pas affichée) : les éléments fixes ou collants de
- * chaque interface s'en servent pour ne pas passer dessous.
+ * Même menu que l'application de la maison (:8100) : ses écrans à gauche, ou en bas sur un
+ * téléphone ; en haut, les pages du même groupe en onglets, et « Toutes les pages ». La place
+ * prise est publiée en variables CSS, pour les éléments fixes ou collants de chaque interface :
+ *   --socle-barre-h  haut, --socle-rail-w  gauche, --socle-bas-h  bas (0 si rien n'est affiché).
+ * Dans un cadre (Énergie › Synoptique), rien n'est affiché : la page autour a déjà son menu.
  *
- * Navigation par niveaux ISA-101 :
- *   N1 vue d'ensemble, N2 fonction ou zone, N3 appareil (fiches, atteintes depuis N2),
- *   N4 diagnostic.
- * Les deux services sont sur le même hôte : daly-bms-server sur le port 8080, home-rules
- * sur le port 8092.
+ * Niveaux ISA-101 (dans l'infobulle des onglets) : N1 vue d'ensemble, N2 fonction ou zone,
+ * N3 appareil (fiches, atteintes depuis N2), N4 diagnostic. Les services sont sur le même hôte.
  *
- * Le groupe Alarmes porte une pastille : nombre d'alarmes à traiter (actives ou revenues
+ * L'entrée Alarmes porte une pastille : nombre d'alarmes à traiter (actives ou revenues
  * sans acquittement, hors sommeil), lu toutes les 30 s sur /api/v1/alerts/etat de
  * daly-bms-server ; rouge s'il y en a une critique.
  */
@@ -24,57 +26,74 @@
   if (window.__socleBarre) return;
   window.__socleBarre = true;
 
-  var HAUTEUR = 34;
   var base = location.protocol + '//' + location.hostname;
   var DALY = base + ':8080';
   var HR = base + ':8092';
+  var MAISON = base + ':8100';
+  var CADRE = window.top !== window.self;
 
-  /* Pages : [libellé, adresse, icône] (icônes reprises de l'ancienne barre latérale de
-     daly-bms-server, que cette barre remplace). */
+  /* Écrans de l'application de la maison : [chemin, titre, icône, place, en bas d'un téléphone].
+     Mêmes entrées, même ordre que contrib/maison/ui/src/routes.ts (vérifié par routes.test.ts). */
+  var ECRANS = [
+    ['/', 'Accueil', 'house', 'haut', true],
+    ['/energie', 'Énergie', 'zap', 'haut', true],
+    ['/pieces', 'Pièces', 'layers', 'haut', true],
+    ['/confort', 'Confort', 'thermometer', 'haut', false],
+    ['/meteo', 'Météo', 'cloud-sun', 'haut', false],
+    ['/lumieres', 'Lumières', 'lightbulb', 'haut', false],
+    ['/securite', 'Sécurité', 'shield', 'haut', true],
+    ['/presence', 'Présence', 'radar', 'haut', false],
+    ['/musique', 'Musique', 'music-2', 'haut', false],
+    ['/appareils', 'Appareils', 'plug', 'bas', false],
+    ['/alarmes', 'Alarmes', 'bell', 'bas', false],
+    ['/plus', 'Plus', 'ellipsis', 'bas', true]
+  ];
+
+  /* Pages : [libellé, adresse, icône, écran de la maison dont elles relèvent, onglet court].
+     `aussi` : pages d'un autre groupe, montrées en plus dans les onglets ([groupe, libellé]). */
   var MENU = [
-    { titre: "Vue d'ensemble", niveau: 1, pages: [
-      ['Synoptique', DALY + '/dashboard/visualization', '⚡'],
-      ['Énergie : prévision et plan', HR + '/#/energie', '📈']
-    ] },
     { titre: 'Énergie', niveau: 2, pages: [
-      ['Batteries BMS', DALY + '/dashboard', '🔋'],
-      ['Compteurs ET112', DALY + '/dashboard/et112', '⚡'],
-      ['Prises Tasmota', DALY + '/dashboard/tasmota', '🔌'],
-      ['ATS CHINT', DALY + '/dashboard/ats', '🔀']
+      ['Synoptique', DALY + '/dashboard/visualization', 'network', '/energie'],
+      ['Énergie : prévision et plan', HR + '/#/energie', 'trending-up', '/energie', 'Prévision et plan'],
+      ['Batteries BMS', DALY + '/dashboard', 'battery-charging', '/energie', 'Batteries'],
+      ['Compteurs ET112', DALY + '/dashboard/et112', 'gauge', '/energie', 'Compteurs'],
+      ['Prises Tasmota', DALY + '/dashboard/tasmota', 'plug', '/energie', 'Prises'],
+      ['ATS CHINT', DALY + '/dashboard/ats', 'git-compare-arrows', '/energie', 'Commutateur']
     ] },
     { titre: 'Maison', niveau: 2, pages: [
-      ['Appareils et lieux', HR + '/#/appareils', '🏷️'],
-      ['Musique', HR + '/musique/', '🎵'],
-      ['Climatiseurs Toshiba', DALY + '/dashboard/toshiba', '❄️'],
-      ['Relais BLE', DALY + '/dashboard/ble', '📡'],
-      ['Matter', DALY + '/dashboard/matter', '🏠']
+      ['Appareils et lieux', HR + '/#/appareils', 'tag', '/appareils'],
+      ['Climatiseurs Toshiba', DALY + '/dashboard/toshiba', 'snowflake', '/confort', 'Climatiseurs'],
+      ['Musique', HR + '/musique/', 'music-2', '/musique', 'Bibliothèque musicale'],
+      ['Relais BLE', DALY + '/dashboard/ble', 'radio', '/appareils'],
+      ['Matter', DALY + '/dashboard/matter', 'house', '/appareils']
     ] },
-    { titre: 'Automatismes', niveau: 2, pages: [
-      ['Automatismes', HR + '/#/automatismes', '🧩'],
-      ['Journal des évaluations', HR + '/#/journal', '📜']
+    { titre: 'Automatismes', niveau: 2, aussi: [['Maison', 'Appareils et lieux'], ['Énergie', 'Énergie : prévision et plan']], pages: [
+      ['Automatismes', HR + '/#/automatismes', 'workflow', '/plus'],
+      ['Journal des évaluations', HR + '/#/journal', 'clipboard-list', '/plus'],
+      ['Changements', HR + '/#/changements', 'refresh-cw', '/plus']
     ] },
     { titre: 'Alarmes', niveau: 2, pages: [
-      ['Alarmes en cours', DALY + '/dashboard/alerts#encours', '🔔'],
-      ['Indicateurs', DALY + '/dashboard/alerts#indicateurs', '📊'],
-      ["Règles d'alerte", DALY + '/dashboard/alerts', '📐'],
-      ['Journal des alarmes', DALY + '/dashboard/alerts#journal', '🗒️']
+      ['Alarmes en cours', DALY + '/dashboard/alerts#encours', 'bell', '/alarmes', 'En cours'],
+      ['Indicateurs', DALY + '/dashboard/alerts#indicateurs', 'chart-column', '/alarmes'],
+      ["Règles d'alerte", DALY + '/dashboard/alerts', 'pencil-ruler', '/alarmes'],
+      ['Journal des alarmes', DALY + '/dashboard/alerts#journal', 'notebook-text', '/alarmes', 'Journal']
     ] },
-    { titre: 'Changements', niveau: 2, pages: [['Changements', HR + '/#/changements', '🔄']] },
     { titre: 'Diagnostic', niveau: 4, pages: [
-      ['Monitoring', DALY + '/dashboard/monitor', '🖥'],
-      ['Console', DALY + '/dashboard/console', '🔬'],
-      ['Paramétrages BMS', DALY + '/dashboard/settings', '⚙'],
-      ['Journaux', DALY + '/dashboard/logs', '📋'],
-      ['État du serveur (JSON)', DALY + '/api/v1/system/status', '🔗']
+      ['Monitoring', DALY + '/dashboard/monitor', 'activity', '/plus'],
+      ['Console', DALY + '/dashboard/console', 'terminal', '/plus'],
+      ['Paramétrages BMS', DALY + '/dashboard/settings', 'settings', '/plus'],
+      ['Journaux', DALY + '/dashboard/logs', 'file-text', '/plus'],
+      ['État du serveur (JSON)', DALY + '/api/v1/system/status', 'server', '/plus', 'État (JSON)']
     ] }
   ];
 
-  /* Pages de niveau 3 (fiche d'un appareil), rattachées à leur groupe. */
+  /* Pages de niveau 3 (fiche d'un appareil), rattachées à la page qui les liste. */
   var FICHES = [
-    { motif: /^\/dashboard\/bms\/[^/]+$/, groupe: 'Énergie', nom: "Fiche d'un BMS", port: '8080' },
-    { motif: /^\/dashboard\/et112\/[^/]+$/, groupe: 'Énergie', nom: "Fiche d'un compteur ET112", port: '8080' },
-    { motif: /^\/dashboard\/tasmota\/[^/]+$/, groupe: 'Énergie', nom: "Fiche d'une prise Tasmota", port: '8080' },
-    { motif: /^\/programmes\/?$/, groupe: 'Automatismes', nom: 'Éditeur de programme', port: '8092' }
+    { motif: /^\/dashboard\/bms\/[^/]+$/, groupe: 'Énergie', de: 'Batteries BMS', nom: "Fiche d'un BMS", port: '8080' },
+    { motif: /^\/dashboard\/et112\/[^/]+$/, groupe: 'Énergie', de: 'Compteurs ET112', nom: "Fiche d'un compteur ET112", port: '8080' },
+    { motif: /^\/dashboard\/tasmota\/[^/]+$/, groupe: 'Énergie', de: 'Prises Tasmota', nom: "Fiche d'une prise Tasmota", port: '8080' },
+    { motif: /^\/visualization\/?$/, groupe: 'Énergie', de: 'Synoptique', nom: 'Synoptique', port: '8080' },
+    { motif: /^\/programmes\/?$/, groupe: 'Automatismes', de: 'Automatismes', nom: 'Éditeur de programme', port: '8092' }
   ];
 
   /* Clé de comparaison d'une adresse : port, chemin sans « / » final, première partie du
@@ -95,63 +114,46 @@
     return location.hash;
   }
 
+  /* Page affichée : { groupe, nom, niveau, page (entrée du menu dont elle relève) }. */
   function pageCourante() {
+    // Fragment propre à une page de daly-bms-server (onglet de Matter, BMS choisi) : sans lui.
+    return pageDe(fragment()) || (location.port === '8080' && location.hash ? pageDe('') : null);
+  }
+  function pageDe(f0) {
     var port = location.port;
-    var ici = cle(port, location.pathname, fragment());
-    for (var g = 0; g < MENU.length; g++) {
-      for (var p = 0; p < MENU[g].pages.length; p++) {
+    var ici = cle(port, location.pathname, f0);
+    var g, p, n;
+    for (g = 0; g < MENU.length; g++) {
+      for (p = 0; p < MENU[g].pages.length; p++) {
         if (cleUrl(MENU[g].pages[p][1]) === ici) {
-          var n = MENU[g].niveau;
+          n = /visualization|#\/energie/.test(MENU[g].pages[p][1]) ? 1 : MENU[g].niveau;
           // Fiche d'un appareil dans la page Appareils de home-rules.
           if (port === '8092' && /^#\/(appareils|objets)/.test(location.hash) && /[?&]appareil=/.test(location.hash)) {
-            return { groupe: MENU[g].titre, nom: "Fiche d'un appareil", niveau: 3 };
+            return { groupe: MENU[g].titre, nom: "Fiche d'un appareil", niveau: 3, page: MENU[g].pages[p] };
           }
-          return { groupe: MENU[g].titre, nom: MENU[g].pages[p][0], niveau: n };
+          return { groupe: MENU[g].titre, nom: MENU[g].pages[p][0], niveau: n, page: MENU[g].pages[p] };
         }
       }
     }
     for (var f = 0; f < FICHES.length; f++) {
       if (FICHES[f].port === port && FICHES[f].motif.test(location.pathname)) {
-        return { groupe: FICHES[f].groupe, nom: FICHES[f].nom, niveau: 3 };
+        return { groupe: FICHES[f].groupe, nom: FICHES[f].nom, niveau: 3, page: entree(FICHES[f].groupe, FICHES[f].de) };
       }
     }
     // L'éditeur d'un automatisme (#/automatisme/<id>) relève du groupe Automatismes.
     if (port === '8092' && /^#\/automatisme\//.test(location.hash)) {
-      return { groupe: 'Automatismes', nom: "Éditeur d'un automatisme", niveau: 3 };
+      return { groupe: 'Automatismes', nom: "Éditeur d'un automatisme", niveau: 3, page: entree('Automatismes', 'Automatismes') };
     }
     return null;
   }
 
-  var STYLE = [
-    ':root{--socle-barre-h:' + HAUTEUR + 'px}',
-    'body{padding-top:var(--socle-barre-h)!important}',
-    '#socle-barre{position:fixed;top:0;left:0;right:0;height:' + HAUTEUR + 'px;z-index:2147483000;display:flex;align-items:center;gap:2px;',
-    'padding:0 10px;background:var(--s-barre-fond,#1d2430);color:var(--s-barre-texte,#d7dde6);',
-    'font:500 13px/1 var(--s-police,system-ui,sans-serif);letter-spacing:.01em;box-shadow:0 1px 0 rgba(0,0,0,.35);box-sizing:border-box}',
-    '#socle-barre *{box-sizing:border-box}',
-    '#socle-barre .sb-marque{font-weight:700;letter-spacing:.02em;margin-right:10px;white-space:nowrap;color:inherit;text-decoration:none}',
-    '#socle-barre .sb-groupe{position:relative}',
-    '#socle-barre .sb-bouton{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;height:' + HAUTEUR + 'px;padding:0 10px;color:inherit;white-space:nowrap}',
-    '#socle-barre .sb-bouton:hover,#socle-barre .sb-bouton:focus-visible,#socle-barre .sb-groupe.ouvert>.sb-bouton{background:var(--s-barre-survol,#2b3442)}',
-    '#socle-barre .sb-groupe.courant>.sb-bouton{background:var(--s-barre-actif,#3a4658);box-shadow:inset 0 -2px 0 var(--s-accent,#7fb0ff)}',
-    '#socle-barre .sb-n{font-size:10px;padding:2px 4px;border-radius:3px;background:rgba(255,255,255,.1);color:var(--s-barre-attenue,#8f9aab)}',
-    '#socle-barre .sb-menu{display:none;position:absolute;top:' + HAUTEUR + 'px;left:0;min-width:230px;padding:4px 0;margin:0;list-style:none;',
-    'background:var(--s-barre-fond,#1d2430);border:1px solid rgba(255,255,255,.08);border-top:none;border-radius:0 0 6px 6px;box-shadow:0 8px 24px rgba(0,0,0,.35)}',
-    '#socle-barre .sb-groupe.ouvert>.sb-menu{display:block}',
-    '#socle-barre .sb-menu a{display:flex;align-items:center;gap:9px;padding:8px 14px;color:inherit;text-decoration:none;white-space:nowrap}',
-    '#socle-barre .sb-ico{width:18px;flex:none;text-align:center;font-size:14px;line-height:1}',
-    '#socle-barre .sb-menu a:hover,#socle-barre .sb-menu a:focus-visible{background:var(--s-barre-survol,#2b3442);outline:none}',
-    '#socle-barre .sb-menu a[aria-current=page]{box-shadow:inset 3px 0 0 var(--s-accent,#7fb0ff);font-weight:600}',
-    '#socle-barre .sb-ici{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--s-barre-attenue,#8f9aab);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '#socle-barre .sb-ici b{color:var(--s-barre-texte,#d7dde6);font-weight:500}',
-    '#socle-barre .sb-pastille{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;',
-    'background:var(--s-alarme-haute,#ef6c00);color:var(--s-alarme-texte-sur,#fff);font-size:11px;font-weight:700}',
-    '#socle-barre .sb-pastille.critique{background:var(--s-alarme-critique,#d32f2f)}',
-    '#socle-barre .sb-pastille[hidden]{display:none}',
-    '@media (max-width:900px){#socle-barre .sb-ici{display:none}#socle-barre .sb-n{display:none}}',
-    '@media (max-width:640px){#socle-barre .sb-bouton{padding:0 6px}#socle-barre .sb-marque{display:none}}',
-    '@media print{#socle-barre{display:none}body{padding-top:0!important}}'
-  ].join('');
+  function entree(groupe, nom) {
+    for (var g = 0; g < MENU.length; g++) {
+      if (MENU[g].titre !== groupe) continue;
+      for (var p = 0; p < MENU[g].pages.length; p++) if (MENU[g].pages[p][0] === nom) return MENU[g].pages[p];
+    }
+    return null;
+  }
 
   function element(nom, attributs, texte) {
     var e = document.createElement(nom);
@@ -159,116 +161,180 @@
     if (texte != null) e.textContent = texte;
     return e;
   }
+  function icone(nom) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var s = document.createElementNS(ns, 'svg');
+    s.setAttribute('aria-hidden', 'true');
+    var u = document.createElementNS(ns, 'use');
+    u.setAttribute('href', '/socle/icones.svg#' + nom);
+    s.appendChild(u);
+    return s;
+  }
+  function marque() {
+    var a = element('a', { class: 'sb-marque', href: MAISON + '/', title: "Accueil de la maison", 'aria-label': 'Accueil de la maison' });
+    a.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="11" fill="var(--s-marche-fond)"/>' +
+      '<path d="M9 28h22M11 23h18M13 18h14" stroke="var(--s-marche-encre)" stroke-width="2.4" stroke-linecap="round"/><circle cx="20" cy="11.5" r="3.2" fill="var(--s-solaire)"/></svg>';
+    return a;
+  }
+  function lienEcran(e, classe) {
+    var a = element('a', { class: 'sb-e' + (classe || ''), href: MAISON + e[0], 'data-ecran': e[0] });
+    a.appendChild(icone(e[2]));
+    a.appendChild(element('span', {}, e[1]));
+    return a;
+  }
 
-  function fermer(sauf) {
-    var ouverts = document.querySelectorAll('#socle-barre .sb-groupe.ouvert');
-    for (var i = 0; i < ouverts.length; i++) {
-      if (ouverts[i] !== sauf) {
-        ouverts[i].classList.remove('ouvert');
-        ouverts[i].querySelector('.sb-bouton').setAttribute('aria-expanded', 'false');
-      }
+  /* Clair ou sombre, d'un appui : le même choix pour toutes les pages de la maison. */
+  function boutonTheme(classe) {
+    // Page toujours sombre : pas de bouton, sa place reste.
+    if (document.documentElement.hasAttribute('data-toujours-sombre')) return element('span', { class: classe === 'sb-theme' ? '' : 'sb-fin' });
+    var b = element('button', { class: classe, type: 'button' });
+    function dessiner() {
+      var s = window.socleTheme.sombre();
+      b.textContent = '';
+      b.appendChild(icone(s ? 'sun' : 'moon'));
+      b.appendChild(element('span', {}, classe === 'sb-theme' ? (s ? 'Thème clair' : 'Thème sombre') : s ? 'Clair' : 'Sombre'));
+      b.title = s ? 'Passer en clair' : 'Passer en sombre';
+      b.setAttribute('aria-label', s ? 'Passer en thème clair' : 'Passer en thème sombre');
     }
+    b.addEventListener('click', function () { window.socleTheme.basculer(); });
+    window.addEventListener('socle-theme', dessiner);
+    dessiner();
+    return b;
+  }
+
+  function ouvrir(oui) {
+    var panneau = document.getElementById('socle-pages');
+    var bouton = document.querySelector('#socle-barre .sb-toutes');
+    if (!panneau || panneau.hidden === !oui) return;
+    panneau.hidden = !oui;
+    bouton.setAttribute('aria-expanded', oui ? 'true' : 'false');
   }
 
   function construire() {
-    var style = element('style', { id: 'socle-barre-style' });
-    style.textContent = STYLE;
-    document.head.appendChild(style);
+    if (CADRE) return;
 
-    var barre = element('nav', { id: 'socle-barre', 'aria-label': 'Navigation Santuario' });
-    barre.appendChild(element('a', { class: 'sb-marque', href: DALY + '/dashboard/visualization', title: "Vue d'ensemble" }, 'Santuario'));
+    var rail = element('nav', { id: 'socle-rail', 'aria-label': 'Navigation principale' });
+    rail.appendChild(marque());
+    ECRANS.forEach(function (e) { if (e[3] === 'haut') rail.appendChild(lienEcran(e)); });
+    if (window.socleTheme) rail.appendChild(boutonTheme('sb-e sb-fin'));
+    ECRANS.forEach(function (e) { if (e[3] === 'bas') rail.appendChild(lienEcran(e)); });
 
-    MENU.forEach(function (g, i) {
-      var groupe = element('div', { class: 'sb-groupe', 'data-groupe': g.titre });
-      var bouton = element('button', { class: 'sb-bouton', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'sb-menu-' + i });
-      bouton.appendChild(element('span', {}, g.titre));
-      bouton.appendChild(element('span', { class: 'sb-n', title: 'Niveau ISA-101' }, 'N' + g.niveau));
-      var menu = element('ul', { class: 'sb-menu', id: 'sb-menu-' + i });
-      g.pages.forEach(function (p) {
-        var li = element('li', {});
-        var a = element('a', { href: p[1] });
-        a.appendChild(element('span', { class: 'sb-ico', 'aria-hidden': 'true' }, p[2] || ''));
-        a.appendChild(document.createTextNode(p[0]));
-        li.appendChild(a);
-        menu.appendChild(li);
-      });
-      bouton.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        var ouvrir = !groupe.classList.contains('ouvert');
-        fermer(groupe);
-        groupe.classList.toggle('ouvert', ouvrir);
-        bouton.setAttribute('aria-expanded', ouvrir ? 'true' : 'false');
-        if (ouvrir) {
-          var premier = menu.querySelector('a');
-          if (premier && ev.detail === 0) premier.focus();
-        }
-      });
-      groupe.appendChild(bouton);
-      groupe.appendChild(menu);
-      barre.appendChild(groupe);
+    var bas = element('nav', { id: 'socle-bas', 'aria-label': 'Navigation' });
+    ECRANS.forEach(function (e) { if (e[4]) bas.appendChild(lienEcran(e)); });
+
+    var barre = element('nav', { id: 'socle-barre', 'aria-label': 'Pages du groupe' });
+    barre.appendChild(element('div', { class: 'sb-onglets', id: 'socle-onglets' }));
+    var bouton = element('button', { class: 'sb-toutes', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'socle-pages', title: 'Toutes les pages' });
+    bouton.appendChild(icone('layout-grid'));
+    bouton.appendChild(element('span', {}, 'Toutes les pages'));
+    bouton.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var panneau = document.getElementById('socle-pages');
+      ouvrir(panneau.hidden);
+      if (!panneau.hidden && ev.detail === 0) panneau.querySelector('a').focus();
     });
+    barre.appendChild(bouton);
 
-    barre.appendChild(element('div', { class: 'sb-ici', id: 'socle-barre-ici', 'aria-live': 'polite' }));
-    document.body.insertBefore(barre, document.body.firstChild);
+    var panneau = element('div', { id: 'socle-pages', hidden: '', role: 'group', 'aria-label': 'Toutes les pages' });
+    MENU.forEach(function (g) {
+      var bloc = element('div', {});
+      bloc.appendChild(element('p', { class: 'sb-titre' }, g.titre));
+      g.pages.forEach(function (p) {
+        var a = element('a', { href: p[1] });
+        a.appendChild(icone(p[2]));
+        a.appendChild(document.createTextNode(p[0]));
+        bloc.appendChild(a);
+      });
+      panneau.appendChild(bloc);
+    });
+    // Sur un téléphone, le menu de gauche n'est pas affiché : le thème se choisit ici.
+    if (window.socleTheme) panneau.appendChild(boutonTheme('sb-theme'));
+    panneau.addEventListener('click', function (ev) { if (!ev.target.closest('a')) ev.stopPropagation(); });
 
-    document.addEventListener('click', function () { fermer(null); });
+    [panneau, bas, barre, rail].forEach(function (e) { document.body.insertBefore(e, document.body.firstChild); });
+
+    document.addEventListener('click', function () { ouvrir(false); });
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') fermer(null);
+      if (ev.key !== 'Escape' || document.getElementById('socle-pages').hidden) return;
+      ouvrir(false);
+      bouton.focus();
     });
     window.addEventListener('hashchange', marquer);
     marquer();
     pastille();
   }
 
-  /* Pastille du groupe Alarmes : alarmes à traiter (actives ou revenues non acquittées). */
+  /* Pastille des alarmes à traiter (actives ou revenues non acquittées) ; sur un téléphone,
+   * l'écran Alarmes est rangé dans Plus : la pastille aussi. */
   function pastille() {
-    var bouton = document.querySelector('#socle-barre .sb-groupe[data-groupe="Alarmes"] .sb-bouton');
-    if (!bouton || !window.fetch) return;
-    var p = element('span', { class: 'sb-pastille', hidden: '' });
-    bouton.appendChild(p);
+    var porteurs = document.querySelectorAll('#socle-rail [data-ecran="/alarmes"], #socle-bas [data-ecran="/plus"]');
+    if (!porteurs.length || !window.fetch) return;
+    var badges = [];
+    for (var i = 0; i < porteurs.length; i++) {
+      var b = element('b', { class: 'sb-pastille', hidden: '' });
+      porteurs[i].appendChild(b);
+      badges.push(b);
+    }
+    function montrer(r) {
+      badges.forEach(function (p) {
+        p.hidden = !r || !r.a_traiter;
+        if (p.hidden) return;
+        p.textContent = String(r.a_traiter);
+        p.className = 'sb-pastille' + (r.critiques_a_traiter ? ' critique' : '');
+        p.title = r.a_traiter + ' alarme(s) à traiter : ' + r.active_non_acquittee + ' active(s) non acquittée(s), ' +
+          r.revenue_non_acquittee + ' revenue(s) non acquittée(s)' + (r.en_sommeil ? ' ; ' + r.en_sommeil + ' en sommeil' : '');
+      });
+    }
     function lire() {
       if (document.hidden) return;
       fetch(DALY + '/api/v1/alerts/etat?resume=true', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (e) {
-          var r = e && e.resume;
-          if (!r || !r.a_traiter) { p.hidden = true; return; }
-          p.hidden = false;
-          p.textContent = String(r.a_traiter);
-          p.className = 'sb-pastille' + (r.critiques_a_traiter ? ' critique' : '');
-          p.title = r.a_traiter + ' alarme(s) à traiter : ' + r.active_non_acquittee + ' active(s) non acquittée(s), ' +
-            r.revenue_non_acquittee + ' revenue(s) non acquittée(s)' + (r.en_sommeil ? ' ; ' + r.en_sommeil + ' en sommeil' : '');
-        })
-        .catch(function () { p.hidden = true; });
+        .then(function (e) { montrer(e && e.resume); })
+        .catch(function () { montrer(null); });
     }
     lire();
     setInterval(lire, 30000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) lire(); });
   }
 
-  /* Groupe, page et niveau de la page affichée. */
+  /* Écran, groupe et onglet de la page affichée. */
   function marquer() {
     var ici = pageCourante();
-    var groupes = document.querySelectorAll('#socle-barre .sb-groupe');
-    for (var i = 0; i < groupes.length; i++) {
-      groupes[i].classList.toggle('courant', !!ici && groupes[i].getAttribute('data-groupe') === ici.groupe);
+    var liens = document.querySelectorAll('#socle-rail .sb-e[data-ecran], #socle-bas .sb-e[data-ecran]');
+    var ecran = ici && ici.page ? ici.page[3] : null;
+    var i, a, bas;
+    for (i = 0; i < liens.length; i++) {
+      bas = liens[i].parentNode.id === 'socle-bas';
+      // Un écran absent du bas d'un téléphone y est rangé dans Plus.
+      a = liens[i].getAttribute('data-ecran');
+      if (ecran && (a === ecran || (bas && a === '/plus' && !document.querySelector('#socle-bas [data-ecran="' + ecran + '"]')))) liens[i].setAttribute('aria-current', 'true');
+      else liens[i].removeAttribute('aria-current');
     }
-    var liens = document.querySelectorAll('#socle-barre .sb-menu a');
-    var cleIci = cle(location.port, location.pathname, fragment());
-    for (var j = 0; j < liens.length; j++) {
-      if (cleUrl(liens[j].href) === cleIci) liens[j].setAttribute('aria-current', 'page');
-      else liens[j].removeAttribute('aria-current');
+    var adresse = ici && ici.page ? ici.page[1] : '';
+    var pages = document.querySelectorAll('#socle-pages a');
+    for (i = 0; i < pages.length; i++) {
+      if (pages[i].getAttribute('href') === adresse) pages[i].setAttribute('aria-current', 'page');
+      else pages[i].removeAttribute('aria-current');
     }
-    var zone = document.getElementById('socle-barre-ici');
+    var zone = document.getElementById('socle-onglets');
     zone.textContent = '';
-    if (ici) {
-      zone.appendChild(element('span', { class: 'sb-n', title: 'Niveau ISA-101' }, 'N' + ici.niveau));
-      zone.appendChild(document.createTextNode(ici.groupe + ' › '));
-      zone.appendChild(element('b', {}, ici.nom));
-    }
+    zone.hidden = !ici;
+    MENU.forEach(function (g) {
+      if (!ici || g.titre !== ici.groupe) return;
+      g.pages.concat((g.aussi || []).map(function (a) { return entree(a[0], a[1]); })).forEach(function (p) {
+        var l = element('a', { href: p[1], title: p[0] }, p[4] || p[0]);
+        if (p === ici.page) {
+          l.setAttribute('aria-current', 'page');
+          l.title = ici.nom + ' (niveau ISA-101 : N' + ici.niveau + ')';
+        }
+        zone.appendChild(l);
+      });
+    });
+    var actif = zone.querySelector('[aria-current]');
+    if (actif) zone.scrollLeft = actif.offsetLeft - (zone.clientWidth - actif.offsetWidth) / 2;
   }
 
-  window.socleBarre = { menu: MENU, pageCourante: pageCourante, marquer: function () { if (document.getElementById('socle-barre')) marquer(); } };
+  window.socleBarre = { menu: MENU, ecrans: ECRANS, pageCourante: pageCourante, marquer: function () { if (document.getElementById('socle-barre')) marquer(); } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', construire);
   else construire();

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { api } from '../api';
 import { Graphique } from '../composants/Graphique';
+import { jeton, useSombre } from '../theme';
 import type { CompteRenduOmbre, EtatPlanificateur, NoteQualite, OmbrePlan, PlanEnergie, PrevisionPlan } from '../types';
 
 /** Page Énergie : prévision PV et consommation contre réel (phase 4), plan 48 h en ombre et
@@ -16,21 +17,22 @@ const date = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLoca
 const kw = (w: number | null | undefined) => (w == null ? '—' : `${(w / 1000).toFixed(2)} kW`);
 const points = (ts: number[], v: (number | null)[] | undefined) => ts.map((t, i) => [t * 1000, v?.[i] ?? null]);
 
+/** Couleurs des grandeurs, lues au moment du tracé : elles suivent le thème. */
 const COULEURS = {
-  pv: '#f2a900',
-  pvBande: 'rgba(242,169,0,0.18)',
-  conso: '#3b82f6',
-  consoBande: 'rgba(59,130,246,0.15)',
-  soc: '#22a06b',
-  chauffe: '#d9534f',
-  ecrete: '#9b59b6',
+  get pv() { return jeton('--s-solaire'); },
+  get pvBande() { return `${jeton('--s-solaire')}2e`; },
+  get conso() { return jeton('--s-maison'); },
+  get consoBande() { return `${jeton('--s-maison')}26`; },
+  get soc() { return jeton('--s-batterie'); },
+  get chauffe() { return jeton('--s-eau'); },
+  get ecrete() { return jeton('--s-clim'); },
 };
 
 function maintenantLigne(): object {
   return {
     symbol: 'none',
     silent: true,
-    lineStyle: { type: 'dashed', color: '#888' },
+    lineStyle: { type: 'dashed', color: jeton('--s-proc-normal') },
     label: { formatter: 'maintenant', position: 'insideEndTop' },
     data: [{ xAxis: Date.now() }],
   };
@@ -78,6 +80,7 @@ const OngletPrevision: React.FC<{ etat: EtatPlanificateur | null }> = ({ etat })
     };
   }, [passe]);
 
+  const sombre = useSombre();
   const option = useMemo<EChartsOption | null>(() => {
     if (!p) return null;
     const f = p.futur;
@@ -109,7 +112,7 @@ const OngletPrevision: React.FC<{ etat: EtatPlanificateur | null }> = ({ etat })
       dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }],
       series,
     };
-  }, [p]);
+  }, [p, sombre]);
 
   if (erreur) return <Alert type="warning" showIcon message="Prévision indisponible" description={erreur} />;
   if (!p || !option) return <Spin />;
@@ -219,6 +222,7 @@ const OngletPlan: React.FC = () => {
       clearInterval(t);
     };
   }, []);
+  const sombre = useSombre();
   const option = useMemo<EChartsOption | null>(() => {
     if (!p?.ts) return null;
     const ts = p.ts;
@@ -251,15 +255,15 @@ const OngletPlan: React.FC = () => {
                 symbol: 'none',
                 silent: true,
                 data: [
-                  { yAxis: par.reserve_pct, label: { formatter: 'réserve' }, lineStyle: { color: '#d9534f', type: 'dashed' } },
-                  { yAxis: par.cible_soir_pct, label: { formatter: 'cible du soir' }, lineStyle: { color: '#22a06b', type: 'dotted' } },
+                  { yAxis: par.reserve_pct, label: { formatter: 'réserve' }, lineStyle: { color: jeton('--s-alarme-critique'), type: 'dashed' } },
+                  { yAxis: par.cible_soir_pct, label: { formatter: 'cible du soir' }, lineStyle: { color: COULEURS.soc, type: 'dotted' } },
                 ],
               }
             : undefined,
         },
       ],
     };
-  }, [p]);
+  }, [p, sombre]);
   if (erreur) return <Alert type="warning" showIcon message="Plan indisponible" description={erreur} />;
   if (!p) return <Spin />;
   if (!p.ts || !p.resume) return <Empty description="Pas encore de plan (il faut une prévision et le SOC)." />;
@@ -351,6 +355,7 @@ const OngletOmbre: React.FC = () => {
       .then(setO)
       .catch((e) => setErreur(String(e)));
   }, []);
+  const sombre = useSombre();
   const option = useMemo<EChartsOption | null>(() => {
     if (!o || o.aujourdhui.ts.length === 0) return null;
     const a = o.aujourdhui;
@@ -370,7 +375,7 @@ const OngletOmbre: React.FC = () => {
         { name: 'SOC réel', type: 'line', symbol: 'none', yAxisIndex: 1, lineStyle: { width: 2, color: COULEURS.soc }, data: points(a.ts, a.soc_reel), markLine: maintenantLigne() },
       ],
     };
-  }, [o]);
+  }, [o, sombre]);
   if (erreur) return <Alert type="warning" showIcon message="Comptes rendus indisponibles" description={erreur} />;
   if (!o) return <Spin />;
   const total = (f: (c: CompteRenduOmbre) => number | null | undefined) => o.jours.reduce((s, c) => s + (f(c) ?? 0), 0);

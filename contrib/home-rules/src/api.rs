@@ -421,29 +421,21 @@ pub fn routeur(
                 relayer(&e.planificateur, injoignable, &format!("/api/v1/plan/{nom}"), q).await
             }),
         )
-        // Barre de navigation et jetons de conception communs avec daly-bms-server (socle, phase 7).
-        .route(
-            socle::interface::CHEMIN_BARRE,
-            get(|| async {
-                ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], socle::interface::BARRE_JS)
-            }),
-        )
-        .route(
-            socle::interface::CHEMIN_JETONS,
-            get(|| async {
-                ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], socle::interface::JETONS_CSS)
-            }),
-        )
-        .route(
-            socle::interface::CHEMIN_POLICE,
-            get(|| async {
-                ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=86400")], socle::interface::POLICE_WOFF2)
-            }),
-        )
+        .merge(interface_commune())
         .merge(crate::musique::routeur(musique))
         .fallback(fichier)
         .layer(middleware::from_fn(entetes))
         .with_state(e)
+}
+
+/// `/socle/…` : thème, menu, icônes et police communs aux pages de la maison (socle, phase 7).
+fn interface_commune() -> Router<Partage> {
+    socle::interface::RESSOURCES.iter().fold(Router::new(), |r, f| {
+        r.route(
+            f.chemin,
+            get(move || async move { ([(header::CONTENT_TYPE, f.genre), (header::CACHE_CONTROL, f.cache)], f.corps) }),
+        )
+    })
 }
 
 async fn entetes(req: Request, next: Next) -> Response {

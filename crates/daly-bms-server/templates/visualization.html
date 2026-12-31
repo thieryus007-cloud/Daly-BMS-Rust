@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Visualisation ESS{% endblock %}
-{% block page_title %}⚡ Visualisation Système{% endblock %}
+{% block page_title %}Synoptique{% endblock %}
+
+{# Styles figés : le synoptique garde son dessin, seul le cadre de la page suit l'habillage commun. #}
+{% block composants %}<style>
+{% include "viz_base.css" %}
+</style>{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/reactflow@11/dist/style.css">
@@ -10,7 +15,7 @@
 {% endblock %}
 
 {% block content %}
-<div id="ess-flow-root" style="width:100%;height:calc(100vh - 56px - var(--socle-barre-h, 0px))"></div>
+<div id="ess-flow-root" style="width:100%;height:calc(100vh - 56px - var(--socle-barre-h, 0px) - var(--socle-bas-h, 0px))"></div>
 
 <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>

@@ -52,7 +52,7 @@ export const TagAction: React.FC<{ a: ActionJugee }> = ({ a }) => {
   if (a.notification !== undefined) {
     return (
       <Tooltip title={a.notification}>
-        <Tag color={COULEUR_DECISION[a.decision] ?? 'default'}>✉ notification · {a.decision}</Tag>
+        <Tag color={COULEUR_DECISION[a.decision] ?? 'default'}>notification · {a.decision}</Tag>
       </Tooltip>
     );
   }

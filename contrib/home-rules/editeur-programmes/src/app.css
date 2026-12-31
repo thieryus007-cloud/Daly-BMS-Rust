@@ -4,52 +4,33 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Couleurs, police et thème : jetons du socle (/socle/design-tokens.css), clairs ou sombres selon
+   /socle/theme.js. */
 :root {
-  --background: hsl(0 0% 100%);
-  --foreground: hsl(222.2 84% 4.9%);
-  --card: hsl(0 0% 100%);
-  --card-foreground: hsl(222.2 84% 4.9%);
-  --popover: hsl(0 0% 100%);
-  --popover-foreground: hsl(222.2 84% 4.9%);
-  --primary: hsl(221.2 83.2% 53.3%);
-  --primary-foreground: hsl(210 40% 98%);
-  --secondary: hsl(210 40% 96.1%);
-  --secondary-foreground: hsl(222.2 47.4% 11.2%);
-  --muted: hsl(210 40% 96.1%);
-  --muted-foreground: hsl(215.4 16.3% 46.9%);
-  --accent: hsl(210 40% 96.1%);
-  --accent-foreground: hsl(222.2 47.4% 11.2%);
-  --destructive: hsl(0 84.2% 60.2%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --border: hsl(214.3 31.8% 91.4%);
-  --input: hsl(214.3 31.8% 91.4%);
-  --ring: hsl(221.2 83.2% 53.3%);
-  --radius: 0.5rem;
-}
-
-.dark {
-  --background: hsl(222.2 84% 4.9%);
-  --foreground: hsl(210 40% 98%);
-  --card: hsl(222.2 84% 4.9%);
-  --card-foreground: hsl(210 40% 98%);
-  --popover: hsl(222.2 84% 4.9%);
-  --popover-foreground: hsl(210 40% 98%);
-  --primary: hsl(217.2 91.2% 59.8%);
-  --primary-foreground: hsl(222.2 47.4% 11.2%);
-  --secondary: hsl(217.2 32.6% 17.5%);
-  --secondary-foreground: hsl(210 40% 98%);
-  --muted: hsl(217.2 32.6% 17.5%);
-  --muted-foreground: hsl(215 20.2% 65.1%);
-  --accent: hsl(217.2 32.6% 17.5%);
-  --accent-foreground: hsl(210 40% 98%);
-  --destructive: hsl(0 62.8% 30.6%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --border: hsl(217.2 32.6% 17.5%);
-  --input: hsl(217.2 32.6% 17.5%);
-  --ring: hsl(224.3 76.3% 48%);
+  --background: var(--s-surface);
+  --foreground: var(--s-texte);
+  --card: var(--s-surface);
+  --card-foreground: var(--s-texte);
+  --popover: var(--s-surface);
+  --popover-foreground: var(--s-texte);
+  --primary: var(--s-accent);
+  --primary-foreground: var(--s-surface);
+  --secondary: var(--s-surface-2);
+  --secondary-foreground: var(--s-texte);
+  --muted: var(--s-surface-2);
+  --muted-foreground: var(--s-texte-attenue);
+  --accent: var(--s-surface-2);
+  --accent-foreground: var(--s-texte);
+  --destructive: var(--s-alarme-critique);
+  --destructive-foreground: var(--s-alarme-texte-sur);
+  --border: var(--s-bordure);
+  --input: var(--s-bordure);
+  --ring: var(--s-accent);
+  --radius: 0.75rem;
 }
 
 @theme inline {
+  --font-sans: var(--s-police);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -84,6 +65,14 @@
     @apply bg-background text-foreground;
     font-size: 14px;
   }
+}
+
+/* Schéma en thème sombre : fond et liaisons lisibles. */
+.svelte-flow.dark {
+  --xy-background-color: var(--s-fond);
+  --xy-edge-stroke: var(--s-proc-normal);
+  --xy-minimap-background-color: var(--s-surface);
+  --xy-controls-button-background-color: var(--s-surface);
 }
 
 /* XY Flow node styles */

@@ -31,7 +31,7 @@ const Comparaison: React.FC<{ original: string; modifie: string }> = ({ original
       keepCurrentOriginalModel
       keepCurrentModifiedModel
       onMount={monte}
-      theme={document.documentElement.dataset.theme === 'sombre' ? 'vs-dark' : 'light'}
+      theme={window.socleTheme?.sombre() ? 'vs-dark' : 'light'}
       options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, fontSize: 12, automaticLayout: true }}
     />
   );
