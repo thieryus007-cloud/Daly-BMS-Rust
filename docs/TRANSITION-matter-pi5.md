@@ -8,23 +8,19 @@ maintenant Matter, avec [matter-rust](https://github.com/phunapps/matter-rust) s
 Logique de contrôle (boutons, lampes, prises, puis tous les appareils) : plan dans
 [PLAN-moteur-regles-maison.md](PLAN-moteur-regles-maison.md).
 
-État relevé le 17/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
+État relevé le 31/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
-utilisateur `matter-gateway`) : 28 appareils dans la fabric du Pi5, commandes activées pour
+utilisateur `matter-gateway`) : 34 appareils dans la fabric du Pi5, commandes activées pour
 les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
 vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
 détail comme le « more-info » de HA (couleur, blancs, historique, activité, renommage),
-mise en service avec l'étape en cours, ping IPv6 de chaque appareil dans l'onglet Réseau
+mise en service avec chaque étape et quoi faire en cas d'échec, ping IPv6 de chaque appareil dans l'onglet Réseau
 Matter, molettes BILRESA par canal (page de `daly-bms-server` depuis 110727c ; sauvegardes de
 ce binaire : les 3 dernières, voir TRANSITION-home-rules.md § 3.1). `energy-manager` redémarre
-avec `daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis le commit de
-l'abonnement filtré (événements à partir du dernier reçu, échéance réarmée à chaque morceau
-d'amorçage, appuis livrés à l'abonnement jamais publiés), redémarrée le 17/12 14:04Z ; retour
-arrière : `/usr/local/bin/matter-gateway.bak-20261217-avant-echeance-amorcage` (filtre
-d'événements seul), `…bak-20261217-avant-filtre-evenements` (sans filtre : la molette B1 reste
-indisponible), `…bak-20261217-avant-relance-case` (sans relance CASE) ; les sauvegardes plus
-anciennes ont été supprimées le 26/12 (on garde les 3 dernières par fichier). L'historique
+avec `daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis le commit des
+étapes affichées, redémarrée le 31/12 10:55Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261231-etapes` (même passerelle, sans les étapes). L'historique
 Matter commence au 16/12 19:03Z
 (`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris. Copie d'avant la
 suppression des 72 appuis rejoués du BILRESA :
