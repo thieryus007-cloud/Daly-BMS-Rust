@@ -55,7 +55,9 @@ suppression des 72 appuis rejoués du BILRESA :
   routeur de bordure, sans radio).
 - Actionneurs : tout est commandable depuis le Pi5 (décision de l'utilisateur, 31/12). Un seul
   automatisme à la fois par appareil. `matter:8` et `matter:25` : jamais coupés par un
-  automatisme ni par l'application de la maison.
+  automatisme ni par l'application de la maison. `home-rules` et l'application de la maison
+  (:8100) suivent l'autorisation publiée par la passerelle (`control`) pour les lampes et les
+  prises : autoriser un appareil dans la page Matter le rend commandable partout.
 - Commandes déclarées par les appareils (relevé du 31/12) : lampes KAJPLATS, marche, luminosité,
   blancs, couleur, identification ; prises GRILLPLATS, marche et identification ; Thingy:53, marche,
   luminosité, identification ; capteurs et boutons, identification seulement. Toutes sont dans la page.
