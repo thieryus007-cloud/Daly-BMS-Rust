@@ -8,6 +8,11 @@ import { Empeche } from './Lampe';
 
 const Fenetre = lazy(() => import('../../composants/Fenetre').then((m) => ({ default: m.Fenetre })));
 const RELAIS: Record<string, string> = { relais: 'Marche', canal1_relais: 'DEYE-2 (voie 1)', canal2_relais: 'DEYE-1 (voie 2)' };
+/** Ce que coupe un départ dont on sait ce qu'il alimente. */
+const COUPE: Record<string, string> = {
+  'tasmota:1': 'Les trois climatiseurs s’arrêtent, même en pleine chauffe, jusqu’à ce que vous le remettiez en marche. S’ils tournent, arrêtez-les d’abord dans Confort.',
+  'tasmota:6': 'Le chauffe-eau n’est plus alimenté : il ne chauffera plus l’eau tant que vous ne l’aurez pas remis en marche.',
+};
 /** Relais qui se commandent d'ici ; aucun : le départ ne se coupe qu'au tableau. */
 export const relaisDe = (o: Objet): string[] => o.points.filter((p) => p.cle in RELAIS && p.actions.length > 0).map((p) => p.cle);
 
@@ -28,7 +33,7 @@ function Relais({ o, cle, seul, deye }: { o: Objet; cle: string; seul: boolean; 
   const lu = lire(cle), p = lire(w)?.v, marche = c.etape === 'demande' ? c.voulu === true : lu?.v === true, nom = seul ? o.court : RELAIS[cle];
   const consequence = deye
     ? 'La voie reste coupée jusqu’à ce que vous la remettiez en marche, même quand le soleil revient.'
-    : 'Tout ce qui est branché sur ce départ s’arrête. Si le Pi5 ou la box en fait partie, vous ne pourrez plus le remettre en marche d’ici : il faudra le bouton du disjoncteur, au tableau.';
+    : COUPE[o.id] ?? 'Tout ce qui est branché sur ce départ s’arrête. Si le Pi5 ou la box en fait partie, vous ne pourrez plus le remettre en marche d’ici : il faudra le bouton du disjoncteur, au tableau.';
   return (
     <>
       <div className="ligne"><span className="fort">{RELAIS[cle]}</span><span className="pousse"><Interrupteur marche={marche} libelle={nom} desactive={actives !== 'oui' || !lu?.d || typeof lu.v !== 'boolean'} surChoix={(v) => (v ? envoyer(true) : setDemande(true))} /></span></div>

@@ -29,12 +29,13 @@ proprietaire = [
   # Départs du tableau : Tongou et voies du Shelly des DEYE, commandés par daly-bms-server
   # (`[socle] historique`). Une action de zone ne les vise jamais. L'arrêt d'une voie DEYE est tenu
   # par energy-manager, dont la coupure reste prioritaire.
-  "tasmota:2", "tasmota:3", "tasmota:4", "tasmota:5", "tasmota:7", "tasmota:8", "tasmota:9", "tasmota:10",
+  "tasmota:1", "tasmota:2", "tasmota:3", "tasmota:4", "tasmota:5", "tasmota:6", "tasmota:7", "tasmota:8", "tasmota:9", "tasmota:10",
   "shelly:1",
 ]
 # Jamais éteints par un automatisme (off, toggle refusés) : Frigo 3, P3 congélateur, et les départs
-# du tableau qui alimentent en permanence quelque chose (General, AC-4, Tongou 0615D8).
-proteges = ["matter:8", "matter:25", "tasmota:3", "tasmota:4", "tasmota:8"]
+# du tableau qui alimentent en permanence quelque chose (unité extérieure des climatiseurs, General,
+# AC-4, chauffe-eau, Tongou 0615D8) : climatiseurs et chauffe-eau se règlent par leurs programmes.
+proteges = ["matter:8", "matter:25", "tasmota:1", "tasmota:3", "tasmota:4", "tasmota:6", "tasmota:8"]
 evaluations_par_minute = 60            # par automatisme ; au-delà il est suspendu
 commandes_par_objet_par_minute = 20
 commandes_par_minute = 120

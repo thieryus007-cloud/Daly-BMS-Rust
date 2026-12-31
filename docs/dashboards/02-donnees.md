@@ -211,7 +211,7 @@ de mouvement ; nom du registre coupé à 14 caractères, sur un mot entier.
 
 ---
 
-## 4. Les 65 appareils
+## 4. Les appareils
 
 Tous figurent dans l'écran Appareils ; la dernière colonne donne les autres écrans.
 **A** Accueil, **É** Énergie, **P** Pièces, **C** Confort, **L** Lumières, **S** Sécurité,
@@ -276,7 +276,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | par les réglages du programme | P C É A |
 | `matter:24` | P4 | prise | P4 | `on` | P É |
 | `matter:22` | P1 (terrasse) | prise | P1 | `on` | P É |
-| `tasmota:2` | Disjoncteur de la terrasse | prise | Départ 2 | | P É |
+| `tasmota:2` | Disjoncteur de la terrasse | prise | Départ 2 | `relais` (couper se confirme) | P É |
 | `matter:23` | P2 (technique) | prise | P2 | `on` | P É |
 | `bms:1` | BMS-360Ah | batterie | 360 Ah | | É P |
 | `bms:2` | BMS-320Ah | batterie | 320 Ah | | É P |
@@ -290,15 +290,17 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `et112:8` | Compteur ET112-Maison | énergie | Compteur maison | | É |
 | `et112:9` | Compteur ET112-AC2 | énergie | Compteur AC-2 | | É |
 | `ats:chint` | Commutateur de sources | énergie | Commutateur | | É |
-| `shelly:1` | Shelly des micro-onduleurs DEYE, 2 canaux | prise | DEYE | | É |
+| `shelly:1` | Shelly des micro-onduleurs DEYE, 2 canaux | prise | DEYE | `canal1_relais`, `canal2_relais` (couper se confirme) | É |
 | `deye:relais` | Règle de coupure des DEYE | énergie | Coupure DEYE | | É |
-| `tasmota:3` | General | prise | Général | | É |
-| `tasmota:4` | AC-4 | prise | AC-4 | | É |
-| `tasmota:7` | DEYE | prise | DEYE (départ) | | É |
-| `tasmota:5` | Disjoncteur sans nom choisi | prise | Départ 5 | | É |
-| `tasmota:8` | Disjoncteur sans nom choisi | prise | Départ 8 | | É |
-| `tasmota:9` | Disjoncteur sans nom choisi | prise | Départ 9 | | É |
-| `tasmota:10` | Disjoncteur sans nom choisi | prise | Départ 10 | | É |
+| `tasmota:1` | Disjoncteur de l'unité extérieure des climatiseurs | prise | Départ clim | `relais` (couper se confirme) | É |
+| `tasmota:6` | Disjoncteur du chauffe-eau | prise | Départ LG | `relais` (couper se confirme) | É |
+| `tasmota:3` | General | prise | Général | `relais` (couper se confirme) | É |
+| `tasmota:4` | AC-4 | prise | AC-4 | `relais` (couper se confirme) | É |
+| `tasmota:7` | DEYE | prise | DEYE (départ) | `relais` (couper se confirme) | É |
+| `tasmota:5` | Disjoncteur sans nom choisi | prise | Départ 5 | `relais` (couper se confirme) | É |
+| `tasmota:8` | Disjoncteur sans nom choisi | prise | Départ 8 | `relais` (couper se confirme) | É |
+| `tasmota:9` | Disjoncteur sans nom choisi | prise | Départ 9 | `relais` (couper se confirme) | É |
+| `tasmota:10` | Disjoncteur sans nom choisi | prise | Départ 10 | `relais` (couper se confirme) | É |
 | `toshiba:budget` | Unité extérieure et budget de climatisation | énergie | Clim, total | par les réglages du programme | C É |
 | `capteur:irradiance` | Capteur d'irradiance PRALRAN | solaire | Ensoleillement | | É A P |
 
@@ -461,8 +463,8 @@ watts, vus autrement) :
 « Non mesuré » d'un réseau = puissance de l'onduleur − somme de ses départs, jamais sous 0. Sur AC-2, le
 départ des DEYE produit au lieu de consommer : sa puissance s'ajoute. Le service l'ajoute à
 `reseaux.departs` (`reste:1`, `reste:2`, qualité `estimee`).
-`tasmota:1` et `tasmota:6` n'ont pas d'objet à eux : ils portent `toshiba:budget` et
-`lg:chauffe-eau`.
+`tasmota:1` et `tasmota:6` ne servent qu'à couper et remettre le départ : leur puissance est la même
+que celle de `toshiba:budget` et de `lg:chauffe-eau`, seuls comptés dans les usages.
 
 ### Champs solaires (`[maison.champs]`)
 
