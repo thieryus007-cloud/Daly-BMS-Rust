@@ -101,7 +101,7 @@ impl<'a> Calcul<'a> {
     }
 
     fn commandable(&self, o: &Objet) -> bool {
-        self.controle.proprietaire.contains(&o.id)
+        self.controle.commandable(o)
     }
 
     fn protege(&self, o: &Objet) -> bool {
@@ -736,6 +736,7 @@ mod tests {
             maj_s: 0,
             vendor_id: None,
             product_id: None,
+            autorise: None,
         }
     }
 

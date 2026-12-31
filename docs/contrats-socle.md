@@ -156,7 +156,7 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
   différent de `ats_active_source`). Le fichier
   `series.json` du dossier de données en ajoute ou en retire : `{"objet/cle": "série"}`,
   `null` pour retirer (prises Tasmota : `tasmota_power_w{id="…"}`).
-- **Commande** : objet Matter de la liste `controle.proprietaire` → propriétaire home-rules,
+- **Commande** : lampe ou prise Matter autorisée par la passerelle (`control`) → propriétaire home-rules,
   `on` (actions `on`, `off`, `toggle`, étiquette `cmd`), `brightness_pct` (`brightness`, %),
   `color_temp_k` (`color_temp`, K) ; `protege` d'après `controle.proteges`. energy-manager :
   Toshiba `power`, `mode`, `preset` (`cmd`), `target_temp`, `pwr_level` (`sp`) ; chauffe-eau

@@ -1446,7 +1446,7 @@ impl Runtime {
                 self.catalogue
                     .values()
                     .filter(|o| self.lieux.contient(z, &o.id) && genre.is_none_or(|g| o.a_genre(g)))
-                    .filter(|o| self.config.controle.proprietaire.contains(&o.id))
+                    .filter(|o| self.config.controle.commandable(o))
                     // « Tout éteindre » dans une pièce ne vise pas la musique, sauf demande.
                     .filter(|o| o.source != "musique" || genre == Some(crate::musique::GENRE))
                     .map(|o| (o.id.clone(), o.id.clone()))
@@ -1477,8 +1477,8 @@ impl Runtime {
         if o.source != "matter" && !musique {
             return refus("famille non pilotable : lecture seule");
         }
-        if !c.proprietaire.contains(&id.to_string()) {
-            return refus("objet non autorisé (liste « proprietaire »)");
+        if !c.commandable(o) {
+            return refus("objet non commandable (lampe ou prise : page Matter, « Autoriser les commandes »)");
         }
         if c.proteges.contains(&id.to_string()) && matches!(action, "off" | "toggle") {
             return refus("objet protégé : jamais éteint par un automatisme");
@@ -1821,7 +1821,7 @@ impl Runtime {
                     .map_or_else(|| json!({"id": id, "disponible": false, "inconnu": true}), |o| o.vue(&self.lieux, maintenant / 1000)),
                 series: reg.points.iter().filter(|p| &p.objet == id).filter_map(|p| p.source.serie.clone().map(|s| (p.cle.clone(), s))).collect(),
                 historise: ["matter:", "ble:", crate::musique::FAMILLE].iter().any(|f| id.starts_with(f)),
-                commandable: c.proprietaire.contains(id),
+                commandable: self.catalogue.get(id).map_or_else(|| c.proprietaire.contains(id), |o| c.commandable(o)),
                 protege: c.proteges.contains(id),
             })
             .collect();
@@ -2128,7 +2128,7 @@ impl Runtime {
                 Ok(Value::Array(
                     self.catalogue
                         .values()
-                        .map(|o| o.fiche(&self.lieux, maintenant_s, c.proprietaire.contains(&o.id), c.proteges.contains(&o.id)))
+                        .map(|o| o.fiche(&self.lieux, maintenant_s, c.commandable(o), c.proteges.contains(&o.id)))
                         .collect(),
                 ))
             }

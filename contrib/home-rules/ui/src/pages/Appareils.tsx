@@ -395,7 +395,7 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
         Chaque appareil vient d’une passerelle (Matter, BLE) ou d’un sujet MQTT décrit dans la configuration
         (énergie, chauffe-eau, climatiseurs : lecture seule). Ses <b>composants</b> sont les valeurs qu’il publie ;
         son <b>nom</b> et son <b>lieu</b> se choisissent dans sa fiche (clic sur la ligne). Seuls les appareils{' '}
-        <b>commandables</b> (liste « proprietaire » de <code>/etc/home-rules/config.toml</code>) reçoivent des
+        <b>commandables</b> (lampes et prises autorisées dans la page Matter, enceinte) reçoivent des
         commandes ; les appareils <b>protégés</b> ne sont jamais éteints par un automatisme.
       </Typography.Paragraph>
       {sansLieu > 0 && (

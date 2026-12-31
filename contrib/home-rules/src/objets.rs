@@ -26,6 +26,8 @@ pub struct Objet {
     pub maj_s: i64,
     pub vendor_id: Option<u64>,
     pub product_id: Option<u64>,
+    /// Matter : commandes autorisées par la passerelle (`control`). `None` : non publié.
+    pub autorise: Option<bool>,
 }
 
 impl Objet {
@@ -105,6 +107,7 @@ pub fn depuis_matter(node: &str, charge: &[u8]) -> Option<Objet> {
         maj_s: o.get("updated_at").and_then(Value::as_i64).unwrap_or(0),
         vendor_id: o.get("vendor_id").and_then(Value::as_u64),
         product_id: o.get("product_id").and_then(Value::as_u64),
+        autorise: o.get("control").and_then(Value::as_bool),
     })
 }
 
@@ -127,6 +130,7 @@ pub fn depuis_ble(id: &str, charge: &[u8], maintenant_s: i64) -> Option<Objet> {
         maj_s,
         vendor_id: None,
         product_id: None,
+        autorise: None,
     })
 }
 
@@ -146,6 +150,7 @@ pub fn depuis_radar(id: &str, charge: &[u8], maintenant_s: i64) -> Option<Objet>
         maj_s: v.get("updated_at").and_then(Value::as_i64).unwrap_or(maintenant_s),
         vendor_id: None,
         product_id: None,
+        autorise: None,
     })
 }
 
@@ -265,12 +270,27 @@ mod tests {
         assert!(depuis_radar("6001a-01", b"", 1).is_none() && depuis_radar("6001a-01", b"{}", 1).is_none());
     }
 
+    /// L'autorisation donnée dans la page Matter l'emporte sur la liste ; un capteur ne se commande pas.
+    #[test]
+    fn autorisation_de_la_passerelle() {
+        let c = crate::config::Controle { proprietaire: vec!["matter:2".into(), "matter:9".into()], ..Default::default() };
+        let o = |id: &str, genre: &str, control: &str| {
+            depuis_matter(id, format!(r#"{{"label":"x","kind":"{genre}","kinds":["{genre}"],"available":true,"values":{{}},"updated_at":1{control}}}"#).as_bytes()).unwrap()
+        };
+        assert!(c.commandable(&o("36", "light", r#","control":true"#)), "hors liste, autorisée");
+        assert!(c.commandable(&o("32", "plug", r#","control":true"#)));
+        assert!(!c.commandable(&o("2", "light", r#","control":false"#)), "autorisation retirée");
+        assert!(c.commandable(&o("2", "light", "")) && !c.commandable(&o("36", "light", "")), "non publié : la liste");
+        assert!(!c.commandable(&o("9", "occupancy", r#","control":true"#)), "capteur");
+    }
+
     #[test]
     fn etat_matter_lampe() {
         let o = depuis_matter("2", br#"{"label":"Lampe 2","kind":"light","kinds":["light"],"available":true,
             "values":{"on":true,"brightness_pct":32.0},"updated_at":100}"#).unwrap();
         assert_eq!((o.id.as_str(), o.genre.as_str(), o.disponible), ("matter:2", "lampe", true));
         assert!(depuis_matter("2", b"").is_none());
+        assert_eq!(o.autorise, None, "passerelle qui ne dit rien");
         let vue = o.vue(&Lieux::default(), 160);
         assert_eq!(valeur(&vue, "age_s"), Some(&json!(60)));
         assert_eq!(valeur(&vue, "brightness_pct"), Some(&json!(32.0)));

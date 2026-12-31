@@ -98,6 +98,7 @@ pub fn objet(etat: &Value, maintenant_s: i64) -> Option<Objet> {
         maj_s: maintenant_s,
         vendor_id: None,
         product_id: None,
+        autorise: None,
     })
 }
 

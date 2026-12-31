@@ -251,6 +251,7 @@ impl Simple {
             maj_s: self.maj_s,
             vendor_id: None,
             product_id: None,
+            autorise: None,
         }
     }
 }
@@ -345,6 +346,7 @@ impl Mppts {
             maj_s: self.maj_s,
             vendor_id: None,
             product_id: None,
+            autorise: None,
         }
     }
 }

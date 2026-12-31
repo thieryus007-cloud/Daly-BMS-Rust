@@ -107,8 +107,9 @@ avant d'envoyer, `git log origin/main..` ne doit contenir que ses propres commit
 | Adresses | `http://192.168.1.141:8092/` (page « Automatismes »), `http://192.168.1.141:8092/programmes?id=<programme>` (éditeur de blocs des programmes, ouvert par le nom d'un programme dans l'onglet Programmes Logic-Mesh), `/api/…` ; MQTT `santuario/home-rules/status` et `…/stats` |
 | Sauvegardes | On garde seulement la dernière par fichier (binaires de `/usr/local/bin`, `home-rules.db`, `lieux.json`, `series.json`, dossier `ui`), choix de l'utilisateur du 27/12 : `installer-binaire.sh` efface les plus anciennes une fois la nouvelle version vérifiée (service actif, empreinte, santé), sinon il les garde ; les sauvegardes de configuration de `/etc` sont toutes gardées. Retour de home-rules : `*.bak-20261227-avant-annonces` (binaire, `home-rules.db`, `lieux.json`, dossier `ui`). `home-rules.db` est copiée par l'API de sauvegarde SQLite |
 
-Garde-fous en place : `proprietaire` = lampes `matter:2`, `6`, `7`, `18`, `19`, `26` et prises
-`matter:3`, `8`, `21`, `22`, `23`, `24`, `25` (seuls objets commandables) ; `proteges` =
+Garde-fous en place : objets commandables = lampes et prises autorisées dans la page Matter
+(`control` publié par la passerelle) et `musique:enceinte` (liste `proprietaire`, qui sert aussi
+de secours si la passerelle ne publie pas l'autorisation) ; `proteges` =
 `matter:8`, `matter:25` ; débits 60 évaluations/min par automatisme, 20 commandes/min par objet,
 120/min au total ; cascade 3. 40 objets connus (Matter, BLE, 8 objets MQTT et le MPPT global,
 § 3.5 ; aucun objet MQTT commandable), `/api/sante` → `telegram: true`, `mqtt: true`,
@@ -619,7 +620,7 @@ trace), moyennes recalculées toutes les 30 s.
 6. Étape 7 du plan — extension, une famille à la fois : portes BLE (déclencheurs), Tasmota non
    critiques, nouveaux appareils Matter (capteurs Toshiba : faits, § 3.5). Pour chaque nouvel
    actionneur : vérifier qu'aucun autre pilote ne le commande (HA, `energy-manager`),
-   puis l'ajouter à `proprietaire`.
+   puis l'autoriser dans la page Matter (d'office pour tout appareil ajouté).
 7. **Règles d'`energy-manager` reprises** (chauffe-eau LG, Shorai ; DEYE, courant de charge et
    ATS restent dans `energy-manager`) — plan : PLAN-decision-et-regulation.md phases 5 et 6.
    Fait : décisions publiées en observation (§ 3.2, contrat § 5) ; chauffe-eau : plan du

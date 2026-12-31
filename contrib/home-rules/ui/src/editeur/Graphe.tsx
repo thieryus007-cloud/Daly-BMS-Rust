@@ -245,7 +245,7 @@ const PanneauObjets: React.FC = () => {
                 + lire
               </Button>
               {(!o || actionsPour(o).length > 0) && (
-                <Tooltip title={o && !o.commandable ? 'Objet hors de la liste « proprietaire » : la commande sera refusée' : undefined}>
+                <Tooltip title={o && !o.commandable ? 'Objet non commandable (page Matter : « Autoriser les commandes ») : la commande sera refusée' : undefined}>
                   <Button size="small" onClick={() => ajouterNoeud('appareil.commande', `commander ${r}`, { objet: r })}>
                     + commander
                   </Button>

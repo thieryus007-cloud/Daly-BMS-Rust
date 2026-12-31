@@ -257,6 +257,15 @@ fn d3() -> u32 {
     3
 }
 
+impl Controle {
+    /// Vrai si le service peut commander cet objet. Lampe ou prise Matter : l'autorisation de la
+    /// passerelle fait foi (page Matter, « Autoriser les commandes ») ; la liste `proprietaire`
+    /// sert tant qu'elle n'est pas publiée, et pour les autres familles.
+    pub fn commandable(&self, o: &crate::objets::Objet) -> bool {
+        o.autorise.map_or_else(|| self.proprietaire.contains(&o.id), |a| a && (o.a_genre("lampe") || o.a_genre("prise")))
+    }
+}
+
 impl Default for Controle {
     fn default() -> Self {
         Self {

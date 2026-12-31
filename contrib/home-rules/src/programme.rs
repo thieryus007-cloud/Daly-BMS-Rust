@@ -2579,6 +2579,7 @@ mod tests {
             maj_s: maintenant_ms() as i64 / 1000,
             vendor_id: None,
             product_id: None,
+            autorise: None,
         };
         let mut vue = o.valeurs.clone();
         vue.insert("disponible".into(), json!(true));
@@ -3759,6 +3760,7 @@ mod tests {
                         maj_s: maintenant_ms() as i64 / 1000,
                         vendor_id: None,
                         product_id: None,
+                        autorise: None,
                     };
                     noter(&o, vue.clone());
                 }

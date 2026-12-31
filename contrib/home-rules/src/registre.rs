@@ -502,7 +502,7 @@ impl Contexte<'_> {
         let mppt = self.config.mppt.as_ref().filter(|m| m.id == o.id);
         let nom_objet = self.lieux.nom_de(&o.id).unwrap_or(&o.nom);
         let lieu = self.lieux.lieu_de(&o.id).0.filter(|z| ident::lieu_valide(z)).map(str::to_string);
-        let commandable = self.config.controle.proprietaire.contains(&o.id);
+        let commandable = self.config.controle.commandable(o);
         let protege = self.config.controle.proteges.contains(&o.id);
         let (maj, fraicheur_s) = match o.source {
             "matter" | "musique" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
@@ -914,6 +914,7 @@ instances = [273, 288]
             maj_s: 1_000,
             vendor_id: None,
             product_id: None,
+            autorise: None,
         }
     }
 
