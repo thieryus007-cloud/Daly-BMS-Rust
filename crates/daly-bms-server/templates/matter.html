@@ -19,6 +19,7 @@
   .ha-card .mt-msg:not(:empty) { padding:0 12px 8px; }
   .mt-msg.ok { color:var(--green); } .mt-msg.err { color:var(--red); }
   .mt-ro { text-align:center; font-size:.62rem; font-weight:700; letter-spacing:.06em; color:var(--muted2); padding:0 12px 10px; text-transform:uppercase; }
+  .mt-ro .mt-btn { margin-top:.4rem; text-transform:none; letter-spacing:0; }
 
   /* ---- Cartes des appareils, façon Home Assistant : carte Tile (icône 36 px dans un disque
      teinté à 20 %, nom, état), commandes de la carte (curseurs 40 px, interrupteur), lignes
@@ -318,7 +319,7 @@
     <div class="mt-card">
       <div class="mt-head"><span class="mt-name">Passerelle matter-gateway</span><span class="mt-badge mt-unk" id="gw-badge">—</span></div>
       <div class="mt-kv" id="gw-rows"><span class="l">État</span><span class="v">Chargement…</span></div>
-      <div class="mt-note">Fabric du Pi5 : identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA), libellé visible dans HA. Les commandes ne sont envoyées qu'aux appareils listés dans la section <code>[control]</code> de la passerelle, ou mis en service par le Pi5 en Bluetooth (seul contrôleur de l'appareil) : jamais deux pilotes pour un même appareil.</div>
+      <div class="mt-note">Fabric du Pi5 : identifiant fabricant 0xFFF1 (identifiant de test officiel de la CSA), libellé visible dans HA. Tout appareil ajouté ici est commandable d'office ; l'autorisation se retire ou se rend dans « Informations techniques » de sa carte. Un appareil partagé reste aussi commandable par Home Assistant ou la Maison d'Apple.</div>
     </div>
   </div>
   <div class="mt-card mt-wide" style="margin-top:1.3rem">
@@ -463,7 +464,8 @@
   // ------------------------------------------------------------ éléments de carte
   const canCmd = n => n.control && n.available;
   const CONTROLLABLE = new Set(['light', 'plug', 'lock']);
-  const roNote = (n, kind) => (n.control || !CONTROLLABLE.has(kind)) ? '' : '<div class="mt-ro">Lecture seule — Home Assistant pilote cet appareil</div>';
+  const ALLOW_BTN = '<button class="mt-btn" data-act="allow">Autoriser les commandes</button>';
+  const roNote = (n, kind) => (n.control || !CONTROLLABLE.has(kind)) ? '' : `<div class="mt-ro">Lecture seule<br>${ALLOW_BTN}</div>`;
   function linkText(n) {
     if (n.link === 'connecting') return 'Connexion…';
     if (n.link === 'resubscribing') return 'Réabonnement…';
@@ -671,6 +673,11 @@
             <button class="mt-btn" data-act="label">Renommer</button>
           </div>
           <div class="mt-actions">
+            <span>Commandes : ${n.control ? 'autorisées' : 'non autorisées'}</span>
+            ${n.control ? '<button class="mt-btn" data-act="deny">Retirer l\'autorisation</button>' : ALLOW_BTN}
+            ${(n.actions || []).includes('identify') ? `<button class="mt-btn" data-act="identify"${canCmd(n) ? '' : ' disabled'} title="L'appareil se signale 15 s, pour le reconnaître">Identifier</button>` : ''}
+          </div>
+          <div class="mt-actions">
             <button class="mt-btn" data-act="resubscribe">Réabonner</button>
             <button class="mt-btn danger" data-act="remove">Retirer du Pi5</button>
             <label style="font-size:.72rem"><input type="checkbox" data-f="force"> oubli forcé</label>
@@ -745,6 +752,14 @@
         const l = el.querySelector('[data-f="label"]').value.trim();
         await post(`${base}/label`, { label: l });
         editing.delete(id); msg(id, kind, `Renommé : ${l}`, true);
+      } else if (action === 'allow' || action === 'deny') {
+        const j = await post(`${base}/control`, { allowed: action === 'allow' });
+        n.control = j.control; renderCard(n);
+        msg(id, kind, j.control ? 'Commandes autorisées' : 'Autorisation retirée : lecture seule', true);
+      } else if (action === 'identify') {
+        msg(id, kind, n.sleepy ? "Envoi… (appareil sur pile : jusqu'à 40 s)" : 'Envoi…', true);
+        await post(`${base}/command`, { action: 'identify' });
+        msg(id, kind, "L'appareil se signale pendant 15 s", true);
       } else if (action === 'resubscribe') {
         const j = await post(`${base}/resubscribe`, {});
         msg(id, kind, `Réabonnement relancé (${j.subscriptions ?? 0})`, true);
@@ -758,6 +773,14 @@
   }
 
   const panels = document.querySelectorAll('.mt-panel');
+  // Bouton « Autoriser les commandes » du tableau des appareils (onglet Mise en service).
+  $('cm-nodes').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-act="allow"]'); if (!b) return;
+    const id = Number(b.closest('tr').dataset.node);
+    b.disabled = true; b.textContent = 'Autorisation…';
+    try { await post(`/api/v1/matter/nodes/${id}/control`, { allowed: true }); if (nodes[id]) { nodes[id].control = true; renderCard(nodes[id]); } b.closest('td').textContent = 'Pi5'; }
+    catch (err) { b.disabled = false; b.textContent = `Échec : ${err.message}`; }
+  });
   document.addEventListener('click', e => {
     const c = e.target.closest('.mt-card[data-node]'); if (!c) return;
     const id = Number(c.dataset.node), kind = c.dataset.kind, n = nodes[id]; if (!n) return;
@@ -954,7 +977,7 @@
     $('mi-title').textContent = n.label;
     const html = `<div class="mi-big" id="mi-big">${esc(r.big)}</div><div class="mi-sub" id="mi-sub">${esc(subText(n))}</div>`
       + `<div class="mi-ctl ${canCmd(n) ? '' : 'ro'}">${r.body}</div><div class="mi-msg" id="mi-msg"></div>`
-      + (CONTROLLABLE.has(mi.kind) && !n.control ? '<div class="mi-ro">Lecture seule — Home Assistant pilote cet appareil</div>' : '');
+      + (CONTROLLABLE.has(mi.kind) && !n.control ? '<div class="mi-ro">Lecture seule : « Autoriser les commandes » sur la carte de l\'appareil</div>' : '');
     if (html === mi.lastHtml) return;
     const fk = focusKey(document.activeElement);
     $('mi-ctl').innerHTML = html; mi.lastHtml = html;
@@ -1323,9 +1346,9 @@
     $('gw-rows').innerHTML = rows.map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
     renderCommission();
     $('mt-gw-banner').innerHTML = on ? '' : `<div class="mt-err">Passerelle matter-gateway ${g.status ? 'hors ligne' : 'jamais vue sur MQTT'} : les états affichés ne sont plus mis à jour.</div>`;
-    $('cm-nodes').innerHTML = data.nodes.slice().sort((a, b) => a.node_id - b.node_id).map(n => `<tr>
+    $('cm-nodes').innerHTML = data.nodes.slice().sort((a, b) => a.node_id - b.node_id).map(n => `<tr data-node="${n.node_id}">
       <td class="n">${n.node_id}</td><td>${esc(n.label)}</td><td>${esc(cardKinds(n).map(k => KIND_LABEL[k] || k).join(', '))}</td><td>${esc((n.info && n.info.product) || '—')}</td>
-      <td>${badge(n)}</td><td class="n">${ago(n.last_report)}</td><td>${n.control ? 'Pi5' : 'lecture seule'}</td></tr>`).join('') || '<tr><td colspan="7" class="mt-empty">Aucun appareil</td></tr>';
+      <td>${badge(n)}</td><td class="n">${ago(n.last_report)}</td><td>${n.control ? 'Pi5' : `lecture seule<br>${ALLOW_BTN}`}</td></tr>`).join('') || '<tr><td colspan="7" class="mt-empty">Aucun appareil</td></tr>';
   }
 
   function renderEvents() {

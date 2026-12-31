@@ -122,6 +122,7 @@ async fn main() -> Result<()> {
     tracing::info!("configuration {} : {} OTBR", path.display(), cfg.otbr.len());
     let labels = labels::Labels::load(&cfg.controller.labels_file)?;
     let auto_allow = autoallow::AutoAllow::load(&cfg.auto_allow_file())?;
+    let withdrawn = autoallow::AutoAllow::load(&cfg.withdrawn_file())?;
     if cfg.ble.enabled {
         prepare_ble(&cfg.ble.adapter);
     }
@@ -129,7 +130,7 @@ async fn main() -> Result<()> {
     let (publisher, reconnected) = mqtt::spawn(&cfg.mqtt);
     let listen = cfg.http.listen.clone();
     let memo = nodecache::NodeCache::load(&cfg.node_cache_file())?;
-    let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow, memo);
+    let gw = Gateway::new(cfg, controller, publisher, labels, auto_allow, withdrawn, memo);
     gw.watch_commissioning();
 
     let n = gw.start_known_nodes().await?;

@@ -30,15 +30,16 @@ fabric_label = "Pi5"
 max_interval_s = 60
 
 [control]
-# Commandes (marche/arrêt, luminosité, couleur) : désactivées tant que Home Assistant pilote
-# les appareils. Jamais deux pilotes pour un même appareil : n'ajouter un nœud à « allow »
-# qu'après avoir retiré son pilotage (automatisations, tableaux de bord) côté HA.
+# Commandes (marche/arrêt, luminosité, couleur, identification). Désactivées tant que ce n'est
+# pas voulu ; un seul automatisme à la fois par appareil. « allow » : appareils autorisés
+# d'avance ; les autres s'autorisent depuis la page, sans redémarrage.
 enabled = false
 allow = []
-# Appareil mis en service par le Pi5 en Bluetooth (neuf ou réinitialisé : le Pi5 est son seul
-# contrôleur) : commandes autorisées d'office, sans passer par « allow » (liste tenue dans
-# auto_allow.json, à côté de labels_file). Effet seulement si enabled = true.
+# Appareil mis en service par le Pi5, en Bluetooth ou par le réseau IP (partagé par une autre
+# application) : commandes autorisées d'office (liste tenue dans auto_allow.json, à côté de
+# labels_file). Effet seulement si enabled = true.
 auto_allow_ble = true
+auto_allow_ip = true
 
 [ble]
 # Mise en service Bluetooth -> Thread des appareils neufs ou réinitialisés : la passerelle cherche

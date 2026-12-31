@@ -19,7 +19,7 @@ const node = (id, label, kind, values, extra = {}) => ({
   node_id: id, label, kind, kinds: [kind], vendor_id: 0xFFF1, product_id: 0x8000 + id,
   info: { vendor: 'Fabricant fictif', product: `Produit ${kind}`, sw: '1.0.0' },
   available: true, link: 'subscribed', sleepy: false, last_report: now() - 4, max_interval_s: 60,
-  resubscriptions: 0, error: null, values, last_events: {}, thread: null, control: false, updated_at: now(), ...extra,
+  resubscriptions: 0, error: null, values, last_events: {}, thread: null, control: false, actions: ['identify'], updated_at: now(), ...extra,
 });
 
 function reset() {
@@ -172,9 +172,9 @@ http.createServer(async (req, res) => {
     const id = Math.max(...state.nodes.map(n => n.node_id)) + 1;
     const finish = () => {
       state.nodes.push(node(id, b.label || `Nœud ${id}`, ble ? 'plug' : 'light', ble ? { on: false, onoff_ep: 1 } : { on: false, onoff_ep: 1, level: 254, brightness_pct: 100, level_ep: 1 },
-        { control: ble, vendor_id: 0xFFF1, product_id: 0x8010 }));
-      if (ble) { st.control_allow = [...st.control_allow, id]; st.control_auto = [...st.control_auto, id]; }
-      const r = { ok: true, node_id: id, vendor_id: 0xFFF1, product_id: 0x8010, method: ble ? 'ble' : 'ip', control: ble };
+        { control: true, vendor_id: 0xFFF1, product_id: 0x8010 }));
+      { st.control_allow = [...st.control_allow, id]; st.control_auto = [...st.control_auto, id]; }
+      const r = { ok: true, node_id: id, vendor_id: 0xFFF1, product_id: 0x8010, method: ble ? 'ble' : 'ip', control: true };
       phase('finish', null, 'done', { ok: true, node_id: id, method: r.method, control: r.control, message: `nœud ${id} mis en service` });
       return r;
     };
@@ -223,7 +223,7 @@ http.createServer(async (req, res) => {
   if (!n) return send(res, 404, { ok: false, error: 'nœud inconnu' });
   switch (m[2]) {
     case 'command': {
-      if (!n.control) return send(res, 403, { ok: false, error: `nœud ${n.node_id} absent de [control] allow` });
+      if (!n.control) return send(res, 403, { ok: false, error: 'commandes non autorisées pour cet appareil' });
       setTimeout(() => {
         const v = n.values;
         if (b.action === 'on') v.on = true;
@@ -234,6 +234,11 @@ http.createServer(async (req, res) => {
         else if (b.action === 'color') { [v.color_x, v.color_y] = hsToXy(b.hue, b.saturation); v.color_mode = 'xy'; }
       }, 400);
       return send(res, 200, { ok: true });
+    }
+    case 'control': {
+      n.control = b.allowed === true;
+      const st = state.gateway.stats; st.control_allow = state.nodes.filter(x => x.control).map(x => x.node_id);
+      return send(res, 200, { ok: true, control: n.control });
     }
     case 'label': n.label = String(b.label || '').trim(); return send(res, 200, { ok: true });
     case 'resubscribe': return send(res, 200, { ok: true, subscriptions: 1 });

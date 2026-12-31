@@ -32,7 +32,7 @@ affichés par `daly-bms-server` sur `/dashboard/matter`.
 |-------|--------|---------|
 | `gateway/status` | oui | `online` / `offline` (testament MQTT) |
 | `gateway/stats` | oui | version, démarrage, nombre d'appareils, commandes autorisées (`control_allow`, dont `control_auto`), Bluetooth (`ble`), mise en service en cours ou dernière (`commissioning`, voir « Étapes affichées ») |
-| `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control` ; vide = appareil retiré |
+| `node/<id>/state` | oui | `label`, `kind`, `info`, `available`, `link`, `values`, `thread`, `last_events`, `control`, `actions` (`on_off`, `brightness`, `color_temp`, `color`, `identify`) ; vide = appareil retiré |
 | `node/<id>/event` | non | appui de bouton : `endpoint`, `event`, `position`, `presses` ; jamais les événements livrés à l'abonnement (mémoire de l'appareil, appuis faits pendant une coupure) |
 | `otbr/<nom>/state` | oui | `online`, `role`, `partition_id`, `leader_router_id`, `num_routers`, `rloc16`, `error` |
 
@@ -54,6 +54,9 @@ d'appairage passe par elle, jamais par MQTT, et n'est ni enregistré ni journali
 | `POST /api/commission` `{"code", "label"}` | mise en service, une à la fois : Bluetooth puis Thread si l'appareil s'annonce en Bluetooth, sinon par IP (voir plus bas). Réponse sous 190 s ; au-delà `{"pending": true}` et le résultat arrive dans `gateway/stats` |
 | `POST /api/nodes/<id>/command` `{"action": "on" \| "off" \| "toggle" \| "brightness" \| "color_temp", "value"}` | commande, seulement si `[control]` l'autorise ; `brightness` en %, `color_temp` en K |
 | `POST /api/nodes/<id>/command` `{"action": "color", "hue", "saturation"}` | couleur (teinte 0–360°, saturation 0–100 %) : `MoveToHueAndSaturation` si la lampe a ce mode, sinon `MoveToColor` en CIE xy (conversion de HA, `color_hs_to_xy`) |
+| `POST /api/nodes/<id>/command` `{"action": "identify"}` | l'appareil se signale 15 s (`Identify`) ; seule commande des capteurs |
+| `POST /api/nodes/<id>/control` `{"allowed": true \| false}` | autorise ou retire les commandes, sans redémarrage |
+| `GET /api/nodes/<id>/commands` | commandes que l'appareil déclare accepter (`AcceptedCommandList`) et actions proposées |
 | `POST /api/nodes/<id>/label` `{"label"}` | nom côté Pi5 |
 | `POST /api/nodes/<id>/resubscribe` | relance l'abonnement |
 | `POST /api/nodes/<id>/ping` | ping IPv6 (4 échos, 12 s au plus) de l'adresse que l'appareil annonce (`GeneralDiagnostics.NetworkInterfaces`) et que le Pi5 route (préfixe Thread des OTBR, réseau local) ; `/usr/bin/ping` sans privilège, jamais vers une adresse fournie par l'appelant ; 4 pings simultanés au plus ; réponse : `address`, `sent`, `received`, `rtt_ms {min, avg, max}`, `sleepy`, `addresses` |
@@ -72,8 +75,8 @@ acceptés) dans l'onglet « Mise en service » de la page. La passerelle choisit
    Extended PAN ID, nom, clé, préfixe mesh-local et horodatage, et, s'il y a déjà des appareils
    Thread, que son Extended PAN ID est celui de leur réseau (attribut
    `ThreadNetworkDiagnostics.ExtendedPanId`) ; puis mise en service Bluetooth (PASE, attestation,
-   certificat, réseau Thread, session CASE en IP), 1 à 2 min. L'appareil n'a que la fabric Pi5 :
-   ses commandes sont autorisées d'office (`[control] auto_allow_ble`, fichier `auto_allow.json`).
+   certificat, réseau Thread, session CASE en IP), 1 à 2 min. Ses commandes
+   sont autorisées d'office (voir « Autorisation des commandes »).
    Échec de la seule session CASE (réseau déjà remis à l'appareil) : nouvel essai automatique,
    une fois, dès que l'appareil s'annonce à nouveau en Bluetooth (60 s au plus). Sa cause est
    journalisée par la trace de débogage du module `matter_commissioning::driver::commission`,
@@ -89,6 +92,15 @@ Un appareil neuf n'émet son annonce Bluetooth qu'un temps après sa mise sous t
 15 min) : le débrancher puis le rebrancher près du Pi5 la relance. L'avancement (étape, puis
 résultat) est publié dans `gateway/stats` et affiché par la page ; une requête HTTP abandonnée
 n'interrompt pas la mise en service, et un appareil qui aboutit après le délai est rattrapé.
+
+### Autorisation des commandes
+
+Avec `[control] enabled = true`, un appareil est commandable s'il est listé dans `allow`, mis en
+service par le Pi5 (`auto_allow_ble`, `auto_allow_ip`, vrais par défaut) ou autorisé depuis la
+page. La page peut retirer l'autorisation et la rendre, avec effet immédiat : `auto_allow.json`
+garde les appareils autorisés hors de `allow`, `control_off.json` ceux de `allow` dont
+l'autorisation est retirée. Un appareil partagé par une autre application reste commandable par
+elle aussi.
 
 ### Étapes affichées
 
@@ -130,10 +142,10 @@ les autres applications.
 
 ## Commandes
 
-Désactivées par défaut (`[control] enabled = false`). Règle : jamais deux pilotes pour un même
-appareil. Avant d'ajouter un nœud à `allow`, retirer son pilotage côté HA (automatisations,
-scènes, tableaux de bord). Un appareil mis en service par le Pi5 en Bluetooth est autorisé
-d'office (aucun autre contrôleur). La page affiche « Lecture seule » sur les autres cartes.
+Désactivées par défaut (`[control] enabled = false`). Règle : un seul automatisme à la fois par
+appareil ; avant d'en faire piloter un par le Pi5, retirer son automatisme côté HA. Appareils
+commandables : « Autorisation des commandes » plus haut. La page propose « Autoriser les
+commandes » sur ceux qui ne le sont pas.
 
 ## Installation sur le Pi5 (avec l'accord de l'utilisateur)
 

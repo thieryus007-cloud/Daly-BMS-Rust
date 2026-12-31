@@ -5,6 +5,7 @@
 //! POST /api/v1/matter/nodes/{id}/command       → commande ({"action": "on" | "off" | "toggle" |
 //!                                                "brightness" | "color_temp", "value" ;
 //!                                                "color", "hue", "saturation"})
+//! POST /api/v1/matter/nodes/{id}/control       → autorise ou retire les commandes ({"allowed"})
 //! POST /api/v1/matter/nodes/{id}/label         → renomme ({"label"})
 //! POST /api/v1/matter/nodes/{id}/resubscribe   → relance l'abonnement
 //! POST /api/v1/matter/nodes/{id}/ping          → ping IPv6 de l'appareil par la passerelle
@@ -100,7 +101,9 @@ pub async fn node_action(
         return error(StatusCode::BAD_REQUEST, "identifiant de nœud invalide");
     };
     let timeout = match action.as_str() {
-        "command" | "label" | "resubscribe" => Duration::from_secs(20),
+        "label" | "resubscribe" | "control" => Duration::from_secs(20),
+        // 40 s au plus côté passerelle (appareil endormi).
+        "command" => Duration::from_secs(45),
         "remove" => Duration::from_secs(40),
         // 4 échos, 12 s au plus côté passerelle (appareil endormi).
         "ping" => Duration::from_secs(25),

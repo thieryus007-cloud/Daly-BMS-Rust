@@ -44,6 +44,11 @@ struct LabelReq {
 }
 
 #[derive(Deserialize)]
+struct ControlReq {
+    allowed: bool,
+}
+
+#[derive(Deserialize)]
 struct RemoveReq {
     #[serde(default)]
     confirm: bool,
@@ -58,6 +63,8 @@ pub fn router(gw: Arc<Gateway>) -> Router {
         .route("/api/otbr", get(otbr))
         .route("/api/commission", post(commission))
         .route("/api/nodes/{id}/command", post(command))
+        .route("/api/nodes/{id}/commands", get(accepted_commands))
+        .route("/api/nodes/{id}/control", post(control))
         .route("/api/nodes/{id}/label", post(label))
         .route("/api/nodes/{id}/resubscribe", post(resubscribe))
         .route("/api/nodes/{id}/ping", post(ping))
@@ -93,6 +100,14 @@ async fn command(
 
 async fn label(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>, Json(req): Json<LabelReq>) -> ApiResult {
     gw.set_label(id, &req.label).map(Json)
+}
+
+async fn control(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>, Json(req): Json<ControlReq>) -> ApiResult {
+    gw.set_control(id, req.allowed).await.map(Json)
+}
+
+async fn accepted_commands(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>) -> ApiResult {
+    gw.accepted_commands(id).map(Json)
 }
 
 async fn resubscribe(State(gw): State<Arc<Gateway>>, Path(id): Path<u64>) -> ApiResult {

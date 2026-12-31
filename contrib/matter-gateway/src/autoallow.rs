@@ -1,6 +1,6 @@
-//! Nœuds dont les commandes sont autorisées d'office (`auto_allow.json`, liste JSON
-//! d'identifiants, non secrète) : appareils mis en service par le Pi5 en Bluetooth, sortis de
-//! réinitialisation, dont le Pi5 est le seul contrôleur.
+//! Listes de nœuds tenues par la passerelle, une par fichier (liste JSON d'identifiants, non
+//! secrète) : `auto_allow.json`, commandes autorisées d'office (appareils mis en service par le
+//! Pi5) ou depuis la page ; `control_off.json`, autorisation retirée depuis la page.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

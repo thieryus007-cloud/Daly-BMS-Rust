@@ -49,6 +49,8 @@ const HTTP_WAIT: Duration = Duration::from_secs(190);
 const LATE_ADOPT_AFTER: Duration = Duration::from_secs(180);
 const DATASET_TIMEOUT: Duration = Duration::from_secs(5);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+/// Appareil endormi : il ne relève ses messages qu'à son réveil (jusqu'à 17 s, deux échanges).
+const SLEEPY_COMMAND_TIMEOUT: Duration = Duration::from_secs(40);
 /// Relecture complète après des rapports perdus (appareil endormi : délai long).
 const RESYNC_TIMEOUT: Duration = Duration::from_secs(60);
 /// Écart minimal entre deux relectures complètes d'un même nœud.
@@ -244,6 +246,8 @@ pub struct Gateway {
     otbr: Mutex<BTreeMap<String, Json>>,
     labels: Mutex<Labels>,
     auto_allow: Mutex<AutoAllow>,
+    /// Nœuds de `[control] allow` dont l'autorisation a été retirée depuis la page.
+    withdrawn: Mutex<AutoAllow>,
     /// Dernier événement reçu et profil de chaque nœud, d'un démarrage à l'autre.
     memo: Mutex<NodeCache>,
     tasks: Mutex<HashMap<u64, AbortHandle>>,
@@ -263,6 +267,7 @@ impl Gateway {
         publisher: Publisher,
         labels: Labels,
         auto_allow: AutoAllow,
+        withdrawn: AutoAllow,
         memo: NodeCache,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -273,6 +278,7 @@ impl Gateway {
             otbr: Mutex::new(BTreeMap::new()),
             labels: Mutex::new(labels),
             auto_allow: Mutex::new(auto_allow),
+            withdrawn: Mutex::new(withdrawn),
             memo: Mutex::new(memo),
             tasks: Mutex::new(HashMap::new()),
             commissioning: Arc::new(tokio::sync::Mutex::new(())),
@@ -290,10 +296,12 @@ impl Gateway {
     }
 
     /// Commandes autorisées pour ce nœud : `[control] enabled`, et nœud listé dans `allow` ou
-    /// mis en service par le Pi5 en Bluetooth (`auto_allow.json`).
+    /// mis en service par le Pi5 ou autorisés depuis la page (`auto_allow.json`), sauf autorisation
+    /// retirée depuis la page (`control_off.json`).
     fn control_allows(&self, node_id: u64) -> bool {
-        self.cfg.control.allows(node_id)
-            || (self.cfg.control.enabled && lock(&self.auto_allow).contains(node_id))
+        self.cfg.control.enabled
+            && !lock(&self.withdrawn).contains(node_id)
+            && (self.cfg.control.allows(node_id) || lock(&self.auto_allow).contains(node_id))
     }
 
     /// Démarre un abonnement pour chaque nœud déjà mis en service.
@@ -564,6 +572,7 @@ impl Gateway {
             "last_events": e.last_events,
             "thread": model::thread_info(&e.attrs),
             "control": self.control_allows(node_id),
+            "actions": commands::supported(&e.attrs),
             "updated_at": now_s(),
         })
     }
@@ -616,6 +625,9 @@ impl Gateway {
         let auto: Vec<u64> = lock(&self.auto_allow).ids().collect();
         let mut allow: BTreeSet<u64> = self.cfg.control.allow.iter().copied().collect();
         allow.extend(auto.iter().copied());
+        for off in lock(&self.withdrawn).ids() {
+            allow.remove(&off);
+        }
         json!({
             "version": env!("CARGO_PKG_VERSION"),
             "started_at": self.started_at,
@@ -778,6 +790,7 @@ impl Gateway {
                 }
             }
         };
+        let auto = if ble { self.cfg.control.auto_allow_ble } else { self.cfg.control.auto_allow_ip };
         let (res, limit) = if ble {
             let mut res = self.ble_attempt(code, label.clone()).await?;
             if is_case_failure(&res) {
@@ -810,7 +823,7 @@ impl Gateway {
         self.record_failure(&res, limit, code);
         let info = match res {
             Err(_) => {
-                self.clone().adopt_later(ble);
+                self.clone().adopt_later(auto);
                 return Err(ApiError::Timeout(format!(
                     "mise en service non terminée en {} s",
                     limit.as_secs()
@@ -826,7 +839,6 @@ impl Gateway {
             }
             Ok(Ok(info)) => info,
         };
-        let auto = ble && self.cfg.control.auto_allow_ble;
         self.adopt(&info, auto, label.as_deref()).await;
         Ok(json!({
             "ok": true,
@@ -880,7 +892,7 @@ impl Gateway {
                 let already = lock(&self.nodes).contains_key(&info.node_id);
                 if !already {
                     tracing::warn!(node = info.node_id, "nœud mis en service après le délai : rattrapé");
-                    self.adopt(&info, auto && self.cfg.control.auto_allow_ble, None).await;
+                    self.adopt(&info, auto, None).await;
                 }
             }
         });
@@ -999,23 +1011,59 @@ impl Gateway {
             ));
         }
         if !self.control_allows(node_id) {
-            return Err(ApiError::Forbidden(format!("nœud {node_id} absent de [control] allow")));
+            return Err(ApiError::Forbidden(
+                "commandes non autorisées pour cet appareil (page Matter : « Autoriser les commandes »)".into(),
+            ));
         }
-        let planned = {
+        let (planned, limit) = {
             let nodes = lock(&self.nodes);
             let e = nodes.get(&node_id).ok_or(ApiError::NotFound)?;
-            commands::plan(action, &e.attrs).map_err(ApiError::BadRequest)?
+            let limit = if model::is_sleepy(&e.attrs) { SLEEPY_COMMAND_TIMEOUT } else { COMMAND_TIMEOUT };
+            (commands::plan(action, &e.attrs).map_err(ApiError::BadRequest)?, limit)
         };
         tracing::info!(node = node_id, ?action, "commande");
         let node = self.controller.node(node_id);
-        match tokio::time::timeout(COMMAND_TIMEOUT, node.invoke(planned.path, planned.fields)).await {
-            Err(_) => Err(ApiError::Timeout("pas de réponse de l'appareil en 15 s".into())),
+        match tokio::time::timeout(limit, node.invoke(planned.path, planned.fields)).await {
+            Err(_) => Err(ApiError::Timeout(format!("pas de réponse de l'appareil en {} s", limit.as_secs()))),
             Ok(Err(e)) => Err(ApiError::Device(e.to_string())),
             Ok(Ok(InvokeResult::Status(ImStatus::Failure(c)))) => {
                 Err(ApiError::Device(format!("refus de l'appareil (statut 0x{c:02X})")))
             }
             Ok(Ok(_)) => Ok(json!({ "ok": true })),
         }
+    }
+
+    /// Autorise ou retire les commandes d'un appareil, sans redémarrage : effet immédiat, gardé
+    /// d'un démarrage à l'autre.
+    ///
+    /// # Errors
+    /// Commandes désactivées, nœud inconnu, fichier non écrit.
+    pub async fn set_control(&self, node_id: u64, allowed: bool) -> Result<Json, ApiError> {
+        if !self.cfg.control.enabled {
+            return Err(ApiError::Forbidden("commandes désactivées ([control] enabled = false)".into()));
+        }
+        if !lock(&self.nodes).contains_key(&node_id) {
+            return Err(ApiError::NotFound);
+        }
+        let listed = self.cfg.control.allows(node_id);
+        let internal = |e: anyhow::Error| ApiError::Internal(format!("{e:#}"));
+        lock(&self.withdrawn).set(node_id, listed && !allowed).map_err(internal)?;
+        lock(&self.auto_allow).set(node_id, allowed && !listed).map_err(internal)?;
+        tracing::info!(node = node_id, allowed, "autorisation des commandes");
+        self.update(node_id, |_| {});
+        self.publish_stats().await;
+        Ok(json!({ "ok": true, "control": self.control_allows(node_id) }))
+    }
+
+    /// Commandes que l'appareil déclare accepter (`AcceptedCommandList`), par endpoint et cluster,
+    /// et actions proposées par la page.
+    ///
+    /// # Errors
+    /// Nœud inconnu.
+    pub fn accepted_commands(&self, node_id: u64) -> Result<Json, ApiError> {
+        let nodes = lock(&self.nodes);
+        let e = nodes.get(&node_id).ok_or(ApiError::NotFound)?;
+        Ok(json!({ "actions": commands::supported(&e.attrs), "accepted": commands::accepted(&e.attrs) }))
     }
 
     /// Renomme un appareil (côté Pi5 seulement).
@@ -1149,6 +1197,9 @@ impl Gateway {
         if let Err(e) = lock(&self.auto_allow).set(node_id, false) {
             tracing::warn!(node = node_id, "autorisation d'office non retirée : {e:#}");
         }
+        if let Err(e) = lock(&self.withdrawn).set(node_id, false) {
+            tracing::warn!(node = node_id, "retrait d'autorisation non effacé : {e:#}");
+        }
         if let Err(e) = lock(&self.memo).remove(node_id) {
             tracing::warn!(node = node_id, "mémoire du nœud non retirée : {e:#}");
         }
@@ -1159,9 +1210,10 @@ impl Gateway {
 }
 
 
-/// Listes globales (attributs, commandes, événements) et révision : inutiles ici.
+/// Listes globales (attributs, événements, commandes émises) et révision : inutiles ici. La liste
+/// des commandes acceptées (0xFFF9) est gardée : elle dit ce que l'appareil sait faire.
 fn skipped(p: &AttributePath) -> bool {
-    matches!(p.attribute, 0xFFF8..=0xFFFB | 0xFFFD)
+    matches!(p.attribute, 0xFFF8 | 0xFFFA | 0xFFFB | 0xFFFD)
 }
 
 #[cfg(test)]

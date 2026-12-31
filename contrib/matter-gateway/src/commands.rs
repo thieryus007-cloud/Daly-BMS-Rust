@@ -1,11 +1,23 @@
 //! Commandes de haut niveau (page web) -> commande Matter. Logique pure ;
 //! l'autorisation (`[control]`) est vérifiée par l'appelant.
 
+use std::collections::BTreeMap;
+
 use matter_codec::Tag;
 use matter_controller::{CommandPath, Value};
 use serde::Deserialize;
+use serde_json::{json, Value as Json};
 
-use crate::model::{color_modes, first_ep, first_ep_with, uint, AttrMap, CL_COLOR, CL_LEVEL, CL_ONOFF};
+use crate::model::{
+    color_modes, first_ep, first_ep_with, items, uint, AttrMap, CL_COLOR, CL_LEVEL, CL_ONOFF,
+};
+
+/// Cluster Identify : l'appareil se signale (voyant ou lampe qui clignote).
+const CL_IDENTIFY: u32 = 0x0003;
+/// Durée du signal, en secondes.
+const IDENTIFY_S: u64 = 15;
+/// Attribut global `AcceptedCommandList`.
+const ACCEPTED: u32 = 0xFFF9;
 
 /// Durée de transition des variations, en dixièmes de seconde.
 const TRANSITION_DS: u64 = 5;
@@ -27,6 +39,36 @@ pub enum Action {
     /// Couleur : teinte en degrés (0 à 360), saturation en pour cent (0 à 100), comme la
     /// roue chromatique de HA. Convertie en xy pour les lampes sans teinte/saturation.
     Color { hue: f64, saturation: f64 },
+    /// L'appareil se signale pendant 15 s, pour le reconnaître. Sans effet sur ses sorties.
+    Identify,
+}
+
+/// Commandes que l'appareil déclare accepter : « endpoint/cluster » → numéros de commande.
+#[must_use]
+pub fn accepted(map: &AttrMap) -> Json {
+    let lists: BTreeMap<String, Vec<u64>> = map
+        .iter()
+        .filter(|(k, _)| k.2 == ACCEPTED)
+        .map(|(k, v)| (format!("{}/0x{:04X}", k.0, k.1), items(v).into_iter().filter_map(uint).collect::<Vec<_>>()))
+        .filter(|(_, l)| !l.is_empty())
+        .collect();
+    json!(lists)
+}
+
+/// Actions de la page que cet appareil accepte.
+#[must_use]
+pub fn supported(map: &AttrMap) -> Vec<&'static str> {
+    let color = first_ep(map, CL_COLOR).map(|ep| color_modes(map, ep)).unwrap_or_default();
+    [
+        ("on_off", first_ep(map, CL_ONOFF).is_some()),
+        ("brightness", first_ep(map, CL_LEVEL).is_some()),
+        ("color_temp", first_ep_with(map, CL_COLOR, 7).is_some()),
+        ("color", color.iter().any(|m| matches!(*m, "hs" | "xy"))),
+        ("identify", first_ep(map, CL_IDENTIFY).is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(name, yes)| yes.then_some(name))
+    .collect()
 }
 
 /// Teinte/saturation -> coordonnées CIE xy, comme `color_hs_to_xy` de Home Assistant :
@@ -91,6 +133,9 @@ pub fn plan(action: Action, map: &AttrMap) -> Result<Planned, String> {
                 _ => 0x02,
             };
             (ep_of(CL_ONOFF, "marche/arrêt")?, CL_ONOFF, cmd, Value::Structure(Vec::new()))
+        }
+        Action::Identify => {
+            (ep_of(CL_IDENTIFY, "signal d'identification")?, CL_IDENTIFY, 0x00, ctx(vec![(0, IDENTIFY_S)]))
         }
         Action::Brightness { value } => {
             if !(1.0..=100.0).contains(&value) {
@@ -176,6 +221,23 @@ mod tests {
         assert_eq!((p.path.endpoint, p.path.cluster, p.path.command), (1, CL_ONOFF, 2));
         assert_eq!(p.fields, Value::Structure(Vec::new()));
         assert_eq!(plan(Action::Off, &bulb()).expect("off").path.command, 0);
+    }
+
+    #[test]
+    fn sensors_only_identify_and_bulbs_do_everything() {
+        let mut sensor = AttrMap::new();
+        sensor.insert((1, 0x0406, 0), Value::Uint(0));
+        assert!(supported(&sensor).is_empty());
+        assert!(plan(Action::Identify, &sensor).is_err());
+        sensor.insert((1, CL_IDENTIFY, 0), Value::Uint(0));
+        sensor.insert((1, CL_IDENTIFY, ACCEPTED), Value::Array(vec![Value::Uint(0)]));
+        assert_eq!(supported(&sensor), vec!["identify"]);
+        assert_eq!(accepted(&sensor), json!({ "1/0x0003": [0] }));
+        let p = plan(Action::Identify, &sensor).expect("plan");
+        assert_eq!((p.path.endpoint, p.path.cluster, p.path.command), (1, CL_IDENTIFY, 0));
+        assert_eq!(p.fields, ctx(vec![(0, 15)]));
+        assert!(plan(Action::On, &sensor).is_err(), "un capteur ne s'allume pas");
+        assert_eq!(supported(&bulb())[..3], ["on_off", "brightness", "color_temp"]);
     }
 
     #[test]

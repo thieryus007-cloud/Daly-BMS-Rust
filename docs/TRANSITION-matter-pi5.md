@@ -53,13 +53,16 @@ suppression des 72 appuis rejoués du BILRESA :
   `C:\ncs\projects\OTBR-ESP32S3-H2`, règles de reflash propres). `otbr-agent` est installé sur
   le Pi5 depuis juillet mais arrêté et désactivé : le laisser ainsi (il formerait un second
   routeur de bordure, sans radio).
-- Actionneurs (lampes, prises, serrure) : le Pi5 commence en lecture seule. Jamais deux
-  pilotes pour un même appareil.
+- Actionneurs : tout est commandable depuis le Pi5 (décision de l'utilisateur, 31/12). Un seul
+  automatisme à la fois par appareil. `matter:8` et `matter:25` : jamais coupés par un
+  automatisme ni par l'application de la maison.
 - Avant de redémarrer `matter-gateway` : vérifier qu'aucune mise en service n'est en cours
   (`santuario/matter/gateway/stats` → `commissioning.running`, ou journal « mise en
   service : … » sans « mis en service » ni « échouée » ensuite), et ne pas en lancer une dans
   les minutes qui suivent un redémarrage : la passerelle réabonne alors tous les appareils
-  et l'étape CASE de la mise en service peut échouer.
+  et l'étape CASE de la mise en service peut échouer. Un capteur endormi peut manquer longtemps
+  après un redémarrage (Temperature-32, qui règle Shorai-32 : 1 h 30 le 31/12) : regrouper les
+  changements, et comparer la liste des appareils présents avant et après.
 - Méthode de compilation et de test sur le Pi5 : TRANSITION-alertengine-v2.md § 5.1 (bundle
   git, copie séparée sur le NVMe, `nice -n 19`, `-j 2`). Modèle à suivre pour un service
   passerelle : `contrib/ble-gateway` (utilisateur système dédié, MQTT retenu, page du Pi5).
@@ -80,8 +83,8 @@ demander aux appareils.
 **Ajouter un appareil** : Home Assistant → Paramètres → Appareils et services → Matter → l'appareil → « Partager l'appareil »
 (ou Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage »), puis saisir le code affiché dans
 `/dashboard/matter`, onglet « Mise en service », dans les 5 minutes. Contact de porte : ouvrir et fermer la porte pendant
-l'ajout, pour le garder éveillé. Un appareil ajouté ainsi est en lecture seule : l'ajouter à `[control] allow`
-dans `/etc/matter-gateway/config.toml`, puis redémarrer la passerelle.
+l'ajout, pour le garder éveillé. Tout appareil ajouté est commandable d'office ; l'autorisation se retire ou se rend
+depuis la page, sans redémarrage (carte → « Informations techniques »).
 
 **Retirer Home Assistant** : sans utilité pour l'application, qui est déjà administratrice. Appareil par appareil, depuis Home
 Assistant : page de l'appareil → menu ⋮ → Supprimer, appareil allumé (sinon son accès reste dans l'appareil). La passerelle
@@ -415,8 +418,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    Pi5 en service. Reste le MYGGBETT.
 6. **Actionneurs** : décision de l'utilisateur du 16/12, le Pi5 pilote les lampes et les
    prises. `[control] enabled = true` ; `allow` (`/etc/matter-gateway/config.toml`)
-   contient tous les appareils ajoutés par IP, 2 à 20, 32 et 36 (ceux ajoutés en Bluetooth y
-   sont d'office ; retour : `config.toml.bak-20261231-commandes`). Aucune automatisation, aucun script ni aucune
+   contient tous les appareils ajoutés par IP, 2 à 20, 32 et 36 ; les suivants sont autorisés
+   d'office ou depuis la page (décision du 31/12 : tout est commandable depuis le Pi5 ; retour : `config.toml.bak-20261231-commandes`). Aucune automatisation, aucun script ni aucune
    scène HA ne vise 2 à 20 (vérifié le 16/12 ; 32 n'est pas dans HA, 36 non vérifié) : HA ne garde que ses commandes
    manuelles et ses tableaux de bord. Commandes faites depuis la page le 16/12 (marche, arrêt,
    luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =

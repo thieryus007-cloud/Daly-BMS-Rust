@@ -119,18 +119,20 @@ pub struct ControllerConfig {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlConfig {
-    /// Commandes autorisées. Faux tant que HA pilote encore les appareils
-    /// (règle : jamais deux pilotes pour un appareil).
+    /// Commandes autorisées (interrupteur général).
     #[serde(default)]
     pub enabled: bool,
     /// Nœuds (identifiants Pi5) que la passerelle a le droit de commander.
     #[serde(default)]
     pub allow: Vec<u64>,
-    /// Appareil mis en service par le Pi5 en Bluetooth : il sort de réinitialisation, le Pi5 est
-    /// son seul contrôleur, ses commandes sont donc autorisées d'office (liste tenue dans
-    /// `auto_allow.json`, à côté de `labels_file`).
+    /// Appareil mis en service par le Pi5 en Bluetooth : commandes autorisées d'office (liste
+    /// tenue dans `auto_allow.json`, à côté de `labels_file`).
     #[serde(default = "d_true")]
     pub auto_allow_ble: bool,
+    /// Même chose par le réseau IP (appareil partagé par une autre application, qui garde aussi
+    /// le droit de le commander).
+    #[serde(default = "d_true")]
+    pub auto_allow_ip: bool,
 }
 
 impl Default for ControlConfig {
@@ -139,6 +141,7 @@ impl Default for ControlConfig {
             enabled: false,
             allow: Vec::new(),
             auto_allow_ble: true,
+            auto_allow_ip: true,
         }
     }
 }
@@ -267,10 +270,16 @@ impl Config {
         Ok(())
     }
 
-    /// Fichier des nœuds autorisés d'office (mis en service par le Pi5 en Bluetooth).
+    /// Fichier des nœuds autorisés d'office (mis en service par le Pi5) ou depuis la page.
     #[must_use]
     pub fn auto_allow_file(&self) -> PathBuf {
         self.controller.labels_file.with_file_name("auto_allow.json")
+    }
+
+    /// Fichier des nœuds de `[control] allow` dont l'autorisation a été retirée depuis la page.
+    #[must_use]
+    pub fn withdrawn_file(&self) -> PathBuf {
+        self.controller.labels_file.with_file_name("control_off.json")
     }
 
     /// Mémoire des nœuds entre deux démarrages (dernier événement reçu, profil).
@@ -335,7 +344,8 @@ cd_dir = "/etc/matter-gateway/cd"
         let c = Config::parse(BASE).expect("config");
         assert!(!c.ble.enabled);
         assert_eq!(c.ble.scan_s, 15);
-        assert!(c.control.auto_allow_ble);
+        assert!(c.control.auto_allow_ble && c.control.auto_allow_ip);
+        assert_eq!(c.withdrawn_file(), PathBuf::from("/var/lib/matter-gateway/control_off.json"));
         assert_eq!(c.auto_allow_file(), PathBuf::from("/var/lib/matter-gateway/auto_allow.json"));
         let ok = Config::parse(&format!("{BASE}\n[ble]\nenabled = true\nadapter = \"hci1\"\n")).expect("ble");
         assert!(ok.ble.enabled);
