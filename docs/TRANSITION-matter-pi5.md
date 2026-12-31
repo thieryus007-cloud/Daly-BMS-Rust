@@ -10,7 +10,7 @@ Logique de contrôle (boutons, lampes, prises, puis tous les appareils) : plan d
 
 État relevé le 31/12/2026. Étapes 1 et 2 faites (§ 3). Code dans `main`. La passerelle
 `contrib/matter-gateway` est **en service systemd** sur le Pi5 (`matter-gateway.service`,
-utilisateur `matter-gateway`) : 34 appareils dans la fabric du Pi5, commandes activées pour
+utilisateur `matter-gateway`) : 35 appareils dans la fabric du Pi5, commandes activées pour
 les lampes et les prises (§ 3, étape 6), mise en service des appareils neufs en Bluetooth
 vers Thread depuis la page, sans HA (§ 3, étape 8). La page `/dashboard/matter` est en
 production : cartes de style Home Assistant, une carte par type d'appareil, fenêtre de
@@ -71,16 +71,17 @@ demander aux appareils.
 
 | | Constat |
 |---|---|
-| Appareils dans l'application | 34 (nœuds 2 à 35), dont 28 répondent. Lampes et prises commandées par `matter-gateway` ; `matter:32` (Cuisine-Induction) en lecture seule, `matter:8` et `matter:25` protégés |
-| Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17 et 20 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
+| Appareils dans l'application | 35 (nœuds 2 à 36), dont 31 répondent. Lampes et prises toutes commandées par `matter-gateway` ; `matter:8` et `matter:25` protégés |
+| Dans Home Assistant aussi | nœuds 2 à 5, 7 à 17, 20 et 36 de l'application. Home Assistant garde le droit de les commander, l'application n'en dépend pas |
 | Jamais dans Home Assistant | nœuds 21 à 35 |
-| **Dans Home Assistant, pas dans l'application** | **deux** qui répondent, aussi dans la Maison d'Apple : son nœud 20 (annonce identique à celle des ampoules KAJPLATS : sans doute la sixième) et son nœud 43 (capteur IKEA sur pile : le MYGGBETT, contact de porte) |
+| **Dans Home Assistant, pas dans l'application** | **un** qui répond, aussi dans la Maison d'Apple : son nœud 43 (capteur IKEA sur pile : le MYGGBETT, contact de porte) |
 | Dans son inventaire, sans réponse | prises GRILLPLATS « Cuisine 2 » et « Prise-ch-T », Nanoleaf Sense+ (interrupteur sans fil), serrure Sciener (Wi-Fi, jardin), et une ampoule KAJPLATS : éteints ou absents |
 
-**Ajouter un des deux** : Home Assistant → Paramètres → Appareils et services → Matter → l'appareil → « Partager l'appareil »
+**Ajouter un appareil** : Home Assistant → Paramètres → Appareils et services → Matter → l'appareil → « Partager l'appareil »
 (ou Maison d'Apple → l'accessoire → réglages → « Activer le mode jumelage »), puis saisir le code affiché dans
 `/dashboard/matter`, onglet « Mise en service », dans les 5 minutes. Contact de porte : ouvrir et fermer la porte pendant
-l'ajout, pour le garder éveillé. Un appareil ajouté ainsi est en lecture seule : commandes à autoriser dans `[control] allow`.
+l'ajout, pour le garder éveillé. Un appareil ajouté ainsi est en lecture seule : l'ajouter à `[control] allow`
+dans `/etc/matter-gateway/config.toml`, puis redémarrer la passerelle.
 
 **Retirer Home Assistant** : sans utilité pour l'application, qui est déjà administratrice. Appareil par appareil, depuis Home
 Assistant : page de l'appareil → menu ⋮ → Supprimer, appareil allumé (sinon son accès reste dans l'appareil). La passerelle
@@ -413,10 +414,10 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
 5. **Autres capteurs** (MYGGSPRAY, BILRESA, mesures des prises, Thingy:53) : faits, page du
    Pi5 en service. Reste le MYGGBETT.
 6. **Actionneurs** : décision de l'utilisateur du 16/12, le Pi5 pilote les lampes et les
-   prises. `[control] enabled = true`, `allow = [2, 3, 6, 7, 8, 18, 19, 20]` dans
-   `/etc/matter-gateway/config.toml` (copie d'avant :
-   `config.toml.bak-20261216-avant-controle`). Aucune automatisation, aucun script ni aucune
-   scène HA ne vise ces appareils (vérifié le 16/12) : HA ne garde que ses commandes
+   prises. `[control] enabled = true` ; `allow` (`/etc/matter-gateway/config.toml`)
+   contient tous les appareils ajoutés par IP, 2 à 20, 32 et 36 (ceux ajoutés en Bluetooth y
+   sont d'office ; retour : `config.toml.bak-20261231-commandes`). Aucune automatisation, aucun script ni aucune
+   scène HA ne vise 2 à 20 (vérifié le 16/12 ; 32 n'est pas dans HA, 36 non vérifié) : HA ne garde que ses commandes
    manuelles et ses tableaux de bord. Commandes faites depuis la page le 16/12 (marche, arrêt,
    luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =
    niveau 99, 4405 K). La LED du Thingy:53 ne fait que marche et arrêt (pas de variation dans
