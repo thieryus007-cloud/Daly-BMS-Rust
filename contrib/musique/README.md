@@ -2,7 +2,8 @@
 
 Bibliothèque musicale de la maison (`docs/PLAN-musique.md`, phase M1). Lit des dossiers de
 musique et les titres YouTube Music de la file de l'enceinte Sonos, et les réunit dans une base
-SQLite. Les fichiers ne sont jamais modifiés. Avec `[lecteur]` dans la configuration, le service
+SQLite. Le contenu des fichiers n'est jamais modifié ; seule la suppression d'un morceau les déplace,
+dans une corbeille. Avec `[lecteur]` dans la configuration, le service
 joue les titres locaux et YouTube Music sur l'enceinte (phase M2).
 
 - Étiquettes et pochettes ; volume intégré (LUFS, EBU R128) et pic vrai de chaque fichier.
@@ -21,6 +22,9 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 | `GET etat` | Titres par source, analyse restante, dossiers injoignables |
 | `GET titres?q=&source=&liste=&album=&auto=&doublons=true&limite=&decalage=` | Recherche (préfixes, sans accents) |
 | `POST titres/{id}/favori` `{"favori": true}` | Pose ou retire le cœur du morceau ; liste automatique `coeur` (« Mes favoris ») |
+| `GET titres/{id}/copies` | Ce que la suppression emporterait : fichiers, dossiers, tailles |
+| `POST titres/{id}/supprimer` | Met le morceau à la corbeille, toutes copies réunies, et le retire de la file de l'enceinte |
+| `GET corbeille`, `POST corbeille/{id}/remettre`, `POST corbeille/vider` | Morceaux supprimés ; `vider` les efface pour de bon |
 | `GET titres/{id}/pochette`, `GET albums`, `GET listes`, `GET doublons` | Navigation |
 | `GET titres/{id}/paroles`, `POST titres/{id}/paroles` `{"decalage_ms": n}` | Paroles (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`) ; décalage gardé pour ce titre |
 | `POST listes` `{"nom": "…", "titres": [id…]}` | Crée une liste ; 409 si le nom est pris |
@@ -43,6 +47,14 @@ santuario-musique --config config.toml     # page : http://127.0.0.1:8097/
 `volume`, `pause`, `reprendre`, `basculer`, `suivant`, `precedent`, `annoncer` (`texte`, `volume`). `liste` : nom d'une liste ou d'une
 liste automatique. `duree_min` (60 au plus) : montée ou baisse progressive, abandonnée dès que le
 volume est changé ailleurs. Réponse 202 aussitôt ; un échec se lit dans `erreur_ordre` de `GET lecteur`.
+
+Une longue liste s'ajoute par lots de 16 titres : la réponse part dès que le premier est dans la file (et
+joue, pour `jouer`), le reste suit derrière. Un nouveau `jouer` arrête l'ajout du précédent.
+
+Suppression : les fichiers passent dans `.corbeille/`, à la racine de leur dossier (même disque, donc sans
+copie), et la base garde le cœur et la place dans les listes. « Remettre » rend tout ; après `[corbeille]
+jours` (30), le passage suivant efface pour de bon. Tout ou rien : si un des dossiers est absent ou protégé,
+rien ne bouge. Un titre YouTube Music sans fichier quitte seulement la base ; le réimporter le ramène.
 
 Annonces : la phrase (300 caractères au plus) est calculée sur la machine par
 [Piper](https://github.com/rhasspy/piper), sans service extérieur, puis jouée à la place de la
@@ -85,7 +97,9 @@ Sonos, puis appeler `import-sonos` ; un import du même nom remplace la liste.
 ## Installation (Pi5)
 
 État et emplacements : `docs/PLAN-musique.md` § 12. Le dossier de musique doit être lisible par
-l'utilisateur `santuario-musique`.
+l'utilisateur `santuario-musique`, et accessible en écriture au groupe `musique` pour la suppression :
+`sudo chown -R musique:musique DOSSIER && sudo find DOSSIER -type d -exec chmod 2775 {} +` (sur un disque
+Windows : `gid=musique,umask=002` dans `/etc/fstab`).
 
 ```sh
 cargo build --release            # binaire target/release/santuario-musique

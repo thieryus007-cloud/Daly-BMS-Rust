@@ -17,11 +17,16 @@ intervalle_min = 60
 # passage part (0 = jamais).
 surveillance_s = 30
 
-# Un bloc par dossier. Lecture seule : aucun fichier n'est jamais modifié. Un dossier
+# Un bloc par dossier. Le contenu des fichiers n'est jamais modifié ; un morceau supprimé passe dans
+# `.corbeille/`, à la racine de son dossier. Un dossier
 # injoignable garde ses titres dans la base ; ils sont marqués indisponibles.
 [[dossiers]]
 nom = "nvme"
 chemin = "/mnt/nvme/musique"
+
+# Un morceau supprimé est effacé pour de bon après ce délai.
+# [corbeille]
+# jours = 30
 
 # Enceinte : lecture de sa file d'attente pour importer une liste YouTube Music.
 # [sonos]

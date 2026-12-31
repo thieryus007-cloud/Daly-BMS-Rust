@@ -12,12 +12,15 @@ ExecStart=/usr/local/bin/santuario-musique --config /etc/santuario-musique/confi
 Restart=on-failure
 RestartSec=10
 Environment=RUST_LOG=info
-# Base et titres convertis : /var/lib/santuario-musique. Tout le reste est en lecture seule,
-# dossiers de musique compris.
+# Base et titres convertis : /var/lib/santuario-musique. Hors de là, le service n'écrit que dans les dossiers
+# de musique, ouverts au groupe `musique` : un morceau supprimé passe dans leur `.corbeille/`. Pas de
+# ReadWritePaths : un disque USB branché plus tard n'y serait pas, ou ne pourrait plus être démonté.
+SupplementaryGroups=musique
+UMask=0002
 StateDirectory=santuario-musique
 StateDirectoryMode=0750
 NoNewPrivileges=true
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

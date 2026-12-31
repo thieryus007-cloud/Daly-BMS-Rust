@@ -130,6 +130,13 @@ pub struct Demande {
     pub decalage: i64,
 }
 
+/// Numéro d'un nouveau titre.
+macro_rules! numero {
+    () => {
+        "(SELECT 1 + max((SELECT coalesce(max(id), 0) FROM titres), (SELECT coalesce(max(retire), 0) FROM numeros)))"
+    };
+}
+
 /// Écoute retenue dans les statistiques : la moitié du titre ou 4 minutes.
 const VRAIE: &str = "(ecoute_ms >= 240000 OR (duree_ms > 0 AND ecoute_ms * 2 >= duree_ms))";
 /// Titre actuel de la bibliothèque pour ce son, où que soit le fichier aujourd'hui.
@@ -237,6 +244,13 @@ impl Stockage {
                titre INTEGER PRIMARY KEY REFERENCES titres(id) ON DELETE CASCADE, demande TEXT NOT NULL,
                synchro TEXT, texte TEXT, instrumental INTEGER NOT NULL, decalage_ms INTEGER NOT NULL, ts INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS favoris (titre INTEGER PRIMARY KEY REFERENCES titres(id) ON DELETE CASCADE, ts INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS corbeille (
+               id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, titre TEXT NOT NULL, artiste TEXT, fiche TEXT NOT NULL);
+             -- Plus grand numéro retiré : il n'est jamais redonné, la file de l'enceinte peut encore le porter.
+             CREATE TABLE IF NOT EXISTS numeros (retire INTEGER PRIMARY KEY);
+             CREATE TRIGGER IF NOT EXISTS titres_numero AFTER DELETE ON titres BEGIN
+               INSERT OR IGNORE INTO numeros VALUES (old.id);
+               DELETE FROM numeros WHERE retire < (SELECT max(retire) FROM numeros); END;
              CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
                titre, artiste, album, content='titres', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
              CREATE TRIGGER IF NOT EXISTS titres_ai AFTER INSERT ON titres BEGIN
@@ -346,15 +360,15 @@ impl Stockage {
             None => None,
         };
         tx.execute(
-            "INSERT INTO titres (source, cle, taille, modifie, format, titre, artiste, artiste_album, album, piste, disque,
+            concat!("INSERT INTO titres (id, source, cle, taille, modifie, format, titre, artiste, artiste_album, album, piste, disque,
                annee, genre, duree_ms, hz, bits, voies, debit_kbps, pochette, erreur, ajoute_ts, cle_album)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)
+             VALUES (", numero!(), ",?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)
              ON CONFLICT (source, cle) DO UPDATE SET taille=excluded.taille, modifie=excluded.modifie, format=excluded.format,
                titre=excluded.titre, artiste=excluded.artiste, artiste_album=excluded.artiste_album, album=excluded.album,
                piste=excluded.piste, disque=excluded.disque, annee=excluded.annee, genre=excluded.genre,
                duree_ms=excluded.duree_ms, hz=excluded.hz, bits=excluded.bits, voies=excluded.voies,
                debit_kbps=excluded.debit_kbps, pochette=excluded.pochette, erreur=excluded.erreur, disponible=1,
-               cle_album=excluded.cle_album, groupe=NULL, lufs=NULL, pic_db=NULL, empreinte=NULL, trames=NULL, analyse_ts=NULL",
+               cle_album=excluded.cle_album, groupe=NULL, lufs=NULL, pic_db=NULL, empreinte=NULL, trames=NULL, analyse_ts=NULL"),
             params![
                 source, cle, taille, modifie, format, e.titre, e.artiste, e.artiste_album, e.album, e.piste, e.disque,
                 e.annee, e.genre, e.duree_ms, e.hz, e.bits, e.voies, e.debit_kbps, hache, erreur, ts,
@@ -436,11 +450,11 @@ impl Stockage {
         let mut distincts = std::collections::HashSet::new();
         for (i, t) in titres.iter().enumerate() {
             let id: i64 = tx.query_row(
-                "INSERT INTO titres (source, cle, adresse, titre, artiste, album, duree_ms, format, ajoute_ts)
-                 VALUES ('youtube', ?1, ?2, ?3, ?4, ?5, ?6, 'youtube', ?7)
+                concat!("INSERT INTO titres (id, source, cle, adresse, titre, artiste, album, duree_ms, format, ajoute_ts)
+                 VALUES (", numero!(), ", 'youtube', ?1, ?2, ?3, ?4, ?5, ?6, 'youtube', ?7)
                  ON CONFLICT (source, cle) DO UPDATE SET adresse=excluded.adresse, titre=excluded.titre,
                    artiste=excluded.artiste, album=excluded.album, duree_ms=excluded.duree_ms, disponible=1
-                 RETURNING id",
+                 RETURNING id"),
                 params![t.id, t.adresse, t.titre, t.artiste, t.album, t.duree_ms, ts],
                 |r| r.get(0),
             )?;

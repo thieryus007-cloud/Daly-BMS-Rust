@@ -47,9 +47,9 @@ async fn etat(State(p): State<Partage>) -> Result<Json<Value>, Response> {
         .map(|(n, e)| json!({"dossier": n, "erreur": e}))
         .collect();
     let (en_cours, sonos) = (p.en_cours(), p.config.sonos.is_some());
-    let sources = lire(p, |b| b.bilan()).await?;
+    let (sources, corbeille) = lire(p, |b| Ok((b.bilan()?, b.a_la_corbeille()?))).await?;
     Ok(Json(json!({"version": env!("CARGO_PKG_VERSION"), "passage_en_cours": en_cours, "enceinte_configuree": sonos,
-        "sources": sources, "dossiers_injoignables": ko})))
+        "sources": sources, "dossiers_injoignables": ko, "corbeille": corbeille})))
 }
 
 #[derive(Deserialize, Default)]
@@ -408,6 +408,63 @@ async fn commander(
     Ok(Json(json!({"fait": action})))
 }
 
+/// Ce que la suppression de ce titre emporterait, pour le dire avant.
+async fn copies(State(p): State<Partage>, Path(id): Path<i64>) -> Result<Json<Value>, Response> {
+    let v = tokio::task::spawn_blocking(move || p.copies(id)).await;
+    match v {
+        Ok(Ok(v)) => v.map(Json).ok_or_else(|| erreur(StatusCode::NOT_FOUND, "titre inconnu")),
+        Ok(Err(e)) => Err(erreur(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))),
+        Err(e) => Err(erreur(StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
+/// Travail sur les fichiers, mené à son terme même si la page n'attend plus.
+async fn sur_disque(f: impl FnOnce() -> anyhow::Result<Result<Value, String>> + Send + 'static) -> Result<Json<Value>, Response> {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(Ok(r)) => refus(r),
+        Ok(Err(e)) => Err(erreur(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))),
+        Err(e) => Err(erreur(StatusCode::INTERNAL_SERVER_ERROR, e)),
+    }
+}
+
+/// Met le morceau à la corbeille, puis le retire de la file de l'enceinte.
+async fn supprimer(State(c): State<Commande>, Path(id): Path<i64>, h: HeaderMap) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    let travail = async move {
+        let ids = lire(c.0.clone(), move |b| b.copies(id)).await?.into_iter().map(|c| c.id).collect();
+        // Lues avant : un titre supprimé ne se retrouve plus par son adresse.
+        let places = match &c.1 {
+            Some(l) => l.places(&ids).await.inspect_err(|e| tracing::warn!("file non relue : {e:#}")).ok(),
+            None => None,
+        };
+        let p = c.0.clone();
+        let mut r = sur_disque(move || p.supprimer(id)).await?;
+        if let (Some(l), Some((places, joue))) = (&c.1, places) {
+            match l.oublier(places, joue).await {
+                Ok(n) => r["retires"] = json!(n),
+                Err(e) => tracing::warn!("titre supprimé, mais encore dans la file : {e:#}"),
+            }
+        }
+        Ok(r)
+    };
+    tokio::spawn(travail).await.unwrap_or_else(|e| Err(erreur(StatusCode::INTERNAL_SERVER_ERROR, e)))
+}
+
+async fn corbeille(State(p): State<Partage>) -> Result<Json<Value>, Response> {
+    sur_disque(move || p.corbeille().map(Ok)).await
+}
+
+async fn remettre(State(p): State<Partage>, Path(id): Path<i64>, h: HeaderMap) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    sur_disque(move || p.remettre(id)).await
+}
+
+/// Efface pour de bon tout ce que contient la corbeille.
+async fn vider(State(p): State<Partage>, h: HeaderMap) -> Result<Json<Value>, Response> {
+    autoriser(&h)?;
+    sur_disque(move || p.vider(i64::MAX).map(Ok)).await
+}
+
 pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -> Router {
     let mots = Router::new().route("/api/v1/musique/titres/{id}/paroles", get(paroles).post(decaler)).with_state((p.clone(), c));
     let (ordres, file) = tokio::sync::mpsc::channel(16);
@@ -417,6 +474,7 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -
     let commandes = Router::new()
         .route("/api/v1/musique/ordre", post(ordonner))
         .route("/api/v1/musique/titres/{id}/pochette", get(pochette))
+        .route("/api/v1/musique/titres/{id}/supprimer", post(supprimer))
         .route("/api/v1/musique/lecteur", get(etat_lecteur))
         .route("/api/v1/musique/lecteur/direct", get(direct))
         .route("/api/v1/musique/lecteur/file", get(lire_file))
@@ -427,6 +485,10 @@ pub fn routeur(p: Partage, l: Option<Arc<Lecteur>>, c: Option<Arc<Chercheur>>) -
         .route("/api/v1/musique/etat", get(etat))
         .route("/api/v1/musique/titres", get(titres))
         .route("/api/v1/musique/titres/{id}/favori", post(marquer_favori))
+        .route("/api/v1/musique/titres/{id}/copies", get(copies))
+        .route("/api/v1/musique/corbeille", get(corbeille))
+        .route("/api/v1/musique/corbeille/vider", post(vider))
+        .route("/api/v1/musique/corbeille/{id}/remettre", post(remettre))
         .route("/api/v1/musique/albums", get(albums))
         .route("/api/v1/musique/listes", get(listes).post(creer_liste))
         .route("/api/v1/musique/listes/{id}", post(modifier_liste))

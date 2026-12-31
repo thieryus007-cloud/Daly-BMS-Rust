@@ -22,6 +22,21 @@ pub struct Config {
     pub paroles: Paroles,
     #[serde(default)]
     pub annonces: Annonces,
+    #[serde(default)]
+    pub corbeille: Corbeille,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Corbeille {
+    /// Un morceau supprimé est effacé pour de bon après ce délai.
+    pub jours: i64,
+}
+
+impl Default for Corbeille {
+    fn default() -> Self {
+        Self { jours: 30 }
+    }
 }
 
 /// Voix des annonces (Piper). Programme absent : une annonce est refusée, le reste fonctionne.
@@ -127,6 +142,7 @@ impl Config {
     pub fn analyser(texte: &str) -> anyhow::Result<Self> {
         let c: Self = toml::from_str(texte)?;
         anyhow::ensure!((1..=16).contains(&c.analyse.taches), "analyse.taches : de 1 à 16");
+        anyhow::ensure!((1..=3650).contains(&c.corbeille.jours), "corbeille.jours : de 1 à 3650");
         if let Some(l) = &c.lecteur {
             anyhow::ensure!(c.sonos.is_some(), "[lecteur] demande [sonos]");
             anyhow::ensure!(l.volume_max <= 100, "lecteur.volume_max : de 0 à 100");

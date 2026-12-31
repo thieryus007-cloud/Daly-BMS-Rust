@@ -1,6 +1,6 @@
 //! Passage sur les dossiers (nouveaux fichiers, modifiés, disparus), puis analyse du son.
 //! Entre deux passages, une surveillance légère en lance un dès qu'un dossier a changé.
-//! Les fichiers sont ouverts en lecture seule.
+//! Les fichiers sont ouverts en lecture seule ; seule la suppression les déplace (`corbeille`).
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -102,6 +102,9 @@ impl Coeur {
         if let Err(e) = self.base().sauvegarder(&copies, maintenant(), 3) {
             tracing::error!("copie de la base : {e:#}");
         }
+        if let Err(e) = self.vider(maintenant() - self.config.corbeille.jours * 86_400) {
+            tracing::error!("corbeille : {e:#}");
+        }
         true
     }
 
@@ -174,6 +177,8 @@ impl Coeur {
             }
             let (e, erreur) = match audio::etiquettes(entree.path()) {
                 Ok(e) => (e, None),
+                // Mis à la corbeille depuis le début du parcours.
+                Err(_) if !entree.path().exists() => continue,
                 Err(x) => {
                     let titre = entree.path().file_stem().unwrap_or_default().to_string_lossy().into_owned();
                     (audio::Etiquettes { titre, ..Default::default() }, Some(format!("étiquettes : {x}")))

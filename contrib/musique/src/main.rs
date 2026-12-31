@@ -1,7 +1,8 @@
 //! santuario-musique : bibliothèque musicale de la maison (docs/PLAN-musique.md, phase M1).
 //!
 //! Lit les dossiers de musique (étiquettes, pochettes, volume EBU R128, doublons) et les listes
-//! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans son propre dossier. Avec
+//! YouTube Music dépliées dans la file de l'enceinte Sonos. N'écrit que dans son propre dossier, et dans
+//! `.corbeille/` des dossiers de musique quand un morceau est supprimé. Avec
 //! `[lecteur]` dans la configuration, joue un titre local sur l'enceinte (phase M2).
 
 mod annonce;
@@ -9,6 +10,9 @@ mod audio;
 mod auto;
 mod config;
 mod conversion;
+mod corbeille;
+#[cfg(test)]
+mod enceinte_essais;
 mod groupes;
 mod historique;
 mod http;

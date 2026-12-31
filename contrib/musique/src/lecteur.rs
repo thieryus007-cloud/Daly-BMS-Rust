@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{ConnectInfo, Path, Request, State};
@@ -59,6 +60,8 @@ pub struct Lecteur {
     pub(crate) fondu: std::sync::atomic::AtomicU64,
     /// Panne du dernier ordre d'automatisme.
     erreur_ordre: Mutex<Option<String>>,
+    /// Compte les « jouer » : le dernier arrête l'ajout en cours.
+    tour: AtomicU64,
     pub(crate) voix: crate::annonce::Voix,
     /// Tenu pendant une annonce : la variation progressive du volume attend.
     pub(crate) annonce: tokio::sync::Mutex<()>,
@@ -198,6 +201,7 @@ impl Lecteur {
             avant: tokio::sync::Mutex::new(None),
             fondu: Default::default(),
             erreur_ordre: Mutex::new(None),
+            tour: AtomicU64::new(0),
             voix: crate::annonce::Voix::nouvelle(&c.annonces, c.stockage.base.with_file_name("annonces"), l.cible_lufs),
             annonce: Default::default(),
             coeur: coeur.clone(),
@@ -412,70 +416,93 @@ impl Lecteur {
         Ok(n("FirstTrackNumberEnqueued"))
     }
 
-    /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier. `album` : ces
+    /// Ajoute des titres à la file de l'enceinte ; renvoie le rang du premier dès qu'il y est (et qu'il joue,
+    /// pour `Maintenant`). La suite s'ajoute derrière, même si celui qui a demandé n'attend plus. `album` : ces
     /// titres sont un album, à enchaîner sans blanc.
-    pub async fn ajouter(&self, ids: &[i64], album: bool, ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
+    pub async fn ajouter(self: &Arc<Self>, ids: &[i64], album: bool, ou: Ou, volume: Option<u8>) -> anyhow::Result<usize> {
         anyhow::ensure!(!ids.is_empty() && ids.len() <= AJOUT_MAX, "de 1 à {AJOUT_MAX} titres");
         volume.map_or(Ok(()), |v| self.verifier_volume(v))?;
+        let tour = if ou == Ou::Maintenant { self.tour.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
+        let (l, ids) = (self.clone(), ids.to_vec());
+        let (dire, premier) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let mut dire = Some(dire);
+            match (l.remplir(&ids, album, ou, volume, tour, &mut dire).await, dire) {
+                (Ok(_), None) => {}
+                (Ok(_), Some(d)) => drop(d.send(Err(anyhow::anyhow!("remplacé par une autre demande")))),
+                (Err(e), Some(d)) => drop(d.send(Err(e))),
+                (Err(e), None) => {
+                    tracing::warn!("suite de la liste non ajoutée : {e:#}");
+                    l.noter_ordre(Some(e.context("suite de la liste non ajoutée")));
+                }
+            }
+        });
+        premier.await?
+    }
+
+    /// Lot par lot. Un nouveau « jouer » arrête l'ajout en cours : ses titres passent devant.
+    async fn remplir(
+        &self, ids: &[i64], album: bool, ou: Ou, volume: Option<u8>, tour: u64,
+        dire: &mut Option<tokio::sync::oneshot::Sender<anyhow::Result<usize>>>,
+    ) -> anyhow::Result<usize> {
         let fiches = self.fiches(ids, album).await?;
-        let mut avant = self.avant.lock().await;
         let ici = self.photographier().await?;
         let dans_file = ici.adresse.starts_with("x-rincon-queue:");
         // 0 = à la fin ; hors de la file, « après la piste en cours » n'a pas de sens.
         let debut = if ou == Ou::Fin || !dans_file { 0 } else { ici.piste + 1 };
-        let (mut premier, mut faits) = (0, 0);
+        let mut faits = 0;
         let mut refus = None;
-        for lot in fiches.chunks(LOT) {
-            let rang = |faits| if debut == 0 { 0 } else { debut + faits };
-            // Un seul titre refusé (retiré du catalogue YouTube Music, par exemple) fait refuser
-            // tout le lot : ses titres sont alors ajoutés un par un, sans lui.
-            let essais = match self.enfiler(lot, rang(faits)).await {
-                Err(e) if lot.len() > 1 && e.to_string().contains("refusée") => lot.chunks(1).collect(),
-                Err(e) if e.to_string().contains("refusée") => {
-                    refus = Some(e);
-                    vec![]
-                }
-                r => {
-                    let p = r?;
-                    premier = if faits == 0 { p } else { premier };
+        let mut reste: std::collections::VecDeque<&[(String, String)]> = fiches.chunks(LOT).collect();
+        while let Some(lot) = reste.pop_front() {
+            // Tenu le temps d'un lot : les autres gestes sur la file passent entre deux.
+            let mut avant = self.avant.lock().await;
+            if ou == Ou::Maintenant && self.tour.load(Ordering::SeqCst) != tour {
+                tracing::info!("liste remplacée : {faits} titres ajoutés sur {}", fiches.len());
+                return Ok(faits);
+            }
+            match self.enfiler(lot, if debut == 0 { 0 } else { debut + faits }).await {
+                Ok(premier) => {
                     faits += lot.len();
-                    vec![]
-                }
-            };
-            for un in essais {
-                match self.enfiler(un, rang(faits)).await {
-                    Ok(p) => {
-                        premier = if faits == 0 { p } else { premier };
-                        faits += 1;
+                    if dire.is_some() {
+                        if ou == Ou::Maintenant {
+                            if !self.lances.lock().unwrap_or_else(|e| e.into_inner()).contains(&ici.adresse_piste) {
+                                *avant = Some(ici.clone());
+                            }
+                            self.lances.lock().unwrap_or_else(|e| e.into_inner()).extend(fiches.iter().map(|f| f.0.clone()));
+                            self.partir(premier, dans_file, volume).await?;
+                        }
+                        if let Some(d) = dire.take() {
+                            let _ = d.send(Ok(premier));
+                        }
                     }
-                    Err(e) if e.to_string().contains("refusée") => {
-                        tracing::warn!("titre sauté : {e:#} ({})", valeur(&un[0].1, "title").unwrap_or_default());
-                        refus = Some(e);
-                    }
-                    Err(e) => return Err(e),
                 }
+                // Un seul titre refusé (retiré du catalogue YouTube Music, par exemple) fait refuser
+                // tout le lot : ses titres sont alors ajoutés un par un, sans lui.
+                Err(e) if e.to_string().contains("refusée") && lot.len() > 1 => lot.chunks(1).rev().for_each(|un| reste.push_front(un)),
+                Err(e) if e.to_string().contains("refusée") => {
+                    tracing::warn!("titre sauté : {e:#} ({})", valeur(&lot[0].1, "title").unwrap_or_default());
+                    refus = Some(e);
+                }
+                Err(e) => return Err(e),
             }
         }
         if let (0, Some(e)) = (faits, refus) {
             return Err(e);
         }
-        if ou != Ou::Maintenant {
-            return Ok(premier);
-        }
-        if !self.lances.lock().unwrap_or_else(|e| e.into_inner()).contains(&ici.adresse_piste) {
-            *avant = Some(ici.clone());
-        }
-        self.lances.lock().unwrap_or_else(|e| e.into_inner()).extend(fiches.into_iter().map(|f| f.0));
-        // Le volume d'abord : jamais de départ trop fort.
+        tracing::info!("file : {faits} titres ajoutés sur {}", fiches.len());
+        Ok(faits)
+    }
+
+    /// Lance la file à ce rang. Le volume d'abord : jamais de départ trop fort.
+    async fn partir(&self, rang: usize, dans_file: bool, volume: Option<u8>) -> anyhow::Result<()> {
         if let Some(v) = volume {
             self.volume(v).await?;
         }
         if !dans_file {
             self.prendre_file().await?;
         }
-        self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &premier.to_string())]).await?;
-        self.reprendre().await?;
-        Ok(premier)
+        self.av("Seek", &[("Unit", "TRACK_NR"), ("Target", &rang.to_string())]).await?;
+        self.reprendre().await
     }
 
     /// Fait de la file la source de l'enceinte.
@@ -512,6 +539,28 @@ impl Lecteur {
                 Ok(ElementFile { piste: i + 1, id, titre: e.titre, artiste: e.artiste, duree_ms: e.duree_ms, adresse: e.adresse })
             })
             .collect()
+    }
+
+    /// Places de ces titres dans la file, et si l'un d'eux est en train de jouer.
+    pub async fn places(&self, ids: &HashSet<i64>) -> anyhow::Result<(Vec<(usize, String)>, bool)> {
+        let (file, e) = tokio::try_join!(self.file(), self.etat())?;
+        let ici = e.titre.is_some_and(|t| ids.contains(&t.id));
+        let places = file.into_iter().filter(|e| e.id.is_some_and(|id| ids.contains(&id))).map(|e| (e.piste, e.adresse)).collect();
+        Ok((places, ici && matches!(e.etat.as_str(), "lecture" | "chargement")))
+    }
+
+    /// Retire de la file des titres supprimés, du dernier au premier. Celui qui joue laisse d'abord la place au suivant.
+    pub async fn oublier(&self, places: Vec<(usize, String)>, joue: bool) -> anyhow::Result<usize> {
+        if joue && self.suivant().await.is_err() {
+            // Dernier de la file.
+            self.pause().await?;
+        }
+        let mut n = 0;
+        for (piste, adresse) in places.iter().rev() {
+            self.retirer(*piste, adresse).await?;
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// Vérifie que ce rang porte toujours cette adresse.
