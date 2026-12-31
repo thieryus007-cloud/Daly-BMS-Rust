@@ -133,6 +133,8 @@
   .mt-empty { text-align:center; color:var(--muted); padding:2rem; }
 
   /* ---- Onglets (même style que la page des clims) ---- */
+  /* Écran étroit : les tableaux défilent dans leur cadre au lieu d'élargir la page. */
+  .layout { min-width:0; }
   .mt-tabs { display:flex; flex-wrap:wrap; gap:.25rem; border-bottom:2px solid var(--border); margin-bottom:1.2rem; }
   .mt-tab { padding:.5rem 1rem; cursor:pointer; border:1px solid var(--border); border-bottom:none; border-radius:6px 6px 0 0;
             background:var(--surface2); color:var(--muted); font-weight:600; font-size:.85rem; user-select:none; }

@@ -410,6 +410,13 @@ await page.evaluate(() => { document.documentElement.classList.add('dark'); docu
 await sleep(400);
 await page.screenshot({ path: `${SHOTS}/09-sombre.png`, fullPage: true });
 await page.evaluate(() => { document.documentElement.classList.remove('dark'); delete document.documentElement.dataset.theme; });
+await page.setViewport({ width: 390, height: 844 });
+for (const name of await page.$$eval('.mt-tab:not([hidden])', l => l.map(e => e.dataset.tab))) {
+  await tab(name);
+  const w = await page.evaluate(() => document.documentElement.scrollWidth);
+  ok(w <= 390, `téléphone (390 px) : onglet ${name} sans débordement (${w} px)`);
+}
+await tab('light');
 await page.setViewport({ width: 420, height: 900 });
 await sleep(400);
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
