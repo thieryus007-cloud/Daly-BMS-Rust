@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use crate::conversion::{gain_album_db, gain_db, lisible, Cache, Voisins, DUREE_MAX_MS};
+use crate::conversion::{gain_album_db, gain_db, lisible, tel_quel, type_son, Cache, Voisins, DUREE_MAX_MS};
 use crate::scan::Partage;
 use crate::sonos::{self, appeler, client, duree_ms, echapper, valeur};
 use crate::stockage::{Piste, Stockage, Titre};
@@ -273,8 +273,7 @@ impl Lecteur {
     }
 
     /// Format sous lequel un titre local est envoyé, et gain ; `None` : fichier tel quel. En
-    /// album, le gain est commun et un MP3 est toujours converti : il porte un silence de codage
-    /// au début et à la fin, retiré au décodage.
+    /// album, le gain est commun.
     fn envoi(&self, t: &Titre, album: Option<&[Piste]>) -> anyhow::Result<(&'static str, Option<f64>)> {
         let gain = match album {
             Some(p) => {
@@ -283,9 +282,8 @@ impl Lecteur {
             }
             None => gain_db(t.lufs, t.pic_db, self.cible),
         };
-        let silence = album.is_some() && t.format == "mp3";
-        if lisible(&t.format, t.hz, t.bits, true) && ((gain.abs() < 0.5 && !silence) || t.duree_ms > DUREE_MAX_MS) {
-            return Ok((if t.format == "mp3" { "mp3" } else { "flac" }, None));
+        if let Some(ext) = tel_quel(&t.format, lisible(&t.format, t.hz, t.bits, true), t.duree_ms, gain, album.is_some()) {
+            return Ok((ext, None));
         }
         anyhow::ensure!(t.duree_ms <= DUREE_MAX_MS, "« {} » : trop long à convertir (20 min au plus)", t.titre);
         anyhow::ensure!(t.analyse, "« {} » : son pas encore analysé", t.titre);
@@ -378,8 +376,7 @@ impl Lecteur {
                 let pistes = if album { self.coeur.base().pistes_album(t.id)? } else { vec![] };
                 let ext = self.envoi(t, album.then_some(&pistes[..]))?.0;
                 let a = format!("{base}/{}{}.{ext}", t.id, if album { "-album" } else { "" });
-                let mime = if ext == "mp3" { "audio/mpeg" } else { "audio/flac" };
-                let d = didl(t, &t.id.to_string(), Some((&a, mime)), None);
+                let d = didl(t, &t.id.to_string(), Some((&a, type_son(ext))), None);
                 Ok((a, d))
             })
             .collect()
@@ -824,7 +821,15 @@ async fn flux(
         tokio::task::spawn_blocking(move || l.suivante(id).map(|s| l.fichier(s, true)));
     }
     match lu {
-        Ok(Ok(p)) => ServeFile::new(p).oneshot(r).await.into_response(),
+        Ok(Ok(p)) => {
+            // Le type servi est celui de la fiche : celui déduit du nom (`audio/m4a`) en diffère.
+            let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let mut rep = ServeFile::new(p).oneshot(r).await.into_response();
+            if rep.status().is_success() {
+                rep.headers_mut().insert("content-type", axum::http::HeaderValue::from_static(type_son(&ext)));
+            }
+            rep
+        }
         e => {
             tracing::warn!("flux {nom} : {e:?}");
             StatusCode::NOT_FOUND.into_response()

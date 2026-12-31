@@ -30,7 +30,29 @@ pub fn gain_db(lufs: Option<f64>, pic_db: Option<f64>, cible: f64) -> f64 {
 
 /// Vrai si l'enceinte lit ce fichier sans conversion.
 pub fn lisible(format: &str, hz: Option<i64>, bits: Option<i64>, voies_max_2: bool) -> bool {
-    matches!(format, "mp3" | "flac") && voies_max_2 && hz.is_some_and(|h| h <= i64::from(HZ_MAX)) && bits.unwrap_or(16) <= 24
+    matches!(format, "mp3" | "flac" | "m4a") && voies_max_2 && hz.is_some_and(|h| h <= i64::from(HZ_MAX)) && bits.unwrap_or(16) <= 24
+}
+
+/// Format sous lequel un titre part tel quel, ou `None` : à convertir. Un titre long part toujours tel
+/// quel s'il est lisible. Un titre court, seulement si son volume est déjà le bon ; jamais un M4A, ni un
+/// MP3 dans un album : leur codage ajoute un silence au début et à la fin, que le décodage retire.
+pub fn tel_quel(format: &str, lisible: bool, duree_ms: i64, gain: f64, album: bool) -> Option<&'static str> {
+    let ext = match format {
+        "mp3" => "mp3",
+        "m4a" => "m4a",
+        _ => "flac",
+    };
+    let court = gain.abs() < 0.5 && ext != "m4a" && !(album && ext == "mp3");
+    (lisible && (duree_ms > DUREE_MAX_MS || court)).then_some(ext)
+}
+
+/// Type annoncé à l'enceinte. MP4 pour le M4A, quel que soit le codage dedans (AAC, ALAC).
+pub fn type_son(ext: &str) -> &'static str {
+    match ext {
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        _ => "audio/flac",
+    }
 }
 
 /// Correction commune à un album : le niveau ne saute pas d'une piste à l'autre. Volume de
@@ -271,6 +293,18 @@ mod tests {
         })
         .unwrap();
         r
+    }
+
+    #[test]
+    fn un_titre_long_part_tel_quel() {
+        let (long, court) = (DUREE_MAX_MS + 1, 200_000);
+        let aac = lisible("m4a", Some(44_100), None, true);
+        assert!(aac && !lisible("m4a", Some(96_000), None, true) && !lisible("ogg", Some(44_100), None, true));
+        assert_eq!([tel_quel("m4a", aac, long, -7.9, false), tel_quel("m4a", aac, long, -7.9, true)], [Some("m4a"); 2]);
+        assert_eq!([tel_quel("m4a", aac, court, 0.0, false), tel_quel("m4a", false, long, 0.0, false)], [None; 2], "court : converti ; 96 kHz : refusé");
+        assert_eq!([tel_quel("mp3", true, court, 0.1, false), tel_quel("mp3", true, court, 0.1, true), tel_quel("mp3", true, court, 3.0, false)], [Some("mp3"), None, None]);
+        assert_eq!([tel_quel("flac", true, court, 0.1, true), tel_quel("flac", true, long, 9.0, false)], [Some("flac"); 2]);
+        assert_eq!(["mp3", "m4a", "flac"].map(type_son), ["audio/mpeg", "audio/mp4", "audio/flac"]);
     }
 
     #[test]
