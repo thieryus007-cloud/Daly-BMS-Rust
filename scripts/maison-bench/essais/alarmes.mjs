@@ -23,6 +23,23 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   await amont.arrive(1); assert.deepEqual(corps().map(x => [x[0], x[1].duree_s]), [['etat/sommeil', 3600]]); oublier();
   await page.click(bouton('Écart de cellules élevé', 'Réveiller')); await absent(page, 'En sommeil'); await texte(page, 'Deux points à traiter'); await amont.arrive(1); assert.deepEqual(corps(), [['silences/1/expire', {}]]); oublier();
 
+  // Autre durée, avec un motif ; une alarme déjà vue se met aussi en sommeil.
+  await page.click(bouton('Écart de cellules élevé', 'Plus tard')); await page.click(bouton('Écart de cellules élevé', 'Autre…')); await page.select('.sommeil-l select', '1800'); await page.type('.sommeil-l input', 'capteur en panne');
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/alarmes-sommeil.png` });
+  await page.click(bouton('Écart de cellules élevé', 'Mettre en sommeil')); await texte(page, 'capteur en panne'); await amont.arrive(1); assert.deepEqual(corps().map(x => [x[1].duree_s, x[1].motif]), [[1800, 'capteur en panne']]); oublier();
+  await page.click(bouton('Écart de cellules élevé', 'Réveiller')); await absent(page, 'En sommeil'); await amont.arrive(1); oublier();
+
+  // Trois alarmes finies sans avoir été vues : une seule action, et les actives restent à traiter.
+  for (const n of [1, 2, 3]) { amont.lever({ regle: `breve_${n}`, description: `Brève ${n}` }); amont.baisser({ regle: `breve_${n}`, instance: '{}' }); }
+  await texte(page, 'Cinq points à traiter'); await page.locator('::-p-text(J’ai vu les 3 terminées)').click(); await texte(page, 'Deux points à traiter'); await amont.arrive(1); assert.deepEqual(corps(), [['etat/acquitter', { revenues: true }]]); oublier();
+
+  // Maintenance d'une batterie : filtre, durée, motif obligatoire.
+  await page.locator('::-p-xpath(//button[text()="Mettre en maintenance"])').click(); await page.waitForSelector('#m-sur'); await page.click('.formulaire button[type="submit"]'); await pause(300); assert.deepEqual(corps(), [], 'sans motif, rien ne part');
+  await page.select('#m-sur', 'bms_id="0x02"'); await page.type('#m-motif', 'Cellule remplacée');
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/alarmes-maintenance.png`, fullPage: true });
+  await page.click('.formulaire button[type="submit"]'); await texte(page, 'Maintenance enregistrée'); await texte(page, 'Une mise en sommeil dure encore');
+  await amont.arrive(1); assert.deepEqual(corps(), [['silences', { matchers: ['bms_id="0x02"'], duration_secs: 14400, comment: 'Cellule remplacée' }]]); oublier();
+
   // Refus : dit sur la ligne, l'alarme reste.
   const critique = 'alarme:batterie_basse:{}'; amont.obeir({ refus: { [critique]: 'règle inconnue' } }); await page.click(bouton('Batterie très basse', 'J’ai vu')); await texte(page, '[Rr]ègle inconnue'); await texte(page, 'Deux points à traiter');
   amont.obeir(); await autre.click('.alerte button'); await autre.waitForFunction(() => !document.querySelector('.alerte'), { timeout: 9000 }); await absent(page, 'Deux points à traiter'); oublier();

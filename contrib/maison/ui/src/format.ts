@@ -30,6 +30,10 @@ export const tensionPack = (v: N): string => joindre(paire(v, 1, 'V'));
 export const tensionCellule = (v: N): string => joindre(paire(v, 3, 'V'));
 export const ecart = (mv: N): string => joindre(paire(mv, 0, 'mV'));
 export const courant = (a: N): string => joindre(paire(a, 1, 'A'));
+export const compteurKwh = (kwh: N): string => joindre(paire(kwh, 1, 'kWh'));
+export const courantFin = (a: N): string => joindre(paire(a, 2, 'A'));
+export const frequence = (hz: N): string => joindre(paire(hz, 1, 'Hz'));
+export const apparente = (va: N): string => joindre(paire(va, 0, 'VA'));
 export const irradiance = (w: N): string => joindre(paire(w, 0, 'W/m²'));
 export const eclairement = (lx: N): string => joindre(paire(lx, 0, 'lx'));
 /** Taille d'un fichier : 12 Mo, 3,1 Go, 53 Go. */

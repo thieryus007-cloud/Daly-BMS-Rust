@@ -8,7 +8,9 @@ export default async ({ amont, service, ouvrir, texte, assert, dire, pause }) =>
   // Accueil : ECharts reste au serveur, et les chiffres mènent à l'énergie.
   const page = await ouvrir('/'); await texte(page, 'Soleil'); await pause(300);
   assert.equal(await charges(page), 0, 'ECharts chargé par l’Accueil');
-  await page.locator('a.chiffre[href="/energie/batteries"]').click(); await texte(page, 'Partage du courant'); await page.close();
+  await page.locator('a.chiffre[href="/energie/batteries"]').click(); await texte(page, 'Partage du courant'); assert.deepEqual(await page.$$eval('.tensions', l => l.map(o => [o.children.length, o.querySelectorAll('.c-max').length, o.querySelectorAll('.c-min').length])), [[16, 1, 1], [16, 1, 1], [16, 1, 1]], 'seize tensions par pack, la plus haute et la plus basse marquées'); await texte(page, 'Charge et décharge'); await texte(page, 'Permises');
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/batteries.png`, fullPage: true });
+  await page.close();
 
   // Le flux : plein soleil, nuit, bridé, mesure absente.
   const p = await ouvrir('/energie'); await texte(p, 'Le soleil couvre toute la maison et remplit la batterie');

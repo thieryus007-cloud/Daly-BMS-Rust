@@ -24,6 +24,7 @@ pub struct Demande {
 pub enum Amont {
     Daly,
     HomeRules,
+    EnergyManager,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +100,13 @@ fn texte<'a>(v: &'a Value, permis: &[&str], quoi: &str) -> Result<&'a str, Refus
         None => invalide(format!("{quoi} : {v} refusé ({})", permis.join(", "))),
     }
 }
+/// Motif écrit par la personne ; absent ou vide : `None`.
+fn motif(v: &Value) -> Result<Option<&str>, Refus> {
+    match v.as_str().map(str::trim) {
+        Some(t) if t.chars().count() > 200 => invalide("motif : 200 caractères au plus"),
+        t => Ok(t.filter(|t| !t.is_empty())),
+    }
+}
 /// Titre de la file de l'enceinte : son rang et son adresse, tels que lus ; l'amont refuse si la file a changé.
 fn dans_la_file(v: &Value, avec_place: bool) -> Result<Value, Refus> {
     let rang = |k: &str| v[k].as_u64().filter(|n| (1..=100_000).contains(n));
@@ -154,6 +162,13 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
             };
             let requete = poster(Amont::Daly, format!("/api/v1/matter/nodes/{id}/command"), corps);
             Ok(Plan { requetes: vec![requete], attendus, delai: s(8) })
+        }
+
+        // ── Chauffe-eau : mode choisi à la main. La règle d'energy-manager reprend la main à sa prochaine évaluation. ──
+        ("lg", "mode") if id == "chauffe-eau" => {
+            let mode = texte(v, &["HEAT_PUMP", "TURBO", "VACATION"], "mode")?;
+            let requete = poster(Amont::EnergyManager, "/api/water-heater/mode".into(), json!({"mode": mode}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(20) })
         }
 
         // ── Départs du tableau : Tongou, voies du Shelly des DEYE. La page demande avant de couper. ──
@@ -265,6 +280,22 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
             let requete = poster(Amont::Daly, format!("/api/v1/alerts/silences/{silence}/expire"), json!({}));
             Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
         }
+        // Toutes celles qui sont revenues à la normale sans avoir été vues ; jamais les actives.
+        ("alarme", "acquitter_revenues") => {
+            let requete = poster(Amont::Daly, "/api/v1/alerts/etat/acquitter".into(), json!({"revenues": true}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
+        // Maintenance : toutes les alarmes dont les étiquettes correspondent se taisent, pour une durée et un motif.
+        ("alarme", "maintenance") => {
+            let filtres: Vec<&str> = v["filtres"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).collect();
+            if filtres.is_empty() || filtres.len() > 10 || filtres.iter().any(|t| t.chars().count() > 200) {
+                return invalide("maintenance : 1 à 10 filtres attendus");
+            }
+            let (duree, motif) = (nombre(&v["duree_s"], 300.0, 604_800.0, "durée")? as i64, motif(&v["motif"])?);
+            let Some(motif) = motif else { return invalide("maintenance : motif obligatoire") };
+            let requete = poster(Amont::Daly, "/api/v1/alerts/silences".into(), json!({"matchers": filtres, "duration_secs": duree, "comment": motif}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
+        }
         ("alarme", "acquitter" | "sommeil") => {
             let (Some(regle), Some(instance)) = (v["regle"].as_str(), v["instance"].as_str()) else {
                 return invalide("alarme : règle et instance attendues");
@@ -273,7 +304,7 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
                 json!({"regle": regle, "instance": instance})
             } else {
                 let duree = nombre(&v["duree_s"], 300.0, 604_800.0, "durée")? as i64;
-                json!({"regle": regle, "instance": instance, "duree_s": duree, "motif": "Mise en sommeil depuis le tableau de bord"})
+                json!({"regle": regle, "instance": instance, "duree_s": duree, "motif": motif(&v["motif"])?.unwrap_or("Mise en sommeil depuis le tableau de bord")})
             };
             let requete = poster(Amont::Daly, format!("/api/v1/alerts/etat/{}", d.cle), corps);
             Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(10) })
@@ -371,6 +402,24 @@ mod tests {
         assert!(demander("alarme", "sommeil", json!({"regle": "r", "instance": "i"})).is_err(), "durée obligatoire");
         assert_eq!(demander("alarme", "reveiller", json!({"silence": 12})).unwrap().requetes[0].chemin, "/api/v1/alerts/silences/12/expire");
         assert!(demander("alarme", "reveiller", json!({"silence": "../routage"})).is_err());
+        let motif = |v: Value| demander("alarme", "sommeil", v).unwrap().requetes[0].corps["motif"].clone();
+        assert_eq!(motif(json!({"regle": "r", "instance": "i", "duree_s": 1800, "motif": " capteur en panne "})), "capteur en panne");
+        assert_eq!(motif(json!({"regle": "r", "instance": "i", "duree_s": 1800, "motif": ""})), "Mise en sommeil depuis le tableau de bord");
+        assert_eq!(demander("alarme", "acquitter_revenues", json!(true)).unwrap().requetes[0].corps, json!({"revenues": true}));
+        let m = |filtres: Value, motif: &str| demander("alarme", "maintenance", json!({"filtres": filtres, "duree_s": 14_400, "motif": motif}));
+        let p = m(json!(["bms_id=\"0x02\"", " "]), "Cellule remplacée").unwrap();
+        assert_eq!((p.requetes[0].chemin.as_str(), &p.requetes[0].corps), ("/api/v1/alerts/silences", &json!({"matchers": ["bms_id=\"0x02\""], "duration_secs": 14_400, "comment": "Cellule remplacée"})));
+        assert!(m(json!([]), "x").is_err() && m(json!(["  "]), "x").is_err() && m(json!(["a=\"b\""]), " ").is_err(), "jamais toute la maison, jamais sans motif");
+    }
+
+    #[test]
+    fn mode_du_chauffe_eau() {
+        let p = demander("lg:chauffe-eau", "mode", json!("TURBO")).unwrap();
+        assert_eq!(p.requetes, vec![poster(Amont::EnergyManager, "/api/water-heater/mode".into(), json!({"mode": "TURBO"}))]);
+        for v in [json!("AUTO"), json!("turbo"), json!(true), Value::Null] {
+            assert!(demander("lg:chauffe-eau", "mode", v).is_err());
+        }
+        assert!(demander("lg:autre", "mode", json!("TURBO")).is_err());
     }
 
     #[test]

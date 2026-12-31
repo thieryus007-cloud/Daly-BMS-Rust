@@ -6,7 +6,7 @@ import { Segments, useChoix } from '../../composants/Segments';
 import { Silhouette } from '../../composants/Silhouette';
 import { Puce } from '../../composants/TuileVue';
 import { useMaintenant, useSujet } from '../../crochets';
-import { Cellules } from '../../dessins/Cellules';
+import { Cellules, Tensions } from '../../dessins/Cellules';
 import { Courbe } from '../../dessins/Courbe';
 import { ABSENT, age, courant, ecart, heure, nombre, pourcent, puissance, puissanceSignee, tensionCellule, tensionPack } from '../../format';
 import { pageExistante } from '../../routes';
@@ -46,6 +46,9 @@ export default function Batteries() {
 
 function UnPack({ p, maintenant }: { p: Pack; maintenant: number }) {
   const froid = p.alertes.some((x) => /charge basse/i.test(x.libelle)), degres = p.temp_min_c === null || p.temp_max_c === null ? ABSENT : p.temp_min_c === p.temp_max_c ? `${nombre(p.temp_max_c)} °C` : `${nombre(p.temp_min_c)} à ${nombre(p.temp_max_c)} °C`;
+  const permis = (v: boolean | null) => (v === null ? 'inconnue' : v ? 'permise' : 'bloquée'), autorise = p.charge_autorisee && p.decharge_autorisee ? 'Permises' : `${permis(p.charge_autorisee)} · ${permis(p.decharge_autorisee)}`;
+  // Le BMS et le calcul du reste se confondent presque toujours : le second n'est montré que s'il s'écarte.
+  const autre = p.reste_bms_ah !== null && p.reste_ah !== null && Math.abs(p.reste_bms_ah - p.reste_ah) >= 1 ? (["Reste d’après le BMS", `${nombre(p.reste_bms_ah, 1)} Ah`] as const) : null;
   return (
     <Carte classe="g-4" titre={p.nom} plus={p.equilibrage && <Puce texte="Équilibrage" />}>
       <div className="col" style={{ gap: 12 }}>
@@ -54,8 +57,8 @@ function UnPack({ p, maintenant }: { p: Pack; maintenant: number }) {
         {p.q === 'perimee' && <div className="petit att ligne"><Icone nom="clock-3" />Vu {age(p.ts, maintenant)}</div>}
         {p.charge_autorisee === false && <Puce classe="alarme" icone="triangle-alert" texte="Charge bloquée par le BMS" />}
         {p.decharge_autorisee === false && <Puce classe="alarme" icone="triangle-alert" texte="Décharge bloquée par le BMS" />}
-        <Paires liste={[['Tension, courant', `${tensionPack(p.tension_v)} · ${courant(p.courant_a)}`], ['Puissance', puissance(p.puissance_w)], ['Santé, cycles', `${pourcent(p.soh_pct)} · ${nombre(p.cycles)}`], ['Température', degres], ['Électronique', `${nombre(p.temp_mos_c)} °C`]]} />
-        <div className="col"><Cellules p={p} /><div className="petit att tab">Écart {ecart(p.ecart_mv)}{[p.cellule_max, p.cellule_min].map((n) => n !== null && ` · C${n} ${tensionCellule(p.cellules_v[n - 1])}`)}</div><div className="mini att">Échelle resserrée, cellules 1 à 16.</div></div>
+        <Paires liste={[['Tension, courant', `${tensionPack(p.tension_v)} · ${courant(p.courant_a)}`], ['Puissance', puissance(p.puissance_w)], ['Charge et décharge', autorise], autre, ['Santé, cycles', `${pourcent(p.soh_pct)} · ${nombre(p.cycles)}`], ['Température', degres], ['Électronique', `${nombre(p.temp_mos_c)} °C`]]} />
+        <div className="col"><Cellules p={p} /><div className="petit att tab">Écart {ecart(p.ecart_mv)}{[p.cellule_max, p.cellule_min].map((n) => n !== null && ` · C${n} ${tensionCellule(p.cellules_v[n - 1])}`)}</div><Tensions p={p} /><div className="mini att">En volts, cellules 1 à 16 ; barres à l’échelle resserrée.{p.cellules_equilibrees.length > 0 && ' Souligné : en équilibrage.'}</div></div>
         {p.alertes.length > 0 && <div className="petit">{p.alertes.map((x) => <div key={x.libelle}>{x.libelle} · niveau {x.niveau}</div>)}{froid && <div className="att">Le BMS charge plus doucement quand il fait froid.</div>}</div>}
         <a className="lien" href={pageExistante(`:8080/dashboard/bms/${p.id}`)}>Fiche complète<Icone nom="external-link" /></a>
       </div>

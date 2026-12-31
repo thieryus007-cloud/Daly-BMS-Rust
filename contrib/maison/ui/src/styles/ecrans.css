@@ -68,6 +68,10 @@ button.rang:hover, .liste a.rang:hover { background: color-mix(in srgb, var(--s-
 .pack { display: grid; gap: 12px; }
 .cellules { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; height: 40px; align-items: end; }
 .cellules i { background: color-mix(in srgb, var(--m-batterie) 55%, transparent); border-radius: 2px; height: var(--h); }
+.tensions { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.tensions li { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; padding: 3px 7px; border-radius: 8px; background: var(--s-surface-2); font-size: 13px; box-shadow: inset 0 0 0 1px transparent; }
+.tensions span { color: var(--s-texte-attenue); font-size: 12px; } .tensions b { font-weight: 600; } .tensions .c-max { box-shadow: inset 0 0 0 1.5px var(--m-batterie); } .tensions .c-min { box-shadow: inset 0 0 0 1.5px var(--s-proc-marche); } .tensions .c-eq b { text-decoration: underline; text-underline-offset: 3px; }
+.sommeil-l { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; width: 100%; max-width: 560px; } .sommeil-l .actions { grid-column: 1 / -1; margin: 0; }
 .cellules i.c-max { background: var(--m-batterie); } .cellules i.c-min { background: var(--s-proc-marche); }
 
 /* ── Caméras ───────────────────────────────────────────────────────────── */

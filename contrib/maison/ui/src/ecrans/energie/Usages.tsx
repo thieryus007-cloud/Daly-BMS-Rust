@@ -70,6 +70,11 @@ function Ligne({ a, max }: { a: Appareil; max: number }) {
   );
 }
 
+/** Un départ ou un compteur : sa feuille donne ses mesures et, s'il en a une, sa commande. */
+function Rang({ objet, nom, plus, valeur, muet }: { objet: string; nom: string; plus?: string; valeur: string; muet?: boolean }) {
+  return <button className={muet ? 'rang paire muet' : 'rang paire'} onClick={() => aller(`/energie/usages?appareil=${encodeURIComponent(objet)}`)}><span>{nom}</span><span className="tab ligne">{plus && <span className="att petit">{plus}</span>}<span className="fort">{valeur}</span></span></button>;
+}
+
 function Departs({ r }: { r: Reseaux }) {
   const colonne = (titre: string, o: Onduleur, n: 1 | 2) => {
     const l = r.departs.filter((d) => d.reseau === n && !d.id.startsWith('reste:')).sort((x, y) => (y.puissance_w ?? -1) - (x.puissance_w ?? -1)), reste = r.departs.find((d) => d.id === `reste:${n}`);
@@ -78,7 +83,7 @@ function Departs({ r }: { r: Reseaux }) {
         <div className="ligne" style={{ alignItems: 'baseline' }}><span className="fort">{titre}</span><span className="petit att">{o.nom}</span><span className="pousse grand tab">{puissance(o.puissance_w)}</span></div>
         {o.defaut ? <div className="ligne defaut"><Icone nom="octagon-alert" />Défaut : {o.defaut}</div> : <div className="petit att tab">{tensionPack(o.tension_v)} · {nombre(o.frequence_hz, 1)} Hz · {o.q === 'perimee' ? 'ne répond plus' : o.etat}</div>}
         <div className="liste" style={{ marginTop: 8 }}>
-          {l.map((d) => <div key={d.id} className={d.ferme === false ? 'rang paire muet' : 'rang paire'}><span>{d.nom}</span><span className="tab fort">{d.ferme === false ? 'Coupé' : puissance(d.puissance_w)}</span></div>)}
+          {l.map((d) => <Rang key={d.id} objet={d.id} nom={d.nom} plus={kwh(d.jour_kwh)} valeur={d.q !== 'mesuree' ? 'Ne répond plus' : d.ferme === false ? 'Coupé' : puissance(d.puissance_w)} muet={d.ferme === false} />)}
           {reste && <div className="rang paire att"><span>Non mesuré</span><span className="tab">{puissance(reste.puissance_w)}</span></div>}
         </div>
       </div>
@@ -87,6 +92,16 @@ function Departs({ r }: { r: Reseaux }) {
   return (
     <>
       <div className="deux-colonnes">{colonne('AC-1', r.ac1, 1)}{colonne('AC-2', r.ac2, 2)}</div>
+      <div className="deux-colonnes" style={{ marginTop: 22 }}>
+        <div>
+          <span className="fort">Compteurs</span>
+          <div className="liste" style={{ marginTop: 4 }}>{r.compteurs.map((c) => <Rang key={c.id} objet={c.id} nom={c.nom} valeur={c.q === 'mesuree' ? puissance(c.puissance_w) : 'Ne répond plus'} />)}</div>
+        </div>
+        <div>
+          <span className="fort">Micro-onduleurs</span>
+          <div className="liste" style={{ marginTop: 4 }}>{r.micro.canaux.map((c) => <Rang key={c.nom} objet="shelly:1" nom={c.nom} valeur={c.ferme === false ? 'Coupé' : puissance(c.puissance_w)} muet={c.ferme === false} />)}</div>
+        </div>
+      </div>
       <div className="petit att" style={{ marginTop: 12 }}>
         {r.ats.defaut ? <span className="defaut">Commutateur en défaut : {r.ats.defaut}</span> : <>Commutateur · source : {r.ats.source ?? 'inconnue'}.</>} Les départs mesurent les mêmes watts, au tableau électrique : ils ne s’ajoutent pas aux appareils.
       </div>

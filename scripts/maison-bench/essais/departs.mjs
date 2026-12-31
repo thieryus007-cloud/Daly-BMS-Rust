@@ -34,8 +34,22 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   const poster = corps => fetch(`${service.base}/api/v1/maison/commande`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Santuario': '1' }, body: JSON.stringify({ id_client: 'banc', ...corps }) });
   assert.equal((await poster({ objet: 'tasmota:4', cle: 'relais', valeur: false })).status, 422); assert.equal((await poster({ objet: 'tasmota:3', cle: 'relais', valeur: 'off' })).status, 422);
 
+  // Depuis Usages : un départ, un compteur, une voie mènent à leur feuille ; ses mesures y sont toutes.
+  await page.goto(`${service.base}/energie/usages`); await texte(page, 'Compteurs'); await texte(page, 'Micro-onduleurs');
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/usages-departs.png`, fullPage: true });
+  await page.locator('::-p-xpath(//button[contains(@class,"paire")][contains(.,"Général")])').click(); for (const t of ['Hier', 'Depuis la pose', '161,1 kWh', 'Tension', '231,0 V', 'Courant', '0,72 A', '166 VA', 'Facteur de puissance']) await texte(page, t);
+  assert.match(page.url(), /appareil=tasmota%3A3$/); if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/depart-mesures.png` });
+  await page.goto(`${service.base}/energie/usages?appareil=et112:8`); for (const t of ['Énergie importée', '6 369,9 kWh', 'Énergie exportée', '24,1 kWh', '50,0 Hz', 'Puissance apparente', 'Facteur de puissance']) await texte(page, t);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /5,4\d?\s/, 'le cos φ brut des ET112 est faux : il ne se montre pas');
+
+  // Mode du chauffe-eau, choisi à la main : l'écran dit combien de temps il tient.
+  await page.goto(`${service.base}/confort?appareil=lg:chauffe-eau`); await texte(page, 'cinq minutes au plus'); await page.waitForSelector('.feuille .modes button:not([disabled])', { timeout: 5000 });
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/eau-mode.png` });
+  await page.locator('::-p-xpath(//div[contains(@class,"modes")]//button[contains(.,"Turbo")])').click(); await page.waitForSelector('.feuille .modes button[aria-pressed="true"]::-p-text(Turbo)', { timeout: 9000 }); await amont.arrive(1);
+  assert.deepEqual(amont.recu().map(r => [r.source, r.chemin, r.corps]), [['em', '/api/water-heater/mode', '{"mode":"TURBO"}']]); oublier(); await pause(900);
+
   // Les deux voies des DEYE, chacune pour elle ; la seconde est le canal 1 du Shelly.
-  await page.goto(`${service.base}/energie/usages?appareil=shelly:1`); await texte(page, 'DEYE-1 \\(voie 2\\)'); await page.waitForFunction(s => document.querySelectorAll(s).length === 2, { timeout: 5000 }, inter);
+  await page.goto(`${service.base}/energie/usages?appareil=shelly:1`); await texte(page, 'DEYE-1 \\(voie 2\\)'); await texte(page, 'DEYE-1, depuis la pose'); await texte(page, '30,6 kWh'); await page.waitForFunction(s => document.querySelectorAll(s).length === 2, { timeout: 5000 }, inter);
   await (await page.$$(inter))[1].click(); await texte(page, 'Couper « DEYE-1 \\(voie 2\\) » \\?'); await texte(page, 'même quand le soleil revient'); await page.click('.fenetre .danger'); await attendre(page, 1, 'false'); await amont.arrive(1);
   assert.deepEqual(envoyees(), ['daly shelly/1/channel/1/control {"state":"off"}']); assert.equal(await coche(page, 0), 'true', 'l’autre voie ne bouge pas'); oublier(); await pause(900);
   if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/depart-deye.png` });

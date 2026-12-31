@@ -7,6 +7,7 @@ import { duree, nombre, pourcent, puissance } from '../../format';
 import { Lien } from '../../routes';
 import type { Objet } from '../../types';
 import { Automatismes, Passe } from './Communs';
+import { useMesures } from './Depart';
 import { Consommation } from './Prise';
 import { CourbePiece } from './Temperature';
 import { ecrire, nommer } from './valeurs';
@@ -34,9 +35,10 @@ const pct = (v: number) => `${v} %`, watts = (v: number) => (Math.abs(v) >= 1000
 /** Batterie, solaire, énergie, et tout genre sans feuille propre : ses mesures, leur courbe, l'écran où elles prennent leur sens. */
 export function Mesure({ o }: { o: Objet }) {
   const l = PREMIERS.flatMap((c) => o.points.find((p) => p.cle === c) ?? []), courbe = ['soc_pct', 'power_w', 'pv_w', 'maison_w', 'irradiance_wm2'].map((c) => l.find((p) => p.cle === c && p.historique)).find((p) => p !== undefined), vers = ONGLETS[o.genre];
+  const mesures = useMesures(o.id);
   return (
     <>
-      {courbe?.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire' ? <Consommation o={o} /> : <Mesures o={o} cles={(l.length ? l : o.points).slice(0, MESURES).map((p) => p.cle)} />}
+      {courbe?.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire' ? <Consommation o={o} plus={mesures} /> : <Mesures o={o} cles={(l.length ? l : o.points).slice(0, MESURES).map((p) => p.cle)} />}
       {courbe && !(courbe.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire') && <section><div className="titre"><h2>{nommer(courbe)}, 24 h</h2></div><Courbe points={[{ point: `${o.id}/${courbe.cle}`, nom: nommer(courbe), couleur: o.genre === 'solaire' ? '--m-solaire' : o.genre === 'batterie' ? '--m-batterie' : '--m-maison' }]} heures={24} libelle={`${nommer(courbe)}, ${o.court}`} libre={courbe.unite === '%'} format={courbe.unite === '%' ? pourcent : courbe.unite === 'W' ? puissance : (v) => ecrire(courbe, v)} axeY={courbe.unite === '%' ? pct : courbe.unite === 'W' ? watts : undefined} /></section>}
       {o.id === 'deye:relais' && <Pourquoi o={o} />}
       {vers && <Lien className="lien" vers={vers[1]}>Écran {vers[0]}<Icone nom="chevron-right" /></Lien>}

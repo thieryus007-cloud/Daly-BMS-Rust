@@ -48,7 +48,9 @@ export function vecu(jeu, { allumages, commandes }) {
     baisser: c => { const a = trouver(c); a.active = false; noter('alarme_resolue', a); if (a.acquittee) alarmes().splice(alarmes().indexOf(a), 1); compter(); },
   };
   commandes.push(
+    [/^\/api\/v1\/alerts\/silences$/, () => ['silences', () => { jeu.docs.alertes.resume.silences_actifs += 1; }, 0]],
     [/^\/api\/v1\/alerts\/etat\/(acquitter|sommeil)$/, ([, geste], corps) => {
+      if (corps.revenues) return ['revenues', () => { for (const x of alarmes().filter(y => !y.active)) alarmes().splice(alarmes().indexOf(x), 1); compter(); }, 0];
       const a = trouver(corps); if (!a) return null;
       return [`alarme:${corps.regle}:${corps.instance}`, () => {
         if (geste === 'acquitter') { a.acquittee = true; if (!a.active) alarmes().splice(alarmes().indexOf(a), 1); } else a.sommeil = { silence: ++silence, jusqu_ms: jeu.maintenant() + corps.duree_s * 1000, motif: corps.motif };

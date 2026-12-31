@@ -204,7 +204,7 @@ button.lien { min-height: 28px; }
 
 /* Liste des appareils : un tableau, qui devient des rangs sur un téléphone. */
 .filtres { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
-.saisie { min-height: 44px; border-radius: 12px; padding: 0 12px; background: var(--s-surface); color: var(--s-texte); border: 0; box-shadow: inset 0 0 0 1px var(--s-bordure); font: inherit; }
+.saisie { min-height: 44px; border-radius: 12px; padding: 0 12px; background: var(--s-surface); color: var(--s-texte); border: 0; box-shadow: inset 0 0 0 1px var(--s-bordure); font: inherit; } textarea.saisie { padding: 10px 12px; resize: vertical; }
 .recherche { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; max-width: 420px; } .recherche svg { color: var(--s-texte-attenue); } .recherche input { flex: 1; min-width: 0; border: 0; background: none; outline: none; min-height: 44px; } .recherche:focus-within { outline: 3px solid var(--s-accent); outline-offset: 2px; }
 .appareils { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; line-height: 20px; }
 .appareils thead th { text-align: left; font-size: 13px; font-weight: 600; color: var(--s-texte-attenue); padding: 0 12px 8px 0; } .appareils thead th:nth-child(1) { width: 32%; } .appareils thead th:nth-child(2) { width: 18%; } .appareils thead th:nth-child(4) { width: 16%; } .appareils thead th:nth-child(5) { width: 12%; }

@@ -141,6 +141,7 @@ impl Amont {
         let source = match r.amont {
             Service::Daly => Source::Daly,
             Service::HomeRules => Source::HomeRules,
+            Service::EnergyManager => Source::EnergyManager,
         };
         let url = format!("{}{}", self.bases[source as usize], r.chemin);
         let mut q = if r.methode == "PUT" { self.client.put(url) } else { self.client.post(url) };
@@ -156,7 +157,7 @@ impl Amont {
             return Ok(());
         }
         let j = rep.json::<Value>().await.unwrap_or(Value::Null);
-        let dit = ["erreur", "error", "message"].iter().find_map(|k| j[k].as_str()).map_or_else(|| format!("Refusé ({}).", code.as_u16()), |t| t.chars().take(160).collect());
+        let dit = ["erreur", "error", "message"].iter().find_map(|k| j[k].as_str()).or_else(|| j["errors"][0].as_str()).map_or_else(|| format!("Refusé ({}).", code.as_u16()), |t| t.chars().take(160).collect());
         Err(if code == StatusCode::GATEWAY_TIMEOUT { Echec::Silence(dit) } else { Echec::Refus(dit) })
     }
 

@@ -84,14 +84,14 @@ pub fn construire(a: &Amonts, c: &Config) -> Option<Value> {
         json!({
             "regle": x["regle"], "instance": x["instance"], "description": x["description"], "gravite": gravite(texte(x, "severite")),
             "origine": if x["origine"] == "bms" { "BMS" } else { "Mesures" }, "active": x["active"], "acquittee": x["acquittee"], "depuis": x["depuis_ms"],
-            "mesure": mesure(a, x), "sujet": registre.as_ref().map_or_else(|| texte(x, "etiquettes").to_string(), |r| sujet(x, r)),
+            "mesure": mesure(a, x), "valeur": x["valeur"].as_f64().map(super::centieme), "fois": x["non_acquittes"], "sujet": registre.as_ref().map_or_else(|| texte(x, "etiquettes").to_string(), |r| sujet(x, r)),
             "objet": registre.as_ref().and_then(|r| objet(x, r)).map(|o| o.id.clone()), "sommeil": x["sommeil"], "masquee_par": x["masquee_par"],
         })
     };
     let mut liste: Vec<Value> = a.liste("alertes", "/alarmes").iter().map(un).collect();
     liste.sort_by_key(|x| (rang(texte(x, "gravite")), std::cmp::Reverse(x["depuis"].as_i64())));
     Some(json!({
-        "resume": {"a_traiter": n("a_traiter"), "critiques_a_traiter": n("critiques_a_traiter"), "active_acquittee": n("active_acquittee"), "en_sommeil": n("en_sommeil"), "masquees": n("masquees")},
+        "resume": {"a_traiter": n("a_traiter"), "critiques_a_traiter": n("critiques_a_traiter"), "active_acquittee": n("active_acquittee"), "en_sommeil": n("en_sommeil"), "masquees": n("masquees"), "revenues": n("revenue_non_acquittee"), "silences": n("silences_actifs")},
         "liste": liste,
     }))
 }

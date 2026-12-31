@@ -1,3 +1,3 @@
-{"et112":[{"mqtt_index":7,"snapshot":{"power_w":2.7,"voltage_v":230,"current_a":0.013,"energy_import_wh":2191800,"timestamp":"2026-12-27T19:10:55.000Z"}},
-{"mqtt_index":8,"snapshot":{"power_w":566.7,"voltage_v":230.7,"current_a":3.209,"energy_import_wh":6369900,"timestamp":"2026-12-27T19:10:55.000Z"}},
-{"mqtt_index":9,"snapshot":{"power_w":59.3,"voltage_v":230,"current_a":0.286,"energy_import_wh":273200,"timestamp":"2026-12-27T19:10:55.000Z"}}]}
+{"et112":[{"mqtt_index":7,"snapshot":{"power_w":2.7,"voltage_v":230,"current_a":0.013,"energy_import_wh":2191800,"frequency_hz":50,"apparent_power_va":3,"power_factor":0.63,"energy_export_wh":0,"timestamp":"2026-12-27T19:10:55.000Z"}},
+{"mqtt_index":8,"snapshot":{"power_w":566.7,"voltage_v":230.7,"current_a":3.209,"energy_import_wh":6369900,"frequency_hz":50,"apparent_power_va":740.3,"power_factor":5.4,"energy_export_wh":-24100,"timestamp":"2026-12-27T19:10:55.000Z"}},
+{"mqtt_index":9,"snapshot":{"power_w":59.3,"voltage_v":230,"current_a":0.286,"energy_import_wh":273200,"frequency_hz":50,"apparent_power_va":65.8,"power_factor":0.63,"energy_export_wh":0,"timestamp":"2026-12-27T19:10:55.000Z"}}]}

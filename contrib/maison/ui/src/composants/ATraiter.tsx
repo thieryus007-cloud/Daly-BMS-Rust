@@ -14,6 +14,8 @@ export const GRAVITE: Record<Element['gravite'], [icone: string, couleur: string
 };
 const PROPRE: Partial<Record<Element['genre'], string>> = { injoignable: 'cloud-off', source: 'cloud-off', pile: 'battery-low', pause: 'hand' };
 const SOMMEILS = [[3600, '1 h'], [28800, '8 h'], [86400, '24 h']] as const;
+/** Durées d'une mise en sommeil avec motif, et d'une maintenance. */
+export const DUREES = [[1800, '30 min'], [3600, '1 h'], [14400, '4 h'], [28800, '8 h'], [86400, '24 h'], [259200, '3 jours'], [604800, '7 jours']] as const;
 const MONTRES = 3;
 
 /** Depuis quand, à droite d'une ligne. */
@@ -31,25 +33,36 @@ export function useFigee<T>(l: T): [T, { onPointerDown: () => void; onPointerUp:
   return [vue.current, { onPointerDown: () => setGeste(true), onPointerUp: fin, onPointerCancel: fin, onPointerLeave: fin }];
 }
 
-/** « Plus tard » : la durée se choisit sur la ligne. */
-export function PlusTard({ id, alarme }: { id: string; alarme: { regle: string; instance: string } }) {
-  const [ouvert, setOuvert] = useState(false), [c, envoyer] = useCommande(id, 'sommeil'), fige = useActives() !== 'oui' || c.etape === 'demande';
-  if (!ouvert && c.etape !== 'demande') return <button type="button" className="btn" disabled={fige} onClick={() => setOuvert(true)}>Plus tard</button>;
+/** « Plus tard » : la durée se choisit sur la ligne ; `complet` ajoute les autres durées et le motif (écran Alarmes). */
+export function PlusTard({ id, alarme, complet }: { id: string; alarme: { regle: string; instance: string }; complet?: boolean }) {
+  const [ouvert, setOuvert] = useState<'non' | 'court' | 'long'>('non'), [c, envoyer] = useCommande(id, 'sommeil'), fige = useActives() !== 'oui' || c.etape === 'demande';
+  const partir = (duree_s: number, motif?: string) => { envoyer({ ...alarme, duree_s, ...(motif && { motif }) }); setOuvert('non'); };
+  if (ouvert === 'non' && c.etape !== 'demande') return <button type="button" className="btn" disabled={fige} onClick={() => setOuvert('court')}>Plus tard</button>;
+  if (ouvert === 'long') {
+    return (
+      <form className="sommeil-l" aria-label="Mettre en sommeil" onSubmit={(e) => { e.preventDefault(); const d = new FormData(e.currentTarget); partir(Number(d.get('duree')), String(d.get('motif')).trim()); }}>
+        <Durees defaut={3600} /><input className="saisie" name="motif" aria-label="Motif" maxLength={200} autoComplete="off" autoFocus placeholder="Motif, par exemple « capteur en panne »" />
+        <div className="actions"><button type="submit" className="btn plein" disabled={fige}>Mettre en sommeil</button><button type="button" className="btn" onClick={() => setOuvert('non')}>Annuler</button></div>
+      </form>
+    );
+  }
   return (
     <span className="choix-libre" role="group" aria-label="Ne plus en parler pendant">
-      {SOMMEILS.map(([s, t]) => <button key={s} type="button" className="btn" disabled={fige} onClick={() => { envoyer({ ...alarme, duree_s: s }); setOuvert(false); }}>{t}</button>)}
-      <button type="button" className="btn nu" aria-label="Annuler" disabled={fige} onClick={() => setOuvert(false)}><Icone nom="x" /></button>
+      {SOMMEILS.map(([s, t]) => <button key={s} type="button" className="btn" disabled={fige} onClick={() => partir(s)}>{t}</button>)}
+      {complet && <button type="button" className="btn" disabled={fige} onClick={() => setOuvert('long')}>Autre…</button>}
+      <button type="button" className="btn nu" aria-label="Annuler" disabled={fige} onClick={() => setOuvert('non')}><Icone nom="x" /></button>
     </span>
   );
 }
+export const Durees = ({ defaut, id }: { defaut: number; id?: string }) => <select id={id} className="saisie" name="duree" aria-label={id ? undefined : 'Durée'} defaultValue={defaut}>{DUREES.map(([s, t]) => <option key={s} value={s}>{t}</option>)}</select>;
 export function Rate({ objet, cle }: { objet: string; cle: string }) {
   const [c] = useCommande(objet, cle);
   return c.etape === 'echec' ? <div className="petit defaut" role="alert">{c.message}</div> : null;
 }
 
-function Vu({ e, alarme }: { e: Element; alarme: { regle: string; instance: string } }) {
-  const [c, envoyer] = useCommande(e.id, 'acquitter');
-  return <button type="button" className={e.gravite === 'critique' ? 'btn plein' : 'btn'} disabled={useActives() !== 'oui' || c.etape === 'demande'} onClick={() => envoyer(alarme)}>J’ai vu</button>;
+export function Vu({ id, critique, alarme }: { id: string; critique?: boolean; alarme: { regle: string; instance: string } }) {
+  const [c, envoyer] = useCommande(id, 'acquitter');
+  return <button type="button" className={critique ? 'btn plein' : 'btn'} disabled={useActives() !== 'oui' || c.etape === 'demande'} onClick={() => envoyer(alarme)}>J’ai vu</button>;
 }
 /** Une unité suspendue sans fin revient à ses créneaux. */
 function Reprendre({ objet }: { objet: string }) {
@@ -76,8 +89,8 @@ export function Traiter({ e, plus }: { e: Element; plus?: ReactNode }) {
       <Depuis ts={e.depuis} />
       <div className="suite-item">
         <div className="actions">
-          {actives && e.alarme && e.actions.includes('acquitter') && <Vu e={e} alarme={e.alarme} />}
-          {actives && e.alarme && e.actions.includes('sommeil') && <PlusTard id={e.id} alarme={e.alarme} />}
+          {actives && e.alarme && e.actions.includes('acquitter') && <Vu id={e.id} critique={e.gravite === 'critique'} alarme={e.alarme} />}
+          {actives && e.alarme && e.actions.includes('sommeil') && <PlusTard id={e.id} alarme={e.alarme} complet={ici} />}
           {actives && e.objet && e.actions.includes('reprendre') && <Reprendre objet={e.objet} />}
           {e.objet && e.actions.includes('normal') && <Habituel objet={e.objet} />}
           {voir && !(e.alarme && !ici) && (livre(voir) ? <Lien className="btn" vers={voir}>Voir</Lien> : <a className="btn" href={pageExistante(voir)}>Voir</a>)}

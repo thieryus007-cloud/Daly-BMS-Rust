@@ -9,15 +9,14 @@ import { choisirTheme, useTheme } from '../theme';
 /** Pages actuelles : elles restent la référence pour configurer et diagnostiquer. */
 export const PAGES: [groupe: string, pages: [nom: string, adresse: string][]][] = [
   ['Énergie', [
-    ['Tableau de bord', ':8080/dashboard'], ['BMS', ':8080/dashboard/bms/1'], ['Compteurs', ':8080/dashboard/et112'], ['Prises Tasmota', ':8080/dashboard/tasmota'],
-    ['Commutateur', ':8080/dashboard/ats'], ['Synoptique', ':8080/dashboard/visualization'], ['Énergie prévue', ':8092/#/energie'],
+    ['Fiche d’un BMS', ':8080/dashboard/bms/1'], ['Commutateur', ':8080/dashboard/ats'], ['Synoptique', ':8080/dashboard/visualization'], ['Énergie prévue', ':8092/#/energie'],
   ]],
   ['Maison', [
     ['Climatisation Toshiba', ':8080/dashboard/toshiba'], ['Automatismes', ':8092/#/automatismes'], ['Appareils', ':8092/#/appareils'], ['Lieux', ':8092/#/appareils/lieux'],
     ['Registre', ':8092/#/appareils/registre'], ['Musique', ':8092/musique/'],
   ]],
   ['Diagnostic', [
-    ['Alertes', ':8080/dashboard/alerts'], ['Moniteur', ':8080/dashboard/monitor'], ['Matter', ':8080/dashboard/matter'], ['Bluetooth', ':8080/dashboard/ble'], ['Journal', ':8092/#/journal'],
+    ['Règles d’alerte', ':8080/dashboard/alerts'], ['Indicateurs d’alarmes', ':8080/dashboard/alerts#indicateurs'], ['Journal des alarmes', ':8080/dashboard/alerts#journal'], ['Moniteur', ':8080/dashboard/monitor'], ['Matter', ':8080/dashboard/matter'], ['Bluetooth', ':8080/dashboard/ble'], ['Journal', ':8092/#/journal'],
     ['Changements', ':8092/#/changements'], ['Console', ':8080/dashboard/console'], ['Journaux', ':8080/dashboard/logs'], ['Réglages', ':8080/dashboard/settings'], ['Grafana', ':3000'],
   ]],
 ];

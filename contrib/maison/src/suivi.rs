@@ -168,6 +168,7 @@ fn a_relire(objet: &str, prouvee: bool) -> &'static [&'static str] {
         (_, true) => &[],
         (Some("automatisme"), _) => &["automatismes"],
         (Some("alarme"), _) => &["alertes"],
+        (Some("lg"), _) => &["regles"],
         _ => &["valeurs"],
     }
 }

@@ -22,16 +22,17 @@ fn pack(id: u32, d: &Value, a: &Amonts, c: &Config, maintenant: i64) -> Value {
     let oui = |chemin: &str| d.pointer(chemin).and_then(Value::as_f64).map(|x| x != 0.0);
     // L'objet JSON est trié en texte (Cell1, Cell10, Cell11…) : on relit dans l'ordre des numéros.
     let cellules: Vec<_> = (1..=16).map(|n| nombre(&format!("/Voltages/Cell{n}"), millieme)).collect();
+    let equilibrees: Vec<_> = (1..=16).filter(|n| oui(&format!("/Balances/Cell{n}")) == Some(true)).collect();
     let ecart = nombre("/System/MaxCellVoltage", |x| x).zip(nombre("/System/MinCellVoltage", |x| x)).map(|(h, b)| ((h - b) * 1000.0).round());
     let (ts, perime) = vieux(&d["timestamp"], maintenant, AGE_MAX_MS);
     let alertes: Vec<_> = d["AlarmDetails"].as_array().into_iter().flatten().filter(|x| x["Level"].as_i64().unwrap_or(0) >= 1).map(|x| json!({"libelle": texte(x, "Label"), "niveau": x["Level"]})).collect();
     json!({
         "id": id, "nom": texte(d, "Name"), "court": c.maison.courts.get(&format!("bms:{id}")).cloned().unwrap_or_else(|| format!("Pack {id}")),
         "q": if perime || a.muette(Source::Daly) { "perimee" } else { "mesuree" }, "ts": ts,
-        "capacite_ah": nombre("/InstalledCapacity", dixieme), "reste_ah": nombre("/Capacity", dixieme), "soc_pct": nombre("/Soc", dixieme), "soh_pct": nombre("/Soh", dixieme),
+        "capacite_ah": nombre("/InstalledCapacity", dixieme), "reste_ah": nombre("/Capacity", dixieme), "reste_bms_ah": nombre("/BmsCapacity", dixieme).filter(|x| *x > 0.1), "soc_pct": nombre("/Soc", dixieme), "soh_pct": nombre("/Soh", dixieme),
         "tension_v": nombre("/Dc/Voltage", dixieme), "courant_a": nombre("/Dc/Current", dixieme), "puissance_w": nombre("/Dc/Power", f64::round), "cycles": nombre("/History/ChargeCycles", f64::round),
         "temp_min_c": nombre("/System/MinCellTemperature", dixieme), "temp_max_c": nombre("/System/MaxCellTemperature", dixieme), "temp_mos_c": nombre("/System/MOSTemperature", dixieme),
-        "cellules_v": cellules, "cellule_min": cellule(&d["System"]["MinVoltageCellId"]), "cellule_max": cellule(&d["System"]["MaxVoltageCellId"]), "ecart_mv": ecart,
+        "cellules_v": cellules, "cellules_equilibrees": equilibrees, "cellule_min": cellule(&d["System"]["MinVoltageCellId"]), "cellule_max": cellule(&d["System"]["MaxVoltageCellId"]), "ecart_mv": ecart,
         "equilibrage": oui("/Balancing"), "charge_autorisee": oui("/Io/AllowToCharge"), "decharge_autorisee": oui("/Io/AllowToDischarge"), "alertes": alertes,
     })
 }
@@ -73,11 +74,14 @@ mod tests {
         let mut vieux = a.json("bms2").unwrap().clone();
         vieux["Io"]["AllowToCharge"] = 0.into();
         vieux["Voltages"]["Cell16"] = Value::Null;
+        vieux["Balances"]["Cell10"] = 1.into();
+        vieux["Balances"]["Cell2"] = 1.into();
         a.docs.insert("bms2", Arc::new(super::super::Doc { json: vieux, ts: t }));
         a.docs.remove("bms3");
         let d = construire(&a, &c, t + 90_000).unwrap();
         let p = &d["packs"][1];
         assert_eq!((d["packs"].as_array().unwrap().len(), &p["q"], &p["charge_autorisee"], &p["cellules_v"][15]), (2, &json!("perimee"), &json!(false), &Value::Null));
+        assert_eq!((&p["cellules_equilibrees"], &d["packs"][0]["cellules_equilibrees"]), (&json!([2, 10]), &json!([])));
     }
 
     #[test]

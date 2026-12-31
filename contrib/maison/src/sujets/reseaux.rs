@@ -62,12 +62,16 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     });
     let rien = Value::Null;
     let ats = a.json("ats").map_or(&rien, |x| &x["data"]);
+    // cos φ : watts sur voltampères. La valeur brute des ET112 est fausse (5,4 sur celui de la maison).
+    let facteur = |s: &Value| s["power_w"].as_f64().zip(s["apparent_power_va"].as_f64()).filter(|(_, va)| *va > 0.0).map(|(w, va)| centieme((w / va).abs().min(1.0)));
+    let kwh = |wh: &Value| wh.as_f64().map(|x| dixieme(x.abs() / 1000.0));
     let nom = |id: String, defaut: &str| c.maison.courts.get(&id).cloned().unwrap_or_else(|| defaut.into());
     let compteurs: Vec<_> = a.liste("compteurs", "/et112").iter().filter_map(|x| {
         let (n, s) = (x["mqtt_index"].as_i64()?, &x["snapshot"]);
         Some(json!({
             "id": format!("et112:{n}"), "nom": nom(format!("et112:{n}"), &format!("Compteur {n}")), "puissance_w": nombre(&s["power_w"], f64::round), "tension_v": nombre(&s["voltage_v"], dixieme),
-            "courant_a": nombre(&s["current_a"], dixieme), "importee_kwh": s["energy_import_wh"].as_f64().map(|x| dixieme(x / 1000.0)), "q": qualite(&s["timestamp"]),
+            "courant_a": nombre(&s["current_a"], centieme), "importee_kwh": kwh(&s["energy_import_wh"]), "exportee_kwh": kwh(&s["energy_export_wh"]),
+            "frequence_hz": nombre(&s["frequency_hz"], dixieme), "apparente_va": nombre(&s["apparent_power_va"], f64::round), "facteur": facteur(s), "q": qualite(&s["timestamp"]),
         }))
     }).collect();
     let mut departs: Vec<(i64, Value)> = a.liste("departs", "/tasmota").iter().filter_map(|x| {
@@ -77,6 +81,8 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         Some((n, json!({
             "id": format!("tasmota:{n}"), "nom": affiche, "reseau": if texte(x, "network") == "AC-1" { 1 } else { 2 },
             "puissance_w": nombre(&s["power_w"], f64::round), "jour_kwh": nombre(&s["energy_today_kwh"], centieme), "ferme": s["power_on"], "q": qualite(&s["timestamp"]),
+            "tension_v": nombre(&s["voltage_v"], dixieme), "courant_a": nombre(&s["current_a"], centieme), "apparente_va": nombre(&s["apparent_power_va"], f64::round), "facteur": facteur(s),
+            "hier_kwh": nombre(&s["energy_yesterday_kwh"], centieme), "total_kwh": nombre(&s["energy_total_kwh"], dixieme),
         })))
     }).collect();
     departs.sort_by_key(|x| x.0);
@@ -84,7 +90,8 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     for (reseau, d) in [(1, multiplus), (2, rs)] {
         let mesures = departs.iter().filter(|(_, x)| x["reseau"] == reseau).filter_map(|(n, x)| Some(x["puissance_w"].as_f64()? * if *n == i64::from(c.maison.energie.deye) { -1.0 } else { 1.0 }));
         let reste = d["ac_output_power_w"].as_f64().map(|w| (w - mesures.sum::<f64>()).max(0.0).round());
-        departs.push((i64::MAX, json!({"id": format!("reste:{reseau}"), "nom": "Non mesuré", "reseau": reseau, "puissance_w": reste, "jour_kwh": null, "ferme": null, "q": if reste.is_some() { "estimee" } else { "absente" }})));
+        departs.push((i64::MAX, json!({"id": format!("reste:{reseau}"), "nom": "Non mesuré", "reseau": reseau, "puissance_w": reste, "jour_kwh": null, "ferme": null,
+            "tension_v": null, "courant_a": null, "apparente_va": null, "facteur": null, "hier_kwh": null, "total_kwh": null, "q": if reste.is_some() { "estimee" } else { "absente" }})));
     }
     let deye = a.json("regles").map_or(&rien, |x| &x["deye"]);
     let coupee = match (deye["on"].as_bool(), deye["mppt_full"].as_bool()) {
@@ -94,7 +101,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     };
     let canal = |nom: &str, cle: &str| {
         let x = &a.liste("shelly", "/shelly").first().unwrap_or(&rien)["snapshot"][cle];
-        json!({"nom": nom, "puissance_w": nombre(&x["power_w"], |w| w.abs().round()), "ferme": x["output"].as_bool()})
+        json!({"nom": nom, "puissance_w": nombre(&x["power_w"], |w| w.abs().round()), "ferme": x["output"].as_bool(), "tension_v": nombre(&x["voltage_v"], dixieme), "courant_a": nombre(&x["current_a"], centieme), "total_kwh": kwh(&x["energy_wh"])})
     };
     Some(json!({
         "ac1": onduleur("MultiPlus", multiplus, None), "ac2": onduleur("Inverter RS", rs, defaut(&rs["alarms"])),
@@ -130,6 +137,14 @@ mod tests {
         // Les deux onduleurs se partagent la maison : un départ non mesuré reste petit devant elle.
         assert!((d["ac1"]["puissance_w"].as_f64().unwrap() + d["ac2"]["puissance_w"].as_f64().unwrap() - 671.5).abs() < 30.0 && w("reste:2") < 30.0);
         assert_eq!((d["compteurs"].as_array().unwrap().len(), &d["micro"]["en_service"], &d["micro"]["coupee_par"], &d["micro"]["seuil_hz"]), (3, &json!(true), &Value::Null, &json!(51.0)));
+        // Mesures de la feuille d'un départ et d'un compteur ; le cos φ est toujours entre 0 et 1.
+        for (l, cles) in [("departs", ["tension_v", "courant_a", "apparente_va", "hier_kwh", "total_kwh"]), ("compteurs", ["tension_v", "frequence_hz", "apparente_va", "importee_kwh", "exportee_kwh"])] {
+            for x in d[l].as_array().unwrap().iter().filter(|x| !texte(x, "id").starts_with("reste:")) {
+                assert!(cles.iter().all(|k| x[*k].is_number()), "{x}");
+                assert!(x["facteur"].is_null() || (0.0..=1.0).contains(&x["facteur"].as_f64().unwrap()), "{x}");
+            }
+        }
+        assert!(d["micro"]["canaux"].as_array().unwrap().iter().all(|x| x["total_kwh"].is_number()));
         let mut modifier = |cle: &'static str, chemin: &str, v: Value| {
             let mut j = a.json(cle).unwrap().clone();
             *j.pointer_mut(chemin).unwrap() = v;

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Interrupteur } from '../../composants/Interrupteur';
 import { useActives, useCommande, usePoints, useSujet } from '../../crochets';
-import { puissance } from '../../format';
+import { apparente, compteurKwh, courantFin, energie, frequence, nombre, puissance, tensionPack } from '../../format';
 import type { Objet } from '../../types';
 import { Echec } from './Communs';
 import { Empeche } from './Lampe';
@@ -15,6 +15,19 @@ const COUPE: Record<string, string> = {
 };
 /** Relais qui se commandent d'ici ; aucun : le départ ne se coupe qu'au tableau. */
 export const relaisDe = (o: Objet): string[] => o.points.filter((p) => p.cle in RELAIS && p.actions.length > 0).map((p) => p.cle);
+
+/** Ce que mesurent un départ (Tongou), un compteur (ET112) ou les voies des DEYE, relu toutes les 5 s ; vide pour les autres appareils. */
+export function useMesures(id: string): (readonly [string, string])[] {
+  const r = useSujet('reseaux'), d = r?.departs.find((x) => x.id === id), c = r?.compteurs.find((x) => x.id === id), x = d ?? c;
+  if (r && id === 'shelly:1') return r.micro.canaux.flatMap((v) => [[v.nom, `${puissance(v.puissance_w)} · ${tensionPack(v.tension_v)} · ${courantFin(v.courant_a)}`], [`${v.nom}, depuis la pose`, compteurKwh(v.total_kwh)]] as const);
+  if (!x) return [];
+  return [
+    ...(d ? [['Hier', energie(d.hier_kwh)], ['Depuis la pose', compteurKwh(d.total_kwh)]] as const : []),
+    ...(c ? [['Énergie importée', compteurKwh(c.importee_kwh)], ['Énergie exportée', compteurKwh(c.exportee_kwh)]] as const : []),
+    ['Tension', tensionPack(x.tension_v)], ['Courant', courantFin(x.courant_a)], ...(c ? [['Fréquence', frequence(c.frequence_hz)] as const] : []),
+    ['Puissance apparente', apparente(x.apparente_va)], ['Facteur de puissance', nombre(x.facteur, 2)],
+  ];
+}
 
 /** Départ du tableau électrique (Tongou, voies du Shelly des DEYE) : couper demande toujours, et dit ce que cela arrête. */
 export function Depart({ o, joignable }: { o: Objet; joignable: boolean }) {

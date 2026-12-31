@@ -140,10 +140,11 @@ export interface Batteries {
 }
 export interface Pack {
   id: number; nom: string; court: string; q: Qualite; ts: Instant;
-  capacite_ah: Nombre; reste_ah: Nombre; soc_pct: Nombre; soh_pct: Nombre;
+  capacite_ah: Nombre; reste_ah: Nombre; reste_bms_ah: Nombre; soc_pct: Nombre; soh_pct: Nombre;
   tension_v: Nombre; courant_a: Nombre; puissance_w: Nombre; cycles: Nombre;
   temp_min_c: Nombre; temp_max_c: Nombre; temp_mos_c: Nombre;
   cellules_v: Nombre[]; cellule_min: Nombre; cellule_max: Nombre; ecart_mv: Nombre; // n° de cellule 1-16
+  cellules_equilibrees: number[];
   equilibrage: boolean | null; charge_autorisee: boolean | null; decharge_autorisee: boolean | null;
   alertes: { libelle: string; niveau: number }[];  // signalées par le BMS lui-même
 }
@@ -163,9 +164,9 @@ export interface Chargeur {
 export interface Reseaux {
   ac1: Onduleur; ac2: Onduleur;
   ats: { source: string | null; defaut: string | null; fermes: [boolean | null, boolean | null]; tensions_v: [Nombre, Nombre]; bascules: [Nombre, Nombre]; q: Qualite };
-  compteurs: { id: string; nom: string; puissance_w: Nombre; tension_v: Nombre; courant_a: Nombre; importee_kwh: Nombre; q: Qualite }[];
-  departs: { id: string; nom: string; reseau: 1 | 2; puissance_w: Nombre; jour_kwh: Nombre; ferme: boolean | null; q: Qualite }[];
-  micro: { en_service: boolean | null; coupee_par: string | null; frequence_hz: Nombre; seuil_hz: Nombre; canaux: { nom: string; puissance_w: Nombre; ferme: boolean | null }[] };
+  compteurs: { id: string; nom: string; puissance_w: Nombre; tension_v: Nombre; courant_a: Nombre; importee_kwh: Nombre; exportee_kwh: Nombre; frequence_hz: Nombre; apparente_va: Nombre; facteur: Nombre; q: Qualite }[];
+  departs: { id: string; nom: string; reseau: 1 | 2; puissance_w: Nombre; jour_kwh: Nombre; ferme: boolean | null; q: Qualite; tension_v: Nombre; courant_a: Nombre; apparente_va: Nombre; facteur: Nombre; hier_kwh: Nombre; total_kwh: Nombre }[];
+  micro: { en_service: boolean | null; coupee_par: string | null; frequence_hz: Nombre; seuil_hz: Nombre; canaux: { nom: string; puissance_w: Nombre; ferme: boolean | null; tension_v: Nombre; courant_a: Nombre; total_kwh: Nombre }[] };
 }
 export interface Onduleur { nom: string; puissance_w: Nombre; tension_v: Nombre; courant_a: Nombre; frequence_hz: Nombre; etat: string; defaut: string | null; q: Qualite }
 
@@ -208,13 +209,14 @@ export interface Eau {
 // ── Alarmes, automatismes, musique, accès, caméras, système ─────────────────────────────
 
 export interface Alarmes {
-  resume: { a_traiter: number; critiques_a_traiter: number; active_acquittee: number; en_sommeil: number; masquees: number };
+  resume: { a_traiter: number; critiques_a_traiter: number; active_acquittee: number; en_sommeil: number; masquees: number; revenues: number; silences: number };
   liste: Alarme[];
 }
 export interface Alarme {
   regle: string; instance: string; description: string; gravite: 'critique' | 'haute' | 'moyenne' | 'basse'; origine: string;
   active: boolean; acquittee: boolean; depuis: number;
   mesure: string | null;      // « 84 mV »
+  valeur: Nombre; fois: number; // valeur brute ; déclenchements pas encore vus
   sujet: string;              // ce qu'elle concerne : « Batterie 360 Ah », ou les étiquettes amont
   objet: string | null;       // appareil reconnu
   sommeil: { silence: number; jusqu_ms: number; motif: string } | null; masquee_par: string | null;

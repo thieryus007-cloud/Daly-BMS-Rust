@@ -3,7 +3,7 @@ import type { Alarme, ATraiter, Evenement } from '../../types';
 import { critiques, idAlarme, phraseAlarmes, ranger, terminees } from './calculs';
 
 const T = new Date(2026, 11, 27, 14).getTime();
-const a = (regle: string, plus: Partial<Alarme> = {}): Alarme => ({ regle, instance: '{}', description: regle, gravite: 'haute', origine: 'Mesures', active: true, acquittee: false, depuis: T, mesure: null, sujet: '', objet: null, sommeil: null, masquee_par: null, ...plus });
+const a = (regle: string, plus: Partial<Alarme> = {}): Alarme => ({ regle, instance: '{}', description: regle, gravite: 'haute', origine: 'Mesures', active: true, acquittee: false, depuis: T, mesure: null, valeur: null, fois: 0, sujet: '', objet: null, sommeil: null, masquee_par: null, ...plus });
 const e = (texte: string, ts: number, type = 'alarme_resolue', duree_ms: number | null = 60000) => ({ id: `${texte}${ts}`, ts, type, gravite: 'info', objet: null, texte, par: null, duree_ms }) as Evenement;
 
 test('chaque alarme a une place et une seule', () => {

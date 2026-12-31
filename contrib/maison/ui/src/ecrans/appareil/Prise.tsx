@@ -15,7 +15,7 @@ import { permis } from '../../presenter';
 import type { Objet } from '../../types';
 import { valeur } from '../energie/calculs';
 import { Automatismes, Echec, Partie } from './Communs';
-import { Depart, relaisDe } from './Depart';
+import { Depart, relaisDe, useMesures } from './Depart';
 import { Empeche } from './Lampe';
 import { ecrire } from './valeurs';
 
@@ -30,7 +30,7 @@ export function Consommation({ o, plus = [] }: { o: Objet; plus?: (readonly [str
   const lire = usePoints(o.id, ['power_w', 'energie_jour_kwh']), minute = useMaintenant(60000), auj = cleJour(minute), cle = cleEnergie(o), [periode, setPeriode] = useState<'jour' | 'semaine'>('jour');
   const cles = useMemo(() => Array.from({ length: 8 }, (_, i) => cleJour(minuit(minute, i - 7))), [auj]), lu = useJours(cles[0], auj), jours = useMemo(() => cles.map((c) => lu.donnees?.jours.find((j) => j.jour === c && cle !== null && valeur(j, cle) !== null)), [lu.donnees, cles, cle]);
   const w = lire('power_w'), propre = lire('energie_jour_kwh')?.v, n = (v: unknown) => (typeof v === 'number' ? v : null), points = useMemo(() => [{ point: `${o.id}/power_w`, nom: 'Puissance', couleur: couleurDe(o), aire: true }], [o.id]);
-  const du = (i: number) => (cle && jours[i] ? valeur(jours[i], cle) : null), liste = [['Aujourd’hui', energie(cle ? du(7) : n(propre))] as const, cle ? (['Hier', energie(du(6))] as const) : null, ...plus];
+  const du = (i: number) => (cle && jours[i] ? valeur(jours[i], cle) : null), liste = [cle || propre !== undefined ? (['Aujourd’hui', energie(cle ? du(7) : n(propre))] as const) : null, cle ? (['Hier', energie(du(6))] as const) : null, ...plus];
   return (
     <>
       <div className="col" style={{ gap: 6 }}><div className="ligne" style={{ alignItems: 'baseline' }}><span className="grand tab">{puissance(w?.d ? n(w.v) : null)}</span><span className="att">maintenant</span></div><Paires liste={liste} /></div>
@@ -44,8 +44,8 @@ export function Consommation({ o, plus = [] }: { o: Objet; plus?: (readonly [str
 
 export function Prise({ o, joignable }: { o: Objet; joignable: boolean }) {
   const lire = usePoints(o.id, ['on', 'relais', 'canal1_relais', 'canal2_relais', 'power_w', 'current_a', 'voltage_v']), actives = useActives(), w = lire('power_w')?.v, [marche] = useCommande(o.id, 'on');
-  const a = permis(o, lire, { actives, marche, niveau: { etape: 'repos' } }), { basculer, fenetre } = useBascule(o, typeof w === 'number' ? w : null), tableau = !o.points.some((p) => p.cle === 'on'), relais = relaisDe(o);
-  const def = (c: string) => o.points.find((p) => p.cle === c), plus = ['voltage_v', 'current_a', 'relais', 'canal1_relais', 'canal2_relais'].filter((c) => !relais.includes(c)).flatMap((c) => { const d = def(c); return d ? [[c === 'voltage_v' ? 'Tension' : c === 'current_a' ? 'Courant' : c === 'relais' ? 'Disjoncteur' : `Voie ${c[5]}`, ecrire(d, lire(c)?.v)] as const] : []; });
+  const a = permis(o, lire, { actives, marche, niveau: { etape: 'repos' } }), { basculer, fenetre } = useBascule(o, typeof w === 'number' ? w : null), tableau = !o.points.some((p) => p.cle === 'on'), relais = relaisDe(o), mesures = useMesures(o.id);
+  const def = (c: string) => o.points.find((p) => p.cle === c), plus = ['voltage_v', 'current_a', 'relais', 'canal1_relais', 'canal2_relais'].filter((c) => !relais.includes(c) && !(mesures.length && /_[av]$/.test(c))).flatMap((c) => { const d = def(c); return d ? [[c === 'voltage_v' ? 'Tension' : c === 'current_a' ? 'Courant' : c === 'relais' ? 'Disjoncteur' : `Voie ${c[5]}`, ecrire(d, lire(c)?.v)] as const] : []; });
   return (
     <>
       {o.protege ? <div className="note"><Icone nom="lock" />Reste toujours alimenté : se coupe à la prise elle-même.</div> : relais.length ? <Depart o={o} joignable={joignable} /> : tableau ? <div className="note"><Icone nom="info" />Se commande au tableau électrique.</div> : (
@@ -55,7 +55,7 @@ export function Prise({ o, joignable }: { o: Objet; joignable: boolean }) {
         </div>
       )}
       {!tableau && !o.protege && <Pourquoi o={o} relire={lire('on')?.ts ?? 0} />}
-      <Consommation o={o} plus={plus} />
+      <Consommation o={o} plus={[...mesures, ...plus]} />
       {o.id === 'matter:3' && <Linge />}
       <Automatismes objet={o.id} />
       {fenetre}
