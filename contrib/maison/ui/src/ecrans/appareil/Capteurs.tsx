@@ -38,7 +38,7 @@ export function Mesure({ o }: { o: Objet }) {
   const mesures = useMesures(o.id);
   return (
     <>
-      {courbe?.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire' ? <Consommation o={o} plus={mesures} /> : <Mesures o={o} cles={(l.length ? l : o.points).slice(0, MESURES).map((p) => p.cle)} />}
+      {courbe?.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire' ? <Consommation o={o} plus={mesures} /> : <><Mesures o={o} cles={(l.length ? l : o.points).filter((p) => !(mesures.length && /^(voltage_v|current_a|frequence_hz)$/.test(p.cle))).slice(0, MESURES).map((p) => p.cle)} />{mesures.length > 0 && <Paires liste={mesures} />}</>}
       {courbe && !(courbe.cle === 'power_w' && o.genre !== 'batterie' && o.genre !== 'solaire') && <section><div className="titre"><h2>{nommer(courbe)}, 24 h</h2></div><Courbe points={[{ point: `${o.id}/${courbe.cle}`, nom: nommer(courbe), couleur: o.genre === 'solaire' ? '--m-solaire' : o.genre === 'batterie' ? '--m-batterie' : '--m-maison' }]} heures={24} libelle={`${nommer(courbe)}, ${o.court}`} libre={courbe.unite === '%'} format={courbe.unite === '%' ? pourcent : courbe.unite === 'W' ? puissance : (v) => ecrire(courbe, v)} axeY={courbe.unite === '%' ? pct : courbe.unite === 'W' ? watts : undefined} /></section>}
       {o.id === 'deye:relais' && <Pourquoi o={o} />}
       {vers && <Lien className="lien" vers={vers[1]}>Écran {vers[0]}<Icone nom="chevron-right" /></Lien>}

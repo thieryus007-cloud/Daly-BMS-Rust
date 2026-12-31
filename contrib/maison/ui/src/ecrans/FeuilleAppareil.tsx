@@ -4,7 +4,7 @@ import { Silhouette } from '../composants/Silhouette';
 import { Vide } from '../composants/Vide';
 import { useMaintenant, usePoints, useSujet } from '../crochets';
 import { ABSENT, heure } from '../format';
-import { couleurLampe, LUS, presenter } from '../presenter';
+import { couleurLampe, estDate, LUS, presenter } from '../presenter';
 import { Lien, remplacer, useRoute } from '../routes';
 import type { Genre, Objet, Registre } from '../types';
 import { Bouton, Climat, Mesure, Mouvement, Presence } from './appareil/Capteurs';
@@ -36,7 +36,7 @@ const DEPUIS: Partial<Record<Genre, [oui: string, non: string]>> = { lampe: ['al
 function Contenu({ o, r, fermer }: { o: Objet; r: Registre; fermer: () => void }) {
   const lire = usePoints(o.id, o.points.map((p) => p.cle)), maintenant = useMaintenant(10000), v = LUS[o.genre].map(lire).find((x) => x !== undefined), arrive = o.points.some((p) => lire(p.cle));
   const p = presenter(o, lire, maintenant), mots = DEPUIS[o.genre], Corps = CORPS[o.genre] ?? Mesure;
-  const etat = !arrive && o.points.length ? '' : v?.d && mots && typeof v.v === 'boolean' && v.q !== 'perimee' ? `${mots[v.v ? 0 : 1]} depuis ${heure(v.ts, maintenant)}` : p.etat === ABSENT ? '' : minuscule(p.etat);
+  const etat = !arrive && o.points.length ? '' : v?.d && mots && typeof v.v === 'boolean' && v.q !== 'perimee' ? `${mots[v.v ? 0 : 1]}${estDate(o) ? ` depuis ${heure(v.ts, maintenant)}` : ''}` : p.etat === ABSENT ? '' : minuscule(p.etat);
   return (
     <Feuille icone={p.icone} lueur={o.genre === 'lampe' && p.classes.includes('marche') ? `rgb(${couleurLampe(lire) ?? 'var(--m-lueur)'})` : undefined} titre={o.court} sous={[lieuDe(o, r), etat].filter(Boolean).join(' · ')} surFermeture={fermer}>
       {!o.points.length ? <Vide icone="cloud-off" texte="Cet appareil est inscrit, mais il n’a encore rien envoyé." /> : arrive ? <Corps o={o} joignable={!!v?.d} /> : <Silhouette hauteur={260} />}

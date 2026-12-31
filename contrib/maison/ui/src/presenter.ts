@@ -13,6 +13,8 @@ const SANS: Pilotage = { actives: 'non', marche: REPOS, niveau: REPOS };
 /** Ce que la tuile permet : `marche` et `niveau` disent la valeur voulue pendant la demande, la valeur relue sinon. */
 export interface Permis { marche: boolean; niveau: number | null; desactive: boolean; reessayer: string | null }
 
+/** Les départs du tableau répètent leur état à chaque relevé : son heure n'est pas celle d'un changement. */
+export const estDate = (o: Objet) => !/^(tasmota|shelly):/.test(o.id);
 /** Points lus par genre ; le premier qui existe dit la qualité de la tuile. */
 export const LUS: Record<Genre, string[]> = {
   lampe: ['on', 'brightness_pct', 'color_temp_k', 'color_mode', 'hue_deg', 'saturation_pct'], prise: ['on', 'relais', 'power_w'], presence: ['occupied', 'people'], climat: ['temperature_c', 'humidity_pct'],

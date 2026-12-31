@@ -39,6 +39,10 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/usages-departs.png`, fullPage: true });
   await page.locator('::-p-xpath(//button[contains(@class,"paire")][contains(.,"Général")])').click(); for (const t of ['Hier', 'Depuis la pose', '161,1 kWh', 'Tension', '231,0 V', 'Courant', '0,72 A', '166 VA', 'Facteur de puissance']) await texte(page, t);
   assert.match(page.url(), /appareil=tasmota%3A3$/); if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/depart-mesures.png` });
+  // Un départ répète son état à chaque relevé : aucune heure de mise en marche n'est annoncée.
+  await page.goto(`${service.base}/energie/usages?appareil=tasmota:3`); await texte(page, 'Depuis la pose'); assert.ok(!/en marche depuis/.test(await page.$eval('.feuille', f => f.innerText)));
+  await page.goto(`${service.base}/energie/usages?appareil=et112:7`); for (const t of ['Énergie importée', 'Fréquence', '50,0 Hz', 'Puissance apparente', 'Facteur de puissance']) await texte(page, t);
+  assert.equal((await page.$eval('.feuille', f => f.innerText)).match(/Tension/g).length, 1);
   await page.goto(`${service.base}/energie/usages?appareil=et112:8`); for (const t of ['Énergie importée', '6 369,9 kWh', 'Énergie exportée', '24,1 kWh', '50,0 Hz', 'Puissance apparente', 'Facteur de puissance']) await texte(page, t);
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /5,4\d?\s/, 'le cos φ brut des ET112 est faux : il ne se montre pas');
 

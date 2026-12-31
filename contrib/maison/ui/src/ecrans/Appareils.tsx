@@ -10,7 +10,7 @@ import { Vide } from '../composants/Vide';
 import { useMaintenant, useSujet, useValeurs } from '../crochets';
 import { heure, pourcent } from '../format';
 import { useListe } from '../preferences';
-import { couleurLampe, LUS, presenter } from '../presenter';
+import { couleurLampe, estDate, LUS, presenter } from '../presenter';
 import { Lien, remplacer, useRoute } from '../routes';
 import { filtrer, GENRES, groupes, lus, phrase, rangees, type LirePoint, type Rangee, type Vue } from './appareils/calculs';
 
@@ -62,7 +62,7 @@ function Une({ g: { o, zone, pile, joignable }, lire, maintenant, vue, surOubli 
       <th scope="row"><span className={`ronde ${p.classes}`} style={{ '--g': p.lueur ? `rgb(${couleurLampe(point) ?? 'var(--m-lueur)'})` : p.couleur && `var(${p.couleur})` } as React.CSSProperties}><Icone nom={p.icone} /></span><span className="col" style={{ gap: 0 }}><Lien className="etire coupe-txt" vers={vers(o.id)}>{o.court}</Lien><span className="petit att coupe-txt id">{o.id.startsWith('ble:') ? 'Capteur Bluetooth' : o.id}</span></span></th>
       <td className="ou">{zone?.nom ?? 'Sans lieu'}</td>
       <td className={joignable ? 'etat' : 'etat att'}>{p.etat}{!joignable && o.intermittent && vue === 'injoignables' && <> · Habituel</>}{surOubli && <button type="button" className="lien" onClick={surOubli}>Ne plus considérer comme habituel</button>}</td>
-      <td className="quand att tab">{ts ? heure(ts, maintenant) : ''}</td>
+      <td className="quand att tab">{ts && estDate(o) ? heure(ts, maintenant) : ''}</td>
       <td className="pile-c">{pile !== null && (vue === 'piles' ? <span className={basse ? 'ligne fort' : 'ligne'}><Charge pct={pile} nom={`de la pile, ${o.court}`} /><span className="tab">{pourcent(pile)}</span></span> : <span className={basse ? 'tab fort' : 'tab'}>{pourcent(pile)}</span>)}</td>
     </tr>
   );

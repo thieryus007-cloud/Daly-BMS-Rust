@@ -55,6 +55,7 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 
 - La feuille s'ouvre par l'adresse (`?appareil=matter:2`), par-dessus n'importe quel écran.
 - « Depuis » : `ts` du point principal (`on`, `power`, `occupied`), l'heure du changement et non du dernier message.
+  Les départs du tableau répètent leur état à chaque relevé : ni « depuis », ni « Dernier changement ».
 - « Aujourd’hui » d'un état s'appelle « Historique », avec le choix « Aujourd’hui » ou « 7 jours ».
 - Un objet inconnu : « Cet appareil n’est plus dans la maison. »
 - La feuille se ferme par la croix, Échap, l'appui à côté, le geste vers le bas et « retour ».
@@ -68,13 +69,13 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 | lampe | ecrans/05-lumieres.md § 4 |
 | prise | puissance en grand, énergie du jour, courant, tension ; courbe ; lave-linge : « Dernier cycle : 20:10, 1 h 20 » (dernier bloc du ruban) et le prochain départ conseillé ; bouilloire : réglages du programme |
 | prise protégée | mêmes valeurs ; « Reste toujours alimenté : se coupe à la prise elle-même. » |
-| départ du tableau (Tongou, Shelly des DEYE) | puissance, énergie du jour ; un interrupteur par relais que home-rules pilote. Couper ouvre toujours une fenêtre : puissance en ce moment, ce qui s’arrête, et le bouton du tableau si le Pi5 ou la box en dépend ; remettre en marche part aussitôt. Deux voies pour les DEYE ; quand la règle les tient coupés, l’écran le dit. Pas de bascule depuis une tuile. Sans propriétaire home-rules : « Se commande au tableau électrique. » |
+| départ du tableau (Tongou, Shelly des DEYE) | puissance, énergie du jour, d'hier et depuis la pose, tension, courant, puissance apparente, facteur de puissance ; un interrupteur par relais que home-rules pilote. Couper ouvre toujours une fenêtre : puissance en ce moment, ce qui s’arrête, et le bouton du tableau si le Pi5 ou la box en dépend ; remettre en marche part aussitôt. Deux voies pour les DEYE ; quand la règle les tient coupés, l’écran le dit. Pas de bascule depuis une tuile. Sans propriétaire home-rules : « Se commande au tableau électrique. » |
 | présence | « Quelqu’un », depuis ; bandes 7 jours ; éclairement ; pile |
 | climat | température, humidité, pression ; deux courbes |
 | mouvement | dernier mouvement ; bande ; température du boîtier dans les détails ; pile |
 | bouton | pile, automatismes liés ; derniers gestes au lot 5 |
 | clim | ecrans/04-confort.md § 3 |
-| eau | ecrans/04-confort.md § 4, courbe de la cuve |
+| eau | ecrans/04-confort.md § 4, mode choisi à la main, courbe de la cuve |
 | enceinte | ecrans/08-musique.md § 2 |
 | batterie, solaire, énergie | huit mesures au plus, les plus lues d'abord ; courbe 24 h ; lien vers l'onglet Énergie |
 
