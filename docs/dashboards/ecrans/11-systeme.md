@@ -102,7 +102,7 @@ donc pas de les télécharger. Le résultat vient de `/var/lib/santuario-sauvega
 (`[commandes] actives = false`) : 403. Une sauvegarde déjà en cours : 409. Dossiers réglables sous `[sauvegardes]`
 (`copies = ""` retire la carte).
 
-Restaurer se fait sur le Pi5, jamais d'ici : `docs/deploiement-exploitation.md` § 11.7.
+Restaurer se fait sur le Pi5, jamais d'ici : `docs/deploiement-exploitation.md`, « Sauvegardes du Pi5 et restauration ».
 
 ---
 
