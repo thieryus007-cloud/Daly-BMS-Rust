@@ -46,7 +46,11 @@ pub struct ChannelControlPayload {
     pub state: String, // "on" ou "off"
 }
 
-/// POST /api/v1/shelly/:id/channel/:ch/control
+/// POST /api/v1/shelly/:id/channel/:ch/control — `{"state": "on" | "off"}`
+///
+/// L'ordre part au Shelly, puis la demande est publiée, retenue, sur
+/// `santuario/shelly/<id>/ch<ch>/demande` : energy-manager, qui commande les voies des DEYE, tient un
+/// arrêt jusqu'à la demande contraire et garde sa coupure si la marche est demandée.
 pub async fn control_shelly_channel(
     State(state): State<AppState>,
     Path((id_str, ch_str)): Path<(String, String)>,
@@ -64,7 +68,7 @@ pub async fn control_shelly_channel(
         .find(|d| d.id == id)
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let on = matches!(payload.state.to_lowercase().as_str(), "on" | "1" | "true");
+    let on = super::tasmota::marche(&payload.state).ok_or(StatusCode::BAD_REQUEST)?;
     let shelly_id = device.shelly_id.clone();
     let rpc_topic = format!("{}/rpc", shelly_id);
 
@@ -93,9 +97,14 @@ pub async fn control_shelly_channel(
     });
 
     let payload_str = rpc_payload.to_string();
+    let demande_topic = format!("santuario/shelly/{id}/ch{ch}/demande");
+    let demande = serde_json::json!({ "shelly_id": shelly_id, "voie": ch, "on": on }).to_string();
     tokio::spawn(async move {
-        if let Err(e) = client.publish(&rpc_topic, QoS::AtLeastOnce, false, payload_str.as_bytes()).await {
-            tracing::warn!("Shelly RPC publish failed on {rpc_topic}: {e}");
+        // Dans cet ordre : la réponse d'energy-manager à la demande arrive après l'ordre direct.
+        for (topic, retenu, texte) in [(&rpc_topic, false, &payload_str), (&demande_topic, true, &demande)] {
+            if let Err(e) = client.publish(topic, QoS::AtLeastOnce, retenu, texte.as_bytes()).await {
+                tracing::warn!("Shelly : publication refusée sur {topic} : {e}");
+            }
         }
     });
 

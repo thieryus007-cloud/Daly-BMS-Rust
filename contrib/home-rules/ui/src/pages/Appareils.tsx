@@ -30,7 +30,7 @@ import { BadgeQualite, libelle, texteValeurPoint } from '../composants/Qualite';
 import { SelecteurLieu } from '../composants/SelecteurLieu';
 import { nomLieu, useCatalogue } from '../contexte';
 import { resumeEtat } from '../etat';
-import { COULEUR_ETAT, duree, genre, GENRES, texteValeur } from '../outils';
+import { COULEUR_ETAT, duree, estDepart, genre, GENRES, texteValeur } from '../outils';
 import type { FicheAut, Lieux, Objet, PointSocle, ValeurSocle } from '../types';
 import { definitif, PageLieux, provisoire } from './Lieux';
 import { PageRegistre } from './Registre';
@@ -99,7 +99,7 @@ const Fiche: React.FC<{ o: Objet; auts: FicheAut[] }> = ({ o, auts }) => {
   const [enCours, setEnCours] = useState(false);
   const points = usePoints(o);
   // Prise que home-rules peut couper : délestage et marche sur surplus solaire (pré-liste).
-  const prisePilotable = o.genre === 'prise' && o.commandable && !o.protege;
+  const prisePilotable = o.genre === 'prise' && o.commandable && !o.protege && !estDepart(o.id);
   const nonEssAvant = !!lieux.non_essentiels?.includes(o.id);
   const [nonEss, setNonEss] = useState(nonEssAvant);
 
@@ -395,7 +395,7 @@ const ListeAppareils: React.FC<{ appareil?: string }> = ({ appareil }) => {
         Chaque appareil vient d’une passerelle (Matter, BLE) ou d’un sujet MQTT décrit dans la configuration
         (énergie, chauffe-eau, climatiseurs : lecture seule). Ses <b>composants</b> sont les valeurs qu’il publie ;
         son <b>nom</b> et son <b>lieu</b> se choisissent dans sa fiche (clic sur la ligne). Seuls les appareils{' '}
-        <b>commandables</b> (lampes et prises autorisées dans la page Matter, enceinte) reçoivent des
+        <b>commandables</b> (lampes et prises autorisées dans la page Matter, départs du tableau, enceinte) reçoivent des
         commandes ; les appareils <b>protégés</b> ne sont jamais éteints par un automatisme.
       </Typography.Paragraph>
       {sansLieu > 0 && (

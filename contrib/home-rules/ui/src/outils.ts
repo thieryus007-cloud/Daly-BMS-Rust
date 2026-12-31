@@ -124,9 +124,13 @@ export const GENRES: Record<string, { nom: string; icone: string }> = {
 
 export const genre = (g: string) => GENRES[g] ?? { nom: g, icone: '•' };
 
+/** Départ du tableau électrique (Tongou, voies du Shelly) : jamais visé par une action de zone. */
+export const estDepart = (id?: string): boolean => /^(tasmota|shelly):/.test(id ?? '');
+
 /** Actions admises par le service pour un genre d'objet (garde-fous de runtime.rs). */
-export function actionsPour(o?: Pick<Objet, 'genre' | 'genres'>): string[] {
+export function actionsPour(o?: Pick<Objet, 'genre' | 'genres'> & { id?: string }): string[] {
   if (!o) return ACTIONS;
+  if (estDepart(o.id)) return ['on', 'off'];
   const g = [o.genre, ...(o.genres ?? [])];
   if (g.includes('enceinte')) return ACTIONS_MUSIQUE;
   if (g.includes('lampe')) return ACTIONS;

@@ -77,6 +77,15 @@ pub struct ControlResponse {
     pub command: String,
 }
 
+/// État demandé ; `None` : ni marche ni arrêt. Un mot inconnu ne doit jamais couper un départ.
+pub(super) fn marche(s: &str) -> Option<bool> {
+    match s.trim().to_lowercase().as_str() {
+        "on" | "1" | "true" => Some(true),
+        "off" | "0" | "false" => Some(false),
+        _ => None,
+    }
+}
+
 /// POST /api/v1/tasmota/:id/control — contrôler l'état du relais (on/off)
 pub async fn control_tasmota(
     State(state): State<AppState>,
@@ -95,7 +104,7 @@ pub async fn control_tasmota(
         .ok_or(StatusCode::NOT_FOUND)?;
 
     // Parser l'état désiré
-    let power_on = matches!(payload.state.to_lowercase().as_str(), "on" | "1" | "true");
+    let power_on = marche(&payload.state).ok_or(StatusCode::BAD_REQUEST)?;
     let cmd = if power_on { "ON" } else { "OFF" };
 
     // Créer un client MQTT temporaire pour envoyer la commande
@@ -139,4 +148,16 @@ pub async fn control_tasmota(
         state: power_on,
         command: format!("{}:{}", mqtt_topic, cmd),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::marche;
+
+    #[test]
+    fn un_mot_inconnu_ne_coupe_rien() {
+        assert_eq!(["on", "ON", "1", "true"].map(marche), [Some(true); 4]);
+        assert_eq!(["off", " Off ", "0", "false"].map(marche), [Some(false); 4]);
+        assert_eq!(["toggle", "", "arret"].map(marche), [None; 3]);
+    }
 }

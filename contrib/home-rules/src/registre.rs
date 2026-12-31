@@ -618,6 +618,10 @@ impl Contexte<'_> {
                                 etiquettes.insert(0, role.into());
                             }
                             commande = Some(Commande { proprietaire: Service::EnergyManager, protege, actions: vec![] });
+                        } else if commandable && crate::objets::est_depart(&o.id) && matches!(cle.as_str(), "relais" | "canal1_relais" | "canal2_relais") {
+                            etiquettes.retain(|e| e != "sensor");
+                            etiquettes.insert(0, "cmd".into());
+                            commande = Some(Commande { proprietaire: Service::HomeRules, protege, actions: vec!["on".into(), "off".into()] });
                         }
                         source.sujet = Some(sujet);
                         source.pointeur = pointeur.filter(|p| p.starts_with('/'));
@@ -830,7 +834,7 @@ mod tests {
 dossier = "/tmp/hr"
 
 [controle]
-proprietaire = ["matter:2", "matter:8"]
+proprietaire = ["matter:2", "matter:8", "shelly:1"]
 proteges = ["matter:8"]
 
 [[objets_mqtt]]
@@ -885,6 +889,7 @@ genre = "prise"
 [objets_mqtt.valeurs]
 power_w = "santuario/shelly/1/power"
 canal2_power_w = "santuario/shelly/1/ch1/power"
+canal2_relais = "santuario/shelly/1/ch1/state"
 canal2_energie_kwh = "santuario/shelly/1/ch1/energy"
 
 [[objets_mqtt]]
@@ -938,7 +943,7 @@ instances = [273, 288]
             objet("bms:1", "mqtt", "batterie", true, json!({"soc_pct": 93.4, "cellule_max_v": 3.322, "alarmes": {"LowSoc": 0}})),
             objet("et112:8", "mqtt", "energie", true, json!({"power_w": 573.4, "energie_import_kwh": 6299.2})),
             objet("energie:bilan", "mqtt", "energie", true, json!({"maison_w": 615.2, "rendement_jour_kwh": 24.59})),
-            objet("shelly:1", "mqtt", "prise", true, json!({"power_w": 0.0, "canal2_power_w": 0.0, "canal2_energie_kwh": 30.65})),
+            objet("shelly:1", "mqtt", "prise", true, json!({"power_w": 0.0, "canal2_power_w": 0.0, "canal2_relais": 1, "canal2_energie_kwh": 30.65})),
         ] {
             c.insert(o.id.clone(), o);
         }
@@ -1044,6 +1049,9 @@ instances = [273, 288]
         assert_eq!(serie("shelly:1/power_w"), "shelly_power_w{id=\"1\"}");
         assert_eq!(serie("shelly:1/canal2_power_w"), "shelly_channel_power_w{id=\"1\",channel=\"1\"}");
         assert_eq!(serie("shelly:1/canal2_energie_kwh"), "shelly_energy_wh{id=\"1\",channel=\"1\"} / 1000");
+        let voie = r.point("shelly:1/canal2_relais").expect("voie 2");
+        let c = voie.commande.as_ref().expect("départ de la liste « proprietaire »");
+        assert_eq!((c.proprietaire, c.actions.clone(), voie.etiquettes[0].as_str()), (Service::HomeRules, vec!["on".to_string(), "off".to_string()], "cmd"));
         let canal = r.point("shelly:1/canal2_power_w").expect("canal 2");
         assert_eq!((canal.nom.as_str(), canal.unite, canal.source.service), ("shelly:1 · Puissance du canal 2", Some(Unite::Watt), Service::DalyBmsServer));
         let alarmes = r.point("bms:1/alarmes").expect("alarmes");

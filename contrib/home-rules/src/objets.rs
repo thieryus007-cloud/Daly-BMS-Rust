@@ -71,6 +71,12 @@ impl Objet {
     }
 }
 
+/// Départ du tableau électrique (Tongou, voies du Shelly des DEYE), commandé par daly-bms-server.
+/// Il ne se coupe que nommé dans une action, jamais par une action de zone.
+pub fn est_depart(id: &str) -> bool {
+    id.starts_with("tasmota:") || id.starts_with("shelly:")
+}
+
 fn genre_matter(kind: &str) -> &'static str {
     match kind {
         "light" => "lampe",

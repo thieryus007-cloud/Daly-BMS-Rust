@@ -1,5 +1,5 @@
-//! Exécution des commandes validées : API locale de `matter-gateway` pour Matter, bot Telegram
-//! pour les notifications.
+//! Exécution des commandes validées : API locale de `matter-gateway` pour Matter, de
+//! `daly-bms-server` pour les départs du tableau, bot Telegram pour les notifications.
 
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ pub struct Executeur {
     http: reqwest::Client,
     passerelle: String,
     musique: String,
+    daly: String,
     telegram: Option<SecretTelegram>,
 }
 
@@ -39,6 +40,7 @@ impl Executeur {
             http: reqwest::Client::builder().timeout(Duration::from_secs(8)).build()?,
             passerelle: config.matter.passerelle.trim_end_matches('/').to_string(),
             musique: config.socle.musique.trim_end_matches('/').to_string(),
+            daly: config.socle.historique.trim_end_matches('/').to_string(),
             telegram,
         })
     }
@@ -61,6 +63,23 @@ impl Executeur {
         })
     }
 
+    /// Chemins de daly-bms-server pour un départ : le disjoncteur, ou les voies du Shelly
+    /// (`valeur` : 1 ou 2 ; absente : les deux).
+    pub fn chemins_depart(objet: &str, valeur: &Value) -> Result<Vec<String>, String> {
+        let numero = |id: &str| id.parse::<u8>().map_err(|_| format!("{objet} : numéro de départ illisible"));
+        if let Some(id) = objet.strip_prefix("tasmota:") {
+            return Ok(vec![format!("/api/v1/tasmota/{}/control", numero(id)?)]);
+        }
+        let id = numero(objet.strip_prefix("shelly:").unwrap_or(""))?;
+        let voies: &[u8] = match valeur {
+            Value::Null => &[0, 1],
+            v if v.as_f64() == Some(1.0) => &[0],
+            v if v.as_f64() == Some(2.0) => &[1],
+            v => return Err(format!("{objet} : voie {v} inconnue (1 ou 2)")),
+        };
+        Ok(voies.iter().map(|v| format!("/api/v1/shelly/{id}/channel/{v}/control")).collect())
+    }
+
     pub async fn commander(&self, objet: &str, action: &str, valeur: &Value) -> Result<(), String> {
         if objet.starts_with(crate::musique::FAMILLE) {
             let mut corps = valeur.as_object().cloned().unwrap_or_default();
@@ -68,6 +87,14 @@ impl Executeur {
             let url = format!("{}/api/v1/musique/ordre", self.musique);
             let r = self.http.post(url).header("X-Santuario", "1").json(&corps).send().await.map_err(|e| format!("musique : {e}"))?;
             return verifier_reponse("musique", r).await;
+        }
+        if crate::objets::est_depart(objet) {
+            for chemin in Self::chemins_depart(objet, valeur)? {
+                let url = format!("{}{chemin}", self.daly);
+                let r = self.http.post(url).json(&json!({ "state": action })).send().await.map_err(|e| format!("daly-bms-server : {e}"))?;
+                verifier_reponse("daly-bms-server", r).await?;
+            }
+            return Ok(());
         }
         let node = objet.strip_prefix("matter:").ok_or_else(|| format!("{objet} : pas un appareil Matter"))?;
         let corps = Self::corps_matter(action, valeur)?;
@@ -120,5 +147,16 @@ mod tests {
             json!({"action": "color", "hue": 120, "saturation": 80})
         );
         assert!(Executeur::corps_matter("ouvrir", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn departs_du_tableau() {
+        let c = |o: &str, v: Value| Executeur::chemins_depart(o, &v);
+        assert_eq!(c("tasmota:10", Value::Null).unwrap(), ["/api/v1/tasmota/10/control"]);
+        assert_eq!(c("shelly:1", json!(2)).unwrap(), ["/api/v1/shelly/1/channel/1/control"]);
+        assert_eq!(c("shelly:1", Value::Null).unwrap(), ["/api/v1/shelly/1/channel/0/control", "/api/v1/shelly/1/channel/1/control"]);
+        for (o, v) in [("shelly:1", json!(3)), ("shelly:1", json!("1")), ("tasmota:../x", Value::Null), ("matter:2", Value::Null)] {
+            assert!(c(o, v).is_err(), "{o}");
+        }
     }
 }

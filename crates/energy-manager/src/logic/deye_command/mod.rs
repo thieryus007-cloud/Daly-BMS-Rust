@@ -27,6 +27,7 @@ pub mod reglages;
 mod rules;
 
 use chrono::{DateTime, Utc};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tokio::time::{interval, sleep, Duration};
@@ -236,21 +237,26 @@ async fn run(
     // Réglages en service et état publié au tick précédent : changement journalisé / republié.
     let mut derniers_reglages: Option<(reglages::Reglages, &'static str)> = None;
     let mut dernier_etat: Option<String> = None;
+    let mut derniers_arrets = etat_reglages.read().await.arrets_de(shelly_id);
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
                 let now = Utc::now();
-                let (cfg_eff, en_service) = {
+                let (cfg_eff, en_service, arrets) = {
                     let e = etat_reglages.read().await;
-                    (e.effective(), e.en_service())
+                    (e.effective(), e.en_service(), e.arrets_de(shelly_id))
                 };
                 if derniers_reglages != Some(en_service) {
                     info!("DEYE: réglages en service ({}) : {}", en_service.1, en_service.0.texte());
                     derniers_reglages = Some(en_service);
                 }
                 let inputs = read_inputs(&state, &cfg_eff, now).await;
-                apply(&mut controller, &inputs, now, &cfg_eff, &bus, shelly_id, &channels, &state).await;
+                apply(&mut controller, &inputs, now, &cfg_eff, &bus, shelly_id, &channels, &arrets, &state).await;
+                if derniers_arrets != arrets {
+                    send_shelly(&bus, shelly_id, &channels, controller.relay_on, &arrets).await;
+                    derniers_arrets.clone_from(&arrets);
+                }
                 let etat = reglages::etat_json(
                     controller.relay_on,
                     inputs.freq_hz >= cfg_eff.freq_high_hz,
@@ -259,6 +265,7 @@ async fn run(
                     inputs.freq_stale,
                     inputs.mppt_stale,
                     cfg_eff.freq_source.label(),
+                    &arrets,
                     en_service,
                 );
                 if dernier_etat.as_deref() != Some(etat.as_str()) {
@@ -285,7 +292,8 @@ async fn run(
             }
 
             _ = resync.tick() => {
-                send_shelly(&bus, shelly_id, &channels, controller.relay_on).await;
+                let arrets = etat_reglages.read().await.arrets_de(shelly_id);
+                send_shelly(&bus, shelly_id, &channels, controller.relay_on, &arrets).await;
             }
         }
     }
@@ -302,6 +310,7 @@ async fn apply(
     bus: &AppBus,
     shelly_id: &str,
     channels: &[u8],
+    arrets: &BTreeSet<u8>,
     state: &Arc<RwLock<EnergyState>>,
 ) {
     let flags = controller.flags(inputs.freq_hz, inputs.mppt_full, now, cfg);
@@ -311,7 +320,7 @@ async fn apply(
     let changed = controller.set(desired_on);
 
     if let Some(on) = changed {
-        send_shelly(bus, shelly_id, channels, on).await;
+        send_shelly(bus, shelly_id, channels, on, arrets).await;
         persist_relay(bus, on).await;
         info!(
             "DEYE: relais → {} (freq={:.2} Hz [{}{}], mppt_full={})",
@@ -343,10 +352,17 @@ async fn persist_relay(bus: &AppBus, on: bool) {
     )).await;
 }
 
+/// État d'une voie : celui de la règle, sauf arrêt demandé, qui l'emporte toujours. Une demande de
+/// marche ne peut donc pas passer outre une coupure de la règle.
+fn voie_en_marche(regle_on: bool, voie: u8, arrets: &BTreeSet<u8>) -> bool {
+    regle_on && !arrets.contains(&voie)
+}
+
 /// Sends a `Switch.Set` to every DEYE channel (idempotent on the Shelly side).
-async fn send_shelly(bus: &AppBus, shelly_id: &str, channels: &[u8], on: bool) {
+async fn send_shelly(bus: &AppBus, shelly_id: &str, channels: &[u8], regle_on: bool, arrets: &BTreeSet<u8>) {
     let topic = publish::shelly_rpc(shelly_id);
     for &channel in channels {
+        let on = voie_en_marche(regle_on, channel, arrets);
         let payload = serde_json::json!({
             "id":     1,
             "src":    "energy-manager",
@@ -355,7 +371,7 @@ async fn send_shelly(bus: &AppBus, shelly_id: &str, channels: &[u8], on: bool) {
         });
         bus.publish(MqttOutgoing::transient(topic.clone(), &payload)).await;
     }
-    tracing::debug!("DEYE Shelly: channels {channels:?} = {}", if on { "ON" } else { "OFF" });
+    tracing::debug!("DEYE Shelly: channels {channels:?} = {}, arrêts demandés {arrets:?}", if regle_on { "ON" } else { "OFF" });
 }
 
 /// Whether the Victron is grid-tied (NOT islanded). **Informational only** — no longer part
@@ -382,6 +398,13 @@ mod tests {
         let f = c.flags(freq, mppt_full, now, cfg);
         let desired = rules::decide(c.relay_on, f.hard_cut, f.cut_debounced, f.restore_debounced);
         c.set(desired)
+    }
+
+    #[test]
+    fn un_arret_demande_tient_et_la_coupure_aussi() {
+        let arrets = BTreeSet::from([1u8]);
+        assert!(voie_en_marche(true, 0, &arrets) && !voie_en_marche(true, 1, &arrets), "voie 1 arrêtée, voie 0 à la règle");
+        assert!(!voie_en_marche(false, 0, &BTreeSet::new()), "marche demandée : la coupure de la règle reste");
     }
 
     #[test]

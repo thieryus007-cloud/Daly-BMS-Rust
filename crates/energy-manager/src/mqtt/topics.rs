@@ -86,6 +86,8 @@ pub fn all_subscriptions(
 
         // --- Shelly (DEYE relay events) ---
         "shellypro2pm-ec62608840a4/events/rpc".to_string(),
+        // Voies arrêtées ou rendues à la demande (retenu, publié par daly-bms-server).
+        crate::logic::deye_command::reglages::DEMANDES_TOPIC.to_string(),
 
         // --- Toshiba climatiseurs (télémétrie lecture seule, wildcard par zone).
         //     Préfixe LOCAL, non relayé par le bridge vers le GX (règle #11). ---

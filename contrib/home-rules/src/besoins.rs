@@ -467,7 +467,7 @@ impl<'a> Calcul<'a> {
         let non_ess: Vec<&Objet> = self
             .catalogue
             .values()
-            .filter(|o| self.lieux.non_essentiel(&o.id) && o.genre == "prise" && self.commandable(o) && !self.protege(o))
+            .filter(|o| self.lieux.non_essentiel(&o.id) && o.genre == "prise" && !crate::objets::est_depart(&o.id) && self.commandable(o) && !self.protege(o))
             .collect();
         if non_ess.is_empty() {
             let mut b = Besoin::new(

@@ -1447,6 +1447,8 @@ impl Runtime {
                     .values()
                     .filter(|o| self.lieux.contient(z, &o.id) && genre.is_none_or(|g| o.a_genre(g)))
                     .filter(|o| self.config.controle.commandable(o))
+                    // Un départ du tableau peut alimenter le Pi5, la box, le froid : il se nomme.
+                    .filter(|o| !crate::objets::est_depart(&o.id))
                     // « Tout éteindre » dans une pièce ne vise pas la musique, sauf demande.
                     .filter(|o| o.source != "musique" || genre == Some(crate::musique::GENRE))
                     .map(|o| (o.id.clone(), o.id.clone()))
@@ -1474,7 +1476,8 @@ impl Runtime {
         let refus = |r: &str| ("refusee", json!(r), valeur.clone());
         let Some(o) = self.catalogue.get(id) else { return refus("objet inconnu") };
         let musique = o.source == "musique";
-        if o.source != "matter" && !musique {
+        let depart = crate::objets::est_depart(id);
+        if o.source != "matter" && !musique && !depart {
             return refus("famille non pilotable : lecture seule");
         }
         if !c.commandable(o) {
@@ -1492,7 +1495,12 @@ impl Runtime {
                     Err(e) => return refus(&e),
                 }
             }
-            "on" | "off" | "toggle" if lampe || o.a_genre("prise") => Value::Null,
+            // Marche ou arrêt dits en toutes lettres ; la valeur choisit une voie du Shelly.
+            "on" | "off" if depart => match crate::executeur::Executeur::chemins_depart(id, valeur) {
+                Ok(_) => valeur.clone(),
+                Err(e) => return refus(&e),
+            },
+            "on" | "off" | "toggle" if !depart && (lampe || o.a_genre("prise")) => Value::Null,
             "brightness" if lampe => match valeur.as_f64() {
                 Some(v) => json!(v.round().clamp(1.0, 100.0)),
                 None => return refus("valeur de luminosité absente (%)"),
@@ -1513,7 +1521,14 @@ impl Runtime {
             return ("ignoree", json!("objet indisponible : commande non envoyée"), valeur);
         }
         if !forcer {
-            let allume = o.valeurs.get("on").and_then(Value::as_bool);
+            let relais = |cle: &str| o.valeurs.get(cle).and_then(Value::as_f64).map(|x| x != 0.0);
+            let allume = match (depart, valeur.as_f64()) {
+                (false, _) => o.valeurs.get("on").and_then(Value::as_bool),
+                (true, Some(voie)) => relais(&format!("canal{voie}_relais")),
+                // Les deux voies : « déjà » seulement si elles sont dans le même état.
+                (true, None) if id.starts_with("shelly:") => relais("canal1_relais").filter(|a| relais("canal2_relais") == Some(*a)),
+                (true, None) => relais("relais"),
+            };
             let deja = match action {
                 _ if musique => crate::musique::deja(action, &valeur, &o.valeurs),
                 "on" => allume == Some(true),

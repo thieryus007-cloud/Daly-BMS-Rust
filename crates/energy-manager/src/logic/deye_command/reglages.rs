@@ -19,6 +19,7 @@
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tracing::{info, warn};
@@ -31,6 +32,20 @@ use crate::types::MqttIncoming;
 pub const REGLAGES_TOPIC: &str = "santuario/em/deye/reglages";
 /// État de la règle DEYE, retenu, publié à chaque changement.
 pub const ETAT_TOPIC: &str = "santuario/em/deye/regle";
+/// Voies de Shelly qu'une personne ou un automatisme a demandé d'arrêter : `{shelly_id, voie, on}`,
+/// retenu, publié par daly-bms-server (`POST /api/v1/shelly/{id}/channel/{voie}/control`). Un arrêt
+/// demandé tient jusqu'à la demande contraire ; une demande de marche rend la voie à la règle, sans
+/// jamais passer outre sa coupure.
+pub const DEMANDES_TOPIC: &str = "santuario/shelly/+/+/demande";
+
+/// `(shelly_id, voie, marche)` d'une demande ; `None` : autre sujet ou document illisible.
+pub fn demande(sujet: &str, charge: &[u8]) -> Option<(String, u8, bool)> {
+    if !(sujet.starts_with("santuario/shelly/") && sujet.ends_with("/demande")) {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(charge).ok()?;
+    Some((v["shelly_id"].as_str()?.to_string(), u8::try_from(v["voie"].as_u64()?).ok()?, v["on"].as_bool()?))
+}
 
 /// Les cinq réglages de la coupure que le programme règle avec ses curseurs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -148,6 +163,8 @@ pub struct EtatReglages {
     pub recus: Option<(Reglages, DateTime<Utc>)>,
     /// Raison du refus du dernier document (None : dernier document accepté, ou aucun).
     pub refus: Option<String>,
+    /// Voies dont l'arrêt est demandé (identifiant du Shelly, voie).
+    pub arrets: BTreeSet<(String, u8)>,
 }
 
 /// État partagé entre la tâche de lecture, la boucle de décision et le serveur.
@@ -155,7 +172,12 @@ pub type Partage = Arc<RwLock<EtatReglages>>;
 
 impl EtatReglages {
     pub fn new(cfg: &DeyeConfig) -> Self {
-        EtatReglages { demarrage: cfg.clone(), pilote: cfg.reglages_pilote, fichier: Reglages::de(cfg), recus: None, refus: None }
+        EtatReglages { demarrage: cfg.clone(), pilote: cfg.reglages_pilote, fichier: Reglages::de(cfg), recus: None, refus: None, arrets: BTreeSet::new() }
+    }
+
+    /// Voies de ce Shelly dont l'arrêt est demandé.
+    pub fn arrets_de(&self, shelly_id: &str) -> BTreeSet<u8> {
+        self.arrets.iter().filter(|(s, _)| s == shelly_id).map(|(_, v)| *v).collect()
     }
 
     /// Réglages en service et leur source : ceux de home-rules si l'interrupteur est sur
@@ -200,6 +222,7 @@ impl EtatReglages {
             "recus_ts": self.recus.map(|(_, t)| t),
             "refus": self.refus,
             "fichier": self.fichier,
+            "arrets": self.arrets.iter().map(|(_, v)| v).collect::<Vec<_>>(),
         })
     }
 }
@@ -217,6 +240,14 @@ pub async fn task(mut rx: broadcast::Receiver<Arc<MqttIncoming>>, etat: Partage)
             }
             Err(broadcast::error::RecvError::Closed) => break,
         };
+        if let Some((shelly, voie, on)) = demande(&msg.topic, &msg.payload) {
+            let mut e = etat.write().await;
+            let change = if on { e.arrets.remove(&(shelly, voie)) } else { e.arrets.insert((shelly, voie)) };
+            if change {
+                info!("DEYE: voie {voie} {}", if on { "rendue à la règle" } else { "arrêtée à la demande" });
+            }
+            continue;
+        }
         if msg.topic != REGLAGES_TOPIC {
             continue;
         }
@@ -248,7 +279,8 @@ pub async fn task(mut rx: broadcast::Receiver<Arc<MqttIncoming>>, etat: Partage)
 /// État de la règle publié sur [`ETAT_TOPIC`] : `relais` (`On`/`Off`, état voulu), `frequence_haute`
 /// (fréquence de la décision ≥ seuil de coupure), `coupure_immediate` (≥ seuil immédiat),
 /// `mppt_plein` (coupure par les MPPT demandée), `freq_perimee` (fréquence muette : nominale),
-/// `mppt_perime`, `source_freq`, `reglages` (en service, avec leur `source`). Aucun horodatage ni
+/// `mppt_perime`, `source_freq`, `arrets` (voies arrêtées à la demande), `reglages` (en service, avec
+/// leur `source`). Aucun horodatage ni
 /// valeur mesurée : le texte ne change qu'avec l'état.
 #[allow(clippy::too_many_arguments)]
 pub fn etat_json(
@@ -259,6 +291,7 @@ pub fn etat_json(
     freq_perimee: bool,
     mppt_perime: bool,
     source_freq: &str,
+    arrets: &BTreeSet<u8>,
     reglages: (Reglages, &str),
 ) -> String {
     let mut r = serde_json::to_value(reglages.0).unwrap_or_default();
@@ -273,6 +306,7 @@ pub fn etat_json(
         "freq_perimee": freq_perimee,
         "mppt_perime": mppt_perime,
         "source_freq": source_freq,
+        "arrets": arrets,
         "reglages": r,
     })
     .to_string()
@@ -332,12 +366,28 @@ mod tests {
     #[test]
     fn etat_publie_sans_mesure() {
         let r = Reglages::de(&DeyeConfig::default());
-        let a = etat_json(true, false, false, false, false, false, "inverter_rs", (r, "energy-manager"));
+        let sans = BTreeSet::new();
+        let a = etat_json(true, false, false, false, false, false, "inverter_rs", &sans, (r, "energy-manager"));
         let v: serde_json::Value = serde_json::from_str(&a).unwrap();
         assert_eq!(v["relais"], "On");
         assert_eq!(v["reglages"]["freq_high_hz"], 51.0);
         assert_eq!(v["reglages"]["source"], "energy-manager");
-        assert_eq!(a, etat_json(true, false, false, false, false, false, "inverter_rs", (r, "energy-manager")));
-        assert_ne!(a, etat_json(false, true, false, false, false, false, "inverter_rs", (r, "energy-manager")));
+        assert_eq!(v["arrets"], serde_json::json!([]));
+        assert_eq!(a, etat_json(true, false, false, false, false, false, "inverter_rs", &sans, (r, "energy-manager")));
+        assert_ne!(a, etat_json(false, true, false, false, false, false, "inverter_rs", &sans, (r, "energy-manager")));
+        assert_ne!(a, etat_json(true, false, false, false, false, false, "inverter_rs", &BTreeSet::from([1]), (r, "energy-manager")));
+    }
+
+    #[test]
+    fn demandes_d_arret() {
+        let s = "santuario/shelly/1/ch0/demande";
+        assert_eq!(demande(s, br#"{"shelly_id":"sh","voie":0,"on":false}"#), Some(("sh".into(), 0, false)));
+        assert_eq!(demande("santuario/shelly/1/ch0/state", br#"{"shelly_id":"sh","voie":0,"on":false}"#), None);
+        for t in [&b""[..], b"0", br#"{"shelly_id":"sh","voie":0}"#, br#"{"shelly_id":"sh","voie":300,"on":true}"#, br#"{"shelly_id":"sh","voie":0,"on":"off"}"#] {
+            assert_eq!(demande(s, t), None);
+        }
+        let mut e = EtatReglages::new(&DeyeConfig::default());
+        e.arrets.extend([("sh".into(), 1), ("autre".into(), 0)]);
+        assert_eq!(e.arrets_de("sh"), BTreeSet::from([1]), "un autre Shelly ne compte pas");
     }
 }

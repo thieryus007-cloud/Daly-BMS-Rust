@@ -26,9 +26,15 @@ proprietaire = [
   "matter:2", "matter:6", "matter:7", "matter:18", "matter:19", "matter:26",   # lampes
   "matter:3", "matter:8", "matter:21", "matter:22", "matter:23", "matter:24", "matter:25",  # prises
   "musique:enceinte",   # enceinte (contrib/musique) : volume limité par ce service
+  # Départs du tableau : Tongou et voies du Shelly des DEYE, commandés par daly-bms-server
+  # (`[socle] historique`). Une action de zone ne les vise jamais. L'arrêt d'une voie DEYE est tenu
+  # par energy-manager, dont la coupure reste prioritaire.
+  "tasmota:2", "tasmota:3", "tasmota:4", "tasmota:5", "tasmota:7", "tasmota:8", "tasmota:9", "tasmota:10",
+  "shelly:1",
 ]
-# Jamais éteints par un automatisme (off, toggle refusés) : Frigo 3, P3 congélateur.
-proteges = ["matter:8", "matter:25"]
+# Jamais éteints par un automatisme (off, toggle refusés) : Frigo 3, P3 congélateur, et les départs
+# du tableau qui alimentent en permanence quelque chose (General, AC-4, Tongou 0615D8).
+proteges = ["matter:8", "matter:25", "tasmota:3", "tasmota:4", "tasmota:8"]
 evaluations_par_minute = 60            # par automatisme ; au-delà il est suspendu
 commandes_par_objet_par_minute = 20
 commandes_par_minute = 120
