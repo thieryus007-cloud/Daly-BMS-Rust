@@ -11,11 +11,12 @@ import { useLecture } from '../lecture';
 import { pageExistante } from '../routes';
 import type { CommandeFaite, EtatService, EtatVie, Instant, Systeme as Document } from '../types';
 import { direVie, MESURES, niveau } from './systeme/calculs';
+import { Sauvegardes } from './systeme/Sauvegardes';
 
 const PAGES = [['Moniteur', ':8080/dashboard/monitor'], ['Console', ':8080/dashboard/console'], ['Journaux', ':8080/dashboard/logs'], ['Réglages', ':8080/dashboard/settings'], ['Matter', ':8080/dashboard/matter'], ['Bluetooth', ':8080/dashboard/ble'], ['Grafana', ':3000']] as const;
 const RADIOS = [['matter', 'Matter'], ['thread', 'Routeurs Thread'], ['ble', 'Relais Bluetooth']] as const;
 
-/** Lecture seule, sans exception : rien ne se redémarre ni ne se règle d'ici (ecrans/11-systeme.md). */
+/** Rien ne se redémarre d'ici ; seules les sauvegardes se lancent et se règlent (ecrans/11-systeme.md). */
 export default function Systeme() {
   const s = useSujet('systeme');
   if (!s) return <Attente />;
@@ -23,8 +24,8 @@ export default function Systeme() {
     <>
       <Entete titre="Système" phrase={s.phrase} />
       <div className="grille systeme">
-        <div className="g-6 pile"><Pi5 p={s.pi5} /><Carte titre="Réseaux radio" ordre={3}>{s.radio.length ? RADIOS.map(([genre, nom]) => { const l = s.radio.filter((r) => r.genre === genre); return l.length > 0 && <div key={genre} className="groupe-radio"><div className="petit att fort">{nom}</div><div className="liste">{l.map((r) => <Vie key={r.nom} {...r} nom={[r.nom, r.lieu].filter(Boolean).join(' · ')} />)}</div></div>; }) : <Vide icone="cloud-off" texte="Les réseaux radio n’ont pas encore répondu." />}</Carte></div>
-        <div className="g-6 pile"><Carte titre="Les services" ordre={2}><div className="liste">{s.services.map((x) => <Vie key={x.nom} {...x} detail="" />)}</div></Carte><CesEcrans /></div>
+        <div className="g-6 pile"><Pi5 p={s.pi5} />{s.sauvegardes && <Sauvegardes s={s.sauvegardes} />}<Carte titre="Réseaux radio" ordre={4}>{s.radio.length ? RADIOS.map(([genre, nom]) => { const l = s.radio.filter((r) => r.genre === genre); return l.length > 0 && <div key={genre} className="groupe-radio"><div className="petit att fort">{nom}</div><div className="liste">{l.map((r) => <Vie key={r.nom} {...r} nom={[r.nom, r.lieu].filter(Boolean).join(' · ')} />)}</div></div>; }) : <Vide icone="cloud-off" texte="Les réseaux radio n’ont pas encore répondu." />}</Carte></div>
+        <div className="g-6 pile"><Carte titre="Les services" ordre={3}><div className="liste">{s.services.map((x) => <Vie key={x.nom} {...x} detail="" />)}</div></Carte><CesEcrans /></div>
       </div>
     </>
   );
@@ -54,7 +55,7 @@ function CesEcrans() {
   const { donnees: e, erreur } = useLecture<EtatService>('etat', 1), { donnees: l } = useLecture<CommandeFaite[]>('commandes?limite=20', 1), r = useSujet('registre'), noms = useSujet('automatismes'), maintenant = useMaintenant(60000);
   const objet = (id: string) => r?.objets.find((o) => o.id === id), nom = (id: string) => objet(id)?.court ?? noms?.find((a) => `automatisme:${a.id}` === id)?.nom ?? (id.startsWith('alarme:') ? 'Alarme' : id.startsWith('silence:') ? 'Alarme en sommeil' : 'Appareil');
   return (
-    <Carte titre="Ces écrans" ordre={4}>
+    <Carte titre="Ces écrans" ordre={5}>
       <div className="liste">
         <div className="rang paire"><span>Version</span><span className="tab att">{e?.commit ?? direct.version ?? ABSENT}</span></div>
         <div className="rang paire"><span>Écrans ouverts</span><span className="tab att">{e?.pages ?? (erreur ? ABSENT : '')}</span></div>

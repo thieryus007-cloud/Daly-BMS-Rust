@@ -440,6 +440,8 @@ Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taill
 | `GET /api/v1/maison/automatismes/{id}/{reglages\|journal}` | réglages d'un programme, derniers déclenchements (lot 4 et lot 6, ecrans/09-automatismes.md) |
 | `GET /api/v1/maison/musique/pochette/{id}` | image d'un titre, relayée ; `id` entier, 4 Mo au plus, gardée une heure par le navigateur |
 | `GET /api/v1/maison/musique/{listes\|albums\|historique}` | lectures relayées (lot 6, ecrans/08-musique.md) |
+| `POST /api/v1/maison/musique/{supprimer\|remettre}/{id}` | corbeille du service de musique (ecrans/08-musique.md § 4) |
+| `POST /api/v1/maison/sauvegardes/{cle}` ; `PUT …` `{"garder":5}` | demande une sauvegarde du Pi5 ; nombre de copies à garder, borné (ecrans/11-systeme.md § 3) |
 | `GET /api/v1/maison/cameras/{id}/{image\|direct}` | 05-cameras-portier.md (lot 9) |
 | `POST /api/v1/maison/radars/essai`, `POST …/radars` `{"adresse","nom"?,"lieu"?}` | essayer une adresse sans rien garder ; ajouter un radar et ranger sa pièce chez home-rules (lot 14) |
 | `PUT`, `DELETE …/radars/{id}` ; `GET …/{points\|carte\|reglages}` ; `PUT …/{reglages\|zones\|piece}` ; `POST …/redemarrer` | transmis à santuario-radars, avec sa phrase en cas de refus ; écritures refusées (403) si les commandes ne sont pas en service |

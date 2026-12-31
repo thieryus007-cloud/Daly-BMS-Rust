@@ -254,6 +254,12 @@ export interface Systeme {
   pi5: { cpu_pct: Nombre; cpu_c: Nombre; memoire_pct: Nombre; disque_pct: Nombre; nvme_pct: Nombre; charge: number[]; depuis_s: Nombre; q: Qualite };
   services: { nom: string; etat: EtatVie; vu_ts: Instant }[];
   radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; etat: EtatVie; lieu: string | null; detail: string; vu_ts: Instant }[];
+  sauvegardes: { monte: boolean; liste: Sauvegarde[]; libre_octets: Nombre } | null; // monte : le NVMe répond ; null : pas de sauvegardes ici
+}
+/** `garder` : copies gardées, de 1 à `max` ; `echec` : pourquoi la dernière a échoué ; `copies` : la plus récente d'abord. */
+export interface Sauvegarde {
+  cle: string; nom: string; contenu: string; quand: string; garder: number; max: number; en_cours: boolean; retard: boolean; echec: string | null;
+  copies: { ts: number; octets: number }[];
 }
 /** `inconnu` : on ne le voit qu'à travers un service muet. */
 export type EtatVie = 'repond' | 'muet' | 'inconnu';

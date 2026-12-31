@@ -33,6 +33,11 @@ et revient en quittant celui-ci. Le bouton de thème n'y figure pas.
 Pochette carrée (320 px, `/api/v1/maison/musique/pochette/<id>`), titre, artiste, album, barre de
 position, commandes, volume.
 
+- **Badge** sur la pochette, `titre.qualite` : « YouTube Music », ou le format du fichier (« FLAC 16/44,1 »).
+- **Pochettes voisines** : le titre d'avant et celui d'après dépassent derrière la pochette ; un appui sur l'une
+  lance ce titre (`aller`). Absentes en lecture aléatoire, car l'enceinte ne dit pas quel titre vient ensuite, et
+  quand la source n'est pas la file.
+
 | Commande | Envoi |
 |---|---|
 | Lecture, pause | `musique:enceinte`, `lecture`, `true` ou `false` |
@@ -43,6 +48,7 @@ position, commandes, volume.
 | Lecture aléatoire, répétition | `mode`, `{"aleatoire": bool, "repetition": "non" \| "tout" \| "titre"}` ; la répétition tourne non → toute la file → ce titre |
 | Favori | `favori`, `{"titre": <id>, "favori": bool}` |
 | Ajouter à une liste | `POST /musique/ranger` : une de mes listes, ou une nouvelle ; un titre déjà présent n'est pas mis deux fois |
+| Supprimer le morceau | `POST /musique/supprimer/{id}`, après confirmation ; puis « Remettre » pendant 10 s |
 | Remettre la lecture d'avant | `restaurer`, `true` ; bouton présent seulement si `a_restaurer` |
 | File d'attente : choisir, monter, retirer | `aller`, `retirer` : `{"piste", "adresse"}` ; `deplacer` : la même chose et `devant` |
 
@@ -57,9 +63,11 @@ d'agir sur un autre titre.
   seconde change et retombe à environ 0,1 s (`ecrans/musique/calage.ts`), puis une lecture toutes les 30 s.
 - File : à partir du titre qui précède celui en cours, 100 titres au plus ; relue après chaque geste et à
   chaque changement de titre.
+- Supprimer : la fenêtre dit d'abord ce qui part (« Ses 2 fichiers partent à la corbeille… 48 Mo »). Les fichiers vont
+  dans la corbeille du service de musique, gardée 30 jours ; le titre quitte les listes et la file. Un titre
+  YouTube Music est seulement retiré de la bibliothèque. La corbeille se consulte et se vide dans la page complète.
 - Position, ordre de lecture : grisés quand la source n'est pas la file (radio, téléphone, télévision).
-  Favori, liste : grisés quand le titre n'est pas dans la bibliothèque.
-
+  Favori, liste, suppression : grisés quand le titre n'est pas dans la bibliothèque.
 
 - Dans la feuille : pochette de 88 px, mêmes commandes, lien « Lancer une liste ou un album » vers cet écran.
 - Sur la tuile : lire et mettre en pause, quand un titre est choisi.
@@ -95,6 +103,10 @@ Appui : la musique remplace la file. Bouton « … » : « Lire ensuite », « A
 | `/musique/historique` | `HR:/musique/api/v1/musique/historique?limite=60` | `TitreEcoute[]`, 6 titres distincts ; `debut_ts` en millisecondes |
 | `/musique/pochette/{id}` | `…/titres/{id}/pochette` | octets de l'image, type d'origine, gardée une heure par le navigateur ; 4 Mo au plus |
 | `/musique/file` | `…/lecteur/file` | liste de `piste`, `adresse`, `titre`, `artiste`, `duree_ms` |
+| `/musique/voisins` | `…/lecteur/file` et `…/lecteur` | `avant`, `apres` : `piste`, `adresse`, `titre`, `id` (pochette) ; `null` au bord de la file |
+| `/musique/copies/{id}` | `…/titres/{id}/copies` | ce que la suppression emporte : `titre`, `jours`, `copies` (`source`, `fichier`, `octets`) ; aucun chemin |
+| `POST /musique/supprimer/{id}` | `…/titres/{id}/supprimer` | `titre`, `corbeille` (numéro à donner pour remettre) |
+| `POST /musique/remettre/{id}` | `…/corbeille/{id}/remettre` | `remis` |
 | `/musique/position` | `…/lecteur` | `titre` (id), `lecture`, `position_ms`, lus à l'instant ; volet Paroles seulement |
 | `/musique/paroles/{id}` | `…/titres/{id}/paroles` | `etat` (`synchro`, `texte`, `instrumental`, `absentes`, `inconnu`), `texte`, `lignes` (`ms`, `texte`), `decalage_ms` ; `POST` `{"decalage_ms"}` garde le décalage |
 | `POST /musique/ranger` | `…/listes/{id}` ou `…/listes` | `{"titre", "liste"}` ou `{"titre", "nom"}` → `ajoutes` (0 : déjà dans la liste) |
@@ -120,5 +132,6 @@ Appui : la musique remplace la file. Bouton « … » : « Lire ensuite », « A
 3. Service musique arrêté (faux amont) : « L’enceinte n’est pas connectée. », le reste de la maison
    fonctionne.
 4. Un titre sans pochette : disque dessiné, pas d'image cassée.
-5. Chaque commande du § 2 : un seul envoi, avec la valeur annoncée ; rien sans un geste
+5. Suppression : rien ne part sans confirmation ; « Remettre » rend le titre ; un refus du service est montré tel quel.
+6. Chaque commande du § 2 : un seul envoi, avec la valeur annoncée ; rien sans un geste
    (`essais/lecteur.mjs`, ordinateur et téléphone).

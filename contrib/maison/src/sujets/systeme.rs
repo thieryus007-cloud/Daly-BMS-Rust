@@ -119,7 +119,7 @@ fn radio(a: &Amonts) -> Vec<Value> {
 }
 
 /// « Tout fonctionne. », sinon la première chose qui ne va pas.
-fn phrase(services: &[Value], radio: &[Value], pi5: &Value, nvme_absent: bool) -> String {
+fn phrase(services: &[Value], radio: &[Value], pi5: &Value, nvme_absent: bool, sauvegardes: Option<String>) -> String {
     let muets: Vec<_> = services.iter().filter(|s| s["etat"] == "muet").collect();
     let radios = |genre: &str| radio.iter().filter(|r| r["genre"] == genre && r["etat"] == "muet").count();
     let dire = |n: usize, un: &str, des: &str| format!("{} {} plus.", capitale(&en_lettres(n, false)), if n == 1 { format!("{un} ne répond") } else { format!("{des} ne répondent") });
@@ -134,7 +134,7 @@ fn phrase(services: &[Value], radio: &[Value], pi5: &Value, nvme_absent: bool) -
             (Some(x), ..) => format!("Le disque du Pi5 est plein à {} %.", entier(x)),
             (_, Some(x), _) => format!("Le disque NVMe du Pi5 est plein à {} %.", entier(x)),
             (.., Some(x)) => format!("Le Pi5 est trop chaud : {} °C.", entier(x)),
-            _ => "Tout fonctionne.".into(),
+            _ => sauvegardes.unwrap_or_else(|| "Tout fonctionne.".into()),
         },
     }
 }
@@ -159,7 +159,12 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         Some(json!({"nom": c.maison.services.get(*id).map_or(*id, String::as_str), "etat": etat, "vu_ts": vu}))
     }).collect();
     let radio = radio(a);
-    Some(json!({"phrase": phrase(&services, &radio, &pi5, nvme.is_some_and(|d| d["mounted"] == false)), "pi5": pi5, "services": services, "radio": radio}))
+    let mut sauvegardes = a.json("sauvegardes").cloned().unwrap_or(Value::Null);
+    if sauvegardes.is_object() {
+        sauvegardes["libre_octets"] = json!(nvme.and_then(|d| d["free_gb"].as_f64()).map(|g| (g * 1e9) as i64));
+    }
+    let dite = crate::sauvegardes::phrase(&sauvegardes, maintenant);
+    Some(json!({"phrase": phrase(&services, &radio, &pi5, nvme.is_some_and(|d| d["mounted"] == false), dite), "pi5": pi5, "services": services, "radio": radio, "sauvegardes": sauvegardes}))
 }
 
 #[cfg(test)]

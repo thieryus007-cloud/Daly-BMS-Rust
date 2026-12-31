@@ -246,6 +246,14 @@ aussi par un automatisme sous le nom « Mes favoris ». Sa couleur vient de la p
 aléatoire, les pochettes voisines sont cachées : l'enceinte ne dit pas quel titre vient ensuite.
 Chaque ligne de la liste a aussi son cœur, sans avoir à jouer le titre.
 
+**Supprimer un morceau** (`src/corbeille.rs`) : poubelle sur chaque ligne et sur la carte de lecture, après confirmation.
+Toutes les copies d'un titre partent ensemble dans `.corbeille/`, à la racine de leur propre dossier, donc sans copie d'un
+disque à l'autre ; si l'une ne peut pas être déplacée, aucune ne l'est. Le titre quitte la file de l'enceinte, les
+listes et les favoris. La puce « Corbeille » le montre 30 jours (`[corbeille] jours`) : « Remettre » rend les fichiers,
+le cœur et les places dans les listes ; « Vider » efface pour de bon. Un titre YouTube Music est seulement retiré de la
+bibliothèque : importer de nouveau une liste qui le contient le ramène. Disque débranché : la suppression est refusée. Un numéro de titre
+n'est jamais redonné.
+
 **Listes de l'utilisateur** (`src/listes.rs`) : « ＋ Nouvelle liste » à la fin des filtres ; le bouton de
 liste d'une ligne ou de la carte ajoute un titre. Dans une liste, « Modifier » permet de monter,
 descendre, glisser ou retirer un titre, de renommer et de supprimer la liste (avec confirmation ;
@@ -291,17 +299,21 @@ n'a ni comparaison ni découvertes. Calculé à la lecture, rien n'est envoyé h
   disque, vu en `/mnt/data500/Musique`, sous-dossiers compris. Il se branche sur la prise **USB 3.2 type A** du boîtier ;
   l'USB-C du boîtier ne sert qu'à l'alimentation et au secours depuis un PC. Il se monte seul au branchement :
   `/etc/udev/rules.d/99-data500.rules` reconnaît l'étiquette et lance `mnt-data500.mount`, dont les options sont dans
-  `/etc/fstab` (`ntfs3`, propriétaire `musique`). Ses titres arrivent dans la minute. Débranché, ils restent en base,
+  `/etc/fstab` (`ntfs3`, propriétaire `musique`, `umask=002`). Ses titres arrivent dans la minute. Débranché, ils restent en base,
   marqués indisponibles, et le NVMe n'est pas concerné. Partagé aussi, disque entier : `\\192.168.1.141\data500`, même
   utilisateur que `musique` ; disque absent, le partage refuse la connexion et rien ne s'écrit sur l'eMMC.
   Avant de le débrancher du Pi5 : `sudo smbcontrol smbd close-share data500 && sudo umount /mnt/data500`. Avant de le
   débrancher de Windows : icône « Retirer le périphérique en toute sécurité », sinon le Pi5 refuse de le monter.
+- **Droits** : le service écrit dans les dossiers de musique pour la corbeille, et seulement pour elle. Il est dans le
+  groupe `musique` (`SupplementaryGroups=musique`, `UMask=0002`) ; `/mnt/nvme/musique` est en `2775` et le partage crée
+  ses dossiers en `0775`, sinon la suppression est refusée. Avant de démonter `Data500` ou de changer le partage,
+  `sudo smbstatus -L` : une copie en cours serait coupée.
 - Mise à jour : `~/emmc-rust/construire-musique.sh <commit>` puis
   `~/emmc-rust/installer-binaire.sh santuario-musique <commit> <suffixe>`.
 - Voix des annonces : Piper 2023.11.14-2 (MIT) et la voix `fr_FR-siwis-medium` (CC-BY 4.0) dans
   `/usr/local/lib/piper` (`piper`, `voix.onnx`, `voix.onnx.json`, 101 Mo) ; phrases calculées gardées
   dans `/var/lib/santuario-musique/annonces` (60 au plus). Rien à ajouter à la configuration.
-- Version installée : `722282e` (30/12). Retour : `santuario-musique.bak-20261230-trames`, à côté du
+- Version installée : `a0e2f3f` (31/12). Retour : `santuario-musique.bak-20261231-corbeille`, à côté du
   binaire (l'installateur garde la dernière sauvegarde de chaque programme). Le menu des pages :8080 vient de daly-bms-server, installé ce jour à `a71c400`.
 
 **Reste à faire** : l'utilisateur copie ses autres fichiers (PC, Mac mini) dans le dossier partagé.

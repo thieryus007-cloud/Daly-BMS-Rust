@@ -1,0 +1,11 @@
+[Unit]
+Description=« Sauvegarder maintenant » de l'écran Système : historique des mesures
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+
+[Path]
+# Le service web n'a aucun droit sur systemd : il écrit une date dans son dossier, et rien d'autre.
+PathChanged=/var/lib/santuario-maison/sauvegardes/historique.demande
+Unit=daly-bms-backup.service
+
+[Install]
+WantedBy=paths.target

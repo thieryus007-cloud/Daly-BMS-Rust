@@ -18,6 +18,7 @@ pub struct Config {
     pub https: Https,
     pub notifications: Notifications,
     pub donnees: Donnees,
+    pub sauvegardes: Sauvegardes,
     pub amont: Amonts,
     pub mqtt: Mqtt,
     pub commandes: Commandes,
@@ -95,6 +96,16 @@ pub struct Notifications {
 pub struct Donnees {
     pub fichier: PathBuf,
     pub jours_commandes: u32,
+}
+
+/// Sauvegardes du Pi5 ; `copies` vide : l'écran n'en parle pas.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sauvegardes {
+    pub copies: PathBuf,
+    pub etats: PathBuf,
+    pub en_cours: PathBuf,
+    pub demandes: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

@@ -17,6 +17,12 @@ hotes = ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "n
 fichier = "/var/lib/santuario-maison/maison.db"
 jours_commandes = 90
 
+[sauvegardes]              # copies faites par systemd (ecrans/11-systeme.md § 3) ; copies = "" : l'écran n'en parle pas
+copies = "/mnt/nvme/daly-bms/backups"
+etats = "/var/lib/santuario-sauvegardes"
+en_cours = "/run"
+demandes = "/var/lib/santuario-maison/sauvegardes"   # surveillé par les unités .path
+
 [amont]
 daly = "http://127.0.0.1:8080"
 home_rules = "http://127.0.0.1:8092"

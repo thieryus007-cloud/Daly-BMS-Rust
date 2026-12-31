@@ -7,6 +7,9 @@ ui = "ui/dist"
 [donnees]
 fichier = "dev-maison.db"
 
+[sauvegardes]
+copies = ""
+
 [amont]
 daly = "http://192.168.1.141:8080"
 home_rules = "http://192.168.1.141:8092"

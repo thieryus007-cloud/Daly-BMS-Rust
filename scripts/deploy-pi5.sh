@@ -283,6 +283,37 @@ if [[ -f "$CANW_SRC" && -f "contrib/$CANW_UNIT" ]]; then
     fi
 fi
 
+# ── 5.ter Sauvegardes : lanceur commun, réglages et programmes chaque nuit ────
+# Le lanceur relit le nombre de copies choisi à l'écran Système et note le résultat ; les trois
+# unités de sauvegarde l'appellent (docs/dashboards/ecrans/11-systeme.md § 3).
+for s in santuario-sauvegarde.sh backup-config.sh; do
+    if $DRY_RUN; then
+        sudo cmp -s "scripts/$s" "/usr/local/bin/$s" 2>/dev/null || warn "[dry-run] $s absent/différent → serait (ré)installé (0755)"
+    else
+        sudo install -m 0755 "scripts/$s" "/usr/local/bin/$s"
+        info "Script de sauvegarde installé → /usr/local/bin/$s"
+    fi
+done
+CFBK_UNIT_CHANGED=0
+for unit in santuario-config-backup.service santuario-config-backup.timer santuario-config-backup.path; do
+    if sudo diff -q "contrib/$unit" "/etc/systemd/system/$unit" >/dev/null 2>&1; then
+        info "Unité $unit à jour"
+    else
+        CFBK_UNIT_CHANGED=1
+        if $DRY_RUN; then
+            warn "[dry-run] unité $unit modifiée → serait copiée"
+        else
+            sudo cp "contrib/$unit" "/etc/systemd/system/$unit"
+            info "Unité systemd $unit mise à jour"
+        fi
+    fi
+done
+if ! $DRY_RUN; then
+    [[ $CFBK_UNIT_CHANGED -eq 1 ]] && sudo systemctl daemon-reload
+    sudo systemctl enable --now santuario-config-backup.timer santuario-config-backup.path >/dev/null 2>&1 || true
+    info "Timer santuario-config-backup activé (réglages et programmes, chaque nuit)"
+fi
+
 # ── 5.quater Sauvegarde redb : script + service oneshot + timer quotidien ─────
 # Copie périodique de metrics.redb (#3, incident 2026-07-09).
 # Protège contre une corruption AVÉRÉE (quarantaine auto → base recréée vide) :
@@ -299,7 +330,7 @@ if [[ -f "$BK_SRC" ]]; then
     fi
 fi
 BK_UNIT_CHANGED=0
-for unit in daly-bms-backup.service daly-bms-backup.timer; do
+for unit in daly-bms-backup.service daly-bms-backup.timer daly-bms-backup.path; do
     usrc="contrib/${unit}"
     udst="/etc/systemd/system/${unit}"
     [[ -f "$usrc" ]] || continue
@@ -318,7 +349,7 @@ done
 if ! $DRY_RUN; then
     [[ $BK_UNIT_CHANGED -eq 1 ]] && sudo systemctl daemon-reload
     if [[ -f /etc/systemd/system/daly-bms-backup.timer ]]; then
-        sudo systemctl enable --now daly-bms-backup.timer >/dev/null 2>&1 || true
+        sudo systemctl enable --now daly-bms-backup.timer daly-bms-backup.path >/dev/null 2>&1 || true
         info "Timer daly-bms-backup activé (sauvegarde redb quotidienne)"
     fi
 fi
@@ -337,7 +368,7 @@ if [[ -f "$SDBK_SRC" ]]; then
     fi
 fi
 SDBK_UNIT_CHANGED=0
-for unit in pi5-sdcard-backup.service pi5-sdcard-backup.timer; do
+for unit in pi5-sdcard-backup.service pi5-sdcard-backup.timer pi5-sdcard-backup.path; do
     usrc="contrib/${unit}"
     udst="/etc/systemd/system/${unit}"
     [[ -f "$usrc" ]] || continue
@@ -356,7 +387,7 @@ done
 if ! $DRY_RUN; then
     [[ $SDBK_UNIT_CHANGED -eq 1 ]] && sudo systemctl daemon-reload
     if [[ -f /etc/systemd/system/pi5-sdcard-backup.timer ]]; then
-        sudo systemctl enable --now pi5-sdcard-backup.timer >/dev/null 2>&1 || true
+        sudo systemctl enable --now pi5-sdcard-backup.timer pi5-sdcard-backup.path >/dev/null 2>&1 || true
         info "Timer pi5-sdcard-backup activé (image carte SD hebdomadaire)"
     fi
 fi

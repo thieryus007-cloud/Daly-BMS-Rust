@@ -19,8 +19,13 @@ IOSchedulingClass=idle
 # Surcharges éventuelles (défauts dans le script) :
 # Environment=DB_PATH=/mnt/nvme/daly-bms/metrics.redb
 # Environment=BACKUP_DIR=/mnt/nvme/daly-bms/backups
-# Environment=KEEP=3
-ExecStart=/usr/local/bin/backup-redb.sh
+ExecStart=/usr/local/bin/santuario-sauvegarde.sh historique
+
+# Écran Système : nombre de copies à garder (3 sans choix), résultat, présence pendant la sauvegarde.
+SetCredential=garder:3
+LoadCredential=garder:/var/lib/santuario-maison/sauvegardes/historique.garder
+StateDirectory=santuario-sauvegardes/historique
+RuntimeDirectory=santuario-sauvegarde-historique
 
 StandardOutput=journal
 StandardError=journal

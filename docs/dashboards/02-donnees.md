@@ -742,7 +742,7 @@ réglages et le journal sont lus à l'ouverture d'une feuille.
 ### `musique`
 
 `HR:/musique/api/v1/musique/lecteur` : `etat`, `volume`, `volume_max`, `titre.*` (`pochette` : une
-image existe), `position_ms`, `duree_ms`, `aleatoire`, `repetition`, `piste` (rang dans la file ; `null`
+image existe ; `qualite` : « YouTube Music », ou format, bits et fréquence du fichier), `position_ms`, `duree_ms`, `aleatoire`, `repetition`, `piste` (rang dans la file ; `null`
 quand la source n'est pas la file), `a_restaurer`. `position_ts` : heure de
 `position_ms`, en lecture seulement ; la page affiche `position_ms + maintenant − position_ts` et se
 recale à chaque message. `etat` amont « arrêt » et « chargement » : `arret` et `lecture`.
@@ -766,6 +766,7 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 | `radio[]`, Matter | `D:/api/v1/matter#/gateway/status` ; « 25 appareils sur 30 » : `D:/api/v1/matter#/gateway/stats/available`, `D:/api/v1/matter#/gateway/stats/nodes` |
 | `radio[]`, Thread | `D:/api/v1/matter#/otbr` : `name`, `location`, `online`, `last_ok` ; **jamais** `host` ni `ext_address` |
 | `radio[]`, Bluetooth | `D:/api/v1/ble#/gateway/status`, `D:/api/v1/ble#/relays` : `name`, `status`, `updated_at`, `wifi_rssi` ; **jamais** `ip` |
+| `sauvegardes` | `null` si `[sauvegardes] copies` est vide ; `monte` ; `liste[]` : `copies[]` (`ts`, `octets`, la plus récente d'abord) d'après les noms des fichiers du NVMe, `garder` et `max`, `en_cours`, `echec` d'après `etat.json` du lanceur, `retard` ; `libre_octets` du NVMe (ecrans/11-systeme.md § 3) |
 | `phrase` | ecrans/11-systeme.md § 1 |
 
 ### `cameras`

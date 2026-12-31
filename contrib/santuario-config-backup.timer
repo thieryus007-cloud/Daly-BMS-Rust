@@ -1,0 +1,13 @@
+[Unit]
+Description=Sauvegarde quotidienne des réglages et des programmes du Pi5
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+
+[Timer]
+# Entre l'image du dimanche (03:00) et l'historique (04:15).
+OnCalendar=*-*-* 03:45:00
+RandomizedDelaySec=10min
+Persistent=true
+Unit=santuario-config-backup.service
+
+[Install]
+WantedBy=timers.target

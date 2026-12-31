@@ -5,7 +5,7 @@ Chaque nuit, vers 04:15, le Pi5 copie l'historique et relit la copie (`daly-bms-
 
 | Archive | Contenu | Gardées |
 |---|---|---|
-| `config-<date>.tar.zst` | `/etc`, programmes et pages installés, bases SQLite (automatismes, alertes, événements, musique, Grafana…), clés de la passerelle Matter, liste des paquets et des services | 14 |
+| `config-<date>.tar.zst` (`scripts/backup-config.sh`) | `/etc`, programmes et pages installés, bases SQLite (automatismes, alertes, événements, musique, Grafana…), clés de la passerelle Matter, liste des paquets et des services | 14 |
 | `historique-<date>.tar.zst` | la dernière copie relue de l'historique (`metrics.redb`) | 3 |
 
 Pour chaque archive : empreinte SHA-256 comparée à celle du Pi5, puis archive relue en entier. Un échec
@@ -22,7 +22,7 @@ dans un dépôt ni un dossier partagé.
 
 ```bash
 # Pi5
-sudo install -m 755 scripts/sauvegarde-pc/preparer-copie-pc.sh /usr/local/bin/
+sudo install -m 755 scripts/backup-config.sh scripts/sauvegarde-pc/preparer-copie-pc.sh /usr/local/bin/
 ```
 
 ```powershell

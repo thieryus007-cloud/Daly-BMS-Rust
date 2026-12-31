@@ -21,7 +21,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{cameras, evenements, https, journal, lecteur, lectures, notifications, pourquoi, radars, reglages, suivi, VERSION};
+use crate::{cameras, evenements, https, journal, lecteur, lectures, notifications, pourquoi, radars, reglages, sauvegardes, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -67,6 +67,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/radars/essai", post(radars::essayer))
         .route("/radars/{id}", put(radars::changer).delete(radars::retirer))
         .route("/radars/{id}/{quoi}", get(radars::lire).put(radars::ecrire).post(radars::redemarrer))
+        .route("/sauvegardes/{cle}", post(sauvegardes::demander).put(sauvegardes::regler))
         .route("/evenements", get(evenements::lister))
         .route("/pourquoi", get(pourquoi::expliquer))
         .route("/automatismes/{id}/reglages", get(reglages::lire))

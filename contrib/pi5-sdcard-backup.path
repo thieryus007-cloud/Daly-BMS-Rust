@@ -1,0 +1,11 @@
+[Unit]
+Description=« Sauvegarder maintenant » de l'écran Système : image du système
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+
+[Path]
+# Le service web n'a aucun droit sur systemd : il écrit une date dans son dossier, et rien d'autre.
+PathChanged=/var/lib/santuario-maison/sauvegardes/systeme.demande
+Unit=pi5-sdcard-backup.service
+
+[Install]
+WantedBy=paths.target

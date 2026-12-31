@@ -1,0 +1,24 @@
+[Unit]
+Description=Sauvegarde des réglages et des programmes du Pi5 sur le NVMe
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+RequiresMountsFor=/mnt/nvme/daly-bms
+
+[Service]
+Type=oneshot
+# root : /etc et les états de tous les services.
+User=root
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/santuario-sauvegarde.sh reglages
+
+# Écran Système : nombre de copies à garder (7 sans choix), résultat, présence pendant la sauvegarde.
+SetCredential=garder:7
+LoadCredential=garder:/var/lib/santuario-maison/sauvegardes/reglages.garder
+StateDirectory=santuario-sauvegardes/reglages
+RuntimeDirectory=santuario-sauvegarde-reglages
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=santuario-config-backup
+NoNewPrivileges=true
+PrivateTmp=true

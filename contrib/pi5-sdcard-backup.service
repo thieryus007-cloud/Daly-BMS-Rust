@@ -17,8 +17,13 @@ IOSchedulingClass=idle
 # Surcharges éventuelles (défauts dans le script) :
 # Environment=SRC_DEVICE=/dev/mmcblk0
 # Environment=BACKUP_DIR=/mnt/nvme/daly-bms/backups/sdcard
-# Environment=KEEP=2
-ExecStart=/usr/local/bin/backup-sdcard-pi5.sh
+ExecStart=/usr/local/bin/santuario-sauvegarde.sh systeme
+
+# Écran Système : nombre de copies à garder (2 sans choix), résultat, présence pendant la sauvegarde.
+SetCredential=garder:2
+LoadCredential=garder:/var/lib/santuario-maison/sauvegardes/systeme.garder
+StateDirectory=santuario-sauvegardes/systeme
+RuntimeDirectory=santuario-sauvegarde-systeme
 
 StandardOutput=journal
 StandardError=journal
