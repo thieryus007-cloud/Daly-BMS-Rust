@@ -72,9 +72,10 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     }).collect();
     let mut departs: Vec<(i64, Value)> = a.liste("departs", "/tasmota").iter().filter_map(|x| {
         let (n, s) = (x["id"].as_i64()?, &x["snapshot"]);
-        let defaut = if n == i64::from(c.maison.energie.clim) { "Climatisation".into() } else if n == i64::from(c.maison.energie.eau) { "Eau chaude".into() } else { format!("Départ {n}") };
+        // Ces deux-là se nomment ici par leur usage ; leur nom court est celui du disjoncteur.
+        let affiche = if n == i64::from(c.maison.energie.clim) { "Climatisation".into() } else if n == i64::from(c.maison.energie.eau) { "Eau chaude".into() } else { nom(format!("tasmota:{n}"), &format!("Départ {n}")) };
         Some((n, json!({
-            "id": format!("tasmota:{n}"), "nom": nom(format!("tasmota:{n}"), &defaut), "reseau": if texte(x, "network") == "AC-1" { 1 } else { 2 },
+            "id": format!("tasmota:{n}"), "nom": affiche, "reseau": if texte(x, "network") == "AC-1" { 1 } else { 2 },
             "puissance_w": nombre(&s["power_w"], f64::round), "jour_kwh": nombre(&s["energy_today_kwh"], centieme), "ferme": s["power_on"], "q": qualite(&s["timestamp"]),
         })))
     }).collect();
