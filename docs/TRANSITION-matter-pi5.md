@@ -18,9 +18,9 @@ détail comme le « more-info » de HA (couleur, blancs, historique, activité, 
 mise en service avec chaque étape et quoi faire en cas d'échec, ping IPv6 de chaque appareil dans l'onglet Réseau
 Matter, molettes BILRESA par canal (page de `daly-bms-server` depuis 110727c ; sauvegardes de
 ce binaire : les 3 dernières, voir TRANSITION-home-rules.md § 3.1). `energy-manager` redémarre
-avec `daly-bms` (`PartOf=daly-bms.service`). Passerelle compilée depuis le commit des
-étapes affichées, redémarrée le 31/12 10:55Z ; retour arrière :
-`/usr/local/bin/matter-gateway.bak-20261231-etapes` (même passerelle, sans les étapes). L'historique
+avec `daly-bms` (`PartOf=daly-bms.service`). Passerelle @ 44a4b73 (étapes
+affichées, autorisation depuis la page), redémarrée le 31/12 13:44Z ; retour arrière :
+`/usr/local/bin/matter-gateway.bak-20261231-autorisation` (sans l'autorisation depuis la page). L'historique
 Matter commence au 16/12 19:03Z
 (`/mnt/nvme/daly-bms/matter-history.db`) ; celui de HA n'est pas repris. Copie d'avant la
 suppression des 72 appuis rejoués du BILRESA :
@@ -56,6 +56,9 @@ suppression des 72 appuis rejoués du BILRESA :
 - Actionneurs : tout est commandable depuis le Pi5 (décision de l'utilisateur, 31/12). Un seul
   automatisme à la fois par appareil. `matter:8` et `matter:25` : jamais coupés par un
   automatisme ni par l'application de la maison.
+- Commandes déclarées par les appareils (relevé du 31/12) : lampes KAJPLATS, marche, luminosité,
+  blancs, couleur, identification ; prises GRILLPLATS, marche et identification ; Thingy:53, marche,
+  luminosité, identification ; capteurs et boutons, identification seulement. Toutes sont dans la page.
 - Avant de redémarrer `matter-gateway` : vérifier qu'aucune mise en service n'est en cours
   (`santuario/matter/gateway/stats` → `commissioning.running`, ou journal « mise en
   service : … » sans « mis en service » ni « échouée » ensuite), et ne pas en lancer une dans
