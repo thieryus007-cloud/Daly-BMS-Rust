@@ -273,7 +273,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 
 | Objet | Appareil | Genre | Court | Commande | Écrans |
 |---|---|---|---|---|---|
-| `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | par les réglages du programme | P C É A |
+| `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | `mode` (jusqu'à la décision suivante) ; durable : les réglages du programme | P C É A |
 | `matter:24` | P4 | prise | P4 | `on` | P É |
 | `matter:22` | P1 (terrasse) | prise | P1 | `on` | P É |
 | `tasmota:2` | Disjoncteur de la terrasse | prise | Départ 2 | `relais` (couper se confirme) | P É |
@@ -637,7 +637,9 @@ le service (l'amont date le dernier message) ; au démarrage, celui du dernier m
 `depuis_ms` ; `origine` = `BMS` ou `Mesures`. `mesure` : la valeur dans l'unité de la règle (« 84 mV »),
 d'après `D:/api/v1/alerts/rules` (`expr` ou `condition.unit`), relu toutes les 10 min. `sujet` : l'appareil que
 les étiquettes désignent (« Batterie 360 Ah »), à défaut les étiquettes ; `objet` : son identifiant. Liste triée :
-gravité, puis la plus récente. `instance` est transmise telle quelle : il faut la
+gravité, puis la plus récente. `resume.revenues` : revenues à la normale sans avoir été vues ; `resume.silences` :
+silences actifs ; `valeur` : la mesure brute, montrée quand la règle ne dit pas son unité ; `fois` : nombre de
+déclenchements. `instance` est transmise telle quelle : il faut la
 rendre à l'identique pour acquitter.
 
 ### `batteries`
@@ -656,6 +658,8 @@ rendre à l'identique pour acquitter.
 | `packs[].cellule_min`, `cellule_max` | `D:/api/v1/bms/1/status#/System/MinVoltageCellId`, `D:/api/v1/bms/1/status#/System/MaxVoltageCellId` (« C10 » → 10) |
 | `packs[].ecart_mv` | (`D:/api/v1/bms/1/status#/System/MaxCellVoltage` − `D:/api/v1/bms/1/status#/System/MinCellVoltage`) × 1 000 |
 | `packs[].equilibrage`, `charge_autorisee`, `decharge_autorisee` | `D:/api/v1/bms/1/status#/Balancing`, `D:/api/v1/bms/1/status#/Io/AllowToCharge`, `D:/api/v1/bms/1/status#/Io/AllowToDischarge` |
+| `packs[].reste_bms_ah` | reste d'après le BMS ; montré quand il s'écarte du calcul |
+| `packs[].cellules_equilibrees` | numéros des cellules en équilibrage |
 | `packs[].alertes` | `D:/api/v1/bms/1/status#/AlarmDetails`, `Level` ≥ 1 |
 | `packs[].ts` | `D:/api/v1/bms/1/status#/timestamp` ; `perimee` au-delà de 60 s |
 
@@ -678,12 +682,12 @@ rendre à l'identique pour acquitter.
 | `ac2` | `D:/api/v1/venus/inverter-rs#/inverter_rs/ac_output_power_w`, mêmes champs ; `defaut` : première alarme non nulle de `D:/api/v1/venus/inverter-rs#/inverter_rs/alarms` |
 | `ats.source`, `defaut` | `D:/api/v1/ats/status#/data/active_source`, `D:/api/v1/ats/status#/data/fault` (« None » → `null`) |
 | `ats.fermes`, `tensions_v`, `bascules` | `D:/api/v1/ats/status#/data/sw1_closed` et `sw2_closed`, `v1a` et `v2a`, `cnt1` et `cnt2` |
-| `compteurs[]` | `D:/api/v1/et112#/et112/[mqtt_index=8]/snapshot/power_w`, `voltage_v`, `current_a`, `energy_import_wh` / 1 000 |
-| `departs[]` | `D:/api/v1/tasmota#/tasmota/[id=3]/snapshot/power_w`, `energy_today_kwh`, `power_on` ; `reseau` d'après `network` |
+| `compteurs[]` | `D:/api/v1/et112#/et112/[mqtt_index=8]/snapshot/power_w`, `voltage_v`, `current_a`, `energy_import_wh` et `energy_export_wh` / 1 000, `frequence_hz`, `apparente_va` ; `facteur` calculé (§ 11) |
+| `departs[]` | `D:/api/v1/tasmota#/tasmota/[id=3]/snapshot/power_w`, `energy_today_kwh`, `power_on`, `tension_v`, `courant_a`, `apparente_va`, `facteur`, `hier_kwh`, `total_kwh` (`null` pour `reste:*`) ; `reseau` d'après `network` |
 | `micro.en_service` | `EM:/api/rules-status#/deye/on` |
 | `micro.coupee_par` | `on` vrai → `null` ; `mppt_full` → « batterie pleine » ; sinon « fréquence » |
 | `micro.frequence_hz`, `seuil_hz` | `EM:/api/rules-status#/deye/freq_hz`, `EM:/api/rules-status#/deye/reglages/en_service/freq_high_hz` |
-| `micro.canaux[]` | DEYE-1 : `D:/api/v1/shelly#/shelly/[id=1]/snapshot/channel_1/power_w` ; DEYE-2 : `D:/api/v1/shelly#/shelly/[id=1]/snapshot/channel_0/power_w` ; `ferme` = `output` |
+| `micro.canaux[]` | DEYE-1 : `D:/api/v1/shelly#/shelly/[id=1]/snapshot/channel_1/power_w` ; DEYE-2 : `D:/api/v1/shelly#/shelly/[id=1]/snapshot/channel_0/power_w` ; `ferme` = `output` ; `tension_v`, `courant_a`, `total_kwh` |
 
 ### `plan`
 
@@ -891,7 +895,8 @@ d'`alerts/etat`.
 - **Bande P10–P90 du soleil** : très large tant que le planificateur a peu de jours (exemple : 2 à 28 kWh
   autour de 24 attendus). La montrer telle quelle, avec le mot « fourchette probable » ; ne jamais
   annoncer P90 comme attendu.
-- **Page Tasmota actuelle** : ses trois boutons de mode du chauffe-eau agissent tout de suite, puis la
-  règle reprend la main à l'évaluation suivante. Ne pas les reproduire : ce serait promettre un
-  réglage qui ne tient pas.
+- **Mode du chauffe-eau choisi à la main** : il agit tout de suite, puis la règle décide de nouveau, cinq
+  minutes au plus. La feuille du chauffe-eau l'écrit sous les trois boutons.
+- **Facteur de puissance des ET112** : la valeur brute est fausse (5,4 sur le compteur de la maison).
+  L'application calcule le sien : W ÷ VA, 1 au plus. L'énergie est prise en valeur absolue.
 - **`cnt1`, `cnt2` de l'ATS** : nombres de bascules depuis l'installation, pas du jour.

@@ -10,7 +10,8 @@
 | Maquette | `#energie`, `#historique` ; captures `energie-*`, `historique-*` |
 
 Sept onglets (`Onglets`, liens réels, un écran par fichier). Sur téléphone, la rangée défile dans son
-cadre et l'onglet actif est amené au centre. **Écran en lecture seule** : aucune commande.
+cadre et l'onglet actif est amené au centre. **Écran en lecture seule** ; une feuille ouverte
+ici garde ses commandes (départs, prises, chauffe-eau).
 
 Les feuilles s'ouvrent par l'adresse, et « Retour » les ferme : `/energie?feuille=plan`,
 `/energie/solaire?champ=273`, `/energie/usages?appareil=matter:8`.
@@ -141,7 +142,9 @@ relevés » (« 9 sur 31 »).
 
 **Carte d'un pack** : nom (`nom`), SOC et jauge ; « 353 Ah sur 360 » ; tension, courant, puissance ;
 santé (`soh_pct`), cycles ; températures (« 10 à 11 °C, électronique 12 °C ») ; `Cellules` et « Écart
-1 mV · C8 3,322 V · C16 3,321 V » ; puce « Équilibrage » s'il est en cours.
+1 mV · C8 3,322 V · C16 3,321 V » ; les seize tensions en chiffres, la plus haute, la plus basse et les cellules
+en équilibrage repérées ; charge et décharge (« Permises », sinon laquelle est bloquée) ; « Reste d’après le BMS »
+s'il s'écarte d'1 Ah du calcul ; puce « Équilibrage » s'il est en cours.
 
 - **Charge ou décharge non permise** : puce à contour d'alarme « Charge bloquée par le BMS ». Quand tout
   est permis, rien n'est écrit.
@@ -179,12 +182,15 @@ santé (`soh_pct`), cycles ; températures (« 10 à 11 °C, électronique 12 °
 | Les usages | 5 | les 5 usages : maintenant (W), aujourd'hui (kWh), part ; `Empile` |
 | Par appareil | 7 | tout ce qui se mesure, trié par énergie du jour : nom, pièce, barre, kWh, W ; appui : feuille |
 | Consommation de fond | 5 | `talon_w` de la veille : « 320 W en permanence, soit 7,7 kWh par jour » ; 7 derniers jours en barres |
-| Réseaux et départs | 7 | deux colonnes, AC-1 et AC-2 : puissance, tension, fréquence, état ; départs triés, « Non mesuré » en dernier ; commutateur : « Source : MultiPlus (AC-1) » |
+| Réseaux et départs | 7 | deux colonnes, AC-1 et AC-2 : puissance, tension, fréquence, état ; départs triés, « Non mesuré » en dernier ; compteurs ET112 ; micro-onduleurs, voie par voie ; commutateur : « Source : MultiPlus (AC-1) » |
 
 - **Par appareil** : prises Matter 3, 8, 21 à 25 (agrégats `obj:*` du jour en cours, `GET
   /energie/jours`), eau chaude, climatisation. Les départs (tasmota) sont dans « Réseaux et départs » : ils
   contiennent déjà ces appareils, les deux listes ne s'additionnent pas. Une phrase le dit :
   « Les départs mesurent les mêmes watts, au tableau électrique. »
+- **Un départ, un compteur ou une voie des DEYE ouvre sa feuille** : énergie d'hier et depuis la pose (importée et
+  exportée pour un compteur), tension, courant, puissance apparente, facteur de puissance, fréquence pour un compteur ;
+  courbe ; commande d'un départ (06-appareils.md § 3).
 - Un onduleur en défaut (`defaut` non nul) : ligne en couleur d'alarme avec le texte du défaut.
 
 ---

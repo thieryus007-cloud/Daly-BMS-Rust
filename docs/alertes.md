@@ -743,9 +743,10 @@ icône cloche). L'ancienne adresse `/dashboard/alerts/graph` redirige vers cette
 N alerte(s) déclenchée(s), dont celles des règles PromQL en observation ; vert : aucune) ; mode des
 règles PromQL (observation, notifications actives, désactivées) ; intervalle et dernière évaluation.
 
-La page a quatre onglets : Graphe (sans fragment), En cours (`#encours`), Indicateurs
-(`#indicateurs`) et Journal (`#journal`). La barre de navigation commune (groupe Alarmes)
-ouvre chacun d'eux ; sa pastille donne le nombre d'alarmes à traiter.
+La page a trois vues : Graphe (sans fragment), Indicateurs (`#indicateurs`) et Journal
+(`#journal`). Le menu commun (groupe Alarmes) les ouvre sans recharger la page ; sa pastille donne le
+nombre d'alarmes à traiter. Les alarmes en cours se traitent dans l'application de la maison
+(`:8100/alarmes`) ; `#encours` y mène.
 
 ### Onglet « Graphe » (principal)
 
@@ -823,23 +824,20 @@ bibliothèque depuis Internet.
 - Changer l'identifiant d'une règle la traite comme une nouvelle règle : son état et ses
   instances repartent de zéro.
 
-### Onglet « En cours » (`#encours`)
+### Alarmes en cours (application de la maison, `:8100/alarmes`)
 
 Le cycle de vie ISA-18.2 des alarmes ([§14.11](#1411-cycle-de-vie-isa-182)) :
 
-- **Compteurs** : à traiter (actives non acquittées et revenues non acquittées, hors
-  sommeil), dont critiques, puis chaque état, les alarmes masquées par une cause racine et
-  les silences actifs. L'onglet porte le nombre d'alarmes à traiter.
-- **Liste** : une ligne par alarme active ou revenue sans acquittement, la plus urgente
-  d'abord (active non acquittée, revenue non acquittée, active acquittée, en sommeil ; puis
-  critique avant avertissement). Barre de priorité (critique, avertissement), état, règle et
-  étiquettes, « Masquée par » quand une inhibition du routage la couvre, début, valeur.
-- **Actions** : « Acquitter » (tous les déclenchements non acquittés de l'alarme),
-  « Mettre en sommeil… » (durée de 30 min à 7 jours, motif obligatoire), « Réveiller » (lève
-  le silence qui l'endort), « Acquitter les alarmes revenues » (pas les actives).
-- **Maintenance…** : filtres d'étiquettes (un par ligne, ex. `bms_id="0x02"`), durée et motif
+- **Sections** : à traiter (non vues, actives ou revenues à la normale, la plus grave d'abord),
+  actives déjà vues, en sommeil, couvertes par une autre, terminées (7 jours).
+- **Une alarme** : gravité, règle, appareil, valeur, durée ; le titre déplie le nom de la règle,
+  l'origine et la feuille de l'appareil.
+- **Actions** : « J'ai vu » (acquitte tous les déclenchements de l'alarme), « Plus tard » (1 h, 8 h,
+  24 h, ou « Autre… » : 30 min à 7 jours, avec un motif), « Réveiller » (lève le silence), « J'ai vu les
+  N terminées » pour les alarmes revenues à la normale (pas les actives).
+- **Maintenance** : filtres d'étiquettes (un par ligne, ex. `bms_id="0x02"`), durée et motif
   obligatoire ; toutes les alarmes couvertes sont mises en sommeil (silence du routage).
-- Rafraîchissement toutes les 15 s tant que l'onglet est affiché.
+- Détail : [ecrans/10-alarmes.md](dashboards/ecrans/10-alarmes.md).
 
 ### Onglet « Indicateurs » (`#indicateurs`)
 

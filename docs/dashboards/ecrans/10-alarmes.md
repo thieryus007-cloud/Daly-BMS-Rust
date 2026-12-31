@@ -8,8 +8,9 @@
 | Sujets | `alarmes`, `synthese` |
 | Lot | 5 ; la carte « À traiter » de l'Accueil dès le lot 1 |
 
-Les règles d'alarme, leurs seuils, leurs envois Telegram et leur éditeur restent dans la page Alertes
-existante (`:8080/dashboard/alerts`). Cet écran les lit et transmet « J’ai vu », « Plus tard », « Réveiller ».
+Les règles d'alarme, leurs seuils, leurs envois Telegram, leur éditeur, les indicateurs et le journal restent
+dans la page Alertes (`:8080/dashboard/alerts`). Les alarmes en cours ne se traitent qu'ici : `#encours`
+de cette page y mène.
 
 ---
 
@@ -18,15 +19,22 @@ existante (`:8080/dashboard/alerts`). Cet écran les lit et transmet « J’ai v
 | Section | Éléments | Actions |
 |---|---|---|
 | À traiter | tout `synthese.a_traiter`, sans limite | celles de l'Accueil (ecrans/01-accueil.md § 3) |
-| Actives, déjà vues | `active` et `acquittee` | « Plus tard » |
-| En sommeil | `sommeil` non nul : « jusqu’à 21:00 · motif » | « Réveiller » : `alarme:<id>`, `reveiller`, `{silence}` |
-| Masquées par une autre | `masquee_par` : « couverte par {règle} » | — |
-| Terminées | revenues à la normale et acquittées, 7 jours | — |
+| Actives, déjà vues | `active` et `acquittee` | « Plus tard » ; « J’ai vu » si elle s'est déclenchée de nouveau depuis |
+| En sommeil | `sommeil` non nul : « jusqu’à 21:00 · motif » | « Réveiller » : `alarme:<id>`, `reveiller`, `{silence}` ; « J’ai vu » |
+| Couvertes par une autre | `masquee_par` : « couverte par « {règle} » » | « J’ai vu », « Plus tard » |
+| Terminées depuis 7 jours | revenues à la normale et vues | — |
+| Maintenance | des travaux sur un appareil : ses alarmes se taisent | appareil (ou étiquettes, une par ligne), durée, motif obligatoire : `alarme`, `maintenance`, `{filtres, duree_s, motif}` |
 
+- **« Plus tard »** : 1 h, 8 h, 24 h, ou « Autre… » (30 min à 7 jours, avec un motif) ; `sommeil`,
+  `{regle, instance, duree_s, motif}`.
+- **« J’ai vu les N terminées »**, dans le titre de « À traiter » dès deux alarmes revenues à la normale
+  sans avoir été vues : `alarme`, `acquitter_revenues`. Les actives restent.
+- Valeur : « 84 mV » d'après l'unité de la règle ; sinon la valeur brute, dans le détail déplié.
 - Section vide : absente. Tout vide : « Aucune alarme. » et « La dernière date de lun. 18:20. »
 - « Terminées » : `GET /evenements?types=alarme_declenchee,alarme_resolue`, une ligne par nom, 20 au plus :
   « Batterie basse · 47 min · hier 02:10 », « Écart de cellules · 4 fois · hier 02:10 ».
-- Pied : « Règles et indicateurs » vers `:8080/dashboard/alerts#indicateurs`.
+- Pied : « Règles d’alerte », « Indicateurs », « Journal complet » vers la page Alertes ; « Les voir ou les
+  lever » mène aux silences (`#routage`).
 
 ---
 

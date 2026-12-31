@@ -198,9 +198,10 @@ quand la passerelle l'annonce.
 
 Tableau de bord de daly-bms-server : il lit `source_last_update_age_seconds` toutes les 15 s
 et juge une source périmée au-delà de 120 s (la fraîcheur des objets MQTT du registre). Le
-pied du menu donne le nombre de sources à jour, le détail par source au survol ; les cartes
-BMS, ET112, Tasmota, Shelly et l'en-tête de l'ATS portent un badge `mesurée` / `périmée` /
-`absente` (balise `data-socle-source="<source>"` dans les gabarits).
+pied du menu donne le nombre de sources à jour, le détail par source au survol ;
+l'en-tête de l'ATS porte un badge `mesurée` / `périmée` / `absente` (balise
+`data-socle-source="<source>"` dans le gabarit). Batteries, compteurs et prises se lisent dans
+l'application de la maison, qui marque elle-même une valeur périmée.
 
 ---
 

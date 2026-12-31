@@ -381,8 +381,8 @@ Ce point de mesure est le **switch Tongou** placé sur l'alim de l'unité extér
 > **Fait projet à retenir** : **TOUS les switches Tongou actuellement en place sont du
 > MÊME modèle** — des disjoncteurs/switchs intelligents **flashés Tasmota** qui
 > **mesurent TOUT** : tension, courant, **puissance (W)**, **énergie (kWh)**, +
-> protections. Ils sont tous visibles sur la **page Tasmota du dashboard**
-> (`/dashboard/tasmota`, API `GET /api/v1/tasmota`). Le Tongou destiné à l'unité
+> protections. Ils sont tous visibles dans l'application, **Énergie › Usages**
+> (`:8100/energie/usages`, API `GET /api/v1/tasmota`). Le Tongou destiné à l'unité
 > extérieure est **le même modèle** → il fournit nativement la puissance instantanée
 > et l'énergie du jour, sans matériel supplémentaire.
 
@@ -470,8 +470,8 @@ connectée ・ [ ] level shifter HV=5V / LV=3V3 ・ [ ] pas de brownout au boot 
 `clippy -D warnings` + tests verts.
 
 **Mesure conso (Tongou)** : [ ] Tongou de l'unité extérieure = même modèle metering
-(V/I/P/kWh) ・ [ ] flashé Tasmota, `tele/<id>/SENSOR` publié ・ [ ] visible sur
-`/dashboard/tasmota` ・ [ ] calibre ≥ courant unité extérieure ・ [ ] `power` et
+(V/I/P/kWh) ・ [ ] flashé Tasmota, `tele/<id>/SENSOR` publié ・ [ ] visible dans
+Énergie › Usages (`:8100/energie/usages`) ・ [ ] calibre ≥ courant unité extérieure ・ [ ] `power` et
 `today` (kWh) non nuls sous charge.
 
 ---
@@ -510,5 +510,5 @@ connectée ・ [ ] level shifter HV=5V / LV=3V3 ・ [ ] pas de brownout au boot 
 - Décision Rust pure/stateless : `crates/energy-manager/src/logic/deye_command/rules.rs`
 - Config EM : `crates/energy-manager/src/config.rs`, section `[energy_manager]` de `Config.toml`
 - **Mesure Tongou/Tasmota** : `crates/energy-manager/src/logic/tasmota/mod.rs` (parse `power`/`today`),
-  page dashboard `/dashboard/tasmota` (API `GET /api/v1/tasmota`) — tous les Tongou = même modèle metering
+  écran Énergie › Usages, `:8100/energie/usages` (API `GET /api/v1/tasmota`) — tous les Tongou = même modèle metering
 - Conventions Grafana provisioning : `docs/grafana-dashboards.md`, règle projet #14

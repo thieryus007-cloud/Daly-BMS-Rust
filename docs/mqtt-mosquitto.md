@@ -1393,8 +1393,7 @@ ps aux | grep mosquitto | grep -v grep
 
 ```
 □ Page /dashboard/visualization — tous les nodes actifs (pas de "Hors ligne")
-□ Page /dashboard/tasmota — Tongou 1-5 : puissance, tension, courant affichés
-□ Page /dashboard/tasmota — commande ON/OFF fonctionne depuis energy-manager
+□ Application, Énergie › Usages (:8100/energie/usages) — départs : puissance, tension, courant affichés
 □ Page /dashboard/shelly — Shelly Pro 2PM : données affichées
 □ Page /dashboard/bms/1 et /2 — données BMS actualisées
 □ Explorateur MQTT WebSocket :9001 — PAS de flood (< 5 msg/s en veille)

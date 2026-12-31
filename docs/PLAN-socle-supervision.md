@@ -64,7 +64,7 @@ l'unité acceptait bien la consigne et que c'était la relecture qui était faus
 | Automatismes | `contrib/home-rules` (axum :8092, SQLite) | Graphes JDM (zen-engine) et programmes Logic-Mesh (blocs `Entree`, `Action`, délais, `Decision`, `DecisionTable`, `Plan`, `Notification`, curseurs, cases, jauges, voyants et graphes), catalogue d'objets Matter, BLE et MQTT, garde-fous, observation, simulateur, versions, journal avec trace | React + antd + `@gorules/jdm-editor` ; éditeur Logic-Mesh en Svelte 5 + `@xyflow/svelte` ; pages Automatismes, Appareils, Éditeur, Journal, Lieux |
 | Alertes | `crates/daly-bms-server/src/bridges/alert*.rs` | Règles TOML, AlertEngine v2 PromQL (en observation), routage, Telegram, rapport du soir à 23:55 | `/dashboard/alerts` : éditeur de nœuds React + ReactFlow 11 (fichiers fournis dans le dépôt), versions SQLite |
 | Historique | `crates/metrics-store` (redb) | Séries temporelles, API PromQL `/api/v1/query` et `query_range` | Grafana (`contrib/grafana`) et graphiques ECharts |
-| Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | 13 pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
+| Interface principale | `daly-bms-server` (:8080, Askama + ECharts 5.5) | Pages `/dashboard/*`, dont la visualisation des flux (fiche détail, zoom) | — |
 | Météo | `energy-manager/src/http_clients/open_meteo.rs` | Météo **du moment** seulement (température, humidité, pression, vent) | — |
 | Irradiance | `daly-bms-server/src/irradiance` | Capteur PRALRAN RS485 (mesure locale) | — |
 
@@ -457,9 +457,8 @@ onglet « Registre des points » et badges de qualité dans la fiche d'un appare
 (`docs/contrats-socle.md` § 2.2). Les points de daly-bms-server et d'energy-manager (3 BMS,
 3 ET112, 8 prises Tasmota, ATS, bilan énergie) sont déclarés en `[[objets_mqtt]]`, leurs séries
 déduites des pointeurs JSON, leur âge lu chez daly-bms-server (`source_last_update_age_seconds`,
-car il republie chaque seconde son dernier relevé). Son tableau de bord donne la fraîcheur des
-sources au pied du menu et un badge mesurée / périmée sur les cartes BMS, ET112, Tasmota,
-Shelly et ATS (§ 3 des contrats). Le Shelly Pro 2PM ne publie sur le broker du Cerbo GX
+car il republie chaque seconde son dernier relevé). Ses pages donnent la fraîcheur des
+sources au pied du menu et un badge mesurée / périmée sur l'ATS (§ 3 des contrats). Le Shelly Pro 2PM ne publie sur le broker du Cerbo GX
 (relayé vers le Pi) qu'au changement : daly-bms-server republie son dernier relevé toutes les
 30 s sous `santuario/shelly/1/…`, décrit par l'objet `shelly:1` (canaux 1 et 2). Sans lieu
 (choix non nécessaire pour le moment, utilisateur, 27/12) : 8 appareils (3 capteurs BLE,
@@ -624,7 +623,7 @@ légèrement négatif.
   la même police (Inter), les mêmes couleurs et le même thème. Source unique,
   `crates/socle/interface/`, servie sous `/socle/` par les deux services (`docs/contrats-socle.md` § 1) :
   - `barre.js` et `barre.css` : écrans de la maison à gauche (en bas sous 768 px) ; en haut, les
-    pages du groupe en onglets et « Toutes les pages » (23 adresses) ; niveau ISA-101 dans
+    pages du groupe en onglets et « Toutes les pages » (22 adresses) ; niveau ISA-101 dans
     l'infobulle de l'onglet affiché (N1 vue d'ensemble, N2 fonction, N3 fiche, N4 diagnostic). Les écrans
     de gauche sont ceux de `contrib/maison/ui/src/routes.ts` : `routes.test.ts` refuse un écart ;
   - pastille de l'entrée Alarmes : alarmes à traiter, rouge s'il y en a une critique ;

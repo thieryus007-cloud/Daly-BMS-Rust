@@ -21,17 +21,17 @@
 
 ## 2. Pages existantes
 
-Elles restent la référence pour configurer et diagnostiquer. Liens ouverts dans le même onglet, avec
+Elles restent la référence pour configurer et diagnostiquer ce que l'application ne fait pas. Liens ouverts dans le même onglet, avec
 l'icône `external-link`.
 
 | Groupe | Page | Adresse |
 |---|---|---|
-| Énergie | Tableau de bord, BMS, Compteurs, Prises Tasmota, Commutateur, Synoptique | `:8080/dashboard`, `/dashboard/bms/1`, `/dashboard/et112`, `/dashboard/tasmota`, `/dashboard/ats`, `/dashboard/visualization` |
-| Confort | Climatisation Toshiba | `:8080/dashboard/toshiba` |
-| Radio | Matter, Bluetooth | `:8080/dashboard/matter`, `/dashboard/ble` |
-| Maison | Automatismes, Appareils, Lieux, Registre, Journal, Énergie prévue, Changements | `:8092/#/automatismes`, `#/appareils`, `#/appareils/lieux`, `#/appareils/registre`, `#/journal`, `#/energie`, `#/changements` |
-| Musique | Musique | `:8092/musique/` |
-| Système | Alertes, Moniteur, Console, Journaux, Réglages, Grafana | `:8080/dashboard/alerts`, `/dashboard/monitor`, `/dashboard/console`, `/dashboard/logs`, `/dashboard/settings`, `:3000` |
+| Énergie | Fiche d’un BMS, Commutateur, Synoptique, Énergie prévue | `:8080/dashboard/bms/1`, `/dashboard/ats`, `/dashboard/visualization`, `:8092/#/energie` |
+| Maison | Climatisation Toshiba, Automatismes, Appareils, Lieux, Registre, Musique | `:8080/dashboard/toshiba`, `:8092/#/automatismes`, `#/appareils`, `#/appareils/lieux`, `#/appareils/registre`, `/musique/` |
+| Diagnostic | Règles d’alerte, Indicateurs d’alarmes, Journal des alarmes, Moniteur, Matter, Bluetooth, Journal, Changements, Console, Journaux, Réglages, Grafana | `:8080/dashboard/alerts`, `#indicateurs`, `#journal`, `/dashboard/monitor`, `/dashboard/matter`, `/dashboard/ble`, `:8092/#/journal`, `#/changements`, `:8080/dashboard/console`, `/dashboard/logs`, `/dashboard/settings`, `:3000` |
+
+Batteries, compteurs, prises et alarmes en cours n'ont plus de page à part : leurs anciennes adresses
+mènent aux écrans Énergie › Batteries, Énergie › Usages et Alarmes.
 
 `<hôte>` = nom d'hôte de la page (`location.hostname`), jamais une adresse écrite dans le code.
 

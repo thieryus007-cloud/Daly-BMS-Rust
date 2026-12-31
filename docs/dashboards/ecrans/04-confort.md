@@ -106,6 +106,9 @@
   pas. »
 - **Pas de bouton « Chauffer maintenant »** : la règle reprendrait la main à l'évaluation suivante. Ce
   bouton demande un changement dans energy-manager (`docs/PLAN-dashboards-maison.md` § 9).
+- **Mode choisi à la main**, dans la feuille seulement : « Pompe à chaleur », « Turbo », « Veille »
+  (`lg:chauffe-eau`, `mode`), avec la phrase « Un mode choisi ici tient jusqu’à la prochaine décision du
+  programme, cinq minutes au plus. »
 - Température relue toutes les 10 min : l'âge s'affiche dès 15 min.
 - Téléphone et feuille : la cuve et la raison côte à côte, la liste dessous sur toute la largeur.
 - La même carte sert à l'écran de la salle de bain de l'étage 4 et à la feuille du chauffe-eau, qui ajoute la

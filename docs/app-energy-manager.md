@@ -182,6 +182,7 @@ crates/energy-manager/
       server.rs        ← WebSocket live events (:8081/live)
     persist/
       mod.rs           ← restauration baselines au démarrage
+      batterie.rs      ← compteurs du jour de la batterie, gardés d'un démarrage à l'autre
 ```
 
 > Chaque module de décision place sa logique dans un fichier `rules.rs` à côté
@@ -783,6 +784,15 @@ Si delta_ms ∈ [1ms, 600_000ms] :
   ah_discharged += |current_a| * delta_h
 ```
 
+**Journée** : les Ah et les kWh du jour repartent de zéro à minuit, heure locale du Pi5
+(`persist::batterie::jour_local`).
+
+**Redémarrage** : les compteurs reprennent leur valeur (§11, `santuario/persist/compteurs_batterie`).
+Le temps d'arrêt est compté avec le courant lu à la reprise, 10 min au plus.
+
+**Secours du synoptique** : si `energy-manager` ne publie pas les Ah, la page les calcule par PromQL
+sur `venus_shunt_current_a` (sous-requête à la minute, depuis minuit).
+
 **Sortie MQTT retained** : `santuario/system/venus`
 **Événement live WebSocket** : stream `"battery"`
 
@@ -1008,6 +1018,7 @@ santuario/irradiance/raw         ⚠️ souscrit mais AUCUN module ne traite ce 
 santuario/persist/pvinv_baseline  (persistance baseline)
 santuario/persist/yield_yesterday (persistance production hier)
 santuario/persist/deye_state      (persistance état relais DEYE)
+santuario/persist/compteurs_batterie (Ah et repères des kWh du jour de la batterie)
 santuario/shelly/+/+/demande      (arrêt ou reprise d'une voie DEYE, retenu)
 shellypro2pm-ec62608840a4/events/rpc  (réponses Shelly — hardcodé)
 stat/{tasmota_waterheater_id}/POWER   (Tasmota du chauffe-eau, tongou_B459B8)
@@ -1034,6 +1045,7 @@ tele/{tasmota_waterheater_id}/SENSOR  (idem)
 | `W/{pid}/settings/0/Settings/CGwacs/MaxFeedInPower` | transient | 0 | Sur changement |
 | `{shelly_id}/rpc` | transient | JSON Switch.Set | Sur coupure/restauration DEYE |
 | `santuario/persist/pvinv_baseline` | retained | `"{day}:{kwh:.3}"` | Sur reset journalier |
+| `santuario/persist/compteurs_batterie` | retained | JSON : date locale, dernière mesure, Ah chargés et déchargés, repères des kWh | Toutes les 10 s |
 
 ### 7.4 Topics de persistance
 
@@ -1042,6 +1054,7 @@ tele/{tasmota_waterheater_id}/SENSOR  (idem)
 | `santuario/persist/pvinv_baseline` | `"{day}:{kwh:.3}"` | Oui, si même jour |
 | `santuario/persist/yield_yesterday` | `"{kwh:.3}"` | Oui |
 | `santuario/persist/deye_state` | `"On"` ou `"Off"` | Oui, après 3 s |
+| `santuario/persist/compteurs_batterie` | JSON (`persist::batterie::Compteurs`) | Oui, si même jour local |
 
 ---
 
@@ -1274,8 +1287,9 @@ Le module `persist/` écoute les topics MQTT retained au démarrage et restaure 
 | `santuario/persist/pvinv_baseline` | `"{day}:{kwh:.3}"` | Même jour que la date courante |
 | `santuario/persist/yield_yesterday` | `"{kwh:.3}"` | Toujours restauré |
 | `santuario/persist/deye_state` | `"On"` ou `"Off"` | Restauré après 3 s (attente broker) |
+| `santuario/persist/compteurs_batterie` | JSON | Même jour local ; une seule fois par démarrage, jamais son propre message |
 
-**SmartShunt** : baselines Ah en mémoire seulement — recalculées chaque jour, non persistées en MQTT.
+Le récepteur est créé avant le client MQTT : aucun message retenu ne se perd à la connexion.
 
 **Mécanisme** : `spawn_persist_watcher` écoute les topics MQTT retained immédiatement après la connexion au broker, puis charge les valeurs si elles correspondent au jour courant.
 

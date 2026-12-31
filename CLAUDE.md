@@ -366,8 +366,8 @@ Tableau complet : `nanoPi/README.md`.
 
 > **Switches Tongou** : **tous du MÊME modèle** — disjoncteurs/switchs intelligents
 > **flashés Tasmota** qui **mesurent TOUT** (tension, courant, **puissance W**, **énergie
-> kWh**, + protections). Visibles sur la **page Tasmota** du dashboard
-> (`/dashboard/tasmota`, API `GET /api/v1/tasmota`) ; télémétrie `tele/<id>/SENSOR`
+> kWh**, + protections). Visibles dans l'application de la maison,
+> **Énergie › Usages** (`:8100/energie/usages`, API `GET /api/v1/tasmota`) ; télémétrie `tele/<id>/SENSOR`
 > parsée par `energy-manager` `logic/tasmota` (`power`/`today`). → Pour mesurer la conso
 > d'un appareil (ex. clim Toshiba multi‑split sur l'unité extérieure), poser un Tongou
 > sur son alim suffit — pas de capteur additionnel. Cf. `docs/integration-toshiba-shorai-esphome.md` §7.
@@ -501,11 +501,11 @@ WS   /ws/bms/stream                   WS   /ws/bms/:id/stream
 WS   /ws/venus/stream                 WS   /ws/console
 ```
 
-Dashboard SSR (Askama) : `/dashboard`, `/dashboard/bms/:id`,
-`/dashboard/et112`, `/dashboard/et112/:addr`, `/dashboard/tasmota`,
-`/dashboard/tasmota/:id`, `/dashboard/ats`, `/dashboard/monitor`,
+Dashboard SSR (Askama) : `/dashboard/bms/:id`, `/dashboard/ats`, `/dashboard/monitor`,
 `/dashboard/console`, `/dashboard/visualization`,
-`/dashboard/alerts`, `/dashboard/logs`, `/dashboard/settings`.
+`/dashboard/alerts`, `/dashboard/logs`, `/dashboard/settings`. Batteries, compteurs et prises :
+application de la maison (:8100) ; `/`, `/dashboard`, `/dashboard/et112…` et `/dashboard/tasmota…`
+y mènent (redirection 307).
 
 ---
 

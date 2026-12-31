@@ -265,12 +265,7 @@ crates/daly-bms-server/
 │   └── dashboard/             ← Routes SSR + génération ECharts
 └── templates/                 ← Templates Askama (.html) — compilés dans le binaire
     ├── base.html
-    ├── dashboard.html         → /dashboard
     ├── bms_detail.html        → /dashboard/bms/:id
-    ├── et112.html             → /dashboard/et112
-    ├── et112_detail.html      → /dashboard/et112/:addr
-    ├── tasmota.html           → /dashboard/tasmota
-    ├── tasmota_detail.html    → /dashboard/tasmota/:id
     ├── ats.html               → /dashboard/ats
     ├── monitor.html           → /dashboard/monitor
     ├── console.html           → /dashboard/console
@@ -606,19 +601,23 @@ wscat -c ws://localhost:8080/ws/bms/1/stream
 
 | URL | Template | Description |
 |-----|----------|-------------|
-| `/dashboard` | `dashboard.html` | Vue synthèse de tous les BMS (cartes SOC/tension/courant/température) |
 | `/dashboard/bms/:id` | `bms_detail.html` | Détail BMS : cellules, températures, historique ring buffer, graphiques |
-| `/dashboard/et112` | `et112.html` | Liste des compteurs ET112 (puissance instantanée, énergie) |
-| `/dashboard/et112/:addr` | `et112_detail.html` | Détail ET112 par adresse : courbes puissance L1/L2/L3, historique |
-| `/dashboard/tasmota` | `tasmota.html` | Liste des appareils Tasmota |
-| `/dashboard/tasmota/:id` | `tasmota_detail.html` | Détail Tasmota (état relais, mesures énergie) |
 | `/dashboard/ats` | `ats.html` | État ATS CHINT (source active, tensions, commandes) |
 | `/dashboard/monitor` | `monitor.html` | Règles système (courant Victron, chauffe-eau LG, relais DEYE : état machine, fréquence, gardes îlotage/restore — via `:8081/api/rules-status`) + santé RS485 (CRC, timeouts, taux succès par appareil) |
 | `/dashboard/console` | `console.html` | Console logs WebSocket temps réel |
 | `/dashboard/visualization` | `visualization.html` | Schéma de l'installation en ReactFlow (AC en haut, DC en bas), liaisons animées selon les flux. Clic sur une box ou sur le 📈 d'une liaison : fiche détail centrée (box agrandie en direct + historiques 1 h / 6 h / 24 h). Disposition, blocs, fiche détail et aperçu local sans déploiement (`scripts/viz-preview.py`) : [TRANSITION-refonte-visualisation.md](./TRANSITION-refonte-visualisation.md) §1 |
-| `/dashboard/alerts` | `alerts.html` | Alertes actives + historique |
+| `/dashboard/alerts` | `alerts.html` | Règles d'alerte (graphe et éditeur), indicateurs, journal ([alertes.md](./alertes.md) §10) |
 | `/dashboard/logs` | `logs.html` | Logs systèmes (rotation fichiers) |
 | `/dashboard/settings` | `settings.html` | Paramètres configurables (seuils alarmes, affichage) |
+
+**Adresses qui mènent à l'application de la maison** (redirection 307 vers `http://<même hôte>:8100`) :
+
+| Ancienne adresse | Écran |
+|---|---|
+| `/`, `/dashboard` | `/energie/batteries` : les trois batteries, tensions des seize cellules, charge et décharge permises |
+| `/dashboard/et112`, `/dashboard/tasmota` | `/energie/usages` : départs, compteurs ET112, voies des DEYE |
+| `/dashboard/et112/:addr` | `/energie/usages?appareil=et112:<mqtt_index>` |
+| `/dashboard/tasmota/:id` | `/energie/usages?appareil=tasmota:<id>` |
 
 ### 8.2 Fonctionnalités
 
