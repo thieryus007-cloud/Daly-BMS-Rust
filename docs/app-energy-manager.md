@@ -446,6 +446,13 @@ Payload (pour chaque canal de shelly_deye_channels) :
 
 **Re-synchronisation idempotente** : toutes les `relay_resync_secs` (60 s), l'état logique courant est ré-émis sur tous les canaux → le relais physique reconverge après un message MQTT manqué ou un reboot du Shelly. La première émission a lieu au démarrage (affirme l'état restauré). Log en `DEBUG` ; seules les transitions réelles sont en `INFO`.
 
+**Arrêt demandé** : une voie arrêtée depuis l'application de la maison, home-rules ou la page Tasmota
+de daly-bms-server le reste jusqu'à ce qu'on la remette en marche. daly-bms-server publie la demande,
+retenue, sur `santuario/shelly/<id>/ch<voie>/demande` = `{shelly_id, voie, on}` ; `energy-manager` n'arme
+que les voies que la règle autorise **et** que personne n'a arrêtées. « Marche » rend la main à la règle : sa
+coupure de sécurité reste prioritaire, la voie se fermera avec les autres. `arrets` (voies arrêtées)
+figure dans l'état publié du relais et dans `/api/rules-status`.
+
 **Persistance de l'état DEYE** : L'état du relais (On/Off) est persisté en MQTT retained sur `santuario/persist/deye_state`. Au redémarrage, le service attend 3 secondes avant d'activer la logique DEYE pour laisser le broker MQTT livrer le message retained.
 
 États persistés (le relais n'a plus que deux états) :
@@ -1001,6 +1008,7 @@ santuario/irradiance/raw         ⚠️ souscrit mais AUCUN module ne traite ce 
 santuario/persist/pvinv_baseline  (persistance baseline)
 santuario/persist/yield_yesterday (persistance production hier)
 santuario/persist/deye_state      (persistance état relais DEYE)
+santuario/shelly/+/+/demande      (arrêt ou reprise d'une voie DEYE, retenu)
 shellypro2pm-ec62608840a4/events/rpc  (réponses Shelly — hardcodé)
 stat/{tasmota_waterheater_id}/POWER   (Tasmota du chauffe-eau, tongou_B459B8)
 tele/{tasmota_waterheater_id}/SENSOR  (idem)

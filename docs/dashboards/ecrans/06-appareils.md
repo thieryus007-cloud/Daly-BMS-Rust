@@ -68,7 +68,7 @@ sous 15 %, en tête et en gras. Pas de date de fin estimée.
 | lampe | ecrans/05-lumieres.md § 4 |
 | prise | puissance en grand, énergie du jour, courant, tension ; courbe ; lave-linge : « Dernier cycle : 20:10, 1 h 20 » (dernier bloc du ruban) et le prochain départ conseillé ; bouilloire : réglages du programme |
 | prise protégée | mêmes valeurs ; « Reste toujours alimenté : se coupe à la prise elle-même. » |
-| tasmota | puissance, énergie du jour, disjoncteur fermé ou ouvert ; « Se commande au tableau. » |
+| départ du tableau (Tongou, Shelly des DEYE) | puissance, énergie du jour ; un interrupteur par relais que home-rules pilote. Couper ouvre toujours une fenêtre : puissance en ce moment, ce qui s’arrête, et le bouton du tableau si le Pi5 ou la box en dépend ; remettre en marche part aussitôt. Deux voies pour les DEYE ; quand la règle les tient coupés, l’écran le dit. Pas de bascule depuis une tuile. Sans propriétaire home-rules : « Se commande au tableau électrique. » |
 | présence | « Quelqu’un », depuis ; bandes 7 jours ; éclairement ; pile |
 | climat | température, humidité, pression ; deux courbes |
 | mouvement | dernier mouvement ; bande ; température du boîtier dans les détails ; pile |

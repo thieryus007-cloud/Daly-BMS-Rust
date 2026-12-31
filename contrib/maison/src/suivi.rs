@@ -116,6 +116,7 @@ fn contexte(a: &Amonts, c: &Config) -> Contexte {
         pausables: ids(&c.commandes.pausables),
         reglables: ids(&c.commandes.reglables),
         volume_max: a.point("musique:enceinte/volume_max").unwrap_or(0.0),
+        deye_coupes: a.json("regles").is_some_and(|x| x["deye"]["on"] == false),
         ..Contexte::default()
     };
     x.proteges.extend(a.liste("objets", "").iter().filter(|o| o["protege"] == true).map(|o| texte(o, "id").to_string()));

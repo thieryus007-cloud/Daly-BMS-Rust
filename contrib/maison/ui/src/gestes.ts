@@ -9,6 +9,8 @@ import type { Genre, Suivi } from './types';
 export function geste(genre: Genre, cle: string, valeur: unknown): string {
   const n = Number(valeur), lampe = genre === 'lampe';
   if (cle === 'on') return valeur === true ? (lampe ? 'Allumée' : 'Mise en marche') : lampe ? 'Éteinte' : 'Coupée';
+  if (cle === 'relais') return valeur === true ? 'Mise en marche' : 'Coupure';
+  if (cle === 'canal1_relais' || cle === 'canal2_relais') return `Voie ${cle[5]} ${valeur === true ? 'remise en marche' : 'coupée'}`;
   if (cle === 'brightness_pct') return `Luminosité ${nombre(n)} %`;
   if (cle === 'color_temp_k') return `Teinte ${nombre(n)} K`;
   if (cle === 'couleur') { const c = valeur as { hue?: number; saturation?: number }; return `Couleur ${nomCouleur(c?.hue ?? null, c?.saturation ?? null) ?? 'pâle'}`; }

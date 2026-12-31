@@ -158,7 +158,9 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
   `null` pour retirer (prises Tasmota : `tasmota_power_w{id="…"}`).
 - **Commande** : lampe ou prise Matter autorisée par la passerelle (`control`) → propriétaire home-rules,
   `on` (actions `on`, `off`, `toggle`, étiquette `cmd`), `brightness_pct` (`brightness`, %),
-  `color_temp_k` (`color_temp`, K) ; `protege` d'après `controle.proteges`. energy-manager :
+  `color_temp_k` (`color_temp`, K) ; `protege` d'après `controle.proteges`. Départ du
+  tableau de la liste `proprietaire` → `tasmota:<id>/relais`, `shelly:<id>/canal1_relais` et
+  `canal2_relais` (actions `on`, `off`, `cmd`). energy-manager :
   Toshiba `power`, `mode`, `preset` (`cmd`), `target_temp`, `pwr_level` (`sp`) ; chauffe-eau
   `mode` (`cmd`) et `cible_c` (`sp`).
 

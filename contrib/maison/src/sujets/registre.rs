@@ -167,7 +167,8 @@ pub fn construire(a: &Amonts, c: &Config) -> Option<Registre> {
             court,
             lieu: lieu.clone(),
             points: par_objet.get(id).map(|l| l.iter().filter_map(point).collect()).unwrap_or_default(),
-            protege: contient(&c.commandes.proteges, id) || o["protege"] == true,
+            // Un départ protégé ne l'est que des automatismes : ici, on le coupe après confirmation.
+            protege: contient(&c.commandes.proteges, id) || (o["protege"] == true && !matches!(id.split(':').next(), Some("tasmota" | "shelly"))),
             intermittent: contient(&c.maison.intermittents, id) || habituels.contains(&id),
             masque: contient(&c.maison.masques, id) || masques.contains(&id),
             hors_piece: contient(&c.maison.hors_piece, id),

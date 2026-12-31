@@ -108,11 +108,13 @@ avant d'envoyer, `git log origin/main..` ne doit contenir que ses propres commit
 | Sauvegardes | On garde seulement la dernière par fichier (binaires de `/usr/local/bin`, `home-rules.db`, `lieux.json`, `series.json`, dossier `ui`), choix de l'utilisateur du 27/12 : `installer-binaire.sh` efface les plus anciennes une fois la nouvelle version vérifiée (service actif, empreinte, santé), sinon il les garde ; les sauvegardes de configuration de `/etc` sont toutes gardées. Retour de home-rules : `*.bak-20261231-autorisation` (binaire, `home-rules.db`, `lieux.json`, dossier `ui`). `home-rules.db` est copiée par l'API de sauvegarde SQLite |
 
 Garde-fous en place : objets commandables = lampes et prises autorisées dans la page Matter
-(`control` publié par la passerelle) et `musique:enceinte` (liste `proprietaire`, qui sert aussi
-de secours si la passerelle ne publie pas l'autorisation) ; `proteges` =
-`matter:8`, `matter:25` ; débits 60 évaluations/min par automatisme, 20 commandes/min par objet,
+(`control` publié par la passerelle), `musique:enceinte` et les départs du tableau (`tasmota:<id>`,
+`shelly:1`) de la liste `proprietaire`, qui sert aussi de secours si la passerelle ne publie pas
+l'autorisation. Un départ se commande par daly-bms-server (`[socle] historique`), `on` ou `off`
+seulement ; une action de zone et les pré-listes ne le visent jamais. `proteges` =
+`matter:8`, `matter:25`, `tasmota:3`, `tasmota:4`, `tasmota:8` (jamais coupés par un automatisme) ; débits 60 évaluations/min par automatisme, 20 commandes/min par objet,
 120/min au total ; cascade 3. 40 objets connus (Matter, BLE, 8 objets MQTT et le MPPT global,
-§ 3.5 ; aucun objet MQTT commandable), `/api/sante` → `telegram: true`, `mqtt: true`,
+§ 3.5), `/api/sante` → `telegram: true`, `mqtt: true`,
 `arme: true`. Décisions publiées (retenues) sur `santuario/home-rules/decision/lg:chauffe-eau`
 et `…/toshiba:Shorai-31`, `-32`, `-33` (§ 5) : `energy-manager` applique celles des trois
 Shorai (`toshiba_ac.pilotes` : les trois unités en `automatismes`, programmes actifs) et celle

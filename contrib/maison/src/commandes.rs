@@ -77,6 +77,8 @@ pub struct Contexte {
     pub pausables: HashSet<String>,
     pub reglables: HashSet<String>,
     pub volume_max: f64,
+    /// La règle d'energy-manager tient les DEYE coupés : une voie rendue ne se fermera que plus tard.
+    pub deye_coupes: bool,
 }
 
 fn invalide<T>(m: impl Into<String>) -> Result<T, Refus> {
@@ -152,6 +154,22 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
             };
             let requete = poster(Amont::Daly, format!("/api/v1/matter/nodes/{id}/command"), corps);
             Ok(Plan { requetes: vec![requete], attendus, delai: s(8) })
+        }
+
+        // ── Départs du tableau : Tongou, voies du Shelly des DEYE. La page demande avant de couper. ──
+        ("tasmota", "relais") | ("shelly", "canal1_relais" | "canal2_relais") => {
+            if !c.commandables.contains(&point) {
+                return invalide(format!("{point} n'est pas commandable"));
+            }
+            let marche = booleen(v, "marche")?;
+            let (chemin, delai) = match d.cle.as_str() {
+                "relais" => (format!("/api/v1/tasmota/{id}/control"), s(12)),
+                // Le Shelly est relu toutes les 30 s.
+                voie => (format!("/api/v1/shelly/{id}/channel/{}/control", u8::from(voie == "canal2_relais")), s(35)),
+            };
+            let attendus = if famille == "shelly" && marche && c.deye_coupes { vec![] } else { vec![egal(point, json!(u8::from(marche)), 0.0)] };
+            let requete = poster(Amont::Daly, chemin, json!({"state": if marche { "on" } else { "off" }}));
+            Ok(Plan { requetes: vec![requete], attendus, delai })
         }
 
         // ── Climatiseurs : la règle est suspendue AVANT le réglage, sinon elle l'annule. ──
@@ -283,12 +301,13 @@ mod tests {
         Contexte {
             actives: true,
             proteges: l(&["matter:8", "matter:25"]),
-            commandables: l(&["matter:2/on", "matter:2/brightness_pct", "matter:2/color_temp_k", "matter:8/on", "matter:25/on"]),
+            commandables: l(&["matter:2/on", "matter:2/brightness_pct", "matter:2/color_temp_k", "matter:8/on", "matter:25/on", "tasmota:3/relais", "shelly:1/canal1_relais", "shelly:1/canal2_relais"]),
             en_couleur: l(&["matter:26"]),
             regle_active: l(&["toshiba:Shorai-31"]),
             pausables: l(&["veilleuse-nanoleaf"]),
             reglables: l(&["chauffe-eau-programme"]),
             volume_max: 15.0,
+            deye_coupes: false,
         }
     }
     fn demander(objet: &str, cle: &str, valeur: Value) -> Result<Plan, Refus> {
@@ -355,8 +374,24 @@ mod tests {
     }
 
     #[test]
+    fn departs_du_tableau() {
+        let p = demander("tasmota:3", "relais", json!(false)).unwrap();
+        assert_eq!(p.requetes, vec![poster(Amont::Daly, "/api/v1/tasmota/3/control".into(), json!({"state": "off"}))]);
+        assert!(obei(&p.attendus[0], &json!(0.0)) && !obei(&p.attendus[0], &json!(1)) && !obei(&p.attendus[0], &Value::Null));
+        for v in [json!("off"), json!(0), Value::Null] {
+            assert!(demander("tasmota:3", "relais", v).is_err(), "vrai ou faux, rien d'autre");
+        }
+        let p = demander("shelly:1", "canal2_relais", json!(true)).unwrap();
+        assert_eq!((p.requetes[0].chemin.as_str(), &p.requetes[0].corps, p.attendus.len()), ("/api/v1/shelly/1/channel/1/control", &json!({"state": "on"}), 1));
+        // Règle en coupure : la voie est rendue, elle ne se fermera qu'avec la règle.
+        let retenus = Contexte { deye_coupes: true, ..contexte() };
+        let d = |marche: bool| Demande { objet: "shelly:1".into(), cle: "canal1_relais".into(), valeur: json!(marche), id_client: "t".into() };
+        assert_eq!((preparer(&d(true), &retenus).unwrap().attendus.len(), preparer(&d(false), &retenus).unwrap().attendus.len()), (0, 1));
+    }
+
+    #[test]
     fn rien_d_autre_ne_passe() {
-        for (o, k) in [("ats:chint", "source"), ("tasmota:3", "relais"), ("shelly:1", "canal1_relais"), ("bms:1", "charge_autorisee"), ("lg:chauffe-eau", "mode"), ("garage", "porte")] {
+        for (o, k) in [("ats:chint", "source"), ("tasmota:6", "relais"), ("shelly:2", "canal1_relais"), ("shelly:1", "canal3_relais"), ("bms:1", "charge_autorisee"), ("lg:chauffe-eau", "mode"), ("garage", "porte")] {
             assert!(matches!(demander(o, k, json!(true)), Err(Refus::Invalide(_))), "{o}/{k}");
         }
         assert!(demander("musique:enceinte", "volume", json!(16)).is_err());

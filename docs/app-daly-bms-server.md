@@ -534,10 +534,10 @@ Voir [./integration-materiel.md](./integration-materiel.md) pour les registres M
 | `GET` | `/api/v1/tasmota` | Liste des switches/capteurs Tasmota configurés (état, puissance) |
 | `GET` | `/api/v1/tasmota/:id/status` | État détaillé d'un appareil Tasmota (relais, mesures énergie) |
 | `GET` | `/api/v1/tasmota/:id/history` | Historique des mesures Tasmota |
-| `POST` | `/api/v1/tasmota/:id/control` | Commander un relais Tasmota (on/off/toggle) |
+| `POST` | `/api/v1/tasmota/:id/control` | Commander un relais Tasmota : `{"state": "on"|"off"}`, tout autre mot est refusé (400) |
 | `GET` | `/api/v1/shelly` | Liste des switches/capteurs Shelly configurés |
 | `GET` | `/api/v1/shelly/:id/status` | État détaillé d'un appareil Shelly |
-| `POST` | `/api/v1/shelly/:id/channel/:ch/control` | Commander un canal Shelly (on/off) |
+| `POST` | `/api/v1/shelly/:id/channel/:ch/control` | Commander un canal Shelly (`on`, `off`, sinon 400) ; la demande est aussi publiée, retenue, sur `santuario/shelly/<id>/ch<ch>/demande` pour energy-manager |
 
 ### 6.11 PromQL (compatibilité Grafana)
 

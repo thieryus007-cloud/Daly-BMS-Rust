@@ -107,6 +107,9 @@ export async function demarrer(nom, ports = PORTS) {
       const o = `matter:${n}`, l = { on: { on: true }, off: { on: false }, brightness: { on: true, brightness_pct: value }, color_temp: { color_temp_k: value, color_mode: 'ct' }, color: { hue_deg: hue, saturation_pct: saturation, color_mode: 'hs' } }[action];
       return l && [o, () => Object.entries(l).forEach(([k, valeur]) => pilote.changer({ point: `${o}/${k}`, valeur }))];
     }],
+    // Départs du tableau : relais d'un Tongou, voie du Shelly des DEYE.
+    [/^\/api\/v1\/tasmota\/(\d+)\/control$/, ([, n], { state }) => [`tasmota:${n}`, () => pilote.changer({ point: `tasmota:${n}/relais`, valeur: Number(state === 'on') })]],
+    [/^\/api\/v1\/shelly\/(\d+)\/channel\/([01])\/control$/, ([, n, voie], { state }) => [`shelly:${n}`, () => pilote.changer({ point: `shelly:${n}/canal${Number(voie) + 1}_relais`, valeur: Number(state === 'on') })]],
     // Climatiseurs : une règle suspendue, puis le réglage ; le document et les points suivent ensemble.
     [/^\/api\/v1\/toshiba\/rules\/([\w-]+)\/suspend$/, ([, id], { mode }) => [`toshiba:${id}`, () => { const v = mode === 'none' ? null : mode, r = jeu.docs.toshiba_regles; r.config.units[id].suspended = v; r.status.units[id].suspended = v; pilote.changer({ point: `toshiba:${id}/regle`, valeur: { ...r.status.units[id] } }); }]],
     [/^\/api\/v1\/toshiba\/([\w-]+)\/command$/, ([, id], { power_level, ...r }) => [`toshiba:${id}`, () => {
