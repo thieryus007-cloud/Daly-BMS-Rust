@@ -630,6 +630,7 @@ ssh root@192.168.1.120 \
 | `santuario/grid/9/venus` | polling | 0 | true | ET112 0x09 — réseau AC-2 (acload) |
 | `santuario/switch/1/venus` | polling | 0 | true | ATS CHINT — état bascule |
 | `santuario/irradiance/raw` | polling | 1 | true | PRALRAN 0x05 — irradiance brute |
+| `santuario/shelly/{id}/ch{voie}/demande` | sur commande | 1 | true | Arrêt ou marche demandé d'une voie DEYE, lu par energy-manager |
 
 **Topics souscrits** :
 
@@ -662,7 +663,7 @@ ssh root@192.168.1.120 \
 | `W/d81d13b31a8b/#` | sur événement | 1 | false | Commandes D-Bus VEBus (DVCC) |
 | `R/d81d13b31a8b/#` | périodique | 1 | false | Keepalive lecture D-Bus |
 | `cmnd/tongou_*/POWER` | sur décision | 1 | false | Commandes ON/OFF Tongou |
-| `shellypro2pm-ec62608840a4/rpc` | sur décision | 0 | false | Commandes RPC Shelly DEYE |
+| `shellypro2pm-ec62608840a4/rpc` | sur décision, sur demande et toutes les 60 s | 0 | false | Commandes RPC Shelly DEYE |
 | `santuario/persist/pvinv_baseline` | sur changement | 1 | true | Baseline PV (retained) |
 | `santuario/persist/yield_yesterday` | quotidien | 1 | true | Production PV J-1 (retained) |
 | `santuario/persist/deye_state` | sur changement | 1 | true | État relais DEYE (retained) |
