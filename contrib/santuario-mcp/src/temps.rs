@@ -52,6 +52,12 @@ pub fn texte(ms: i64) -> String {
     Local.timestamp_millis_opt(ms).single().map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| ms.to_string())
 }
 
+/// Heure UTC de daly-bms-server (`AAAA-MM-JJ HH:MM:SS`, journal des alertes) en heure locale ;
+/// un texte d'une autre forme est rendu tel quel, avec « UTC ».
+pub fn depuis_utc(t: &str) -> String {
+    NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S").map_or_else(|_| format!("{t} UTC"), |n| texte(n.and_utc().timestamp_millis()))
+}
+
 /// `JJ/MM HH:MM`, heure locale (points d'une courbe).
 pub fn court(ms: i64) -> String {
     Local.timestamp_millis_opt(ms).single().map(|d| d.format("%d/%m %H:%M").to_string()).unwrap_or_else(|| ms.to_string())
@@ -80,5 +86,14 @@ mod tests {
         assert!(instant("-2semaines", m).is_err());
         assert_eq!(texte(ms(2026, 12, 24, 3, 5)), "2026-12-24 03:05:00");
         assert_eq!(court(ms(2026, 12, 24, 3, 5)), "24/12 03:05");
+    }
+
+    #[test]
+    fn heure_utc_en_locale() {
+        for (a, mo, j, h) in [(2026, 12, 31, 12), (2026, 12, 31, 23), (2026, 7, 14, 22)] {
+            let u = chrono::Utc.with_ymd_and_hms(a, mo, j, h, 43, 32).unwrap();
+            assert_eq!(depuis_utc(&u.format("%Y-%m-%d %H:%M:%S").to_string()), texte(u.timestamp_millis()));
+        }
+        assert_eq!(depuis_utc("hier"), "hier UTC");
     }
 }

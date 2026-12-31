@@ -37,7 +37,7 @@ défaut : l'enceinte (`[musique] commandes = true`). Plan : [docs/PLAN-socle-sup
 | `lister_automatismes` | Automatismes de home-rules : état, genre, déclencheurs, dernière évaluation |
 | `lire_automatisme` | Graphe ou programme d'un automatisme, versions précédentes |
 | `journal` | Évaluations par automatisme et période ; entrée et sortie détaillées ou par extraits |
-| `alertes` | Alertes en cours (état des règles), derniers événements, compteurs |
+| `alertes` | Alertes en cours (état des règles), derniers événements (`heure` locale), compteurs |
 | `regles_alertes` | Règles PromQL et natives : expression, seuils, délai, instances en cours |
 | `etat_systeme` | Santé de home-rules, âge de chaque source, compteurs d'alertes |
 | `lister_lieux` | Étages, zones et lieu de chaque appareil |

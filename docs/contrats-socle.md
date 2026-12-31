@@ -148,7 +148,8 @@ Module `contrib/home-rules/src/registre.rs`, recalculé à chaque requête depui
   installation), énergies `et112_energy_import_wh{…} / 1000` en kWh ; bilan
   `santuario/em/solar#/…` → `house_power_w`, `solar_total_w`, `pvinv_power_w`,
   `dc_pv_power_w`, `solar_yield_kwh` ; sans pointeur, `santuario/ats/mode` → `ats_sw_mode`,
-  Shelly `santuario/shelly/<id>/power|voltage` → `shelly_power_w|shelly_voltage_v{id}` et
+  Shelly `santuario/shelly/<id>/power|voltage` → `shelly_power_w|shelly_voltage_v{id}` (sujet
+  vidé et pas de série tant que le Shelly ne mesure pas de tension) et
   `santuario/shelly/<id>/ch<n>/power|current|state|energy` →
   `shelly_channel_power_w|shelly_current_a|shelly_output{id,channel}`,
   `shelly_energy_wh{id,channel} / 1000`

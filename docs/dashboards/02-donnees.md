@@ -874,7 +874,8 @@ d'`alerts/etat`.
   récente peut donc rendre moins de choses qu'une fenêtre courte.
 - **Compteur du Shelly** : il retombe parfois à 0 puis revient. `increase()` compte alors l'énergie
   plusieurs fois (122 kWh pour un jour à 0). Utiliser la moyenne de `shelly_power_w`.
-- **Tension du Shelly à 0 V** : la mesure n'est pas fournie ; ne pas l'afficher.
+- **Tension du Shelly** : il annonce 0 V relais fermé quand il n'a pas de tension sur ses bornes de mesure.
+  daly-bms-server rend alors `voltage_v: null` (sous 50 V), et l'écran dit « tension non mesurée ».
 - **Cellules d'un BMS** : l'ordre du JSON est alphabétique. Trier par numéro.
 - **`matter:19` et `matter:29`** existent sans aucun point : tuile « Jamais vue », pas d'erreur.
 - **Lampe éteinte** : `brightness_pct` garde la dernière luminosité. Afficher « Éteinte », pas « 82 % ».

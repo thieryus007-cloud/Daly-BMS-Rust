@@ -53,7 +53,7 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   assert.deepEqual(amont.recu().map(r => [r.source, r.chemin, r.corps]), [['em', '/api/water-heater/mode', '{"mode":"TURBO"}']]); oublier(); await pause(900);
 
   // Les deux voies des DEYE, chacune pour elle ; la seconde est le canal 1 du Shelly.
-  await page.goto(`${service.base}/energie/usages?appareil=shelly:1`); await texte(page, 'DEYE-1 \\(voie 2\\)'); await texte(page, 'DEYE-1, depuis la pose'); await texte(page, '30,6 kWh'); await page.waitForFunction(s => document.querySelectorAll(s).length === 2, { timeout: 5000 }, inter);
+  await page.goto(`${service.base}/energie/usages?appareil=shelly:1`); await texte(page, 'DEYE-1 \\(voie 2\\)'); await texte(page, 'DEYE-1, depuis la pose'); await texte(page, '30,6 kWh'); await texte(page, '0 W · tension non mesurée · 0,00 A'); assert.doesNotMatch(await page.evaluate(() => document.querySelector('.feuille').innerText), /0,0 V/, 'une tension non mesurée n’est pas 0 V'); await page.waitForFunction(s => document.querySelectorAll(s).length === 2, { timeout: 5000 }, inter);
   await (await page.$$(inter))[1].click(); await texte(page, 'Couper « DEYE-1 \\(voie 2\\) » \\?'); await texte(page, 'même quand le soleil revient'); await page.click('.fenetre .danger'); await attendre(page, 1, 'false'); await amont.arrive(1);
   assert.deepEqual(envoyees(), ['daly shelly/1/channel/1/control {"state":"off"}']); assert.equal(await coche(page, 0), 'true', 'l’autre voie ne bouge pas'); oublier(); await pause(900);
   if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/depart-deye.png` });

@@ -289,6 +289,11 @@ function eventIcon(ev) {
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+// L'API donne l'heure en UTC (« AAAA-MM-JJ HH:MM:SS ») ; la page l'affiche en heure locale.
+function heureLocale(utc) {
+  const d = new Date(String(utc).replace(' ', 'T') + 'Z');
+  return isNaN(d) ? utc + ' UTC' : d.toLocaleString('fr-FR');
+}
 function labelsText(json) {
   if (!json) return '';
   try {
@@ -366,8 +371,8 @@ function renderAlerts(events) {
         </div>
         <div style="font-size:0.86rem;color:var(--muted);">
           Valeur : <strong>${ev.value.toFixed(2)}</strong>
-          &nbsp;·&nbsp;${esc(ev.timestamp)} UTC
-          ${ev.acknowledged_at ? `&nbsp;·&nbsp;Ack : ${ev.acknowledged_at}` : ''}
+          &nbsp;·&nbsp;${esc(heureLocale(ev.timestamp))}
+          ${ev.acknowledged_at ? `&nbsp;·&nbsp;Acquittée le ${esc(heureLocale(ev.acknowledged_at))}` : ''}
         </div>
       </div>
       <div style="flex-shrink:0;">${ackBtn}</div>

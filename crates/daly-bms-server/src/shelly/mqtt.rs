@@ -9,7 +9,7 @@
 //! initial et combler les absences de publication (aucun changement d'état).
 
 use crate::config::{MqttConfig, ShellyDeviceConfig};
-use super::types::{ShellyChannelData, ShellyEmSnapshot};
+use super::types::{tension_secteur, ShellyChannelData, ShellyEmSnapshot};
 use rumqttc::{AsyncClient, Event, Incoming, MqttOptions, QoS};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -175,7 +175,7 @@ where
                             let ch = if channel == 0 { &mut entry.ch0 } else { &mut entry.ch1 };
                             ch.output      = result["output"].as_bool().unwrap_or(false);
                             ch.power_w     = result["apower"].as_f64().unwrap_or(0.0) as f32;
-                            ch.voltage_v   = result["voltage"].as_f64().unwrap_or(0.0) as f32;
+                            ch.voltage_v   = tension_secteur(&result["voltage"]);
                             ch.current_a   = result["current"].as_f64().unwrap_or(0.0) as f32;
                             ch.power_factor = result["pf"].as_f64().unwrap_or(0.0) as f32;
                             ch.energy_wh   = result["aenergy"]["total"].as_f64().unwrap_or(0.0);
@@ -213,7 +213,7 @@ where
                             let ch = if channel == 0 { &mut entry.ch0 } else { &mut entry.ch1 };
                             ch.output      = json["output"].as_bool().unwrap_or(false);
                             ch.power_w     = json["apower"].as_f64().unwrap_or(0.0) as f32;
-                            ch.voltage_v   = json["voltage"].as_f64().unwrap_or(0.0) as f32;
+                            ch.voltage_v   = tension_secteur(&json["voltage"]);
                             ch.current_a   = json["current"].as_f64().unwrap_or(0.0) as f32;
                             ch.power_factor = json["pf"].as_f64().unwrap_or(0.0) as f32;
                             ch.energy_wh   = json["aenergy"]["total"].as_f64().unwrap_or(0.0);

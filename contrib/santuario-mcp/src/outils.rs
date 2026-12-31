@@ -970,7 +970,8 @@ impl Outils {
             .flatten()
             .map(|e| {
                 let mut o = Map::new();
-                for k in ["timestamp", "rule_id", "description", "severity", "event", "acknowledged", "origin"] {
+                o.insert("heure".into(), e["timestamp"].as_str().map_or(Value::Null, |t| json!(temps::depuis_utc(t))));
+                for k in ["rule_id", "description", "severity", "event", "acknowledged", "origin"] {
                     o.insert(k.into(), e[k].clone());
                 }
                 if let Some(v) = e["value"].as_f64() {

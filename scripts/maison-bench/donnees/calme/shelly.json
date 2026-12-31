@@ -1,1 +1,1 @@
-{"shelly":[{"id":1,"snapshot":{"channel_0":{"power_w":0,"output":true,"voltage_v":0,"current_a":0,"energy_wh":7742},"channel_1":{"power_w":0,"output":true,"voltage_v":0,"current_a":0,"energy_wh":30649},"timestamp":"2026-12-27T12:59:55.000Z"}}]}
+{"shelly":[{"id":1,"snapshot":{"channel_0":{"power_w":0,"output":true,"voltage_v":null,"current_a":0,"energy_wh":7742},"channel_1":{"power_w":0,"output":true,"voltage_v":null,"current_a":0,"energy_wh":30649},"timestamp":"2026-12-27T12:59:55.000Z"}}]}

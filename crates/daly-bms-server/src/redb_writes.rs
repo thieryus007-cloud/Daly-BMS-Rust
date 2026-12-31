@@ -955,8 +955,10 @@ pub fn write_shelly(writer: &Writer, rl: &RateLimiter, snap: &ShellyEmSnapshot) 
     push(writer, rl, MIN_WRITE_INTERVAL, format_args!("shelly_power_w:{}", id),
          || Sample::new("shelly_power_w", ts, snap.total_power_w as f64).with_label("id", id.clone()));
 
-    push(writer, rl, MIN_WRITE_INTERVAL, format_args!("shelly_voltage_v:{}", id),
-         || Sample::new("shelly_voltage_v", ts, snap.channel_0.voltage_v as f64).with_label("id", id.clone()));
+    if let Some(v) = snap.channel_0.voltage_v {
+        push(writer, rl, MIN_WRITE_INTERVAL, format_args!("shelly_voltage_v:{}", id),
+             || Sample::new("shelly_voltage_v", ts, v as f64).with_label("id", id.clone()));
+    }
 
     // Détail par canal.
     for (ch_idx, ch) in [(0u8, &snap.channel_0), (1u8, &snap.channel_1)] {

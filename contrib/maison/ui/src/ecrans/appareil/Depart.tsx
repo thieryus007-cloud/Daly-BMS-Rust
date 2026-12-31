@@ -19,7 +19,7 @@ export const relaisDe = (o: Objet): string[] => o.points.filter((p) => p.cle in 
 /** Ce que mesurent un départ (Tongou), un compteur (ET112) ou les voies des DEYE, relu toutes les 5 s ; vide pour les autres appareils. */
 export function useMesures(id: string): (readonly [string, string])[] {
   const r = useSujet('reseaux'), d = r?.departs.find((x) => x.id === id), c = r?.compteurs.find((x) => x.id === id), x = d ?? c;
-  if (r && id === 'shelly:1') return r.micro.canaux.flatMap((v) => [[v.nom, `${puissance(v.puissance_w)} · ${tensionPack(v.tension_v)} · ${courantFin(v.courant_a)}`], [`${v.nom}, depuis la pose`, compteurKwh(v.total_kwh)]] as const);
+  if (r && id === 'shelly:1') return r.micro.canaux.flatMap((v) => [[v.nom, `${puissance(v.puissance_w)} · ${v.tension_v == null ? 'tension non mesurée' : tensionPack(v.tension_v)} · ${courantFin(v.courant_a)}`], [`${v.nom}, depuis la pose`, compteurKwh(v.total_kwh)]] as const);
   if (!x) return [];
   return [
     ...(d ? [['Hier', energie(d.hier_kwh)], ['Depuis la pose', compteurKwh(d.total_kwh)]] as const : []),

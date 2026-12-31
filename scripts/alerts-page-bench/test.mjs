@@ -241,6 +241,10 @@ console.log('9. Ouverture directe sur #journal, puis Graphe');
 await page.goto('about:blank');
 await page.goto(BASE + '/dashboard/alerts#journal', { waitUntil: 'domcontentloaded' });
 ok(await waitText('#alert-count-label', 'événement') && !(await page.$eval('#panel-journal', e => e.hidden)), 'journal affiché d\'emblée');
+// L'API est en UTC, la page en heure locale : même instant, sans la mention UTC.
+const premier = (await (await fetch(BASE + '/api/v1/alerts/list?limit=1&offset=0')).json()).events[0];
+const attendue = await page.evaluate(t => new Date(Date.UTC(...t.match(/\d+/g).map((n, i) => i === 1 ? n - 1 : +n))).toLocaleString('fr-FR'), premier.timestamp);
+ok(await waitText('#alerts-list', attendue) && !(await text('#alerts-list')).includes('UTC'), 'heure du dernier événement en heure locale : ' + premier.timestamp + ' UTC → ' + attendue);
 await sleep(800);
 await page.evaluate(() => { location.hash = '#graphe'; });
 await sleep(800);

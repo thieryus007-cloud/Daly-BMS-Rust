@@ -273,11 +273,12 @@ async fn publish_tasmota_scalars(client: &AsyncClient, cfg: &MqttConfig, snap: &
 
 /// Shelly Pro 2PM → `{base}/shelly/{id}/{power|voltage}` et, par canal,
 /// `{base}/shelly/{id}/ch{0|1}/{power|current|state|energy}` (relais 0/1, énergie en kWh).
+/// Tension non mesurée : message vide, qui efface la valeur retenue.
 async fn publish_shelly_scalars(client: &AsyncClient, cfg: &MqttConfig, snap: &ShellyEmSnapshot) {
     let base = scalar_base(cfg);
     let id = snap.id;
     pub_scalar(client, format!("{base}/shelly/{id}/power"),   format!("{:.1}", snap.total_power_w)).await;
-    pub_scalar(client, format!("{base}/shelly/{id}/voltage"), format!("{:.1}", snap.channel_0.voltage_v)).await;
+    pub_scalar(client, format!("{base}/shelly/{id}/voltage"), snap.channel_0.voltage_v.map_or(String::new(), |v| format!("{v:.1}"))).await;
     for (n, ch) in [(0, &snap.channel_0), (1, &snap.channel_1)] {
         pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/power"),   format!("{:.1}", ch.power_w)).await;
         pub_scalar(client, format!("{base}/shelly/{id}/ch{n}/current"), format!("{:.2}", ch.current_a)).await;

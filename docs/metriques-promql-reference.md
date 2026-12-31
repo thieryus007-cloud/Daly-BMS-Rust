@@ -495,7 +495,7 @@ pvinv_power_w
 | Métrique       | Unité | Description        |
 |----------------|-------|--------------------|
 | `shelly_power_w`| W    | Puissance totale   |
-| `shelly_voltage_v`| V  | Tension            |
+| `shelly_voltage_v`| V  | Tension du canal 0 ; pas de point si le Shelly n'en mesure pas (moins de 50 V) |
 | `shelly_rssi`  | dBm   | Signal WiFi        |
 
 #### Niveau canal (`id` + `channel`)

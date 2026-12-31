@@ -671,7 +671,9 @@ GET /api/v1/alerts/list?limit=50&offset=0&severity=critical&active=true
 }
 ```
 
-**Tri** : anti-chronologique (`ORDER BY timestamp DESC, id DESC`). `timestamp` est en UTC.
+**Tri** : anti-chronologique (`ORDER BY timestamp DESC, id DESC`). `timestamp` et
+`acknowledged_at` sont en UTC ; la page Alertes et l'outil MCP `alertes` (champ `heure`) les donnent en
+heure locale.
 
 ### 9.2 `GET /api/v1/alerts/stats`
 
