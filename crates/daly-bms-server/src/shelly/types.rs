@@ -22,12 +22,28 @@ pub struct ShellyChannelData {
     pub returned_wh:        f64,
 }
 
+impl ShellyChannelData {
+    /// Lit l'état d'un canal (`switch`) ; `None` si l'état du relais n'y est pas.
+    pub fn lire(json: &serde_json::Value) -> Option<Self> {
+        let n = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0);
+        Some(Self {
+            output:       json["output"].as_bool()?,
+            power_w:      n(&json["apower"]) as f32,
+            voltage_v:    tension_secteur(&json["voltage"]),
+            current_a:    n(&json["current"]) as f32,
+            power_factor: n(&json["pf"]) as f32,
+            energy_wh:    n(&json["aenergy"]["total"]),
+            returned_wh:  n(&json["ret_aenergy"]["total"]),
+        })
+    }
+}
+
 /// Sous cette valeur, la « tension » annoncée n'est pas celle du secteur.
 const TENSION_SECTEUR_MIN_V: f64 = 50.0;
 
 /// Tension d'un canal, lue dans le JSON du Shelly. Sans tension sur ses bornes de mesure, il
 /// annonce 0 V (et une fréquence quelconque) relais fermé : ce n'est pas une mesure du réseau.
-pub fn tension_secteur(v: &serde_json::Value) -> Option<f32> {
+fn tension_secteur(v: &serde_json::Value) -> Option<f32> {
     v.as_f64().filter(|x| *x >= TENSION_SECTEUR_MIN_V).map(|x| x as f32)
 }
 

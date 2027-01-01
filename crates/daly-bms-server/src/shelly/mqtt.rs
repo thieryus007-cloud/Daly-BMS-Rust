@@ -9,7 +9,7 @@
 //! initial et combler les absences de publication (aucun changement d'état).
 
 use crate::config::{MqttConfig, ShellyDeviceConfig};
-use super::types::{tension_secteur, ShellyChannelData, ShellyEmSnapshot};
+use super::types::{ShellyChannelData, ShellyEmSnapshot};
 use rumqttc::{AsyncClient, Event, Incoming, MqttOptions, QoS};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,11 +22,37 @@ use chrono::Local;
 const RPC_SRC: &str = "daly-bms-shelly";
 
 /// Cache intermédiaire pour assembler les mesures multi-topics.
+///
+/// Le Shelly répond canal par canal : un canal reste `None` tant qu'il n'a pas répondu.
 #[derive(Default)]
 struct ShellyCache {
-    ch0: ShellyChannelData,
-    ch1: ShellyChannelData,
+    canaux: [Option<ShellyChannelData>; 2],
     rssi: Option<i32>,
+}
+
+impl ShellyCache {
+    /// Range la mesure d'un canal (`json` = état d'un `switch` du Shelly).
+    fn noter(&mut self, canal: usize, json: &serde_json::Value) {
+        if let (Some(c), Some(mesure)) = (self.canaux.get_mut(canal), ShellyChannelData::lire(json)) {
+            *c = Some(mesure);
+        }
+    }
+
+    /// Relevé complet, ou `None` tant que les deux canaux n'ont pas répondu : au démarrage, publier
+    /// le canal en attente l'annoncerait ouvert et à 0 kWh.
+    fn releve(&self, dev: &ShellyDeviceConfig) -> Option<ShellyEmSnapshot> {
+        let [Some(ch0), Some(ch1)] = &self.canaux else { return None };
+        Some(ShellyEmSnapshot {
+            id:            dev.id,
+            name:          dev.name.clone(),
+            shelly_id:     dev.shelly_id.clone(),
+            timestamp:     Local::now(),
+            total_power_w: ch0.power_w + ch1.power_w,
+            channel_0:     ch0.clone(),
+            channel_1:     ch1.clone(),
+            rssi:          self.rssi,
+        })
+    }
 }
 
 /// Boucle principale d'abonnement MQTT Shelly Pro 2PM.
@@ -169,30 +195,12 @@ where
                                 Some(d) => d,
                                 None    => continue,
                             };
-                            let channel = result["id"].as_u64().unwrap_or(0) as u8;
-                            let id = dev_cfg.id;
-                            let entry = cache.entry(id).or_default();
-                            let ch = if channel == 0 { &mut entry.ch0 } else { &mut entry.ch1 };
-                            ch.output      = result["output"].as_bool().unwrap_or(false);
-                            ch.power_w     = result["apower"].as_f64().unwrap_or(0.0) as f32;
-                            ch.voltage_v   = tension_secteur(&result["voltage"]);
-                            ch.current_a   = result["current"].as_f64().unwrap_or(0.0) as f32;
-                            ch.power_factor = result["pf"].as_f64().unwrap_or(0.0) as f32;
-                            ch.energy_wh   = result["aenergy"]["total"].as_f64().unwrap_or(0.0);
-                            ch.returned_wh = result["ret_aenergy"]["total"].as_f64().unwrap_or(0.0);
-
-                            let total_power_w = entry.ch0.power_w + entry.ch1.power_w;
-                            let snap = ShellyEmSnapshot {
-                                id,
-                                name:         dev_cfg.name.clone(),
-                                shelly_id:    dev_cfg.shelly_id.clone(),
-                                timestamp:    Local::now(),
-                                channel_0:    entry.ch0.clone(),
-                                channel_1:    entry.ch1.clone(),
-                                rssi:         entry.rssi,
-                                total_power_w,
-                            };
-                            on_snapshot(snap);
+                            let Some(canal) = result["id"].as_u64() else { continue };
+                            let entry = cache.entry(dev_cfg.id).or_default();
+                            entry.noter(canal as usize, result);
+                            if let Some(snap) = entry.releve(dev_cfg) {
+                                on_snapshot(snap);
+                            }
                         }
                         continue;
                     }
@@ -202,36 +210,17 @@ where
                         Some(d) => d,
                         None    => continue,
                     };
-                    let id = dev_cfg.id;
-                    let entry = cache.entry(id).or_default();
+                    let entry = cache.entry(dev_cfg.id).or_default();
 
                     // {shelly_id}/status/switch:0 ou /status/switch:1
                     if topic.ends_with("/status/switch:0") || topic.ends_with("/status/switch:1") {
-                        let channel: u8 = if topic.ends_with(":0") { 0 } else { 1 };
-
+                        let canal = if topic.ends_with(":0") { 0 } else { 1 };
                         if let Ok(json) = serde_json::from_str::<serde_json::Value>(payload) {
-                            let ch = if channel == 0 { &mut entry.ch0 } else { &mut entry.ch1 };
-                            ch.output      = json["output"].as_bool().unwrap_or(false);
-                            ch.power_w     = json["apower"].as_f64().unwrap_or(0.0) as f32;
-                            ch.voltage_v   = tension_secteur(&json["voltage"]);
-                            ch.current_a   = json["current"].as_f64().unwrap_or(0.0) as f32;
-                            ch.power_factor = json["pf"].as_f64().unwrap_or(0.0) as f32;
-                            ch.energy_wh   = json["aenergy"]["total"].as_f64().unwrap_or(0.0);
-                            ch.returned_wh = json["ret_aenergy"]["total"].as_f64().unwrap_or(0.0);
+                            entry.noter(canal, &json);
                         }
-
-                        let total_power_w = entry.ch0.power_w + entry.ch1.power_w;
-                        let snap = ShellyEmSnapshot {
-                            id,
-                            name:         dev_cfg.name.clone(),
-                            shelly_id:    dev_cfg.shelly_id.clone(),
-                            timestamp:    Local::now(),
-                            channel_0:    entry.ch0.clone(),
-                            channel_1:    entry.ch1.clone(),
-                            rssi:         entry.rssi,
-                            total_power_w,
-                        };
-                        on_snapshot(snap);
+                        if let Some(snap) = entry.releve(dev_cfg) {
+                            on_snapshot(snap);
+                        }
 
                     } else if topic.ends_with("/info") {
                         if let Ok(json) = serde_json::from_str::<serde_json::Value>(payload) {
@@ -253,5 +242,49 @@ where
 
         warn!("Shelly MQTT déconnecté — reconnexion dans 10s");
         tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn dev() -> ShellyDeviceConfig {
+        serde_json::from_value(json!({"id": 1, "shelly_id": "essai", "name": "DEYE"})).unwrap()
+    }
+
+    /// Au démarrage, les réponses arrivent canal par canal : rien ne part avant la seconde.
+    #[test]
+    fn rien_avant_la_reponse_des_deux_canaux() {
+        let ferme = |wh: f64| json!({"output": true, "apower": 5.0, "aenergy": {"total": wh}});
+        for (premier, second) in [(0, 1), (1, 0)] {
+            let mut c = ShellyCache::default();
+            assert!(c.releve(&dev()).is_none());
+            c.noter(premier, &ferme(7742.0));
+            assert!(c.releve(&dev()).is_none(), "un seul canal connu");
+            c.noter(second, &json!({"error": "pas un état"}));
+            assert!(c.releve(&dev()).is_none(), "réponse sans état du relais");
+            c.noter(second, &ferme(7742.0));
+            let r = c.releve(&dev()).expect("deux canaux connus");
+            assert!(r.channel_0.output && r.channel_1.output);
+            assert_eq!((r.channel_0.energy_wh, r.channel_1.energy_wh, r.total_power_w), (7742.0, 7742.0, 10.0));
+        }
+    }
+
+    /// Ensuite, un message illisible garde la dernière mesure, et un vrai « ouvert » passe.
+    #[test]
+    fn derniere_mesure_gardee() {
+        let mut c = ShellyCache::default();
+        c.noter(0, &json!({"output": true, "aenergy": {"total": 10.0}}));
+        c.noter(1, &json!({"output": true, "aenergy": {"total": 20.0}}));
+        c.noter(1, &json!({}));
+        c.noter(7, &json!({"output": false}));
+        let r = c.releve(&dev()).unwrap();
+        assert!(r.channel_1.output);
+        assert_eq!(r.channel_1.energy_wh, 20.0);
+        c.noter(1, &json!({"output": false, "aenergy": {"total": 21.0}}));
+        let r = c.releve(&dev()).unwrap();
+        assert!(r.channel_0.output && !r.channel_1.output);
     }
 }
