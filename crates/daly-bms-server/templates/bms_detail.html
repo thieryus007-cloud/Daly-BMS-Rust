@@ -134,7 +134,7 @@
 <div class="chart-card" style="margin-bottom:1rem">
   <div class="chart-hdr">
     <span class="chart-hdr-title">Distribution historique par cellule</span>
-    <span class="chart-hdr-meta">min · Q1 · médiane · Q3 · max — 30 dernières secondes</span>
+    <span class="chart-hdr-meta">min · Q1 · médiane · Q3 · max — 300 dernières mesures (environ 10 min)</span>
   </div>
   <div id="chart-boxplot" style="height:240px"></div>
 </div>
@@ -295,10 +295,11 @@
 
   // ── Refresh boxplot (30s) ──────────────────────────────────────────
   function refreshHistory() {
-    fetch('/api/v1/bms/' + BMS_ADDR + '/history')
+    fetch('/api/v1/bms/' + BMS_ADDR + '/history?limit=300')
       .then(function(r) { return r.json(); })
-      .then(function(data) {
-        if (!Array.isArray(data) || data.length < 4) return;
+      .then(function(reponse) {
+        const data = reponse.snapshots || [];
+        if (data.length < 4) return;
         if (cBoxplot) {
           var cellMap = {};
           data.forEach(function(s) {
@@ -335,7 +336,7 @@
             }
           });
           cBoxplot.setOption({
-            title: { text: 'Distribution (' + data.length + ' snapshots)', textStyle: { color: 'var(--muted)', fontSize: 11 } },
+            title: { text: 'Distribution par cellule (' + data.length + ' snapshots)', textStyle: { color: 'var(--muted)', fontSize: 11 } },
             xAxis: { data: bpLabels, axisLabel: { fontSize: 11, color: 'var(--muted)' } },
             series: [{ data: bpData }, { data: balData }]
           });

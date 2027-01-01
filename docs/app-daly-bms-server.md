@@ -442,7 +442,7 @@ Format de réponse type (`/api/v1/venus/inverter`) :
 | `GET` | `/api/v1/bms/:id/temperatures` | Températures par capteur (numérotés) |
 | `GET` | `/api/v1/bms/:id/alarms` | Flags d'alarme actifs + booléen `any_alarm` |
 | `GET` | `/api/v1/bms/:id/mos` | État MOS charge/décharge + compteur de cycles |
-| `GET` | `/api/v1/bms/:id/history` | Ring buffer : jusqu'à 3600 snapshots (environ 1 heure à 1 snap/s) |
+| `GET` | `/api/v1/bms/:id/history?limit=300` | Ring buffer, du plus récent au plus ancien : jusqu'à 3600 snapshots (environ 2 h, un toutes les 2 s ; 8,9 Mo). `limit` : 1 à 3600, 3600 par défaut ; la fiche d'un pack en demande 300 toutes les 30 s |
 | `GET` | `/api/v1/bms/:id/history/summary` | Statistiques sur le ring buffer : min/max/avg tension, courant, SOC |
 | `GET` | `/api/v1/bms/:id/export/csv` | Export CSV du ring buffer courant (pour analyse offline) |
 | `GET` | `/api/v1/bms/:id/settings` | Paramètres configurés du BMS (seuils alarmes, balancing) |

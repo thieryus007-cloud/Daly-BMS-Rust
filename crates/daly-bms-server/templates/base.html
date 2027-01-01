@@ -475,6 +475,13 @@
   </header>
 
   <main>
+    <script>
+// Avant le contenu : le script d'une page peut servir une icône avant la fin du chargement de celle-ci.
+// Dessin d'une icône du socle, à insérer dans du HTML : ico('zap').
+function ico(nom) {
+  return '<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#' + nom + '"/></svg>';
+}
+    </script>
     {% block content %}{% endblock %}
   </main>
 </div>
@@ -579,12 +586,7 @@
   connect();
 })();
 
-// ── Icônes communes ────────────────────────────────────────────────────
-// Dessin d'une icône du socle, à insérer dans du HTML : ico('zap').
-function ico(nom) {
-  return '<svg class="i" aria-hidden="true"><use href="/socle/icones.svg#' + nom + '"/></svg>';
-}
-
+// ── Icônes communes (ico() : avant le contenu de la page) ─────────────
 // Pictogrammes d'un texte (réponse du service, message composé) remplacés par les icônes du
 // socle. À n'utiliser que là où le texte est inséré comme du HTML.
 const PICTOS = { '✨':'sparkles', '⏳':'timer', '🔧':'wrench', '🔋':'battery-charging', '⚡':'zap', '🔒':'lock', '✅':'circle-check',

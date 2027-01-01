@@ -283,7 +283,7 @@ pub async fn dashboard_bms(
         None    => return (StatusCode::NOT_FOUND, "BMS non trouvé").into_response(),
     };
 
-    // Historique : 300 derniers snapshots (≈ 5 min à 1 Hz), remis en ordre chronologique
+    // Historique : 300 derniers snapshots (≈ 10 min, un toutes les 2 s), remis en ordre chronologique
     let mut history = state.history_for(addr, 300).await;
     history.reverse();
 
@@ -486,6 +486,25 @@ mod tests {
         let off = AlertsTemplate { alerts_enabled: false }.render().expect("rendu");
         assert!(off.contains("AlertEngine désactivé"));
         assert!(!off.contains("id=\"panel-graphe\""));
+    }
+
+    /// `ico()` est défini avant tout script qui s'en sert : sinon une page dont les données
+    /// arrivent avant la fin de son chargement reste vide (« ico is not defined »).
+    #[test]
+    fn ico_defini_avant_le_contenu() {
+        let bms_list = vec![SettingsBmsEntry { address: 1, name: "BMS-1".into() }];
+        for (page, html) in [
+            ("settings", SettingsTemplate { bms_list }.render()),
+            ("ble", BleTemplate.render()),
+            ("matter", MatterTemplate.render()),
+        ] {
+            // Sans les lignes de commentaire, qui citent ico() en exemple.
+            let html: String = html.expect("rendu").lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            let definie = html.find("function ico(").expect("ico() absent");
+            let servie = html.find("ico('").into_iter().chain(html.find("ico(r.")).min().expect("aucune icône");
+            assert!(definie < servie, "{page} : ico() servi avant d'être défini");
+            assert_eq!(html.matches("function ico(").count(), 1, "{page} : ico() défini deux fois");
+        }
     }
 
     /// Les anciennes adresses mènent à l'application, sur l'hôte de la demande.

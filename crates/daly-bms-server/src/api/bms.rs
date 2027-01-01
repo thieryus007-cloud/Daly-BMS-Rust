@@ -3,7 +3,7 @@
 use crate::state::AppState;
 use axum::{
     Json,
-    extract::{Path, State, WebSocketUpgrade},
+    extract::{Path, Query, State, WebSocketUpgrade},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -110,15 +110,31 @@ pub async fn get_mos(
     })))
 }
 
-/// GET /api/v1/bms/:id/history
+/// Mémoire des snapshots : 3600 par pack, environ 2 h.
+const HISTORY_MAX: usize = 3600;
+
+#[derive(Deserialize)]
+pub struct HistoryQuery {
+    /// Nombre de snapshots rendus, les plus récents (défaut et maximum : 3600).
+    limit: Option<usize>,
+}
+
+impl HistoryQuery {
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(HISTORY_MAX).clamp(1, HISTORY_MAX)
+    }
+}
+
+/// GET /api/v1/bms/:id/history?limit=300 — du plus récent au plus ancien
 pub async fn get_history(
     Path(id): Path<String>,
+    Query(q): Query<HistoryQuery>,
     State(state): State<AppState>,
 ) -> Result<Json<Value>, Response> {
     let addr = parse_addr(&id).ok_or_else(|| {
         (StatusCode::BAD_REQUEST, Json(json!({"error": "Adresse invalide"}))).into_response()
     })?;
-    let history = state.history_for(addr, 3600).await;
+    let history = state.history_for(addr, q.limit()).await;
     Ok(Json(json!({
         "bms": format!("{:#04x}", addr),
         "count": history.len(),
@@ -895,5 +911,11 @@ mod tests {
         let r = reject_if_bms_on_can(true).expect("409 attendu quand [bms_can] est actif");
         assert_eq!(r.status(), StatusCode::CONFLICT);
         assert!(reject_if_bms_on_can(false).is_none(), "RS485 : la commande doit passer");
+    }
+
+    #[test]
+    fn history_limit_borne() {
+        let n = |limit| HistoryQuery { limit }.limit();
+        assert_eq!([n(None), n(Some(300)), n(Some(0)), n(Some(99_999))], [3600, 300, 1, 3600]);
     }
 }
