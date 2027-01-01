@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Routes | `/presence` (tous les radars) ; `/presence/<id>` (en direct), `/passages`, `/reglages` |
-| Entrées | menu « Présence » ; carte « Présence » d'une pièce ; feuille d'un radar, « Voir le plan en direct » |
+| Entrées | menu « Présence » ; carte « Présence » d'une pièce (titrée du nom du radar quand la pièce en a plusieurs) ; feuille d'un radar, « Voir le plan en direct » |
 | Sujets | `radars`, `registre` |
 | Lot | 14 |
 | Source | `santuario-radars` (`contrib/radars`), seul à parler aux cartes des radars |
