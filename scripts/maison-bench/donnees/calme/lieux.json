@@ -9,7 +9,7 @@
 {"etage":"etage-4","genre":"piece","id":"etage-4-salle-de-bain","nom":"Salle de bain"},
 {"etage":"etage-4","genre":"piece","id":"etage-4-chambre-1","nom":"Chambre 1"},
 {"etage":"etage-4","genre":"piece","id":"etage-4-chambre-2","nom":"Chambre 2"},
-{"etage":"etage-4","genre":"piece","id":"etage-4-terrasse","nom":"Terrasse"},
+{"etage":"etage-4","genre":"exterieur","id":"etage-4-terrasse","nom":"Terrasse"},
 {"etage":"etage-3","genre":"piece","id":"etage-3-cuisine","nom":"Cuisine"},
 {"etage":"etage-3","genre":"piece","id":"etage-3-salle-de-bain","nom":"Salle de bain"},
 {"etage":"etage-3","genre":"piece","id":"etage-3-chambre-1","nom":"Chambre 1"},

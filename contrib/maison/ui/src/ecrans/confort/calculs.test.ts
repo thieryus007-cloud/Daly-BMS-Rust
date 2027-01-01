@@ -33,8 +33,9 @@ test('créneau, budget, humidité, maximum', () => {
 });
 test('pièces mesurées : étage par étage, sonde signalée, dehors en dernier', () => {
   const objet = (id: string, lieu: string, hors_piece = false) => ({ id, nom: id, court: id === 'matter:20' ? 'Entrée' : id, lieu, genre: 'climat', points: [{ cle: 'temperature_c' }], protege: false, intermittent: false, masque: false, hors_piece, page: null });
-  const r = { etages: [{ id: 'e2', nom: 'Étage 2', niveau: 2 }, { id: 'e3', nom: 'Étage 3', niveau: 3 }], zones: [['z9', 'Séjour', 'e2'], ['z31', 'Chambre 1', 'e3'], ['z33', 'Cuisine', 'e3']].map(([id, nom, etage]) => ({ id, nom, court: nom, etage, exterieur: false })), objets: [objet('matter:9', 'z9'), objet('matter:31', 'z31'), objet('matter:20', 'z31', true)] } as unknown as Registre;
+  const r = { etages: [{ id: 'e2', nom: 'Étage 2', niveau: 2 }, { id: 'e3', nom: 'Étage 3', niveau: 3 }], zones: [['z9', 'Séjour', 'e2'], ['z31', 'Chambre 1', 'e3'], ['z33', 'Cuisine', 'e3'], ['zt', 'Terrasse', 'e3']].map(([id, nom, etage]) => ({ id, nom, court: nom, etage, exterieur: id === 'zt' })), objets: [objet('matter:9', 'z9'), objet('matter:34', 'zt'), objet('matter:31', 'z31'), objet('matter:20', 'z31', true)] } as unknown as Registre;
   const s = { dehors: { temperature_c: 14, humidite_pct: 70, q: 'mesuree' } } as Synthese, l = mesurees(r, s, clim([unite('31'), unite('33', { piece_c: 14, piece_source: null })]), (p) => ({ v: p.endsWith('humidity_pct') ? 75 : 15.2, q: 'mesuree', d: true }));
-  expect(l.map((c) => [c.sur, c.nom, c.sonde])).toEqual([['Étage 3', 'Chambre 1', false], ['Étage 3', 'Cuisine', true], ['Étage 2', 'Séjour', false], ['Capteur mobile', 'Entrée', false], ['Dehors', 'Terrain', false]]);
-  expect(l.map((c) => c.point)).toEqual(['matter:31/temperature_c', 'toshiba:Shorai-33/current_temp', 'matter:9/temperature_c', 'matter:20/temperature_c', 'dehors/temperature_c']);
+  expect(l.map((c) => [c.sur, c.nom, c.sonde])).toEqual([['Étage 3', 'Chambre 1', false], ['Étage 3', 'Cuisine', true], ['Étage 2', 'Séjour', false], ['Capteur mobile', 'Entrée', false], ['Dehors', 'Terrasse', false], ['Dehors', 'Terrain', false]]);
+  expect(l.filter((c) => c.dehors).map((c) => humiditeEnMots(c.humidite, c.dehors)[1])).toEqual([null, null]);
+  expect(l.map((c) => c.point)).toEqual(['matter:31/temperature_c', 'toshiba:Shorai-33/current_temp', 'matter:9/temperature_c', 'matter:20/temperature_c', 'matter:34/temperature_c', 'dehors/temperature_c']);
 });

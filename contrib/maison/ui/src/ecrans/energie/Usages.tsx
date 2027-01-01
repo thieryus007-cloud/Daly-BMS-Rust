@@ -12,10 +12,10 @@ import { energie as kwh, minuit, nombre, pourcent, puissance, tensionPack } from
 import { useJours } from '../../lecture';
 import { aller } from '../../routes';
 import type { Energie, Nombre, Onduleur, Reseaux } from '../../types';
-import { USAGES } from '../../usages';
+import { couleurUsage, PRISES_AUTRES, PRISES_ELECTRO, PRISES_FROID, USAGES } from '../../usages';
 import { ranger } from './calculs';
 
-const PRISES = [3, 8, 21, 22, 23, 24, 25];
+const PRISES = [...PRISES_ELECTRO, ...PRISES_FROID, ...PRISES_AUTRES];
 interface Appareil { point: string; objet: string; nom: string; lieu: string; jour: Nombre; hier: Nombre; couleur: string }
 
 export default function Usages() {
@@ -25,7 +25,7 @@ export default function Usages() {
   const appareils: Appareil[] = [
     { point: 'lg:chauffe-eau/power_w', objet: 'lg:chauffe-eau', nom: 'Eau chaude', lieu: lieu('lg:chauffe-eau'), jour: jour?.eau_kwh ?? null, hier: veille?.eau_kwh ?? null, couleur: '--m-eau' },
     { point: 'toshiba:budget/power_w', objet: 'toshiba:budget', nom: 'Climatisation', lieu: 'Trois unités', jour: jour?.clim_kwh ?? null, hier: veille?.clim_kwh ?? null, couleur: '--m-clim' },
-    ...PRISES.map((n) => ({ point: `matter:${n}/power_w`, objet: `matter:${n}`, nom: objet(`matter:${n}`)?.court ?? `Prise ${n}`, lieu: lieu(`matter:${n}`), jour: jour?.[`obj:matter:${n}_kwh`] ?? null, hier: veille?.[`obj:matter:${n}_kwh`] ?? null, couleur: n === 8 || n === 25 ? '--m-froid' : n === 3 || n === 21 ? '--m-electro' : '--m-autres' })),
+    ...PRISES.map((n) => ({ point: `matter:${n}/power_w`, objet: `matter:${n}`, nom: objet(`matter:${n}`)?.court ?? `Prise ${n}`, lieu: lieu(`matter:${n}`), jour: jour?.[`obj:matter:${n}_kwh`] ?? null, hier: veille?.[`obj:matter:${n}_kwh`] ?? null, couleur: couleurUsage(`matter:${n}`) })),
   ].sort((a, b) => (b.jour ?? -1) - (a.jour ?? -1));
   const max = Math.max(0.1, ...appareils.map((a) => a.jour ?? 0)), talon = veille?.talon_w ?? null;
   return (

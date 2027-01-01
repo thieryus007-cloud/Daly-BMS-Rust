@@ -45,7 +45,7 @@ function Mesures({ r, s, clim }: { r: Registre; s: Synthese; clim: Clim }) {
   );
 }
 function UneCase({ c, courbe, heures, de, a }: { c: Case; courbe: [number, Nombre][] | null; heures: number; de?: number; a?: number }) {
-  const maintenant = useMaintenant(60000), [humidite, avis] = humiditeEnMots(c.humidite, c.cle === 'dehors'), v = useMemo(() => (courbe ?? []).map((x) => x[1]).filter((x): x is number => x !== null), [courbe]), bas = Math.min(...v), haut = Math.max(...v);
+  const maintenant = useMaintenant(60000), [humidite, avis] = humiditeEnMots(c.humidite, c.dehors), v = useMemo(() => (courbe ?? []).map((x) => x[1]).filter((x): x is number => x !== null), [courbe]), bas = Math.min(...v), haut = Math.max(...v);
   return (
     <div className={c.q === 'perimee' || c.q === 'absente' ? 'att' : undefined}>
       <div className="petit att">{c.sur}</div>

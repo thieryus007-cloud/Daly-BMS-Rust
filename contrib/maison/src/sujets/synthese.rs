@@ -27,7 +27,7 @@ struct Energie {
     abondante: bool,
 }
 
-fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Energie {
+fn energie(a: &Amonts, c: &Config, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Energie {
     let s = maintenant / 1000;
     let mesure = |id: &str| p.get(id).filter(|v| v.q != "absente").and_then(|v| v.v.as_f64());
     let [soleil, maison, batterie, soc] = ["energie:bilan/solaire_w", "energie:bilan/maison_w", "victron:smartshunt/power_w", "victron:smartshunt/soc_pct"].map(mesure);
@@ -43,8 +43,8 @@ fn energie(a: &Amonts, p: &Points, plan: Option<&Plan>, maintenant: i64) -> Ener
     let jour = |cle: &str| du_jour.and_then(|j| j.valeurs.get(cle).copied().flatten()).map(centieme);
 
     // Une prise absente ou périmée compte pour 0.
-    let somme = |objets: &[&str]| objets.iter().filter_map(|o| nombre(p, o, "power_w")).reduce(|a, b| a + b);
-    let connus = [somme(&["lg:chauffe-eau"]), somme(&["toshiba:budget"]), somme(&["matter:3", "matter:21", "matter:32"]), somme(&["matter:8", "matter:25"])];
+    let prises = |noeuds: &[u32]| noeuds.iter().filter_map(|n| nombre(p, &format!("matter:{n}"), "power_w")).reduce(|a, b| a + b);
+    let connus = [nombre(p, "lg:chauffe-eau", "power_w"), nombre(p, "toshiba:budget", "power_w"), prises(&c.maison.energie.electro), prises(&c.maison.energie.froid)];
     let autres = maison.map(|m| calcul::autres(m, &connus));
     let usages: Vec<Value> = ["eau", "clim", "electro", "froid", "autres"].iter().zip(connus.into_iter().chain([autres]))
         .map(|(id, w)| json!({"id": id, "w": w.map(entier), "jour_kwh": jour(&format!("{id}_kwh"))})).collect();
@@ -154,7 +154,7 @@ fn resumes(a: &Amonts, c: &Config, r: &Registre, p: &Points, pieces: &Value, a_t
         _ => points,
     };
     // Confort
-    let t: Vec<f64> = r.zones.iter().filter(|z| matches!(pieces[&z.id]["q"].as_str(), Some("mesuree" | "estimee"))).filter_map(|z| pieces[&z.id]["temperature_c"].as_f64()).collect();
+    let t: Vec<f64> = r.zones.iter().filter(|z| !z.exterieur && matches!(pieces[&z.id]["q"].as_str(), Some("mesuree" | "estimee"))).filter_map(|z| pieces[&z.id]["temperature_c"].as_f64()).collect();
     let (min, max) = (t.iter().copied().fold(f64::INFINITY, f64::min), t.iter().copied().fold(f64::NEG_INFINITY, f64::max));
     let degres = match t.len() {
         0 => "Aucune température".into(),
@@ -215,7 +215,7 @@ fn lier(t: &str) -> String {
 pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let (r, p) = (registre::construire(a, c)?, points::construire(a)?);
     let plan = a.json("plan").filter(|x| frais(&x["emis_ts"], maintenant)).and_then(Plan::lire);
-    let e = energie(a, &p, plan.as_ref(), maintenant);
+    let e = energie(a, c, &p, plan.as_ref(), maintenant);
     let pieces = serde_json::to_value(pieces::construire(&r, &p, c)).ok()?;
     let a_traiter = a_traiter::construire(a, c, &r, &p, maintenant);
 
@@ -238,7 +238,59 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::essai::maison;
+    use super::super::Doc;
     use super::*;
+    use crate::config::essai;
+    use std::sync::Arc;
+
+    /// La petite maison, avec des mesures en plus : (point, valeur).
+    fn avec(mesures: &[(&str, f64)], maintenant: i64) -> Amonts {
+        let mut a = maison();
+        let mut changer = |cle: &'static str, f: &dyn Fn(&mut Value)| {
+            let mut json = a.docs[cle].json.clone();
+            f(&mut json);
+            a.docs.insert(cle, Arc::new(Doc { json, ts: maintenant }));
+        };
+        changer("registre", &|r| r["points"].as_array_mut().unwrap().extend(mesures.iter().map(|(id, _)| {
+            let (objet, cle) = id.split_once('/').unwrap();
+            json!({"id": id, "objet": objet, "cle": cle, "type": "nombre", "nom": cle, "source": {}})
+        })));
+        changer("valeurs", &|v| v["valeurs"].as_array_mut().unwrap().extend(mesures.iter().map(|(id, x)| json!({"point": id, "valeur": x, "ts": maintenant, "disponible": true, "qualite": "mesuree"}))));
+        changer("objets", &|o| o.as_array_mut().unwrap().push(json!({"id": "matter:34", "nom": "Temperature-ext", "genre": "climat", "protege": false})));
+        a
+    }
+
+    /// Un capteur posé dehors garde sa mesure, mais ne fait ni conseil d'aérer, ni fourchette des pièces.
+    #[test]
+    fn terrasse_exterieure() {
+        let midi = (horloge::minuit(chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()) + 12 * 3600) * 1000;
+        let mut a = avec(&[("matter:34/temperature_c", 14.8), ("matter:34/humidity_pct", 90.0)], midi);
+        a.docs.insert("temperatures", Arc::new(Doc { json: json!({"temperatures": [{"temp_type": "Outdoor", "connected": true, "temp_c": 9.4, "humidity_percent": 59.0}]}), ts: midi }));
+        let mut essayer = |genre: &str| {
+            let mut json = a.docs["lieux"].json.clone();
+            json["zones"].as_array_mut().unwrap().retain(|z| z["id"] != "terrasse");
+            json["zones"].as_array_mut().unwrap().push(json!({"id": "terrasse", "nom": "Terrasse", "etage": "etage-3", "genre": genre}));
+            json["affectations"]["matter:34"] = json!("terrasse");
+            a.docs.insert("lieux", Arc::new(Doc { json, ts: midi }));
+            let (c, r, p) = (essai(), registre::construire(&a, &essai()).unwrap(), points::construire(&a).unwrap());
+            let pieces = serde_json::to_value(pieces::construire(&r, &p, &c)).unwrap();
+            let confort = resumes(&a, &c, &r, &p, &pieces, &[], midi)["confort"].as_str().unwrap().to_string();
+            (conseil_aerer(&a, &r, &p, midi).map(|x| x["lieu"].clone()), pieces["terrasse"]["temperature_c"].clone(), confort)
+        };
+        assert_eq!(essayer("piece"), (Some(json!("terrasse")), json!(14.8), "14,8 °C · aucune pièce chauffée".into()));
+        assert_eq!(essayer("exterieur"), (None, json!(14.8), "Aucune température · aucune pièce chauffée".into()));
+    }
+
+    /// Les prises de `[maison.energie]` font l'électroménager et le froid ; le reste va dans « Autres ».
+    #[test]
+    fn usages_par_prise() {
+        let midi = (horloge::minuit(chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()) + 12 * 3600) * 1000;
+        let a = avec(&[("energie:bilan/maison_w", 2000.0), ("matter:33/power_w", 800.0), ("matter:32/power_w", 300.0), ("matter:8/power_w", 90.0), ("matter:22/power_w", 40.0)], midi);
+        let e = energie(&a, &essai(), &points::construire(&a).unwrap(), None, midi).json;
+        let w: Vec<_> = e["usages"].as_array().unwrap().iter().map(|u| (u["id"].as_str().unwrap(), u["w"].as_i64())).collect();
+        assert_eq!(w, [("eau", None), ("clim", None), ("electro", Some(1100)), ("froid", Some(90)), ("autres", Some(810))]);
+    }
 
     #[test]
     fn espaces_insecables() {

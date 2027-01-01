@@ -32,15 +32,15 @@ export function creneauEau(c: Creneau | null, maintenant: number): string {
 /** Décision du budget en phrase : première lettre en capitale. */
 export const decisionBudget = (t: string | null) => (t ? t[0].toUpperCase() + t.slice(1) : null);
 
-export interface Case { cle: string; sur: string; nom: string; point: string; temperature: Nombre; humidite: Nombre; sonde: boolean; q: string; lieu: string | null }
-/** Pièces mesurées, par étage du haut vers le bas ; le capteur mobile, puis le dehors, en dernier. */
+export interface Case { cle: string; sur: string; nom: string; point: string; temperature: Nombre; humidite: Nombre; sonde: boolean; q: string; lieu: string | null; dehors: boolean }
+/** Pièces mesurées, par étage du haut vers le bas ; puis le capteur mobile, les extérieurs et le dehors. */
 export function mesurees(r: Registre, s: Synthese, clim: Clim | undefined, lire: (point: string) => { v: unknown; q: string; d: boolean } | undefined): Case[] {
-  const etage = (lieu: string | null) => r.etages.find((e) => e.id === r.zones.find((z) => z.id === lieu)?.etage), num = (x: unknown): Nombre => (typeof x === 'number' ? x : null);
-  const mesure = (o: Objet): Case => { const t = lire(`${o.id}/temperature_c`); return { cle: o.id, sur: o.hors_piece ? 'Capteur mobile' : (etage(o.lieu)?.nom ?? ''), nom: o.hors_piece ? o.court : (r.zones.find((z) => z.id === o.lieu)?.nom ?? o.court), point: `${o.id}/temperature_c`, temperature: num(t?.v), humidite: num(lire(`${o.id}/humidity_pct`)?.v), sonde: false, q: t?.q ?? 'absente', lieu: o.hors_piece ? null : o.lieu }; };
+  const etage = (lieu: string | null) => r.etages.find((e) => e.id === r.zones.find((z) => z.id === lieu)?.etage), num = (x: unknown): Nombre => (typeof x === 'number' ? x : null), auDehors = (o: Objet) => !o.hors_piece && r.zones.some((z) => z.id === o.lieu && z.exterieur);
+  const mesure = (o: Objet): Case => { const t = lire(`${o.id}/temperature_c`); return { cle: o.id, sur: o.hors_piece ? 'Capteur mobile' : auDehors(o) ? 'Dehors' : (etage(o.lieu)?.nom ?? ''), nom: o.hors_piece ? o.court : (r.zones.find((z) => z.id === o.lieu)?.nom ?? o.court), point: `${o.id}/temperature_c`, temperature: num(t?.v), humidite: num(lire(`${o.id}/humidity_pct`)?.v), sonde: false, q: t?.q ?? 'absente', lieu: o.hors_piece ? null : o.lieu, dehors: auDehors(o) }; };
   const capteurs = r.objets.filter((o) => o.genre === 'climat' && !o.masque && o.points.some((p) => p.cle === 'temperature_c')), fixes = capteurs.filter((o) => !o.hors_piece && o.lieu), suivies = new Set(fixes.map((o) => o.lieu));
-  const sondes = (clim?.unites ?? []).filter((u) => u.lieu && !suivies.has(u.lieu)).map((u): Case => ({ cle: u.id, sur: etage(u.lieu)?.nom ?? '', nom: r.zones.find((z) => z.id === u.lieu)?.nom ?? nomUnite(u.id), point: `${u.id}/current_temp`, temperature: u.piece_c, humidite: null, sonde: u.piece_source === null, q: u.q, lieu: u.lieu }));
-  const rang = (c: Case) => -(etage(c.lieu)?.niveau ?? 0), dedans = [...fixes.map(mesure), ...sondes].sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom, 'fr'));
-  return [...dedans, ...capteurs.filter((o) => o.hors_piece).map(mesure), { cle: 'dehors', sur: 'Dehors', nom: 'Terrain', point: 'dehors/temperature_c', temperature: s.dehors.temperature_c, humidite: s.dehors.humidite_pct, sonde: false, q: s.dehors.q, lieu: null }];
+  const sondes = (clim?.unites ?? []).filter((u) => u.lieu && !suivies.has(u.lieu)).map((u): Case => ({ cle: u.id, sur: etage(u.lieu)?.nom ?? '', nom: r.zones.find((z) => z.id === u.lieu)?.nom ?? nomUnite(u.id), point: `${u.id}/current_temp`, temperature: u.piece_c, humidite: null, sonde: u.piece_source === null, q: u.q, lieu: u.lieu, dehors: false }));
+  const rang = (c: Case) => -(etage(c.lieu)?.niveau ?? 0), dedans = [...fixes.filter((o) => !auDehors(o)).map(mesure), ...sondes].sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom, 'fr'));
+  return [...dedans, ...capteurs.filter((o) => o.hors_piece).map(mesure), ...fixes.filter(auDehors).map(mesure), { cle: 'dehors', sur: 'Dehors', nom: 'Terrain', point: 'dehors/temperature_c', temperature: s.dehors.temperature_c, humidite: s.dehors.humidite_pct, sonde: false, q: s.dehors.q, lieu: null, dehors: true }];
 }
 /** « 75 % d’humidité », et en toutes lettres quand c'est trop ou trop peu. */
 export function humiditeEnMots(h: Nombre, dehors = false): [texte: string, avis: string | null] {

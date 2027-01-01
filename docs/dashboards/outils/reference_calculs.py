@@ -212,7 +212,7 @@ def agregats(debut, fin):
         "ext_max_c": promql(f"max_over_time(venus_temp_c[{n}s])", fin),
         "ensoleillement_kwh_m2": moy(f"avg_over_time(irradiance_wm2[{n}s])"),
     }
-    e = [delta_matter(k, debut, fin) for k in (3, 21, 32)]
+    e = [delta_matter(k, debut, fin) for k in (3, 21, 32, 33)]
     f = [delta_matter(k, debut, fin) for k in (8, 25)]
     r["electro_kwh"], r["froid_kwh"] = (sum(x for x in l if x is not None) if any(x is not None for x in l) else None for l in (e, f))
     if r["maison_kwh"] is not None:
@@ -241,7 +241,7 @@ def instant():
     print(f"Soleil {S:.0f} W · Maison {M:.0f} W · Batterie {soc:.0f} % ({B:+.0f} W) · Énergie {niveau} ({detail})")
     print("Flux", {k: round(v) for k, v in flux(S, M, B).items()})
     w = lambda k: float(val(k, 0))
-    print("Usages", {k: round(v) for k, v in usages(M, w("lg:chauffe-eau/power_w"), w("toshiba:budget/power_w"), w("matter:3/power_w") + w("matter:21/power_w") + w("matter:32/power_w"), w("matter:8/power_w") + w("matter:25/power_w")).items()})
+    print("Usages", {k: round(v) for k, v in usages(M, w("lg:chauffe-eau/power_w"), w("toshiba:budget/power_w"), sum(w(f"matter:{n}/power_w") for n in (3, 21, 32, 33)), w("matter:8/power_w") + w("matter:25/power_w")).items()})
     print(f"Production du jour {virgule(pv)} kWh, {virgule(pv + reste)} prévus en fin de journée")
     print("Depuis minuit", {k: None if v is None else round(v, 2) for k, v in agregats(minuit(dt.date.fromtimestamp(maintenant)), maintenant).items()})
     print("Conseil", conseil_lave_linge(plan["lave_linge"], val("matter:3/power_w"), maintenant))
