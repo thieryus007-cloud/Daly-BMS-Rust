@@ -1,0 +1,10 @@
+/* Maquette et plans (ecrans/16-maquette.md). Chargé avec leurs onglets, jamais avec l'Accueil. */
+.maquette { position: relative; height: min(68vh, 760px); min-height: 320px; overflow: hidden; border-radius: 12px; background: var(--s-surface-2); cursor: grab; user-select: none; -webkit-user-select: none; }
+.maquette:active { cursor: grabbing; } .maquette:focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; } .maquette canvas { position: absolute; inset: 0; display: block; }
+.voile-m { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; } .maquette .tourner { top: 12px; right: 12px; z-index: 2; }
+.nom-m { position: absolute; left: 0; top: 0; z-index: 1; visibility: hidden; } .nom-m:hover, .nom-m:focus-within { z-index: 2; }
+.nom-m > * { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--s-surface) 92%, transparent); color: var(--s-texte); font-size: 14px; white-space: nowrap; text-decoration: none; box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
+.nom-m b { font-weight: 620; } .nom-m a:hover { background: var(--s-surface); box-shadow: 0 0 0 1.5px var(--s-proc-normal); } .nom-m a:focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; }
+.nom-m .la { width: 9px; height: 9px; border-radius: 50%; background: var(--m-maison); } .nom-m .lampe-m { display: inline-flex; color: var(--m-solaire); } .nom-m .lampe-m .i { width: 16px; height: 16px; }
+.pied-m { margin-top: 14px; flex-wrap: wrap; gap: 10px 18px; } .plan-m { overflow: auto; border-radius: 12px; background: #fff; } .plan-m img { display: block; width: 100%; height: auto; } .plan-m:focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; }
+@media (max-width: 767px) { .titre:has(.niveaux-m) { flex-wrap: wrap; } .niveaux-m { flex: 1 0 100%; } .niveaux-m .segments { display: grid; grid-template-columns: repeat(3, 1fr); } .maquette { height: 56vh; } .nom-m > * { font-size: 12px; min-height: 28px; padding: 0 7px; gap: 4px; } .plan-m img { width: 1000px; max-width: none; } }

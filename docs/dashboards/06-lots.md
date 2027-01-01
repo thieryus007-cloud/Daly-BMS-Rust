@@ -390,3 +390,16 @@ qu'elle existe), vue « 12 mois » glissante, origine de la consommation, résum
 `src/sujets/radars.rs`, `ui/src/ecrans/Presence.tsx`, `ui/src/ecrans/presence/` ; banc `radars.mjs` et `essais/presence.mjs`.
 
 **Fini quand** : les six points de ecrans/15-presence.md § 5.
+
+---
+
+## 20. Lot 15 — Maquette et plans
+
+**Demande** : les fichiers du projet des étages, posés sur le Pi5, jamais dans le dépôt.
+
+**Lire** : ecrans/16-maquette.md.
+
+**Fichiers** : `src/plans.rs`, `ui/src/ecrans/Pieces.tsx`, `ui/src/ecrans/pieces/` (`Maquette.tsx`, `Plans.tsx`, `scene.ts`, `etages.ts`),
+`ui/src/styles/maquette.css` ; banc `maquette.mjs` et `essais/maquette.mjs`.
+
+**Fini quand** : les cinq points de ecrans/16-maquette.md § 4.

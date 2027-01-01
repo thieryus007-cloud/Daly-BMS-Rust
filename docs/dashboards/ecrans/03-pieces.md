@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Routes | `/pieces`, `/pieces/<zone>` (« /pieces/etage-3-chambre-2 ») |
+| Routes | `/pieces`, `/pieces/<zone>` (« /pieces/etage-3-chambre-2 ») ; `/pieces/maquette` et `/pieces/plans` : 16-maquette.md |
 | Sujets | `registre`, `synthese`, `points` ; puis, selon la pièce, `clim`, `eau`, `batteries`, `reseaux`, `solaire` |
 | Lots | 3 ; carte Eau chaude au lot 4, « Pourquoi ? » au lot 5, caméra au lot 9 |
 | Maquette | `#piece` ; capture `piece-1440-clair` |
@@ -18,6 +18,7 @@
 - Dessin `Coupe` (04 § 6) sur toute la largeur ; ≥ 1 200 px, cases de 96 px de haut, avec une ligne de
   plus : température et humidité, ou nombre d'appareils.
 - Téléphone : même liste par étage que l'Accueil.
+- Si le Pi5 a une maquette, trois onglets sous la phrase : « En coupe », « Maquette 3D », « Plans » (16-maquette.md).
 
 ---
 

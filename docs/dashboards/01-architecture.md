@@ -68,6 +68,7 @@ flowchart LR
 | Configuration | `/etc/santuario-maison/config.toml` |
 | Données | `/var/lib/santuario-maison/maison.db` |
 | Interface | `/usr/local/share/santuario-maison/ui` |
+| Plans et maquette | `/usr/local/share/santuario-maison/plans`, jamais dans le dépôt (ecrans/16-maquette.md) |
 | Port | **8100** ; instance d'essai **8101** (8093 est réservé à celle de home-rules) |
 
 ```
@@ -99,6 +100,7 @@ contrib/maison/
     suivi.rs       envoi, relecture, journal des commandes
     cameras.rs     dernière image, directs relayés (lot 9)
     radars.rs      ajout, réglages et lectures des radars, transmis à santuario-radars (lot 14)
+    plans.rs       plans et maquette, lus dans un dossier du Pi5 (lot 15)
     https.rs       adresse sécurisée (lot 10)
     notifications.rs webpush.rs   alarmes critiques vers les téléphones (lot 10)
     preferences.rs base.rs web.rs
@@ -123,9 +125,10 @@ amenés par `reqwest` : rien de plus à compiler), `socle = { path = "../../crat
 `rust-version = "1.88"`, `[workspace]` vide, profil `release` de `contrib/musique/Cargo.toml`.
 
 **Interface** : `react` et `react-dom` 18.3.1, `echarts` 5.5.0 (chargé à la demande, lot 2),
+`three` 0.188.0 (chargé à la demande, lot 15),
 `lucide-react` 1.96.0, `@radix-ui/react-dialog` 1.3.8, `-slider` 1.7.3, `-tabs` 1.2.8,
 `-tooltip` 1.5.3 ; développement : `vite` 8.4.4, `typescript` 5.9.3, `@vitejs/plugin-react` 6.3.1,
-`@types/react` 18.3.18, `@types/react-dom` 18.3.5, `vitest` 5.1.2. Rien d'autre : pas
+`@types/three` 0.188.0, `@types/react` 18.3.18, `@types/react-dom` 18.3.5, `vitest` 5.1.2. Rien d'autre : pas
 d'antd, de routeur, de gestionnaire d'état ni de bibliothèque CSS. Versions exactes dans
 `package.json` (sans `^`).
 
@@ -185,6 +188,7 @@ reserve_pct = 20
 # … noms courts, champs solaires, usages : tables du document 02, § 3, 4 et 6
 # [maison.automatismes] : nom simple, phrase et effet d'une pause, ecrans/09-automatismes.md § 1
 # [maison.reglages], [maison.services] : ecrans 09 et 11
+# [plans] dossier : ecrans/16-maquette.md
 # [[camera]], [portier] : 05-cameras-portier.md § 4 et § 8, dans la configuration du Pi5 seulement
 ```
 
@@ -445,6 +449,8 @@ Un objet inconnu est accepté et ignoré à l'affichage (il peut revenir). Taill
 | `GET /api/v1/maison/cameras/{id}/{image\|direct}` | 05-cameras-portier.md (lot 9) |
 | `POST /api/v1/maison/radars/essai`, `POST …/radars` `{"adresse","nom"?,"lieu"?}` | essayer une adresse sans rien garder ; ajouter un radar et ranger sa pièce chez home-rules (lot 14) |
 | `PUT`, `DELETE …/radars/{id}` ; `GET …/{points\|carte\|reglages}` ; `PUT …/{reglages\|zones\|piece}` ; `POST …/redemarrer` | transmis à santuario-radars, avec sa phrase en cas de refus ; écritures refusées (403) si les commandes ne sont pas en service |
+| `GET /api/v1/maison/plans` | sommaire de la maquette, `{"niveaux":[]}` s'il n'y en a pas (lot 15, ecrans/16-maquette.md) |
+| `GET /api/v1/maison/plans/{fichier}` | modèle, plan ou PDF ; `Cache-Control: no-cache`, 304 si rien n'a changé |
 | `GET /api/v1/maison/https` | `{"port":8443,"expire":"2029-03-08","simple":8100}` ; `port` nul si l'adresse sécurisée n'est pas en service (lot 10) |
 | `GET /maison.crt` | certificat de l'autorité de la maison, public ; 404 sans adresse sécurisée |
 | `GET /api/v1/maison/notifications` | `{"cle":"…","appareils":[{"id","nom","cree_ts","recu_ts"}]}`, jamais l'adresse d'un abonnement |
@@ -500,7 +506,7 @@ Erreurs : toujours `{"erreur":"phrase en français"}`.
   cinq fichiers ; mêmes noms de classes. `jetons.css` ne contient que les variables `--m-*` : les
   `--s-*` viennent de `/socle/design-tokens.css`.
 - **Budget** : 120 Ko compressés pour l'Accueil (JS et CSS, hors police), 200 Ko pour ECharts, à
-  part ; un test de construction échoue au-delà.
+  part ; `three` (156 Ko) ne se charge qu'avec la maquette ; un test de construction échoue au-delà.
 
 ## 14. Bornes sur le Pi5
 

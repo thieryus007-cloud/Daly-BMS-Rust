@@ -90,6 +90,7 @@ utilisées.
 | Kiosques (3) | L'essentiel, vu à trois mètres | `/kiosque/…` | [12](dashboards/ecrans/12-kiosque.md) |
 | Plus, recherche, téléphone | | `/plus` | [13](dashboards/ecrans/13-plus-recherche-telephone.md) |
 | Présence | Qui est dans la pièce, et où ? | `/presence` | [15](dashboards/ecrans/15-presence.md) |
+| Maquette et plans | Où est cette pièce, quelles sont ses dimensions ? | `/pieces/maquette` | [16](dashboards/ecrans/16-maquette.md) |
 
 **Navigation** : un rail à gauche sur grand écran, cinq entrées en bas sur téléphone (Accueil, Énergie,
 Pièces, Sécurité, Plus). Tout appareil s'ouvre dans la même feuille, depuis n'importe quel écran.

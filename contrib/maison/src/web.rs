@@ -21,7 +21,7 @@ use tower_http::services::ServeDir;
 use crate::direct::{self, analyser};
 use crate::preferences::{self, Ecriture};
 use crate::releves::Maison;
-use crate::{cameras, evenements, https, journal, lecteur, lectures, notifications, pourquoi, radars, reglages, sauvegardes, suivi, VERSION};
+use crate::{cameras, evenements, https, journal, lecteur, lectures, notifications, plans, pourquoi, radars, reglages, sauvegardes, suivi, VERSION};
 
 const FLUX_MAX: usize = 24;
 const CORPS_MAX: usize = 32 * 1024;
@@ -62,6 +62,8 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/historique", get(lectures::courbes))
         .route("/cameras/{id}/image", get(cameras::image))
         .route("/cameras/{id}/direct", get(cameras::direct))
+        .route("/plans", get(plans::sommaire))
+        .route("/plans/{fichier}", get(plans::fichier))
         .route("/ruban", get(lectures::ruban_jour))
         .route("/radars", post(radars::ajouter))
         .route("/radars/essai", post(radars::essayer))
@@ -233,6 +235,7 @@ mod tests {
         std::fs::write(ui.join("index.html"), "<!doctype html>écran").unwrap();
         std::fs::write(ui.join("assets/a-1.js"), "x".repeat(4000)).unwrap();
         let mut c = crate::config::essai();
+        c.plans.dossier = ui.join("plans");
         c.http.ui = ui;
         c.amont.daly = "http://127.0.0.1:9".into();
         (c.amont.home_rules, c.amont.energy_manager) = (c.amont.daly.clone(), c.amont.daly.clone());
@@ -264,6 +267,30 @@ mod tests {
             assert_eq!(r.headers()["content-type"], "application/json", "{p}");
         }
         assert_eq!(lire("/api/v1/maison/etat").await.unwrap().status(), 503, "aucun relevé n'a abouti");
+    }
+
+    #[tokio::test]
+    async fn plans_et_maquette() {
+        let (b, m, c) = service("plans").await;
+        let lire = |p: &str| c.get(format!("{b}/api/v1/maison/plans{p}")).send();
+        assert_eq!(lire("").await.unwrap().json::<Value>().await.unwrap(), json!({"niveaux": []}), "pas de maquette : rien à dire");
+        let d = &m.config.plans.dossier;
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::write(d.join("maquette.json"), r#"{"modele":"maquette.glb"}"#).unwrap();
+        std::fs::write(d.join("maquette.glb"), "glTF").unwrap();
+        std::fs::write(d.join("prive.txt"), "non").unwrap();
+        assert_eq!(lire("").await.unwrap().json::<Value>().await.unwrap()["modele"], "maquette.glb");
+        let r = lire("/maquette.glb").await.unwrap();
+        assert_eq!((r.status().as_u16(), &r.headers()["cache-control"], &r.headers()["content-type"]), (200, &HeaderValue::from_static("no-cache"), &HeaderValue::from_static("model/gltf-binary")));
+        let date = r.headers()["last-modified"].clone();
+        let r = c.get(format!("{b}/api/v1/maison/plans/maquette.glb")).header("if-modified-since", date).send().await.unwrap();
+        assert_eq!(r.status(), 304, "inchangée : rien à renvoyer");
+        for p in ["/absent.glb", "/prive.txt", "/maquette.json", "/..%2Findex.html"] {
+            let r = lire(p).await.unwrap();
+            assert_eq!((r.status().as_u16(), &r.headers()["content-type"]), (404, &HeaderValue::from_static("application/json")), "{p}");
+        }
+        std::fs::write(d.join("maquette.json"), "{").unwrap();
+        assert_eq!(lire("").await.unwrap().status(), 500, "sommaire illisible");
     }
 
     #[tokio::test]

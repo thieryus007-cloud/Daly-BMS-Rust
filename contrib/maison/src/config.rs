@@ -25,6 +25,7 @@ pub struct Config {
     pub maison: Maison,
     pub meteo: Meteo,
     pub cameras: Cameras,
+    pub plans: Plans,
     /// Une par caméra, dans la configuration du Pi5 seulement : elles portent des adresses.
     #[serde(default)]
     pub camera: Vec<Camera>,
@@ -45,6 +46,13 @@ pub struct Meteo {
 #[serde(deny_unknown_fields)]
 pub struct Cameras {
     pub go2rtc: String,
+}
+
+/// Plans et maquette de la maison, posés à la main sur le Pi5 ; vide : pas de maquette.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plans {
+    pub dossier: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

@@ -23,7 +23,7 @@ const navigateur = [opt.navigateur, 'C:/Program Files (x86)/Microsoft/Edge/Appli
 if (!navigateur) { console.error('aucun navigateur trouvé : --navigateur=<chemin>'); process.exit(2); }
 
 const profil = mkdtempSync(join(tmpdir(), 'captures-')), pause = ms => new Promise(r => setTimeout(r, ms));
-const proc = spawn(navigateur, ['--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${profil}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const proc = spawn(navigateur, ['--headless=new', '--disable-gpu', '--enable-unsafe-swiftshader', '--no-first-run', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${profil}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const adresse = await new Promise((ok, non) => {
   let t = ''; const fin = setTimeout(() => non(new Error('le navigateur ne répond pas')), 20000);
   proc.stderr.on('data', d => { t += d; const m = t.match(/ws:\/\/\S+/); if (m) { clearTimeout(fin); ok(m[0]); } });

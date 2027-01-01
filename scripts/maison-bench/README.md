@@ -23,5 +23,6 @@ Un essai exporte sa fonction par défaut et, au besoin, `jeu`, `commandes` (en s
 `cameras` : autant de caméras dessinées par `cameras.mjs`, avec leur relais ; aucune vraie image dans le dépôt. `preparer(port)` rend ce qu'il lui
 faut avant le service et sa `configuration` ; `radars`, l'adresse d'un relais des radars, vide à défaut. `CAPTURES=<dossier>` garde les images des essais qui en font.
 `meteo` : un OpenWeatherMap inventé (`meteo.mjs`), aux deux formules ; la clé d'essai ne doit jamais ressortir.
+`maquette` : une maison inventée de deux étages (`maquette.mjs`) ; la vraie reste sur le Pi5 (`servir.mjs --plans=<dossier>` pour la regarder d'ici).
 `presence` : deux fausses cartes de radar (`radars.mjs`) et le vrai relais, compilé dans `contrib/radars`.
 `amont.panne({ source })` coupe un service, `amont.panne({ chemin })` une seule route.

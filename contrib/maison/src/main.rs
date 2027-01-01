@@ -21,6 +21,7 @@ mod lectures;
 mod meteo;
 mod mois;
 mod notifications;
+mod plans;
 mod pourquoi;
 mod preferences;
 mod radars;

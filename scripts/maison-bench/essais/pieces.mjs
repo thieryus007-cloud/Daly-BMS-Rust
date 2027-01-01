@@ -3,7 +3,7 @@ export const commandes = true;
 export default async ({ amont, service, ouvrir, texte, assert }) => {
   amont.obeir();
   const page = await ouvrir('/pieces'); await texte(page, 'Quelqu’un|Personne en ce moment'); const titres = () => page.$$eval('main section h2, main .carte h2', l => l.map(x => x.textContent));
-  const zones = await page.$$eval('.coupe a.etire', l => l.map(a => a.getAttribute('href'))); assert.ok(zones.length >= 20, `${zones.length} pièces`); assert.ok(await page.$$eval('.coupe .piece', l => l.every(p => p.scrollWidth <= p.clientWidth + 1)), 'rien ne déborde');
+  const zones = await page.$$eval('.coupe a.etire', l => l.map(a => a.getAttribute('href'))); assert.ok(zones.length >= 20, `${zones.length} pièces`); assert.equal(await page.$('nav.onglets'), null, 'sans maquette sur le service, pas d’onglet'); assert.ok(await page.$$eval('.coupe .piece', l => l.every(p => p.scrollWidth <= p.clientWidth + 1)), 'rien ne déborde');
 
   // L'ampoule de la vue « Lumières » commande sans ouvrir la pièce.
   await page.locator('::-p-xpath(//button[@role="tab"][text()="Lumières"])').click(); await page.click('.ampoule[aria-label="Éteindre, Chambre 1"]'); await page.waitForSelector('.ampoule[aria-label="Allumer, Chambre 1"]', { timeout: 3000 });

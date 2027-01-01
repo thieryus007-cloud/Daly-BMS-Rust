@@ -15,7 +15,7 @@ const EDGE = [process.env.NAVIGATEUR, 'C:/Program Files (x86)/Microsoft/Edge/App
 const voulus = process.argv.slice(2), tous = readdirSync(new URL('essais/', import.meta.url)).map(f => f.replace('.mjs', '')).filter(n => !voulus.length || voulus.includes(n));
 /** Un essai qui exporte `commandes = true` a un service où elles sont en service ; il vérifie lui-même ce qui part. `cameras = 4` : autant de caméras dessinées.
  *  `preparer(port)` : ce qu'il lui faut avant le service, avec sa `configuration`. */
-const navigateur = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-first-run', '--disable-gpu'] });
+const navigateur = await puppeteer.launch({ executablePath: EDGE, headless: true, args: ['--no-first-run', '--disable-gpu', '--enable-unsafe-swiftshader'] });
 let port = 18101, echecs = 0;
 /** Rien n'attend sans fin : ce qui dure est dit, et la suite continue. */
 const borner = (ms, quoi, p) => { let m; return Promise.race([p, new Promise((_, non) => { m = setTimeout(() => non(new Error(`${quoi} : plus de ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(m)); };

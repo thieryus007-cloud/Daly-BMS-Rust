@@ -53,6 +53,9 @@ source = "https://api.openweathermap.org"
 cle = "/etc/santuario-maison/openweathermap.cle"   # une ligne, root:santuario-maison, 640 ; jamais dans le dépôt
 # latitude et longitude : dans le fichier du Pi5 seulement
 
+[plans]                    # plans et maquette de la maison (ecrans/16-maquette.md) ; jamais dans le dépôt
+dossier = "/usr/local/share/santuario-maison/plans"   # maquette.json, maquette.glb, un plan par étage ; sans eux, l'écran n'en parle pas
+
 [cameras]
 go2rtc = "http://127.0.0.1:1984"   # relais des directs ; il n'écoute que sur le Pi5 (05-cameras-portier.md § 3)
 
