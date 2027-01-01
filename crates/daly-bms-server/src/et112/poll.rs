@@ -2,7 +2,7 @@
 //!
 //! ## Registres lus (FC=04, INT32 little-endian word order)
 //!
-//! Source : dbus-cgwacs Victron (Em112Commands), confirmé par documentation officielle.
+//! Source : notice Carlo Gavazzi `docs/EM111_EM112_ET112_CP.pdf`, et dbus-cgwacs Victron (Em112Commands).
 //! Format : INT32 signé, premier registre = LSW, second registre = MSW.
 //!
 //! | Adresse hex | Description           | Unité | Facteur |
@@ -12,7 +12,9 @@
 //! | 0x0004      | Puissance active     | W     | ×0.1    |
 //! | 0x0006      | Puissance apparente  | VA    | ×0.1    |
 //! | 0x0008      | Puissance réactive   | VAr   | ×0.1    |
-//! | 0x000A      | Facteur de puissance | —     | ×0.001  |
+//! | 0x000A      | Puissance moyenne (« W dmd »), non lue | W | ×0.1 |
+//! | 0x000C      | Son maximum (« W dmd peak »), non lu   | W | ×0.1 |
+//! | 0x000E      | Facteur de puissance | —     | ×0.001 (INT16 simple, signé) |
 //! | 0x000F      | Fréquence            | Hz    | ×0.1 (INT16 simple) |
 //! | 0x0010      | Énergie import       | kWh   | ×0.1    |
 //! | 0x0020      | Énergie export       | kWh   | ×0.1    |
@@ -37,6 +39,33 @@ use tracing::{debug, info, warn};
 /// Source : dbus-cgwacs Victron : `(int32_t)(registers[0] | registers[1] << 16)`
 fn regs_to_i32(lo: u16, hi: u16) -> i32 {
     (lo as i32) | ((hi as i32) << 16)
+}
+
+/// Bloc 0x0000–0x000F décodé.
+#[derive(Debug, PartialEq)]
+struct Instantane {
+    voltage_v: f32,
+    current_a: f32,
+    power_w: f32,
+    apparent_power_va: f32,
+    reactive_power_var: f32,
+    power_factor: f32,
+    frequency_hz: f32,
+}
+
+/// Valeurs 32 bits en deux registres, poids faible d'abord ; facteur de puissance et fréquence
+/// sur un seul registre.
+fn decoder_instantane(r: &[u16; 16]) -> Instantane {
+    let v = |i: usize, facteur: f32| regs_to_i32(r[i], r[i + 1]) as f32 * facteur;
+    Instantane {
+        voltage_v: v(0, 0.1),
+        current_a: v(2, 0.001),
+        power_w: v(4, 0.1),
+        apparent_power_va: v(6, 0.1),
+        reactive_power_var: v(8, 0.1),
+        power_factor: r[14] as i16 as f32 * 0.001,
+        frequency_hz: r[15] as i16 as f32 * 0.1,
+    }
 }
 
 /// Lance la boucle de polling ET112 sur le bus RS485 unifié.
@@ -105,8 +134,8 @@ async fn poll_device(
     dev: &Et112DeviceConfig,
 ) -> anyhow::Result<Et112Snapshot> {
     // ── Bloc 1 : 0x0000–0x000F → 16 registres ────────────────────────────────
-    // Tension, courant, puissances (active/apparente/réactive), facteur de puissance,
-    // (2 registres réservés), fréquence (INT16 au registre 0x000F)
+    // Tension, courant, puissances (active/apparente/réactive, puis moyenne et maximum non lus),
+    // facteur de puissance et fréquence (INT16 aux registres 0x000E et 0x000F)
     let req1 = modbus_rtu::build_fc04(address, 0x0000, 16);
     let resp1 = bus
         .transact(&req1, modbus_rtu::response_len(16))
@@ -115,13 +144,13 @@ async fn poll_device(
     let regs1 = modbus_rtu::parse_read_response(address, 0x04, &resp1)
         .map_err(|e| anyhow::anyhow!("ET112 {:#04x} parse bloc1: {}", address, e))?;
 
-    if regs1.len() < 16 {
+    let Some(regs1) = regs1.first_chunk::<16>() else {
         anyhow::bail!(
             "ET112 {:#04x} bloc1 trop court ({} registres)",
             address,
             regs1.len()
         );
-    }
+    };
 
     // ── Bloc 2 : 0x0010–0x0011 → 2 registres (énergie import, INT32) ─────────
     let req2 = modbus_rtu::build_fc04(address, 0x0010, 2);
@@ -157,20 +186,7 @@ async fn poll_device(
         );
     }
 
-    // ── Décodage INT32 little-endian word order ────────────────────────────────
-    // Le ET112 stocke les valeurs 32 bits en « little-endian word order » :
-    // index pair = LSW (poids faible), index impair = MSW (poids fort).
-    // Source : dbus-cgwacs Victron.
-    let voltage_v          = regs_to_i32(regs1[0],  regs1[1])  as f32 * 0.1;
-    let current_a          = regs_to_i32(regs1[2],  regs1[3])  as f32 * 0.001;
-    let power_w            = regs_to_i32(regs1[4],  regs1[5])  as f32 * 0.1;
-    let apparent_power_va  = regs_to_i32(regs1[6],  regs1[7])  as f32 * 0.1;
-    let reactive_power_var = regs_to_i32(regs1[8],  regs1[9])  as f32 * 0.1;
-    let power_factor       = regs_to_i32(regs1[10], regs1[11]) as f32 * 0.001;
-    // regs1[12..13] = phase_angle / réservé (non utilisé)
-    // regs1[14] = réservé
-    // regs1[15] (0x000F) = fréquence INT16 simple, facteur 0.1 → Hz
-    let frequency_hz       = regs1[15] as i16 as f32 * 0.1;
+    let i = decoder_instantane(regs1);
 
     // Énergie : INT32 × 0.1 = kWh ; ×100 pour convertir en Wh
     let energy_import_wh   = regs_to_i32(regs2[0], regs2[1]) as f32 * 100.0;
@@ -180,14 +196,39 @@ async fn poll_device(
         address,
         name: dev.name.clone(),
         timestamp: Local::now(),
-        voltage_v,
-        current_a,
-        power_w,
-        apparent_power_va,
-        reactive_power_var,
-        power_factor,
-        frequency_hz,
+        voltage_v: i.voltage_v,
+        current_a: i.current_a,
+        power_w: i.power_w,
+        apparent_power_va: i.apparent_power_va,
+        reactive_power_var: i.reactive_power_var,
+        power_factor: i.power_factor,
+        frequency_hz: i.frequency_hz,
         energy_import_wh,
         energy_export_wh,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instantane_selon_la_notice() {
+        // 230,7 V ; 3,209 A ; −615,4 W ; 618,0 VA ; −56,9 VAr ; moyenne 604,4 W ; maximum 2 310,0 W ; −0,996 ; 50,0 Hz
+        let bas = |x: i32| x as u32 as u16;
+        let haut = |x: i32| (x as u32 >> 16) as u16;
+        let r = [
+            bas(2307), haut(2307), bas(3209), haut(3209), bas(-6154), haut(-6154), bas(6180), haut(6180),
+            bas(-569), haut(-569), bas(6044), haut(6044), bas(23100), haut(23100), -996i16 as u16, 500,
+        ];
+        let i = decoder_instantane(&r);
+        let proche = |a: f32, b: f32| (a - b).abs() < 0.001 * b.abs().max(1.0);
+        for (lu, attendu) in [
+            (i.voltage_v, 230.7), (i.current_a, 3.209), (i.power_w, -615.4), (i.apparent_power_va, 618.0),
+            (i.reactive_power_var, -56.9), (i.power_factor, -0.996), (i.frequency_hz, 50.0),
+        ] {
+            assert!(proche(lu, attendu), "{lu} au lieu de {attendu}");
+        }
+        assert!(proche(i.power_factor, i.power_w / i.apparent_power_va), "facteur = W ÷ VA");
+    }
 }

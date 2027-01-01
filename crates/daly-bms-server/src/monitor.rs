@@ -11,7 +11,7 @@
 
 use crate::state::{AppState, DiskUsage, MonitorSnapshot, ProcessInfo, ServiceStatus};
 use chrono::Utc;
-use std::collections::HashMap;
+use socle::processus::Releve;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::process::Command;
@@ -191,8 +191,8 @@ async fn collect_snapshot(
     state: &AppState,
     net_rx_bps: u64,
     net_tx_bps: u64,
-    prev_procs: &ProcSample,
-    curr_procs: &ProcSample,
+    prev_procs: &Releve,
+    curr_procs: &Releve,
 ) -> MonitorSnapshot {
     let mut services         = Vec::new();
     let mut network_services = Vec::new();
@@ -293,94 +293,29 @@ async fn collect_snapshot(
 }
 
 // =============================================================================
-// Processus — /proc/<pid>/stat
+// Processus — socle::processus
 // =============================================================================
-
-/// Unités de temps processeur par seconde dans `/proc` : 100 sur tout Linux (USER_HZ).
-const TICKS_PER_SEC: f64 = 100.0;
 
 /// Lignes affichées et enregistrées.
 const TOP_PROCESSES: usize = 20;
 
-/// Un processus tel que lu dans `/proc/<pid>/stat`.
-#[derive(Debug, Clone, PartialEq)]
-struct ProcStat {
-    name: String,
-    state: String,
-    /// Temps processeur utilisé depuis son démarrage, tous fils compris.
-    cpu_ticks: u64,
-    /// Heure de démarrage : distingue deux processus qui ont eu le même PID.
-    start: u64,
-    rss_pages: u64,
+async fn sample_processes() -> Releve {
+    tokio::task::spawn_blocking(Releve::lire).await.unwrap_or_else(|_| Releve::vide())
 }
 
-/// Relevé des processus ; deux relevés donnent la consommation entre les deux.
-struct ProcSample {
-    at: Instant,
-    procs: HashMap<u32, ProcStat>,
-}
-
-fn parse_proc_stat(text: &str) -> Option<ProcStat> {
-    // Le nom peut contenir des espaces et des parenthèses : la dernière ferme.
-    let (head, tail) = text.rsplit_once(')')?;
-    let f: Vec<&str> = tail.split_whitespace().collect();
-    let num = |i: usize| f.get(i)?.parse::<u64>().ok();
-    Some(ProcStat {
-        name: head.split_once('(')?.1.to_string(),
-        state: f.first()?.to_string(),
-        cpu_ticks: num(11)? + num(12)?,
-        start: num(19)?,
-        rss_pages: num(21)?,
-    })
-}
-
-async fn sample_processes() -> ProcSample {
-    tokio::task::spawn_blocking(|| {
-        let procs = std::fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-                Some((pid, parse_proc_stat(&std::fs::read_to_string(e.path().join("stat")).ok()?)?))
-            })
-            .collect();
-        ProcSample { at: Instant::now(), procs }
-    })
-    .await
-    .unwrap_or_else(|_| ProcSample { at: Instant::now(), procs: HashMap::new() })
-}
-
-/// Les plus gourmands entre deux relevés, à consommation égale les plus lourds en mémoire.
-/// 100 % = un cœur occupé en permanence. Un processus né entre les deux compte depuis sa naissance.
-fn busiest(prev: &HashMap<u32, ProcStat>, curr: &HashMap<u32, ProcStat>, elapsed_s: f64) -> Vec<(u32, f32)> {
-    let mut l: Vec<(u32, f32, u64)> = curr
-        .iter()
-        .map(|(pid, p)| {
-            let before = prev.get(pid).filter(|x| x.start == p.start).map_or(0, |x| x.cpu_ticks);
-            let used_s = p.cpu_ticks.saturating_sub(before) as f64 / TICKS_PER_SEC;
-            (*pid, (used_s / elapsed_s.max(0.1) * 100.0) as f32, p.rss_pages)
-        })
-        .collect();
-    l.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
-    l.truncate(TOP_PROCESSES);
-    l.into_iter().map(|(pid, cpu, _)| (pid, cpu)).collect()
-}
-
-async fn list_processes(prev: &ProcSample, curr: &ProcSample, mem_total_mb: u64) -> Vec<ProcessInfo> {
-    let elapsed_s = curr.at.duration_since(prev.at).as_secs_f64();
+async fn list_processes(prev: &Releve, curr: &Releve, mem_total_mb: u64) -> Vec<ProcessInfo> {
     let mut l = Vec::with_capacity(TOP_PROCESSES);
-    for (pid, cpu_percent) in busiest(&prev.procs, &curr.procs, elapsed_s) {
-        let p = &curr.procs[&pid];
+    for (pid, cpu_percent) in curr.plus_actifs(prev, TOP_PROCESSES) {
+        let p = &curr.processus[&pid];
         // Un fil du noyau n'a pas de mémoire propre.
         let mem_rss_mb = read_rss_bytes(&format!("/proc/{pid}/status")).await.unwrap_or(0) as f32 / 1_048_576.0;
         l.push(ProcessInfo {
             pid,
-            name: p.name.clone(),
+            name: p.nom.clone(),
             cpu_percent,
             mem_percent: if mem_total_mb > 0 { mem_rss_mb / mem_total_mb as f32 * 100.0 } else { 0.0 },
             mem_rss_mb,
-            state: p.state.clone(),
+            state: p.etat.clone(),
         });
     }
     l
@@ -722,28 +657,6 @@ mod tests {
         assert_eq!(etat("home-rules"), Some("failed"));
         assert_eq!(etat("smbd"), None, "non installé : pas affiché");
         assert_eq!(etat("nginx"), Some("unknown"), "sans réponse : affiché, inconnu");
-    }
-
-    #[test]
-    fn processus_lu_dans_proc() {
-        let p = parse_proc_stat("186673 (santuario-musiq) S 1 186673 186673 0 -1 4194560 3563 29 298 0 110321 3946 0 0 30 10 3 0 15377462 574308352 2044 18446744073709551615 1 1 0 0").unwrap();
-        assert_eq!((p.name.as_str(), p.state.as_str(), p.cpu_ticks, p.start, p.rss_pages), ("santuario-musiq", "S", 114_267, 15_377_462, 2044));
-        let p = parse_proc_stat("7 (a) b (c) R 1 7 7 0 -1 0 0 0 0 0 5 6 0 0 20 0 1 0 99 0 3").unwrap();
-        assert_eq!((p.name.as_str(), p.cpu_ticks, p.start, p.rss_pages), ("a) b (c", 11, 99, 3));
-        assert_eq!(parse_proc_stat("7 (tronqué) R 1 7"), None);
-    }
-
-    #[test]
-    fn consommation_entre_deux_releves() {
-        let p = |cpu_ticks, start, rss_pages| ProcStat { name: "x".into(), state: "S".into(), cpu_ticks, start, rss_pages };
-        // 1 : a beaucoup travaillé, au repos ; 2 : deux cœurs ; 3 : né depuis ; 4 : même PID, autre processus ; 5 : fini.
-        let avant = HashMap::from([(1, p(114_267, 10, 9)), (2, p(1_000, 10, 1)), (4, p(5_000, 10, 1)), (5, p(1, 10, 1))]);
-        let apres = HashMap::from([(1, p(114_267, 10, 9)), (2, p(7_000, 10, 1)), (3, p(300, 900, 1)), (4, p(30, 900, 1))]);
-        assert_eq!(busiest(&avant, &apres, 30.0), [(2, 200.0), (3, 10.0), (4, 1.0), (1, 0.0)]);
-        // Au repos, les plus lourds d'abord ; 20 lignes au plus.
-        let tous: HashMap<u32, ProcStat> = (1..=30).map(|i| (i, p(50, 1, i as u64))).collect();
-        let l = busiest(&tous, &tous, 30.0);
-        assert_eq!((l.len(), l[0], l[19]), (20, (30, 0.0), (11, 0.0)));
     }
 
     #[test]

@@ -888,8 +888,8 @@ d'`alerts/etat`.
 - **Lampe éteinte** : `brightness_pct` garde la dernière luminosité. Afficher « Éteinte », pas « 82 % ».
 - **`color_temp_k` d'une lampe éteinte** : la commande est acceptée et s'applique à l'allumage.
 - **Couleur** : l'application ne la règle que sur la Nanoleaf (`matter:26`), reconnue à son point `hue_deg`.
-  Les KAJPLATS annoncent aussi un mode `xy`, sans `hue_deg` : l'application n'y règle que les blancs, de
-  2 200 à 6 500 K. Les `color_x` et `color_y` de la Nanoleaf restent à 0 : sa couleur réelle est dans
+  Les KAJPLATS sont des lampes à blancs variables (modèle « WS ») : elles annoncent un mode `xy`, mais ne
+  rendent pas de couleur. L'application y règle les blancs, de 2 200 à 6 500 K. Les `color_x` et `color_y` de la Nanoleaf restent à 0 : sa couleur réelle est dans
   `hue_deg` et `saturation_pct`, ou `color_temp_k` quand `color_mode = ct`.
 - **`toshiba:*/temp_piece_c`** n'existe pas pour Shorai-33 : sa cuisine n'a pas de capteur. La sonde
   d'une unité n'est pas la température de la pièce (dans les chambres 1 et 2, elle lit environ 1,5 °C
@@ -906,6 +906,7 @@ d'`alerts/etat`.
   annoncer P90 comme attendu.
 - **Mode du chauffe-eau choisi à la main** : il agit tout de suite, puis la règle décide de nouveau, cinq
   minutes au plus. La feuille du chauffe-eau l'écrit sous les trois boutons.
-- **Facteur de puissance des ET112** : la valeur brute est fausse (5,4 sur le compteur de la maison).
-  L'application calcule le sien : W ÷ VA, 1 au plus. L'énergie est prise en valeur absolue.
+- **Facteur de puissance des ET112** : l'application calcule le sien, W ÷ VA, 1 au plus ; l'API donne celui
+  du compteur, du signe de la puissance. L'historique d'avant le 01/01/2027 (`et112_power_factor`) est faux.
+  L'énergie est prise en valeur absolue.
 - **`cnt1`, `cnt2` de l'ATS** : nombres de bascules depuis l'installation, pas du jour.

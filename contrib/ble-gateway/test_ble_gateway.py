@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import pathlib
 import struct
 import sys
 import unittest
@@ -161,6 +162,18 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(bg.muted_adapters(self.gw, ["hci0", "hci1"], "passive", 2801.0, 0.0, 1800),
                          ["hci0", "hci1"])
         self.assertEqual(bg.muted_adapters(self.gw, ["hci0", "hci1"], "passive", 2801.0, 0.0, 0), [])  # désactivée
+
+    def test_trames_manquees_sans_redemarrage(self):
+        # Une seule porte alimentée, une trame toutes les 901 s : six manquées de suite restent normales.
+        self.gw.seen_receiver("hci1", 0.0)
+        muets = lambda t: bg.muted_adapters(self.gw, ["hci0", "hci1"], "passive", t, 0.0, bg.PASSIVE_SILENCE_S)
+        self.assertEqual(muets(2 * 901), [])
+        self.assertEqual(muets(7 * 901), [])
+        self.assertEqual(muets(9 * 901), ["hci0", "hci1"])
+
+    def test_unite_systemd_au_meme_seuil(self):
+        unite = (pathlib.Path(__file__).parent / "ble-gateway.service").read_text(encoding="utf-8")
+        self.assertIn(f"BLE_RECEIVER_SILENCE={bg.PASSIVE_SILENCE_S}\n", unite)
 
 
     def test_bilan_publie(self):

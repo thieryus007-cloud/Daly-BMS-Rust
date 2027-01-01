@@ -785,9 +785,6 @@ vm_url                = "http://127.0.0.1:8080"  # daly-bms-server → metrics-s
 # --- Production solaire ---
 [energy_manager.solar]
 bms_server_url       = "http://192.168.1.141:8080"
-persist_measurement  = "solar_persist"
-power_measurement    = "solar_power"
-host_tag             = "pi5"
 
 # --- Statut plateforme ---
 [energy_manager.platform]

@@ -8,6 +8,7 @@
 //! - [`evenement`] : événements communs, dont les alarmes (cycle de vie ISA-18.2) et les
 //!   changements ;
 //! - [`trace`] : chaîne d'une décision, de ses entrées à la relecture de l'appareil ;
+//! - [`processus`] : consommation des processus du Pi5 entre deux relevés ;
 //! - [`interface`] : jetons de conception et barre de navigation communs (phase 7) ;
 //! - [`origine`] et [`diff`] : auteur et contenu lisibles d'un changement.
 //!
@@ -30,6 +31,7 @@ pub mod evenement;
 pub mod ident;
 pub mod interface;
 pub mod origine;
+pub mod processus;
 pub mod qualite;
 pub mod registre;
 pub mod schemas;

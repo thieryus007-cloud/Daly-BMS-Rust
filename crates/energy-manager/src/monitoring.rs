@@ -3,12 +3,13 @@
 //! Collecte toutes les 60 secondes :
 //! - CPU, RAM, swap, disque, load average, température CPU
 //! - I/O réseau (octets/s)
-//! - Top processus (par CPU%)
+//! - Top processus (CPU entre deux relevés)
 //! - Métriques runtime tokio (polls, latences)
 //!
 //! Exporte vers daly-bms-server (metrics-store redb) via POST /api/v1/import/prometheus.
 
 use std::time::{Duration, Instant};
+use socle::processus::Releve;
 use tokio::process::Command;
 use tokio::time::interval;
 use tracing::warn;
@@ -75,6 +76,9 @@ async fn run_monitoring_loop(
     let mut ticker      = interval(Duration::from_secs(60));
     let mut prev_net    = read_net_bytes().await;
     let mut prev_net_ts = Instant::now();
+    // Le premier tour porte sur une seconde, les suivants sur la minute entière.
+    let mut prev_procs  = sample_processes().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
 
     loop {
         ticker.tick().await;
@@ -93,7 +97,9 @@ async fn run_monitoring_loop(
         let disk_percent                    = read_disk_percent().await;
         let load_avg                        = read_load_avg().await;
         let cpu_temp                        = read_cpu_temp().await;
-        let processes                       = collect_processes().await;
+        let curr_procs                      = sample_processes().await;
+        let processes                       = top_processes(&prev_procs, &curr_procs).await;
+        prev_procs                          = curr_procs;
         let mem_percent = if mem_total > 0 { (mem_used as f64 / mem_total as f64) * 100.0 } else { 0.0 };
 
         let mut lines = vec![
@@ -115,7 +121,7 @@ async fn run_monitoring_loop(
         }
         // Agrégation par nom de processus pour éviter la cardinalité éphémère du
         // `pid` (chaque compilation Rust créait des séries fantômes survivant 5 ans
-        // dans la rétention VM). Tuple : (cpu_percent, mem_mb, name, pid).
+        // dans la rétention VM). Tuple : (cpu_percent, mem_mb, name).
         let mut by_name: std::collections::HashMap<&str, (f32, f32)> = std::collections::HashMap::new();
         for proc in &processes {
             if proc.0 > 0.1 {
@@ -299,23 +305,18 @@ async fn read_cpu_temp() -> Option<f64> {
     None
 }
 
-/// Retourne (cpu%, mem_mb, name, pid) pour les top 10 processus
-async fn collect_processes() -> Vec<(f32, f32, String, String)> {
-    let out = Command::new("ps")
-        .args(["--no-headers", "-eo", "pid,%cpu,rss,comm", "--sort=-%cpu"])
-        .output()
-        .await;
-    let Ok(out) = out else { return vec![] };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .take(10)
-        .filter_map(|line| {
-            let mut p = line.split_whitespace();
-            let pid:    String = p.next()?.to_string();
-            let cpu:    f32    = p.next()?.parse().ok()?;
-            let rss_kb: f32    = p.next()?.parse().ok()?;
-            let name:   String = p.next()?.to_string();
-            Some((cpu, rss_kb / 1024.0, name, pid))
-        })
-        .collect()
+async fn sample_processes() -> Releve {
+    tokio::task::spawn_blocking(Releve::lire).await.unwrap_or_else(|_| Releve::vide())
+}
+
+/// (cpu %, mémoire en Mo, nom) des 10 processus les plus actifs entre les deux relevés.
+async fn top_processes(prev: &Releve, curr: &Releve) -> Vec<(f32, f32, String)> {
+    let mut l = Vec::with_capacity(10);
+    for (pid, cpu) in curr.plus_actifs(prev, 10) {
+        // Un fil du noyau n'a pas de mémoire propre ; un processus fini entre-temps n'a plus de fichier.
+        let status = tokio::fs::read_to_string(format!("/proc/{pid}/status")).await.unwrap_or_default();
+        let rss_kb = status.lines().find(|x| x.starts_with("VmRSS:")).map_or(0, parse_kb);
+        l.push((cpu, rss_kb as f32 / 1024.0, curr.processus[&pid].nom.clone()));
+    }
+    l
 }

@@ -236,7 +236,7 @@ sum(bms_alarm_low_voltage + bms_alarm_high_voltage + bms_alarm_low_soc)
 | `et112_voltage_v`       | V     | Tension              |
 | `et112_current_a`       | A     | Courant              |
 | `et112_apparent_power_va`| VA   | Puissance apparente  |
-| `et112_power_factor`    | —     | Facteur de puissance |
+| `et112_power_factor`    | —     | Facteur de puissance (W ÷ VA, du signe de la puissance) ; faux avant le 01/01/2027 |
 | `et112_frequency_hz`    | Hz    | Fréquence            |
 | `et112_reactive_power_var`| VAR | Puissance réactive   |
 | `et112_energy_import_wh`| Wh    | Énergie importée (cumul) |
@@ -577,6 +577,8 @@ pvinv_power_w
 | `em_load_avg`     | —     | Charge système           |
 | `em_net_rx_bps`   | bps   | Débit réseau entrant     |
 | `em_net_tx_bps`   | bps   | Débit réseau sortant     |
+| `em_process_cpu_percent` | % | CPU des 10 processus les plus actifs (`process`), moyenne entre deux relevés (60 s), 100 = un cœur ; avant le 01/01/2027 : moyenne depuis le démarrage du processus |
+| `em_process_mem_mb` | MB | Mémoire des mêmes processus (`process`) |
 
 ---
 
@@ -878,7 +880,7 @@ Puis dans la requête :
 | `source` | `"1"` (Onduleur), `"2"` (Réseau) | ats_voltage_v, ats_freq_hz |
 | `phase` | `"a"`, `"b"`, `"c"` | ats_voltage_v |
 | `id` | `"1"` … `"6"` (Tasmota), `"1"` (Shelly) | tasmota_*, shelly_* |
-| `ch` | `"0"`, `"1"` | shelly_* |
+| `channel` | `"0"`, `"1"` | shelly_* du détail par voie (pas `shelly_power_w` ni `shelly_voltage_v`) |
 
 ---
 
@@ -1239,35 +1241,35 @@ tasmota_power_on == 1
 
 ### 12. Shelly Pro 2PM (DEYE)
 
-> ID **1** — 2 canaux : ch=0 (canal 1), ch=1 (canal 2)
+> ID **1** — 2 canaux : `channel="0"` (canal 1), `channel="1"` (canal 2)
 
 ```promql
 # État relais canal 0 (1=ON, 0=OFF)
-shelly_output{id="1", ch="0"}
+shelly_output{id="1", channel="0"}
 
 # État relais canal 1
-shelly_output{id="1", ch="1"}
+shelly_output{id="1", channel="1"}
 
 # Puissance canal 0 (W)
-shelly_power_w{id="1", ch="0"}
+shelly_channel_power_w{id="1", channel="0"}
 
 # Puissance canal 1 (W)
-shelly_power_w{id="1", ch="1"}
+shelly_channel_power_w{id="1", channel="1"}
 
-# Puissance totale Shelly (2 canaux)
-sum(shelly_power_w{id="1"})
+# Puissance totale Shelly (2 canaux, déjà additionnés)
+shelly_power_w{id="1"}
 
-# Tension (V)
-shelly_voltage_v{id="1", ch="0"}
+# Tension (V), celle du canal 0
+shelly_voltage_v{id="1"}
 
 # Courant (A)
-shelly_current_a{id="1", ch="0"}
+shelly_current_a{id="1", channel="0"}
 
 # Énergie totale canal 0 (Wh cumulatif)
-shelly_energy_wh{id="1", ch="0"}
+shelly_energy_wh{id="1", channel="0"}
 
-# Énergie canal 0 aujourd'hui (delta)
-increase(shelly_energy_wh{id="1", ch="0"}[24h])
+# Énergie canal 0 sur les dernières 24h (delta)
+increase(shelly_energy_wh{id="1", channel="0"}[24h])
 ```
 
 ---

@@ -27,7 +27,7 @@ Environment=BLE_RELAY_TOPIC=ble/relay/+/bthome
 Environment=BLE_DEVICES=/etc/ble-gateway/devices.json
 Environment=BLE_DEDUP=30
 Environment=BLE_OFFLINE=2400
-Environment=BLE_RECEIVER_SILENCE=1800
+Environment=BLE_RECEIVER_SILENCE=7200
 Environment=BLE_PUBLISH_UNKNOWN=0
 Environment=BLE_CLIENT_ID=ble-gateway
 Environment=PYTHONUNBUFFERED=1

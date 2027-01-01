@@ -753,8 +753,6 @@ pvinv_yield_today_kwh = (kwh_current - baseline).max(0.0)
   résiduelle, cf. `docs/diagnostic-depannage.md` §17)
 - WebSocket live `"solar"`
 
-**Nom du measurement** configurable : `solar.power_measurement` (défaut : `"solar_power"`).
-
 ---
 
 ### 4.6 SMARTSHUNT
@@ -1069,7 +1067,6 @@ Les métriques sont publiées via HTTP POST vers `daly-bms-server`, qui les écr
 | Type | Nom | Valeur |
 |------|-----|--------|
 | Tag | `day` | Date locale `YYYY-MM-DD` |
-| Tag | `host` | Valeur de `solar.host_tag` (défaut : `"pi5"`) |
 | Field (f64) | `solar_total_w` | Puissance solaire totale (MPPT + PVInverter) |
 | Field (f64) | `mppt_power_w` | Puissance MPPT totale = agrégat Victron `system/0/Dc/Pv/Power` (tous les MPPT) |
 | Séries | `venus_mppt_*{instance=…}` | Détail par MPPT (power, yield du jour, max power, état, tension PV, courant DC) : tableau `Mppts` de `santuario/meteo/venus` (un élément par instance de `mppt_instances`), écrit par daly-bms-server |
@@ -1078,8 +1075,6 @@ Les métriques sont publiées via HTTP POST vers `daly-bms-server`, qui les écr
 | Field (f64) | `total_yield_kwh` | Production totale du jour (kWh) |
 | Field (f64) | `house_power_w` | Consommation maison (Ac/ConsumptionOnOutput) |
 
-Nom du measurement configurable : `solar.power_measurement` (défaut : `"solar_power"`).
-
 ### 8.2 solar_persist
 
 > Source : `logic/meteo.rs` — fréquence : **1 point par jour, à minuit**
@@ -1087,12 +1082,9 @@ Nom du measurement configurable : `solar.power_measurement` (défaut : `"solar_p
 | Type | Nom | Valeur |
 |------|-----|--------|
 | Tag | `day` | Date du jour qui se termine `YYYY-MM-DD` |
-| Tag | `host` | Valeur de `solar.host_tag` (défaut : `"pi5"`) |
 | Field (f64) | `total_yield_today_kwh` | Production totale du jour (kWh) |
 | Field (f64) | `mppt_yield_today_kwh` | Production MPPT seuls (kWh) |
 | Field (f64) | `pvinv_yield_today_kwh` | Production micro-onduleurs (kWh) |
-
-Nom du measurement configurable : `solar.persist_measurement` (défaut : `"solar_persist"`).
 
 ### 8.3 battery_status
 
@@ -1385,9 +1377,6 @@ poll_interval_secs     = 300
 
 [energy_manager.solar]
 bms_server_url         = "http://192.168.1.141:8080"  # URL daly-bms-server
-# power_measurement    = "solar_power"                # Nom du measurement redb
-# persist_measurement  = "solar_persist"              # Nom du measurement persist
-# host_tag             = "pi5"                        # Tag host dans les métriques
 
 [energy_manager.platform]
 publish_interval_secs  = 60

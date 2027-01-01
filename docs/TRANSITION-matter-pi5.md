@@ -59,7 +59,8 @@ suppression des 72 appuis rejoués du BILRESA :
   (:8100) suivent l'autorisation publiée par la passerelle (`control`) pour les lampes et les
   prises : autoriser un appareil dans la page Matter le rend commandable partout.
 - Commandes déclarées par les appareils (relevé du 31/12) : lampes KAJPLATS, marche, luminosité,
-  blancs, couleur, identification ; prises GRILLPLATS, marche et identification ; Thingy:53, marche,
+  blancs, identification (elles annoncent aussi la couleur, que ce modèle à blancs variables « WS » ne
+  rend pas : l'application ne la propose pas) ; prises GRILLPLATS, marche et identification ; Thingy:53, marche,
   luminosité, identification ; capteurs et boutons, identification seulement. Toutes sont dans la page.
 - Avant de redémarrer `matter-gateway` : vérifier qu'aucune mise en service n'est en cours
   (`santuario/matter/gateway/stats` → `commissioning.running`, ou journal « mise en
@@ -430,12 +431,11 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    luminosité, température de couleur sur Lumière Thiery) : état relu identique (39 % =
    niveau 99, 4405 K). La LED du Thingy:53 ne fait que marche et arrêt (pas de variation dans
    son firmware). Serrure : indisponible dans HA, pas encore en service.
-   Couleur : les ampoules de couleur (Lumière Thiery, Éclairage SDB2 822, Viviana, SDB3,
-   KAJPLATS Cuisine) annoncent les modes xy et température de couleur, comme dans HA ; la passerelle convertit
-   teinte et saturation en xy avec la formule de HA (`color_hs_to_xy`), et envoie
-   `MoveToHueAndSaturation` aux lampes qui ont ce mode. Essai du 16/12 sur Lumière Thiery
-   (teinte 0°, saturation 100 %, par l'API de `daly-bms-server`) : xy relu 0,7006 ; 0,2993,
-   la valeur calculée par HA.
+   Couleur : la seule lampe de couleur est la Nanoleaf (modes hs, xy et température de couleur). Les
+   KAJPLATS sont des « E27 WS globe 1521lm », à blancs variables : elles annoncent le mode xy et
+   relisent la couleur demandée (essai du 16/12 sur Lumière Thiery : xy 0,7006 ; 0,2993, la valeur de
+   HA), sans pouvoir la rendre. La passerelle convertit teinte et saturation en xy avec la formule de
+   HA (`color_hs_to_xy`), et envoie `MoveToHueAndSaturation` aux lampes qui ont ce mode.
 7. **Retrait de la fabric HA** : tout à la fin, avec le reste du retrait de HA
    (TRANSITION-ble-pi5.md § 5.2).
 8. **Mise en service sans HA (Bluetooth vers Thread)** : en service depuis le 17/12 09:04Z.

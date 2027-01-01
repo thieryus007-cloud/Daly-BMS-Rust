@@ -264,6 +264,11 @@ async def scan_adapter(adapter: str, gw: Gateway, publish, mode: str, stop: asyn
                 pass
 
 
+# Écoute passive : silence de tous les adaptateurs jugé anormal. Une porte au repos émet toutes les
+# 901 s ; à 1 800 s, une seule trame manquée (2 × 901 = 1 802 s) redémarrait le service pour rien.
+PASSIVE_SILENCE_S = 7200
+
+
 def muted_adapters(gw: Gateway, adapters: list[str], mode: str, now: float, started: float,
                    limit_s: float) -> list[str]:
     """Adaptateurs jugés muets (liste vide si tout va bien).
@@ -302,8 +307,9 @@ async def amain() -> int:
         return 2
     relay_topic = os.environ.get("BLE_RELAY_TOPIC", "ble/relay/+/bthome")
     # En écoute passive, seules les trames BTHome remontent : la surveillance doit attendre
-    # plus longtemps qu'en écoute active, où toute publicité du voisinage compte.
-    receiver_silence = _env_float("BLE_RECEIVER_SILENCE", 1800 if mode == "passive" else 300)
+    # plus longtemps qu'en écoute active, où toute publicité du voisinage compte. Une porte au repos
+    # émet toutes les 15 min : sept trames manquées de suite, pas une ou deux.
+    receiver_silence = _env_float("BLE_RECEIVER_SILENCE", PASSIVE_SILENCE_S if mode == "passive" else 300)
     unknown = os.environ.get("BLE_PUBLISH_UNKNOWN", "")
     gw = Gateway(prefix, load_devices(os.environ.get("BLE_DEVICES", "/etc/ble-gateway/devices.json")),
                  dedup_s=_env_float("BLE_DEDUP", 30), offline_s=_env_float("BLE_OFFLINE", 2400),
