@@ -70,17 +70,17 @@ Affectations relevées sur la maison ; elles viennent toujours du registre, jama
 | Zone | Appareils | Cartes attendues |
 |---|---|---|
 | Cantina, séjour | matter 3, 12 | Prises (lave-linge), Capteurs |
-| Étage 1, séjour | matter 13, capteur A6F1 | Capteurs |
-| Étage 2, cuisine | matter 10, 19, 25 | Lumière (« Jamais vue »), Prises (P3 protégé), Capteurs |
+| Étage 1, séjour | matter 13, 36, capteur A6F1 | Lumière, Capteurs |
+| Étage 2, cuisine | matter 10, 19, 25, 32, 35 | Lumière (« Jamais vue »), Prises (P3 protégé, plaque), Température, Capteurs |
 | Étage 2, salle de bain | matter 7, 11, 28 | Lumière, Capteurs |
 | Étage 2, chambre | matter 9, 26 | Lumière (Nanoleaf), Capteurs |
-| Étage 3, cuisine | matter 8, 15, 21, toshiba:Shorai-33 | Climatisation, Prises, Capteurs |
+| Étage 3, cuisine | matter 8, 15, 21, 33, toshiba:Shorai-33 | Climatisation, Prises, Capteurs |
 | Étage 3, salle de bain | matter 16, 18 | Lumière, Capteurs |
 | Étage 3, chambre 1 | matter 2, 5, 20, 27, 31, toshiba:Shorai-31, capteur E818 | Climatisation, Température, Lumière, Capteurs |
 | Étage 3, chambre 2 | matter 6, 29, 30, toshiba:Shorai-32, capteur 499C | Climatisation, Température, Lumière, Capteurs |
 | Étage 4, salle de bain | lg:chauffe-eau | Eau chaude |
 | Étage 4, chambre 2 | matter 24 | Prises |
-| Étage 4, terrasse | matter 22, tasmota 2 | Prises |
+| Terrasse (extérieur, étage 4) | matter 22, 34, tasmota 2 | Prises, Température |
 | Étage 4, technique | bms 1 à 3, victron:*, et112:*, energie:bilan, ats:chint, shelly:1, deye:relais, matter 23, tasmota 3, 4, 5, 7 à 10 | Batteries, Énergie, Prises |
 | Jardin 4 | capteur:irradiance, toshiba:budget | Ensoleillement, Unité extérieure |
 | Escaliers 1, 2, 3 | matter 14, 4, 17 | Capteurs |

@@ -190,8 +190,8 @@ identifiants » dans l'onglet Lieux de la page Appareils. Aucun graphe ne les é
 | `etage-1` (1) | `etage-1-sejour`, `etage-1-salle-de-bain` |
 | `etage-2` (2) | `etage-2-cuisine`, `etage-2-salle-de-bain`, `etage-2-chambre` |
 | `etage-3` (3) | `etage-3-cuisine`, `etage-3-salle-de-bain`, `etage-3-chambre-1`, `etage-3-chambre-2`, `etage-3-couloir` |
-| `etage-4` (4) | `etage-4-cuisine`, `etage-4-salle-de-bain`, `etage-4-chambre-1`, `etage-4-chambre-2`, `etage-4-terrasse` |
-| Extérieurs | `jardin-2`, `jardin-3`, `jardin-4` |
+| `etage-4` (4) | `etage-4-cuisine`, `etage-4-salle-de-bain`, `etage-4-chambre-1`, `etage-4-chambre-2`, `etage-4-technique` |
+| Extérieurs | `jardin-2`, `jardin-3`, `jardin-4`, `escalier-1`, `escalier-2`, `escalier-3`, et `etage-4-terrasse` (garde son étage) |
 
 16 objets rangés (par l'utilisateur), dont Lumière Thiery `matter:2` et le bouton BILRESA
 `matter:5` dans `etage-3-chambre-1`, l'éclairage SDB2 `matter:7` et sa présence `matter:11`

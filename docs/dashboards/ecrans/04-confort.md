@@ -133,15 +133,15 @@
 
 **Cases** : étage, pièce, température, humidité ; dehors en dernier. Segments « Maintenant », « 24 h »,
 « 7 j » : chaque case montre alors sa petite courbe, avec son minimum et son maximum. Capteurs :
-`matter:31` (chambre 1), `matter:30` (chambre 2), `matter:35` (cuisine de l'étage 2), `matter:34` (terrasse), sonde de Shorai-33 (cuisine, « Sonde de l’unité »),
-`matter:20` (« Capteur mobile », jamais rattaché à une pièce), puis « Dehors, Terrain » (`dehors/temperature_c`). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
+`matter:31` (chambre 1), `matter:30` (chambre 2), `matter:35` (cuisine de l'étage 2), sonde de Shorai-33 (cuisine, « Sonde de l’unité »),
+`matter:20` (« Capteur mobile », jamais rattaché à une pièce), puis « Dehors, Terrasse » (`matter:34`, zone extérieure) et « Dehors, Terrain » (`dehors/temperature_c`). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
 en toutes lettres : « Humide », « Air sec ».
 
 **Aérer** : fonction de référence `conseil_aerer` ([reference_calculs.py](../outils/reference_calculs.py)),
 calculée par le service.
 
 - Humidité absolue, en g/m³ : `216,7 × (RH/100 × 6,112 × e^(17,62 × T / (243,12 + T))) / (273,15 + T)`.
-- Conditions : de 8 h à 20 h ; pièce à 70 % ou plus ; dehors à 2 °C ou plus ; écart d'au moins
+- Conditions : de 8 h à 20 h ; pièce (jamais un extérieur) à 70 % ou plus ; dehors à 2 °C ou plus ; écart d'au moins
   1 g/m³ ; mesures de moins d'une heure.
 - Titre : « Aérer assécherait la chambre 1 ». Détail : « 78 % d’humidité dedans. L’air du dehors contient
   5,0 g d’eau de moins par m³ : ouvrez en grand quelques minutes. »

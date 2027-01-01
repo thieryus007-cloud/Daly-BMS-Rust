@@ -83,7 +83,7 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 | Genre (`Objet.genre`) | Objets | Icône lucide | Marche | Arrêt |
 |---|---|---|---|---|
 | `lampe` | matter 2, 6, 7, 18, 19, 26, 36 | `lightbulb` (matter:26 : `moon`) | « 82 % · 2 700 K » | « Éteinte » |
-| `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32, 33 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
+| `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32, 33 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 et 33 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
 | `presence` | matter 4, 9 à 17 ; radars | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
 | `climat` | matter 20, 30, 31, 34, 35 | `thermometer` | « 14,8 °C · 70 % » | — |
 | `bouton` | matter 5, 27, 28, 29 | `disc-3` (matter:5 : `circle-dot`) | « Dernier geste 18:07 » | — |
@@ -186,7 +186,6 @@ remplaçables par la préférence `courts`.
 | `etage-4-salle-de-bain` | Salle de bain | Bain 4 | 4 |
 | `etage-4-chambre-1` | Chambre 1 | Chambre 4-1 | 4 |
 | `etage-4-chambre-2` | Chambre 2 | Chambre 4-2 | 4 |
-| `etage-4-terrasse` | Terrasse | Terrasse | 4 |
 | `etage-4-technique` | Technique | Technique | 4 |
 | `etage-3-cuisine` | Cuisine | Cuisine 3 | 3 |
 | `etage-3-salle-de-bain` | Salle de bain | Bain 3 | 3 |
@@ -200,10 +199,13 @@ remplaçables par la préférence `courts`.
 | `etage-1-salle-de-bain` | Salle de bain | Bain 1 | 1 |
 | `cantina-sejour` | Séjour | Cantina | Cantina (0) |
 | `escalier-1`, `escalier-2`, `escalier-3` | Escalier 1, 2, 3 | Escalier 1, 2, 3 | extérieurs, rattachés aux étages 1, 2, 3 |
+| `etage-4-terrasse` | Terrasse | Terrasse | extérieur, à l'étage 4 |
 | `jardin-4`, `jardin-3`, `jardin-2` | Jardin 4, 3, 2 | Jardin 4, 3, 2 | extérieurs, rattachés aux étages 4, 3, 2 |
 
-Une zone extérieure n'a pas d'étage en amont : la coupe de la maison la place d'après le numéro de
-son nom (`[maison.exterieurs]` : `escalier-3 = "etage-3"`, `jardin-4 = "etage-4"`…).
+Une zone extérieure (`genre = "exterieur"`) peut garder son étage en amont, comme la terrasse ; sinon la
+coupe de la maison la place d'après le numéro de son nom (`[maison.exterieurs]` : `escalier-3 = "etage-3"`,
+`jardin-4 = "etage-4"`…). Un capteur de climat posé dehors montre sa mesure, mais ne compte ni dans le
+conseil d'aérer, ni dans la fourchette de températures du résumé Confort.
 
 **Nom court d'un objet**, première règle qui donne un nom : préférence `courts` ; configuration
 (table du § 4) ; nom court de sa zone pour une lampe, une clim, un capteur de présence, de climat ou
@@ -252,7 +254,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 |---|---|---|---|---|---|
 | `matter:15` | Présence-cuisine-3 | présence | Cuisine 3 | | P S |
 | `matter:21` | Bouilloire | prise | Bouilloire | `on` | P É A |
-| `matter:33` | P5CuissonVapeure, cuiseur vapeur (GRILLPLATS) | prise | P5CuissonVapeu | `on` | P É |
+| `matter:33` | P5CuissonVapeure, cuiseur vapeur (GRILLPLATS) | prise | Cuiseur vapeur | `on` | P É |
 | `matter:8` | Prise du Frigo 3, **protégé** | prise | Frigo 3 | jamais d'arrêt | P É S |
 | `toshiba:Shorai-33` | Climatiseur de la cuisine | clim | Shorai-33 | `reglage`, `suspension` | P C A |
 | `matter:16` | Présence-sdb-3 | présence | Bain 3 | | P S |
@@ -447,8 +449,8 @@ chargeurs, décalage des relevés). La maison est 100 % hors réseau : il n'exis
 |---|---|---|
 | `eau` | `P:lg:chauffe-eau/power_w` | agrégat `eau_kwh` |
 | `clim` | `P:toshiba:budget/power_w` | `clim_kwh` |
-| `electro` | `P:matter:3/power_w` + `P:matter:21/power_w` + `P:matter:32/power_w` | `electro_kwh` |
-| `froid` | `P:matter:8/power_w` + `P:matter:25/power_w` | `froid_kwh` |
+| `electro` | somme de `power_w` de `matter:3`, `21`, `32` et `33` (`[maison.energie] electro`) | `electro_kwh` |
+| `froid` | somme de `power_w` de `matter:8` et `25` (`[maison.energie] froid`) | `froid_kwh` |
 | `autres` | maison − somme des quatre, jamais sous 0 | `autres_kwh` |
 
 Une prise absente ou périmée compte pour 0 et rend l'usage `estimee`. Les cinq usages sont toujours
@@ -499,12 +501,12 @@ chaque requête s'évalue à minuit local du lendemain (`time=`). Requêtes vali
 | `decharge_kwh` | −`avg_over_time(clamp_max(venus_shunt_power_w,0)[Ds:60s])` × D / 3 600 000 | mesurée |
 | `eau_kwh` | `increase(tasmota_energy_total_kwh{id="6"}[Ds])` | mesurée |
 | `clim_kwh` | `increase(tasmota_energy_total_kwh{id="1"}[Ds])` | mesurée |
-| `electro_kwh` | différences de `energy_kwh` de `matter:3`, `matter:21` et `matter:32` | mesurée |
+| `electro_kwh` | différences de `energy_kwh` de `matter:3`, `21`, `32` et `33` (`33` depuis le 01/01/2027) | mesurée |
 | `froid_kwh` | différences de `energy_kwh` de `matter:8` et `matter:25` | mesurée |
 | `autres_kwh` | `maison_kwh` − les quatre usages (absent = 0), jamais sous 0 | estimée |
 | `micro_kwh` | `avg_over_time(pvinv_power_w[Ds])` × D / 3 600 000 | mesurée |
 | `champ:273_kwh` … | `max_over_time(venus_mppt_yield_today_kwh{instance="273"}[Ds])`, pour 273, 288, 290, 291, 292 | mesurée |
-| `obj:matter:3_kwh` … | différences de `energy_kwh`, pour matter 3, 8, 21, 22, 23, 24, 25, 32 (`[maison.energie] prises`) ; `matter:33` n'y est pas, son énergie compte dans « Autres » | mesurée |
+| `obj:matter:3_kwh` … | différences de `energy_kwh`, pour matter 3, 8, 21, 22, 23, 24, 25, 32, 33 (`[maison.energie] prises`) | mesurée |
 | `obj:tasmota:3_kwh` … | `increase(tasmota_energy_total_kwh{id="3"}[Ds])`, pour tasmota 2 à 5 et 7 à 10 | mesurée |
 | `perdu_kwh` | `HR:/api/v1/plan/ombre?jours=14#/jours`, jour voulu, `energie.ecrete_estime_kwh` | estimée |
 | `note_prevu_kwh`, `note_reel_kwh`, `note_quarts` | `HR:/api/v1/plan/qualite?jours=14#/notes`, `serie = "pv"` | estimée |
