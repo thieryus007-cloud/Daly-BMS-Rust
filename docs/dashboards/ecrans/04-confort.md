@@ -133,7 +133,7 @@
 
 **Cases** : étage, pièce, température, humidité ; dehors en dernier. Segments « Maintenant », « 24 h »,
 « 7 j » : chaque case montre alors sa petite courbe, avec son minimum et son maximum. Capteurs :
-`matter:31` (chambre 1), `matter:30` (chambre 2), sonde de Shorai-33 (cuisine, « Sonde de l’unité »),
+`matter:31` (chambre 1), `matter:30` (chambre 2), `matter:35` (cuisine de l'étage 2), `matter:34` (terrasse), sonde de Shorai-33 (cuisine, « Sonde de l’unité »),
 `matter:20` (« Capteur mobile », jamais rattaché à une pièce), puis « Dehors, Terrain » (`dehors/temperature_c`). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
 en toutes lettres : « Humide », « Air sec ».
 

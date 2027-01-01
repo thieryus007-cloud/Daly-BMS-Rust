@@ -82,10 +82,10 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 
 | Genre (`Objet.genre`) | Objets | Icône lucide | Marche | Arrêt |
 |---|---|---|---|---|
-| `lampe` | matter 2, 6, 7, 18, 19, 26 | `lightbulb` (matter:26 : `moon`) | « 82 % · 2 700 K » | « Éteinte » |
-| `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
+| `lampe` | matter 2, 6, 7, 18, 19, 26, 36 | `lightbulb` (matter:26 : `moon`) | « 82 % · 2 700 K » | « Éteinte » |
+| `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32, 33 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
 | `presence` | matter 4, 9 à 17 ; radars | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
-| `climat` | matter 20, 30, 31 | `thermometer` | « 14,8 °C · 70 % » | — |
+| `climat` | matter 20, 30, 31, 34, 35 | `thermometer` | « 14,8 °C · 70 % » | — |
 | `bouton` | matter 5, 27, 28, 29 | `disc-3` (matter:5 : `circle-dot`) | « Dernier geste 18:07 » | — |
 | `mouvement` | les 3 capteurs BLE | `door-closed` (`activity` pour E818) | « Bouge » | « Calme depuis 11:42 » |
 | `enceinte` | musique:enceinte | `music-2` | titre en cours | « En pause » |
@@ -228,6 +228,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `matter:12` | Présence-cantina | présence | Cantina | | P S A |
 | `matter:3` | Prise du lave-linge | prise | Lave-linge | `on` (confirmation si ≥ 10 W) | P É A |
 | `matter:13` | Présence-Living-1 | présence | Séjour 1 | | P S |
+| `matter:36` | Séjour-1, KAJPLATS | lampe | Séjour 1 | `on`, `brightness_pct`, `color_temp_k` | P L |
 | `ble:<id>` | XIAO-DOOR A6F1, capteur de porte du séjour | mouvement | Porte séjour 1 | | P S |
 
 ### Étage 2
@@ -237,7 +238,8 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `matter:10` | Présence-cuisine2 | présence | Cuisine 2 | | P S |
 | `matter:19` | KAJPLATS Cuisine (jamais vue) | lampe | Cuisine 2 | `on`, `brightness_pct`, `color_temp_k` | P L |
 | `matter:25` | P3 congélateur, **protégé** | prise | Congélateur P3 | jamais d'arrêt | P É S |
-| `matter:32` | Cuisine-Induction, plaque à induction | prise | Plaque | | P É |
+| `matter:35` | TempCuisine2, TIMMERFLOTTE | climat | Cuisine 2 | | P C A |
+| `matter:32` | Cuisine-Induction, plaque à induction | prise | Plaque | `on` | P É |
 | `matter:11` | Présence-salle-de-bain-2 | présence | Bain 2 | | P S |
 | `matter:7` | Éclairage SDB2 | lampe | Bain 2 | `on`, `brightness_pct`, `color_temp_k` | P L A |
 | `matter:28` | Molette B2 (vert) | bouton | Molette B2 | | P |
@@ -250,6 +252,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 |---|---|---|---|---|---|
 | `matter:15` | Présence-cuisine-3 | présence | Cuisine 3 | | P S |
 | `matter:21` | Bouilloire | prise | Bouilloire | `on` | P É A |
+| `matter:33` | P5CuissonVapeure, cuiseur vapeur (GRILLPLATS) | prise | P5CuissonVapeu | `on` | P É |
 | `matter:8` | Prise du Frigo 3, **protégé** | prise | Frigo 3 | jamais d'arrêt | P É S |
 | `toshiba:Shorai-33` | Climatiseur de la cuisine | clim | Shorai-33 | `reglage`, `suspension` | P C A |
 | `matter:16` | Présence-sdb-3 | présence | Bain 3 | | P S |
@@ -276,6 +279,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 | `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | `mode` (jusqu'à la décision suivante) ; durable : les réglages du programme | P C É A |
 | `matter:24` | P4 | prise | P4 | `on` | P É |
 | `matter:22` | P1 (terrasse) | prise | P1 | `on` | P É |
+| `matter:34` | Temperature-ext, TIMMERFLOTTE | climat | Terrasse | | P C A |
 | `tasmota:2` | Disjoncteur de la terrasse | prise | Départ 2 | `relais` (couper se confirme) | P É |
 | `matter:23` | P2 (technique) | prise | P2 | `on` | P É |
 | `bms:1` | BMS-360Ah | batterie | 360 Ah | | É P |
@@ -419,7 +423,7 @@ Nombres en toutes lettres jusqu'à dix, noms de pièce en minuscules dans une ph
 
 | Champ | Règle |
 |---|---|
-| `temperature_c`, `humidite_pct` | capteur de climat de la zone : `P:matter:31/temperature_c`, `P:matter:30/temperature_c` (qualité du point) ; sinon la sonde de l'unité Shorai (`P:toshiba:Shorai-33/current_temp`, qualité `estimee`) ; sinon `null`. **Jamais** la température d'un capteur de porte ni d'un objet de `[maison] hors_piece` (Thingy:53) |
+| `temperature_c`, `humidite_pct` | capteur de climat de la zone : `temperature_c` de `matter:31`, `30`, `34` ou `35` (qualité du point) ; sinon la sonde de l'unité Shorai (`P:toshiba:Shorai-33/current_temp`, qualité `estimee`) ; sinon `null`. **Jamais** la température d'un capteur de porte ni d'un objet de `[maison] hors_piece` (Thingy:53) |
 | `presence` | un capteur de présence de la zone est à vrai ; `null` sans capteur joignable |
 | `dernier_passage` | dernier passage à faux d'un capteur de présence |
 | `lumiere` | une lampe joignable allumée : `froide` si > 4 500 K ou teinte bleue (180–270°), sinon `chaude` ; `eteinte` ; `null` sans lampe joignable |
@@ -500,7 +504,7 @@ chaque requête s'évalue à minuit local du lendemain (`time=`). Requêtes vali
 | `autres_kwh` | `maison_kwh` − les quatre usages (absent = 0), jamais sous 0 | estimée |
 | `micro_kwh` | `avg_over_time(pvinv_power_w[Ds])` × D / 3 600 000 | mesurée |
 | `champ:273_kwh` … | `max_over_time(venus_mppt_yield_today_kwh{instance="273"}[Ds])`, pour 273, 288, 290, 291, 292 | mesurée |
-| `obj:matter:3_kwh` … | différences de `energy_kwh`, pour matter 3, 8, 21, 22, 23, 24, 25 | mesurée |
+| `obj:matter:3_kwh` … | différences de `energy_kwh`, pour matter 3, 8, 21, 22, 23, 24, 25, 32 (`[maison.energie] prises`) ; `matter:33` n'y est pas, son énergie compte dans « Autres » | mesurée |
 | `obj:tasmota:3_kwh` … | `increase(tasmota_energy_total_kwh{id="3"}[Ds])`, pour tasmota 2 à 5 et 7 à 10 | mesurée |
 | `perdu_kwh` | `HR:/api/v1/plan/ombre?jours=14#/jours`, jour voulu, `energie.ecrete_estime_kwh` | estimée |
 | `note_prevu_kwh`, `note_reel_kwh`, `note_quarts` | `HR:/api/v1/plan/qualite?jours=14#/notes`, `serie = "pv"` | estimée |
@@ -872,17 +876,19 @@ d'`alerts/etat`.
 - **PromQL choisit sa table selon la fenêtre de la fonction** : au plus 7 jours, données brutes ; de 7
   à 90 jours, moyennes horaires ; au-delà, moyennes journalières. Une fenêtre longue sur une donnée
   récente peut donc rendre moins de choses qu'une fenêtre courte.
-- **Compteur du Shelly** : il retombe parfois à 0 puis revient. `increase()` compte alors l'énergie
-  plusieurs fois (122 kWh pour un jour à 0). Utiliser la moyenne de `shelly_power_w`.
+- **Compteur du Shelly avant le 01/01/2027** : l'historique y retombe à 0, relais « ouvert », à chaque
+  démarrage de daly-bms-server (voie pas encore lue). `increase()` compte alors l'énergie plusieurs fois
+  (122 kWh pour un jour à 0) : sur ces dates, utiliser la moyenne de `shelly_power_w`.
 - **Tension du Shelly** : il annonce 0 V relais fermé quand il n'a pas de tension sur ses bornes de mesure.
   daly-bms-server rend alors `voltage_v: null` (sous 50 V), et l'écran dit « tension non mesurée ».
 - **Cellules d'un BMS** : l'ordre du JSON est alphabétique. Trier par numéro.
 - **`matter:19` et `matter:29`** existent sans aucun point : tuile « Jamais vue », pas d'erreur.
 - **Lampe éteinte** : `brightness_pct` garde la dernière luminosité. Afficher « Éteinte », pas « 82 % ».
 - **`color_temp_k` d'une lampe éteinte** : la commande est acceptée et s'applique à l'allumage.
-- **Couleur** : seule la Nanoleaf (`matter:26`) en a. On la reconnaît à son point `hue_deg` ; les ampoules
-  KAJPLATS n'ont que des blancs, de 2 200 à 6 500 K. Ses `color_x` et `color_y` restent à 0 : la couleur
-  réelle est dans `hue_deg` et `saturation_pct`, ou `color_temp_k` quand `color_mode = ct`.
+- **Couleur** : l'application ne la règle que sur la Nanoleaf (`matter:26`), reconnue à son point `hue_deg`.
+  Les KAJPLATS annoncent aussi un mode `xy`, sans `hue_deg` : l'application n'y règle que les blancs, de
+  2 200 à 6 500 K. Les `color_x` et `color_y` de la Nanoleaf restent à 0 : sa couleur réelle est dans
+  `hue_deg` et `saturation_pct`, ou `color_temp_k` quand `color_mode = ct`.
 - **`toshiba:*/temp_piece_c`** n'existe pas pour Shorai-33 : sa cuisine n'a pas de capteur. La sonde
   d'une unité n'est pas la température de la pièce (dans les chambres 1 et 2, elle lit environ 1,5 °C
   de moins que le capteur), d'où la qualité `estimee`.

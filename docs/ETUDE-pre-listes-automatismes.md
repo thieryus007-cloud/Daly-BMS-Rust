@@ -30,15 +30,15 @@ genre. « Dupliquer » copie un automatisme sans changer ses objets.
 |---|---|---|---|---|---|
 | Escaliers 1, 2, 3 | 3 (`matter:14`, `4`, `17`) | — | — | — | — |
 | Cantina-séjour | `matter:12` | — | — | lave-linge `matter:3` | — |
-| Séjour étage 1 | `matter:13` | — | — | — | capteur de porte BLE |
+| Séjour étage 1 | `matter:13` | Séjour-1 `matter:36` | — | — | capteur de porte BLE |
 | Chambre étage 2 | `matter:9` | Nanoleaf L1 `matter:26` | — | — | — |
-| Cuisine étage 2 | `matter:10` | KAJPLATS `matter:19` | — | P3 congélateur `matter:25` (protégée) | — |
+| Cuisine étage 2 | `matter:10` | KAJPLATS `matter:19` | — | P3 congélateur `matter:25` (protégée), plaque `matter:32` | TempCuisine2 `matter:35` |
 | Salle de bain étage 2 | `matter:11` | Éclairage SDB2 `matter:7` | B2 vert `matter:28` | — | — |
 | Chambre 1 étage 3 | — | Lumière Thiery `matter:2` | BILRESA `matter:5`, B1 `matter:27` | — | Shorai-31, Temperature-31 `matter:31`, Thingy:53 `matter:20`, capteur BTHome |
 | Chambre 2 étage 3 | — | Lumière Viviana `matter:6` | B3 rouge `matter:29` | — | Shorai-32, Temperature-32 `matter:30`, capteur de porte BLE |
-| Cuisine étage 3 | `matter:15` | — | — | bouilloire `matter:21`, Frigo 3 `matter:8` (protégée) | Shorai-33 |
+| Cuisine étage 3 | `matter:15` | — | — | bouilloire `matter:21`, cuiseur vapeur `matter:33`, Frigo 3 `matter:8` (protégée) | Shorai-33 |
 | Salle de bain étage 3 | `matter:16` | Lumière SDB3 `matter:18` | — | — | — |
-| Étage 4 (chambre 2, terrasse, technique) | — | — | — | P1 `matter:22`, P2 `matter:23`, P4 `matter:24` ; prises Tasmota et Shelly (lecture seule) | chauffe-eau LG ; batteries, MPPT, MultiPlus, ET112, ATS (local technique) |
+| Étage 4 (chambre 2, terrasse, technique) | — | — | — | P1 `matter:22`, P2 `matter:23`, P4 `matter:24` ; départs Tasmota et Shelly | Temperature-ext `matter:34` (terrasse) ; chauffe-eau LG ; batteries, MPPT, MultiPlus, ET112, ATS (local technique) |
 
 Les capteurs de porte BLE publient un mouvement (`activity`, `motion`, `vibration`, `tamper`),
 un bouton et une orientation (`pitch`, `roll`, `yaw`), pas d'état ouvert/fermé.

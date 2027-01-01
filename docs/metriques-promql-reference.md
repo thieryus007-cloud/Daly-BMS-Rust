@@ -505,7 +505,7 @@ pvinv_power_w
 | `shelly_channel_power_w`| W     | Puissance canal         |
 | `shelly_current_a`      | A     | Courant canal           |
 | `shelly_output`         | 0/1   | Sortie canal            |
-| `shelly_energy_wh`      | Wh    | Énergie (cumul)         |
+| `shelly_energy_wh`      | Wh    | Énergie (cumul) ; fausses retombées à 0 avant le 01/01/2027 |
 | `shelly_power_factor`   | —     | Facteur de puissance    |
 | `shelly_returned_wh`    | Wh    | Énergie retournée       |
 
