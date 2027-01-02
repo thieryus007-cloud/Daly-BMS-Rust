@@ -30,6 +30,7 @@ pub mod diff;
 pub mod evenement;
 pub mod ident;
 pub mod interface;
+pub mod navigateur;
 pub mod origine;
 pub mod processus;
 pub mod qualite;

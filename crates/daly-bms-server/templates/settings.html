@@ -9,6 +9,11 @@
   .pb-head h1 { display:none; }
   .pb-pwd { display:flex; align-items:center; gap:0.5rem; font-size:0.86rem; color:var(--muted); }
   .pb-pwd input { width:11rem; min-height:36px; padding:0 12px; border:1px solid var(--border); border-radius:11px; background:var(--surface); color:var(--text); font:inherit; font-size:14px; }
+  .pb-changer { min-height:36px; padding:0 14px; border:1px solid var(--border); border-radius:11px; background:var(--surface2); color:var(--text); font:inherit; font-size:13px; font-weight:550; cursor:pointer; }
+  .pb-changement { display:flex; flex-wrap:wrap; align-items:end; gap:10px 14px; padding:14px 16px; margin-bottom:18px; border:1px solid var(--border); border-radius:14px; background:var(--surface); font-size:13px; }
+  .pb-changement[hidden] { display:none; } .pb-changement p { flex:1 1 100%; margin:0; color:var(--muted); }
+  .pb-changement label { display:grid; gap:4px; } .pb-changement input { min-height:36px; padding:0 12px; border:1px solid var(--border); border-radius:11px; background:var(--surface2); color:var(--text); font:inherit; font-size:14px; }
+  .pb-changement .ok { color:var(--green); } .pb-changement .ko { color:var(--red); }
   .pb-banner { font-size:13px; line-height:20px; padding:10px 16px; border-radius:14px; margin-bottom:18px; }
   .pb-banner.off { background:var(--s-fond-critique); color:var(--red); }
   .pb-banner.on  { background:var(--s-fond-bon); color:var(--green); }
@@ -88,9 +93,18 @@
 <div class="pb-head">
   <h1><svg class="i" aria-hidden="true"><use href="/socle/icones.svg#settings"/></svg> Paramétrages BMS</h1>
   <label class="pb-pwd">Mot de passe d'écriture
-    <input type="password" id="pb-password" autocomplete="off" placeholder="mot de passe Daly">
+    <input type="password" id="pb-password" autocomplete="off" placeholder="mot de passe">
+    <button type="button" class="pb-changer" onclick="changerMotDePasse()">Changer…</button>
   </label>
 </div>
+<form id="pb-changement" class="pb-changement" hidden onsubmit="return garderMotDePasse(event)">
+  <p>Le nouveau mot de passe reste sur le Pi5. Il remplace celui de l'application Daly pour les écritures faites d'ici ; celui des BMS eux-mêmes ne change pas.</p>
+  <label>Mot de passe actuel <input type="password" id="pb-ancien" autocomplete="current-password" required></label>
+  <label>Nouveau <input type="password" id="pb-nouveau" autocomplete="new-password" minlength="8" maxlength="64" required></label>
+  <label>Encore une fois <input type="password" id="pb-encore" autocomplete="new-password" minlength="8" maxlength="64" required></label>
+  <button type="submit" class="pb-changer">Garder</button>
+  <span id="pb-chg-res" role="status"></span>
+</form>
 <div id="pb-banner" class="pb-banner off">Chargement…</div>
 
 {% if bms_list.is_empty() %}
@@ -298,6 +312,29 @@ function pbReadVersions() {
       if (id) document.getElementById(id).textContent = fmtVal(v.value);
     });
   }).catch(function() {});
+}
+
+// ─── Mot de passe d'écriture ─────────────────────────────────────────────────
+function changerMotDePasse() {
+  const f = document.getElementById('pb-changement');
+  f.hidden = !f.hidden;
+  if (!f.hidden) document.getElementById('pb-ancien').focus();
+}
+function garderMotDePasse(e) {
+  e.preventDefault();
+  const v = function(id) { return document.getElementById(id).value; }, res = document.getElementById('pb-chg-res');
+  if (v('pb-nouveau') !== v('pb-encore')) { res.className = 'ko'; res.textContent = 'Les deux nouveaux mots de passe sont différents.'; return false; }
+  res.className = ''; res.textContent = 'Enregistrement…';
+  fetch('/api/v1/bms/write-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ancien: v('pb-ancien'), nouveau: v('pb-nouveau') }),
+  }).then(function(r) { return r.json().then(function(j) { return { ok: r.ok, j: j }; }); }).then(function(x) {
+    res.className = x.ok ? 'ok' : 'ko';
+    res.textContent = x.ok ? 'Mot de passe changé.' : x.j.error;
+    if (!x.ok) return;
+    ['pb-ancien', 'pb-nouveau', 'pb-encore', 'pb-password'].forEach(function(id) { document.getElementById(id).value = ''; });
+  }).catch(function() { res.className = 'ko'; res.textContent = 'Le Pi5 ne répond pas.'; });
+  return false;
 }
 
 // ─── Écriture ────────────────────────────────────────────────────────────────

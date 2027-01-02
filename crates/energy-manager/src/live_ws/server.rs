@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::info;
 
 use crate::config::{DeyeConfig, ToshibaAcConfig, WaterHeaterConfig};
@@ -62,7 +62,7 @@ pub async fn serve(
     let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils, deye, bus };
 
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        .allow_origin(AllowOrigin::predicate(origine_permise))
         .allow_methods(Any)
         .allow_headers(Any);
 
@@ -500,6 +500,11 @@ async fn handle_socket(mut socket: WebSocket, tx: broadcast::Sender<LiveEvent>) 
             Err(_) => break,
         }
     }
+}
+
+/// CORS : seules les pages du Pi5 lui-même (`socle::navigateur`).
+fn origine_permise(origine: &axum::http::HeaderValue, demande: &axum::http::request::Parts) -> bool {
+    socle::navigateur::meme_machine(origine.to_str().ok(), demande.headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()))
 }
 
 #[cfg(test)]

@@ -106,12 +106,10 @@ Trois constats qui se combinent en une chaîne d'attaque LAN :
   `auth_enabled` (`api/system.rs:59`) mais **aucun middleware ne la vérifie** —
   grep exhaustif : aucune lecture de header `x-api-key`/`Authorization` dans le
   serveur. CLAUDE.md §7 (« api_key requis si configurée ») est donc inexact.
-- La seule protection des POST d'écriture est `DALY_WRITE_PASSWORD = "12345678"`
-  (`api/bms.rs:216`) — le mot de passe usine Daly, **public dans ce repo**, comparé
-  en temps non constant.
-- `CorsLayer` est en `Any` (`api/mod.rs:32`) : une page web malveillante visitée
-  depuis une machine du LAN peut émettre des POST cross-origin vers `:8080`
-  (couper les MOS, modifier le SOC…), le mot de passe étant connu.
+- Le mot de passe des POST d'écriture se choisit sur la page « Paramétrages BMS » et reste
+  sur le Pi5 (`api/ecriture.rs`) ; cinq échecs de suite imposent une minute d'attente.
+- `CorsLayer` n'accepte que les pages de la même machine (`api/mod.rs`, et
+  `live_ws/server.rs` d'energy-manager) : la page d'un autre site ne peut ni lire ni commander.
 
 **Remédiation (zéro régression — `api_key = ""` en prod aujourd'hui) :**
 1. Middleware `x-api-key` appliqué **uniquement si `api_key` non vide** (comparaison

@@ -19,7 +19,8 @@ set -u
 
 API="${API:-http://127.0.0.1:8080}"
 PACKS="${PACKS:-1 2 3}"
-# Mot de passe d'écriture Daly par défaut : le même que DALY_WRITE_PASSWORD (api/bms.rs).
+# Mot de passe d'écriture choisi sur la page « Paramétrages BMS » ; sans lui, celui d'usine (api/ecriture.rs).
+WRITE_PASSWORD="$(cat "${FICHIER_MOT_DE_PASSE:-/var/lib/daly-bms/mot-de-passe-ecriture}" 2> /dev/null || true)"
 WRITE_PASSWORD="${WRITE_PASSWORD:-12345678}"
 # Attente du serveur (démarrage du Pi5, timer rattrapé au boot).
 READY_TIMEOUT_S="${READY_TIMEOUT_S:-600}"
@@ -38,9 +39,10 @@ failed=0
 for n in $PACKS; do
     ok=0
     for attempt in 1 2; do
-        out=$(curl -s -m 200 -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' \
-            -d "{\"password\":\"$WRITE_PASSWORD\",\"confirm\":true}" \
-            "$API/api/v1/bms/$n/can/clock")
+        # Par l'entrée standard : le mot de passe ne paraît pas dans la liste des processus.
+        out=$(printf '{"password":"%s","confirm":true}' "$WRITE_PASSWORD" \
+            | curl -s -m 200 -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -d @- \
+                "$API/api/v1/bms/$n/can/clock")
         code=${out##*$'\n'}
         body=${out%$'\n'*}
         if [[ "$code" == "200" ]]; then

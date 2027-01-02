@@ -13,7 +13,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::bms::{require_bms, DALY_WRITE_PASSWORD};
+use super::bms::require_bms;
 use crate::bms_can::ParamClient;
 use crate::bms_can_catalog as catalog;
 use crate::bms_can_params::ClockWrite;
@@ -163,9 +163,7 @@ pub async fn write_guard(state: &AppState, id: &str, password: &str, confirm: bo
     if !confirm {
         return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": "confirm: true requis" }))).into_response());
     }
-    if password != DALY_WRITE_PASSWORD {
-        return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "Mot de passe incorrect" }))).into_response());
-    }
+    super::ecriture::verifier(password)?;
     if state.config.read_only.enabled {
         return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "Mode lecture seule actif" }))).into_response());
     }

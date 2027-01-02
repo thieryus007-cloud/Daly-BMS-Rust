@@ -8,6 +8,7 @@ pub mod bms_can;
 pub mod ats;
 pub mod alerts;
 pub mod console;
+pub mod ecriture;
 pub mod et112;
 pub mod tasmota;
 pub mod toshiba;
@@ -26,12 +27,17 @@ use axum::{
     Router,
     routing::{get, post},
 };
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+
+/// CORS : seules les pages du Pi5 lui-même (`socle::navigateur`).
+fn origine_permise(origine: &axum::http::HeaderValue, demande: &axum::http::request::Parts) -> bool {
+    socle::navigateur::meme_machine(origine.to_str().ok(), demande.headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()))
+}
 
 /// Construit le router principal de l'application.
 pub fn build_router(state: AppState) -> Router {
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        .allow_origin(AllowOrigin::predicate(origine_permise))
         .allow_methods(Any)
         .allow_headers(Any);
 
@@ -77,6 +83,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/bms/{id}/settings",                         get(bms::get_settings))
 
         // ── BMS — Écriture ────────────────────────────────────────────────────
+        .route("/api/v1/bms/write-password",                        post(ecriture::changer))
         .route("/api/v1/bms/{id}/mos",                              post(bms::set_mos))
         .route("/api/v1/bms/{id}/soc",                              post(bms::set_soc))
         .route("/api/v1/bms/{id}/soc/full",                         post(bms::set_soc_full))

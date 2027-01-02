@@ -228,9 +228,6 @@ pub async fn compare_all(State(state): State<AppState>) -> Json<Value> {
 // POST — Écriture
 // =============================================================================
 
-/// Mot de passe Daly requis pour les commandes d'écriture (identique à l'app Daly).
-pub(crate) const DALY_WRITE_PASSWORD: &str = "12345678";
-
 /// Réponse des anciennes commandes RS485 des BMS quand `[bms_can]` est actif.
 const BMS_ON_CAN_MSG: &str =
     "BMS lus via le bus CAN — commande indisponible tant que le niveau 2/3 n'est pas en service";
@@ -285,7 +282,7 @@ pub struct SocCommand {
 /// POST /api/v1/bms/:id/soc
 ///
 /// Calibre le SOC du BMS à la valeur indiquée.
-/// Body JSON : `{ "soc": 80.0, "password": "12345678" }`
+/// Body JSON : `{ "soc": 80.0, "password": "…" }`
 pub async fn set_soc(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -294,8 +291,8 @@ pub async fn set_soc(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if !(0.0..=100.0).contains(&body.soc) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "SOC hors plage [0, 100]"}))).into_response();
@@ -450,8 +447,8 @@ pub async fn set_cell_volt_alarms(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
@@ -489,8 +486,8 @@ pub async fn set_pack_volt_alarms(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
@@ -528,8 +525,8 @@ pub async fn set_current_alarms(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
@@ -567,8 +564,8 @@ pub async fn set_delta_alarms(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
@@ -604,8 +601,8 @@ pub async fn set_balancing(
     if let Some(r) = reject_if_bms_on_can(state.config.bms_can.enabled) {
         return r;
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
@@ -654,7 +651,7 @@ pub struct ResetCommand {
 /// POST /api/v1/bms/:id/reset
 ///
 /// Réinitialise le BMS. Nécessite `confirm: true` ET le mot de passe Daly.
-/// Body JSON : `{ "confirm": true, "password": "12345678" }`
+/// Body JSON : `{ "confirm": true, "password": "…" }`
 pub async fn reset_bms(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -666,8 +663,8 @@ pub async fn reset_bms(
     if !body.confirm {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "confirm: true requis"}))).into_response();
     }
-    if body.password != DALY_WRITE_PASSWORD {
-        return (StatusCode::FORBIDDEN, Json(json!({"error": "Mot de passe incorrect"}))).into_response();
+    if let Err(r) = super::ecriture::verifier(&body.password) {
+        return r;
     }
     if state.config.read_only.enabled {
         return (StatusCode::FORBIDDEN, Json(json!({"error": "Mode lecture seule actif"}))).into_response();
