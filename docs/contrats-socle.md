@@ -77,7 +77,7 @@ Document : `schema`, `genere_ts`, `service` (qui l'a assemblé), `points`.
 | `objet`, `cle` | oui | formes du § 1 |
 | `nom` | oui | non vide (le nom choisi dans `lieux.json` quand il existe) |
 | `type` | oui | `nombre`, `booleen`, `texte`, `enum`, `objet` |
-| `unite` | non | type `nombre` seulement ; liste fermée : `%`, `W`, `kW`, `Wh`, `kWh`, `V`, `mV`, `A`, `Ah`, `°C`, `W/m²`, `s`, `min`, `h`, `Hz`, `dBm`, `lx`, `hPa`, `K`, `°`, `m/s²`, `€`, `€/kWh` ; absente pour une grandeur sans dimension (compte, état 0/1) |
+| `unite` | non | type `nombre` seulement ; liste fermée : `%`, `W`, `kW`, `Wh`, `kWh`, `V`, `mV`, `A`, `Ah`, `°C`, `W/m²`, `s`, `min`, `h`, `Hz`, `dBm`, `lx`, `hPa`, `K`, `°`, `m/s²`, `€`, `€/kWh`, `ppm`, `µg/m³` ; absente pour une grandeur sans dimension (compte, état 0/1) |
 | `valeurs` | non | obligatoire pour `enum`, interdit sinon : `[{valeur, libelle}]` |
 | `lieu` | non | identifiant de `lieux.json` |
 | `etiquettes` | non | vocabulaire fermé (§ 2.1), sans doublon |
@@ -99,8 +99,8 @@ de `registre::ETIQUETTES` fait foi.
 | Groupe | Étiquettes |
 |---|---|
 | Rôle | `sensor` mesure, `cmd` commande, `sp` consigne, `forecast` prévision, `avg` moyenne glissante, `diag` diagnostic |
-| Grandeur | `power`, `energy`, `volt`, `current`, `freq`, `temp`, `humidity`, `irradiance`, `illuminance`, `pressure`, `soc`, `duration`, `signal`, `mode` |
-| Domaine | `elec`, `battery`, `pv`, `inverter`, `charger` (MPPT), `meter`, `load`, `hvac`, `heating`, `water` (eau chaude), `light`, `plug`, `occupancy`, `door`, `button`, `weather` |
+| Grandeur | `power`, `energy`, `volt`, `current`, `freq`, `temp`, `humidity`, `irradiance`, `illuminance`, `pressure`, `air` (qualité de l'air), `soc`, `duration`, `signal`, `mode` |
+| Domaine | `elec`, `battery`, `pv`, `inverter`, `charger` (MPPT), `meter`, `load`, `hvac`, `heating`, `water` (eau chaude), `light`, `plug`, `occupancy`, `door`, `button`, `weather`, `safety` (fumée, CO, fuite, gel) |
 | Lieu | `outside`, `zone` (pièce) |
 
 Recherche : `Registre::par_etiquettes(&["pv", "power"])` donne toutes les puissances PV,

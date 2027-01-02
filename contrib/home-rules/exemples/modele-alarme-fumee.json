@@ -1,0 +1,838 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 240
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Détecteurs en alarme",
+      "position": {
+        "x": 260,
+        "y": 240
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "touches",
+            "value": "filter(filter(keys(objets), startsWith(#, \"capteur\")), objets[#].smoke == true or objets[#].co == true)"
+          },
+          {
+            "id": "calcul-2",
+            "key": "fumee",
+            "value": "len(filter($.touches, objets[#].smoke == true)) > 0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Que se passe-t-il ?",
+      "position": {
+        "x": 520,
+        "y": 240
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "alerter",
+            "condition": "declencheur.type == \"etat\" and declencheur.cle != \"testing\" and declencheur.valeur == true",
+            "isDefault": false
+          },
+          {
+            "id": "agir",
+            "condition": "declencheur.type == \"minuterie\" and declencheur.id == \"agir\" and len(touches) > 0",
+            "isDefault": false
+          },
+          {
+            "id": "rappeler",
+            "condition": "declencheur.type == \"minuterie\" and declencheur.id == \"rappel\" and len(touches) > 0 and (variables.rappels ?? 0) < 10",
+            "isDefault": false
+          },
+          {
+            "id": "fin",
+            "condition": "len(touches) == 0 and variables.alarme == true and declencheur.type == \"etat\" and declencheur.valeur == false",
+            "isDefault": false
+          },
+          {
+            "id": "essai",
+            "condition": "declencheur.type == \"etat\" and declencheur.cle == \"testing\" and declencheur.valeur == true",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "n-alerter",
+      "type": "expressionNode",
+      "name": "Prévenir tout de suite",
+      "position": {
+        "x": 800,
+        "y": 0
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "alerter-1",
+            "key": "notifications",
+            "value": "map(touches, objets[#].smoke == true ? \"🔥 FUMÉE : \" + objets[#].nom + \". Vérifier tout de suite, sortir en cas de doute (112).\" : \"☠️ MONOXYDE DE CARBONE : \" + objets[#].nom + \". Aérer, sortir, appeler le 112.\")"
+          },
+          {
+            "id": "alerter-2",
+            "key": "minuteries",
+            "value": "[{id: \"agir\", dans_s: 1}, {id: \"rappel\", dans_s: 120}]"
+          },
+          {
+            "id": "alerter-3",
+            "key": "variables.alarme",
+            "value": "true"
+          },
+          {
+            "id": "alerter-4",
+            "key": "variables.rappels",
+            "value": "0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-agir",
+      "type": "expressionNode",
+      "name": "Annonce, lumières, climatiseurs",
+      "position": {
+        "x": 800,
+        "y": 120
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "agir-1",
+            "key": "actions",
+            "value": "flatten([[{objet: \"enceinte\", action: \"annoncer\", valeur: {texte: fumee ? \"Alerte. Fumée détectée dans la maison. Sortez et vérifiez.\" : \"Alerte. Monoxyde de carbone détecté. Ouvrez les fenêtres et sortez.\", volume: 35}}, {zone: \"cantina\", genre: \"lampe\", action: \"on\"}, {zone: \"etage-1\", genre: \"lampe\", action: \"on\"}, {zone: \"etage-2\", genre: \"lampe\", action: \"on\"}, {zone: \"etage-3\", genre: \"lampe\", action: \"on\"}, {zone: \"etage-4\", genre: \"lampe\", action: \"on\"}], map(filter(keys(objets), startsWith(#, \"clim\")), {objet: #, action: \"off\"})])"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-rappeler",
+      "type": "expressionNode",
+      "name": "Rappel toutes les 2 min",
+      "position": {
+        "x": 800,
+        "y": 240
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "rappeler-1",
+            "key": "notifications",
+            "value": "map(touches, objets[#].smoke == true ? \"🔥 FUMÉE : \" + objets[#].nom + \". Vérifier tout de suite, sortir en cas de doute (112).\" : \"☠️ MONOXYDE DE CARBONE : \" + objets[#].nom + \". Aérer, sortir, appeler le 112.\")"
+          },
+          {
+            "id": "rappeler-2",
+            "key": "actions",
+            "value": "flatten([[{objet: \"enceinte\", action: \"annoncer\", valeur: {texte: fumee ? \"Alerte. Fumée détectée dans la maison. Sortez et vérifiez.\" : \"Alerte. Monoxyde de carbone détecté. Ouvrez les fenêtres et sortez.\", volume: 35}}], map(filter(keys(objets), startsWith(#, \"clim\")), {objet: #, action: \"off\"})])"
+          },
+          {
+            "id": "rappeler-3",
+            "key": "minuteries",
+            "value": "[{id: \"rappel\", dans_s: 120}]"
+          },
+          {
+            "id": "rappeler-4",
+            "key": "variables.rappels",
+            "value": "(variables.rappels ?? 0) + 1"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-fin",
+      "type": "expressionNode",
+      "name": "Fin de l'alarme",
+      "position": {
+        "x": 800,
+        "y": 360
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "fin-1",
+            "key": "notifications",
+            "value": "[\"✅ Fin de l'alarme : plus aucun détecteur de fumée ou de CO ne signale.\"]"
+          },
+          {
+            "id": "fin-2",
+            "key": "annuler_minuteries",
+            "value": "[\"agir\", \"rappel\"]"
+          },
+          {
+            "id": "fin-3",
+            "key": "variables.alarme",
+            "value": "false"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-essai",
+      "type": "expressionNode",
+      "name": "Essai du détecteur",
+      "position": {
+        "x": 800,
+        "y": 480
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "essai-1",
+            "key": "notifications",
+            "value": "[\"🔔 Essai reçu : \" + objets[declencheur.objet].nom + \".\"]"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1100,
+        "y": 240
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "s-alerter",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-alerter",
+      "sourceHandle": "alerter"
+    },
+    {
+      "id": "o-alerter",
+      "type": "edge",
+      "sourceId": "n-alerter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-agir",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-agir",
+      "sourceHandle": "agir"
+    },
+    {
+      "id": "o-agir",
+      "type": "edge",
+      "sourceId": "n-agir",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-rappeler",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-rappeler",
+      "sourceHandle": "rappeler"
+    },
+    {
+      "id": "o-rappeler",
+      "type": "edge",
+      "sourceId": "n-rappeler",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-fin",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-fin",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "o-fin",
+      "type": "edge",
+      "sourceId": "n-fin",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-essai",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-essai",
+      "sourceHandle": "essai"
+    },
+    {
+      "id": "o-essai",
+      "type": "edge",
+      "sourceId": "n-essai",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-alarme-fumee",
+    "nom": "Fumée ou CO : message, annonce, lumières, climatiseurs arrêtés",
+    "description": "Dès qu'un détecteur signale de la fumée ou du monoxyde de carbone : message Telegram tout de suite, puis une seconde après annonce sur l'enceinte, toutes les lumières allumées, climatiseurs arrêtés (leur règle reprend au créneau suivant). Rappel toutes les 2 min tant que l'alarme dure (10 au plus), message de fin. Un essai du détecteur (bouton) envoie un message, sans rien commander. Les détecteurs sonnent seuls : cette règle s'ajoute à eux.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "capteur1": "matter:60",
+      "capteur2": "matter:61",
+      "enceinte": "musique:enceinte",
+      "clim1": "toshiba:Shorai-31",
+      "clim2": "toshiba:Shorai-32",
+      "clim3": "toshiba:Shorai-33"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "smoke",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "smoke",
+        "egal": false
+      },
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "co",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "co",
+        "egal": false
+      },
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "testing",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "smoke",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "smoke",
+        "egal": false
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "testing",
+        "egal": true
+      }
+    ],
+    "tests": [
+      {
+        "nom": "fumée : message tout de suite, la suite dans une seconde",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "smoke",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": true,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🔥 FUMÉE : Fumée cuisine. Vérifier tout de suite, sortir en cas de doute (112)."
+          ],
+          "minuteries": [
+            {
+              "id": "agir",
+              "dans_s": 1
+            },
+            {
+              "id": "rappel",
+              "dans_s": 120
+            }
+          ],
+          "variables": {
+            "alarme": true,
+            "rappels": 0
+          }
+        }
+      },
+      {
+        "nom": "monoxyde de carbone : son propre message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "co",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": true,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "notifications": [
+            "☠️ MONOXYDE DE CARBONE : Fumée cuisine. Aérer, sortir, appeler le 112."
+          ]
+        }
+      },
+      {
+        "nom": "une seconde après : annonce, lumières, climatiseur arrêté",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "agir"
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": true,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "annoncer",
+              "valeur": {
+                "texte": "Alerte. Fumée détectée dans la maison. Sortez et vérifiez.",
+                "volume": 35
+              }
+            },
+            {
+              "zone": "cantina",
+              "genre": "lampe",
+              "action": "on"
+            },
+            {
+              "zone": "etage-1",
+              "genre": "lampe",
+              "action": "on"
+            },
+            {
+              "zone": "etage-2",
+              "genre": "lampe",
+              "action": "on"
+            },
+            {
+              "zone": "etage-3",
+              "genre": "lampe",
+              "action": "on"
+            },
+            {
+              "zone": "etage-4",
+              "genre": "lampe",
+              "action": "on"
+            },
+            {
+              "objet": "clim1",
+              "action": "off"
+            }
+          ],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "rappel tant que l'alarme dure",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "rappel"
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": true,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true,
+            "rappels": 3
+          }
+        },
+        "attendu": {
+          "notifications": [
+            "🔥 FUMÉE : Fumée chambre. Vérifier tout de suite, sortir en cas de doute (112)."
+          ],
+          "minuteries": [
+            {
+              "id": "rappel",
+              "dans_s": 120
+            }
+          ],
+          "variables": {
+            "rappels": 4
+          }
+        }
+      },
+      {
+        "nom": "dix rappels : on s'arrête",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "rappel"
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": true,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true,
+            "rappels": 10
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "un détecteur se calme, l'autre non : pas de fin",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "smoke",
+            "valeur": false
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": true,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "tout est calme : fin",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "smoke",
+            "valeur": false
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "✅ Fin de l'alarme : plus aucun détecteur de fumée ou de CO ne signale."
+          ],
+          "variables": {
+            "alarme": false
+          }
+        }
+      },
+      {
+        "nom": "premier relevé sans alarme : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "smoke",
+            "valeur": false
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": false
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "essai du détecteur : un message, aucune commande",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "testing",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fumée cuisine",
+              "disponible": true,
+              "smoke": false,
+              "co": false,
+              "testing": true
+            },
+            "capteur2": {
+              "nom": "Fumée chambre",
+              "disponible": true,
+              "smoke": false,
+              "testing": false
+            },
+            "clim1": {
+              "disponible": true,
+              "power": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "🔔 Essai reçu : Fumée cuisine."
+          ]
+        }
+      }
+    ]
+  }
+}

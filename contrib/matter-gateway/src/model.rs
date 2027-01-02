@@ -20,6 +20,8 @@ pub const CL_GENERAL_DIAG: u32 = 0x0033;
 pub const CL_THREAD_DIAG: u32 = 0x0035;
 pub const CL_WIFI_DIAG: u32 = 0x0036;
 pub const CL_SWITCH: u32 = 0x003B;
+pub const CL_AIR_QUALITY: u32 = 0x005B;
+pub const CL_SMOKE_CO: u32 = 0x005C;
 pub const CL_OPCREDS: u32 = 0x003E;
 pub const CL_BOOLEAN_STATE: u32 = 0x0045;
 pub const CL_ICD: u32 = 0x0046;
@@ -34,17 +36,32 @@ pub const CL_TEMPERATURE: u32 = 0x0402;
 pub const CL_PRESSURE: u32 = 0x0403;
 pub const CL_HUMIDITY: u32 = 0x0405;
 pub const CL_OCCUPANCY: u32 = 0x0406;
+pub const CL_CO_PPM: u32 = 0x040C;
+pub const CL_CO2: u32 = 0x040D;
+pub const CL_PM25: u32 = 0x042A;
+
+/// Types d'appareil dont l'état est porté par `BooleanState` (le sens dépend du type).
+const DT_CONTACT: u32 = 0x0015;
+const DT_FREEZE: u32 = 0x0041;
+const DT_LEAK: u32 = 0x0043;
+const DT_RAIN: u32 = 0x0044;
 
 /// Famille d'appareil, une par onglet de la page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
+    /// Détecteur de fumée et de monoxyde de carbone.
+    Alarm,
+    /// Détecteur d'eau : fuite, gel, pluie.
+    Leak,
     Lock,
     Light,
     Plug,
     Switch,
     Occupancy,
     Contact,
+    /// Qualité de l'air (CO₂, particules).
+    Air,
     Climate,
     Illuminance,
     Other,
@@ -56,12 +73,15 @@ impl Kind {
     #[must_use]
     pub fn from_device_type(dt: u32) -> Option<Self> {
         match dt {
+            0x0076 => Some(Self::Alarm),
+            DT_LEAK | DT_FREEZE | DT_RAIN => Some(Self::Leak),
+            0x002C => Some(Self::Air),
             0x000A => Some(Self::Lock),
             0x0100 | 0x0101 | 0x010C | 0x010D => Some(Self::Light),
             0x010A | 0x010B => Some(Self::Plug),
             0x000F => Some(Self::Switch),
             0x0107 => Some(Self::Occupancy),
-            0x0015 => Some(Self::Contact),
+            DT_CONTACT => Some(Self::Contact),
             0x0302 | 0x0305 | 0x0307 => Some(Self::Climate),
             0x0106 => Some(Self::Illuminance),
             _ => None,
@@ -227,6 +247,12 @@ pub fn classify(map: &AttrMap) -> Vec<Kind> {
         .collect();
     if kinds.is_empty() {
         let has = |c| first_ep(map, c).is_some();
+        if has(CL_SMOKE_CO) {
+            kinds.push(Kind::Alarm);
+        }
+        if has(CL_AIR_QUALITY) || has(CL_CO2) {
+            kinds.push(Kind::Air);
+        }
         if has(CL_DOOR_LOCK) {
             kinds.push(Kind::Lock);
         }
@@ -367,10 +393,42 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
             None => {}
         }
     }
-    if let Some(ep) = first_ep_with(map, CL_BOOLEAN_STATE, 0) {
-        // Capteur de contact : StateValue vrai = contact établi (porte fermée).
-        if let Some(b) = get(map, ep, CL_BOOLEAN_STATE, 0).and_then(boolean) {
-            put("contact_closed", json!(b));
+    for (key, state) in boolean_states(map) {
+        put(key, json!(state));
+    }
+    if let Some(ep) = first_ep(map, CL_SMOKE_CO) {
+        let at = |a: u32| get(map, ep, CL_SMOKE_CO, a).and_then(uint);
+        // AlarmStateEnum : 0 normal, 1 avertissement, 2 critique. Un essai (bouton de test)
+        // n'est pas une alarme : il est publié à part.
+        for (key, a) in [("smoke", 1u32), ("co", 2)] {
+            if let Some(x) = at(a) {
+                put(key, json!(x > 0));
+            }
+        }
+        if let Some(x) = at(0) {
+            put("alarm_state", json!(alarm_state_name(x)));
+        }
+        if let Some(x) = at(3) {
+            put("battery_low", json!(x > 0));
+        }
+        for (key, a) in [("testing", 5u32), ("device_fault", 6)] {
+            if let Some(b) = get(map, ep, CL_SMOKE_CO, a).and_then(boolean) {
+                put(key, json!(b));
+            }
+        }
+        if let Some(x) = at(7) {
+            put("end_of_life", json!(x > 0));
+        }
+    }
+    if let Some(x) = first_ep_with(map, CL_AIR_QUALITY, 0).and_then(|ep| get(map, ep, CL_AIR_QUALITY, 0)).and_then(uint) {
+        let names = ["unknown", "good", "fair", "moderate", "poor", "very_poor", "extremely_poor"];
+        put("air_quality", json!(names.get(usize::try_from(x).unwrap_or(0)).copied().unwrap_or("unknown")));
+    }
+    for (key, cluster, unit, decimals) in
+        [("co2_ppm", CL_CO2, 0u64, 0), ("co_ppm", CL_CO_PPM, 0, 1), ("pm25_ugm3", CL_PM25, 4, 1)]
+    {
+        if let Some(x) = concentration(map, cluster, unit) {
+            put(key, json!(round(x, decimals)));
         }
     }
     if let Some(ep) = first_ep_with(map, CL_TEMPERATURE, 0) {
@@ -429,6 +487,58 @@ pub fn derive_values(map: &AttrMap) -> Map<String, Json> {
         put("reboot_count", json!(n));
     }
     v
+}
+
+/// États `BooleanState` nommés selon le type d'appareil de leur endpoint. Contact : vrai =
+/// fermé. Fuite, gel, pluie : vrai = détecté. Sans type connu : contact.
+fn boolean_states(map: &AttrMap) -> Vec<(&'static str, bool)> {
+    let types = device_types(map);
+    let mut out: Vec<(&'static str, bool)> = Vec::new();
+    for ((ep, _, _), v) in map.iter().filter(|(k, _)| k.1 == CL_BOOLEAN_STATE && k.2 == 0) {
+        let Some(b) = boolean(v) else { continue };
+        let of = |t: u32| types.get(ep).is_some_and(|l| l.contains(&t));
+        let key = if of(DT_LEAK) {
+            "leak"
+        } else if of(DT_FREEZE) {
+            "freeze"
+        } else if of(DT_RAIN) {
+            "rain"
+        } else {
+            "contact_closed"
+        };
+        match out.iter_mut().find(|(k, _)| *k == key) {
+            // Plusieurs sondes d'eau : une seule mouillée suffit. Contact : le premier fait foi.
+            Some(seen) if key != "contact_closed" => seen.1 |= b,
+            Some(_) => {}
+            None => out.push((key, b)),
+        }
+    }
+    out
+}
+
+/// État affiché par un détecteur de fumée ou de CO (`ExpressedStateEnum`).
+fn alarm_state_name(x: u64) -> &'static str {
+    const NAMES: [&str; 10] = [
+        "normal",
+        "smoke",
+        "co",
+        "battery",
+        "testing",
+        "fault",
+        "end_of_life",
+        "interconnect_smoke",
+        "interconnect_co",
+        "inoperative",
+    ];
+    usize::try_from(x).ok().and_then(|i| NAMES.get(i)).copied().unwrap_or("unknown")
+}
+
+/// Concentration mesurée (`MeasuredValue`), seulement dans l'unité attendue
+/// (`MeasurementUnit` : 0 ppm, 4 µg/m³) ou si l'appareil ne dit pas son unité.
+fn concentration(map: &AttrMap, cluster: u32, unit: u64) -> Option<f64> {
+    let ep = first_ep_with(map, cluster, 0)?;
+    let same = get(map, ep, cluster, 8).and_then(uint).is_none_or(|u| u == unit);
+    get(map, ep, cluster, 0).and_then(num).filter(|x| same && x.is_finite() && *x >= 0.0)
 }
 
 /// Modes de couleur acceptés par la lampe (`ColorCapabilities`, sinon attributs présents) :
@@ -692,6 +802,80 @@ mod tests {
         assert_eq!(v["humidity_pct"], json!(45.7));
         assert_eq!(v["pressure_hpa"], json!(1013.0));
         assert_eq!(v["lock_state"], json!("locked"));
+    }
+
+    #[test]
+    fn smoke_and_co_alarm_values() {
+        let mut m = AttrMap::new();
+        m.insert((1, CL_DESCRIPTOR, 0), dt_list(&[0x0076]));
+        m.insert((1, CL_SMOKE_CO, 0), Value::Uint(4));
+        m.insert((1, CL_SMOKE_CO, 1), Value::Uint(0));
+        m.insert((1, CL_SMOKE_CO, 2), Value::Uint(0));
+        m.insert((1, CL_SMOKE_CO, 3), Value::Uint(1));
+        m.insert((1, CL_SMOKE_CO, 5), Value::Bool(true));
+        m.insert((1, CL_SMOKE_CO, 6), Value::Bool(false));
+        m.insert((1, CL_SMOKE_CO, 7), Value::Uint(0));
+        assert_eq!(classify(&m), vec![Kind::Alarm]);
+        let v = derive_values(&m);
+        // Un essai n'est pas une alarme.
+        assert_eq!((&v["smoke"], &v["co"], &v["testing"]), (&json!(false), &json!(false), &json!(true)));
+        assert_eq!((&v["alarm_state"], &v["battery_low"]), (&json!("testing"), &json!(true)));
+        assert_eq!((&v["device_fault"], &v["end_of_life"]), (&json!(false), &json!(false)));
+        // Avertissement (1) et critique (2) sont tous deux une alarme.
+        m.insert((1, CL_SMOKE_CO, 1), Value::Uint(1));
+        m.insert((1, CL_SMOKE_CO, 2), Value::Uint(2));
+        m.insert((1, CL_SMOKE_CO, 0), Value::Uint(42));
+        let v = derive_values(&m);
+        assert_eq!((&v["smoke"], &v["co"], &v["alarm_state"]), (&json!(true), &json!(true), &json!("unknown")));
+        // Détecteur de fumée seul : pas de valeur CO inventée.
+        m.remove(&(1, CL_SMOKE_CO, 2));
+        assert!(derive_values(&m).get("co").is_none());
+    }
+
+    #[test]
+    fn boolean_state_follows_the_device_type() {
+        let mut m = AttrMap::new();
+        m.insert((1, CL_DESCRIPTOR, 0), dt_list(&[0x0043]));
+        m.insert((1, CL_BOOLEAN_STATE, 0), Value::Bool(true));
+        m.insert((2, CL_DESCRIPTOR, 0), dt_list(&[0x0041]));
+        m.insert((2, CL_BOOLEAN_STATE, 0), Value::Bool(false));
+        assert_eq!(classify(&m), vec![Kind::Leak]);
+        let v = derive_values(&m);
+        assert_eq!((&v["leak"], &v["freeze"]), (&json!(true), &json!(false)));
+        assert!(v.get("contact_closed").is_none());
+        // Deux sondes : une seule mouillée suffit, dans les deux ordres.
+        m.insert((2, CL_DESCRIPTOR, 0), dt_list(&[0x0043]));
+        assert_eq!(derive_values(&m)["leak"], json!(true));
+        m.insert((1, CL_BOOLEAN_STATE, 0), Value::Bool(false));
+        m.insert((2, CL_BOOLEAN_STATE, 0), Value::Bool(true));
+        assert_eq!(derive_values(&m)["leak"], json!(true));
+        m.insert((1, CL_DESCRIPTOR, 0), dt_list(&[0x0015]));
+        let v = derive_values(&m);
+        assert_eq!((&v["contact_closed"], &v["leak"]), (&json!(false), &json!(true)));
+    }
+
+    #[test]
+    fn air_quality_values() {
+        let mut m = AttrMap::new();
+        m.insert((1, CL_DESCRIPTOR, 0), dt_list(&[0x002C]));
+        m.insert((2, CL_DESCRIPTOR, 0), dt_list(&[0x0302]));
+        m.insert((1, CL_AIR_QUALITY, 0), Value::Uint(3));
+        m.insert((1, CL_CO2, 0), Value::Float(1234.4));
+        m.insert((1, CL_CO2, 8), Value::Uint(0));
+        m.insert((1, CL_PM25, 0), Value::Float(7.25));
+        m.insert((1, CL_PM25, 8), Value::Uint(4));
+        m.insert((2, CL_TEMPERATURE, 0), Value::Int(2100));
+        assert_eq!(classify(&m), vec![Kind::Air, Kind::Climate]);
+        let v = derive_values(&m);
+        assert_eq!((&v["air_quality"], &v["co2_ppm"]), (&json!("moderate"), &json!(1234.0)));
+        assert_eq!((&v["pm25_ugm3"], &v["temperature_c"]), (&json!(7.3), &json!(21.0)));
+        // Autre unité, valeur absente ou infinie : rien plutôt qu'un chiffre faux.
+        m.insert((1, CL_CO2, 8), Value::Uint(1));
+        m.insert((1, CL_PM25, 0), Value::Float(f32::NAN));
+        m.insert((1, CL_AIR_QUALITY, 0), Value::Uint(99));
+        let v = derive_values(&m);
+        assert!(v.get("co2_ppm").is_none() && v.get("pm25_ugm3").is_none());
+        assert_eq!(v["air_quality"], json!("unknown"));
     }
 
     #[test]

@@ -7,6 +7,8 @@
 use serde_json::{json, Value};
 
 const MODELES: &[(&str, &str)] = &[
+    ("alarme-fuite", include_str!("../exemples/modele-alarme-fuite.json")),
+    ("alarme-fumee", include_str!("../exemples/modele-alarme-fumee.json")),
     ("bouton-lampe", include_str!("../exemples/bouton-chambre.json")),
     ("delestage", include_str!("../exemples/modele-delestage.json")),
     ("extinction", include_str!("../exemples/modele-extinction.json")),

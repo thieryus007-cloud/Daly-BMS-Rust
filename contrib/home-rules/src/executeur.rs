@@ -88,6 +88,18 @@ impl Executeur {
             let r = self.http.post(url).header("X-Santuario", "1").json(&corps).send().await.map_err(|e| format!("musique : {e}"))?;
             return verifier_reponse("musique", r).await;
         }
+        if crate::objets::est_clim(objet) {
+            // La règle est suspendue jusqu'au prochain créneau AVANT l'arrêt, sinon elle l'annule.
+            let unite = objet.trim_start_matches("toshiba:");
+            for (chemin, corps) in [
+                (format!("/api/v1/toshiba/rules/{unite}/suspend"), json!({"mode": "next_slot"})),
+                (format!("/api/v1/toshiba/{unite}/command"), json!({"power": false})),
+            ] {
+                let r = self.http.post(format!("{}{chemin}", self.daly)).json(&corps).send().await.map_err(|e| format!("daly-bms-server : {e}"))?;
+                verifier_reponse("daly-bms-server", r).await?;
+            }
+            return Ok(());
+        }
         if crate::objets::est_depart(objet) {
             for chemin in Self::chemins_depart(objet, valeur)? {
                 let url = format!("{}{chemin}", self.daly);

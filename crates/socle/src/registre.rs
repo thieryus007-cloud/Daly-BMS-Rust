@@ -39,6 +39,7 @@ pub const ETIQUETTES: &[(&str, &str)] = &[
     ("irradiance", "irradiance"),
     ("illuminance", "éclairement"),
     ("pressure", "pression"),
+    ("air", "qualité de l'air (CO₂, particules)"),
     ("soc", "état de charge"),
     ("duration", "durée"),
     ("signal", "qualité de signal (RSSI)"),
@@ -60,6 +61,7 @@ pub const ETIQUETTES: &[(&str, &str)] = &[
     ("door", "porte, ouverture"),
     ("button", "bouton, molette"),
     ("weather", "météo"),
+    ("safety", "sécurité : fumée, monoxyde de carbone, fuite d'eau, gel"),
     // Lieu
     ("outside", "extérieur"),
     ("zone", "pièce"),
@@ -114,6 +116,10 @@ pub enum Unite {
     Euro,
     #[serde(rename = "€/kWh")]
     EuroParKwh,
+    #[serde(rename = "ppm")]
+    Ppm,
+    #[serde(rename = "µg/m³")]
+    MicrogrammeParM3,
 }
 
 /// Type d'une valeur.

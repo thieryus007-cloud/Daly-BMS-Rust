@@ -1,0 +1,545 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 240
+      },
+      "content": {}
+    },
+    {
+      "id": "calcul",
+      "type": "expressionNode",
+      "name": "Détecteurs en alarme",
+      "position": {
+        "x": 260,
+        "y": 240
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "calcul-1",
+            "key": "touches",
+            "value": "filter(filter(keys(objets), startsWith(#, \"capteur\")), objets[#].leak == true or objets[#].freeze == true)"
+          },
+          {
+            "id": "calcul-2",
+            "key": "fuite",
+            "value": "len(filter($.touches, objets[#].leak == true)) > 0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "situation",
+      "type": "switchNode",
+      "name": "Que se passe-t-il ?",
+      "position": {
+        "x": 520,
+        "y": 240
+      },
+      "content": {
+        "hitPolicy": "first",
+        "statements": [
+          {
+            "id": "alerter",
+            "condition": "declencheur.type == \"etat\" and declencheur.valeur == true",
+            "isDefault": false
+          },
+          {
+            "id": "rappeler",
+            "condition": "declencheur.type == \"minuterie\" and len(touches) > 0 and (variables.rappels ?? 0) < 6",
+            "isDefault": false
+          },
+          {
+            "id": "fin",
+            "condition": "len(touches) == 0 and variables.alarme == true and declencheur.type == \"etat\" and declencheur.valeur == false",
+            "isDefault": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "n-alerter",
+      "type": "expressionNode",
+      "name": "Prévenir tout de suite",
+      "position": {
+        "x": 800,
+        "y": 0
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "alerter-1",
+            "key": "notifications",
+            "value": "map(touches, objets[#].leak == true ? \"💧 FUITE D'EAU : \" + objets[#].nom + \". Fermer l'arrivée d'eau.\" : \"❄️ GEL : \" + objets[#].nom + \".\")"
+          },
+          {
+            "id": "alerter-2",
+            "key": "actions",
+            "value": "fuite ? [{objet: \"enceinte\", action: \"annoncer\", valeur: {texte: \"Attention. De l'eau a été détectée. Fermez l'arrivée d'eau.\", volume: 20}}] : []"
+          },
+          {
+            "id": "alerter-3",
+            "key": "minuteries",
+            "value": "[{id: \"rappel\", dans_s: 600}]"
+          },
+          {
+            "id": "alerter-4",
+            "key": "variables.alarme",
+            "value": "true"
+          },
+          {
+            "id": "alerter-5",
+            "key": "variables.rappels",
+            "value": "0"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-rappeler",
+      "type": "expressionNode",
+      "name": "Rappel toutes les 10 min",
+      "position": {
+        "x": 800,
+        "y": 120
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "rappeler-1",
+            "key": "notifications",
+            "value": "map(touches, objets[#].leak == true ? \"💧 FUITE D'EAU : \" + objets[#].nom + \". Fermer l'arrivée d'eau.\" : \"❄️ GEL : \" + objets[#].nom + \".\")"
+          },
+          {
+            "id": "rappeler-2",
+            "key": "actions",
+            "value": "fuite ? [{objet: \"enceinte\", action: \"annoncer\", valeur: {texte: \"Attention. De l'eau a été détectée. Fermez l'arrivée d'eau.\", volume: 20}}] : []"
+          },
+          {
+            "id": "rappeler-3",
+            "key": "minuteries",
+            "value": "[{id: \"rappel\", dans_s: 600}]"
+          },
+          {
+            "id": "rappeler-4",
+            "key": "variables.rappels",
+            "value": "(variables.rappels ?? 0) + 1"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "n-fin",
+      "type": "expressionNode",
+      "name": "C'est sec",
+      "position": {
+        "x": 800,
+        "y": 240
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "fin-1",
+            "key": "notifications",
+            "value": "[\"✅ Plus d'eau ni de gel signalés.\"]"
+          },
+          {
+            "id": "fin-2",
+            "key": "annuler_minuteries",
+            "value": "[\"rappel\"]"
+          },
+          {
+            "id": "fin-3",
+            "key": "variables.alarme",
+            "value": "false"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 1100,
+        "y": 240
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "calcul"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "calcul",
+      "targetId": "situation"
+    },
+    {
+      "id": "s-alerter",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-alerter",
+      "sourceHandle": "alerter"
+    },
+    {
+      "id": "o-alerter",
+      "type": "edge",
+      "sourceId": "n-alerter",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-rappeler",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-rappeler",
+      "sourceHandle": "rappeler"
+    },
+    {
+      "id": "o-rappeler",
+      "type": "edge",
+      "sourceId": "n-rappeler",
+      "targetId": "sortie"
+    },
+    {
+      "id": "s-fin",
+      "type": "edge",
+      "sourceId": "situation",
+      "targetId": "n-fin",
+      "sourceHandle": "fin"
+    },
+    {
+      "id": "o-fin",
+      "type": "edge",
+      "sourceId": "n-fin",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "modele-alarme-fuite",
+    "nom": "Fuite d'eau ou gel : message et annonce",
+    "description": "Dès qu'un détecteur est mouillé (ou signale le gel) : message Telegram et, pour une fuite, annonce sur l'enceinte. Rappel toutes les 10 min tant que l'eau est là (6 au plus), message de fin.",
+    "etat": "observation",
+    "execution": "file",
+    "objets": {
+      "capteur1": "matter:62",
+      "capteur2": "matter:63",
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "leak",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur1",
+        "cle": "leak",
+        "egal": false
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "leak",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "leak",
+        "egal": false
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "freeze",
+        "egal": true
+      },
+      {
+        "type": "etat",
+        "objet": "capteur2",
+        "cle": "freeze",
+        "egal": false
+      }
+    ],
+    "tests": [
+      {
+        "nom": "fuite : message et annonce",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "leak",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": true
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": false
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "objet": "enceinte",
+              "action": "annoncer",
+              "valeur": {
+                "texte": "Attention. De l'eau a été détectée. Fermez l'arrivée d'eau.",
+                "volume": 20
+              }
+            }
+          ],
+          "notifications": [
+            "💧 FUITE D'EAU : Fuite chauffe-eau. Fermer l'arrivée d'eau."
+          ],
+          "minuteries": [
+            {
+              "id": "rappel",
+              "dans_s": 600
+            }
+          ],
+          "variables": {
+            "alarme": true,
+            "rappels": 0
+          }
+        }
+      },
+      {
+        "nom": "gel : message seul",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur2",
+            "cle": "freeze",
+            "valeur": true
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": false
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": true
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "❄️ GEL : Fuite cuisine."
+          ]
+        }
+      },
+      {
+        "nom": "rappel tant que c'est mouillé",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "rappel"
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": true
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": false
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true,
+            "rappels": 1
+          }
+        },
+        "attendu": {
+          "notifications": [
+            "💧 FUITE D'EAU : Fuite chauffe-eau. Fermer l'arrivée d'eau."
+          ],
+          "variables": {
+            "rappels": 2
+          }
+        }
+      },
+      {
+        "nom": "six rappels : on s'arrête",
+        "entree": {
+          "declencheur": {
+            "type": "minuterie",
+            "id": "rappel"
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": true
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": false
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true,
+            "rappels": 6
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "c'est sec : fin",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "leak",
+            "valeur": false
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": false
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": false
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          },
+          "variables": {
+            "alarme": true
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": [
+            "✅ Plus d'eau ni de gel signalés."
+          ],
+          "variables": {
+            "alarme": false
+          }
+        }
+      },
+      {
+        "nom": "premier relevé au sec : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "capteur1",
+            "cle": "leak",
+            "valeur": false
+          },
+          "maintenant": {
+            "ts": 1798300000
+          },
+          "objets": {
+            "capteur1": {
+              "nom": "Fuite chauffe-eau",
+              "disponible": true,
+              "leak": false
+            },
+            "capteur2": {
+              "nom": "Fuite cuisine",
+              "disponible": true,
+              "leak": false,
+              "freeze": false
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": false
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}

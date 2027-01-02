@@ -71,6 +71,12 @@ impl Objet {
     }
 }
 
+/// Climatiseur Toshiba : un automatisme peut seulement l'arrêter, et seulement nommé (alarme).
+/// Sa marche reste à sa règle, tenue par energy-manager.
+pub fn est_clim(id: &str) -> bool {
+    id.strip_prefix("toshiba:").is_some_and(|u| u != "budget")
+}
+
 /// Départ du tableau électrique (Tongou, voies du Shelly des DEYE), commandé par daly-bms-server.
 /// Il ne se coupe que nommé dans une action, jamais par une action de zone.
 pub fn est_depart(id: &str) -> bool {
@@ -87,6 +93,9 @@ fn genre_matter(kind: &str) -> &'static str {
         "lock" => "serrure",
         "climate" => "climat",
         "illuminance" => "luminosite",
+        "alarm" => "fumee",
+        "leak" => "fuite",
+        "air" => "air",
         _ => "autre",
     }
 }

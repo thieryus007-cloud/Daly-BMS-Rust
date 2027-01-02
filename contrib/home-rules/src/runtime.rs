@@ -1477,10 +1477,14 @@ impl Runtime {
         let Some(o) = self.catalogue.get(id) else { return refus("objet inconnu") };
         let musique = o.source == "musique";
         let depart = crate::objets::est_depart(id);
-        if o.source != "matter" && !musique && !depart {
+        let clim = crate::objets::est_clim(id);
+        if o.source != "matter" && !musique && !depart && !clim {
             return refus("famille non pilotable : lecture seule");
         }
-        if !c.commandable(o) {
+        if clim && action != "off" {
+            return refus("climatiseur : un automatisme peut seulement l'arrêter (sa règle décide du reste)");
+        }
+        if !clim && !c.commandable(o) {
             return refus("objet non commandable (lampe ou prise : page Matter, « Autoriser les commandes »)");
         }
         if c.proteges.contains(&id.to_string()) && matches!(action, "off" | "toggle") {
@@ -1500,6 +1504,7 @@ impl Runtime {
                 Ok(_) => valeur.clone(),
                 Err(e) => return refus(&e),
             },
+            "off" if clim => Value::Null,
             "on" | "off" | "toggle" if !depart && (lampe || o.a_genre("prise")) => Value::Null,
             "brightness" if lampe => match valeur.as_f64() {
                 Some(v) => json!(v.round().clamp(1.0, 100.0)),
@@ -1523,7 +1528,7 @@ impl Runtime {
         if !forcer {
             let relais = |cle: &str| o.valeurs.get(cle).and_then(Value::as_f64).map(|x| x != 0.0);
             let allume = match (depart, valeur.as_f64()) {
-                (false, _) => o.valeurs.get("on").and_then(Value::as_bool),
+                (false, _) => o.valeurs.get(if clim { "power" } else { "on" }).and_then(Value::as_bool),
                 (true, Some(voie)) => relais(&format!("canal{voie}_relais")),
                 // Les deux voies : « déjà » seulement si elles sont dans le même état.
                 (true, None) if id.starts_with("shelly:") => relais("canal1_relais").filter(|a| relais("canal2_relais") == Some(*a)),

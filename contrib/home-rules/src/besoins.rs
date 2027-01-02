@@ -595,6 +595,51 @@ impl<'a> Calcul<'a> {
         self.ajouter(b);
     }
 
+    /// Détecteurs de fumée, de CO et d'eau : message, annonce, et pour la fumée lumières et
+    /// arrêt des climatiseurs. Un détecteur neuf non suivi par une règle active redevient un besoin.
+    fn alarmes(&mut self) {
+        let clims: Vec<&Objet> = self.catalogue.values().filter(|o| crate::objets::est_clim(&o.id)).collect();
+        let enceinte = self.catalogue.values().find(|o| o.genre == crate::musique::GENRE);
+        for (id, titre, modele, genre, cles) in [
+            ("detecteurs-fumee", "Fumée ou monoxyde de carbone : alerte", "alarme-fumee", "fumee", &["smoke", "co"][..]),
+            ("detecteurs-fuite", "Fuite d'eau ou gel : alerte", "alarme-fuite", "fuite", &["leak", "freeze"][..]),
+        ] {
+            let det: Vec<&Objet> = self.catalogue.values().filter(|o| o.a_genre(genre)).collect();
+            if det.is_empty() {
+                continue;
+            }
+            // Couvert seulement si tous les détecteurs le sont : une règle à qui il en manque un
+            // ne fait pas disparaître le besoin.
+            let couvrants = self.indices(|i| det.iter().all(|o| self.surveille(i, &o.id, cles)));
+            let n = det.len();
+            let mut b = Besoin::new(id.into(), "Sécurité", titre.into(), format!("{n} détecteur{} en place.", if n > 1 { "s" } else { "" }), "possible");
+            b.modele = Some(modele);
+            let mut decl = Vec::new();
+            for (k, o) in det.iter().enumerate() {
+                let role = format!("capteur{}", k + 1);
+                for cle in cles.iter().filter(|c| o.valeurs.contains_key(**c)) {
+                    for egal in [true, false] {
+                        decl.push(json!({"type": "etat", "objet": role, "cle": cle, "egal": egal}));
+                    }
+                }
+                if o.valeurs.contains_key("testing") {
+                    decl.push(json!({"type": "etat", "objet": role, "cle": "testing", "egal": true}));
+                }
+                b.objets.insert(role, o.id.clone());
+            }
+            b.declencheurs = Some(decl);
+            if let Some(e) = enceinte {
+                b.objets.insert("enceinte".into(), e.id.clone());
+            }
+            if genre == "fumee" {
+                b.objets.extend(clims.iter().enumerate().map(|(k, o)| (format!("clim{}", k + 1), o.id.clone())));
+            }
+            b.appareils = det.iter().map(|o| o.id.clone()).collect();
+            b.couvrants = couvrants;
+            self.ajouter(b);
+        }
+    }
+
     fn surveillances(&mut self) {
         let matter: Vec<&Objet> = self.catalogue.values().filter(|o| o.source == "matter" && !self.protege(o)).collect();
         self.surveillance(
@@ -708,6 +753,7 @@ pub fn calculer(catalogue: &Catalogue, lieux: &Lieux, controle: &Controle, auts:
     c.boutons();
     c.confort();
     c.appareils();
+    c.alarmes();
     c.surveillances();
     c.presence();
     let rang = |v: &Value, k: &str, l: &[&str]| l.iter().position(|x| v[k] == *x).unwrap_or(l.len());
@@ -982,6 +1028,35 @@ mod tests {
                 assert!(crate::modeles::contenu(m).is_some(), "modèle non servi par /api/modeles : {m}");
             }
         }
+    }
+
+    #[test]
+    fn un_detecteur_neuf_demande_son_alerte() {
+        let (mut c, lieux, controle) = maison();
+        for (id, nom, genre, v) in [
+            ("matter:60", "Fumée cuisine", "fumee", json!({"smoke": false, "co": false, "testing": false})),
+            ("matter:61", "Fumée chambre", "fumee", json!({"smoke": false, "testing": false})),
+            ("matter:62", "Fuite chauffe-eau", "fuite", json!({"leak": false})),
+            ("musique:enceinte", "Enceinte", "enceinte", json!({"lecture": false})),
+        ] {
+            c.insert(id.into(), objet(id, nom, genre, if id.starts_with("musique") { "musique" } else { "matter" }, v));
+        }
+        let calcul = |auts: &[crate::automatisme::Automatisme]| {
+            let vues: Vec<AutVue> = auts.iter().map(|a| AutVue { meta: &a.meta, genre: a.genre, contenu: &a.contenu }).collect();
+            calculer(&c, &lieux, &controle, &vues)
+        };
+        let b = calcul(&[]);
+        let f = trouver(&b, "detecteurs-fumee").unwrap();
+        assert_eq!((&f["modele"], &f["etat"]), (&json!("alarme-fumee"), &json!("possible")));
+        assert_eq!(f["objets"], json!({"capteur1": "matter:60", "capteur2": "matter:61", "enceinte": "musique:enceinte", "clim1": "toshiba:Shorai-31"}));
+        assert_eq!(f["declencheurs"].as_array().unwrap().len(), 5 + 3, "fumée, CO et essai ; fumée et essai");
+        let e = trouver(&b, "detecteurs-fuite").unwrap();
+        assert_eq!(e["objets"], json!({"capteur1": "matter:62", "enceinte": "musique:enceinte"}));
+        // Une règle active à qui il manque un détecteur ne suffit pas.
+        let partielle = aut("actif", json!({"a": "matter:60"}), json!([{"type": "etat", "objet": "a", "cle": "smoke", "egal": true}]));
+        assert!(trouver(&calcul(&[partielle]), "detecteurs-fumee").is_some());
+        let entiere = aut("actif", json!({"a": "matter:60", "b": "matter:61"}), json!([{"type": "etat", "objet": "a", "cle": "smoke", "egal": true}, {"type": "etat", "objet": "b", "cle": "smoke", "egal": true}]));
+        assert!(trouver(&calcul(&[entiere]), "detecteurs-fumee").is_none());
     }
 
     #[test]
