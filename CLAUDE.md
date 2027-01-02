@@ -230,6 +230,8 @@ SSH Pi5 config (`~/.ssh/config`): clé `~/.ssh/id_nanopi` → `Host nanopi` + `H
 - **Branche active** : voir `git branch` — toujours vérifier avant push
 - **Pi5** : `make sync` uniquement — jamais de commit local
 - **Push** : `git push -u origin <branch>`
+- **Essais automatiques** : GitHub lance tous les essais à chaque envoi. Envoyer sur la branche de travail, attendre « Tout est vert »,
+  puis le même commit sur `main` (`docs/essais-automatiques.md`)
 - **Convention** : `feat(scope):` `fix(scope):` `chore(scope):` `docs(scope):` `refactor(scope):`
 - **Règle** : 2 branches max (`main` + 1 branche Claude active)
 - **⚠️ Piège `make sync`** : `make sync` fetch/reset sur la branche **actuellement checkout sur

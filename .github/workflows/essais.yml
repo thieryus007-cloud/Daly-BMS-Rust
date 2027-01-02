@@ -1,0 +1,170 @@
+# Tous les essais à chaque envoi (docs/essais-automatiques.md). Dépôt public : aucun secret ici, journaux lisibles par tous.
+name: Essais
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essais-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Europe/Paris   # celui du Pi5 : bilans et programmes suivent l'heure locale
+  RUSTUP_TOOLCHAIN: 1.94.1   # comme rust-toolchain.toml, sans ses cibles croisées
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  rust:
+    name: Rust · ${{ matrix.nom }}
+    runs-on: ubuntu-24.04-arm   # même processeur que le Pi5
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: serveurs, dossier: '.', options: --workspace }
+          - { nom: home-rules, dossier: contrib/home-rules }
+          - { nom: application, dossier: contrib/maison }
+          - { nom: musique, dossier: contrib/musique }
+          - { nom: planificateur, dossier: contrib/planificateur }
+          - { nom: passerelle-matter, dossier: contrib/matter-gateway, paquets: libdbus-1-dev pkg-config, preparer: sh prepare-vendor.sh }
+          - { nom: mcp, dossier: contrib/santuario-mcp }
+          - { nom: collecteur, dossier: contrib/collecteur }
+          - { nom: radars, dossier: contrib/radars }
+          - { nom: toshiba-matter, dossier: bridge/matter-toshiba-rs }
+          - { nom: remootio, dossier: bridge/remootio-mqtt-rs }
+          - { nom: toshiba-esp32, dossier: firmware/toshiba-suzumi-rs }
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.dossier }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Chaîne Rust
+        run: |
+          command -v rustup || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Paquets
+        if: matrix.paquets
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ${{ matrix.paquets }}
+      - name: Préparation
+        if: matrix.preparer
+        run: ${{ matrix.preparer }}
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ${{ matrix.dossier }}/target
+          key: rust-${{ matrix.nom }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles(format('{0}/Cargo.lock', matrix.dossier)) }}
+          restore-keys: rust-${{ matrix.nom }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Essais
+        run: |
+          set -o pipefail
+          cargo test --locked --no-fail-fast ${{ matrix.options }} 2>&1 | tee "$RUNNER_TEMP/essais.log"
+      - name: Compte
+        if: always()
+        run: |
+          awk -v n="${{ matrix.nom }}" '/^test result:/ { ok += $4; non += $6 } END { printf "**%s** : %d essais réussis, %d en échec\n", n, ok, non }' "$RUNNER_TEMP/essais.log" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Seule la branche principale remplit la réserve : les autres la lisent, et elle est bornée à 10 Go.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ${{ matrix.dossier }}/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  interfaces:
+    name: Interface · ${{ matrix.nom }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: application
+            dossier: contrib/maison/ui
+            commandes: npm ci && npm run build && git diff --exit-code contrat.json
+          - nom: automatismes
+            dossier: contrib/home-rules/ui
+            commandes: npm ci && npm --prefix ../editeur-programmes ci && npm run build
+          - nom: editeur-programmes
+            dossier: contrib/home-rules/editeur-programmes
+            commandes: npm ci && npm test && npm run check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: ${{ matrix.commandes }}
+        working-directory: ${{ matrix.dossier }}
+
+  scripts:
+    name: Python et scripts
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Python
+        run: |
+          for d in bridge/aqara-fp2-mqtt bridge/mqtt-homekit-occupancy bridge/mqtt-homekit-sensors; do
+            echo "== $d"; python3 -m unittest discover -s "$d/tests" -p 'test_*.py'
+          done
+          echo "== ble-gateway"; (cd contrib/ble-gateway && python3 -m unittest test_ble_gateway)
+          echo "== pare-feu"; python3 -m unittest contrib/pare-feu/test_pare_feu.py
+      - name: Scripts du Pi5
+        run: git ls-files '*.sh' | xargs -I{} sh -c 'if head -1 "{}" | grep -q bash; then bash -n "{}"; else sh -n "{}"; fi || { echo "{}"; exit 255; }'
+
+  composants:
+    name: Composants
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: osv-scanner 2.8.1
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64
+          echo "883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Liste et failles ajoutées
+        env:
+          OSV: ${{ runner.temp }}/osv-scanner
+          # Sur la branche principale : l'envoi précédent. Ailleurs : là où la branche l'a quittée.
+          AVANT: ${{ github.ref == 'refs/heads/main' && github.event.before || '' }}
+        run: |
+          avant="$AVANT"
+          git cat-file -e "$avant^{commit}" 2>/dev/null || avant="$(git merge-base origin/main HEAD)"
+          python3 scripts/composants.py --avant "$avant" --liste composants.csv
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: composants
+          path: composants.csv
+          retention-days: 90
+          if-no-files-found: ignore
+
+  # Un seul résultat à exiger avant d'accepter un envoi sur la branche principale.
+  tout:
+    name: Tout est vert
+    if: always()
+    needs: [rust, interfaces, scripts, composants]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo '${{ toJSON(needs.*.result) }}'
+          ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}

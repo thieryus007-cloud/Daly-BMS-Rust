@@ -11,3 +11,7 @@ crates/socle/interface/*.woff2 binary
 
 # Installés tels quels sur le Pi5.
 contrib/pare-feu/* text eol=lf
+
+# Lancés sur Linux par GitHub.
+.github/workflows/* text eol=lf
+scripts/composants.py text eol=lf
