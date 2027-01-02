@@ -25,7 +25,7 @@ pub fn phrase(raison: &str, soc_min: Option<f64>, soleil_min: Option<f64>, autre
         "batterie pleine" => "La batterie est pleine : le soleil en trop chauffe l’eau.",
         "conditions OK" => "Le soleil suffit : l’eau chauffe.",
         "créneau du plan" => "C’est le moment choisi par le plan.",
-        "chauffe garantie" => "Chauffe garantie : le soleil n’a pas suffi ces derniers jours, la batterie aide.",
+        "chauffe garantie" => "Le soleil n’a pas suffi ces derniers jours : la batterie aide à chauffer l’eau.",
         "réseau connecté" => "Réseau électrique connecté : la chauffe attend.",
         "données manquantes : mode conservé" => "Une mesure manque : dernier mode gardé.",
         r => return format!("{}{}", capitale(r), if r.ends_with(['.', '!', '?']) { "" } else { "." }),

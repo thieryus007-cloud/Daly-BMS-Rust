@@ -612,6 +612,27 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
 - Production bridée : la batterie peut céder jusqu'à (100 − `full_battery_soc_pct`) % de sa
   capacité avant que la décharge compte de nouveau.
 
+**Chauffe garantie** (`water_heater/garantie.rs`) : de l'eau chaude au moins tous les
+`garantie_jours` jours (2), même quand la batterie ne se remplit pas.
+- Une « vraie chauffe » est un jour où le LG a pris au moins 2 kWh (prise Tongou), ou une chauffe
+  garantie menée à son terme. Le soleil seul peut donc suffire : la garantie ne joue pas.
+- Sinon, LG en veille et règle qui le laisse en veille, une chauffe HEAT_PUMP à
+  `garantie_consigne_c` (45 °C) démarre entre `garantie_debut_h` (12 h) et `garantie_fin_h` (16 h).
+  Elle attend si le réseau est connecté, si le SOC est sous `garantie_soc_min_pct` + `garantie_batterie_pct`
+  (55 %), si la cuve est déjà à la consigne ou si le verrou de décharge est posé.
+- Pendant qu'elle dure, la coupure rapide et la descente pour décharge ne s'appliquent pas. Elle
+  s'arrête, vérifiée toutes les 30 s : consigne atteinte (LG sous 300 W pendant 10 min), part de
+  batterie prise (`garantie_batterie_pct` = 5 % de `batterie_capacite_kwh`, soit 3,3 kWh ; seule la part
+  du LG est comptée, toute la décharge si la prise du LG est muette), SOC sous `garantie_soc_min_pct`
+  (50 %), réseau connecté, ou 5 h. Sans chauffe du LG après 30 min, ou LG remis en veille à la
+  main : reportée au lendemain. Une seule par jour.
+- Suivi retenu sur `santuario/persist/chauffe_eau`, repris au démarrage (rien ne démarre avant) : une
+  chauffe en cours continue avec son compte d'énergie.
+- État : `/api/rules-status` → `water_heater.rule.garantie` (`etat` = `prevue`, `attend`, `en_cours` ou
+  `desactivee`, `prochaine`, `attente`, `en_cours`, dernier `bilan`), phrase `garantie` de
+  `santuario/em/water_heater/regle`, ligne « Chauffe garantie » de la carte Eau chaude.
+- `garantie_jours = 0` la désactive.
+
 **Flux du cycle** (toutes les 5 min) :
 1. `lg.get_state()` → mode actuel, température, consigne ; contrôle de la consigne (voir
    « Consigne : relecture et renvoi »)
@@ -674,7 +695,7 @@ programme `chauffe-eau-programme` actif) :
   évaluées (`rule_target`, `rule_reason`) pour comparaison.
 - État de la règle publié pour home-rules, retenu, à chaque changement seulement (aucun
   horodatage dans le message) : `santuario/em/water_heater/regle` = `{pilote, source, mode,
-  raison, regle_mode, regle_raison, plafond, retour, seuils}`, modes en 0 VACATION, 1 HEAT_PUMP,
+  raison, regle_mode, regle_raison, plafond, retour, seuils, garantie}`, modes en 0 VACATION, 1 HEAT_PUMP,
   2 TURBO ; `mode`/`raison` = cible appliquée depuis `source`, `regle_mode`/`regle_raison` =
   cible des règles (verrou compris), `plafond` = mode maximal du verrou (null sans verrou),
   `retour` = raison du retour aux règles (null sinon), `seuils` = seuils de la règle en service
@@ -685,18 +706,20 @@ programme `chauffe-eau-programme` actif) :
 **Seuils de la règle** (`seuils_pilote`, rechargeable à chaud ; en service : `automatismes`,
 programme `chauffe-eau-programme` actif) : les cinq seuils réglés par
 les curseurs du programme `chauffe-eau-programme` (`soc_min_pct`, `irradiance_min_wm2`,
-`temp_max_c`, `turbo_soc_enter_pct`, `turbo_soc_exit_pct`) :
+`temp_max_c`, `turbo_soc_enter_pct`, `turbo_soc_exit_pct`) et les quatre réglages de la chauffe
+garantie (`garantie_jours`, `garantie_consigne_c`, `garantie_batterie_pct`, `garantie_soc_min_pct`) :
 - `energy-manager` (défaut) : ceux du fichier de configuration ;
 - `automatismes` : ceux que le programme publie (bloc `Publication`, retenu, seulement quand
   ils changent) sur `santuario/em/water_heater/seuils` = `{soc_min_pct, irradiance_min_wm2,
-  temp_max_c, turbo_soc_enter_pct, turbo_soc_exit_pct}` ; ceux du fichier tant qu'aucun n'est
+  temp_max_c, turbo_soc_enter_pct, turbo_soc_exit_pct}`, plus les quatre `garantie_*`
+  (facultatifs : absents, ceux du fichier) ; ceux du fichier tant qu'aucun n'est
   reçu. Ils remplacent ceux du fichier dans la configuration en service, donc partout : règle
   (y compris le retour automatique quand la décision manque), état `regle`, `/api/rules-status`,
   ancrage « cuve à température cible » du poller LG. Les autres réglages restent ceux du
   fichier.
-- Document strict : un objet avec exactement ces cinq nombres, SOC et TURBO entre 0 et 100 %,
-  irradiance entre 0 et 1500 W/m², cuve entre 30 et 80 °C, `turbo_soc_exit_pct` ≤
-  `turbo_soc_enter_pct`. Document refusé : seuils en service inchangés, refus journalisé
+- Document strict : un objet avec les cinq premiers nombres et aucune clé inconnue, SOC et TURBO
+  entre 0 et 100 %, irradiance entre 0 et 1500 W/m², cuve entre 30 et 80 °C, `turbo_soc_exit_pct` ≤
+  `turbo_soc_enter_pct` ; garantie : 0 à 30 jours, 35 à 60 °C, 0 à 20 % de batterie, plancher 20 à 100 %. Document refusé : seuils en service inchangés, refus journalisé
   (`seuils de home-rules refusés (raison)`) et donné dans `water_heater.seuils.refus`. Document
   vide (retenu effacé) : seuils du fichier.
 - Le récepteur est créé avant la connexion MQTT : le document retenu n'est jamais manqué au
@@ -705,7 +728,7 @@ les curseurs du programme `chauffe-eau-programme` (`soc_min_pct`, `irradiance_mi
 - `/api/rules-status` → `water_heater.seuils` = `{pilote, source, recus, recus_ts, refus,
   fichier}` ; les seuils affichés par la carte (`soc_min_pct`…) sont ceux en service.
 
-**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`, `seuils_pilote="energy-manager"`
+**Config** : `soc_min_pct=90`, `irradiance_min_wm2=200`, `mode_change_min_secs=900`, `heat_pump_target_c=60`, `vacation_target_c=45`, `temp_set_delay_secs=15`, `keepalive_secs=25`, `temp_max_c=60`, `temp_max_hold_secs=600`, `turbo_soc_enter_pct=95`, `turbo_soc_exit_pct=92`, `turbo_target_c=60`, `discharge_block_w=50`, `discharge_lockout_secs=1800`, `start_grace_secs=300`, `start_grace_max_wh=40`, `full_battery_soc_pct=98`, `pilote="energy-manager"`, `decision_topic="santuario/home-rules/decision/lg:chauffe-eau"`, `decision_max_age_secs=180`, `seuils_pilote="energy-manager"`, `garantie_jours=2`, `garantie_consigne_c=45`, `garantie_batterie_pct=5`, `garantie_soc_min_pct=50`, `garantie_debut_h=12`, `garantie_fin_h=16`, `batterie_capacite_kwh=66.56`
 
 **Rechargement à chaud** : après modification de `/etc/daly-bms/config.toml`,
 `curl -s -X POST http://127.0.0.1:8081/api/v1/em/rules/reload -d '{"name":"water_heater"}'`
