@@ -670,6 +670,7 @@ rendre à l'identique pour acquitter.
 | `packs[].equilibrage`, `charge_autorisee`, `decharge_autorisee` | `D:/api/v1/bms/1/status#/Balancing`, `D:/api/v1/bms/1/status#/Io/AllowToCharge`, `D:/api/v1/bms/1/status#/Io/AllowToDischarge` |
 | `packs[].reste_bms_ah` | reste d'après le BMS ; montré quand il s'écarte du calcul |
 | `packs[].cellules_equilibrees` | numéros des cellules en équilibrage |
+| `reelle`, `packs[].reelle` | `HR:/api/v1/plan/prevision?passe_h=48#/batteries` : charge recomptée par le planificateur, `marge` en points ; `null` sans elle, si sa marge dépasse 15 points, ou après deux heures sans nouvelle |
 | `packs[].alertes` | `D:/api/v1/bms/1/status#/AlarmDetails`, `Level` ≥ 1 |
 | `packs[].ts` | `D:/api/v1/bms/1/status#/timestamp` ; `perimee` au-delà de 60 s |
 

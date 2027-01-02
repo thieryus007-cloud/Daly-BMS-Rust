@@ -55,6 +55,11 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
        de la semaine quand l'historique le permet.
      - Les charges pilotées suivent leur propre profil.
      - Celui du Shorai est corrigé par les degrés-heures prévus.
+   - **Batteries** (`[[packs]]`, `src/jauge.rs`). Charge réelle de chaque pack, entre deux bornes qui avancent avec les
+     ampères-heures et s'écartent avec le temps. Deux repères les resserrent : la pleine charge (cellule à 3,45 V, courant
+     presque nul, une demi-heure) et la marche de tension des cellules LFP au repos (3,29 → 3,32 V vers deux tiers de
+     charge, `marche_pct` mesuré pour chaque pack). Sur 461 pleines charges de mai à décembre 2026, le compte tombe à un
+     point près (médiane). Il ne remplace pas le SOC du SmartShunt dans le plan ni dans les règles.
    - **Pièces** (`[[pieces]]`, un capteur Matter chacune). La température suit le dehors et le
      soleil, lissés sur douze heures, avec un écart constant ; les trois nombres sont appris chaque
      nuit sur l'historique du capteur. La prévision part de la dernière mesure. Son erreur annoncée
@@ -160,7 +165,7 @@ avec les outils `prevision` et `plan_energie`.
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
-  sur `passe_h` heures (336 au plus), réel et prévision de la veille. `pieces` : température de
+  sur `passe_h` heures (336 au plus), réel et prévision de la veille. `batteries` : charge recomptée et affichée de chaque pack et de l'ensemble. `pieces` : température de
   chaque pièce heure par heure sur 24 h, marge, plus froid, plus chaud, erreur à 24 h et erreur de
   « comme hier ».
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,

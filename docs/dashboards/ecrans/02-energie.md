@@ -155,6 +155,10 @@ s'il s'écarte d'1 Ah du calcul ; puce « Équilibrage » s'il est en cours.
 - **Pied de carte** : « Fiche complète » vers `:8080/dashboard/bms/<id>` ; les réglages des BMS restent
   là-bas.
 
+- **Charge recomptée** (`reelle`) : l'affichage d'un BMS ou du SmartShunt dérive entre deux pleines charges. Quand la charge
+  recomptée s'en éloigne de plus de sa marge et trois points, la carte « La batterie » le dit en une phrase ; chaque pack porte
+  toujours la sienne.
+
 ---
 
 ## 6. Solaire (`/energie/solaire`)
