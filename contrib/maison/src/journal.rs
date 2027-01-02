@@ -146,6 +146,16 @@ pub fn declencheur(d: &Value, r: &Registre) -> Option<(&'static str, String)> {
         ("etat", _, "occupied") => ("footprints", format!("Plus personne : {lieu}.")),
         ("etat", _, "motion") => ("door-closed", format!("{nom} a bougé.")),
         ("etat", _, "disponible") => ("cloud-off", format!("{nom} {}.", if *v == true { "répond de nouveau" } else { "ne répond plus" })),
+        ("etat", _, cle @ ("smoke" | "co" | "leak" | "freeze")) => {
+            let (icone, quoi, fin) = match cle {
+                "smoke" => ("flame", "Fumée détectée", "Plus de fumée"),
+                "co" => ("flame", "Monoxyde de carbone détecté", "Plus de monoxyde de carbone"),
+                "leak" => ("droplets", "Fuite d’eau détectée", "Plus de fuite"),
+                _ => ("snowflake", "Gel détecté", "Plus de gel"),
+            };
+            (icone, format!("{} : {lieu}.", if *v == true { quoi } else { fin }))
+        }
+        ("etat", _, "testing") => ("flame", format!("{nom} : essai du détecteur.")),
         ("etat", _, "battery_low") => ("battery-low", format!("{nom} : pile faible.")),
         ("etat", _, "battery_pct") => ("battery-low", format!("{nom} : pile à {} %.", v.as_f64().map(entier)?)),
         ("etat", _, "soc_pct") => ("battery-low", format!("Batterie à {} %.", v.as_f64().map(entier)?)),

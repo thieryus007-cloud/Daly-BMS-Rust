@@ -9,7 +9,7 @@ export interface Entree { cle: string; genre: GenreEntree; id: string; nom: stri
 export const GENRE_DIT: Record<GenreEntree, string> = { action: 'Action', piece: 'Pièce', ecran: 'Écran', appareil: 'Appareil', automatisme: 'Automatisme', page: 'Page existante' };
 const RANG: GenreEntree[] = ['action', 'piece', 'ecran', 'appareil', 'automatisme', 'page'];
 const QUOI: Record<Genre, string> = {
-  lampe: 'Lampe', prise: 'Prise', presence: 'Présence', climat: 'Température', bouton: 'Bouton', mouvement: 'Mouvement', enceinte: 'Enceinte', clim: 'Climatiseur', eau: 'Chauffe-eau', batterie: 'Batterie', solaire: 'Chargeur solaire',
+  lampe: 'Lampe', prise: 'Prise', presence: 'Présence', climat: 'Température', fumee: 'Détecteur de fumée', fuite: 'Détecteur de fuite', air: 'Qualité de l’air', bouton: 'Bouton', mouvement: 'Mouvement', enceinte: 'Enceinte', clim: 'Climatiseur', eau: 'Chauffe-eau', batterie: 'Batterie', solaire: 'Chargeur solaire',
   energie: 'Énergie', acces: 'Accès', camera: 'Caméra',
 };
 /** Qui dit l'un trouve l'autre. */

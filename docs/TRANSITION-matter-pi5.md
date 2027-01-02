@@ -315,8 +315,8 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    - Écrit : `contrib/matter-gateway` (passerelle, unité systemd, utilisateur système,
      exemple de configuration, README) ; dans `daly-bms-server` : registre `matter.rs`, API
      `/api/v1/matter` (lecture et relais vers la passerelle), page `/dashboard/matter`
-     (onglets Lampes, Prises, Boutons, Présence, Température, Contacts, Serrures et Autres
-     s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes de style Home Assistant :
+     (onglets Lampes, Prises, Boutons, Présence, Température, Contacts ; Fumée, Fuites, Air,
+     Serrures et Autres s'il y en a, Mise en service, Réseau Matter, OTBR ; cartes de style Home Assistant :
      Tile, curseurs de luminosité et de couleur, interrupteur de prise, carte Entité pour la
      température ; un appareil à plusieurs types, comme le Thingy:53, a une carte dans
      chaque onglet concerné), section `[matter] gateway_url`. Un clic sur le nom ou l'état
@@ -328,9 +328,15 @@ Chaque étape : annoncer avant d'agir le résultat attendu, et ce que chaque iss
    - Historique : `daly-bms-server` (`matter_history.rs`) enregistre les messages MQTT
      `santuario/matter/node/<id>/state` et `…/event` dans SQLite, `matter-history.db` à côté
      de la base metrics-store (NVMe du Pi5 : `/mnt/nvme/daly-bms/`), 10 jours : états à
-     chaque changement (disponibilité, marche, présence, contact, serrure), mesures au plus
+     chaque changement (disponibilité, marche, présence, contact, serrure, fumée, monoxyde de carbone,
+     fuite, gel), mesures (dont CO₂ et PM2,5) au plus
      une par minute, appuis de bouton. Lecture : `GET /api/v1/matter/nodes/{id}/history?hours=`.
      Réglages facultatifs `[matter] history_db` (chemin) et `history_days`.
+   - Détecteurs (prêts, aucun appareil en service) : fumée et monoxyde de carbone (`Smoke CO
+     Alarm`), fuite et gel (`Water Leak`, `Water Freeze Detector`), pluie, qualité de l'air (CO₂, CO,
+     PM2,5). Champs publiés : `smoke`, `co`, `alarm_state`, `testing`, `device_fault`,
+     `end_of_life`, `battery_low`, `leak`, `freeze`, `rain`, `air_quality`, `co2_ppm`, `co_ppm`,
+     `pm25_ugm3`. Un essai du détecteur (`testing`) ne déclenche pas d'alarme dans l'application.
    - Tests : passerelle 27 tests réussis, clippy pedantic sans avertissement (copie
      `/mnt/nvme/pi5-home/matter-gw`) ; `daly-bms-server` 149 tests réussis (copie
      `/mnt/nvme/pi5-home/dmw-build`) ; page : `scripts/matter-page-bench`, 110 vérifications

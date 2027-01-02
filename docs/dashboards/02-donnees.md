@@ -86,6 +86,9 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 | `prise` | matter 3, 8, 21, 22, 23, 24, 25, 32, 33 ; tasmota:* ; shelly:1 | `plug` (matter:3 `washing-machine`, matter:21 `coffee`, matter:32 et 33 `cooking-pot`, matter:8 et 25 `refrigerator`) | « 47 W » | « Coupée » |
 | `presence` | matter 4, 9 à 17 ; radars | `footprints` | « Quelqu’un » | « Personne depuis 13:18 » |
 | `climat` | matter 20, 30, 31, 34, 35 | `thermometer` | « 14,8 °C · 70 % » | — |
+| `fumee` | détecteurs de fumée et de CO (à venir) | `flame` | « Fumée détectée depuis 14:02 » | « Rien à signaler » |
+| `fuite` | détecteurs de fuite et de gel (à venir) | `droplets` | « Fuite depuis 14:02 » | « Au sec » |
+| `air` | capteurs de qualité de l'air (à venir) | `wind` | « 1 234 ppm de CO₂ » | — |
 | `bouton` | matter 5, 27, 28, 29 | `disc-3` (matter:5 : `circle-dot`) | « Dernier geste 18:07 » | — |
 | `mouvement` | les 3 capteurs BLE | `door-closed` (`activity` pour E818) | « Bouge » | « Calme depuis 11:42 » |
 | `enceinte` | musique:enceinte | `music-2` | titre en cours | « En pause » |
@@ -99,7 +102,7 @@ Un libellé d'écran vient de ces tables, jamais de la valeur brute.
 
 Le genre amont (`/api/objets`) n'est pas repris tel quel : `matter:20` y est une lampe (son voyant),
 les Shorai un « climat », les capteurs BLE un « capteur ». La table ci-dessus fait foi ; un objet
-inconnu de la table prend `presence`, `lampe`, `prise`, `climat` ou `bouton` selon son genre amont,
+inconnu de la table prend `presence`, `lampe`, `prise`, `climat`, `fumee`, `fuite`, `air` ou `bouton` selon son genre amont,
 sinon `energie`.
 
 ### Climatisation
@@ -372,10 +375,11 @@ si `connected`. Sinon la plus basse des sondes extérieures des Shorai
 | Genre | Condition | Gravité | Titre | Détail | Actions |
 |---|---|---|---|---|---|
 | `alarme` | alarme non acquittée (active ou revenue), sans sommeil ni masquage | `critical` → critique, `warning` → haute | description de la règle | étiquettes lisibles, puis « revenue à la normale » si `active = false` | `acquitter`, `sommeil` |
+| `danger` | détecteur : `smoke`, `co` ou `leak` vrai (même s'il ne répond plus) ; `freeze` ; `device_fault` ou `end_of_life` | critique ; haute ; moyenne | « Fumée détectée », « Fuite d’eau détectée », « Gel détecté », « {appellation} : en panne » | « Cuisine, étage 3 · Sortez et appelez le 18 ou le 112. » | — |
 | `source` | source amont muette depuis 2 min | haute | « home-rules ne répond plus » | « Dernières valeurs connues : 18:42. » | — |
 | `pause` | automatisme en service mais `suspendu` ou en erreur ; automatisme `prioritaire` à l'arrêt ou en observation dont un objet n'est porté par aucun autre prioritaire en service ; unité Shorai avec `suspended = manual` | moyenne | « Chauffe-eau LG : automatisme en pause », « … en erreur » (nom coupé avant « : » ou « ( ») ; « Shorai-31 est en pause » | la raison amont ; « Il observe, sans commander. », « Il est à l’arrêt. », « Manuel, sans fin. » | `reprendre` pour une unité Shorai (`suspension` = `none`) et pour un automatisme de `[commandes] pausables` ; sinon aucune, le lien mène à la page de l'automatisme |
-| `injoignable` | objet déjà vu, tous ses points `disponible = false` depuis 15 min (2 h si l'appareil dort : `sleepy`, ou capteur Bluetooth) et moins de 7 jours ; ni intermittent, ni masqué | basse ; moyenne si protégé | « {appellation} ne répond plus » | « Étage 3, Salle de bain » (l'âge s'affiche à droite) | `normal` |
-| `pile` | `battery_pct` < 15 ou `battery_low` vrai | basse ; moyenne sous 5 % | « {appellation} : pile à 14 % » | « À remplacer dans les prochains jours. » | — |
+| `injoignable` | objet déjà vu, tous ses points `disponible = false` depuis 15 min (2 h si l'appareil dort : `sleepy`, ou capteur Bluetooth) et moins de 7 jours ; ni intermittent, ni masqué | basse ; moyenne si protégé ou détecteur (dont l'élément reste après 7 jours) | « {appellation} ne répond plus » | « Étage 3, Salle de bain » (l'âge s'affiche à droite) | `normal` |
+| `pile` | `battery_pct` < 15 ou `battery_low` vrai | basse ; moyenne sous 5 % ou pour un détecteur | « {appellation} : pile à 14 % » | « À remplacer dans les prochains jours. » | — |
 
 - **Appellation** : nom court, précédé du genre s'il n'est que celui de la pièce (« Présence Bain 3 »).
 - **Automatisme remplacé** : l'ancien reste `prioritaire` et à l'arrêt (`chauffe-eau-observation`,

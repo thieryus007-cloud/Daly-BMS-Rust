@@ -191,16 +191,16 @@ async fn livrer(m: Arc<Maison>, a: Appareil, message: Value) {
 
 async fn annoncer(m: &Arc<Maison>, dites: &mut HashMap<String, i64>) -> anyhow::Result<()> {
     let a = m.amonts();
-    let Some(r) = a_traiter::critique(&a).then(|| registre::construire(&a, &m.config)).flatten() else { return Ok(()) };
+    let Some(r) = a_traiter::annonce(&a).then(|| registre::construire(&a, &m.config)).flatten() else { return Ok(()) };
     for c in a_traiter::critiques(&a, &r) {
         if dites.get(&c.cle) == Some(&c.depuis) || !a_annoncer(m, c.cle.clone(), c.depuis).await? {
             continue;
         }
         dites.insert(c.cle.clone(), c.depuis);
         let l = appareils(m, None).await?;
-        tracing::info!("alarme critique annoncée à {} appareil(s)", l.len());
+        tracing::info!("{} : annonce à {} appareil(s)", c.entete, l.len());
         let corps: Vec<&str> = [c.titre.as_str(), &c.detail].into_iter().filter(|x| !x.is_empty()).collect();
-        let message = json!({"titre": "Alarme critique", "corps": corps.join(" · ").chars().take(300).collect::<String>(), "chemin": "/alarmes", "marque": c.cle});
+        let message = json!({"titre": c.entete, "corps": corps.join(" · ").chars().take(300).collect::<String>(), "chemin": c.chemin, "marque": c.cle});
         for x in l {
             tokio::spawn(livrer(m.clone(), x, message.clone()));
         }

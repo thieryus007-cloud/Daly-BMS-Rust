@@ -25,7 +25,7 @@ const node = (id, label, kind, values, extra = {}) => ({
 function reset() {
   posts.length = 0;
   state = {
-    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 9, available: 8, control_enabled: true, control_allow: [1, 3, 9], control_auto: [], fabric_label: 'Pi5', otbr: 4,
+    gateway: { status: 'online', status_at: null, stats: { version: '0.1.0', started_at: now() - 3600, uptime_s: 3600, nodes: 13, available: 12, control_enabled: true, control_allow: [1, 3, 9], control_auto: [], fabric_label: 'Pi5', otbr: 4,
       ble: { enabled: true, adapter: 'hci1' }, commissioning: null, at: now() } },
     nodes: [
       node(1, 'Lampe salon', 'light', { on: true, onoff_ep: 1, level: 127, brightness_pct: 50, level_ep: 1, color_temp_mireds: 370, color_temp_k: 2703, ct_min_mireds: 250, ct_max_mireds: 454,
@@ -51,6 +51,10 @@ function reset() {
       // Molette IKEA BILRESA (produit 0x8000) : 9 touches, 3 canaux.
       node(10, 'Molette salon', 'switch', { switches: Array.from({ length: 9 }, (_, i) => ({ ep: i + 1, positions: 2, position: 0 })), battery_pct: 74 },
         { vendor_id: 0x117C, product_id: 0x8000, sleepy: true, thread: thread('sleepy_end_device', 0x1c03, '00000000000000ba', [neighbor('00000000000000a1', 0x1c00, false)]) }),
+      // Détecteurs : fumée et monoxyde de carbone, fuite, qualité de l'air (avec sa température).
+      node(21, 'Fumée cuisine', 'alarm', { smoke: false, co: true, testing: false, device_fault: false, end_of_life: false, alarm_state: 'co', co_ppm: 84.5, battery_pct: 96 }, { sleepy: true }),
+      node(22, 'Fuite lave-linge', 'leak', { leak: false, battery_pct: 88 }, { sleepy: true }),
+      node(23, 'Air chambre', 'air', { air_quality: 'moderate', co2_ppm: 1234, pm25_ugm3: 7.3, temperature_c: 23.4, humidity_pct: 48 }, { kinds: ['air', 'climate'] }),
     ],
     otbr: [
       { name: 'otbr-1', host: '192.0.2.12', location: 'RDC', checked_at: now() - 5, last_ok: now() - 7200, online: false, error: 'pas de réponse en 5 s' },
@@ -176,7 +180,7 @@ http.createServer(async (req, res) => {
       Object.assign(steps[i], { state: to, detail: detail ?? steps[i].detail, from: steps[i].from ?? t, to: to === 'running' ? null : t });
       publish({ running: to === 'running', step: id, message: LABELS[id], ...extra });
     };
-    const id = Math.max(...state.nodes.map(n => n.node_id)) + 1;
+    let id = 1; while (state.nodes.some(n => n.node_id === id)) id++;
     const finish = () => {
       state.nodes.push(node(id, b.label || `Nœud ${id}`, ble ? 'plug' : 'light', ble ? { on: false, onoff_ep: 1 } : { on: false, onoff_ep: 1, level: 254, brightness_pct: 100, level_ep: 1 },
         { control: true, vendor_id: 0xFFF1, product_id: 0x8010 }));

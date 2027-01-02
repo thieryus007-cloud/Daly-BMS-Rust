@@ -24,9 +24,9 @@ use tracing::{info, warn};
 use crate::matter::PREFIX;
 
 /// États enregistrés à chaque changement.
-const STATES: [&str; 5] = ["available", "on", "occupied", "contact_closed", "lock_state"];
+const STATES: [&str; 9] = ["available", "on", "occupied", "contact_closed", "lock_state", "smoke", "co", "leak", "freeze"];
 /// Mesures enregistrées au plus une fois par minute.
-const MEASURES: [&str; 6] = ["brightness_pct", "temperature_c", "humidity_pct", "pressure_hpa", "illuminance_lx", "power_w"];
+const MEASURES: [&str; 8] = ["brightness_pct", "temperature_c", "humidity_pct", "pressure_hpa", "illuminance_lx", "power_w", "co2_ppm", "pm25_ugm3"];
 const MEASURE_INTERVAL_MS: i64 = 60_000;
 /// Appui de bouton (texte JSON : touche, événement, nombre d'appuis).
 const PRESS: &str = "press";
@@ -51,7 +51,7 @@ fn extract(state: &Value) -> Vec<(&'static str, HVal)> {
         out.push(("available", num(b)));
     }
     let Some(v) = state.get("values").filter(|v| v.is_object()) else { return out };
-    for f in ["on", "occupied", "contact_closed"] {
+    for f in ["on", "occupied", "contact_closed", "smoke", "co", "leak", "freeze"] {
         if let Some(b) = v.get(f).and_then(Value::as_bool) {
             out.push((f, num(b)));
         }
@@ -377,6 +377,14 @@ mod tests {
         assert_eq!(q["series"]["available"]["points"], json!([[t0, 1.0], [t0 + 3000, 0.0]]));
         let q = query(tmp.path(), 7, t0, t0 + 10_000).unwrap();
         assert_eq!(q["series"]["lock_state"]["points"], json!([[t0 + 4000, "locked"]]));
+
+        // Détecteurs : l'alarme et sa fin ; une mesure de CO₂.
+        r.on_state(9, &state(true, json!({ "smoke": false, "testing": true })), t0).unwrap();
+        r.on_state(9, &state(true, json!({ "smoke": true, "co2_ppm": 900.0 })), t0 + 1000).unwrap();
+        let q = query(tmp.path(), 9, t0 - 1, t0 + 10_000).unwrap();
+        assert_eq!(q["series"]["smoke"]["points"], json!([[t0, 0.0], [t0 + 1000, 1.0]]));
+        assert_eq!(q["series"]["co2_ppm"]["points"], json!([[t0 + 1000, 900.0]]));
+        assert!(q["series"].get("testing").is_none());
 
         // Valeur avant la fenêtre : « start ».
         let q = query(tmp.path(), 2, t0 + 2500, t0 + 10_000).unwrap();

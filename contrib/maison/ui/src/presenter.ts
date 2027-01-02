@@ -18,11 +18,12 @@ export const estDate = (o: Objet) => !/^(tasmota|shelly):/.test(o.id);
 /** Points lus par genre ; le premier qui existe dit la qualité de la tuile. */
 export const LUS: Record<Genre, string[]> = {
   lampe: ['on', 'brightness_pct', 'color_temp_k', 'color_mode', 'hue_deg', 'saturation_pct'], prise: ['on', 'relais', 'power_w'], presence: ['occupied', 'people'], climat: ['temperature_c', 'humidity_pct'],
+  fumee: ['smoke', 'co', 'testing', 'device_fault', 'end_of_life'], fuite: ['leak', 'freeze', 'rain'], air: ['co2_ppm', 'pm25_ugm3', 'air_quality'],
   bouton: ['battery_pct'], mouvement: ['motion'], enceinte: ['lecture', 'titre', 'etat'], clim: ['power', 'mode', 'target_temp'], eau: ['temp_c', 'power_w'], batterie: ['soc_pct'],
   solaire: ['power_w', 'pv_w', 'irradiance_wm2'], energie: ['maison_w', 'power_w', 'source'], acces: [], camera: [],
 };
 const ICONES: Record<Genre, string> = {
-  lampe: 'lightbulb', prise: 'plug', presence: 'footprints', climat: 'thermometer', bouton: 'disc-3', mouvement: 'door-closed', enceinte: 'music-2', clim: 'power', eau: 'droplets',
+  lampe: 'lightbulb', prise: 'plug', presence: 'footprints', climat: 'thermometer', fumee: 'flame', fuite: 'droplets', air: 'wind', bouton: 'disc-3', mouvement: 'door-closed', enceinte: 'music-2', clim: 'power', eau: 'droplets',
   batterie: 'battery-charging', solaire: 'sun', energie: 'zap', acces: 'lock', camera: 'cctv',
 };
 /** Appareils qui ont leur propre icône (02-donnees.md § 2). */
@@ -72,6 +73,13 @@ function etatDe(o: Objet, lire: Lire, p: Valeur, maintenant: number): Etat {
     case 'presence': return p.v ? { classes: MARCHE, etat: (n('people') ?? 0) > 1 ? `${n('people')} personnes` : 'Quelqu’un' } : { etat: `Personne depuis ${heure(p.ts, maintenant)}` };
     case 'mouvement': return p.v ? { classes: MARCHE, etat: 'Bouge' } : { etat: `Calme depuis ${heure(p.ts, maintenant)}` };
     case 'climat': return { etat: [temperature(n('temperature_c')), n('humidity_pct') === null ? '' : pourcent(n('humidity_pct'))].filter(Boolean).join(' · ') };
+    case 'fumee': {
+      const [feu, co] = [lire('smoke')?.v === true, lire('co')?.v === true];
+      if (feu || co) return { classes: 'echec', etat: `${feu ? 'Fumée détectée' : 'Monoxyde de carbone détecté'} depuis ${heure((feu ? lire('smoke') : lire('co'))!.ts, maintenant)}` };
+      return { etat: lire('testing')?.v === true ? 'Essai en cours' : lire('device_fault')?.v === true ? 'En panne' : lire('end_of_life')?.v === true ? 'À remplacer' : 'Rien à signaler' };
+    }
+    case 'fuite': return lire('leak')?.v === true ? { classes: 'echec', etat: `Fuite depuis ${heure(lire('leak')!.ts, maintenant)}` } : lire('freeze')?.v === true ? { classes: 'echec', etat: 'Gel détecté' } : { etat: lire('rain')?.v === true ? 'Il pleut' : 'Au sec' };
+    case 'air': return { etat: [n('co2_ppm') === null ? '' : `${nombre(n('co2_ppm')!)}\u00a0ppm de CO₂`, n('co2_ppm') === null && n('pm25_ugm3') !== null ? `${nombre(n('pm25_ugm3')!)}\u00a0µg/m³ de particules` : ''].filter(Boolean).join(' · ') || ABSENT };
     case 'bouton': return { etat: `Pile ${pourcent(n('battery_pct'))}` };
     case 'enceinte': {
       const e = lire('etat')?.v, t = lire('titre')?.v;

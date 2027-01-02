@@ -27,7 +27,7 @@ export default function Securite() {
   return chemin.startsWith('/securite/journal') ? <JournalMaison r={r} /> : <Ecran r={r} s={s} />;
 }
 
-const REGARDES = ['presence', 'mouvement', 'acces', 'camera'];
+const REGARDES = ['fumee', 'fuite', 'presence', 'mouvement', 'acces', 'camera'];
 function Ecran({ r, s }: { r: Registre; s: Synthese }) {
   const maintenant = useMaintenant(10000), l = useMemo(() => presences(r), [r]), lire = useValeurs(l.map((p) => `${p.id}/occupied`)), froid = r.objets.filter((o) => o.protege);
   const vivants = l.map((p) => ({ ...p, v: lire(`${p.id}/occupied`) })).filter((p) => p.v?.d && p.v.q !== 'perimee'), ici = vivants.filter((p) => p.v!.v === true).map((p) => p.nom);
@@ -39,6 +39,7 @@ function Ecran({ r, s }: { r: Registre; s: Synthese }) {
         <div className="g-12 pile"><Cameras ordre={1} /></div>
         <div className="g-7 pile"><Passages l={l} /></div>
         <div className="g-5 pile">
+          <Detecteurs r={r} />
           <Portes r={r} />
           {montrerNuit(maintenant) && <Nuit l={l} />}
           {froid.length > 0 && <Carte titre="Toujours alimentés" ordre={5}><div className="froids">{froid.map((o) => <Froid key={o.id} o={o} alarme={s.a_traiter.some((e) => e.objet === o.id)} />)}</div></Carte>}
@@ -69,6 +70,13 @@ function Semaine({ l }: { l: Capteurs }) {
         : <Bandes libelle="Passages sur 7 jours" maintenant={maintenant} lignes={Array.from({ length: 7 }, (_, i) => { const a = minuit(minute, -i), b = minuit(minute, 1 - i), m = moments(v, a, Math.min(b, maintenant)); return { nom: i ? jourCourt(a) : 'Aujourd’hui', debut: a, fin: b, moments: m, bout: compter(m.length) }; })} />}
     </>
   );
+}
+
+/** Fumée, monoxyde de carbone, fuite d'eau : la carte n'existe que s'il y a un détecteur. */
+function Detecteurs({ r }: { r: Registre }) {
+  const l = r.objets.filter((o) => (o.genre === 'fumee' || o.genre === 'fuite') && !o.masque);
+  if (!l.length) return null;
+  return <Carte titre="Fumée et fuites" plate ordre={3}><div className="tuiles deux">{l.map((o) => <Tuile key={o.id} objet={o.id} />)}</div><p className="petit att">Ils sonnent seuls, même si le Pi5 est arrêté. Essayez-les une fois par mois.</p></Carte>;
 }
 
 /** Boîtier du garage : ce qu'il dit de lui, jamais la position d'une porte. */

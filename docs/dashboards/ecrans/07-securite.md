@@ -23,8 +23,8 @@ Cet écran informe. Il n'est pas un système d'alarme : pas d'armement, pas de c
 | présence en cours | « Rien à signaler. Quelqu’un en cuisine 3. » |
 | sinon | « Rien à signaler. Dernier passage à 13:18, cuisine 3. » |
 
-Éléments de cet écran : froid (`matter:8`, `matter:25`), capteurs de présence, de porte et d'accès,
-caméras.
+Éléments de cet écran : dangers (fumée, monoxyde de carbone, fuite, gel), froid (`matter:8`,
+`matter:25`), détecteurs, capteurs de présence, de porte et d'accès, caméras.
 
 ---
 
@@ -34,6 +34,7 @@ caméras.
 |---|---|---|---|
 | Caméras | gauche (7) | 1 | 9 |
 | Passages | droite (5) ; avant le lot 9, gauche (7) | 2 | 5 |
+| Fumée et fuites (dès qu'un détecteur existe) | droite | 3 | 5 |
 | Portes et accès | droite | 3 | 5 |
 | Cette nuit | droite | 4 | 5 |
 | Toujours alimentés | droite | 5 | 5 |
@@ -66,6 +67,16 @@ Avant le lot 9, la carte Caméras n'existe pas : aucun cadre vide, aucun « bien
 
 Aucune commande de porte tant que le préalable de `05-cameras-portier.md` § 6 n'est pas rempli
 (`acces.commande` faux). Ensuite : `Verrou` (04 § 4), jamais un simple bouton.
+
+### Fumée et fuites
+
+Une tuile par détecteur (genres `fumee` et `fuite`) : « Rien à signaler », « Au sec », « Fumée détectée
+depuis 14:02 ». La carte n'existe pas sans détecteur. Sous les tuiles : les détecteurs sonnent seuls,
+même si le réseau ou le Pi5 est arrêté ; l'application ajoute le message et l'affichage, elle ne
+remplace pas la sirène. Un danger passe devant tout le reste dans « À traiter » et part en notification
+« Danger » vers cet écran ; le bouton d'essai du détecteur envoie une notification « Essai » par le même
+chemin, sans rien ajouter à « À traiter » ; une pile faible, une panne ou un détecteur muet restent signalés sans limite
+de durée.
 
 ---
 

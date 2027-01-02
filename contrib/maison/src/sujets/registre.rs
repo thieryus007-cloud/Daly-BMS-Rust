@@ -58,7 +58,7 @@ pub struct PointDef {
     pub historique: Option<&'static str>,
 }
 
-const GENRES: &[&str] = &["lampe", "prise", "presence", "climat", "bouton", "mouvement", "enceinte", "clim", "eau", "batterie", "solaire", "energie", "acces", "camera"];
+const GENRES: &[&str] = &["lampe", "prise", "presence", "climat", "fumee", "fuite", "air", "bouton", "mouvement", "enceinte", "clim", "eau", "batterie", "solaire", "energie", "acces", "camera"];
 
 /// Genre d'écran : configuration, puis famille de l'objet, puis genre de home-rules.
 fn genre(id: &str, amont: &str, c: &Config) -> String {

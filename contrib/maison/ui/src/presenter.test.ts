@@ -23,6 +23,14 @@ test('chaque genre dit son état en deux mots', () => {
   expect(vu(objet('presence'), { occupied: true })).toBe('marche | footprints | Quelqu’un | ');
   expect(vu(objet('mouvement'), { motion: false })).toBe(' | door-closed | Calme depuis 13:18 | ');
   expect(vu(objet('climat'), { temperature_c: 14.84, humidity_pct: 70 })).toBe(' | thermometer | 14,8 °C · 70 % | ');
+  expect(vu(objet('fumee'), { smoke: false, co: false, testing: false })).toBe(' | flame | Rien à signaler | ');
+  expect(vu(objet('fumee'), { smoke: true, co: false })).toMatch(/^echec \| flame \| Fumée détectée depuis /);
+  expect(vu(objet('fumee'), { smoke: false, co: true })).toMatch(/Monoxyde de carbone détecté depuis /);
+  expect(vu(objet('fumee'), { smoke: false, testing: true })).toBe(' | flame | Essai en cours | ');
+  expect(vu(objet('fumee'), { smoke: false, device_fault: true })).toBe(' | flame | En panne | ');
+  expect(vu(objet('fuite'), { leak: false })).toBe(' | droplets | Au sec | ');
+  expect(vu(objet('fuite'), { leak: true })).toMatch(/^echec \| droplets \| Fuite depuis /);
+  expect(vu(objet('air'), { co2_ppm: 1234, pm25_ugm3: 7.3 })).toBe(' | wind | 1 234 ppm de CO₂ | ');
   expect(vu(objet('clim'), { power: true, mode: 'heat', target_temp: 20 })).toBe('marche | flame | Chauffe · 20 °C | --m-chaud');
   expect(vu(objet('clim'), { power: true, mode: 'fan_only', target_temp: 20 })).toBe('marche | fan | Ventile | --s-proc-marche');
   expect(vu(objet('clim'), { power: false, mode: 'off' })).toBe(' | power | Arrêtée | ');

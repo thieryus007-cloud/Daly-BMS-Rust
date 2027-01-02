@@ -39,7 +39,7 @@ export type Sujet = keyof Sujets;
 export interface Valeur { v: number | string | boolean | null; q: Qualite; ts: Instant; d: boolean }
 
 export type Genre =
-  | 'lampe' | 'prise' | 'presence' | 'climat' | 'bouton' | 'mouvement' | 'enceinte'
+  | 'lampe' | 'prise' | 'presence' | 'climat' | 'fumee' | 'fuite' | 'air' | 'bouton' | 'mouvement' | 'enceinte'
   | 'clim' | 'eau' | 'batterie' | 'solaire' | 'energie' | 'acces' | 'camera';
 
 export interface Registre { etages: Etage[]; zones: Zone[]; objets: Objet[] }
@@ -99,7 +99,7 @@ export interface Energie {
 
 export interface ATraiter {
   id: string;                 // stable : « alarme:<regle>:<instance> », « pile:matter:16 »…
-  genre: 'alarme' | 'injoignable' | 'pause' | 'pile' | 'source';
+  genre: 'alarme' | 'danger' | 'injoignable' | 'pause' | 'pile' | 'source'; // danger : un détecteur de fumée, de CO ou de fuite
   gravite: 'critique' | 'haute' | 'moyenne' | 'basse';
   titre: string; detail: string; depuis: Instant;
   lien: string | null;        // route de l'interface

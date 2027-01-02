@@ -44,13 +44,13 @@ await page.goto(BASE + '/dashboard/matter', { waitUntil: 'domcontentloaded' });
 await waitFor(() => document.querySelectorAll('.mt-card[data-node]').length >= 12, 'cartes');
 
 console.log('— Onglets et compteurs');
-ok((await page.$$('.mt-card[data-node]')).length === 13, '13 cartes : 9 appareils à un type + 4 pour le multicapteur');
+ok((await page.$$('.mt-card[data-node]')).length === 17, '17 cartes : 11 appareils à un type, 4 pour le multicapteur, 2 pour le capteur d’air');
 ok(await page.$eval('.mt-tab[data-tab="light"]', e => e.classList.contains('active')), 'onglet Lampes actif par défaut');
 ok((await txt('[data-cnt="light"]')) === '(3)', 'compteur Lampes (3)');
 ok((await txt('[data-cnt="plug"]')).includes('1 ✕'), 'compteur Prises signale 1 hors ligne');
 ok(await page.$eval('.mt-tab[data-tab="lock"]', e => e.hidden), 'onglet Serrures masqué sans serrure');
 ok((await txt('[data-cnt="otbr"]')) === '(3/4)', 'compteur OTBR (3/4)');
-ok((await txt('#mt-count')).includes('9/10'), 'en-tête : 9/10 appareils en ligne');
+ok((await txt('#mt-count')).includes('12/13'), 'en-tête : 12/13 appareils en ligne');
 ok((await page.$$eval('.mt-card[data-node="9"]', cs => cs.map(c => c.dataset.kind).sort().join(','))) === 'climate,light,occupancy,switch',
   'multicapteur : une carte Lampe, Bouton, Présence et Température');
 await page.screenshot({ path: `${SHOTS}/01-lampes.png`, fullPage: true });
@@ -130,6 +130,12 @@ ok((await txt(`${card(6)} .rows`)).includes('46 %'), 'humidité affichée');
 ok((await txt(`${card(9, 'climate')} [data-temp]`)) === '17,8', 'multicapteur : température');
 ok(!(await txt(`${card(9, 'climate')} .rows`)).includes('Luminosité'), 'multicapteur : luminosité pas répétée dans la carte température');
 await page.screenshot({ path: `${SHOTS}/05-temperature.png`, fullPage: true });
+await tab('alarm');
+ok((await state(21)) === 'Monoxyde de carbone détecté' && (await txt(`${card(21)} .rows`)).includes('84,5 ppm'), 'détecteur : monoxyde de carbone et sa mesure');
+await page.screenshot({ path: `${SHOTS}/05b-detecteurs.png`, fullPage: true });
+await tab('leak'); ok((await state(22)) === 'Au sec', 'détecteur de fuite : au sec');
+await tab('air'); ok((await state(23, 'air')) === '1 234 ppm de CO₂'.replace(' ', '\u202f') || /^1.234 ppm de CO₂$/.test(await state(23, 'air')), 'air : CO₂ en ppm');
+ok(/Moyenne[\s\S]*7,3 µg/.test(await txt(`${card(23, 'air')} .rows`)), 'air : qualité et particules');
 await tab('contact');
 ok((await state(7)) === 'Ouvert', 'porte ouverte');
 

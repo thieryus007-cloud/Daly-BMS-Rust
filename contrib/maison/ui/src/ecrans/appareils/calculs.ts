@@ -3,7 +3,7 @@ import { LUS } from '../../presenter';
 import type { Genre, Objet, Registre, Valeur, Zone } from '../../types';
 
 export const GENRES: Record<Genre, string> = {
-  lampe: 'Lampes', prise: 'Prises', presence: 'Présence', climat: 'Température', bouton: 'Boutons', mouvement: 'Mouvement', enceinte: 'Enceintes', clim: 'Climatiseurs', eau: 'Eau chaude',
+  lampe: 'Lampes', prise: 'Prises', presence: 'Présence', climat: 'Température', fumee: 'Fumée', fuite: 'Fuites', air: 'Qualité de l’air', bouton: 'Boutons', mouvement: 'Mouvement', enceinte: 'Enceintes', clim: 'Climatiseurs', eau: 'Eau chaude',
   batterie: 'Batteries', solaire: 'Solaire', energie: 'Énergie', acces: 'Accès', camera: 'Caméras',
 };
 export type Vue = 'tous' | 'injoignables' | 'piles' | 'masques';

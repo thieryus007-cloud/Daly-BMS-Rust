@@ -51,6 +51,9 @@ fn appellation(o: &Objet, r: &Registre) -> String {
         "presence" => "Présence",
         "climat" => "Capteur",
         "mouvement" => "Porte",
+        "fumee" => "Fumée",
+        "fuite" => "Fuite",
+        "air" => "Air",
         _ => "",
     };
     if de_zone && !genre.is_empty() { format!("{genre} {}", o.court) } else { o.court.clone() }
@@ -70,10 +73,39 @@ fn a_voir(x: &Value) -> bool {
     x["acquittee"] != true && x["sommeil"].is_null() && x["masquee_par"].is_null()
 }
 
+/// Ce que dit un détecteur : point, gravité, titre, conduite à tenir.
+const DANGERS: &[(&str, &str, &str, &str)] = &[
+    ("smoke", "critique", "Fumée détectée", "Sortez et appelez le 18 ou le 112."),
+    ("co", "critique", "Monoxyde de carbone détecté", "Ouvrez, sortez et appelez le 18 ou le 112."),
+    ("leak", "critique", "Fuite d’eau détectée", "Fermez l’arrivée d’eau."),
+    ("freeze", "haute", "Gel détecté", "Une canalisation peut geler."),
+    // Bouton « Essai » du détecteur : annoncé comme une alarme, rien à traiter.
+    ("testing", "essai", "Essai du détecteur", "Il arrive bien jusqu’à vous."),
+];
+/// Détecteurs en alarme. Un détecteur qui ne répond plus reste en alarme : le feu a pu le faire taire.
+fn dangers(a: &Amonts) -> impl Iterator<Item = (&str, i64, &'static (&'static str, &'static str, &'static str, &'static str))> {
+    a.liste("valeurs", "/valeurs").iter().filter(|v| v["valeur"] == true).filter_map(|v| {
+        let (objet, cle) = texte(v, "point").rsplit_once('/')?;
+        Some((objet, v["ts"].as_i64().unwrap_or(0), DANGERS.iter().find(|d| d.0 == cle)?))
+    })
+}
+/// « Cuisine, étage 3 · Sortez… » ; un détecteur inconnu du registre garde son identifiant.
+fn situer(objet: &str, conduite: &str, r: &Registre) -> String {
+    let ou = r.objets.iter().find(|o| o.id == objet).map_or_else(|| objet.to_string(), |o| {
+        let l = lieu(o, r);
+        if l.is_empty() { o.court.clone() } else { l }
+    });
+    format!("{ou} · {conduite}")
+}
+
 /// Alarme critique en cours, pour les notifications.
 #[derive(Debug, PartialEq)]
 pub struct Critique {
     pub cle: String,
+    /// Titre de la notification.
+    pub entete: &'static str,
+    /// Écran ouvert par la notification.
+    pub chemin: &'static str,
     pub depuis: i64,
     pub titre: String,
     pub detail: String,
@@ -82,13 +114,28 @@ fn en_cours(a: &Amonts) -> impl Iterator<Item = &Value> {
     a.liste("alertes", "/alarmes").iter().filter(|x| a_voir(x) && x["active"] == true && alarmes::gravite(texte(x, "severite")) == "critique")
 }
 pub fn critique(a: &Amonts) -> bool {
-    en_cours(a).next().is_some()
+    en_cours(a).next().is_some() || dangers(a).any(|(_, _, d)| d.1 == "critique")
+}
+/// Quelque chose à annoncer : une alarme critique ou l'essai d'un détecteur.
+pub fn annonce(a: &Amonts) -> bool {
+    critique(a) || dangers(a).any(|(_, _, d)| d.1 == "essai")
 }
 pub fn critiques(a: &Amonts, r: &Registre) -> Vec<Critique> {
-    en_cours(a).map(|x| {
+    let detecteurs = dangers(a).filter(|(_, _, d)| matches!(d.1, "critique" | "essai")).map(|(o, depuis, d)| Critique {
+        entete: if d.1 == "essai" { "Essai" } else { "Danger" },
+        cle: format!("danger:{o}:{}", d.0), chemin: "/securite", depuis, titre: d.2.into(), detail: situer(o, d.3, r),
+    });
+    detecteurs.chain(en_cours(a).map(|x| {
         let detail: Vec<String> = [alarmes::sujet(x, r), alarmes::mesure(a, x).unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
-        Critique { cle: format!("{}:{}", texte(x, "regle"), texte(x, "instance")), depuis: x["depuis_ms"].as_i64().unwrap_or(0), titre: texte(x, "description").into(), detail: detail.join(" · ") }
-    }).collect()
+        Critique { entete: "Alarme critique", chemin: "/alarmes", cle: format!("{}:{}", texte(x, "regle"), texte(x, "instance")), depuis: x["depuis_ms"].as_i64().unwrap_or(0), titre: texte(x, "description").into(), detail: detail.join(" · ") }
+    })).collect()
+}
+
+fn des_dangers<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
+    dangers(a).filter(|(_, _, d)| d.1 != "essai").map(move |(o, depuis, d)| Element {
+        depuis: (depuis > 0).then_some(depuis), objet: Some(o.to_string()),
+        ..element(format!("danger:{o}:{}", d.0), "danger", d.1, d.2.into(), situer(o, d.3, r))
+    })
 }
 
 fn des_alarmes<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
@@ -142,6 +189,11 @@ fn des_automatismes(a: &Amonts, c: &Config) -> Vec<Element> {
     r
 }
 
+/// Un détecteur de fumée ou de fuite qui ne marche plus compte plus qu'un capteur ordinaire.
+fn detecteur(o: &Objet) -> bool {
+    matches!(o.genre.as_str(), "fumee" | "fuite")
+}
+
 fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<Element> {
     let absents = memoire::absents(a.liste("valeurs", "/valeurs"));
     let dort = |id: &str| id.starts_with("ble:") || a.liste("matter", "/nodes").iter().any(|n| n["sleepy"] == true && id.strip_prefix("matter:") == Some(n["node_id"].to_string().as_str()));
@@ -155,16 +207,21 @@ fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<E
         if let Some(dernier) = absents.get(o.id.as_str()) {
             let depuis = a.memoire.absent_depuis(&o.id).unwrap_or(*dernier);
             let attente = if dort(&o.id) { 120 } else { 15 } * MINUTE;
-            if !o.intermittent && (attente..7 * JOUR).contains(&(maintenant - depuis)) {
-                let gravite = if o.protege { "moyenne" } else { "basse" };
+            if !o.intermittent && (attente..if detecteur(o) { i64::MAX } else { 7 * JOUR }).contains(&(maintenant - depuis)) {
+                let gravite = if o.protege || detecteur(o) { "moyenne" } else { "basse" };
                 l.push(poser(Element { depuis: Some(depuis), actions: vec!["normal"], ..element(format!("injoignable:{}", o.id), "injoignable", gravite, format!("{} ne répond plus", appellation(o, r)), lieu(o, r)) }));
             }
             continue;
         }
+        for (cle, quoi, detail) in [("device_fault", "en panne", "Ce détecteur ne protège plus."), ("end_of_life", "à remplacer", "Ce détecteur arrive en fin de vie.")] {
+            if vrai(p, &o.id, cle) == Some(true) {
+                l.push(poser(element(format!("{cle}:{}", o.id), "danger", "moyenne", format!("{} : {quoi}", appellation(o, r)), detail.into())));
+            }
+        }
         let pile = nombre(p, &o.id, "battery_pct").or_else(|| nombre(p, &o.id, "battery"));
         if pile.is_some_and(|x| x < 15.0) || vrai(p, &o.id, "battery_low") == Some(true) {
             let titre = pile.map_or_else(|| format!("{} : pile faible", appellation(o, r)), |x| format!("{} : pile à {} %", appellation(o, r), entier(x)));
-            l.push(poser(element(format!("pile:{}", o.id), "pile", if pile.is_some_and(|x| x < 5.0) { "moyenne" } else { "basse" }, titre, "À remplacer dans les prochains jours.".into())));
+            l.push(poser(element(format!("pile:{}", o.id), "pile", if detecteur(o) || pile.is_some_and(|x| x < 5.0) { "moyenne" } else { "basse" }, titre, "À remplacer dans les prochains jours.".into())));
         }
     }
     l
@@ -172,7 +229,7 @@ fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<E
 
 /// Liste triée : gravité, puis le plus récent.
 pub fn construire(a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant: i64) -> Vec<Element> {
-    let mut l: Vec<Element> = des_alarmes(a, r).chain(des_sources(a, maintenant)).collect();
+    let mut l: Vec<Element> = des_dangers(a, r).chain(des_alarmes(a, r)).chain(des_sources(a, maintenant)).collect();
     // Tout le reste passe par home-rules : muet, il n'apprend plus rien sur les appareils.
     if !a.muette(Source::HomeRules) {
         l.extend(des_automatismes(a, c));
@@ -186,7 +243,7 @@ pub fn construire(a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant: 
 
 /// Éléments de l'écran Sécurité : froid, présence, portes, accès, caméras.
 pub fn de_securite(l: &[Element], r: &Registre) -> usize {
-    let concerne = |o: &Objet| o.protege || matches!(o.genre.as_str(), "presence" | "mouvement" | "acces" | "camera");
+    let concerne = |o: &Objet| o.protege || detecteur(o) || matches!(o.genre.as_str(), "presence" | "mouvement" | "acces" | "camera");
     l.iter().filter(|e| r.objets.iter().any(|o| Some(&o.id) == e.objet.as_ref() && concerne(o))).count()
 }
 
@@ -219,6 +276,41 @@ mod tests {
         assert_eq!(vus[0].2, "Étage 3, Cuisine");
         let alarmes = liste("alarme", |_| ());
         assert_eq!((alarmes[0].0.as_str(), alarmes[0].2.as_str(), alarmes[1].2.as_str()), ("Batterie très basse", "18 %", "Batterie 360 Ah · 84 mV"));
+    }
+
+    #[test]
+    fn detecteurs_en_alarme() {
+        // Le détecteur de présence de la cantina, devenu détecteur de fumée, puis de fuite.
+        let poser = |a: &mut Amonts, cle: &str, valeur: Value| {
+            let point = json!({"id": format!("matter:12/{cle}"), "objet": "matter:12", "cle": cle, "nom": cle, "type": "booleen", "nature": "mesure", "maj": "sur_changement", "fraicheur_s": 3600, "source": {}});
+            for (doc, liste, v) in [("objets", "", None), ("registre", "/points", Some(point)), ("valeurs", "/valeurs", Some(json!({"point": format!("matter:12/{cle}"), "valeur": valeur, "ts": 1_798_376_300_000_i64, "disponible": true, "qualite": "mesuree"})))] {
+                let (mut json, ts) = (a.docs[doc].json.clone(), a.docs[doc].ts);
+                let l = json.pointer_mut(liste).unwrap().as_array_mut().unwrap();
+                match v {
+                    Some(v) => l.push(v),
+                    None => l.iter_mut().find(|o| o["id"] == "matter:12").unwrap()["genre"] = if cle == "leak" { "fuite" } else { "fumee" }.into(),
+                }
+                a.docs.insert(doc, std::sync::Arc::new(super::super::Doc { json, ts }));
+            }
+        };
+        let vus = liste("calme", |a| poser(a, "smoke", json!(true)));
+        assert_eq!(vus, [("Fumée détectée".to_string(), "critique", "Cantina, Séjour · Sortez et appelez le 18 ou le 112.".to_string())]);
+        assert!(liste("calme", |a| poser(a, "smoke", json!(false))).is_empty());
+        assert!(liste("calme", |a| poser(a, "testing", json!(true))).is_empty(), "un essai n'est pas une alarme");
+        assert_eq!(liste("calme", |a| poser(a, "leak", json!(true)))[0].0, "Fuite d’eau détectée");
+        assert_eq!(liste("calme", |a| poser(a, "device_fault", json!(true)))[0].1, "moyenne");
+
+        let ((mut a, _), c) = (jeu("calme"), essai());
+        assert!(!critique(&a));
+        poser(&mut a, "testing", json!(true));
+        let l = critiques(&a, &registre::construire(&a, &c).unwrap());
+        assert!(annonce(&a) && !critique(&a), "un essai s'annonce sans alarme");
+        assert_eq!((l.len(), l[0].entete, l[0].titre.as_str()), (1, "Essai", "Essai du détecteur"));
+        let (mut a, _) = jeu("calme");
+        poser(&mut a, "co", json!(true));
+        let l = critiques(&a, &registre::construire(&a, &c).unwrap());
+        assert!(critique(&a) && l.len() == 1);
+        assert_eq!((l[0].cle.as_str(), l[0].entete, l[0].chemin, l[0].titre.as_str(), l[0].depuis), ("danger:matter:12:co", "Danger", "/securite", "Monoxyde de carbone détecté", 1_798_376_300_000));
     }
 
     #[test]

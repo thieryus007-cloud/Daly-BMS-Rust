@@ -23,12 +23,12 @@ export function composer(zone: string, r: Registre): CarteDe[] {
   carte('lumiere', 'droite', de('lampe'));
   carte('prises', 'droite', de('prise'));
   carte('musique', 'droite', de('enceinte'));
-  carte('capteurs', 'droite', de('presence', 'mouvement', 'climat', 'bouton'));
+  carte('capteurs', 'droite', de('fumee', 'fuite', 'presence', 'mouvement', 'climat', 'air', 'bouton'));
   return l;
 }
 
 /** Dans sa pièce, un appareil qui porte le nom de la pièce dit plutôt ce qu'il est. */
-const QUOI: Partial<Record<Genre, string>> = { lampe: 'Lampe', climat: 'Climat', presence: 'Présence', mouvement: 'Mouvement' };
+const QUOI: Partial<Record<Genre, string>> = { lampe: 'Lampe', climat: 'Climat', presence: 'Présence', mouvement: 'Mouvement', fumee: 'Fumée', fuite: 'Fuite', air: 'Air' };
 export const nomIci = (o: Objet, z: Zone): string => (o.court === z.court ? (QUOI[o.genre] ?? o.court) : o.court);
 
 const NOMBRES = ['', 'La lampe est allumée.', 'Deux lampes sont allumées.', 'Trois lampes sont allumées.', 'Quatre lampes sont allumées.'];
