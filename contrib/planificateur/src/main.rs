@@ -2,7 +2,7 @@
 //! (phase 5) du socle de supervision.
 //!
 //! Toutes les 15 minutes : quarts d'heure réels lus chez daly-bms-server (PromQL), météo
-//! d'Open-Meteo, prévision 48 h, plan, publication retenue sur `santuario/plan/prevision`,
+//! d'Open-Meteo (quatre modèles, et le satellite pour le recalage), prévision 48 h, plan, publication retenue sur `santuario/plan/prevision`,
 //! `santuario/plan/energie`, `santuario/plan/chauffe-eau` (créneaux de chauffe),
 //! `santuario/plan/lave-linge` (fenêtres de départ conseillées) et `santuario/plan/shorai`
 //! (préchauffage avant la fin du soleil), ces trois derniers lus par le bloc `Plan` de
@@ -82,12 +82,13 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
     let t = maintenant();
     let fin = fin_de_quart(t - DECALAGE_S);
     // Lectures sans tenir le verrou.
-    let (a_lire, lat, lon, passe, expr_soc) = match partage.lock() {
+    let (a_lire, lat, lon, passe, a_observer, expr_soc) = match partage.lock() {
         Ok(c) => (
             c.a_collecter(t),
             c.cfg.lieu.latitude,
             c.cfg.lieu.longitude,
             if premier || c.derniere_meteo_ts.is_none() { 7 } else { 1 },
+            c.observe_a_lire(t),
             c.cfg.batterie.soc.clone(),
         ),
         Err(_) => return,
@@ -104,6 +105,10 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
         }
     }
     let meteo = sources.meteo(lat, lon, passe, 3).await;
+    let observe = match a_observer {
+        Some(debut) => Some(sources.rayonnement(lat, lon, debut, chrono::Utc::now().date_naive()).await),
+        None => None,
+    };
     let soc = sources.instant(&expr_soc).await;
 
     let Ok(mut c) = partage.lock() else { return };
@@ -116,11 +121,20 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
     c.derniere_collecte_ts = Some(t);
     match meteo {
         Ok(m) => {
-            if let Err(e) = c.stocker_meteo(&m, t) {
+            if let Err(e) = c.stocker_ciel(&tz, &m, t) {
                 erreurs.push(format!("météo : {e}"));
             }
         }
         Err(e) => erreurs.push(format!("Open-Meteo : {e}")),
+    }
+    match observe {
+        Some(Ok(r)) => {
+            if let Err(e) = c.stocker_observe(&r) {
+                erreurs.push(format!("satellite : {e}"));
+            }
+        }
+        Some(Err(e)) => erreurs.push(format!("satellite : {e}")),
+        None => {}
     }
     for e in erreurs {
         c.erreur(t, e);
@@ -219,7 +233,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let config = config::Config::lire(&chemin)?;
     let stockage = stockage::Stockage::ouvrir(&config.stockage.fichier)?;
-    let sources = Sources::new(&config.sources.historique, &config.sources.meteo)?;
+    let sources = Sources::new(&config.sources)?;
     let ecoute = config.http.ecoute.clone();
     let (client_id, hote, port) = (config.mqtt.client_id.clone(), config.mqtt.hote.clone(), config.mqtt.port);
     let sujet_seuils = config.plan.chauffe_seuils_sujet.clone();

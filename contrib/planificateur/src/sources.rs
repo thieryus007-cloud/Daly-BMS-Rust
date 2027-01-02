@@ -1,9 +1,10 @@
-//! Sources lues : Open-Meteo (rayonnement au pas de 15 min, passé et prévu) et l'API PromQL
-//! de daly-bms-server (quarts d'heure réels, SOC).
+//! Sources lues : Open-Meteo (rayonnement au pas de 15 min prévu par plusieurs modèles, rayonnement
+//! vu par satellite) et l'API PromQL de daly-bms-server (quarts d'heure réels, SOC).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use chrono::NaiveDate;
 use serde::Deserialize;
 
 pub const QUART: i64 = 900;
@@ -20,28 +21,42 @@ pub struct PasMeteo {
     pub vent: f64,
 }
 
+/// Ciel prévu : moyenne des modèles, et rayonnement global de chacun (pour mesurer leur désaccord).
+#[derive(Debug, Default)]
+pub struct Ciel {
+    pub pas: Vec<PasMeteo>,
+    pub globaux: Vec<BTreeMap<i64, f64>>,
+}
+
+/// Un quart d'heure de rayonnement vu par satellite (W/m²) : global, direct normal, diffus.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rayonnement {
+    pub ts: i64,
+    pub ghi: f64,
+    pub dni: f64,
+    pub dhi: f64,
+}
+
 pub struct Sources {
     client: reqwest::Client,
     historique: String,
     meteo: String,
+    modeles: Vec<String>,
+    rayonnement: String,
 }
+
+/// Colonnes d'une réponse d'Open-Meteo, `time` compris (secondes).
+type Colonnes = BTreeMap<String, Vec<Option<f64>>>;
 
 #[derive(Deserialize)]
 struct ReponseMeteo {
-    minutely_15: Option<Minutely>,
+    minutely_15: Option<Colonnes>,
+    hourly: Option<Colonnes>,
     error: Option<bool>,
     reason: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Minutely {
-    time: Vec<i64>,
-    shortwave_radiation: Vec<Option<f64>>,
-    direct_normal_irradiance: Vec<Option<f64>>,
-    diffuse_radiation: Vec<Option<f64>>,
-    temperature_2m: Vec<Option<f64>>,
-    wind_speed_10m: Vec<Option<f64>>,
-}
+const RAYONNEMENTS: [&str; 3] = ["shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation"];
 
 /// Erreur HTTP sans son URL : celle d'Open-Meteo contient la position du lieu, qui ne doit
 /// apparaître ni dans le journal ni dans `derniere_erreur` (API, page Énergie, MCP).
@@ -50,28 +65,72 @@ fn sans_url(e: reqwest::Error) -> anyhow::Error {
 }
 
 impl Sources {
-    pub fn new(historique: &str, meteo: &str) -> anyhow::Result<Self> {
+    pub fn new(c: &crate::config::Sources) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .user_agent(concat!("santuario-planificateur/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Self { client, historique: historique.trim_end_matches('/').into(), meteo: meteo.into() })
+        let modeles = if c.modeles.is_empty() { vec!["best_match".into()] } else { c.modeles.clone() };
+        Ok(Self {
+            client,
+            historique: c.historique.trim_end_matches('/').into(),
+            meteo: c.meteo.clone(),
+            modeles,
+            rayonnement: c.rayonnement.clone(),
+        })
     }
 
     /// Rayonnement et température, `passe` jours passés et `futur` jours prévus.
-    pub async fn meteo(&self, latitude: f64, longitude: f64, passe: u32, futur: u32) -> anyhow::Result<Vec<PasMeteo>> {
+    pub async fn meteo(&self, latitude: f64, longitude: f64, passe: u32, futur: u32) -> anyhow::Result<Ciel> {
+        let r = self
+            .open_meteo(
+                &self.meteo,
+                &[
+                    ("latitude", latitude.to_string()),
+                    ("longitude", longitude.to_string()),
+                    ("minutely_15", format!("{},temperature_2m,wind_speed_10m", RAYONNEMENTS.join(","))),
+                    ("models", self.modeles.join(",")),
+                    ("past_days", passe.to_string()),
+                    ("forecast_days", futur.to_string()),
+                    ("timeformat", "unixtime".into()),
+                    ("wind_speed_unit", "ms".into()),
+                ],
+            )
+            .await?;
+        let m = r.minutely_15.ok_or_else(|| anyhow::anyhow!("Open-Meteo : pas de minutely_15"))?;
+        Ok(depouiller(&m, &self.modeles))
+    }
+
+    /// Rayonnement vu par satellite du jour UTC `debut` au jour `fin`, par quart d'heure complet
+    /// (retard d'une à deux heures sur l'instant présent). Vide sans source configurée.
+    pub async fn rayonnement(&self, latitude: f64, longitude: f64, debut: NaiveDate, fin: NaiveDate) -> anyhow::Result<Vec<Rayonnement>> {
+        if self.rayonnement.is_empty() {
+            return Ok(Vec::new());
+        }
+        let r = self
+            .open_meteo(
+                &self.rayonnement,
+                &[
+                    ("latitude", latitude.to_string()),
+                    ("longitude", longitude.to_string()),
+                    ("hourly", RAYONNEMENTS.join(",")),
+                    ("models", "satellite_radiation_seamless".into()),
+                    ("temporal_resolution", "native".into()),
+                    ("start_date", debut.to_string()),
+                    ("end_date", fin.to_string()),
+                    ("timeformat", "unixtime".into()),
+                ],
+            )
+            .await?;
+        let h = r.hourly.ok_or_else(|| anyhow::anyhow!("Open-Meteo : pas de rayonnement"))?;
+        Ok(par_quart(&h))
+    }
+
+    async fn open_meteo(&self, url: &str, demande: &[(&str, String)]) -> anyhow::Result<ReponseMeteo> {
         let r: ReponseMeteo = self
             .client
-            .get(&self.meteo)
-            .query(&[
-                ("latitude", latitude.to_string()),
-                ("longitude", longitude.to_string()),
-                ("minutely_15", "shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m,wind_speed_10m".into()),
-                ("past_days", passe.to_string()),
-                ("forecast_days", futur.to_string()),
-                ("timeformat", "unixtime".into()),
-                ("wind_speed_unit", "ms".into()),
-            ])
+            .get(url)
+            .query(demande)
             .send()
             .await
             .map_err(sans_url)?
@@ -83,8 +142,7 @@ impl Sources {
         if r.error == Some(true) {
             anyhow::bail!("Open-Meteo : {}", r.reason.unwrap_or_default());
         }
-        let m = r.minutely_15.ok_or_else(|| anyhow::anyhow!("Open-Meteo : pas de minutely_15"))?;
-        Ok(depouiller(&m))
+        Ok(r)
     }
 
     /// Moyennes par quart d'heure d'une somme d'expressions PromQL, sur [debut, fin] (fins de
@@ -153,22 +211,57 @@ impl Sources {
     }
 }
 
-fn depouiller(m: &Minutely) -> Vec<PasMeteo> {
-    let n = m.time.len();
-    let ok = |v: &Vec<Option<f64>>, i: usize| v.get(i).copied().flatten();
-    (0..n)
-        .filter_map(|i| {
-            Some(PasMeteo {
-                ts: m.time[i],
-                ghi: ok(&m.shortwave_radiation, i)?,
-                dni: ok(&m.direct_normal_irradiance, i)?,
-                dhi: ok(&m.diffuse_radiation, i)?,
-                t2m: ok(&m.temperature_2m, i)?,
-                vent: ok(&m.wind_speed_10m, i).unwrap_or(1.0),
-            })
-        })
-        .filter(|p| p.ts % QUART == 0)
-        .collect()
+fn valeur(c: &Colonnes, nom: &str, i: usize) -> Option<f64> {
+    c.get(nom)?.get(i).copied().flatten()
+}
+
+/// Moyenne des modèles à chaque quart d'heure. Un modèle sans valeur (au bout de son horizon) n'y
+/// compte pas ; température et vent viennent du premier modèle qui les donne.
+fn depouiller(c: &Colonnes, modeles: &[String]) -> Ciel {
+    // Un seul modèle : Open-Meteo ne met pas son nom dans celui des colonnes.
+    let nom = |v: &str, m: &str| if modeles.len() == 1 { v.to_string() } else { format!("{v}_{m}") };
+    let mut ciel = Ciel { pas: Vec::new(), globaux: vec![BTreeMap::new(); modeles.len()] };
+    for (i, t) in c.get("time").into_iter().flatten().enumerate() {
+        let Some(ts) = t.map(|x| x as i64).filter(|t| t % QUART == 0) else { continue };
+        let mut somme = [0.0; 3];
+        let mut n = 0.0;
+        for (m, globaux) in modeles.iter().zip(&mut ciel.globaux) {
+            let [Some(ghi), Some(dni), Some(dhi)] = RAYONNEMENTS.map(|v| valeur(c, &nom(v, m), i)) else { continue };
+            for (s, x) in somme.iter_mut().zip([ghi, dni, dhi]) {
+                *s += x;
+            }
+            n += 1.0;
+            globaux.insert(ts, ghi);
+        }
+        let premier = |v: &str| modeles.iter().find_map(|m| valeur(c, &nom(v, m), i));
+        let Some(t2m) = premier("temperature_2m").filter(|_| n > 0.0) else { continue };
+        let [ghi, dni, dhi] = somme.map(|s| s / n);
+        ciel.pas.push(PasMeteo { ts, ghi, dni, dhi, t2m, vent: premier("wind_speed_10m").unwrap_or(1.0) });
+    }
+    ciel
+}
+
+/// Ramène des moyennes au pas du satellite (10, 15 ou 30 min, datées de leur fin) à des quarts
+/// d'heure ; seuls les quarts entièrement couverts sont gardés.
+fn par_quart(c: &Colonnes) -> Vec<Rayonnement> {
+    let temps: Vec<i64> = c.get("time").into_iter().flatten().map(|t| t.unwrap_or(0.0) as i64).collect();
+    let Some(pas) = temps.windows(2).map(|w| w[1] - w[0]).min().filter(|p| *p > 0) else { return Vec::new() };
+    let mut quarts: BTreeMap<i64, (i64, [f64; 3])> = BTreeMap::new();
+    for (i, &t) in temps.iter().enumerate() {
+        let [Some(ghi), Some(dni), Some(dhi)] = RAYONNEMENTS.map(|v| valeur(c, v, i)) else { continue };
+        let mut debut = t - pas;
+        while debut < t {
+            let fin_quart = debut - debut.rem_euclid(QUART) + QUART;
+            let fin = fin_quart.min(t);
+            let q = quarts.entry(fin_quart).or_default();
+            q.0 += fin - debut;
+            for (s, x) in q.1.iter_mut().zip([ghi, dni, dhi]) {
+                *s += x * (fin - debut) as f64 / QUART as f64;
+            }
+            debut = fin;
+        }
+    }
+    quarts.into_iter().filter(|(_, (d, _))| *d == QUART).map(|(ts, (_, [ghi, dni, dhi]))| Rayonnement { ts, ghi, dni, dhi }).collect()
 }
 
 #[cfg(test)]
@@ -177,23 +270,65 @@ mod tests {
 
     #[tokio::test]
     async fn erreur_sans_position() {
-        let s = Sources::new("http://127.0.0.1:1", "http://127.0.0.1:1/v1/forecast").unwrap();
-        let e = s.meteo(12.3456, -7.6543, 1, 1).await.unwrap_err().to_string();
-        assert!(!e.contains("12.3456") && !e.contains("7.6543") && !e.contains("127.0.0.1"), "{e}");
+        let c = crate::config::Sources {
+            historique: "http://127.0.0.1:1".into(),
+            meteo: "http://127.0.0.1:1/v1/forecast".into(),
+            rayonnement: "http://127.0.0.1:1/v1/archive".into(),
+            ..Default::default()
+        };
+        let s = Sources::new(&c).unwrap();
+        let j = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        for e in [s.meteo(12.3456, -7.6543, 1, 1).await.unwrap_err(), s.rayonnement(12.3456, -7.6543, j, j).await.unwrap_err()] {
+            let e = e.to_string();
+            assert!(!e.contains("12.3456") && !e.contains("7.6543") && !e.contains("127.0.0.1"), "{e}");
+        }
         let e = s.instant("venus_shunt_soc_percent").await.unwrap_err().to_string();
         assert!(!e.contains("127.0.0.1"), "{e}");
     }
 
+    fn colonnes(json: &str) -> Colonnes {
+        serde_json::from_str(json).unwrap()
+    }
+
     #[test]
-    fn reponse_open_meteo() {
-        let r: ReponseMeteo = serde_json::from_str(
-            r#"{"minutely_15":{"time":[1798112700,1798113600],"shortwave_radiation":[347.0,null],
+    fn un_seul_modele() {
+        let c = colonnes(
+            r#"{"time":[1798112700,1798113600],"shortwave_radiation":[347.0,null],
             "direct_normal_irradiance":[607.2,600.0],"diffuse_radiation":[113.0,110.0],
-            "temperature_2m":[14.7,14.9],"wind_speed_10m":[0.2,null]}}"#,
-        )
-        .unwrap();
-        let p = depouiller(&r.minutely_15.unwrap());
-        assert_eq!(p.len(), 1);
-        assert_eq!(p[0].ghi, 347.0);
+            "temperature_2m":[14.7,14.9],"wind_speed_10m":[0.2,null]}"#,
+        );
+        let p = depouiller(&c, &["best_match".into()]);
+        assert_eq!(p.pas.len(), 1);
+        assert_eq!(p.pas[0].ghi, 347.0);
+    }
+
+    #[test]
+    fn moyenne_des_modeles() {
+        let c = colonnes(
+            r#"{"time":[900,1800,2700],
+            "shortwave_radiation_a":[100.0,200.0,null],"direct_normal_irradiance_a":[10.0,20.0,null],"diffuse_radiation_a":[50.0,60.0,null],
+            "temperature_2m_a":[5.0,null,null],"wind_speed_10m_a":[2.0,2.0,null],
+            "shortwave_radiation_b":[300.0,null,null],"direct_normal_irradiance_b":[30.0,40.0,null],"diffuse_radiation_b":[70.0,80.0,null],
+            "temperature_2m_b":[9.0,8.0,null],"wind_speed_10m_b":[4.0,4.0,null]}"#,
+        );
+        let p = depouiller(&c, &["a".into(), "b".into()]);
+        assert_eq!(p.pas.len(), 2);
+        assert_eq!(p.pas[0], PasMeteo { ts: 900, ghi: 200.0, dni: 20.0, dhi: 60.0, t2m: 5.0, vent: 2.0 });
+        // Le modèle b n'a pas de rayonnement global à 1800 : il ne compte pas, sa température si.
+        assert_eq!(p.pas[1], PasMeteo { ts: 1800, ghi: 200.0, dni: 20.0, dhi: 60.0, t2m: 8.0, vent: 2.0 });
+        assert_eq!((p.globaux[0].len(), p.globaux[1].len()), (2, 1));
+    }
+
+    #[test]
+    fn dix_minutes_en_quarts() {
+        // Trois pas de 10 min : ]0, 600] = 100, ]600, 1200] = 200, ]1200, 1800] = 300, puis un trou.
+        let c = colonnes(
+            r#"{"time":[600,1200,1800,2400,3000],"shortwave_radiation":[100.0,200.0,300.0,null,500.0],
+            "direct_normal_irradiance":[0.0,0.0,0.0,null,0.0],"diffuse_radiation":[100.0,200.0,300.0,null,500.0]}"#,
+        );
+        let q = par_quart(&c);
+        assert_eq!(q.iter().map(|q| q.ts).collect::<Vec<_>>(), [900, 1800]);
+        assert!((q[0].ghi - (100.0 * 600.0 + 200.0 * 300.0) / 900.0).abs() < 1e-9 && (q[1].ghi - (200.0 * 300.0 + 300.0 * 600.0) / 900.0).abs() < 1e-9);
+        assert!(par_quart(&colonnes(r#"{"time":[]}"#)).is_empty());
     }
 }

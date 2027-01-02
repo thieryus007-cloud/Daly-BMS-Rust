@@ -45,11 +45,20 @@ pub struct Sources {
     pub historique: String,
     /// API de prévision d'Open-Meteo.
     pub meteo: String,
+    /// Modèles météo dont la moyenne fait la prévision ; leur désaccord donne la fourchette du PV.
+    pub modeles: Vec<String>,
+    /// API d'Open-Meteo du rayonnement vu par satellite, météo du recalage ; vide : sans satellite.
+    pub rayonnement: String,
 }
 
 impl Default for Sources {
     fn default() -> Self {
-        Self { historique: "http://127.0.0.1:8080".into(), meteo: "https://api.open-meteo.com/v1/forecast".into() }
+        Self {
+            historique: "http://127.0.0.1:8080".into(),
+            meteo: "https://api.open-meteo.com/v1/forecast".into(),
+            modeles: ["best_match", "meteofrance_arpege_europe", "ecmwf_ifs025", "italia_meteo_arpae_icon_2i"].map(String::from).into(),
+            rayonnement: "https://satellite-api.open-meteo.com/v1/archive".into(),
+        }
     }
 }
 

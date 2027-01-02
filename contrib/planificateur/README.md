@@ -21,7 +21,9 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
    Au premier démarrage, il reprend jusqu'à 8 jours d'historique.
 2. **Météo.** Il demande à Open-Meteo les quarts d'heure de rayonnement global, direct et
    diffus, de température et de vent, sur 7 jours passés au démarrage puis sur 1 jour, et sur
-   3 jours à venir.
+   3 jours à venir. La prévision est la moyenne de plusieurs modèles météo (`[sources] modeles`).
+   Toutes les trois heures, il lit aussi le rayonnement vu par satellite : c'est lui, et non celui
+   des modèles, qui sert au recalage des panneaux et aux comptes rendus d'ombre.
 3. **Prévision 48 h.** Il calcule pour chaque série les quantiles P10, P50 et P90 :
    - **PV, par champ.** Le soleil est placé avec l'algorithme NOAA. Le rayonnement est
      transposé sur le plan du champ (modèle Hay-Davies, albédo 0,2), puis corrigé en
@@ -53,8 +55,11 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
        de la semaine quand l'historique le permet.
      - Les charges pilotées suivent leur propre profil.
      - Celui du Shorai est corrigé par les degrés-heures prévus.
-   - **Bandes.** Elles viennent des écarts passés entre la prévision de la veille et le réel
-     quand il y en a assez. Sinon, elles viennent des écarts du modèle sur l'historique.
+   - **Bandes.** Celle du PV vient du désaccord des modèles météo sur le rayonnement du jour :
+     étroite quand ils s'accordent, large quand ils divergent. Elle vaut pour l'énergie du jour :
+     un quart d'heure isolé peut en sortir quand des nuages passent. Sans au moins deux modèles,
+     elle vient des écarts passés entre la prévision de la veille et le réel, ou des écarts du
+     modèle sur l'historique. Les bandes de consommation viennent des profils.
 4. **Plan 48 h.** C'est une programmation dynamique sur le SOC (pas de 0,5 %) et sur les
    quarts de chauffe déjà faits.
    - Il place la chauffe du chauffe-eau dans sa fenêtre de la journée. Chaque démarrage
@@ -144,6 +149,7 @@ avec les outils `prevision` et `plan_energie`.
   - chauffe-eau appris ;
   - seuils de la règle du chauffe-eau en service (`seuils_chauffe` : SOC, irradiance, source
     `home-rules` ou `configuration`, heure de réception, dernier refus) ;
+  - dernier quart d'heure vu par satellite, et désaccord des modèles météo par jour (%) ;
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,

@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::modele::Bande;
-use crate::sources::PasMeteo;
+use crate::sources::{PasMeteo, Rayonnement};
 
 pub struct Stockage {
     c: Connection,
@@ -50,6 +50,7 @@ impl Stockage {
              PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS reel (serie TEXT NOT NULL, ts INTEGER NOT NULL, valeur REAL NOT NULL, PRIMARY KEY (serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS meteo (ts INTEGER PRIMARY KEY, ghi REAL, dni REAL, dhi REAL, t2m REAL, vent REAL, maj INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS observe (ts INTEGER PRIMARY KEY, ghi REAL NOT NULL, dni REAL NOT NULL, dhi REAL NOT NULL);
              CREATE TABLE IF NOT EXISTS veille (jour TEXT NOT NULL, serie TEXT NOT NULL, ts INTEGER NOT NULL, p10 REAL, p50 REAL, p90 REAL, PRIMARY KEY (jour, serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS qualite (jour TEXT NOT NULL, serie TEXT NOT NULL, mae_w REAL, biais_w REAL, quarts INTEGER, prevue_kwh REAL, reelle_kwh REAL, PRIMARY KEY (jour, serie)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS ombre (jour TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -106,6 +107,38 @@ impl Stockage {
             })?
             .collect::<Result<_, _>>()?;
         Ok(r)
+    }
+
+    pub fn ecrire_observe(&mut self, r: &[Rayonnement]) -> anyhow::Result<()> {
+        let t = self.c.transaction()?;
+        {
+            let mut st = t.prepare_cached("INSERT OR REPLACE INTO observe (ts, ghi, dni, dhi) VALUES (?1, ?2, ?3, ?4)")?;
+            for p in r {
+                st.execute(params![p.ts, p.ghi, p.dni, p.dhi])?;
+            }
+        }
+        t.commit()?;
+        Ok(())
+    }
+
+    /// Dernier quart d'heure vu par satellite.
+    pub fn dernier_observe(&self) -> anyhow::Result<Option<i64>> {
+        Ok(self.c.query_row("SELECT MAX(ts) FROM observe", [], |r| r.get(0)).optional()?.flatten())
+    }
+
+    /// Météo de ]debut, fin] telle qu'elle a été : rayonnement du satellite là où il est connu,
+    /// celui des modèles ailleurs.
+    pub fn meteo_observee(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, PasMeteo>> {
+        let mut m = self.meteo(debut, fin)?;
+        let mut st = self.c.prepare_cached("SELECT ts, ghi, dni, dhi FROM observe WHERE ts > ?1 AND ts <= ?2")?;
+        let vus = st.query_map(params![debut, fin], |r| Ok(Rayonnement { ts: r.get(0)?, ghi: r.get(1)?, dni: r.get(2)?, dhi: r.get(3)? }))?;
+        for r in vus {
+            let r = r?;
+            if let Some(p) = m.get_mut(&r.ts) {
+                (p.ghi, p.dni, p.dhi) = (r.ghi, r.dni, r.dhi);
+            }
+        }
+        Ok(m)
     }
 
     /// Archive la prévision d'un jour (une seule fois : la première archivée est gardée).
@@ -228,6 +261,7 @@ impl Stockage {
     pub fn purger(&mut self, avant: i64, jour_avant: &str) -> anyhow::Result<usize> {
         let mut n = self.c.execute("DELETE FROM reel WHERE ts <= ?1", [avant])?;
         n += self.c.execute("DELETE FROM meteo WHERE ts <= ?1", [avant])?;
+        n += self.c.execute("DELETE FROM observe WHERE ts <= ?1", [avant])?;
         n += self.c.execute("DELETE FROM veille WHERE jour < ?1", [jour_avant])?;
         n += self.c.execute("DELETE FROM etat WHERE cle LIKE 'plan_veille:%' AND cle < ?1", [format!("plan_veille:{jour_avant}")])?;
         Ok(n)
@@ -259,6 +293,23 @@ mod tests {
         assert!(s.purger(900, "2026-12-25").unwrap() >= 2);
         assert!(s.etat("plan_veille:2026-12-01").unwrap().is_none() && s.etat("modeles").unwrap().is_some());
         assert_eq!(s.reels("pv:a", 0, 9999).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rayonnement_du_satellite_prefere() {
+        let mut s = Stockage::memoire().unwrap();
+        let p = |ts| PasMeteo { ts, ghi: 100.0, dni: 10.0, dhi: 90.0, t2m: 7.0, vent: 2.0 };
+        s.ecrire_meteo(&[p(900), p(1800)], 0).unwrap();
+        assert_eq!(s.dernier_observe().unwrap(), None);
+        s.ecrire_observe(&[Rayonnement { ts: 900, ghi: 300.0, dni: 200.0, dhi: 80.0 }, Rayonnement { ts: 2700, ghi: 1.0, dni: 0.0, dhi: 1.0 }]).unwrap();
+        let m = s.meteo_observee(0, 9999).unwrap();
+        assert_eq!(m.len(), 2, "sans température, un quart d'heure vu par satellite ne sert pas");
+        assert_eq!(m[&900], PasMeteo { ghi: 300.0, dni: 200.0, dhi: 80.0, ..p(900) });
+        assert_eq!(m[&1800], p(1800));
+        assert_eq!(s.meteo(0, 9999).unwrap()[&900], p(900), "la prévision reste intacte");
+        assert_eq!(s.dernier_observe().unwrap(), Some(2700));
+        s.purger(900, "2026-01-01").unwrap();
+        assert_eq!(s.meteo_observee(0, 9999).unwrap().len(), 1);
     }
 
     #[test]

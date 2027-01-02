@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::config::Config;
 use crate::modele::{self, mediane, Bande, ModeleChamp, PointPv, Profil};
 use crate::plan::{self, Ligne, Parametres, Pas, Resultat};
-use crate::sources::{PasMeteo, QUART};
+use crate::sources::{Ciel, PasMeteo, Rayonnement, QUART};
 use crate::stockage::{Qualite, Stockage};
 
 pub const HORIZON: i64 = 48 * 3600;
@@ -73,8 +73,8 @@ pub struct Prevision {
     /// Irradiance du site prévue (W/m²), comparée au seuil de la règle du chauffe-eau.
     #[serde(default)]
     pub irradiance: Vec<f64>,
-    /// `veille` : bande du PV tirée des erreurs de la prévision de la veille ; `modele` : des
-    /// écarts du modèle avec la météo observée (plus étroite).
+    /// `accord` : fourchette du PV tirée du désaccord des modèles météo, jour par jour ; à défaut,
+    /// `veille` : des erreurs de la prévision de la veille, ou `modele` : des écarts du modèle PV.
     pub bande_pv: String,
 }
 
@@ -138,11 +138,56 @@ pub struct Coeur {
     pub demarrage_ts: i64,
     pub derniere_collecte_ts: Option<i64>,
     pub derniere_meteo_ts: Option<i64>,
+    /// Désaccord des modèles météo sur le rayonnement de chaque jour (écart type / moyenne).
+    pub desaccords: BTreeMap<NaiveDate, f64>,
     pub derniere_erreur: Option<(i64, String)>,
 }
 
 /// Clé de `etat` du préchauffage des Shorai commencé (une `Fenetre` en JSON).
 const ETAT_PRECHAUFFAGE: &str = "shorai_prechauffage_commence";
+
+/// Au-delà, le rayonnement du satellite est relu (il a une à deux heures de retard).
+const OBSERVE_S: i64 = 3 * 3600;
+/// Quarts d'heure d'un jour au-dessous desquels un modèle météo n'y est pas jugé.
+const JOUR_COMPLET: usize = 90;
+/// Désaccord retenu pour un jour que deux modèles au moins ne couvrent pas.
+const DESACCORD_INCONNU: f64 = 0.25;
+
+/// Désaccord des modèles sur le rayonnement global de chaque jour local : écart type / moyenne.
+fn desaccords<Tz: TimeZone>(tz: &Tz, globaux: &[BTreeMap<i64, f64>]) -> BTreeMap<NaiveDate, f64> {
+    let mut jours: BTreeMap<NaiveDate, Vec<f64>> = BTreeMap::new();
+    for g in globaux {
+        let mut du_jour: BTreeMap<NaiveDate, (f64, usize)> = BTreeMap::new();
+        for (ts, x) in g {
+            let e = du_jour.entry(date_locale(tz, *ts)).or_default();
+            e.0 += x;
+            e.1 += 1;
+        }
+        for (j, (somme, n)) in du_jour {
+            if n >= JOUR_COMPLET {
+                jours.entry(j).or_default().push(somme);
+            }
+        }
+    }
+    jours
+        .into_iter()
+        .filter_map(|(j, v)| {
+            let n = v.len() as f64;
+            let m = v.iter().sum::<f64>() / n;
+            (v.len() >= 2 && m > 0.0).then(|| (j, (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / n).sqrt() / m))
+        })
+        .collect()
+}
+
+/// Fourchette de la production d'un jour, en part de la prévision, selon le désaccord des modèles.
+/// Coefficients relevés sur 115 jours (septembre 2026 à janvier 2027, prévision de la veille contre
+/// satellite) : 6 % d'erreur quand ils sont d'accord, 22 % quand ils divergent. S'y ajoute l'erreur
+/// propre du modèle des panneaux (13 % à 10/90).
+fn fourchette(desaccord: Option<f64>) -> Bande {
+    const PANNEAUX: f64 = 0.13;
+    let d = desaccord.unwrap_or(DESACCORD_INCONNU);
+    Bande { p10: (1.0 - (1.8 * d).hypot(PANNEAUX)).max(0.2), p50: 1.0, p90: 1.0 + (1.1 * d + 0.04).hypot(PANNEAUX) }
+}
 
 pub fn fin_de_quart(ts: i64) -> i64 {
     ts - ts.rem_euclid(QUART)
@@ -291,6 +336,7 @@ impl Coeur {
             demarrage_ts: maintenant,
             derniere_collecte_ts: None,
             derniere_meteo_ts: None,
+            desaccords: BTreeMap::new(),
             derniere_erreur: None,
         }
     }
@@ -400,6 +446,28 @@ impl Coeur {
         Ok(())
     }
 
+    /// Météo prévue par plusieurs modèles : leur moyenne, et leur désaccord jour par jour.
+    pub fn stocker_ciel<Tz: TimeZone>(&mut self, tz: &Tz, ciel: &Ciel, maintenant: i64) -> anyhow::Result<()> {
+        self.stocker_meteo(&ciel.pas, maintenant)?;
+        self.desaccords = desaccords(tz, &ciel.globaux);
+        Ok(())
+    }
+
+    pub fn stocker_observe(&mut self, r: &[Rayonnement]) -> anyhow::Result<()> {
+        self.stockage.ecrire_observe(r)
+    }
+
+    /// Premier jour UTC de rayonnement satellite à relire, ou rien si le dernier relevé est récent.
+    pub fn observe_a_lire(&self, maintenant: i64) -> Option<NaiveDate> {
+        let depuis = match self.stockage.dernier_observe().ok().flatten() {
+            Some(t) if maintenant - t < OBSERVE_S => return None,
+            // Le jour précédent est relu : le satellite complète ses dernières heures après coup.
+            Some(t) => (t - 86_400).max(maintenant - JOURS_RECALAGE * 86_400),
+            None => maintenant - JOURS_RECALAGE * 86_400,
+        };
+        chrono::DateTime::from_timestamp(depuis, 0).map(|d| d.date_naive())
+    }
+
     fn pv_total(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
         let mut somme: BTreeMap<i64, (f64, usize)> = BTreeMap::new();
         for c in &self.cfg.champs {
@@ -427,7 +495,7 @@ impl Coeur {
         let fin = fin_de_quart(maintenant);
         let debut = fin - JOURS_RECALAGE * 86_400;
         let (lat, lon) = (self.cfg.lieu.latitude, self.cfg.lieu.longitude);
-        let meteo = self.stockage.meteo(debut, fin)?;
+        let meteo = self.stockage.meteo_observee(debut, fin)?;
         let soc = self.stockage.reels("soc", debut, fin)?;
         let bridage = self.cfg.batterie.soc_bridage_pct;
         let mut modeles = Vec::new();
@@ -546,7 +614,14 @@ impl Coeur {
             series: BTreeMap::new(),
             t2m: Vec::new(),
             irradiance: Vec::new(),
-            bande_pv: if self.appris.rapport_veille_pv.is_some() { "veille" } else { "modele" }.into(),
+            bande_pv: if !self.desaccords.is_empty() {
+                "accord"
+            } else if self.appris.rapport_veille_pv.is_some() {
+                "veille"
+            } else {
+                "modele"
+            }
+            .into(),
         };
         for (ts, m) in &meteo {
             let mut pv = Bande::default();
@@ -555,7 +630,10 @@ impl Coeur {
                 pv = pv.plus(mo.bande(x, mo.rapport));
                 p.series.entry(mo.id.clone()).or_default().push(x);
             }
-            if let Some(r) = self.appris.rapport_veille_pv {
+            if !self.desaccords.is_empty() {
+                let f = fourchette(self.desaccords.get(&date_locale(tz, *ts)).copied());
+                pv = Bande { p10: pv.p50 * f.p10, p50: pv.p50, p90: pv.p50 * f.p90 };
+            } else if let Some(r) = self.appris.rapport_veille_pv {
                 pv = Bande { p10: pv.p50 * r.p10, p50: pv.p50, p90: (pv.p50 * r.p90).max(pv.p50) };
             }
             let t = talon.prevoir(tz, *ts).unwrap_or_default();
@@ -815,7 +893,7 @@ impl Coeur {
         let soc = self.stockage.reels("soc", debut, fin)?;
         let id_ce = self.cfg.plan.chauffe_eau.clone();
         let ce = if id_ce.is_empty() { BTreeMap::new() } else { self.stockage.reels(&id_ce, debut, fin)? };
-        let meteo = self.stockage.meteo(debut, fin)?;
+        let meteo = self.stockage.meteo_observee(debut, fin)?;
         let ts: Vec<i64> = conso
             .keys()
             .copied()
@@ -1008,6 +1086,8 @@ impl Coeur {
             "demarrage_ts": self.demarrage_ts,
             "derniere_collecte_ts": self.derniere_collecte_ts,
             "derniere_meteo_ts": self.derniere_meteo_ts,
+            "dernier_observe_ts": self.stockage.dernier_observe()?,
+            "desaccord_modeles_pct": self.desaccords.iter().map(|(j, d)| (j.to_string(), json!(arrondi(d * 100.0)))).collect::<serde_json::Map<_, _>>(),
             "derniere_prevision_ts": self.prevision.as_ref().map(|p| p.emise_ts),
             "dernier_plan_ts": self.plan.as_ref().map(|p| p.emis_ts),
             "recale_ts": a.recale_ts,
@@ -1202,6 +1282,50 @@ mod tests {
             c.stocker_reels(id, v).unwrap();
         }
         c.stocker_meteo(&meteo, debut).unwrap();
+    }
+
+    #[test]
+    fn fourchette_selon_l_accord_des_modeles() {
+        let tz = chrono::Utc;
+        let jour = |k: i64, x: f64, n: i64| (1..=n).map(move |i| (k * 86_400 + i * QUART, x));
+        // Jour 0 : 100 et 110 ; jour 1 : 50 et 150 ; jour 2 : un seul modèle le couvre en entier.
+        let a: BTreeMap<i64, f64> = jour(0, 100.0, 96).chain(jour(1, 50.0, 96)).chain(jour(2, 80.0, 96)).collect();
+        let b: BTreeMap<i64, f64> = jour(0, 110.0, 96).chain(jour(1, 150.0, 96)).chain(jour(2, 80.0, 20)).collect();
+        let d = desaccords(&tz, &[a, b]);
+        let v: Vec<f64> = d.values().copied().collect();
+        assert!(v.len() == 2 && (v[0] - 5.0 / 105.0).abs() < 1e-9 && (v[1] - 0.5).abs() < 1e-9, "{d:?}");
+        let (serree, large, inconnue) = (fourchette(Some(v[0])), fourchette(Some(v[1])), fourchette(None));
+        assert!(serree.p10 > 0.8 && serree.p90 < 1.2, "{serree:?}");
+        assert!(large.p10 < 0.3 && large.p10 >= 0.2 && large.p90 > 1.5, "{large:?}");
+        assert!(inconnue.p10 < serree.p10 && inconnue.p90 > serree.p90 && inconnue.p10 > large.p10, "{inconnue:?}");
+        assert!(desaccords(&tz, &[jour(0, 0.0, 96).collect(), jour(0, 0.0, 96).collect()]).is_empty(), "pas de soleil : rien à comparer");
+    }
+
+    #[test]
+    fn prevision_avec_la_fourchette_des_modeles() {
+        let tz = chrono::Utc;
+        let debut = 1_797_984_000 - 3 * 86_400;
+        let t = debut + 3 * 86_400 + 60;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        c.recaler(&tz, t).unwrap();
+        c.prevoir(&tz, t).unwrap();
+        assert_eq!(c.prevision.as_ref().unwrap().bande_pv, "modele", "sans désaccord connu, comme avant");
+        let pas: Vec<PasMeteo> = c.stockage.meteo(debut, t + 3 * 86_400).unwrap().into_values().collect();
+        let globaux = vec![pas.iter().map(|p| (p.ts, p.ghi)).collect(), pas.iter().map(|p| (p.ts, p.ghi * 1.2)).collect()];
+        c.stocker_ciel(&tz, &Ciel { pas, globaux }, t).unwrap();
+        c.prevoir(&tz, t).unwrap();
+        let p = c.prevision.as_ref().unwrap();
+        let f = fourchette(Some(1.0 / 11.0));
+        let midi = p.pv.iter().max_by(|a, b| a.p50.total_cmp(&b.p50)).unwrap();
+        assert!(p.bande_pv == "accord" && midi.p50 > 1000.0, "{midi:?}");
+        assert!((midi.p10 / midi.p50 - f.p10).abs() < 1e-6 && (midi.p90 / midi.p50 - f.p90).abs() < 1e-6, "{midi:?} {f:?}");
+        // Le satellite est relu toutes les trois heures, un jour en arrière.
+        let j = |ts: i64| chrono::DateTime::from_timestamp(ts, 0).unwrap().date_naive();
+        assert_eq!(c.observe_a_lire(t), Some(j(t - JOURS_RECALAGE * 86_400)));
+        c.stocker_observe(&[Rayonnement { ts: t - 60, ghi: 0.0, dni: 0.0, dhi: 0.0 }]).unwrap();
+        assert_eq!(c.observe_a_lire(t + 3600), None);
+        assert_eq!(c.observe_a_lire(t + 4 * 3600), Some(j(t - 60 - 86_400)));
     }
 
     #[test]

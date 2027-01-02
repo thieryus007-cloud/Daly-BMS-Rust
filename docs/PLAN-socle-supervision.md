@@ -595,8 +595,21 @@ Premières mesures (24/12, sur 2,5 jours d'historique) :
   s'apprend que sur les jours où la batterie n'est pas pleine (deux jours sur six).
   Horizon appris : caché sous 6 à 18° de l'azimut −55 à −25° le matin, sous 12 à 14° vers
   35-45° le soir. Facteur du diffus : 0,64 à 0,87. Au 08/01 : MAE et biais des 14 notes, et
-  rejeu. La bande P10-P90 reste large tant que les rapports réel / veille viennent de
-  prévisions faites sans masque (14 jours).
+  rejeu.
+- **Météo de la prévision.** Le rayonnement est la moyenne de quatre modèles (best_match, ARPEGE
+  Europe, ECMWF IFS, ICON-2I), et les panneaux se recalent sur le rayonnement vu par satellite.
+  Mesures du 02/01/2027, prévision de la veille contre réel :
+
+  | Erreur sur l'énergie du jour | best_match seul | moyenne des quatre |
+  |---|---|---|
+  | Rayonnement contre satellite, 115 jours depuis septembre | 11,8 % | 10,8 % |
+  | PV, 11 jours, chaque jour jugé hors apprentissage | 14,2 % | 12,4 % |
+
+  Avec le rayonnement observé, le modèle des panneaux se trompe de 9,2 % (12,5 % quand il se
+  recale sur la météo des modèles) : c'est le plancher actuel.
+- **Fourchette du PV.** Elle suit le désaccord des modèles : 6 % d'erreur de rayonnement quand ils
+  s'accordent, 22 % quand ils divergent. Sur les 11 jours ci-dessus, elle contient le réel 8 fois.
+  Objectif sur 30 jours : moins de 12 % d'erreur, et le réel dans la fourchette 8 jours sur 10.
 - **Biais de la consommation** (notes du 25 et du 26/12) : prévue trop basse de 23 et 17 %
   (14,3 contre 18,6 kWh ; 17,6 contre 21,1 kWh). À trancher au relevé du 08/01 sur les
   14 notes : sous-estimée de plus de 10 % → corriger son P50 par le rapport médian, en
@@ -929,14 +942,12 @@ moment :
 
 - Versions et API exactes des crates `rmcp` (SDK MCP officiel en Rust) et `good_lp` (avec un
   back-end pur Rust) : à vérifier sur crates.io au moment de la phase 2 ou 5.
-- Limites d'usage gratuit d'Open-Meteo. Le service fait 96 appels par jour. `minutely_15`
+- Limites d'usage gratuit d'Open-Meteo. Le service fait une centaine d'appels par jour. `minutely_15`
   (global, direct, diffus) est validé par un appel réel. La transposition sur le plan de
   chaque champ est calculée par le service, sans `global_tilted_irradiance`.
 - Noms des bêtas Anthropic citées (`server-side-fallback-2026-07-01`,
   `mcp-client-2025-11-20`) : relevés le 23/12/2026 dans la référence de l'API, à revérifier
   au moment de coder.
-- Erreur de prévision sur l'énergie du jour : mesurée à partir du 26/12. Il n'y a pas
-  d'objectif chiffré.
 - Léger retard d'Open-Meteo sur le capteur du site, de 0 à 15 min selon l'ajustement :
   à confirmer sur les 14 jours de notes avant toute correction.
 

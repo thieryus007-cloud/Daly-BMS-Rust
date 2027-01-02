@@ -1439,6 +1439,7 @@ fn resume_prevision(prev: &Value, horaire: bool) -> Value {
         "debut": heure_locale(ts[0] - 900, "%Y-%m-%d %H:%M"),
         "fin": heure_locale(ts[ts.len() - 1], "%Y-%m-%d %H:%M"),
         "bande_pv": match f["bande_pv"].as_str() {
+            Some("accord") => "P10/P90 selon le désaccord des modèles météo pour le jour : étroite quand ils sont d'accord, large sinon",
             Some("veille") => "P10/P90 issues des écarts passés entre prévision de la veille et réel",
             _ => "P10/P90 issues des écarts du modèle sur l'historique (pas encore assez de prévisions de la veille)",
         },

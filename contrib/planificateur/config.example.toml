@@ -10,6 +10,10 @@ longitude = 0.0
 [sources]
 historique = "http://127.0.0.1:8080"
 meteo = "https://api.open-meteo.com/v1/forecast"
+# La prévision est la moyenne de ces modèles ; leur désaccord donne la fourchette P10-P90 du PV.
+modeles = ["best_match", "meteofrance_arpege_europe", "ecmwf_ifs025", "italia_meteo_arpae_icon_2i"]
+# Rayonnement vu par satellite : météo du recalage des panneaux. Vide : celle des modèles.
+rayonnement = "https://satellite-api.open-meteo.com/v1/archive"
 
 [mqtt]
 hote = "127.0.0.1"
