@@ -23,6 +23,10 @@ etats = "/var/lib/santuario-sauvegardes"
 en_cours = "/run"
 demandes = "/var/lib/santuario-maison/sauvegardes"   # surveillé par les unités .path
 
+[reseau]                   # accès au Pi5 par appareil connu (ecrans/11-systeme.md § 4) ; etat = "" : l'écran n'en parle pas
+etat = "/run/santuario-pare-feu/etat.json"           # écrit par santuario-pare-feu (contrib/pare-feu)
+demandes = "/var/lib/santuario-maison/reseau"        # politique.json, surveillé par santuario-pare-feu.path
+
 [amont]
 daly = "http://127.0.0.1:8080"
 home_rules = "http://127.0.0.1:8092"

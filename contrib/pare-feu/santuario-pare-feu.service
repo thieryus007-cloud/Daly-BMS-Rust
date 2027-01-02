@@ -1,0 +1,30 @@
+[Unit]
+Description=Accès au Pi5 par appareil connu : relevé et règles
+Documentation=https://github.com/thieryus007-cloud/Daly-BMS-Rust
+# Un choix fait à l'écran peut en suivre un autre de près.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/santuario-pare-feu
+# L'écran écrit son choix dans son dossier ; il est relu ici, champ par champ.
+SetCredential=politique:{}
+LoadCredential=politique:/var/lib/santuario-maison/reseau/politique.json
+StateDirectory=santuario-pare-feu
+StateDirectoryMode=0700
+RuntimeDirectory=santuario-pare-feu
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+Nice=10

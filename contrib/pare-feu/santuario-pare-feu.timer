@@ -1,0 +1,10 @@
+[Unit]
+Description=Relevé des appareils qui parlent au Pi5, chaque minute
+
+[Timer]
+OnBootSec=5
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

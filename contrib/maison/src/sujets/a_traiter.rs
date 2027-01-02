@@ -138,6 +138,14 @@ fn des_dangers<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Eleme
     })
 }
 
+/// Appareils que le Pi5 a refusés depuis un jour.
+fn des_refus(a: &Amonts, maintenant: i64) -> impl Iterator<Item = Element> + '_ {
+    a.json("reseau").into_iter().flat_map(move |r| crate::reseau::refuses(r, maintenant)).map(|(id, nom, ts, voulait)| Element {
+        depuis: Some(ts), lien: Some("/systeme".into()),
+        ..element(format!("reseau:{id}"), "reseau", "moyenne", format!("Appareil inconnu refusé : {nom}"), voulait)
+    })
+}
+
 fn des_alarmes<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
     a.liste("alertes", "/alarmes").iter().filter(|x| a_voir(x)).map(move |x| {
         let (regle, instance) = (texte(x, "regle"), texte(x, "instance"));
@@ -229,7 +237,7 @@ fn des_appareils(a: &Amonts, r: &Registre, p: &Points, maintenant: i64) -> Vec<E
 
 /// Liste triée : gravité, puis le plus récent.
 pub fn construire(a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant: i64) -> Vec<Element> {
-    let mut l: Vec<Element> = des_dangers(a, r).chain(des_alarmes(a, r)).chain(des_sources(a, maintenant)).collect();
+    let mut l: Vec<Element> = des_dangers(a, r).chain(des_alarmes(a, r)).chain(des_sources(a, maintenant)).chain(des_refus(a, maintenant)).collect();
     // Tout le reste passe par home-rules : muet, il n'apprend plus rien sur les appareils.
     if !a.muette(Source::HomeRules) {
         l.extend(des_automatismes(a, c));
@@ -276,6 +284,16 @@ mod tests {
         assert_eq!(vus[0].2, "Étage 3, Cuisine");
         let alarmes = liste("alarme", |_| ());
         assert_eq!((alarmes[0].0.as_str(), alarmes[0].2.as_str(), alarmes[1].2.as_str()), ("Batterie très basse", "18 %", "Batterie 360 Ah · 84 mV"));
+    }
+
+    #[test]
+    fn appareil_refuse() {
+        let avec = |ferme: bool| liste("calme", |a| {
+            let ts = a.docs["valeurs"].ts;
+            a.docs.insert("reseau", std::sync::Arc::new(super::super::Doc { ts, json: json!({"ferme": ferme, "appareils": [{"id": "aa", "nom": "Téléphone ou ordinateur", "connu": false, "refuse_ts": ts - 1000, "services": ["Application"]}]}) }));
+        });
+        assert_eq!(avec(true), [("Appareil inconnu refusé : Téléphone ou ordinateur".to_string(), "moyenne", "Application".to_string())]);
+        assert!(avec(false).is_empty());
     }
 
     #[test]

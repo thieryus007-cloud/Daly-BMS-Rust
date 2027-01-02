@@ -12,7 +12,7 @@ export const GRAVITE: Record<Element['gravite'], [icone: string, couleur: string
   critique: ['octagon-alert', 'var(--s-alarme-critique)', 'Critique'], haute: ['triangle-alert', 'var(--s-alarme-haute)', 'Haute'],
   moyenne: ['circle-alert', 'var(--s-alarme-moyenne)', 'Moyenne'], basse: ['info', 'var(--s-alarme-basse)', 'Basse'],
 };
-const PROPRE: Partial<Record<Element['genre'], string>> = { injoignable: 'cloud-off', source: 'cloud-off', pile: 'battery-low', pause: 'hand' };
+const PROPRE: Partial<Record<Element['genre'], string>> = { injoignable: 'cloud-off', source: 'cloud-off', pile: 'battery-low', pause: 'hand', reseau: 'shield' };
 const SOMMEILS = [[3600, '1 h'], [28800, '8 h'], [86400, '24 h']] as const;
 /** Durées d'une mise en sommeil avec motif, et d'une maintenance. */
 export const DUREES = [[1800, '30 min'], [3600, '1 h'], [14400, '4 h'], [28800, '8 h'], [86400, '24 h'], [259200, '3 jours'], [604800, '7 jours']] as const;

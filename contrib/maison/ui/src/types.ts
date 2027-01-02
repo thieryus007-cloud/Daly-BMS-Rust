@@ -99,7 +99,7 @@ export interface Energie {
 
 export interface ATraiter {
   id: string;                 // stable : « alarme:<regle>:<instance> », « pile:matter:16 »…
-  genre: 'alarme' | 'danger' | 'injoignable' | 'pause' | 'pile' | 'source'; // danger : un détecteur de fumée, de CO ou de fuite
+  genre: 'alarme' | 'danger' | 'injoignable' | 'pause' | 'pile' | 'reseau' | 'source'; // danger : un détecteur de fumée, de CO ou de fuite
   gravite: 'critique' | 'haute' | 'moyenne' | 'basse';
   titre: string; detail: string; depuis: Instant;
   lien: string | null;        // route de l'interface
@@ -259,6 +259,12 @@ export interface Systeme {
   services: { nom: string; etat: EtatVie; vu_ts: Instant }[];
   radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; etat: EtatVie; lieu: string | null; detail: string; vu_ts: Instant }[];
   sauvegardes: { monte: boolean; liste: Sauvegarde[]; libre_octets: Nombre } | null; // monte : le NVMe répond ; null : pas de sauvegardes ici
+  reseau: AccesReseau | null;
+}
+/** Accès au Pi5 par appareil connu (ecrans/11-systeme.md § 4) ; `attend` : un choix pas encore appliqué ; `jusqua_ts` : fin de l'essai. */
+export interface AccesReseau { marche: boolean; ferme: boolean; jusqua_ts: Instant; essai_expire: boolean; erreur: string | null; attend: boolean; appareils: AppareilReseau[] }
+export interface AppareilReseau {
+  id: string; nom: string; nomme: boolean; connu: boolean; adresse: string | null; present: boolean; premier_ts: number; dernier_ts: number; refuse_ts: Instant; services: string[];
 }
 /** `garder` : copies gardées, de 1 à `max` ; `echec` : pourquoi la dernière a échoué ; `copies` : la plus récente d'abord. */
 export interface Sauvegarde {

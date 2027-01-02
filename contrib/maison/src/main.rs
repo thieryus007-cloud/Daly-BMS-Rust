@@ -27,6 +27,7 @@ mod preferences;
 mod radars;
 mod reglages;
 mod releves;
+mod reseau;
 mod sauvegardes;
 mod suivi;
 mod sujets;
@@ -98,6 +99,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(cameras::tenir(m.clone()));
     tokio::spawn(meteo::tenir(m.clone()));
     tokio::spawn(sauvegardes::tenir(m.clone()));
+    tokio::spawn(reseau::tenir(m.clone()));
     notifications::preparer(&m);
     tokio::spawn(notifications::tenir(m.clone()));
     if mqtt {

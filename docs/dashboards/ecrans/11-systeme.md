@@ -5,10 +5,10 @@
 | | |
 |---|---|
 | Route | `/systeme` |
-| Sujet | `systeme` ; `GET /etat`, `GET /commandes?limite=20` ; `POST` et `PUT /sauvegardes/{cle}` (§ 3) |
+| Sujet | `systeme` ; `GET /etat`, `GET /commandes?limite=20` ; `POST` et `PUT /sauvegardes/{cle}` (§ 3) ; `GET /reseau/moi`, `POST /reseau/mode`, `PUT /reseau/appareils/{id}` (§ 4) |
 | Lot | 7 |
 
-**Lecture seule, sauf les sauvegardes** (§ 3) : aucun redémarrage, aucune mise à jour, aucune restauration, aucun
+**Lecture seule, sauf les sauvegardes (§ 3) et l'accès au Pi5 (§ 4)** : aucun redémarrage, aucune mise à jour, aucune restauration, aucun
 effacement à la demande.
 
 ---
@@ -28,6 +28,7 @@ plus. », « Le disque NVMe du Pi5 ne répond plus. », « Le disque du Pi5 est 
 |---|---|---|
 | Le Pi5 | 6 | processeur, température, mémoire, disque système, disque NVMe (« — » s'il n'est pas monté), en `Jauge`, avec les seuils de 02 § 10 ; « En marche depuis 5 jours » ; charge |
 | Sauvegardes | 6 | § 3 |
+| Appareils du réseau | 6 | § 4 |
 | Les services | 6 | un rang par service : nom en clair, « Répond, vu il y a 2 s », « Muet depuis 18:42 », « Ne répond pas » si la dernière nouvelle n'est pas connue, ou « Inconnu pour le moment » |
 | Réseaux radio | 6 | Matter (« 25 appareils sur 30 ») ; 4 routeurs Thread ; 4 relais Bluetooth : mêmes mots, lieu, signal des relais (« bon » ≥ −65 dBm, « moyen » ≥ −80, « faible ») ; un relais s'appelle « Relais 1 » |
 | Ces écrans | 6 | version, écrans ouverts, commandes activées ou non, 20 dernières commandes avec origine et résultat, liens de diagnostic |
@@ -106,7 +107,34 @@ Restaurer se fait sur le Pi5, jamais d'ici : `docs/deploiement-exploitation.md`,
 
 ---
 
-## 4. À vérifier
+## 4. Appareils du réseau
+
+Qui peut ouvrir une connexion vers le Pi5. Trois états :
+
+| État | À l'écran | Effet |
+|---|---|---|
+| observation | « Ouvert à tous ceux du réseau. Chaque appareil qui se connecte au Pi5 est noté ici. » | rien n'est refusé |
+| essai | « Fermé à l'essai jusqu'à 14:32 » ; « Tout marche : garder », « Rouvrir à tous » | fermé dix minutes ; sans confirmation, tout se rouvre |
+| fermé | « Réservé aux appareils connus. » ; « Rouvrir à tous » | un inconnu ne peut ouvrir aucune connexion TCP, sauf SSH (par clé) et DNS |
+
+- **Appareils** : nom (donné ici, sinon celui du réseau), adresse, services demandés, dernière connexion. « Connu » ou
+  « Retirer » ; le crayon donne un nom. Un appareil est reconnu à son adresse matérielle, que l'écran ne montre jamais :
+  il n'a ici qu'un identifiant de circonstance.
+- **Fermer ne part que d'un écran connu**, ou par Tailscale, et passe toujours par l'essai. La fenêtre nomme les appareils
+  vus dans la semaine qui perdraient l'accès.
+- **Un refus** paraît dans « À traiter » pendant un jour : « Appareil inconnu refusé : tele-salon ».
+- **Ce que cela ne couvre pas** : l'accès par Tailscale (son propre filtre, 01 § 19), l'UDP, et les autres appareils du
+  réseau (boîtier Victron, prises, caméras), qui ont leurs propres réglages.
+
+**Qui fait quoi** (`contrib/pare-feu`) : l'application n'a aucun droit sur le pare-feu. Elle écrit
+`/var/lib/santuario-maison/reseau/politique.json` (mode, identifiants connus). `santuario-pare-feu`, chaque minute et à
+chaque choix, la relit champ par champ, charge la table nftables `pare_feu`, et écrit `/run/santuario-pare-feu/etat.json`.
+Sans appareil connu, rien ne ferme. Installation : `sudo sh contrib/pare-feu/installer.sh`. Secours, depuis SSH :
+`sudo nft delete table inet pare_feu`, puis « Rouvrir à tous ».
+
+---
+
+## 5. À vérifier
 
 1. Aucun identifiant matériel dans le sujet (`aucun_identifiant_materiel`), notamment pour les routeurs
    Thread et les relais Bluetooth.

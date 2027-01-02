@@ -1,0 +1,9 @@
+[Unit]
+Description=Choix fait sur l'écran Système : appareils connus, ouverture ou fermeture
+
+[Path]
+PathChanged=/var/lib/santuario-maison/reseau/politique.json
+Unit=santuario-pare-feu.service
+
+[Install]
+WantedBy=paths.target

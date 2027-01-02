@@ -14,4 +14,8 @@
 .derniere { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-align: left; } .derniere svg { width: 18px; height: 18px; margin-left: 6px; color: var(--s-texte-attenue); }
 .garder { gap: 8px; } .garder > .tab { min-width: 20px; text-align: center; }
 .copies { list-style: none; margin: 0; padding: 4px 14px; border-radius: 12px; background: var(--s-surface-2); } .copies li { min-height: 32px; }
+/* Appareils du réseau. */
+.liste > .rang.appareil-reseau { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; } .liste > .rang.nommer { display: flex; }
+.reseau > p { margin: 0 0 12px; } .reseau .actions { margin: 0 0 12px; } .reseau .actions:empty { display: none; } .appareil-reseau .btn { flex: none; }
+.nommer { flex-wrap: wrap; gap: 8px; } .nommer .saisie { flex: 1 1 180px; min-width: 0; }
 @media (max-width: 767px) { .mesures-pi5 { gap: 16px; } }

@@ -19,6 +19,7 @@ pub struct Config {
     pub notifications: Notifications,
     pub donnees: Donnees,
     pub sauvegardes: Sauvegardes,
+    pub reseau: Reseau,
     pub amont: Amonts,
     pub mqtt: Mqtt,
     pub commandes: Commandes,
@@ -113,6 +114,14 @@ pub struct Sauvegardes {
     pub copies: PathBuf,
     pub etats: PathBuf,
     pub en_cours: PathBuf,
+    pub demandes: PathBuf,
+}
+
+/// Accès au Pi5 par appareil connu ; `etat` vide : l'écran n'en parle pas.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reseau {
+    pub etat: PathBuf,
     pub demandes: PathBuf,
 }
 
