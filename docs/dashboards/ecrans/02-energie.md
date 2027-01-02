@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Routes | `/energie`, `/energie/jour`, `/energie/historique`, `/energie/batteries`, `/energie/solaire`, `/energie/usages`, `/energie/synoptique` |
+| Routes | `/energie`, `/energie/jour`, `/energie/historique`, `/energie/batteries`, `/energie/solaire`, `/energie/usages`, `/energie/synoptique`, `/energie/et-si` |
 | Sujets | `synthese`, `ruban`, `plan`, `batteries`, `solaire`, `reseaux`, `points` ; chaque onglet ne suit que les siens |
 | Lots | 2 ; mois et année au lot 12 |
 | Maquette | `#energie`, `#historique` ; captures `energie-*`, `historique-*` |
@@ -210,7 +210,19 @@ s'il s'écarte d'1 Ah du calcul ; puce « Équilibrage » s'il est en cours.
 
 ---
 
-## 9. À vérifier
+## 9. Et si (`/energie/et-si`)
+
+Une année refaite avec le ciel des douze derniers mois : la maison d'aujourd'hui, et la même avec un changement
+(`GET /api/v1/maison/energie/et-si`, calcul du planificateur). Lecture seule : rien n'est changé dans la maison.
+
+- **Ce que l'on change** : panneaux en plus (0, 3,5, 7 ou 10 kWc à 28° plein sud), batterie en plus (0, 628 ou
+  1 256 Ah), consommation (−20 à +50 %), heure de la chauffe de l'eau.
+- **Sur une année** : une phrase (« Aujourd'hui, 20 jours de l'année manquent d'énergie. Avec cet essai : plus
+  aucun. »), et l'énergie manquante de chaque mois, aujourd'hui et avec l'essai.
+- **Le bilan**, **Mois par mois**, **Comment c'est calculé** (ciel, panneaux, consommation, jour à court).
+- Un jour est « à court » quand il manque au moins 0,5 kWh, la batterie étant à sa réserve.
+
+## 10. À vérifier
 
 1. `phraseEnergie` : un test par ligne du § 1 ; `comparer` : hausse, baisse, période trop courte.
 2. Flux : nuit (soleil 0), plein soleil bridé, `null` sur la maison ; la somme des usages égale la

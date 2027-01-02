@@ -7,6 +7,7 @@ import { useSujet } from '../crochets';
 import { Lien, useRoute } from '../routes';
 import Batteries from './energie/Batteries';
 import { phraseEnergie } from './energie/calculs';
+import EtSi from './energie/EtSi';
 import Historique from './energie/Historique';
 import Jour from './energie/Jour';
 import Maintenant from './energie/Maintenant';
@@ -16,7 +17,7 @@ import Usages from './energie/Usages';
 
 const ONGLETS: [chemin: string, titre: string, page: ComponentType][] = [
   ['/energie', 'Maintenant', Maintenant], ['/energie/jour', 'Jour', Jour], ['/energie/historique', 'Historique', Historique], ['/energie/batteries', 'Batteries', Batteries],
-  ['/energie/solaire', 'Solaire', Solaire], ['/energie/usages', 'Usages', Usages], ['/energie/synoptique', 'Synoptique', Synoptique],
+  ['/energie/solaire', 'Solaire', Solaire], ['/energie/usages', 'Usages', Usages], ['/energie/synoptique', 'Synoptique', Synoptique], ['/energie/et-si', 'Et si', EtSi],
 ];
 const LIENS = ONGLETS.map(([c, t]) => [c, t] as const);
 

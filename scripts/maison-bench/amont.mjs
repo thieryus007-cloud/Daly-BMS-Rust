@@ -19,7 +19,7 @@ const NOUVEAUX = ['bms1', 'bms2', 'bms3', 'mppt', 'multiplus', 'rs', 'ats', 'com
 export function lireJeu(nom) {
   const f = (j, k) => new URL(`donnees/${j}/${k}.json`, import.meta.url), json = (j, k) => JSON.parse(readFileSync(f(j, k), 'utf8'));
   const jeu = json(nom, 'jeu'), base = jeu.base ? lireJeu(jeu.base) : { docs: {} }, docs = structuredClone(base.docs);
-  for (const k of ['registre', 'valeurs', 'objets', 'lieux', 'matter', 'automatismes', 'alertes', 'temperatures', 'plan', 'prevision', 'ombre', 'qualite', 'linge', 'eau', 'energie', ...NOUVEAUX]) if (existsSync(f(nom, k))) docs[k] = json(nom, k);
+  for (const k of ['registre', 'valeurs', 'objets', 'lieux', 'matter', 'automatismes', 'alertes', 'temperatures', 'plan', 'prevision', 'ombre', 'et-si', 'qualite', 'linge', 'eau', 'energie', ...NOUVEAUX]) if (existsSync(f(nom, k))) docs[k] = json(nom, k);
   const r = { ts: jeu.ts ?? base.ts, docs };
   for (const c of jeu.changements ?? []) changer(r, c);
   return r;
@@ -95,7 +95,7 @@ export async function demarrer(nom, ports = PORTS) {
   const age = d => ({ ...d, valeurs: d.valeurs.map(v => ({ ...v, age_s: v.ts ? (jeu.maintenant() - v.ts) / 1000 : null })) });
   const routes = {
     hr: { '/api/v1/socle/registre': 'registre', '/api/v1/socle/valeurs': () => age(jeu.docs.valeurs), '/api/objets': 'objets', '/api/lieux': 'lieux', '/api/automatismes': 'automatismes', '/api/v1/plan/energie': 'plan',
-      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', ...bibliotheque(jeu), '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
+      '/api/v1/plan/prevision': 'prevision', '/api/v1/plan/ombre': 'ombre', '/api/v1/plan/et-si': u => (u.searchParams.get('panneaux_kwc') === '0' ? { ...jeu.docs['et-si'], essai: jeu.docs['et-si'].base } : jeu.docs['et-si']), '/api/v1/plan/qualite': 'qualite', '/api/sante': () => ({ mqtt: true }), '/musique/api/v1/musique/lecteur': 'lecteur', ...bibliotheque(jeu), '/api/historique': historique, '/api/journal': q => note.journal(q), '/api/v1/socle/traces': q => note.traces(q), '/api/v1/socle/evenements': q => note.evenements(q) },
     daly: { '/api/v1/matter': vivante('matter'), '/api/v1/alerts/etat': 'alertes', '/api/v1/alerts/rules': 'regles_alertes', '/api/v1/venus/temperatures': 'temperatures', '/api/v1/query': mesure, '/api/v1/query_range': courbe,
       ...Object.fromEntries([1, 2, 3].map(n => [`/api/v1/bms/${n}/status`, frais(`bms${n}`)])), '/api/v1/venus/mppt': frais('mppt'), '/api/v1/venus/inverter': frais('multiplus'), '/api/v1/venus/inverter-rs': frais('rs'),
       '/api/v1/ats/status': frais('ats'), '/api/v1/et112': frais('compteurs'), '/api/v1/tasmota': frais('departs'), '/api/v1/shelly': frais('shelly'), '/api/v1/toshiba': 'toshiba', '/api/v1/toshiba/rules': frais('toshiba_regles'), '/api/v1/monitor/status': frais('moniteur'), '/api/v1/ble': vivante('ble') },

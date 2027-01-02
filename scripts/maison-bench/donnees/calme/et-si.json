@@ -1,0 +1,283 @@
+{
+ "pret": true,
+ "calage": 1.029,
+ "demande": {},
+ "maison": {
+  "capacite_kwh": 66.5,
+  "reserve_pct": 20,
+  "chauffe_h": 12,
+  "chauffe_kwh": 5.8
+ },
+ "base": {
+  "pv_kwh": 18881,
+  "conso_kwh": 6418,
+  "manque_kwh": 112.7,
+  "perdu_kwh": 12499,
+  "jours_manque": 20,
+  "jours_pleins": 250,
+  "soc_min_pct": 20
+ },
+ "essai": {
+  "pv_kwh": 29265.55,
+  "conso_kwh": 6418,
+  "manque_kwh": 0,
+  "perdu_kwh": 22847.55,
+  "jours_manque": 0,
+  "jours_pleins": 336,
+  "soc_min_pct": 28.3
+ },
+ "mois": [
+  {
+   "mois": "2026-01",
+   "base": {
+    "pv_kwh": 723,
+    "conso_kwh": 738,
+    "manque_kwh": 82.2,
+    "perdu_kwh": 0,
+    "jours_manque": 12,
+    "jours_pleins": 0,
+    "soc_min_pct": 20
+   },
+   "essai": {
+    "pv_kwh": 1120.65,
+    "conso_kwh": 738,
+    "manque_kwh": 0,
+    "perdu_kwh": 382.6500000000001,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-02",
+   "base": {
+    "pv_kwh": 1012,
+    "conso_kwh": 607,
+    "manque_kwh": 1.9,
+    "perdu_kwh": 405,
+    "jours_manque": 1,
+    "jours_pleins": 25,
+    "soc_min_pct": 20
+   },
+   "essai": {
+    "pv_kwh": 1568.6000000000001,
+    "conso_kwh": 607,
+    "manque_kwh": 0,
+    "perdu_kwh": 961.6000000000001,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-03",
+   "base": {
+    "pv_kwh": 1725,
+    "conso_kwh": 593,
+    "manque_kwh": 0,
+    "perdu_kwh": 1132,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 2673.75,
+    "conso_kwh": 593,
+    "manque_kwh": 0,
+    "perdu_kwh": 2080.75,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-04",
+   "base": {
+    "pv_kwh": 2060,
+    "conso_kwh": 466,
+    "manque_kwh": 0,
+    "perdu_kwh": 1594,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 3193.0,
+    "conso_kwh": 466,
+    "manque_kwh": 0,
+    "perdu_kwh": 2727.0,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-05",
+   "base": {
+    "pv_kwh": 2325,
+    "conso_kwh": 469,
+    "manque_kwh": 0,
+    "perdu_kwh": 1856,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 3603.75,
+    "conso_kwh": 469,
+    "manque_kwh": 0,
+    "perdu_kwh": 3134.75,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-06",
+   "base": {
+    "pv_kwh": 2283,
+    "conso_kwh": 447,
+    "manque_kwh": 0,
+    "perdu_kwh": 1836,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 3538.65,
+    "conso_kwh": 447,
+    "manque_kwh": 0,
+    "perdu_kwh": 3091.65,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-07",
+   "base": {
+    "pv_kwh": 2452,
+    "conso_kwh": 468,
+    "manque_kwh": 0,
+    "perdu_kwh": 1984,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 3800.6,
+    "conso_kwh": 468,
+    "manque_kwh": 0,
+    "perdu_kwh": 3332.6,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-08",
+   "base": {
+    "pv_kwh": 2080,
+    "conso_kwh": 457,
+    "manque_kwh": 0,
+    "perdu_kwh": 1623,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 3224.0,
+    "conso_kwh": 457,
+    "manque_kwh": 0,
+    "perdu_kwh": 2767.0,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-09",
+   "base": {
+    "pv_kwh": 1741,
+    "conso_kwh": 450,
+    "manque_kwh": 0,
+    "perdu_kwh": 1291,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 2698.55,
+    "conso_kwh": 450,
+    "manque_kwh": 0,
+    "perdu_kwh": 2248.55,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-10",
+   "base": {
+    "pv_kwh": 1129,
+    "conso_kwh": 479,
+    "manque_kwh": 0,
+    "perdu_kwh": 650,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 1749.95,
+    "conso_kwh": 479,
+    "manque_kwh": 0,
+    "perdu_kwh": 1270.95,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-11",
+   "base": {
+    "pv_kwh": 679,
+    "conso_kwh": 551,
+    "manque_kwh": 0,
+    "perdu_kwh": 128,
+    "jours_manque": 0,
+    "jours_pleins": 25,
+    "soc_min_pct": 60
+   },
+   "essai": {
+    "pv_kwh": 1052.45,
+    "conso_kwh": 551,
+    "manque_kwh": 0,
+    "perdu_kwh": 501.45000000000005,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  },
+  {
+   "mois": "2026-12",
+   "base": {
+    "pv_kwh": 672,
+    "conso_kwh": 693,
+    "manque_kwh": 28.6,
+    "perdu_kwh": 0,
+    "jours_manque": 7,
+    "jours_pleins": 0,
+    "soc_min_pct": 20
+   },
+   "essai": {
+    "pv_kwh": 1041.6000000000001,
+    "conso_kwh": 693,
+    "manque_kwh": 0,
+    "perdu_kwh": 348.60000000000014,
+    "jours_manque": 0,
+    "jours_pleins": 28,
+    "soc_min_pct": 28.3
+   }
+  }
+ ]
+}

@@ -97,6 +97,17 @@ export function MinMax({ cles, jours, aujourdhui, min, max, couleur, format, lib
   return <Graphique options={options} hauteur={172} libelle={libelle} />;
 }
 
+/** Deux valeurs côte à côte par mois : la référence, puis l'essai. */
+export function BarresDeux({ cles, jours, series, format, libelle, mini }: { cles: string[]; jours: Jours; series: readonly { cle: string; nom: string; couleur: string }[]; format: (v: Nombre) => string; libelle: string; mini: number }) {
+  const [mesurer, { l }] = useTaille<HTMLDivElement>(), large = l > 560;
+  const options = useMemo<Options>(() => (t) => ({
+    ...socle(t), grid: { left: 2, right: 0, top: 10, bottom: 0, containLabel: true }, xAxis: axeJours(t, cles, '', large), yAxis: { type: 'value', ...axeY(t), splitNumber: 3, axisLabel: graduation(t), max: plafond(series.flatMap((s) => jours.map((j) => val(j, s.cle))), mini) },
+    tooltip: { ...socle(t).tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: t('--s-texte'), opacity: 0.05 } }, formatter: (p: unknown) => { const i = (p as { dataIndex: number }[])[0].dataIndex; return bulle(nomEntier(cles[i]), series.map((s) => ({ nom: s.nom, valeur: format(val(jours[i], s.cle)), couleur: t(s.couleur) }))); } },
+    series: series.map((s) => ({ type: 'bar', name: s.nom, barMaxWidth: 16, barGap: '15%', itemStyle: { color: t(s.couleur), borderRadius: [4, 4, 0, 0] }, data: jours.map((j) => val(j, s.cle)) })),
+  }), [cles, jours, series, format, mini, large]);
+  return <div ref={mesurer}><Graphique options={options} hauteur={200} libelle={libelle} /></div>;
+}
+
 /** Une valeur par jour ; l'axe monte au moins à `mini`. */
 export function Barres({ cles, jours, aujourdhui, cle, couleur, format, libelle, mini, hauteur = 172 }: { cles: string[]; jours: Jours; aujourdhui: string; cle: string; couleur: string; format: (v: Nombre) => string; libelle: string; mini: number; hauteur?: number }) {
   const options = useMemo<Options>(() => (t) => ({

@@ -4,11 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Duration, NaiveDate, TimeZone, Timelike};
+use chrono::{Datelike, Duration, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::Config;
+use crate::et_si::{self, Maison, Quart};
 use crate::jauge;
 use crate::modele::{self, mediane, Bande, ModeleChamp, PointPv, Profil};
 use crate::pieces;
@@ -20,6 +21,11 @@ pub const HORIZON: i64 = 48 * 3600;
 const JOURS_RECALAGE: i64 = 14;
 /// Jours relus pour recompter la charge des batteries.
 const JOURS_JAUGE: i64 = 30;
+/// Heure de la chauffe garantie d'energy-manager, et tension nominale d'un pack de 16 cellules LFP.
+const CHAUFFE_ACTUELLE_H: usize = 12;
+const TENSION_PACK_V: f64 = 51.2;
+/// Production relevée à partir de laquelle elle recale celle de l'année (Wh) : une semaine d'hiver.
+const CALAGE_MIN_WH: f64 = 100_000.0;
 const JOURS_PROFIL: i64 = 28;
 /// Jours repris de daly-bms-server au premier démarrage (sa rétention est de 7 jours).
 pub const JOURS_REPRISE: i64 = 8;
@@ -145,6 +151,8 @@ pub struct Coeur {
     pub demarrage_ts: i64,
     pub derniere_collecte_ts: Option<i64>,
     pub derniere_meteo_ts: Option<i64>,
+    /// Dernière demande de la météo de l'année (calcul « et si »).
+    annee_demandee_ts: i64,
     /// Désaccord des modèles météo sur le rayonnement de chaque jour (écart type / moyenne).
     pub desaccords: BTreeMap<NaiveDate, f64>,
     pub derniere_erreur: Option<(i64, String)>,
@@ -343,6 +351,7 @@ impl Coeur {
             demarrage_ts: maintenant,
             derniere_collecte_ts: None,
             derniere_meteo_ts: None,
+            annee_demandee_ts: 0,
             desaccords: BTreeMap::new(),
             derniere_erreur: None,
         }
@@ -482,6 +491,124 @@ impl Coeur {
             None => maintenant - JOURS_RECALAGE * 86_400,
         };
         chrono::DateTime::from_timestamp(depuis, 0).map(|d| d.date_naive())
+    }
+
+    /// Jours de météo à relire pour le calcul « et si » : les douze derniers mois, tous les trente jours ;
+    /// après un échec, pas avant six heures.
+    pub fn annee_a_lire(&mut self, maintenant: i64) -> Option<(NaiveDate, NaiveDate)> {
+        let lue = self.stockage.etat("annee_ts").ok().flatten().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
+        if self.cfg.sources.annee.is_empty() || maintenant - lue < 30 * 86_400 || maintenant - self.annee_demandee_ts < 6 * 3600 {
+            return None;
+        }
+        self.annee_demandee_ts = maintenant;
+        let hier = chrono::DateTime::from_timestamp(maintenant - 86_400, 0)?.date_naive();
+        Some((hier - chrono::Days::new(364), hier))
+    }
+
+    pub fn stocker_annee(&mut self, m: &[PasMeteo], maintenant: i64) -> anyhow::Result<usize> {
+        if m.len() < 300 * 96 {
+            anyhow::bail!("{} quarts d'heure seulement", m.len());
+        }
+        self.stockage.ecrire_annee(m)?;
+        self.stockage.ecrire_etat("annee_ts", &maintenant.to_string())?;
+        Ok(m.len())
+    }
+
+    /// Les douze derniers mois refaits avec l'installation et la consommation d'aujourd'hui, puis avec
+    /// celles de l'essai.
+    pub fn json_et_si<Tz: TimeZone>(&self, tz: &Tz, panneaux_kwc: f64, batterie_ah: f64, consommation_pct: f64, chauffe_h: Option<u32>) -> anyhow::Result<Value> {
+        let meteo = self.stockage.annee()?;
+        let (Some(premier), Some(dernier), Some(talon)) = (meteo.first(), meteo.last(), &self.appris.talon) else {
+            return Ok(json!({"pret": false, "phrase": "La météo de l'année n'a pas encore été lue."}));
+        };
+        let (lat, lon) = (self.cfg.lieu.latitude, self.cfg.lieu.longitude);
+        let neuf = self.cfg.et_si.as_ref().and_then(|e| {
+            let mut m = self.appris.modeles.iter().find(|m| m.id == e.reference)?.clone();
+            m.k /= e.reference_kwc;
+            m.orientation = crate::soleil::Orientation { inclinaison: e.inclinaison, azimut: e.azimut };
+            m.puissance_max_w = None;
+            Some(m)
+        });
+        let mut dh: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
+        for m in &meteo {
+            let j = dh.entry(date_locale(tz, m.ts)).or_default();
+            j.0 += modele::degres_heures([m.t2m].iter());
+            j.1 += 1.0;
+        }
+        // La météo d'archive n'est pas celle du recalage (satellite) : la production calculée est ramenée à
+        // celle relevée, sur les quarts d'heure où la batterie prenait tout.
+        let puissance = |m: &PasMeteo| self.appris.modeles.iter().map(|x| x.puissance(m, lat, lon)).sum::<f64>();
+        let (pv, soc) = (self.pv_total(premier.ts, dernier.ts)?, self.stockage.reels("soc", premier.ts, dernier.ts)?);
+        let (mut reel, mut calcule) = (0.0, 0.0);
+        for m in meteo.iter().filter(|m| soc.get(&m.ts).is_some_and(|s| *s < self.cfg.batterie.soc_bridage_pct)) {
+            if let Some(x) = pv.get(&m.ts) {
+                reel += x;
+                calcule += puissance(m);
+            }
+        }
+        let calage = if calcule * 0.25 < CALAGE_MIN_WH { 1.0 } else { (reel / calcule).clamp(0.6, 1.2) };
+        let id_ce = &self.cfg.plan.chauffe_eau;
+        let quarts: Vec<Quart> = meteo
+            .iter()
+            .map(|m| {
+                let jour = date_locale(tz, m.ts);
+                let (s, n) = dh[&jour];
+                let f = modele::facteur_climat(s * 96.0 / n, self.appris.dh_moyens);
+                let mut conso = talon.prevoir(tz, m.ts).unwrap_or_default().p50;
+                for p in self.cfg.consommation.pilotees.iter().filter(|p| p.id != *id_ce) {
+                    let x = self.appris.pilotees.get(&p.id).and_then(|x| x.prevoir(tz, m.ts)).unwrap_or_default().p50;
+                    conso += if p.climat { x * f } else { x };
+                }
+                Quart {
+                    mois: jour.year() * 12 + jour.month0() as i32,
+                    jour: jour.day() as i32,
+                    rang: modele::quart_local(tz, m.ts).0,
+                    pv_w: calage * puissance(m),
+                    neuf_w: calage * neuf.as_ref().map_or(0.0, |x| x.puissance(m, lat, lon)),
+                    conso_w: conso,
+                }
+            })
+            .collect();
+        let b = &self.cfg.batterie;
+        let ch = &self.appris.chauffe;
+        let actuelle = Maison {
+            capacite_wh: b.capacite_kwh * 1000.0,
+            reserve_pct: b.reserve_pct,
+            charge_max_w: b.charge_max_w,
+            rendement_charge: b.rendement_charge,
+            rendement_decharge: b.rendement_decharge,
+            chauffe_w: ch.puissance_w,
+            chauffe_quarts: ch.quarts,
+            chauffe_h: CHAUFFE_ACTUELLE_H,
+            panneaux_kwc: 0.0,
+        };
+        let plus = batterie_ah * TENSION_PACK_V;
+        let essai = Maison {
+            capacite_wh: actuelle.capacite_wh + plus,
+            charge_max_w: b.charge_max_w * (1.0 + plus / actuelle.capacite_wh),
+            chauffe_h: chauffe_h.map_or(CHAUFFE_ACTUELLE_H, |h| h as usize),
+            panneaux_kwc: if neuf.is_some() { panneaux_kwc } else { 0.0 },
+            ..actuelle
+        };
+        let base = et_si::simuler(&actuelle, &quarts);
+        let autres: Vec<Quart> = quarts.iter().map(|q| Quart { conso_w: q.conso_w * consommation_pct / 100.0, ..*q }).collect();
+        let essais = et_si::simuler(&essai, &autres);
+        let mois: Vec<Value> = base
+            .iter()
+            .zip(&essais)
+            .map(|((k, a), (_, e))| json!({"mois": format!("{}-{:02}", k.div_euclid(12), k.rem_euclid(12) + 1), "base": a.arrondi(), "essai": e.arrondi()}))
+            .collect();
+        Ok(json!({
+            "pret": true,
+            "debut_ts": premier.ts,
+            "fin_ts": dernier.ts,
+            "demande": {"panneaux_kwc": essai.panneaux_kwc, "batterie_ah": batterie_ah, "consommation_pct": consommation_pct, "chauffe_h": essai.chauffe_h},
+            "maison": {"capacite_kwh": b.capacite_kwh, "reserve_pct": b.reserve_pct, "chauffe_h": CHAUFFE_ACTUELLE_H, "chauffe_kwh": ch.energie_kwh},
+            "calage": (calage * 1000.0).round() / 1000.0,
+            "base": et_si::total(&base).arrondi(),
+            "essai": et_si::total(&essais).arrondi(),
+            "mois": mois,
+        }))
     }
 
     fn pv_total(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
@@ -1373,6 +1500,22 @@ mod tests {
         assert!(desaccords(&tz, &[jour(0, 0.0, 96).collect(), jour(0, 0.0, 96).collect()]).is_empty(), "pas de soleil : rien à comparer");
     }
 
+    /// Sans la météo de l'année, rien n'est annoncé ; elle se demande une fois, puis tous les trente jours.
+    #[test]
+    fn et_si_attend_la_meteo_de_l_annee() {
+        let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), 0);
+        assert_eq!(c.json_et_si(&tz, 7.0, 0.0, 100.0, None).unwrap()["pret"], json!(false));
+        let t = 1_798_900_000;
+        let (debut, fin) = c.annee_a_lire(t).unwrap();
+        assert_eq!((fin - debut).num_days(), 364);
+        assert!(c.annee_a_lire(t + 3600).is_none() && c.annee_a_lire(t + 7 * 3600).is_some());
+        let m: Vec<PasMeteo> = (0..365 * 96).map(|i| PasMeteo { ts: t - (365 * 96 - i) * QUART, ghi: 0.0, dni: 0.0, dhi: 0.0, t2m: 10.0, vent: 1.0 }).collect();
+        assert!(c.stocker_annee(&m[..100], t).is_err());
+        assert_eq!(c.stocker_annee(&m, t).unwrap(), 365 * 96);
+        assert!(c.annee_a_lire(t + 29 * 86_400).is_none() && c.annee_a_lire(t + 31 * 86_400).is_some());
+    }
+
     #[test]
     fn prevision_avec_la_fourchette_des_modeles() {
         let tz = chrono::Utc;
@@ -1727,6 +1870,29 @@ mod tests {
     /// Rejeu sur une copie de la base du site (jamais la base en service) : écart du modèle PV
     /// avec la météo observée, sans et avec masque d'horizon ; chaque jour est jugé par un
     /// apprentissage qui l'exclut. N'écrit rien.
+    /// Année « et si » avec les modèles appris en service : production de chaque mois à comparer aux relevés.
+    /// `PLANIF_CONFIG=… PLANIF_BASE=copie.sqlite cargo test --release -- --ignored annee_et_si --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn annee_et_si() {
+        let chemin = |v: &str| std::path::PathBuf::from(std::env::var(v).unwrap());
+        let (tz, t) = (chrono::Local, chrono::Utc::now().timestamp());
+        let mut c = Coeur::new(Config::lire(&chemin("PLANIF_CONFIG")).unwrap(), Stockage::ouvrir(&chemin("PLANIF_BASE")).unwrap(), t);
+        if let Some((debut, fin)) = c.annee_a_lire(t) {
+            let m = crate::sources::Sources::new(&c.cfg.sources).unwrap().annee(c.cfg.lieu.latitude, c.cfg.lieu.longitude, debut, fin).await.unwrap();
+            println!("{} quarts d'heure", c.stocker_annee(&m, t).unwrap());
+        }
+        c.recaler(&tz, t).unwrap();
+        for (kwc, ah, conso, h) in [(0.0, 0.0, 100.0, None), (7.0, 0.0, 100.0, None), (0.0, 628.0, 100.0, None), (7.0, 628.0, 100.0, None), (0.0, 0.0, 150.0, None), (7.0, 0.0, 150.0, None), (0.0, 628.0, 150.0, None), (0.0, 0.0, 100.0, Some(2))] {
+            let d = std::time::Instant::now();
+            let v = c.json_et_si(&tz, kwc, ah, conso, h).unwrap();
+            println!("+{kwc} kWc, +{ah} Ah, {conso} %, {h:?} : {} (calage {}, {:?})", v["essai"], v["calage"], d.elapsed());
+            if (kwc, ah, conso, h) == (0.0, 0.0, 100.0, None) || conso == 150.0 && kwc + ah == 0.0 {
+                v["mois"].as_array().unwrap().iter().for_each(|m| println!("  {} {}", m["mois"], m["essai"]));
+            }
+        }
+    }
+
     /// `PLANIF_CONFIG=… PLANIF_BASE=copie.sqlite cargo test --release -- --ignored rejeu --nocapture`
     #[test]
     #[ignore]

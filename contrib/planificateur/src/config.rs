@@ -35,6 +35,9 @@ pub struct Config {
     /// Batteries dont la charge réelle est recomptée (`jauge.rs`).
     #[serde(default)]
     pub packs: Vec<Pack>,
+    /// Calcul « et si » (`et_si.rs`) ; absent : pas de panneaux neufs.
+    #[serde(default)]
+    pub et_si: Option<EtSi>,
 }
 
 /// Un pack : ses mesures (PromQL), sa capacité, et la charge où sa tension de repos passe la marche.
@@ -82,6 +85,8 @@ pub struct Sources {
     pub modeles: Vec<String>,
     /// API d'Open-Meteo du rayonnement vu par satellite, météo du recalage ; vide : sans satellite.
     pub rayonnement: String,
+    /// API d'Open-Meteo des prévisions passées, météo de l'année du calcul « et si » ; vide : sans lui.
+    pub annee: String,
 }
 
 impl Default for Sources {
@@ -91,6 +96,7 @@ impl Default for Sources {
             meteo: "https://api.open-meteo.com/v1/forecast".into(),
             modeles: ["best_match", "meteofrance_arpege_europe", "ecmwf_ifs025", "italia_meteo_arpae_icon_2i"].map(String::from).into(),
             rayonnement: "https://satellite-api.open-meteo.com/v1/archive".into(),
+            annee: "https://historical-forecast-api.open-meteo.com/v1/forecast".into(),
         }
     }
 }
@@ -180,6 +186,18 @@ pub struct Pilotee {
     /// Chauffage : le profil est corrigé par les degrés-heures prévus (base 18 °C).
     #[serde(default)]
     pub climat: bool,
+}
+
+/// Panneaux neufs du calcul « et si » : même rendement par kWc que le champ `reference`, avec son
+/// relief, à l'orientation choisie.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EtSi {
+    pub reference: String,
+    pub reference_kwc: f64,
+    pub inclinaison: f64,
+    #[serde(default)]
+    pub azimut: f64,
 }
 
 #[derive(Debug, Deserialize)]

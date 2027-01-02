@@ -13,6 +13,7 @@
 
 mod coeur;
 mod config;
+mod et_si;
 mod http;
 mod jauge;
 mod modele;
@@ -84,8 +85,8 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
     let t = maintenant();
     let fin = fin_de_quart(t - DECALAGE_S);
     // Lectures sans tenir le verrou.
-    let (a_lire, pieces, lat, lon, passe, a_observer, expr_soc) = match partage.lock() {
-        Ok(c) => (
+    let (a_lire, pieces, lat, lon, passe, a_observer, expr_soc, annee) = match partage.lock() {
+        Ok(mut c) => (
             c.a_collecter(t),
             c.pieces_a_lire(t),
             c.cfg.lieu.latitude,
@@ -93,6 +94,7 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
             if premier || c.derniere_meteo_ts.is_none() { 7 } else { 1 },
             c.observe_a_lire(t),
             c.cfg.batterie.soc.clone(),
+            c.annee_a_lire(t),
         ),
         Err(_) => return,
     };
@@ -119,6 +121,10 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
         None => None,
     };
     let soc = sources.instant(&expr_soc).await;
+    let annee = match annee {
+        Some((debut, fin)) => Some(sources.annee(lat, lon, debut, fin).await),
+        None => None,
+    };
 
     let Ok(mut c) = partage.lock() else { return };
     let tz = Local;
@@ -143,6 +149,11 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
             }
         }
         Some(Err(e)) => erreurs.push(format!("satellite : {e}")),
+        None => {}
+    }
+    match annee.map(|a| a.and_then(|m| c.stocker_annee(&m, t))) {
+        Some(Err(e)) => erreurs.push(format!("année passée : {e}")),
+        Some(Ok(n)) => tracing::info!("année passée : {n} quarts d'heure de météo"),
         None => {}
     }
     for e in erreurs {

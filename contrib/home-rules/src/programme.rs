@@ -3040,7 +3040,8 @@ mod tests {
         let mut rx = canal().lock().await;
         let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("exemples");
         let lire = |f: &str| -> Json { serde_json::from_slice(&std::fs::read(dossier.join(f)).unwrap()).unwrap() };
-        let roles = json!({"s31": "test:reglage31", "s32": "test:reglage32", "s33": "test:reglage33"});
+        let roles = json!({"s31": "test:reglage31", "s32": "test:reglage32", "s33": "test:reglage33", "maison": "test:mode-maison"});
+        objet("test:mode-maison", json!({"mode": "present"}));
         let mut ft = lire("toshiba-reglages.json");
         let attendu = ft["santuario"]["tests"][0]["attendu"]["config"].clone();
         ft["santuario"]["objets"] = roles.clone();
@@ -3079,6 +3080,12 @@ mod tests {
         ecrire_consigne(&curseur, "Slider", json!(1000));
         let (_, valeur, change) = publication(&mut rx, "toshiba-reglages-lm", Duration::from_secs(8)).await.expect("budget changé");
         assert!(change && crate::automatisme::egaux(&valeur["budget_w"], &json!(1000)), "{valeur}");
+        // La maison se vide : chauffage réduit, sans autre changement ; la cuisine reste arrêtée.
+        objet("test:mode-maison", json!({"mode": "absent"}));
+        let (_, valeur, change) = publication(&mut rx, "toshiba-reglages-lm", Duration::from_secs(10)).await.expect("maison vide");
+        let bornes = |u: &str| (valeur["units"][u]["slots"][0]["temp_low"].as_f64(), valeur["units"][u]["slots"][0]["temp_high"].as_f64());
+        assert!(change && bornes("Shorai-31") == (Some(12.0), Some(14.0)) && bornes("Shorai-32") == (Some(12.0), Some(14.0)), "{valeur}");
+        assert_eq!(valeur["units"]["Shorai-33"]["slots"][0]["action"], json!("off"));
         lm.arreter("toshiba-reglages-lm").await;
     }
 
@@ -3802,6 +3809,6 @@ mod tests {
                 cas += 1;
             }
         }
-        assert_eq!(cas, 22 + 3 * 11 + 28 + 7 + 9 + 16 + 11, "cas de test rejoués");
+        assert_eq!(cas, 22 + 3 * 11 + 28 + 7 + 12 + 16 + 11, "cas de test rejoués");
     }
 }

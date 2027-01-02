@@ -10,6 +10,7 @@ use chrono::{Days, Months, NaiveDate};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::amont::Source;
 use crate::energie;
 use crate::historique::{self, Refus};
 use crate::horloge::{jour, maintenant_ms, minuit};
@@ -94,6 +95,33 @@ pub async fn courbes(State(m): Etat, Query(c): Query<Courbes>) -> Result<Json<Va
 fn amont(detail: &str) -> Erreur {
     tracing::warn!("historique : {detail}");
     erreur(StatusCode::BAD_GATEWAY, "L’historique ne répond pas.")
+}
+
+/// Essai sur une année (`santuario-planificateur`) ; tout absent : la maison d'aujourd'hui.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EtSi {
+    #[serde(default)]
+    panneaux_kwc: f64,
+    #[serde(default)]
+    batterie_ah: f64,
+    #[serde(default = "cent")]
+    consommation_pct: f64,
+    chauffe_h: Option<u8>,
+}
+
+fn cent() -> f64 {
+    100.0
+}
+
+pub async fn et_si(State(m): Etat, Query(p): Query<EtSi>) -> Result<Json<Value>, Erreur> {
+    let chauffe = p.chauffe_h.map(|h| format!("&chauffe_h={h}")).unwrap_or_default();
+    let chemin = format!("/api/v1/plan/et-si?panneaux_kwc={}&batterie_ah={}&consommation_pct={}{chauffe}", p.panneaux_kwc, p.batterie_ah, p.consommation_pct);
+    let v = m.amont.lire(Source::HomeRules, &chemin).await.map_err(|e| amont(&e))?;
+    if v["pret"] != json!(true) {
+        return Err(erreur(StatusCode::SERVICE_UNAVAILABLE, v["phrase"].as_str().unwrap_or("Le calcul n’est pas prêt.")));
+    }
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]

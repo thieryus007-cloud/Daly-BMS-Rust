@@ -43,6 +43,7 @@ pub struct Sources {
     meteo: String,
     modeles: Vec<String>,
     rayonnement: String,
+    annee: String,
 }
 
 /// Colonnes d'une réponse d'Open-Meteo, `time` compris (secondes).
@@ -77,6 +78,7 @@ impl Sources {
             meteo: c.meteo.clone(),
             modeles,
             rayonnement: c.rayonnement.clone(),
+            annee: c.annee.clone(),
         })
     }
 
@@ -124,6 +126,26 @@ impl Sources {
             .await?;
         let h = r.hourly.ok_or_else(|| anyhow::anyhow!("Open-Meteo : pas de rayonnement"))?;
         Ok(par_quart(&h))
+    }
+
+    /// Météo des jours UTC `debut` à `fin`, telle que prévue au plus près de chaque quart d'heure.
+    pub async fn annee(&self, latitude: f64, longitude: f64, debut: NaiveDate, fin: NaiveDate) -> anyhow::Result<Vec<PasMeteo>> {
+        let r = self
+            .open_meteo(
+                &self.annee,
+                &[
+                    ("latitude", latitude.to_string()),
+                    ("longitude", longitude.to_string()),
+                    ("minutely_15", format!("{},temperature_2m,wind_speed_10m", RAYONNEMENTS.join(","))),
+                    ("start_date", debut.to_string()),
+                    ("end_date", fin.to_string()),
+                    ("timeformat", "unixtime".into()),
+                    ("wind_speed_unit", "ms".into()),
+                ],
+            )
+            .await?;
+        let m = r.minutely_15.ok_or_else(|| anyhow::anyhow!("Open-Meteo : pas de minutely_15"))?;
+        Ok(depouiller(&m, &["best_match".into()]).pas)
     }
 
     async fn open_meteo(&self, url: &str, demande: &[(&str, String)]) -> anyhow::Result<ReponseMeteo> {

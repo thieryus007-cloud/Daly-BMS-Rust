@@ -22,6 +22,15 @@ struct Params {
     jours: Option<usize>,
 }
 
+/// Essai demandé ; tout absent : la maison d'aujourd'hui.
+#[derive(Deserialize)]
+struct ParamsEtSi {
+    panneaux_kwc: Option<f64>,
+    batterie_ah: Option<f64>,
+    consommation_pct: Option<f64>,
+    chauffe_h: Option<u32>,
+}
+
 fn maintenant() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -60,6 +69,11 @@ async fn ombre(State(p): State<Partage>, Query(q): Query<Params>) -> Response {
     avec(&p, |c| c.json_ombre(&chrono::Local, q.jours.unwrap_or(14), maintenant()))
 }
 
+async fn et_si(State(p): State<Partage>, Query(q): Query<ParamsEtSi>) -> Response {
+    let borne = |x: Option<f64>, defaut: f64, a: f64, b: f64| x.filter(|x| x.is_finite()).unwrap_or(defaut).clamp(a, b);
+    avec(&p, |c| c.json_et_si(&chrono::Local, borne(q.panneaux_kwc, 0.0, 0.0, 30.0), borne(q.batterie_ah, 0.0, 0.0, 5000.0), borne(q.consommation_pct, 100.0, 20.0, 300.0), q.chauffe_h.map(|h| h.min(23))))
+}
+
 pub fn routeur(p: Partage) -> Router {
     Router::new()
         .route("/api/v1/plan/etat", get(etat))
@@ -67,5 +81,6 @@ pub fn routeur(p: Partage) -> Router {
         .route("/api/v1/plan/qualite", get(qualite))
         .route("/api/v1/plan/energie", get(energie))
         .route("/api/v1/plan/ombre", get(ombre))
+        .route("/api/v1/plan/et-si", get(et_si))
         .with_state(p)
 }

@@ -80,5 +80,9 @@ export default async ({ amont, service, ouvrir, texte, assert, dire, pause }) =>
     await g.waitForSelector('iframe.synoptique'); assert.match(await g.$eval('iframe', i => i.src), /^http:\/\/127\.0\.0\.1:8080\/dashboard\/visualization$/); assert.ok((await (await g.$('iframe')).boundingBox()).height > 480);
     await texte(t, 'Le synoptique demande un grand écran'); assert.equal(await t.$('iframe'), null); await Promise.all([g.close(), t.close()]);
   };
-  await Promise.all([jour(), historique(), annee(), batteries(), solaire(), usages(), synoptique()]);
+  const etSi = async () => {
+    const q = await ouvrir('/energie/et-si', { isole: true }); await texte(q, '20 jours de l’année manquent d’énergie'); await texte(q, 'plus aucun'); await q.waitForSelector('[data-etat=pret]');
+    await q.locator('[role=tab] ::-p-text(Aucun), [role=tab]::-p-text(Aucun)').click(); await texte(q, 'Changez un réglage pour comparer'); await q.close();
+  };
+  await Promise.all([jour(), historique(), annee(), batteries(), solaire(), usages(), synoptique(), etSi()]);
 };

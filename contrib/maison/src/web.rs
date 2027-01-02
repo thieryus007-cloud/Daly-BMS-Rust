@@ -59,6 +59,7 @@ pub fn routeur(m: Arc<Maison>) -> Router {
         .route("/commandes", get(suivi::lister))
         .route("/energie/jours", get(lectures::energie_jours))
         .route("/energie/mois", get(lectures::energie_mois))
+        .route("/energie/et-si", get(lectures::et_si))
         .route("/historique", get(lectures::courbes))
         .route("/cameras/{id}/image", get(cameras::image))
         .route("/cameras/{id}/direct", get(cameras::direct))

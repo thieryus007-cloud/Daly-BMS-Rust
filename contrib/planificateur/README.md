@@ -173,6 +173,10 @@ avec les outils `prevision` et `plan_energie`.
   départ du lave-linge (`lave_linge`), préchauffages des Shorai (`shorai`), seuils du
   chauffe-eau (`seuils_chauffe`) et fenêtres libres (`chauffe_libre`).
 - `GET /api/v1/plan/qualite?jours=` : notes quotidiennes.
+- `GET /api/v1/plan/et-si?panneaux_kwc=&batterie_ah=&consommation_pct=&chauffe_h=` (`src/et_si.rs`) : les douze
+  derniers mois refaits quart d'heure par quart d'heure avec l'installation et la consommation d'aujourd'hui
+  (`base`), puis avec l'essai. Météo d'archive d'Open-Meteo relue tous les trente jours ; production ramenée à celle
+  relevée (`calage`). Panneaux neufs : `[et_si]`, même rendement par kWc que le champ de référence.
 - `GET /api/v1/plan/ombre?jours=` : comptes rendus d'ombre, et plan du jour face à la chauffe
   et au SOC réels.
 

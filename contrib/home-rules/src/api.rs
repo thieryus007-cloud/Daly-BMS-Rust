@@ -80,7 +80,7 @@ fn erreur(code: StatusCode, message: impl Into<String>) -> Response {
 }
 
 /// Lectures du planificateur relayées (`/api/v1/plan/<nom>`).
-const ROUTES_PLAN: [&str; 5] = ["etat", "prevision", "qualite", "energie", "ombre"];
+const ROUTES_PLAN: [&str; 6] = ["etat", "prevision", "qualite", "energie", "ombre", "et-si"];
 
 /// Relaie une lecture vers le collecteur d'événements (boucle locale, GET seulement) : même
 /// code et même corps JSON ; 503 s'il est injoignable.

@@ -50,6 +50,7 @@ impl Stockage {
              PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS reel (serie TEXT NOT NULL, ts INTEGER NOT NULL, valeur REAL NOT NULL, PRIMARY KEY (serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS meteo (ts INTEGER PRIMARY KEY, ghi REAL, dni REAL, dhi REAL, t2m REAL, vent REAL, maj INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS annee (ts INTEGER PRIMARY KEY, ghi REAL, dni REAL, dhi REAL, t2m REAL, vent REAL);
              CREATE TABLE IF NOT EXISTS observe (ts INTEGER PRIMARY KEY, ghi REAL NOT NULL, dni REAL NOT NULL, dhi REAL NOT NULL);
              CREATE TABLE IF NOT EXISTS veille (jour TEXT NOT NULL, serie TEXT NOT NULL, ts INTEGER NOT NULL, p10 REAL, p50 REAL, p90 REAL, PRIMARY KEY (jour, serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS qualite (jour TEXT NOT NULL, serie TEXT NOT NULL, mae_w REAL, biais_w REAL, quarts INTEGER, prevue_kwh REAL, reelle_kwh REAL, PRIMARY KEY (jour, serie)) WITHOUT ROWID;
@@ -97,6 +98,28 @@ impl Stockage {
         }
         t.commit()?;
         Ok(())
+    }
+
+    /// Météo des douze derniers mois, remplacée d'un bloc.
+    pub fn ecrire_annee(&mut self, m: &[PasMeteo]) -> anyhow::Result<()> {
+        let t = self.c.transaction()?;
+        t.execute("DELETE FROM annee", [])?;
+        {
+            let mut st = t.prepare_cached("INSERT OR REPLACE INTO annee (ts, ghi, dni, dhi, t2m, vent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for p in m {
+                st.execute(params![p.ts, p.ghi, p.dni, p.dhi, p.t2m, p.vent])?;
+            }
+        }
+        t.commit()?;
+        Ok(())
+    }
+
+    pub fn annee(&self) -> anyhow::Result<Vec<PasMeteo>> {
+        let mut st = self.c.prepare_cached("SELECT ts, ghi, dni, dhi, t2m, vent FROM annee ORDER BY ts")?;
+        let r = st
+            .query_map([], |r| Ok(PasMeteo { ts: r.get(0)?, ghi: r.get(1)?, dni: r.get(2)?, dhi: r.get(3)?, t2m: r.get(4)?, vent: r.get(5)? }))?
+            .collect::<Result<_, _>>()?;
+        Ok(r)
     }
 
     pub fn meteo(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, PasMeteo>> {
