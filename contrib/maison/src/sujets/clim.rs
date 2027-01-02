@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::pieces::Points;
 use super::registre::Registre;
-use super::{dixieme, points, registre, synthese, texte, vieux, Amonts};
+use super::{dixieme, frais, points, registre, synthese, texte, vieux, Amonts};
 use crate::amont::Source;
 use crate::config::Config;
 use crate::horloge::local;
@@ -59,6 +59,17 @@ fn unite(u: &Value, a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant
     }))
 }
 
+/// Température prévue sur 24 h des pièces apprises par le planificateur.
+fn prevues(a: &Amonts, maintenant: i64) -> Vec<Value> {
+    let Some(x) = a.json("prevision").filter(|x| frais(&x["futur"]["emise_ts"], maintenant)) else { return Vec::new() };
+    let (ms, l) = (|t: &Value| t.as_i64().map(|t| t * 1000), |v: &Value| v.as_array().cloned().unwrap_or_default());
+    let extreme = |v: &Value| json!({"ts": ms(&v["ts"]), "c": v["c"]});
+    x["pieces"].as_array().into_iter().flatten().filter(|p| p["min"].is_object() && p["max"].is_object()).map(|p| json!({
+        "lieu": p["id"], "points": l(&p["ts"]).iter().zip(l(&p["c"])).map(|(t, c)| json!([ms(t), c])).collect::<Vec<_>>(),
+        "min": extreme(&p["min"]), "max": extreme(&p["max"]), "erreur_c": p["erreur_24h_c"],
+    })).collect()
+}
+
 pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let (r, p) = (registre::construire(a, c)?, points::construire(a)?);
     let regles = a.json("toshiba_regles").unwrap_or(&Value::Null);
@@ -68,7 +79,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     a.json("toshiba")?;
     unites.sort_by(|x, y| texte(x, "id").cmp(texte(y, "id")));
     Some(json!({
-        "exterieur_c": synthese::dehors(a, &p)["temperature_c"], "unites": unites,
+        "exterieur_c": synthese::dehors(a, &p)["temperature_c"], "unites": unites, "prevues": prevues(a, maintenant),
         "budget": {
             "puissance_w": n(&s["power_w"]), "moyenne_w": n(&s["avg15_w"]), "budget_w": n(&regles["config"]["budget_w"]), "depart_sous_w": n(&regles["config"]["start_below_w"]),
             "attente_s": n(&s["settle_left_s"]), "decision": decision(&s["budget"]["decision"]), "saison": s["season"], "q": q,
@@ -116,6 +127,17 @@ mod tests {
         a.docs.remove("toshiba_regles");
         let d = construire(&a, &c, t).unwrap();
         assert_eq!((&d["unites"][0]["regle"]["pilotage"], &d["budget"]["q"]), (&Value::Null, &json!("absente")), "règles pas encore reçues");
+    }
+
+    #[test]
+    fn pieces_prevues() {
+        let ((a, t), c) = (jeu("calme"), crate::config::essai());
+        let p = construire(&a, &c, t).unwrap()["prevues"].clone();
+        // La cuisine, suivie depuis trop peu de jours, n'annonce rien.
+        assert_eq!(p.as_array().unwrap().iter().map(|x| x["lieu"].as_str().unwrap()).collect::<Vec<_>>(), ["etage-3-chambre-1", "etage-3-chambre-2"]);
+        let l = p[0]["points"].as_array().unwrap();
+        assert!(l.len() == 24 && l[0][0].as_i64().unwrap() > t && p[0]["min"]["c"].as_f64() <= l[0][1].as_f64());
+        assert_eq!(construire(&a, &c, t + 6 * 3_600_000).unwrap()["prevues"], json!([]), "prévision trop vieille");
     }
 
     #[test]

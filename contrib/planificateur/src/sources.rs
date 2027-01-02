@@ -193,6 +193,29 @@ impl Sources {
             .collect())
     }
 
+    /// Températures d'un capteur Matter, par quart d'heure, sur les `heures` passées.
+    pub async fn temperatures(&self, noeud: u32, heures: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
+        let v: serde_json::Value = self
+            .client
+            .get(format!("{}/api/v1/matter/nodes/{noeud}/history", self.historique))
+            .query(&[("hours", heures.to_string())])
+            .send()
+            .await
+            .map_err(sans_url)?
+            .error_for_status()
+            .map_err(sans_url)?
+            .json()
+            .await
+            .map_err(sans_url)?;
+        let releves: Vec<(i64, f64)> = v["series"]["temperature_c"]["points"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((p[0].as_i64()? / 1000, p[1].as_f64().filter(|x| x.is_finite())?)))
+            .collect();
+        Ok(crate::pieces::par_quart(&releves, fin))
+    }
+
     /// Valeur instantanée d'une expression PromQL.
     pub async fn instant(&self, requete: &str) -> anyhow::Result<Option<f64>> {
         let v: serde_json::Value = self

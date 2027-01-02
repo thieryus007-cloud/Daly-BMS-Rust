@@ -26,6 +26,7 @@ export default async ({ amont, ouvrir, texte, dire, assert, pause }) => {
   await p.keyboard.press('Escape'); await p.waitForFunction(() => !location.search);
   // Courbes des pièces, puis la feuille du chauffe-eau.
   await p.evaluate(() => [...document.querySelectorAll('[role=tab]')].find(b => b.textContent === '24 h').click()); await p.waitForFunction(() => document.querySelectorAll('.mesures svg[role=img]').length === 5, { timeout: 5000 });
+  await p.evaluate(() => [...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'À venir').click()); await texte(p, 'Chambre 1\\s+[\\d,]+°\\s+[\\d,]+° au plus (froid|chaud)'); await texte(p, 'à 0,6° près'); await p.waitForFunction(() => document.querySelectorAll('.mesures svg[role=img]').length === 2);
   await p.evaluate(() => [...document.querySelectorAll('.mesures ~ .conseil-dedans .fermer')][0].click()); await p.waitForFunction(() => !document.querySelector('.conseil-dedans .conseil'));
   await p.goto(new URL('/confort?appareil=lg:chauffe-eau', p.url()).href); await texte(p, 'Température de la cuve'); await p.waitForFunction(() => document.querySelector('.feuille canvas'));
   // Le chauffe-eau change : l'écran suit ; règle de secours dite.

@@ -1,6 +1,6 @@
 /** Phrases de l'écran Confort et de l'eau chaude : fonctions pures (docs/dashboards/ecrans/04-confort.md). */
 import { heure, nombre, pourcent } from '../../format';
-import type { Clim, Creneau, Nombre, Objet, Registre, Synthese } from '../../types';
+import type { Clim, Creneau, Nombre, Objet, PiecePrevue, Registre, Synthese } from '../../types';
 
 const PIECES = ['', 'Une pièce est', 'Deux pièces sont', 'Trois pièces sont'];
 const pieces = (n: number, quoi: string) => `${PIECES[n] ?? `${n} pièces sont`} ${quoi}${n > 1 ? 's' : ''}.`;
@@ -41,6 +41,12 @@ export function mesurees(r: Registre, s: Synthese, clim: Clim | undefined, lire:
   const sondes = (clim?.unites ?? []).filter((u) => u.lieu && !suivies.has(u.lieu)).map((u): Case => ({ cle: u.id, sur: etage(u.lieu)?.nom ?? '', nom: r.zones.find((z) => z.id === u.lieu)?.nom ?? nomUnite(u.id), point: `${u.id}/current_temp`, temperature: u.piece_c, humidite: null, sonde: u.piece_source === null, q: u.q, lieu: u.lieu, dehors: false }));
   const rang = (c: Case) => -(etage(c.lieu)?.niveau ?? 0), dedans = [...fixes.filter((o) => !auDehors(o)).map(mesure), ...sondes].sort((a, b) => rang(a) - rang(b) || a.nom.localeCompare(b.nom, 'fr'));
   return [...dedans, ...capteurs.filter((o) => o.hors_piece).map(mesure), ...fixes.filter(auDehors).map(mesure), { cle: 'dehors', sur: 'Dehors', nom: 'Terrain', point: 'dehors/temperature_c', temperature: s.dehors.temperature_c, humidite: s.dehors.humidite_pct, sonde: false, q: s.dehors.q, lieu: null, dehors: true }];
+}
+/** Température prévue d'une pièce : le plus froid et le plus doux des 24 h à venir, dans l'ordre où ils viennent, puis l'erreur habituelle. */
+export function prevueEnMots(p: PiecePrevue, maintenant: number): [extremes: string[], erreur: string | null] {
+  const dire = (e: PiecePrevue['min'], mot: string) => `${nombre(e.c, 1)}° au plus ${mot}, ${heure(e.ts, maintenant)}`;
+  const l = [[p.min.ts, dire(p.min, 'froid')], [p.max.ts, dire(p.max, 'chaud')]] as [number, string][];
+  return [l.sort((a, b) => a[0] - b[0]).map((x) => x[1]), p.erreur_c === null ? null : `à ${nombre(p.erreur_c, 1)}° près`];
 }
 /** « 75 % d’humidité », et en toutes lettres quand c'est trop ou trop peu. */
 export function humiditeEnMots(h: Nombre, dehors = false): [texte: string, avis: string | null] {

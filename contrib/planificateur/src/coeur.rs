@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use crate::config::Config;
 use crate::modele::{self, mediane, Bande, ModeleChamp, PointPv, Profil};
+use crate::pieces;
 use crate::plan::{self, Ligne, Parametres, Pas, Resultat};
 use crate::sources::{Ciel, PasMeteo, Rayonnement, QUART};
 use crate::stockage::{Qualite, Stockage};
@@ -57,6 +58,9 @@ pub struct Apprentissage {
     pub chauffe: Chauffe,
     /// Quantiles du rapport réel / prévision de la veille pour le PV total (au moins 40 quarts).
     pub rapport_veille_pv: Option<Bande>,
+    /// Réponse de chaque pièce au dehors et au soleil.
+    #[serde(default)]
+    pub pieces: Vec<pieces::Modele>,
     pub recale_ts: i64,
 }
 
@@ -436,6 +440,14 @@ impl Coeur {
             .collect()
     }
 
+    /// Capteurs des pièces à relire : zone, nœud Matter, heures passées (un peu de recouvrement : la dernière
+    /// heure écrite était une supposition).
+    pub fn pieces_a_lire(&self, maintenant: i64) -> Vec<(String, u32, i64)> {
+        let defaut = maintenant - JOURS_RECALAGE * 86_400;
+        let heures = |id: &str| (maintenant - self.stockage.dernier_reel(id).ok().flatten().unwrap_or(defaut).max(defaut)) / 3600 + 5;
+        self.cfg.pieces.iter().map(|p| (p.id.clone(), p.noeud, heures(&p.id))).collect()
+    }
+
     pub fn stocker_reels(&mut self, serie: &str, v: &BTreeMap<i64, f64>) -> anyhow::Result<()> {
         self.stockage.ecrire_reels(serie, v)
     }
@@ -536,7 +548,12 @@ impl Coeur {
         let dh_moyens = if complets.is_empty() { 0.0 } else { complets.iter().sum::<f64>() / complets.len() as f64 };
         let chauffe = self.apprendre_chauffe(tz, debut, fin)?;
         let rapport_veille_pv = self.rapport_veille(debut, fin, &soc)?;
-        self.appris = Apprentissage { modeles, talon, pilotees, dh_moyens, chauffe, rapport_veille_pv, recale_ts: maintenant };
+        let meteo = self.stockage.meteo_observee(debut_p, fin)?;
+        let mut pieces = Vec::new();
+        for p in &self.cfg.pieces {
+            pieces.extend(pieces::apprendre(&p.id, &self.stockage.reels(&p.id, debut_p, fin)?, &meteo));
+        }
+        self.appris = Apprentissage { modeles, talon, pilotees, dh_moyens, chauffe, rapport_veille_pv, pieces, recale_ts: maintenant };
         self.stockage.ecrire_etat("appris", &serde_json::to_string(&self.appris)?)?;
         Ok(())
     }
@@ -1011,9 +1028,35 @@ impl Coeur {
         Ok(json!({
             "pas_s": QUART,
             "futur": futur,
+            "pieces": self.json_pieces(maintenant)?,
             "passe": {"ts": ts, "pv_reel": val(&pv), "conso_reel": val(&conso), "soc": val(&soc), "pv_veille": ban(&vpv), "conso_veille": ban(&vco)},
             "noms": self.noms(),
         }))
+    }
+
+    /// Pièces : dernière mesure, 24 h à venir heure par heure, et qualité des prévisions passées.
+    fn json_pieces(&self, maintenant: i64) -> anyhow::Result<Vec<Value>> {
+        let fin = fin_de_quart(maintenant);
+        let meteo = self.stockage.meteo_observee(fin - 4 * 86_400, fin + 2 * 86_400)?;
+        let mut v = Vec::new();
+        for p in &self.cfg.pieces {
+            let derniere = self.stockage.reels(&p.id, fin - 86_400, fin)?.pop_last();
+            let modele = self.appris.pieces.iter().find(|m| m.id == p.id);
+            let points = modele.zip(derniere).map(|(m, d)| pieces::prevoir(m, d, &meteo, maintenant)).unwrap_or_default();
+            let extreme = |x: Option<&pieces::Point>| x.map(|x| json!({"ts": x.ts, "c": arrondi(x.c)}));
+            v.push(json!({
+                "id": p.id, "nom": p.nom,
+                "mesure": derniere.map(|(ts, c)| json!({"ts": ts, "c": arrondi(c)})),
+                "ts": points.iter().map(|x| x.ts).collect::<Vec<_>>(),
+                "c": points.iter().map(|x| arrondi(x.c)).collect::<Vec<_>>(),
+                "marge": points.iter().map(|x| arrondi(x.marge)).collect::<Vec<_>>(),
+                "min": extreme(points.iter().min_by(|a, b| a.c.total_cmp(&b.c))),
+                "max": extreme(points.iter().max_by(|a, b| a.c.total_cmp(&b.c))),
+                "erreur_24h_c": modele.and_then(|m| m.erreur_24h).map(arrondi),
+                "erreur_hier_c": modele.and_then(|m| m.erreur_hier).map(arrondi),
+            }));
+        }
+        Ok(v)
     }
 
     fn noms(&self) -> BTreeMap<String, String> {
@@ -1326,6 +1369,36 @@ mod tests {
         c.stocker_observe(&[Rayonnement { ts: t - 60, ghi: 0.0, dni: 0.0, dhi: 0.0 }]).unwrap();
         assert_eq!(c.observe_a_lire(t + 3600), None);
         assert_eq!(c.observe_a_lire(t + 4 * 3600), Some(j(t - 60 - 86_400)));
+    }
+
+    #[test]
+    fn pieces_apprises_et_prevues() {
+        let tz = chrono::Utc;
+        let (debut, jours) = (1_790_000_000 / 86_400 * 86_400, 9);
+        let maintenant = debut + jours * 86_400 + 600;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), maintenant);
+        assert_eq!(c.pieces_a_lire(maintenant)[0].2, JOURS_RECALAGE * 24 + 5, "premier passage : tout l'historique");
+        remplir(&mut c, debut, jours);
+        // Dehors qui change d'un jour à l'autre ; la chambre le suit de loin, avec 6 °C de plus.
+        let meteo: Vec<PasMeteo> = c
+            .stockage
+            .meteo(debut, debut + 12 * 86_400)
+            .unwrap()
+            .into_values()
+            .map(|m| PasMeteo { t2m: 8.0 + 4.0 * ((m.ts - debut) as f64 / 200_000.0).sin(), ..m })
+            .collect();
+        c.stocker_meteo(&meteo, maintenant).unwrap();
+        let chambre = c.cfg.pieces[0].id.clone();
+        let reel = meteo.iter().filter(|m| m.ts <= debut + jours * 86_400).map(|m| (m.ts, 6.0 + m.t2m)).collect();
+        c.stocker_reels(&chambre, &reel).unwrap();
+        c.recaler(&tz, maintenant).unwrap();
+        let p = c.json_prevision(1, maintenant).unwrap()["pieces"].clone();
+        let (ch, autre) = (&p[0], &p[1]);
+        assert_eq!((ch["id"].as_str(), ch["c"].as_array().unwrap().len()), (Some(chambre.as_str()), 24));
+        assert!(ch["erreur_24h_c"].as_f64().unwrap() < ch["erreur_hier_c"].as_f64().unwrap(), "{ch}");
+        assert!(ch["min"]["c"].as_f64() <= ch["max"]["c"].as_f64());
+        assert!(autre["mesure"].is_null() && autre["ts"].as_array().unwrap().is_empty(), "pièce sans relevé : rien d'annoncé");
+        assert_eq!(c.pieces_a_lire(maintenant)[0].2, 5);
     }
 
     #[test]

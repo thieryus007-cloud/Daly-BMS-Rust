@@ -186,8 +186,10 @@ export interface CreneauConseille extends Creneau { depart_ts: number; solaire_p
 export interface Clim {
   exterieur_c: Nombre;
   unites: UniteClim[];
+  prevues: PiecePrevue[];     // pièces dont la température est prévue, heure par heure sur 24 h
   budget: { puissance_w: Nombre; moyenne_w: Nombre; budget_w: Nombre; depart_sous_w: Nombre; attente_s: Nombre; decision: string | null; saison: boolean | null; q: Qualite };
 }
+export interface PiecePrevue { lieu: string; points: [ts: number, c: number][]; min: { ts: number; c: number }; max: { ts: number; c: number }; erreur_c: Nombre }
 export interface UniteClim {
   id: string; lieu: string | null; en_ligne: boolean; q: Qualite;
   marche: boolean | null; mode: 'off' | 'heat_cool' | 'cool' | 'heat' | 'dry' | 'fan_only' | null;

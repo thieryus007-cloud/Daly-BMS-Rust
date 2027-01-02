@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import type { Clim, Registre, Synthese, UniteClim } from '../../types';
-import { auPlus, creneauEau, decisionBudget, humiditeEnMots, mesurees, phraseConfort } from './calculs';
+import { auPlus, creneauEau, decisionBudget, humiditeEnMots, mesurees, phraseConfort, prevueEnMots } from './calculs';
 
 const T = new Date(2026, 11, 27, 14).getTime(), H = 3600000;
 const unite = (id: string, plus: Partial<UniteClim> = {}, regle: Partial<UniteClim['regle']> = {}): UniteClim => ({
   id: `toshiba:Shorai-${id}`, lieu: `z${id}`, en_ligne: true, q: 'mesuree', marche: false, mode: 'off', consigne_c: 20, unite_c: 15, piece_c: 14.8, piece_source: 'Climat', preset: 'eco', niveau_pct: 50, ventilation: 'auto', balayage: 'off', autonettoyage: false, ...plus,
   regle: { pilotage: 'auto', texte: null, jusqua: '00:00', suspendue: null, delestee: false, relance_sous_c: 16, arret_a_c: 18, priorite: 1, ...regle },
 });
-const clim = (unites: UniteClim[], budget: Partial<Clim['budget']> = {}): Clim => ({ exterieur_c: 9, unites, budget: { puissance_w: 480, moyenne_w: 519, budget_w: 900, depart_sous_w: 750, attente_s: 0, decision: null, saison: true, q: 'mesuree', ...budget } });
+const clim = (unites: UniteClim[], budget: Partial<Clim['budget']> = {}): Clim => ({ exterieur_c: 9, unites, prevues: [], budget: { puissance_w: 480, moyenne_w: 519, budget_w: 900, depart_sous_w: 750, attente_s: 0, decision: null, saison: true, q: 'mesuree', ...budget } });
 const chaud = { marche: true, mode: 'heat' } as const;
 
 test('phrase de l’écran : une ligne du tableau par cas', () => {
@@ -22,6 +22,12 @@ test('phrase de l’écran : une ligne du tableau par cas', () => {
   expect(f([unite('31', chaud)], { q: 'perimee' })).toBe('Une pièce est chauffée.');
   expect(f([unite('31', { marche: true, mode: 'fan_only' })])).toBe(`Un climatiseur est en marche. ${sous}`);
   expect(f([unite('31', { ...chaud, en_ligne: false })])).toBe('Aucun climatiseur en marche.');
+});
+
+test('pièce prévue : dans l’ordre du temps', () => {
+  const p = { lieu: 'z31', points: [], min: { ts: T + 17 * H, c: 12.94 }, max: { ts: T + 2 * H, c: 15 }, erreur_c: 0.6 };
+  expect(prevueEnMots(p, T)).toEqual([['15,0° au plus chaud, 16:00', '12,9° au plus froid, demain 07:00'], 'à 0,6° près']);
+  expect(prevueEnMots({ ...p, erreur_c: null }, T)[1]).toBe(null);
 });
 
 test('créneau, budget, humidité, maximum', () => {

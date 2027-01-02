@@ -135,6 +135,9 @@
 `matter:20` (« Capteur mobile », jamais rattaché à une pièce), puis « Dehors, Terrasse » (`matter:34`, zone extérieure) et « Dehors, Terrain » (`dehors/temperature_c`). Une pièce à plus de 70 % ou à moins de 30 % d'humidité l'écrit
 en toutes lettres : « Humide », « Air sec ».
 
+Segment « À venir » : les pièces que le planificateur sait prévoir (`prevues` du sujet `clim`), avec leur courbe des
+24 prochaines heures, le plus froid et le plus chaud dans l'ordre où ils viennent, et l'erreur habituelle.
+
 **Aérer** : fonction de référence `conseil_aerer` ([reference_calculs.py](../outils/reference_calculs.py)),
 calculée par le service.
 

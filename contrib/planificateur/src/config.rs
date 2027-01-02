@@ -29,6 +29,20 @@ pub struct Config {
     pub plan: Plan,
     #[serde(default)]
     pub valeur: Valeur,
+    /// Pièces dont la température est prévue.
+    #[serde(default)]
+    pub pieces: Vec<Piece>,
+}
+
+/// Pièce suivie par un capteur de température Matter.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Piece {
+    /// Identifiant de la zone (`etage-3-chambre-1`).
+    pub id: String,
+    pub nom: String,
+    /// Nœud Matter du capteur, lu dans l'historique de daly-bms-server.
+    pub noeud: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -301,6 +315,12 @@ impl Config {
         ids.dedup();
         if ids.len() != n || ids.iter().any(|i| i.is_empty() || ["pv", "conso", "talon", "soc"].contains(i)) {
             return Err("identifiants de séries vides, réservés ou en double".into());
+        }
+        let mut zones: Vec<&str> = self.pieces.iter().map(|p| p.id.as_str()).collect();
+        zones.sort_unstable();
+        zones.dedup();
+        if zones.len() != self.pieces.len() || zones.contains(&"") {
+            return Err("[[pieces]] identifiants vides ou en double".into());
         }
         for c in &self.champs {
             if c.inclinaison.is_some() != c.azimut.is_some() {

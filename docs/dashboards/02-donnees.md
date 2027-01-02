@@ -725,6 +725,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 | `preset`, `niveau_pct`, `ventilation`, `balayage`, `autonettoyage` | `D:/api/v1/toshiba#/units/[node=Shorai-31]/state/preset`, `pwr_level`, `fan`, `swing`, `self_clean` |
 | `piece_c`, `piece_source` | capteur de climat de la même zone (« Temperature-31 ») ; sinon `D:/api/v1/toshiba/rules#/status/units/Shorai-31/room_temp_c` et `room_src` ; `piece_source` nul : la mesure vient de la sonde de l'unité |
 | `exterieur_c` | § 5, Dehors |
+| `prevues` | `pieces` de la prévision du planificateur, celles qui ont 24 h annoncées |
 | `regle.pilotage` | `D:/api/v1/toshiba/rules#/config/units/Shorai-31/mode` : `auto` → `auto`, `observe` → `observation`, `manual` → `manuel` |
 | `regle.texte`, `jusqua` | `D:/api/v1/toshiba/rules#/status/units/Shorai-31/decision`, `D:/api/v1/toshiba/rules#/status/units/Shorai-31/until` |
 | `regle.suspendue`, `delestee` | `D:/api/v1/toshiba/rules#/status/units/Shorai-31/suspended`, `D:/api/v1/toshiba/rules#/status/units/Shorai-31/shed` |

@@ -15,6 +15,7 @@ mod coeur;
 mod config;
 mod http;
 mod modele;
+mod pieces;
 mod plan;
 mod soleil;
 mod sources;
@@ -82,9 +83,10 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
     let t = maintenant();
     let fin = fin_de_quart(t - DECALAGE_S);
     // Lectures sans tenir le verrou.
-    let (a_lire, lat, lon, passe, a_observer, expr_soc) = match partage.lock() {
+    let (a_lire, pieces, lat, lon, passe, a_observer, expr_soc) = match partage.lock() {
         Ok(c) => (
             c.a_collecter(t),
+            c.pieces_a_lire(t),
             c.cfg.lieu.latitude,
             c.cfg.lieu.longitude,
             if premier || c.derniere_meteo_ts.is_none() { 7 } else { 1 },
@@ -100,6 +102,12 @@ async fn cycle(partage: &Partage, sources: &Sources, client: &AsyncClient, premi
             continue;
         }
         match sources.quarts(&expr, depuis + QUART, fin).await {
+            Ok(v) => lus.push((id, v)),
+            Err(e) => erreurs.push(format!("{id} : {e}")),
+        }
+    }
+    for (id, noeud, heures) in pieces {
+        match sources.temperatures(noeud, heures, fin).await {
             Ok(v) => lus.push((id, v)),
             Err(e) => erreurs.push(format!("{id} : {e}")),
         }

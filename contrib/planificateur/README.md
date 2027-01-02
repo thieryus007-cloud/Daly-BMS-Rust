@@ -55,6 +55,13 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
        de la semaine quand l'historique le permet.
      - Les charges pilotées suivent leur propre profil.
      - Celui du Shorai est corrigé par les degrés-heures prévus.
+   - **Pièces** (`[[pieces]]`, un capteur Matter chacune). La température suit le dehors et le
+     soleil, lissés sur douze heures, avec un écart constant ; les trois nombres sont appris chaque
+     nuit sur l'historique du capteur. La prévision part de la dernière mesure. Son erreur annoncée
+     est mesurée en refaisant des prévisions à 24 h sur les jours passés, sans les avoir vus : rien
+     n'est annoncé avant cinq jours de mesures, ni quand le capteur se tait depuis trois heures.
+     Le modèle suppose un chauffage comme les jours précédents : il n'en voit pas l'effet tant que
+     la puissance des Shorai reste constante.
    - **Bandes.** Celle du PV vient du désaccord des modèles météo sur le rayonnement du jour :
      étroite quand ils s'accordent, large quand ils divergent. Elle vaut pour l'énergie du jour :
      un quart d'heure isolé peut en sortir quand des nuages passent. Sans au moins deux modèles,
@@ -153,7 +160,9 @@ avec les outils `prevision` et `plan_energie`.
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
-  sur `passe_h` heures (336 au plus), réel et prévision de la veille.
+  sur `passe_h` heures (336 au plus), réel et prévision de la veille. `pieces` : température de
+  chaque pièce heure par heure sur 24 h, marge, plus froid, plus chaud, erreur à 24 h et erreur de
+  « comme hier ».
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,
   consommation, chauffe, batterie, SOC, écrêtage, état), résumé, hypothèses, fenêtres de
   départ du lave-linge (`lave_linge`), préchauffages des Shorai (`shorai`), seuils du

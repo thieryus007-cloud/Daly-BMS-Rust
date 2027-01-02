@@ -139,6 +139,23 @@ shorai_fin_h = 17             # et fini au plus tard à 17:00
 shorai_solaire_min_pct = 90.0
 shorai_cout_max_eur = 0.0
 
+# Pièces : température prévue sur 24 h, apprise sur les dix derniers jours du capteur (nœud Matter,
+# historique de daly-bms-server). Annoncée après cinq jours de mesures.
+[[pieces]]
+id = "etage-3-chambre-1"
+nom = "Chambre 1"
+noeud = 31
+
+[[pieces]]
+id = "etage-3-chambre-2"
+nom = "Chambre 2"
+noeud = 30
+
+[[pieces]]
+id = "etage-2-cuisine"
+nom = "Cuisine 2"
+noeud = 35
+
 [valeur]
 eur_kwh = 0.40
 usure_eur_kwh = 0.03
