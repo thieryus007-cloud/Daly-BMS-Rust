@@ -9,7 +9,7 @@ But : si le Pi5 tombe en panne, la maison repart en moins d'une heure sur une au
 | Réglages, programmes, bases, appairages (HomeKit, Matter, Tailscale) | `config-<date>.tar.zst`, sur le NVMe et sur le PC | chaque nuit, et à 9 h vers le PC |
 | Historique des mesures | `historique-<date>.tar.zst`, mêmes endroits | chaque nuit, et à 9 h vers le PC |
 | Image complète du système | `pi5-sdcard-<date>.img.zst`, sur le NVMe | le dimanche à 3 h, relue en entier |
-| La même image, hors du boîtier | dossier `Secours-Pi5` du disque Data500 (absent du partage réseau) | copiée à la main, avec son empreinte |
+| La même image, hors du boîtier | dossier `Secours-Pi5` du disque Data500 (absent du partage réseau) | chaque dimanche, après l'image ; deux gardées, avec leur empreinte |
 
 `config-<date>.tar.zst` contient des mots de passe : jamais dans le dépôt ni sur un partage.
 

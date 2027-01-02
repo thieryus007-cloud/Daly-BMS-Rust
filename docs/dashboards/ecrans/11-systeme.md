@@ -98,6 +98,9 @@ toujours une au moins.
 | `<cle>.demande` | une unité `.path` lance la sauvegarde ; le contenu n'est pas lu |
 | `<cle>.garder` | un nombre, relu et borné par `santuario-sauvegarde.sh` ; hors bornes, la valeur habituelle |
 
+L'image du système est aussi copiée sur Data500 : si cette copie manque, la sauvegarde s'affiche en échec avec la raison,
+alors que l'image du NVMe est bonne. La liste des copies est celle du NVMe.
+
 Il lit les noms, dates et tailles des copies, jamais leur contenu : elles renferment des mots de passe, l'écran ne permet
 donc pas de les télécharger. Le résultat vient de `/var/lib/santuario-sauvegardes/<cle>/etat.json`. Commandes coupées
 (`[commandes] actives = false`) : 403. Une sauvegarde déjà en cours : 409. Dossiers réglables sous `[sauvegardes]`

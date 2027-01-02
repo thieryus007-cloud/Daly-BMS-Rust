@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# backup-sdcard-pi5.sh — image disque complète de la carte SD du Pi5 vers le NVMe
+# backup-sdcard-pi5.sh — image disque complète du Pi5 vers le NVMe, copiée sur Data500
 # =============================================================================
 #
 # POURQUOI : la racine (/, carte microSD /dev/mmcblk0) porte l'OS, les paquets,
@@ -31,6 +31,7 @@
 #   SRC_DEVICE  périphérique bloc source     (déf. /dev/mmcblk0)
 #   BACKUP_DIR  dossier des images           (déf. /mnt/nvme/daly-bms/backups/sdcard)
 #   KEEP        nombre d'images à garder     (déf. 2 — images volumineuses, ~Go)
+#   COPIE_DISQUE  second disque où copier l'image (déf. /mnt/data500, dossier Secours-Pi5 ; vide = pas de copie)
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
@@ -42,6 +43,7 @@ die() { echo "[backup-sdcard] ERREUR : $*" >&2; exit 1; }
 SRC_DEVICE="${SRC_DEVICE:-/dev/mmcblk0}"
 BACKUP_DIR="${BACKUP_DIR:-/mnt/nvme/daly-bms/backups/sdcard}"
 KEEP="${KEEP:-2}"
+COPIE_DISQUE="${COPIE_DISQUE-/mnt/data500}"
 FREEZE=false
 for arg in "$@"; do
     case "$arg" in
@@ -126,6 +128,40 @@ if [ "${#backups[@]}" -gt "$KEEP" ]; then
 fi
 
 log "OK — $(ls -1 "$BACKUP_DIR"/pi5-sdcard-*.img.zst 2>/dev/null | wc -l) image(s) conservée(s) dans $BACKUP_DIR"
+
+# ── Copie sur un second disque : l'image survit à une panne du NVMe ───────────
+# Un échec ici est signalé, mais l'image du NVMe est déjà gardée.
+[ -n "$COPIE_DISQUE" ] || exit 0
+pas_copiee() { rm -f "${copie_tmp:-}" 2>/dev/null || true; die "image faite et gardée sur le NVMe, mais pas copiée sur ${COPIE_DISQUE##*/} : $*"; }
+# Sans ce contrôle, disque débranché, la copie remplirait le disque du système.
+mountpoint -q "$COPIE_DISQUE" || pas_copiee "disque absent"
+copie_dir="$COPIE_DISQUE/Secours-Pi5"
+nom="$(basename "$dest")"
+copie="$copie_dir/$nom"
+mkdir -p "$copie_dir" || pas_copiee "dossier Secours-Pi5 impossible à créer"
+rm -f "$copie_dir"/pi5-sdcard-*.partial
+libre=$(df -PB1 "$copie_dir" | awk 'NR==2 {print $4}')
+[ "$libre" -gt "$(( $(stat -c '%s' "$dest") + 1073741824 ))" ] || pas_copiee "plus assez de place (libre=$(( libre/1073741824 )) Go)"
+
+log "copie sur $copie_dir"
+t0=$(date +%s)
+copie_tmp="$copie.partial"
+empreinte=$(tee "$copie_tmp" < "$dest" | sha256sum | cut -d' ' -f1) || pas_copiee "écriture impossible"
+sync "$copie_tmp" || pas_copiee "écriture impossible"
+# `direct` : relue sur le disque lui-même, pas dans la mémoire du Pi5.
+relue=$(dd if="$copie_tmp" bs=4M iflag=direct status=none | sha256sum | cut -d' ' -f1) || pas_copiee "relecture impossible"
+[ "$relue" = "$empreinte" ] || pas_copiee "la copie relue est différente"
+echo "$empreinte  $nom" > "$copie.sha256" && mv "$copie_tmp" "$copie" || pas_copiee "écriture impossible"
+sync "$copie_dir" || true
+log "copie relue et identique en $(( $(date +%s) - t0 )) s"
+
+# Même ancienneté que sur le NVMe ; la date du nom fait foi. Rien d'autre n'est touché dans ce dossier.
+mapfile -t copies < <(ls -1r "$copie_dir"/pi5-sdcard-*.img.zst 2>/dev/null || true)
+for old in "${copies[@]:$KEEP}"; do
+    log "purge ancienne copie : $old"
+    rm -f "$old" "$old.sha256"
+done
+log "OK — $(ls -1 "$copie_dir"/pi5-sdcard-*.img.zst | wc -l) image(s) sur ${COPIE_DISQUE##*/}"
 
 # =============================================================================
 # RESTAURATION (depuis une AUTRE machine avec lecteur de carte SD/USB — ne PAS
