@@ -621,11 +621,17 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
   Elle attend si le réseau est connecté, si le SOC est sous `garantie_soc_min_pct` + `garantie_batterie_pct`
   (55 %), si la cuve est déjà à la consigne ou si le verrou de décharge est posé.
 - Pendant qu'elle dure, la coupure rapide et la descente pour décharge ne s'appliquent pas. Elle
-  s'arrête, vérifiée toutes les 30 s : consigne atteinte (LG sous 300 W pendant 10 min), part de
+  s'arrête, vérifiée toutes les 30 s : cuve à la consigne, LG arrêté de lui-même (sous 300 W pendant 10 min), part de
   batterie prise (`garantie_batterie_pct` = 5 % de `batterie_capacite_kwh`, soit 3,3 kWh ; seule la part
   du LG est comptée, toute la décharge si la prise du LG est muette), SOC sous `garantie_soc_min_pct`
   (50 %), réseau connecté, ou 5 h. Sans chauffe du LG après 30 min, ou LG remis en veille à la
   main : reportée au lendemain. Une seule par jour.
+- **45 °C au plus sous 90 % de batterie.** Le LG continue parfois au-delà de sa consigne, et ne transmet la
+  température de la cuve que de loin en loin (deux fois par jour, ou à un changement). Entre deux lectures
+  elle est estimée par l'énergie qu'il prend : `garantie_degres_par_kwh` (7 °C par kWh, mesuré sur 270 L).
+  La chauffe s'arrête sur la première des deux ; `cuve_estimee_c` dans l'état. Au-dessus de `soc_min_pct`
+  (90 %), la règle solaire monte jusqu'à `temp_max_c` (60 °C).
+- Prise du LG coupée à la main pendant une chauffe : elle se clôt, et le LG est remis en veille à son retour.
 - Suivi retenu sur `santuario/persist/chauffe_eau`, repris au démarrage (rien ne démarre avant) : une
   chauffe en cours continue avec son compte d'énergie.
 - État : `/api/rules-status` → `water_heater.rule.garantie` (`etat` = `prevue`, `attend`, `en_cours` ou
@@ -642,7 +648,8 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
 - Appliqué aussitôt. `VACATION` tient le LG à l'arrêt, chauffe garantie comprise ; une chauffe garantie en
   cours est interrompue et reportée au lendemain.
 - Finit à l'heure prévue, à la demande, ou, s'il chauffe, quand le SOC passe sous `garantie_soc_min_pct`
-  (50 %) : LG remis en veille. La logique décide de nouveau tout de suite après.
+  (50 %), ou quand la cuve atteint `garantie_consigne_c` (45 °C) avec un SOC sous `soc_min_pct` (90 %) :
+  LG remis en veille. La logique décide de nouveau tout de suite après.
 - Mode changé sur le LG pendant ce temps : le mode manuel est renvoyé au cycle suivant.
 - Retenu sur `santuario/persist/chauffe_eau_manuel`, repris au démarrage ; `water_heater.rule.manuel` de
   `/api/rules-status` ; phrase `manuel` de `santuario/em/water_heater/regle` (« aucun » sinon).

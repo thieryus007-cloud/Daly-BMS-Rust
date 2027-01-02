@@ -3,7 +3,8 @@
 //!
 //! Demandé par `POST /api/v1/em/water_heater/manuel` : bouton du programme Logic-Mesh (home-rules)
 //! ou application de la maison. Il finit à l'heure prévue, sur demande (`AUTO`), ou, s'il chauffe,
-//! quand la batterie passe sous le plancher de la chauffe garantie (`garantie_soc_min_pct`).
+//! quand la batterie passe sous le plancher de la chauffe garantie (`garantie_soc_min_pct`) ou quand la
+//! cuve atteint `garantie_consigne_c` avec une batterie sous le seuil de la règle solaire (`soc_min_pct`).
 //! Retenu sur MQTT : un redémarrage ne l'oublie pas.
 
 use std::sync::Arc;
@@ -73,14 +74,29 @@ pub struct Fin {
     pub couper: bool,
 }
 
+/// Limites d'une chauffe manuelle.
+#[derive(Debug, Clone, Copy)]
+pub struct Limites {
+    pub soc_min_pct: f64,
+    /// Sous ce SOC, la cuve ne dépasse pas `plafond_c`.
+    pub soc_plafond_pct: f64,
+    pub plafond_c: f64,
+}
+
 impl Manuel {
-    pub fn fin(&self, now: DateTime<Utc>, soc_pct: Option<f64>, soc_min_pct: f64) -> Option<Fin> {
+    pub fn fin(&self, now: DateTime<Utc>, soc_pct: Option<f64>, cuve_c: Option<f64>, l: &Limites) -> Option<Fin> {
         if now >= self.jusqua {
             return Some(Fin { raison: "durée écoulée".into(), couper: false });
         }
         let chauffe = self.mode != WaterHeaterMode::Vacation;
-        (chauffe && soc_pct.is_some_and(|s| s < soc_min_pct))
-            .then(|| Fin { raison: format!("batterie sous {soc_min_pct:.0} %"), couper: true })
+        if !chauffe {
+            return None;
+        }
+        if soc_pct.is_some_and(|s| s < l.soc_min_pct) {
+            return Some(Fin { raison: format!("batterie sous {:.0} %", l.soc_min_pct), couper: true });
+        }
+        (soc_pct.is_some_and(|s| s < l.soc_plafond_pct) && cuve_c.is_some_and(|t| t >= l.plafond_c))
+            .then(|| Fin { raison: format!("{:.0} °C atteints, batterie sous {:.0} %", l.plafond_c, l.soc_plafond_pct), couper: true })
     }
 
     /// « TURBO jusqu'à 16 h 30 » ; ne change qu'avec la demande.
@@ -157,12 +173,16 @@ mod tests {
     #[test]
     fn fin_a_l_heure_ou_batterie_trop_basse() {
         let m = demande(r#"{"mode":"HEAT_PUMP","duree_min":60}"#).unwrap().unwrap();
-        assert_eq!(m.fin(a(15, 0), Some(51.0), 50.0), None);
-        assert_eq!(m.fin(a(15, 0), None, 50.0), None, "mesure absente : on continue");
-        assert_eq!(m.fin(a(15, 0), Some(49.9), 50.0), Some(Fin { raison: "batterie sous 50 %".into(), couper: true }));
-        assert_eq!(m.fin(a(15, 30), Some(80.0), 50.0), Some(Fin { raison: "durée écoulée".into(), couper: false }));
+        const L: Limites = Limites { soc_min_pct: 50.0, soc_plafond_pct: 90.0, plafond_c: 45.0 };
+        let fin = |h, min, soc, cuve| m.fin(a(h, min), soc, cuve, &L);
+        assert_eq!(fin(15, 0, Some(51.0), Some(44.0)), None);
+        assert_eq!(fin(15, 0, None, None), None, "mesures absentes : on continue");
+        assert_eq!(fin(15, 0, Some(89.0), Some(45.0)), Some(Fin { raison: "45 °C atteints, batterie sous 90 %".into(), couper: true }));
+        assert_eq!(fin(15, 0, Some(90.0), Some(55.0)), None, "batterie remplie : pas de plafond");
+        assert_eq!(fin(15, 0, Some(49.9), None), Some(Fin { raison: "batterie sous 50 %".into(), couper: true }));
+        assert_eq!(fin(15, 30, Some(80.0), None), Some(Fin { raison: "durée écoulée".into(), couper: false }));
         let arret = demande(r#"{"mode":"VACATION","duree_min":60}"#).unwrap().unwrap();
-        assert_eq!(arret.fin(a(15, 0), Some(20.0), 50.0), None, "l'arrêt ne dépend pas de la batterie");
+        assert_eq!(arret.fin(a(15, 0), Some(20.0), Some(60.0), &L), None, "l'arrêt ne dépend pas de la batterie");
     }
 
     #[tokio::test]

@@ -534,11 +534,11 @@ async fn fast_discharge_cut(
 }
 
 /// Mesures du moment pour la chauffe garantie.
-fn contexte_garantie(s: &EnergyState, lock: DischargeLock) -> garantie::Contexte {
+fn contexte_garantie(s: &EnergyState, cuve_c: Option<f64>, lock: DischargeLock) -> garantie::Contexte {
     garantie::Contexte {
         soc_pct: s.soc_pct,
         reseau: s.ac_ignore == Some(0),
-        cuve_c: s.water_heater_temp_c,
+        cuve_c,
         verrou: lock.is_some(),
     }
 }
@@ -562,19 +562,24 @@ async fn suivre_garantie(
     let now = Utc::now();
     let cfg = wh_cfg.read().await.clone();
     let r = garantie::Reglages::de(&cfg);
-    let (retenu, lg_w, batterie_w, ctx) = {
+    let (retenu, lg_w, batterie_w, lue_c, mesures) = {
         let s = state.read().await;
         let retenu = (!g.pret()).then(|| s.water_heater_garantie_retenue.clone()).flatten();
-        (retenu, garantie::puissance_lg(&s, now), fresh_battery_power(&s, now), contexte_garantie(&s, lock))
+        (retenu, garantie::puissance_lg(&s, now), fresh_battery_power(&s, now), s.water_heater_temp_c, contexte_garantie(&s, None, lock))
     };
-    g.relever(now, retenu, lg_w, batterie_w);
+    g.relever(now, retenu, lg_w, batterie_w, lue_c);
+    let ctx = garantie::Contexte { cuve_c: g.suivi.cuve_c(&r), ..mesures };
     if en_manuel && g.suivi.terminer(now, manuel::RAISON, false).is_some() {
         info!("Water heater: chauffe garantie interrompue par le mode manuel");
     }
     let fin = g.suivi.fin(now, &r, &ctx).filter(|_| retry_after.is_none_or(|t| now >= t));
     if let Some((raison, vraie)) = fin {
-        if apply_mode(lg, bus, state, &cfg, window, WaterHeaterMode::Vacation, now).await {
-            *last_change = Some(now);
+        // Prise du LG coupée à la main : il ne répond plus et ne chauffe plus, la chauffe est finie. Le
+        // cycle suivant le remettra en veille à son retour.
+        let coupe = lg_w.is_some_and(|w| w < 1.0);
+        let envoye = apply_mode(lg, bus, state, &cfg, window, WaterHeaterMode::Vacation, now).await;
+        if envoye || coupe {
+            *last_change = envoye.then_some(now);
             *retry_after = None;
             if let Some(b) = g.suivi.terminer(now, &raison, vraie) {
                 info!(
@@ -607,6 +612,7 @@ async fn suivre_manuel(
     bus: &AppBus,
     state: &Arc<RwLock<EnergyState>>,
     window: &Arc<Mutex<PowerWindow>>,
+    cuve_c: Option<f64>,
     applique: &mut Option<DateTime<Utc>>,
     last_change: &mut Option<DateTime<Utc>>,
     retry_after: &mut Option<DateTime<Utc>>,
@@ -624,7 +630,8 @@ async fn suivre_manuel(
         return false;
     };
     let cfg = wh_cfg.read().await.clone();
-    if let Some(fin) = m.fin(now, soc, cfg.garantie_soc_min_pct) {
+    let limites = manuel::Limites { soc_min_pct: cfg.garantie_soc_min_pct, soc_plafond_pct: cfg.soc_min_pct, plafond_c: cfg.garantie_consigne_c };
+    if let Some(fin) = m.fin(now, soc, cuve_c, &limites) {
         if fin.couper {
             if retry_after.is_some_and(|t| now < t) {
                 return true;
@@ -692,9 +699,10 @@ async fn control_task(
                     bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;
                     last_etat = Some(etat);
                 }
+                let cuve_c = garantie_etat.suivi.cuve_c(&garantie::Reglages::de(&*wh_cfg.read().await));
                 let en_manuel = suivre_manuel(
                     &wh_cfg, &lg, &bus, &state, &window,
-                    &mut manuel_applique, &mut last_change, &mut guard_retry_after,
+                    cuve_c, &mut manuel_applique, &mut last_change, &mut guard_retry_after,
                 ).await;
                 if en_manuel {
                     lock = None;
@@ -706,9 +714,10 @@ async fn control_task(
                 continue;
             }
             _ = guard.tick() => {
+                let cuve_c = garantie_etat.suivi.cuve_c(&garantie::Reglages::de(&*wh_cfg.read().await));
                 let en_manuel = suivre_manuel(
                     &wh_cfg, &lg, &bus, &state, &window,
-                    &mut manuel_applique, &mut last_change, &mut guard_retry_after,
+                    cuve_c, &mut manuel_applique, &mut last_change, &mut guard_retry_after,
                 ).await;
                 let en_garantie = suivre_garantie(
                     &wh_cfg, &lg, &bus, &state, &window,
@@ -915,7 +924,7 @@ async fn control_task(
         let manuel = state.read().await.water_heater_manuel.clone();
         let en_veille = manuel.is_none() && target_mode == WaterHeaterMode::Vacation && actual_mode == WaterHeaterMode::Vacation;
         let demarre = if en_veille && garantie_etat.pret() {
-            let ctx = contexte_garantie(&*state.read().await, lock);
+            let ctx = contexte_garantie(&*state.read().await, garantie_etat.suivi.cuve_c(&reglages), lock);
             garantie_etat.suivi.a_demarrer(now, &reglages, &ctx)
         } else {
             Err(None)

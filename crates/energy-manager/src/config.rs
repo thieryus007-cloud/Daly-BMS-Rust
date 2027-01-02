@@ -495,6 +495,10 @@ pub struct WaterHeaterConfig {
     /// Consigne de la chauffe garantie (°C, 35 à 60 sur le LG). Défaut : 45.
     #[serde(default = "default_garantie_consigne_c")]
     pub garantie_consigne_c: f64,
+    /// Température gagnée par la cuve pour un kWh pris par le LG (°C), pour l'estimer entre deux
+    /// lectures. Mesuré le 2 janvier 2027 sur 270 L : 36 °C pour 5,0 kWh, 41 °C pour 5,84 kWh. Défaut : 7.
+    #[serde(default = "default_garantie_degres_par_kwh")]
+    pub garantie_degres_par_kwh: f64,
     /// Part de la batterie qu'une chauffe garantie peut prendre (% de sa capacité). Défaut : 5.
     #[serde(default = "default_garantie_batterie_pct")]
     pub garantie_batterie_pct: f64,
@@ -536,6 +540,7 @@ fn default_wh_decision_topic() -> String { "santuario/home-rules/decision/lg:cha
 fn default_wh_decision_max_age_secs() -> u64 { 180 }
 fn default_garantie_jours() -> f64 { 2.0 }
 fn default_garantie_consigne_c() -> f64 { 45.0 }
+fn default_garantie_degres_par_kwh() -> f64 { 7.0 }
 fn default_garantie_batterie_pct() -> f64 { 5.0 }
 fn default_garantie_soc_min_pct() -> f64 { 50.0 }
 fn default_garantie_debut_h() -> u32 { 12 }
@@ -571,6 +576,7 @@ impl Default for WaterHeaterConfig {
             seuils_pilote: Default::default(),
             garantie_jours: default_garantie_jours(),
             garantie_consigne_c: default_garantie_consigne_c(),
+            garantie_degres_par_kwh: default_garantie_degres_par_kwh(),
             garantie_batterie_pct: default_garantie_batterie_pct(),
             garantie_soc_min_pct: default_garantie_soc_min_pct(),
             garantie_debut_h: default_garantie_debut_h(),

@@ -7,6 +7,9 @@
 //! - au plus `batterie_pct` % de sa capacité, comptés sur la seule part du LG (la consommation du
 //!   reste de la maison n'est pas imputée) ;
 //! - jamais sous `soc_min_pct`, ni réseau connecté ;
+//! - au plus `consigne_c` dans la cuve. Le LG continue parfois au-delà de sa consigne et ne transmet sa
+//!   température que de loin en loin : elle est estimée entre deux lectures par l'énergie prise
+//!   (`degres_par_kwh`), et la chauffe s'arrête sur la première des deux ;
 //! - une seule par jour ; arrêtée à la main ou sans effet, elle est reportée au lendemain.
 //!
 //! Pendant cette chauffe, la coupure rapide et la descente pour décharge ne s'appliquent pas : ces
@@ -58,6 +61,8 @@ pub struct Reglages {
     pub debut_h: u32,
     pub fin_h: u32,
     pub capacite_kwh: f64,
+    /// Température gagnée par la cuve pour un kWh pris par le LG (°C).
+    pub degres_par_kwh: f64,
 }
 
 impl Reglages {
@@ -70,6 +75,7 @@ impl Reglages {
             debut_h: c.garantie_debut_h,
             fin_h: c.garantie_fin_h,
             capacite_kwh: c.batterie_capacite_kwh,
+            degres_par_kwh: c.garantie_degres_par_kwh,
         }
     }
 
@@ -87,6 +93,7 @@ impl Reglages {
 pub struct Contexte {
     pub soc_pct: Option<f64>,
     pub reseau: bool,
+    /// Température de la cuve : lue, puis estimée ([`Suivi::cuve_c`]).
     pub cuve_c: Option<f64>,
     /// Verrou après une coupure pour décharge en cours.
     pub verrou: bool,
@@ -102,6 +109,13 @@ pub struct EnCours {
     /// LG à l'arrêt depuis, après avoir chauffé.
     #[serde(default)]
     pub arret_depuis: Option<DateTime<Utc>>,
+}
+
+/// Dernière température transmise par le LG, et énergie qu'il a prise depuis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cuve {
+    pub lue_c: f64,
+    pub wh: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -130,6 +144,8 @@ pub struct Suivi {
     /// Dernière chauffe garantie finie.
     #[serde(default)]
     pub bilan: Option<Bilan>,
+    #[serde(default)]
+    pub cuve: Option<Cuve>,
 }
 
 fn jour_local(t: DateTime<Utc>) -> NaiveDate {
@@ -144,6 +160,20 @@ pub fn puissance_lg(s: &EnergyState, now: DateTime<Utc>) -> Option<f64> {
 }
 
 impl Suivi {
+    /// Température lue sur le LG. Il répète la même valeur entre deux transmissions : seule une valeur
+    /// nouvelle repart de zéro.
+    pub fn lire_cuve(&mut self, lue_c: Option<f64>) {
+        if let Some(t) = lue_c.filter(|t| self.cuve.as_ref().is_none_or(|c| (c.lue_c - t).abs() > 0.01)) {
+            self.cuve = Some(Cuve { lue_c: t, wh: 0.0 });
+        }
+    }
+
+    /// Température de la cuve, estimée depuis la dernière lecture. L'eau puisée et le refroidissement
+    /// n'y sont pas : elle est plutôt trop haute, donc la chauffe s'arrête plutôt trop tôt.
+    pub fn cuve_c(&self, r: &Reglages) -> Option<f64> {
+        self.cuve.as_ref().map(|c| c.lue_c + c.wh / 1000.0 * r.degres_par_kwh)
+    }
+
     /// Compte `duree` passée sous ces puissances. Batterie < 0 : décharge. Puissance du LG inconnue
     /// pendant une chauffe garantie : toute la décharge lui est imputée (le budget tient toujours).
     pub fn compter(&mut self, now: DateTime<Utc>, duree: Duration, lg_w: Option<f64>, batterie_w: Option<f64>) {
@@ -158,11 +188,15 @@ impl Suivi {
         let h = duree.num_milliseconds() as f64 / 3_600_000.0;
         let lg = lg_w.unwrap_or(0.0).max(0.0);
         self.jour_wh += lg * h;
+        let decharge = (-batterie_w.unwrap_or(0.0)).max(0.0);
+        if let Some(c) = &mut self.cuve {
+            let chauffe = self.en_cours.is_some();
+            c.wh += lg_w.map_or(if chauffe { decharge } else { 0.0 }, |_| lg) * h;
+        }
         if lg >= CHAUFFE_W && self.jour_wh >= CHAUFFE_VRAIE_WH {
             self.derniere = Some(now);
         }
         if let Some(c) = &mut self.en_cours {
-            let decharge = (-batterie_w.unwrap_or(0.0)).max(0.0);
             c.lg_wh += lg * h;
             c.batterie_wh += lg_w.map_or(decharge, |_| decharge.min(lg)) * h;
             if lg >= CHAUFFE_W {
@@ -227,8 +261,10 @@ impl Suivi {
             Some((format!("batterie à son plancher de {:.0} %", r.soc_min_pct), vraie))
         } else if e.batterie_wh >= r.budget_wh() {
             Some((format!("part de batterie utilisée ({:.1} kWh)", e.batterie_wh / 1000.0), true))
+        } else if c.cuve_c.is_some_and(|t| t >= r.consigne_c) {
+            Some((format!("{:.0} °C atteints", r.consigne_c), true))
         } else if e.arret_depuis.is_some_and(|t| (now - t).num_minutes() >= ARRET_MIN) {
-            Some(("consigne atteinte".into(), true))
+            Some(("le LG s'est arrêté".into(), vraie))
         } else if !e.a_chauffe && depuis >= SANS_EFFET_MIN {
             Some(("le LG n'a pas chauffé".into(), false))
         } else if depuis >= DUREE_MAX_MIN {
@@ -285,6 +321,7 @@ impl Suivi {
             "attente": attente,
             "jours": r.jours,
             "consigne_c": r.consigne_c,
+            "cuve_estimee_c": self.cuve_c(r).map(|t| (t * 10.0).round() / 10.0),
             "budget_wh": r.budget_wh(),
             "soc_min_pct": r.soc_min_pct,
             "debut_h": r.debut_h,
@@ -325,7 +362,7 @@ pub struct Garantie {
 
 impl Garantie {
     /// Relevé de la coupure rapide (toutes les 30 s) : reprise au premier passage, puis comptage.
-    pub fn relever(&mut self, now: DateTime<Utc>, retenu: Option<Suivi>, lg_w: Option<f64>, batterie_w: Option<f64>) {
+    pub fn relever(&mut self, now: DateTime<Utc>, retenu: Option<Suivi>, lg_w: Option<f64>, batterie_w: Option<f64>, cuve_lue_c: Option<f64>) {
         if !self.pret {
             let debut = *self.debut.get_or_insert(now);
             if let Some(s) = retenu {
@@ -341,6 +378,7 @@ impl Garantie {
         let duree = self.vu.map_or(Duration::zero(), |t| now - t);
         self.vu = Some(now);
         self.suivi.compter(now, duree, lg_w, batterie_w);
+        self.suivi.lire_cuve(cuve_lue_c);
     }
 
     pub fn pret(&self) -> bool {
@@ -370,7 +408,7 @@ mod tests {
     use chrono::TimeZone;
 
     const R: Reglages =
-        Reglages { jours: 2.0, consigne_c: 45.0, batterie_pct: 5.0, soc_min_pct: 50.0, debut_h: 12, fin_h: 16, capacite_kwh: 66.56 };
+        Reglages { jours: 2.0, consigne_c: 45.0, batterie_pct: 5.0, soc_min_pct: 50.0, debut_h: 12, fin_h: 16, capacite_kwh: 66.56, degres_par_kwh: 7.0 };
     const BON: Contexte = Contexte { soc_pct: Some(69.0), reseau: false, cuve_c: Some(13.0), verrou: false };
 
     fn le(jour: u32, h: u32, m: u32) -> DateTime<Utc> {
@@ -453,7 +491,7 @@ mod tests {
 
     #[test]
     fn autres_fins() {
-        // Consigne atteinte : 10 min à l'arrêt après avoir chauffé.
+        // LG arrêté de lui-même : 10 min à l'arrêt après avoir chauffé.
         let mut s = Suivi::default();
         s.demarrer(le(2, 12, 0));
         let (t, fin) = chauffer(&mut s, le(2, 12, 0), 60, Some(2400.0), 300.0);
@@ -461,7 +499,7 @@ mod tests {
         let (_, fin) = chauffer(&mut s, t, 9, Some(20.0), 300.0);
         assert_eq!(fin, None);
         let (t, fin) = chauffer(&mut s, t + Duration::minutes(9), 5, Some(20.0), 300.0);
-        assert_eq!(fin, Some(("consigne atteinte".into(), true)));
+        assert_eq!(fin, Some(("le LG s'est arrêté".into(), true)));
         s.terminer(t, "consigne atteinte", true);
 
         // Prise coupée : sans effet au bout de 30 min, reportée au lendemain sans compter.
@@ -485,6 +523,33 @@ mod tests {
         assert_eq!(s2.fin(le(2, 17, 0), &R, &BON), Some(("durée maximale".into(), true)));
     }
 
+    /// Chauffe du 2 janvier 2027 : 13 °C lus à minuit, plus rien avant 49 °C à 14 h 47, 54 °C à l'arrêt
+    /// pour 5,84 kWh. Avec l'estimation, elle s'arrête à 45 °C.
+    #[test]
+    fn quarante_cinq_degres_au_plus() {
+        let mut s = Suivi::default();
+        s.lire_cuve(Some(13.0));
+        s.compter(le(2, 12, 0), Duration::seconds(30), Some(0.0), Some(0.0));
+        s.demarrer(le(2, 12, 0));
+        let mut t = le(2, 12, 0);
+        let fin = loop {
+            t += Duration::seconds(30);
+            s.compter(t, Duration::seconds(30), Some(2400.0), Some(300.0));
+            s.lire_cuve(Some(13.0));
+            if let Some(f) = s.fin(t, &R, &Contexte { cuve_c: s.cuve_c(&R), ..BON }) {
+                break f;
+            }
+        };
+        assert_eq!(fin, ("45 °C atteints".into(), true));
+        let wh = s.en_cours.as_ref().unwrap().lg_wh;
+        assert!((4500.0..4650.0).contains(&wh) && t < le(2, 13, 56), "{wh} {t}");
+        // Le LG annonce enfin une température : elle remplace l'estimation.
+        s.lire_cuve(Some(41.0));
+        assert_eq!(s.cuve_c(&R), Some(41.0));
+        s.lire_cuve(None);
+        assert_eq!(s.statut(t, &R, None)["cuve_estimee_c"], 41.0);
+    }
+
     #[test]
     fn une_chauffe_solaire_compte_et_une_bouffee_non() {
         let mut s = Suivi::default();
@@ -506,9 +571,9 @@ mod tests {
         let mut g = Garantie::default();
         let t = le(2, 12, 30);
         // Rien de retenu : attend une minute avant de partir de zéro.
-        g.relever(t, None, None, None);
+        g.relever(t, None, None, None, None);
         assert!(!g.pret() && g.a_publier(t).is_none());
-        g.relever(t + Duration::seconds(60), None, None, None);
+        g.relever(t + Duration::seconds(60), None, None, None, None);
         assert!(g.pret());
         let message = g.a_publier(t + Duration::seconds(60)).unwrap();
         assert!(g.a_publier(t + Duration::seconds(61)).is_none(), "rien de nouveau");
@@ -518,16 +583,16 @@ mod tests {
         s.demarrer(t);
         chauffer(&mut s, t, 30, Some(2400.0), -1700.0);
         let mut g = Garantie::default();
-        g.relever(t + Duration::minutes(32), Some(s.clone()), Some(2400.0), Some(-1700.0));
+        g.relever(t + Duration::minutes(32), Some(s.clone()), Some(2400.0), Some(-1700.0), None);
         assert!(g.pret() && g.suivi.en_cours == s.en_cours, "le temps d'arrêt n'est pas compté");
-        g.relever(t + Duration::seconds(32 * 60 + 30), None, Some(2400.0), Some(-1700.0));
+        g.relever(t + Duration::seconds(32 * 60 + 30), None, Some(2400.0), Some(-1700.0), None);
         assert!(g.suivi.en_cours.as_ref().unwrap().batterie_wh > s.en_cours.as_ref().unwrap().batterie_wh);
         // Le message contient tout ce qu'il faut, et un ancien message incomplet reste lisible.
         assert!(serde_json::from_str::<Suivi>("{}").is_ok());
         // Changement d'état : publié tout de suite ; compteurs seuls : une fois par minute.
         let t = t + Duration::minutes(33);
         assert!(g.a_publier(t).is_some());
-        g.relever(t, None, Some(2400.0), Some(-1700.0));
+        g.relever(t, None, Some(2400.0), Some(-1700.0), None);
         assert!(g.a_publier(t + Duration::seconds(30)).is_none());
         assert!(g.a_publier(t + Duration::seconds(61)).is_some());
         g.suivi.terminer(t, "consigne atteinte", true);
