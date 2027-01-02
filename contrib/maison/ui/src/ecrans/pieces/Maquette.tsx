@@ -7,6 +7,7 @@ import { Vide } from '../../composants/Vide';
 import { Lien, remplacer } from '../../routes';
 import type { Piece, Registre } from '../../types';
 import { adresse, etiqueter, fichier, type Niveau, type Sommaire } from './etages';
+import { Temps, useInstant } from './Defilement';
 import type { Vue } from './scene';
 import '../../styles/maquette.css';
 
@@ -16,6 +17,7 @@ const ECHECS = { 'sans-volume': 'Ce navigateur ne sait pas afficher la maquette 
 /** La maison en volume : entière, étages écartés, ou un seul niveau avec les valeurs de ses pièces. */
 export default function Maquette({ s, niveau, registre, pieces }: { s: Sommaire; niveau: Niveau | null; registre: Registre; pieces: Record<string, Piece> }) {
   const hote = useRef<HTMLDivElement>(null), vue = useRef<Vue | null>(null), noms = useRef<(HTMLElement | null)[]>([]), [etat, setEtat] = useState<Etat>('attente'), [ecarte, setEcarte] = useState(false), id = niveau?.id ?? null;
+  const instant = useInstant(s, registre, pieces);
   const niveaux = [['', 'Maison'], ...s.niveaux.map((n) => [n.id, n.nom] as const)] as const;
   useEffect(() => {
     let fini = false;
@@ -34,11 +36,12 @@ export default function Maquette({ s, niveau, registre, pieces }: { s: Sommaire;
           : <span className="tourner"><button type="button" className="btn carre" aria-label="Tourner vers la gauche" onClick={() => vue.current?.tourner(-30)}><Icone nom="rotate-ccw" /></button><button type="button" className="btn carre" aria-label="Tourner vers la droite" onClick={() => vue.current?.tourner(30)}><Icone nom="rotate-cw" /></button></span>}
         {etat === 'prete' && s.noms.map((n, i) => {
           if (n.niveau !== id) return null;
-          const e = etiqueter(n, registre, pieces), dedans = <>{e.presence && <i className="la" title="Quelqu’un"><span className="hors-vue">Quelqu’un</span></i>}<b>{e.nom}</b>{e.temperature && <span className="tab">{e.temperature}</span>}{e.allumee && <span className="lampe-m" title="Lampe allumée"><Icone nom="lightbulb" /><span className="hors-vue">Lampe allumée</span></span>}</>;
+          const e = etiqueter(n, registre, instant.pieces), dedans = <>{e.presence && <i className="la" title="Quelqu’un"><span className="hors-vue">Quelqu’un</span></i>}<b>{e.nom}</b>{e.temperature && <span className="tab">{e.temperature}</span>}{e.allumee && <span className="lampe-m" title="Lampe allumée"><Icone nom="lightbulb" /><span className="hors-vue">Lampe allumée</span></span>}</>;
           const ref = (x: HTMLElement | null) => { noms.current[i] = x; };
           return <span key={e.cle} ref={ref} className="nom-m">{e.vers ? <Lien vers={e.vers}>{dedans}</Lien> : <span>{dedans}</span>}</span>;
         })}
       </div>
+      {etat === 'prete' && <Temps i={instant} />}
       <div className="ligne pied-m">
         <span className="petit att">{['Glissez pour tourner, pincez ou utilisez la molette pour approcher.', niveau ? niveau.note : s.note].filter(Boolean).join(' ')}</span>
         {!niveau && <span className="ligne pousse"><span className="petit">Étages écartés</span><Interrupteur marche={ecarte} surChoix={setEcarte} libelle="Étages écartés" /></span>}

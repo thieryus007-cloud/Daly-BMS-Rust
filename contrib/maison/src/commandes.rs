@@ -175,6 +175,13 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
             Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(20) })
         }
 
+        // ── Mode de la maison, tenu par home-rules. ──
+        ("maison", "mode") if id == "mode" => {
+            let mode = texte(v, &["present", "absent", "nuit", "vacances"], "mode")?;
+            let requete = poster(Amont::HomeRules, "/api/maison/mode".into(), json!({"mode": mode, "par": "application"}));
+            Ok(Plan { requetes: vec![requete], attendus: vec![egal(point, json!(mode), 0.0)], delai: s(8) })
+        }
+
         // ── Départs du tableau : Tongou, voies du Shelly des DEYE. La page demande avant de couper. ──
         ("tasmota", "relais") | ("shelly", "canal1_relais" | "canal2_relais") => {
             if !c.commandables.contains(&point) {
@@ -426,6 +433,14 @@ mod tests {
             assert!(corps(v).is_err());
         }
         assert!(demander("lg:autre", "manuel", json!({"mode": "AUTO"})).is_err());
+    }
+
+    #[test]
+    fn mode_de_la_maison() {
+        let p = demander("maison:mode", "mode", json!("absent")).unwrap();
+        assert_eq!(p.requetes, vec![poster(Amont::HomeRules, "/api/maison/mode".into(), json!({"mode": "absent", "par": "application"}))]);
+        assert!(obei(&p.attendus[0], &json!("absent")) && !obei(&p.attendus[0], &json!("present")));
+        assert!(demander("maison:mode", "mode", json!("fete")).is_err() && demander("maison:autre", "mode", json!("nuit")).is_err());
     }
 
     #[test]

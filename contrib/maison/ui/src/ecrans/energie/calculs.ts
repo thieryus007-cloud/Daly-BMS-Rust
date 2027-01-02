@@ -2,7 +2,7 @@
 import { energie as kwh, hhmm, minuit, nombre, pourcent, puissance } from '../../format';
 import { moisDe, moisLong, type Genre } from '../../dates';
 import type { JourEnergie } from '../../lecture';
-import type { Batteries, Energie, Nombre, Plan, Ruban, Solaire, Usage } from '../../types';
+import type { Batteries, Energie, Nombre, Plan, Reelle, Ruban, Solaire, Usage } from '../../types';
 import { USAGES, type Origine } from '../../usages';
 
 const QUART = 900000, NB = '\u00a0';
@@ -99,6 +99,11 @@ export const valeur = (j: JourEnergie | undefined, cle: string): Nombre => j?.va
 export const somme = (l: (JourEnergie | undefined)[], cle: string): Nombre => { const v = l.map((j) => valeur(j, cle)).filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
 /** Jours de la période, dans l'ordre ; `undefined` : pas de relevé. */
 export const ranger = (cles: string[], jours: JourEnergie[]): (JourEnergie | undefined)[] => cles.map((c) => jours.find((j) => j.jour === c && valeur(j, 'maison_kwh') !== null));
+/** La charge recomptée, quand elle s'éloigne assez de l'affichage pour compter. */
+export function ecartReel(affichee: Nombre, r: Reelle | null): string | null {
+  if (!r || affichee === null || Math.abs(affichee - r.pct) < r.marge + 3) return null;
+  return `Charge recomptée : ${pourcent(r.pct)}, à ${r.marge} points près. L’affichage ${affichee > r.pct ? 'est trop haut' : 'est trop bas'} ; une pleine charge le recale.`;
+}
 export const autonomieSolaire = (pv: Nombre, maison: Nombre): Nombre => (pv === null || !maison ? null : Math.min(100, (100 * pv) / maison));
 export function plusBas(l: (JourEnergie | undefined)[]): { pct: number; jour: string } | null {
   return l.reduce<{ pct: number; jour: string } | null>((m, j) => { const v = valeur(j, 'soc_min_pct'); return v !== null && (m === null || v < m.pct) ? { pct: v, jour: j!.jour } : m; }, null);

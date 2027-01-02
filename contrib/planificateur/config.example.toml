@@ -104,6 +104,35 @@ rendement_charge = 0.96
 rendement_decharge = 0.96
 soc_bridage_pct = 95.0
 
+# Charge réelle de chaque pack, recomptée depuis ses courants (src/jauge.rs). `marche_pct` : charge où la tension de repos
+# passe de 3,29 à 3,32 V par cellule, mesurée sur sept mois d'historique.
+[[packs]]
+id = "bms-1"
+nom = "Batterie 1"
+courant = 'bms_current{bms_id="0x01"}'
+cellule = 'bms_max_cell_voltage{bms_id="0x01"}'
+affichee = 'bms_soc{bms_id="0x01"}'
+capacite_ah = 360.0
+marche_pct = 68.0
+
+[[packs]]
+id = "bms-2"
+nom = "Batterie 2"
+courant = 'bms_current{bms_id="0x02"}'
+cellule = 'bms_max_cell_voltage{bms_id="0x02"}'
+affichee = 'bms_soc{bms_id="0x02"}'
+capacite_ah = 320.0
+marche_pct = 70.0
+
+[[packs]]
+id = "bms-3"
+nom = "Batterie 3"
+courant = 'bms_current{bms_id="0x03"}'
+cellule = 'bms_max_cell_voltage{bms_id="0x03"}'
+affichee = 'bms_soc{bms_id="0x03"}'
+capacite_ah = 620.0
+marche_pct = 63.0
+
 [plan]
 chauffe_eau = "conso:chauffe-eau"
 chauffe_puissance_w = 0.0     # 0 : apprise

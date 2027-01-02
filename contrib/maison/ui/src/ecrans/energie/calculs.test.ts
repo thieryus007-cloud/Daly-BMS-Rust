@@ -3,7 +3,7 @@ import { cleJour, jourDe, jourLong, periodeDe } from '../../dates';
 import { duree } from '../../format';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Plan, Ruban } from '../../types';
-import { autonomie, autonomiePeriode, comparer, couverture, echelleCellules, faits, heuresDuPlan, moyenneMois, origines, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, reprise, somme, sommeOrigine } from './calculs';
+import { autonomie, ecartReel, autonomiePeriode, comparer, couverture, echelleCellules, faits, heuresDuPlan, moyenneMois, origines, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, reprise, somme, sommeOrigine } from './calculs';
 
 const H = (h: number) => new Date(2026, 11, 27).getTime() + h * 3600000, simple = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
 const E: Energie = { q: 'mesuree', soleil_w: 4820, maison_w: 1240, batterie_w: 3380, soc_pct: 94, soleil_jour_kwh: 10.6, soleil_prevu_kwh: 20, maison_jour_kwh: 11, charge_jour_kwh: 9, decharge_jour_kwh: 7, pleine_ts: H(14.5), bas: { soc_pct: 78, ts: H(33.75) }, niveau: 'abondante', niveau_detail: '', flux: { soleil_maison: 1240, soleil_batterie: 3380, batterie_maison: 0, pertes: 200 }, usages: [] };
@@ -125,4 +125,10 @@ test('sommes, partage, cellules', () => {
   const [x, y] = echelleCellules([3.321, null, 3.322])!, [z, w] = echelleCellules([3.3, 3.34])!;
   expect([y - x, z, w].map((n) => Number(n.toFixed(4)))).toEqual([0.02, 3.295, 3.345]);
   expect(echelleCellules([null])).toBeNull();
+});
+test('charge recomptée : dite seulement quand elle s’écarte de l’affichage', () => {
+  const r = { pct: 50, marge: 6, pleine_ts: null };
+  expect(ecartReel(67, r)?.replace(/\u00a0/g, ' ')).toBe('Charge recomptée : 50 %, à 6 points près. L’affichage est trop haut ; une pleine charge le recale.');
+  expect(ecartReel(40, r)).toMatch(/trop bas/);
+  expect([ecartReel(56, r), ecartReel(null, r), ecartReel(67, null)]).toEqual([null, null, null]);
 });

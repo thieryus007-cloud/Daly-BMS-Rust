@@ -59,4 +59,5 @@
 {"genre":"energie","protege":false,"id":"victron:inverter-rs","nom":"Inverter RS (réseau AC-2)"},
 {"genre":"solaire","protege":false,"id":"victron:mppt","nom":"MPPT (global)"},
 {"genre":"energie","protege":false,"id":"victron:multiplus","nom":"MultiPlus (VE.Bus)"},
-{"genre":"batterie","protege":false,"id":"victron:smartshunt","nom":"SmartShunt (batterie)"}]
+{"genre":"batterie","protege":false,"id":"victron:smartshunt","nom":"SmartShunt (batterie)"},
+{"genre":"mode","protege":false,"id":"maison:mode","nom":"Mode de la maison"}]

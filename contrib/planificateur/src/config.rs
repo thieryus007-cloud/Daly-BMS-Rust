@@ -32,6 +32,25 @@ pub struct Config {
     /// Pièces dont la température est prévue.
     #[serde(default)]
     pub pieces: Vec<Piece>,
+    /// Batteries dont la charge réelle est recomptée (`jauge.rs`).
+    #[serde(default)]
+    pub packs: Vec<Pack>,
+}
+
+/// Un pack : ses mesures (PromQL), sa capacité, et la charge où sa tension de repos passe la marche.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pack {
+    pub id: String,
+    pub nom: String,
+    /// Courant (A), positif en charge.
+    pub courant: String,
+    /// Cellule la plus haute (V).
+    pub cellule: String,
+    /// Charge affichée par le BMS (%).
+    pub affichee: String,
+    pub capacite_ah: f64,
+    pub marche_pct: f64,
 }
 
 /// Pièce suivie par un capteur de température Matter.
@@ -370,6 +389,9 @@ impl Config {
         if b.capacite_kwh <= 0.0 || !(0.0..100.0).contains(&b.reserve_pct) || b.heure_soir > 23 {
             return Err("[batterie] capacité, réserve ou heure du soir invalide".into());
         }
+        if self.packs.iter().any(|p| p.capacite_ah.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || !(30.0..90.0).contains(&p.marche_pct)) {
+            return Err("[[packs]] capacité nulle, ou marche hors de 30 à 90 %".into());
+        }
         if self.stockage.retention_jours < 30 {
             return Err("[stockage] retention_jours : au moins 30 (recalage sur 14 jours, talon sur 28)".into());
         }
@@ -389,7 +411,7 @@ mod tests {
         assert!(c.valider().unwrap_err().contains("[lieu]"));
         let c: Config = toml::from_str(&texte.replace("latitude = 0.0", "latitude = 45.0")).unwrap();
         c.valider().unwrap();
-        assert_eq!(c.champs.len(), 5);
+        assert_eq!((c.champs.len(), c.packs.len()), (5, 3));
         assert_eq!(c.plan.chauffe_eau, "conso:chauffe-eau");
         assert_eq!(c.plan.lave_linge_profil_w.len(), 5);
         assert_eq!((c.plan.shorai_prechauffage_w, c.plan.shorai_prechauffage_quarts), (250.0, 12));

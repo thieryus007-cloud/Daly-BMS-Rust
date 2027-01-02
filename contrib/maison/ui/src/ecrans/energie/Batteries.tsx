@@ -11,7 +11,7 @@ import { Courbe } from '../../dessins/Courbe';
 import { ABSENT, age, courant, ecart, heure, nombre, pourcent, puissance, puissanceSignee, tensionCellule, tensionPack } from '../../format';
 import { pageExistante } from '../../routes';
 import type { Batteries as Donnees, Pack } from '../../types';
-import { autonomie, partages } from './calculs';
+import { autonomie, ecartReel, partages } from './calculs';
 import { Charge, Paires } from '../../composants/Listes';
 
 const DUREES = [['24', '24 h'], ['72', '3 j'], ['168', '7 j']] as const;
@@ -29,6 +29,7 @@ export default function Batteries() {
         <div className="col" style={{ gap: 10 }}>
           <div className="ligne" style={{ flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 18px' }}><span className="geant tab">{pourcent(b.soc_pct)}</span><span className="tab">{tensionPack(b.tension_v)} · {courant(b.courant_a)} · {puissanceSignee(b.puissance_w)}</span>{suite && <span className="att">{suite}</span>}</div>
           <Charge pct={b.soc_pct} reserve={reserve} nom="de la batterie" />
+          {ecartReel(b.soc_pct, b.reelle) && <div className="ligne"><Icone nom="info" /><span>{ecartReel(b.soc_pct, b.reelle)}</span></div>}
           <div className="petit att">Le trait marque la réserve de {pourcent(reserve)}. Capacité : {nombre(b.capacite_wh / 1000, 1)} kWh.</div>
         </div>
       </Carte>
@@ -57,7 +58,7 @@ function UnPack({ p, maintenant }: { p: Pack; maintenant: number }) {
         {p.q === 'perimee' && <div className="petit att ligne"><Icone nom="clock-3" />Vu {age(p.ts, maintenant)}</div>}
         {p.charge_autorisee === false && <Puce classe="alarme" icone="triangle-alert" texte="Charge bloquée par le BMS" />}
         {p.decharge_autorisee === false && <Puce classe="alarme" icone="triangle-alert" texte="Décharge bloquée par le BMS" />}
-        <Paires liste={[['Tension, courant', `${tensionPack(p.tension_v)} · ${courant(p.courant_a)}`], ['Puissance', puissance(p.puissance_w)], ['Charge et décharge', autorise], autre, ['Santé, cycles', `${pourcent(p.soh_pct)} · ${nombre(p.cycles)}`], ['Température', degres], ['Électronique', `${nombre(p.temp_mos_c)} °C`]]} />
+        <Paires liste={[['Tension, courant', `${tensionPack(p.tension_v)} · ${courant(p.courant_a)}`], ['Puissance', puissance(p.puissance_w)], ['Charge et décharge', autorise], autre, p.reelle && ['Charge recomptée', `${pourcent(p.reelle.pct)}, à ${p.reelle.marge} points près`], ['Santé, cycles', `${pourcent(p.soh_pct)} · ${nombre(p.cycles)}`], ['Température', degres], ['Électronique', `${nombre(p.temp_mos_c)} °C`]]} />
         <div className="col"><Cellules p={p} /><div className="petit att tab">Écart {ecart(p.ecart_mv)}{[p.cellule_max, p.cellule_min].map((n) => n !== null && ` · C${n} ${tensionCellule(p.cellules_v[n - 1])}`)}</div><Tensions p={p} /><div className="mini att">En volts, cellules 1 à 16 ; barres à l’échelle resserrée.{p.cellules_equilibrees.length > 0 && ' Souligné : en équilibrage.'}</div></div>
         {p.alertes.length > 0 && <div className="petit">{p.alertes.map((x) => <div key={x.libelle}>{x.libelle} · niveau {x.niveau}</div>)}{froid && <div className="att">Le BMS charge plus doucement quand il fait froid.</div>}</div>}
         <a className="lien" href={pageExistante(`:8080/dashboard/bms/${p.id}`)}>Fiche complète<Icone nom="external-link" /></a>

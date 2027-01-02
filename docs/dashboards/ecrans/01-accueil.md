@@ -18,12 +18,19 @@
 | À traiter (absent s'il est vide) | droite (4), premier | 1 |
 | Chiffres | gauche (8), premier | 2 |
 | Favoris | droite | 3 |
+| Mode de la maison (absent tant que `maison:mode` n'est pas publié) | droite | 3 |
 | Conseil (absent s'il n'y en a pas) | droite | 4 |
 | Ruban du jour | gauche | 5 |
 | Résumés | droite | 6 |
 | La maison | gauche | 7 |
 
 Sur téléphone, le bloc « Énergie disponible » disparaît : la phrase du haut le dit déjà.
+
+### Mode de la maison
+
+Un choix parmi quatre (`Présent`, `Absent`, `Nuit`, `Vacances`) ; dessous, ce que le mode entraîne, puis depuis quand et
+par qui il a été choisi. Commande `maison:mode`, `mode`, valeur `present|absent|nuit|vacances`, confirmée par le point
+`maison:mode/mode`. Ce n'est pas un appareil : il n'est pas dans le registre de l'application.
 
 ---
 

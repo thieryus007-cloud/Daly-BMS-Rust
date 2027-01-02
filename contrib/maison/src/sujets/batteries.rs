@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::pieces::Points;
-use super::{dixieme, millieme, pire, points, texte, vieux, Amonts};
+use super::{dixieme, frais, millieme, pire, points, texte, vieux, Amonts};
 use crate::amont::Source;
 use crate::config::Config;
 
@@ -17,6 +17,15 @@ fn cellule(v: &Value) -> Option<u32> {
     v.as_str()?.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().ok()
 }
 
+/// Charge recomptée par le planificateur ; `null` sans elle, ou si elle est trop ancienne.
+fn recomptee(a: &Amonts, maintenant: i64) -> Option<&Value> {
+    a.json("prevision").filter(|x| frais(&x["futur"]["emise_ts"], maintenant)).map(|x| &x["batteries"])
+}
+fn reelle(d: &Value) -> Value {
+    let Some((pct, marge)) = d["charge_pct"].as_f64().zip(d["marge_pct"].as_f64()) else { return Value::Null };
+    json!({"pct": pct.round(), "marge": marge.round().max(1.0), "pleine_ts": d["pleine_ts"].as_i64().map(|t| t * 1000)})
+}
+
 fn pack(id: u32, d: &Value, a: &Amonts, c: &Config, maintenant: i64) -> Value {
     let nombre = |chemin: &str, f: fn(f64) -> f64| d.pointer(chemin).and_then(Value::as_f64).map(f);
     let oui = |chemin: &str| d.pointer(chemin).and_then(Value::as_f64).map(|x| x != 0.0);
@@ -26,7 +35,9 @@ fn pack(id: u32, d: &Value, a: &Amonts, c: &Config, maintenant: i64) -> Value {
     let ecart = nombre("/System/MaxCellVoltage", |x| x).zip(nombre("/System/MinCellVoltage", |x| x)).map(|(h, b)| ((h - b) * 1000.0).round());
     let (ts, perime) = vieux(&d["timestamp"], maintenant, AGE_MAX_MS);
     let alertes: Vec<_> = d["AlarmDetails"].as_array().into_iter().flatten().filter(|x| x["Level"].as_i64().unwrap_or(0) >= 1).map(|x| json!({"libelle": texte(x, "Label"), "niveau": x["Level"]})).collect();
+    let compte = recomptee(a, maintenant).and_then(|x| x["packs"].as_array()?.iter().find(|p| p["id"] == format!("bms-{id}")));
     json!({
+        "reelle": compte.map_or(Value::Null, reelle),
         "id": id, "nom": texte(d, "Name"), "court": c.maison.courts.get(&format!("bms:{id}")).cloned().unwrap_or_else(|| format!("Pack {id}")),
         "q": if perime || a.muette(Source::Daly) { "perimee" } else { "mesuree" }, "ts": ts,
         "capacite_ah": nombre("/InstalledCapacity", dixieme), "reste_ah": nombre("/Capacity", dixieme), "reste_bms_ah": nombre("/BmsCapacity", dixieme).filter(|x| *x > 0.1), "soc_pct": nombre("/Soc", dixieme), "soh_pct": nombre("/Soh", dixieme),
@@ -46,6 +57,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         "soc_pct": mesure("soc_pct"), "tension_v": mesure("voltage_v"), "courant_a": mesure("current_a"), "puissance_w": puissance,
         "q": pire(["soc_pct", "voltage_v", "current_a", "power_w"].map(|k| p.get(&format!("victron:smartshunt/{k}")).map_or("absente", |v| v.q.as_str()))),
         "autonomie_min": mesure("time_to_go_s").filter(|_| puissance.is_some_and(|w| w < 0.0)).map(|s| (s / 60.0).round()),
+        "reelle": recomptee(a, maintenant).map_or(Value::Null, reelle),
         "capacite_wh": c.maison.capacite_wh, "reserve_pct": c.maison.reserve_pct, "packs": packs,
     }))
 }
@@ -71,6 +83,8 @@ mod tests {
             assert_eq!(p["ecart_mv"].as_f64().unwrap(), ((max - min) * 1000.0).round());
         }
         assert_eq!(d["autonomie_min"], Value::Null, "en charge");
+        assert_eq!((&d["reelle"], packs[0]["reelle"]["pct"].as_f64(), &packs[2]["reelle"]), (&json!({"pct": 62.0, "marge": 5.0, "pleine_ts": null}), Some(64.0), &Value::Null));
+        assert_eq!(construire(&a, &c, t + 24 * 3_600_000).unwrap()["reelle"], Value::Null, "compte trop ancien");
         let mut vieux = a.json("bms2").unwrap().clone();
         vieux["Io"]["AllowToCharge"] = 0.into();
         vieux["Voltages"]["Cell16"] = Value::Null;

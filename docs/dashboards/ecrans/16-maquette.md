@@ -6,7 +6,7 @@
 |---|---|
 | Routes | `/pieces/maquette`, `/pieces/plans` ; `?niveau=<étage>` : un seul niveau |
 | Entrées | onglets de l'écran Pièces : « En coupe », « Maquette 3D », « Plans » |
-| Sujets | `registre`, `synthese` |
+| Sujets | `registre`, `synthese` ; `ruban` et `clim` pour le temps |
 | Lot | 15 |
 | Source | des fichiers posés sur le Pi5, dans `[plans] dossier` |
 
@@ -66,7 +66,20 @@ dossier, ou `[plans] dossier = ""`.
 
 ---
 
-## 3. Règles
+## 3. Le temps
+
+Sous la maquette, un curseur va d'hier à demain, « Maintenant » au milieu, par quarts d'heure. ▶ le fait défiler seul, une
+journée en 17 secondes.
+
+- **Avant maintenant** : sur un niveau seul, les noms portent ce que mesurait la pièce à cet instant (température, lampes,
+  présence), lu dans `/historique` au premier geste, six points par demande.
+- **Après** : la température là où elle est prévue (`clim.prevues`) ; ni lampe ni présence, qui ne se prévoient pas.
+- À côté de l'instant, l'énergie de la maison au même quart d'heure : soleil, maison, batterie (`ruban`).
+- « Maintenant » rend le direct.
+
+---
+
+## 4. Règles
 
 - **Poids** : `three` (156 Ko) et le modèle (2 Mo) se chargent à l'ouverture de l'onglet, jamais avant. L'Accueil garde
   son poids.
@@ -78,7 +91,7 @@ dossier, ou `[plans] dossier = ""`.
 
 ---
 
-## 4. À vérifier
+## 5. À vérifier
 
 Banc : `node test.mjs maquette` ; captures : `node servir.mjs calme --plans --captures=…`.
 
@@ -87,4 +100,6 @@ Banc : `node test.mjs maquette` ; captures : `node servir.mjs calme --plans --ca
 2. Les noms sont dans la vue ; celui d'une pièce connue porte sa température et y mène.
 3. Les plans suivent le niveau ; le PDF répond.
 4. Un navigateur sans 3D, un modèle absent et un service sans maquette le disent en une phrase.
-5. Rien de tout cela n'est demandé sur l'Accueil ; 390 px sans débordement.
+5. Le curseur à « hier » change la température d'une pièce ; à « demain », « prévu » est écrit ; « Maintenant » rend la
+   valeur du direct.
+6. Rien de tout cela n'est demandé sur l'Accueil ; 390 px sans débordement.

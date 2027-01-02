@@ -110,6 +110,8 @@ export async function demarrer(nom, ports = PORTS) {
     // Départs du tableau : relais d'un Tongou, voie du Shelly des DEYE.
     [/^\/api\/v1\/tasmota\/(\d+)\/control$/, ([, n], { state }) => [`tasmota:${n}`, () => pilote.changer({ point: `tasmota:${n}/relais`, valeur: Number(state === 'on') })]],
     [/^\/api\/v1\/shelly\/(\d+)\/channel\/([01])\/control$/, ([, n, voie], { state }) => [`shelly:${n}`, () => pilote.changer({ point: `shelly:${n}/canal${Number(voie) + 1}_relais`, valeur: Number(state === 'on') })]],
+    // Mode de la maison : home-rules répond une fois le mode changé.
+    [/^\/api\/maison\/mode$/, (_, { mode, par }) => ['maison:mode', () => { for (const [k, valeur] of Object.entries({ mode, par, depuis_ts: Math.round(jeu.maintenant() / 1000), occupee: mode === 'present' || mode === 'nuit' })) pilote.changer({ point: `maison:mode/${k}`, valeur }); mqtt.publier('santuario/maison/mode'); }, 0]],
     // Chauffe-eau : energy-manager répond une fois le mode posé.
     [/^\/api\/v1\/em\/water_heater\/manuel$/, (_, { mode, duree_min }) => ['lg:chauffe-eau', () => { const w = jeu.docs.regles.water_heater; w.rule.manuel = mode === 'AUTO' ? null : { mode, jusqua: new Date(jeu.ts + duree_min * 60000).toISOString(), par: 'application' }; if (mode !== 'AUTO') w.mode = mode; }, 0]],
     // Climatiseurs : une règle suspendue, puis le réglage ; le document et les points suivent ensemble.

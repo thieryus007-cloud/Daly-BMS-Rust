@@ -17,7 +17,7 @@ export default async ({ amont, service, ouvrir, texte, dire, assert }) => {
   await page.goto(`${service.base}/appareils?vue=piles`); await texte(page, '%'); const piles = await page.$$eval('.appareils .pile-c .tab', l => l.map(x => parseInt(x.textContent, 10))); assert.ok(piles.length >= 5); assert.deepEqual(piles, [...piles].sort((a, b) => a - b));
 
   // Chaque feuille s'ouvre et dit quelque chose.
-  const objets = amont.jeu.docs.objets.map(o => o.id), debut = Date.now(); let vues = 0;
+  const objets = amont.jeu.docs.objets.filter(o => o.genre !== 'mode').map(o => o.id), debut = Date.now(); let vues = 0;
   await page.goto(`${service.base}/appareils`); await attendre(nombre);
   for (const id of objets) {
     await page.evaluate(i => { history.replaceState(history.state, '', `/appareils?appareil=${encodeURIComponent(i)}`); dispatchEvent(new PopStateEvent('popstate')); }, id);

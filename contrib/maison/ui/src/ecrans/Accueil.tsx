@@ -5,6 +5,7 @@ import { Chiffre, Jauge } from '../composants/Chiffre';
 import { Conseils } from '../composants/ConseilCarte';
 import { Entete } from '../composants/Entete';
 import { Icone } from '../composants/Icone';
+import { ModeMaison } from '../composants/ModeMaison';
 import { Rang } from '../composants/Rang';
 import { Segments, useChoix } from '../composants/Segments';
 import { Attente, Silhouette } from '../composants/Silhouette';
@@ -82,6 +83,7 @@ export default function Accueil() {
         <div className="g-4 pile">
           <ATraiter liste={s.a_traiter} ordre={1} />
           {registre && favoris.length > 0 && <Carte titre="Favoris" plate ordre={3} lien={{ texte: 'Modifier', vers: '/?favoris=liste' }}><div className="tuiles deux">{favoris.map((o) => <Tuile key={o} objet={o} />)}</div></Carte>}
+          <ModeMaison ordre={3} />
           <Conseils liste={s.conseils} ordre={4} />
           <Carte ordre={6}>
             <div className="liste">{RESUMES.map(([cle, icone, nom]) => <Rang key={cle} icone={icone} titre={nom} texte={s.resumes[cle]} vers={`/${cle}`} />)}</div>

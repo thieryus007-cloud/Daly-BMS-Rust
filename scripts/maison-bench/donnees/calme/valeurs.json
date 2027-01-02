@@ -421,4 +421,8 @@
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:smartshunt/power_w_moy_60s","valeur":-705.9},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:smartshunt/soc_pct","valeur":84.8},
 {"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:smartshunt/time_to_go_s","valeur":null},
-{"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:smartshunt/voltage_v","valeur":54.38}]}
+{"ts":1798376398800,"disponible":true,"qualite":"mesuree","point":"victron:smartshunt/voltage_v","valeur":54.38},
+{"ts":1798369200000,"disponible":true,"qualite":"mesuree","point":"maison:mode/mode","valeur":"present"},
+{"ts":1798369200000,"disponible":true,"qualite":"mesuree","point":"maison:mode/depuis_ts","valeur":1798369200},
+{"ts":1798369200000,"disponible":true,"qualite":"mesuree","point":"maison:mode/par","valeur":"application"},
+{"ts":1798369200000,"disponible":true,"qualite":"mesuree","point":"maison:mode/occupee","valeur":true}]}

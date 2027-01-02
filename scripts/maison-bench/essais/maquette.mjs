@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { poser } from '../maquette.mjs';
 
+const PAS = 96; // quarts d'heure, d'hier à maintenant
 export const preparer = () => poser();
 export default async ({ aide, service, ouvrir, texte, dire, assert }) => {
   const page = await ouvrir('/pieces'); await texte(page, 'Maquette 3D'); const demandes = []; page.on('request', r => demandes.push(new URL(r.url()).pathname));
@@ -20,6 +21,12 @@ export default async ({ aide, service, ouvrir, texte, dire, assert }) => {
   assert.deepEqual(await noms(), [['Chambre 1', '/pieces/etage-3-chambre-1', 'visible'], ['Penderie', null, 'visible']]); assert.match(await page.$eval('.nom-m a', a => a.textContent), /\d,\d°/, 'sa température');
   assert.ok(await page.$$eval('.nom-m', l => { const c = document.querySelector('.maquette').getBoundingClientRect(); return l.every(n => { const r = n.getBoundingClientRect(); return r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom; }); }), 'les noms sont dans la vue');
   await page.click('.maquette button[aria-label="Tourner vers la droite"]'); assert.notEqual(await posee(), seul, 'la maquette tourne');
+
+  // Le temps : hier, la pièce et l'énergie de cet instant ; demain, la seule température prévue ; puis retour au direct.
+  const curseur = '[role="slider"][aria-label="Instant montré"]', degres = () => page.$eval('.nom-m a .tab', e => e.textContent).catch(() => null), direct = await degres(); assert.equal(demandes.filter(d => d.endsWith('/historique')).length, 0, 'rien de lu avant le premier geste');
+  await page.$eval(curseur, e => e.focus()); await page.keyboard.press('Home'); await texte(page, 'Hier à \\d\\d:\\d\\d'); await texte(page, 'Soleil .* · Maison .* · Batterie \\d'); await page.waitForFunction(d => { const e = document.querySelector('.nom-m a .tab'); return e && e.textContent !== d; }, { timeout: 5000 }, direct);
+  await page.keyboard.press('End'); await texte(page, 'Demain à \\d\\d:\\d\\d, prévu'); await page.click('.temps-m .pousse'); await page.waitForFunction(d => document.querySelector('.nom-m a .tab')?.textContent === d, { timeout: 5000 }, direct);
+  await page.click('[aria-label="Faire défiler d’hier à demain"]'); await texte(page, 'Hier à'); for (const vu of [-PAS, -PAS + 2]) await page.waitForFunction((c, v) => { const n = Number(document.querySelector(c).getAttribute('aria-valuenow')); return n >= v && n < 0; }, { timeout: 8000 }, curseur, vu); await page.click('.temps-m .pousse');
   await page.click('.nom-m a'); await page.waitForFunction(() => document.querySelector('h1').textContent === 'Chambre 1'); await page.goBack(); await prete(); assert.equal(await page.evaluate(() => location.search), '?niveau=etage-3'); assert.equal((await noms()).length, 2);
 
   // Les plans suivent le niveau choisi.

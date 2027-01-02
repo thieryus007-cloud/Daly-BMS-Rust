@@ -154,7 +154,8 @@ pub fn construire(a: &Amonts, c: &Config) -> Option<Registre> {
     let habituels = liste(&a.preferences, "intermittents");
     let masques = liste(&a.preferences, "masques");
     let contient = |l: &[String], id: &str| l.iter().any(|x| x == id);
-    let objets = objets.iter().map(|o| {
+    // Le mode de la maison a sa carte : ses points sont servis, ce n'est pas un appareil.
+    let objets = objets.iter().filter(|o| texte(o, "genre") != "mode").map(|o| {
         let (id, nom) = (texte(o, "id"), texte(o, "nom"));
         let lieu = affectations[id].as_str().map(str::to_string);
         let genre = genre(id, texte(o, "genre"), c);

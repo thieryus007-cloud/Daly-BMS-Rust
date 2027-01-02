@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::Config;
+use crate::jauge;
 use crate::modele::{self, mediane, Bande, ModeleChamp, PointPv, Profil};
 use crate::pieces;
 use crate::plan::{self, Ligne, Parametres, Pas, Resultat};
@@ -17,6 +18,8 @@ use crate::stockage::{Qualite, Stockage};
 
 pub const HORIZON: i64 = 48 * 3600;
 const JOURS_RECALAGE: i64 = 14;
+/// Jours relus pour recompter la charge des batteries.
+const JOURS_JAUGE: i64 = 30;
 const JOURS_PROFIL: i64 = 28;
 /// Jours repris de daly-bms-server au premier démarrage (sa rétention est de 7 jours).
 pub const JOURS_REPRISE: i64 = 8;
@@ -431,6 +434,7 @@ impl Coeur {
         v.push(("conso".into(), self.cfg.consommation.totale.clone()));
         v.extend(self.cfg.consommation.pilotees.iter().map(|p| (p.id.clone(), vec![p.requete.clone()])));
         v.push(("soc".into(), vec![self.cfg.batterie.soc.clone()]));
+        v.extend(self.cfg.packs.iter().flat_map(|p| [("a", &p.courant), ("v", &p.cellule), ("pct", &p.affichee)].map(|(m, e)| (format!("{}:{m}", p.id), vec![e.clone()]))));
         let defaut = fin_de_quart(maintenant) - JOURS_REPRISE * 86_400;
         v.into_iter()
             .map(|(id, e)| {
@@ -1029,12 +1033,37 @@ impl Coeur {
             "pas_s": QUART,
             "futur": futur,
             "pieces": self.json_pieces(maintenant)?,
+            "batteries": self.json_batteries(fin)?,
             "passe": {"ts": ts, "pv_reel": val(&pv), "conso_reel": val(&conso), "soc": val(&soc), "pv_veille": ban(&vpv), "conso_veille": ban(&vco)},
             "noms": self.noms(),
         }))
     }
 
     /// Pièces : dernière mesure, 24 h à venir heure par heure, et qualité des prévisions passées.
+    /// Charge réelle des batteries, et ce qu'elles affichent au même quart d'heure.
+    fn json_batteries(&self, fin: i64) -> anyhow::Result<Value> {
+        let debut = fin - JOURS_JAUGE * 86_400;
+        let (mut packs, mut charges) = (Vec::new(), Vec::new());
+        for p in &self.cfg.packs {
+            let lire = |m: &str| self.stockage.reels(&format!("{}:{m}", p.id), debut, fin);
+            let charge = jauge::compter(p, &lire("a")?, &lire("v")?).filter(|c| fin - c.ts <= 3600);
+            let sure = charge.filter(|c| c.marge <= jauge::MARGE_MAX);
+            packs.push(json!({
+                "id": p.id, "nom": p.nom, "capacite_ah": p.capacite_ah,
+                "charge_pct": sure.map(|c| arrondi(c.pct)), "marge_pct": sure.map(|c| arrondi(c.marge)),
+                "affichee_pct": lire("pct")?.pop_last().map(|x| arrondi(x.1)),
+                "pleine_ts": charge.and_then(|c| c.pleine_ts), "repere_ts": charge.and_then(|c| c.repere_ts),
+            }));
+            charges.push((p.capacite_ah, sure));
+        }
+        let ensemble = jauge::ensemble(&charges);
+        Ok(json!({
+            "charge_pct": ensemble.map(|x| arrondi(x.0)), "marge_pct": ensemble.map(|x| arrondi(x.1)),
+            "affichee_pct": self.stockage.reels("soc", fin - 3600, fin)?.pop_last().map(|x| arrondi(x.1)),
+            "packs": packs,
+        }))
+    }
+
     fn json_pieces(&self, maintenant: i64) -> anyhow::Result<Vec<Value>> {
         let fin = fin_de_quart(maintenant);
         let meteo = self.stockage.meteo_observee(fin - 4 * 86_400, fin + 2 * 86_400)?;
@@ -1399,6 +1428,26 @@ mod tests {
         assert!(ch["min"]["c"].as_f64() <= ch["max"]["c"].as_f64());
         assert!(autre["mesure"].is_null() && autre["ts"].as_array().unwrap().is_empty(), "pièce sans relevé : rien d'annoncé");
         assert_eq!(c.pieces_a_lire(maintenant)[0].2, 5);
+    }
+
+    #[test]
+    fn charge_reelle_des_batteries() {
+        let maintenant = 1_790_000_000 / 86_400 * 86_400 + 600;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), maintenant);
+        let fin = fin_de_quart(maintenant);
+        let vide = c.json_prevision(1, maintenant).unwrap()["batteries"].clone();
+        assert!(vide["charge_pct"].is_null() && vide["packs"].as_array().unwrap().len() == 3, "{vide}");
+        // Pleines il y a douze heures, puis un dixième de leur capacité ressorti ; les BMS disent encore 99 %.
+        let packs: Vec<(String, f64)> = c.cfg.packs.iter().map(|p| (p.id.clone(), p.capacite_ah)).collect();
+        for (id, cap) in packs {
+            let serie = |f: &dyn Fn(i64) -> f64| (0..48).map(|k| (fin - (47 - k) * QUART, f(k))).collect::<BTreeMap<_, _>>();
+            c.stocker_reels(&format!("{id}:a"), &serie(&|k| if k < 8 { 0.0 } else { -cap / 100.0 })).unwrap();
+            c.stocker_reels(&format!("{id}:v"), &serie(&|k| if k < 8 { 3.46 } else { 3.31 })).unwrap();
+            c.stocker_reels(&format!("{id}:pct"), &serie(&|_| 99.0)).unwrap();
+        }
+        let b = c.json_prevision(1, maintenant).unwrap()["batteries"].clone();
+        assert!((b["charge_pct"].as_f64().unwrap() - 89.5).abs() < 1.0 && b["marge_pct"].as_f64().unwrap() < 2.0, "{b}");
+        assert_eq!((b["packs"][0]["affichee_pct"].as_f64(), b["packs"][0]["pleine_ts"].as_i64()), (Some(99.0), Some(fin - 40 * QUART)));
     }
 
     #[test]

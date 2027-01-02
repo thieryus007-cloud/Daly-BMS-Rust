@@ -8,3 +8,6 @@
 .nom-m .la { width: 9px; height: 9px; border-radius: 50%; background: var(--m-maison); } .nom-m .lampe-m { display: inline-flex; color: var(--m-solaire); } .nom-m .lampe-m .i { width: 16px; height: 16px; }
 .pied-m { margin-top: 14px; flex-wrap: wrap; gap: 10px 18px; } .plan-m { overflow: auto; border-radius: 12px; background: #fff; } .plan-m img { display: block; width: 100%; height: auto; } .plan-m:focus-visible { outline: 3px solid var(--s-accent); outline-offset: 2px; }
 @media (max-width: 767px) { .titre:has(.niveaux-m) { flex-wrap: wrap; } .niveaux-m { flex: 1 0 100%; } .niveaux-m .segments { display: grid; grid-template-columns: repeat(3, 1fr); } .maquette { height: 56vh; } .nom-m > * { font-size: 12px; min-height: 28px; padding: 0 7px; gap: 4px; } .plan-m img { width: 1000px; max-width: none; } }
+/* Le temps sous la maquette : d'hier à demain, « maintenant » au milieu. */
+.temps-m { display: flex; align-items: center; gap: 12px; margin-top: 12px; } .temps-m > .col { flex: 1; min-width: 0; gap: 6px; } .temps-m .ligne { min-height: 36px; flex-wrap: wrap; gap: 4px 12px; }
+.bornes-m { display: flex; justify-content: space-between; } .temps-m .glisse { overflow: visible; } .temps-m .glisse::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--s-texte-attenue); z-index: 1; }

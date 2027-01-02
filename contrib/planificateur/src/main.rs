@@ -14,6 +14,7 @@
 mod coeur;
 mod config;
 mod http;
+mod jauge;
 mod modele;
 mod pieces;
 mod plan;

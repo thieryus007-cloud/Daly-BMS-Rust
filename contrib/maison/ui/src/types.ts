@@ -136,8 +136,11 @@ export interface Bloc { usage: Usage; debut_ts: number; fin_ts: number; prevu: b
 export interface Batteries {
   soc_pct: Nombre; tension_v: Nombre; courant_a: Nombre; puissance_w: Nombre; q: Qualite;
   autonomie_min: Nombre; capacite_wh: number; reserve_pct: number;
+  reelle: Reelle | null;
   packs: Pack[];
 }
+/** Charge recomptée depuis les courants et la tension de repos ; `marge` en points. */
+export interface Reelle { pct: number; marge: number; pleine_ts: Instant }
 export interface Pack {
   id: number; nom: string; court: string; q: Qualite; ts: Instant;
   capacite_ah: Nombre; reste_ah: Nombre; reste_bms_ah: Nombre; soc_pct: Nombre; soh_pct: Nombre;
@@ -145,6 +148,7 @@ export interface Pack {
   temp_min_c: Nombre; temp_max_c: Nombre; temp_mos_c: Nombre;
   cellules_v: Nombre[]; cellule_min: Nombre; cellule_max: Nombre; ecart_mv: Nombre; // n° de cellule 1-16
   cellules_equilibrees: number[];
+  reelle: Reelle | null;
   equilibrage: boolean | null; charge_autorisee: boolean | null; decharge_autorisee: boolean | null;
   alertes: { libelle: string; niveau: number }[];  // signalées par le BMS lui-même
 }

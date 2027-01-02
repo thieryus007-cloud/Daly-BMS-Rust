@@ -34,7 +34,7 @@ const fn route(cle: &'static str, source: Source, chemin: &'static str, pour: &'
 pub const ROUTES: &[Route] = &[
     // `points` a besoin des définitions, `automatismes` du genre des appareils : le registre passe en premier.
     route("registre", Source::HomeRules, "/api/v1/socle/registre", &[("registre", 300, 600), ("points", 300, 600), ("batteries", 300, 600), ("solaire", 300, 600), ("clim", 300, 600), ("eau", 300, 600), ("automatismes", 300, 600)], &[]),
-    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/radar/+/state", "santuario/toshiba/+/state"]),
+    route("valeurs", Source::HomeRules, "/api/v1/socle/valeurs", &[("points", 2, 15), ("synthese", 2, 15), ("batteries", 5, 15), ("solaire", 5, 15), ("clim", 3, 15), ("eau", 5, 15)], &["santuario/matter/node/+/state", "santuario/ble/+/state", "santuario/radar/+/state", "santuario/toshiba/+/state", "santuario/maison/mode"]),
     route("objets", Source::HomeRules, "/api/objets", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("lieux", Source::HomeRules, "/api/lieux", &[("registre", 300, 600), ("automatismes", 300, 600)], &[]),
     route("matter", Source::Daly, "/api/v1/matter", &[("registre", 300, 600), ("systeme", 10, 600)], &[]),
@@ -44,7 +44,7 @@ pub const ROUTES: &[Route] = &[
     route("regles_alertes", Source::Daly, "/api/v1/alerts/rules", &[("alarmes", 600, 600), ("synthese", 600, 600)], &[]),
     route("temperatures", Source::Daly, "/api/v1/venus/temperatures", &[("synthese", 30, 60), ("clim", 30, 60)], &[]),
     route("plan", Source::HomeRules, "/api/v1/plan/energie", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("eau", 60, 300), ("systeme", 60, 300)], &["santuario/plan/energie"]),
-    route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300), ("clim", 300, 900)], &["santuario/plan/energie"]),
+    route("prevision", Source::HomeRules, "/api/v1/plan/prevision?passe_h=48", &[("ruban", 60, 300), ("synthese", 60, 300), ("plan", 60, 300), ("solaire", 60, 300), ("clim", 300, 900), ("batteries", 300, 900)], &["santuario/plan/energie"]),
     // Chauffe-eau (départ 6) et lave-linge (prise 3) : les blocs passés du ruban.
     route("eau", Source::Daly, "/api/v1/query_range?query=avg_over_time(tasmota_power_w%7Bid%3D%226%22%7D%5B900s%5D)&start={debut}&end={quart}&step=900", &[("ruban", 60, 600)], &[]),
     route("linge", Source::HomeRules, "/api/historique?objet=matter:3&cle=power_w&debut={debut}000&fin={maintenant}000&limite=20000", &[("ruban", 60, 600)], &[]),
