@@ -145,7 +145,7 @@ d'habitude. Rien n'est jugé avant huit à dix jours de mesures.
 | Réfrigérateurs et congélateurs (`[surveillance] froids`) | kWh de leur prise Matter | +25 % ou −50 % |
 | Consommation de la nuit | médiane de 1:00 à 5:00, hors charges pilotées | +30 % |
 | Pièces chauffées (`clim`) | degrés que le dehors et le soleil n'expliquent pas | −1,5 °C |
-| Cellules des batteries | écart à la médiane du pack, sur le palier de tension | ±8 mV |
+| Cellules des batteries | écart à la médiane du pack, de 3,315 à 3,345 V | ±8 mV |
 | Capteurs des pièces | relevés reçus | −60 % |
 | Disques (`[surveillance] disques`) | taux d'occupation | plein dans moins de 45 jours |
 

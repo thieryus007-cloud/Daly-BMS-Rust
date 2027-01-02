@@ -20,9 +20,10 @@ const JOURS_LUS: i64 = 13;
 const JOURS_BASE: i64 = 88;
 /// Un jour compte s'il est mesuré presque en entier.
 const QUARTS_MIN: usize = 88;
-const HEURES_CELLULE: usize = 12;
-/// Palier où la tension d'une cellule se compare aux autres (V) : ailleurs, l'état de charge l'emporte.
-const PALIER_V: std::ops::RangeInclusive<f64> = 3.25..=3.34;
+const HEURES_CELLULE: usize = 6;
+/// Palier haut, où la tension d'une cellule se compare aux autres (V). Plus bas, la cellule de moindre capacité plonge la
+/// première : −18 mV un jour de décharge profonde, −3 mV d'habitude.
+const PALIER_V: std::ops::RangeInclusive<f64> = 3.315..=3.345;
 /// Sous cette énergie, un jour ne dit rien d'un champ (Wh).
 const CHAMP_MIN_WH: f64 = 800.0;
 /// Climatiseurs arrêtés sous cette puissance moyenne (W).
@@ -385,9 +386,9 @@ mod tests {
     #[test]
     fn ecart_des_cellules_sur_le_palier() {
         let serie = |n: &str, v: f64| (n.to_string(), (0..24).map(|h| (h * 3600, if h < 20 { v } else { v + 0.15 })).collect());
-        let e = ecarts(&[serie("1", 3.300), serie("2", 3.301), serie("3", 3.296)]);
+        let e = ecarts(&[serie("1", 3.320), serie("2", 3.321), serie("3", 3.316)]);
         assert!((e["3"] + 4.0).abs() < 1e-6 && e["1"].abs() < 1e-6, "{e:?}");
-        assert!(ecarts(&[serie("1", 3.40), serie("2", 3.45)]).is_empty(), "hors du palier, rien à comparer");
+        assert!(ecarts(&[serie("1", 3.27), serie("2", 3.25)]).is_empty(), "sous le palier, rien à comparer");
     }
 
     /// Rejeu sur une copie de la base du site et sur son historique : chaque jour passé est jugé avec ce qui était connu
