@@ -8,14 +8,16 @@ But : si le Pi5 tombe en panne, la maison repart en moins d'une heure sur une au
 |---|---|---|
 | Réglages, programmes, bases, appairages (HomeKit, Matter, Tailscale) | `config-<date>.tar.zst`, sur le NVMe et sur le PC | chaque nuit, et à 9 h vers le PC |
 | Historique des mesures | `historique-<date>.tar.zst`, mêmes endroits | chaque nuit, et à 9 h vers le PC |
-| Image complète du système | `pi5-sdcard-<date>.img.zst`, sur le NVMe | le dimanche à 3 h |
+| Image complète du système | `pi5-sdcard-<date>.img.zst`, sur le NVMe | le dimanche à 3 h, relue en entier |
+| La même image, hors du boîtier | dossier `Secours-Pi5` du disque Data500 (absent du partage réseau) | copiée à la main, avec son empreinte |
 
 `config-<date>.tar.zst` contient des mots de passe : jamais dans le dépôt ni sur un partage.
 
 ## Préparer la carte de secours (une fois)
 
-1. Écrire l'image du système la plus récente sur l'eMMC du Compute Module 5, depuis le PC, comme au
-   changement de boîtier ([PLAN-changement-boitier-cm5.md](PLAN-changement-boitier-cm5.md)).
+1. Brancher Data500 sur le PC et écrire l'image de `Secours-Pi5` sur l'eMMC du Compute Module 5, comme au
+   changement de boîtier ([PLAN-changement-boitier-cm5.md](PLAN-changement-boitier-cm5.md)). Une image plus
+   ancienne convient : les sauvegardes de chaque nuit se posent par-dessus.
 2. La ranger **éteinte**, montée sur l'ancienne base avec son HAT RS485.
 
 > **Ne jamais l'allumer sur le réseau pendant que le Pi5 tourne.** Les deux auraient la même adresse et les mêmes

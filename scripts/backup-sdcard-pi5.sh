@@ -55,7 +55,7 @@ command -v zstd >/dev/null 2>&1 || die "zstd introuvable (apt install zstd)"
 mkdir -p "$BACKUP_DIR"
 
 # ── Verrou anti-concurrence (best-effort, même pattern que backup-redb.sh) ───
-if exec 9<"$BACKUP_DIR" 2>/dev/null && command -v flock >/dev/null 2>&1; then
+if { exec 9<"$BACKUP_DIR"; } 2>/dev/null && command -v flock >/dev/null 2>&1; then
     if ! flock -n 9; then
         log "une sauvegarde est déjà en cours (verrou tenu) — abandon"
         exit 0
@@ -93,16 +93,28 @@ fi
 sync
 log "image de $SRC_DEVICE ($(( src_bytes/1073741824 )) Go) → $dest"
 t0=$(date +%s)
-dd if="$SRC_DEVICE" bs=4M conv=noerror,sync status=progress 2>&1 | zstd -T0 -q > "$tmp"
+# Rien d'autre que le disque dans le tube : un seul octet en plus décale tout et l'image ne démarre plus.
+# `--stream-size` écrit la taille du disque dans l'image : la relecture échoue si elle ne tombe pas juste.
+# Une erreur de lecture arrête tout aussi : mieux vaut garder l'image précédente qu'une image trouée.
+if ! dd if="$SRC_DEVICE" bs=4M status=none | zstd -T0 -q --stream-size="$src_bytes" > "$tmp"; then
+    rm -f "$tmp"
+    die "copie incomplète ou de mauvaise taille : image jetée, les précédentes sont gardées"
+fi
 sync "$tmp"
-mv "$tmp" "$dest"
 
 if [ "$FREEZE" = true ]; then
     fsfreeze -u /
     trap - EXIT
 fi
 
-log "image terminée en $(( ($(date +%s) - t0) / 60 )) min ($(du -h "$dest" | cut -f1))"
+# Relue en entier avant d'être gardée, et avant que la rotation n'efface une ancienne.
+if ! zstd -tq "$tmp"; then
+    rm -f "$tmp"
+    die "image illisible à la relecture : jetée, les précédentes sont gardées"
+fi
+mv "$tmp" "$dest"
+
+log "image terminée et relue en $(( ($(date +%s) - t0) / 60 )) min ($(du -h "$dest" | cut -f1))"
 
 # ── Rotation : ne garder que les KEEP plus récentes ───────────────────────────
 mapfile -t backups < <(ls -1t "$BACKUP_DIR"/pi5-sdcard-*.img.zst 2>/dev/null || true)
