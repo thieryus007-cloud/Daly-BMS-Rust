@@ -30,6 +30,7 @@
 | Une unité (3 cartes, dans l'ordre des étages puis du nom) | 4 chacune |
 | Eau chaude | 6 |
 | Budget de l’unité extérieure | 6 |
+| Plan de chauffage (simulation) | 12 |
 | Toutes les pièces mesurées | 12 |
 
 ---
@@ -127,7 +128,20 @@
 
 ---
 
-## 6. Toutes les pièces mesurées, et le conseil « aérer »
+## 6. Plan de chauffage, en simulation (`PlanChauffage`)
+
+« Chauffer moins, aussi chaud » : le plan des 24 heures à venir, pièce par pièce (`chauffage` du sujet `clim`). Carte
+absente quand il n'y a pas de plan : chauffage arrêté, ou prévision trop vieille.
+
+- Première phrase : ce que le chauffage prendrait par jour au lieu de ce qu'il prend, et la part de la batterie.
+- Par pièce : le gain et sa fourchette (« −0,8 kWh par jour (0,3 à 1,5) ») ou « Pas d’économie » ; une barre par heure, le
+  trait du bas en violet aux heures occupées ; d'où vient la présence, et sur combien de jours ; l'écart de température
+  quand elle est vide, ou au plus froid si elle est occupée jour et nuit ; les kWh par jour que vaut un degré.
+- Puce « Simulation », et « rien n’est commandé ».
+
+---
+
+## 7. Toutes les pièces mesurées, et le conseil « aérer »
 
 **Cases** : étage, pièce, température, humidité ; dehors en dernier. Segments « Maintenant », « 24 h »,
 « 7 j » : chaque case montre alors sa petite courbe, avec son minimum et son maximum. Capteurs :
@@ -154,7 +168,7 @@ calculée par le service.
 
 ---
 
-## 7. À vérifier
+## 8. À vérifier
 
 1. `phraseConfort` : un test par ligne du § 1.
 2. « + + + » sur la consigne : une seule commande, précédée d'une seule suspension quand la règle est en

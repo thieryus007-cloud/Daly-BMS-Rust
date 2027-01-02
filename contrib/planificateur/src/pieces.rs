@@ -47,7 +47,7 @@ pub struct Point {
 }
 
 /// Dehors et rayonnement lissés, à chaque quart d'heure de la météo.
-fn lisser(meteo: &BTreeMap<i64, PasMeteo>) -> BTreeMap<i64, [f64; 2]> {
+pub fn lisser(meteo: &BTreeMap<i64, PasMeteo>) -> BTreeMap<i64, [f64; 2]> {
     let n = meteo.len().min(JOUR);
     if n == 0 {
         return BTreeMap::new();
@@ -66,6 +66,42 @@ fn lisser(meteo: &BTreeMap<i64, PasMeteo>) -> BTreeMap<i64, [f64; 2]> {
             (*ts, x)
         })
         .collect()
+}
+
+/// Série lissée à l'inertie donnée (h), à chacun de ses instants ; départ : sa première valeur.
+pub fn lisser_serie(v: &BTreeMap<i64, f64>, inertie_h: f64) -> BTreeMap<i64, f64> {
+    let mut avant: Option<(i64, f64)> = None;
+    v.iter()
+        .map(|(ts, y)| {
+            let x = avant.map_or(*y, |(t, x)| x + (1.0 - (-((ts - t) as f64) / 3600.0 / inertie_h).exp()) * (y - x));
+            avant = Some((*ts, x));
+            (*ts, x)
+        })
+        .collect()
+}
+
+/// Moindres carrés sur des lignes de quatre termes ; rien si elles ne les départagent pas.
+pub fn resoudre<'a>(lignes: impl Iterator<Item = (&'a [f64], f64)>) -> Option<[f64; 4]> {
+    let mut m = [[0.0; 5]; 4];
+    for (x, y) in lignes {
+        for i in 0..4 {
+            (0..4).for_each(|j| m[i][j] += x[i] * x[j]);
+            m[i][4] += x[i] * y;
+        }
+    }
+    for i in 0..4 {
+        let p = (i..4).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs()))?;
+        m.swap(i, p);
+        if m[i][i].abs() < 1e-9 {
+            return None;
+        }
+        let pivot = m[i];
+        for (_, ligne) in m.iter_mut().enumerate().filter(|(k, _)| *k != i) {
+            let f = ligne[i] / pivot[i];
+            ligne.iter_mut().zip(pivot).for_each(|(a, b)| *a -= f * b);
+        }
+    }
+    Some([0, 1, 2, 3].map(|i| m[i][4] / m[i][i]))
 }
 
 /// Moindres carrés de y sur (1, dehors, soleil) ; sans le soleil s'il ressort négatif ou indéterminé.
@@ -158,6 +194,13 @@ pub fn prevoir(m: &Modele, derniere: (i64, f64), meteo: &BTreeMap<i64, PasMeteo>
             Point { ts: *ts, c: valeur(w, *x) + reste * (-h / RAPPEL_H).exp(), marge: 1.28 * (erreur * (h / 24.0).sqrt()).max(ERREUR_MIN) }
         })
         .collect()
+}
+
+/// Ce que le dehors et le soleil n'expliquent pas (°C) : chauffage et apports de la maison, à chaque quart d'heure mesuré.
+pub fn tenue(m: &Modele, mesures: &BTreeMap<i64, f64>, meteo: &BTreeMap<i64, PasMeteo>) -> BTreeMap<i64, f64> {
+    let lisses = lisser(meteo);
+    let debut = lisses.keys().nth(AMORCE).copied().unwrap_or(i64::MAX);
+    mesures.range(debut..).filter_map(|(ts, y)| Some((*ts, y - valeur([0.0, m.dehors, m.soleil], *lisses.get(ts)?)))).collect()
 }
 
 /// Quarts d'heure d'un capteur qui n'écrit que ses changements : interpolés entre deux relevés, sans

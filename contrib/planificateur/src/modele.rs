@@ -161,6 +161,11 @@ impl ModeleChamp {
         self.puissance_max_w.map_or(p, |x| p.min(x))
     }
 
+    /// Ce que reçoivent les panneaux (W/m²), corrigé de la température : la puissance vaut `k` fois ce nombre.
+    pub fn recu(&self, m: &PasMeteo, latitude: f64, longitude: f64) -> f64 {
+        effective(irradiance(m, self.orientation, latitude, longitude, &self.horizon), m).max(0.0)
+    }
+
     pub fn bande(&self, p50: f64, rapport: Bande) -> Bande {
         let haut = self.puissance_max_w.unwrap_or(f64::INFINITY);
         Bande { p10: (p50 * rapport.p10).max(0.0), p50, p90: (p50 * rapport.p90).min(haut).max(p50) }

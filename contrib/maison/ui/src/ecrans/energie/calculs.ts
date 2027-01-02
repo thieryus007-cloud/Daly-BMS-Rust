@@ -2,7 +2,7 @@
 import { energie as kwh, hhmm, minuit, nombre, pourcent, puissance } from '../../format';
 import { moisDe, moisLong, type Genre } from '../../dates';
 import type { JourEnergie } from '../../lecture';
-import type { Batteries, Energie, Nombre, Plan, Reelle, Ruban, Solaire, Usage } from '../../types';
+import type { Batteries, Energie, Nombre, Plan, Reelle, Ruban, Solaire, Usage, Usure } from '../../types';
 import { USAGES, type Origine } from '../../usages';
 
 const QUART = 900000, NB = '\u00a0';
@@ -181,4 +181,13 @@ export function echelleCellules(v: Nombre[]): [number, number] | null {
   if (!l.length) return null;
   const a = Math.min(...l) - 0.005, b = Math.max(...l) + 0.005, manque = Math.max(0, 0.02 - (b - a)) / 2;
   return [a - manque, b + manque];
+}
+
+const mois = (jour: string): string => new Date(`${jour}T12:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+/** Usure d'une batterie et remplacement : ce qui est mesuré, et rien de plus tant que le recul manque. */
+export function direUsure(u: Usure): { usure: string; fin: string | null } {
+  if (u.perte_pct === null) return { usure: `connue dès ${mois(u.comparable_des ?? u.depuis)}`, fin: null };
+  const perdu = Math.max(0, u.perte_pct), an = (j: string) => j.slice(0, 4), pres = `à ${nombre(u.marge_pct)} points près`;
+  const usure = perdu <= (u.marge_pct ?? 0) ? `aucune, ${pres}` : `${pourcent(perdu)} perdus, ${pres}`;
+  return { usure, fin: u.pas_avant && (u.vers ? `vers ${an(u.vers)}, pas avant ${an(u.pas_avant)}` : `pas avant ${an(u.pas_avant)}`) };
 }

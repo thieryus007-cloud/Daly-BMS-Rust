@@ -17,10 +17,10 @@ use crate::sources::QUART;
 
 const HEURES: f64 = QUART as f64 / 3600.0;
 /// Cellule pleine (V), et courants « presque nul » et « au repos » (part de la capacité).
-const PLEINE_V: f64 = 3.45;
-const REPOS: f64 = 0.02;
+pub const PLEINE_V: f64 = 3.45;
+pub const REPOS: f64 = 0.02;
 /// Au-dessus : mesure fausse (relevés aberrants d'un bus en panne).
-const ABERRANTE_V: f64 = 3.8;
+pub const ABERRANTE_V: f64 = 3.8;
 const SOUS_LA_MARCHE_V: f64 = 3.290;
 const SUR_LA_MARCHE_V: f64 = 3.320;
 /// Incertitude sur la place de la marche (points).
@@ -104,7 +104,7 @@ mod tests {
     use super::*;
 
     fn pack() -> Pack {
-        Pack { id: "bms-1".into(), nom: "Batterie 1".into(), courant: "i".into(), cellule: "v".into(), affichee: "s".into(), capacite_ah: 320.0, marche_pct: 68.0 }
+        Pack { id: "bms-1".into(), nom: "Batterie 1".into(), courant: "i".into(), cellule: "v".into(), affichee: "s".into(), capacite_ah: 320.0, marche_pct: 68.0, cellules: String::new(), mesures: vec![] }
     }
     /// Suite de (heures, courant, cellule).
     fn suite(l: &[(f64, f64, f64)]) -> (BTreeMap<i64, f64>, BTreeMap<i64, f64>) {

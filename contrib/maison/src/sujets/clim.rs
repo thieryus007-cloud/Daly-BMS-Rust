@@ -70,6 +70,26 @@ fn prevues(a: &Amonts, maintenant: i64) -> Vec<Value> {
     })).collect()
 }
 
+/// Plan de chauffage simulé par le planificateur : puissance de chaque pièce, heure par heure, et ce qu'il économiserait.
+fn chauffage(a: &Amonts, maintenant: i64) -> Value {
+    let Some(x) = a.json("prevision").map(|x| &x["chauffage"]).filter(|x| frais(&x["emis_ts"], maintenant)) else { return Value::Null };
+    let l = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let ts: Vec<i64> = l(&x["ts"]).iter().filter_map(|t| Some(t.as_i64()? * 1000)).collect();
+    let pieces: Vec<Value> = l(&x["pieces"])
+        .iter()
+        .filter(|p| ts.len() == 24 && l(&p["w"]).len() == 24 && l(&p["occupee"]).len() == 24)
+        .map(|p| json!({
+            "lieu": p["id"], "heures": ts.iter().zip(l(&p["w"])).zip(l(&p["occupee"])).map(|((t, w), o)| json!([t, w, o])).collect::<Vec<_>>(), "presence_jours": p["presence_jours"],
+            "gain_kwh": p["gain_kwh"], "gain_bas_kwh": p["gain_bas_kwh"], "gain_haut_kwh": p["gain_haut_kwh"],
+            "ecart_vide_c": p["ecart_vide_c"], "ecart_bas_c": p["ecart_bas_c"], "degre_kwh": p["degre_kwh"],
+        }))
+        .collect();
+    if pieces.is_empty() {
+        return Value::Null;
+    }
+    json!({"actuel_kwh": x["actuel_kwh"], "kwh": x["kwh"], "batterie_actuelle_kwh": x["batterie_actuelle_kwh"], "batterie_kwh": x["batterie_kwh"], "pieces": pieces})
+}
+
 pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     let (r, p) = (registre::construire(a, c)?, points::construire(a)?);
     let regles = a.json("toshiba_regles").unwrap_or(&Value::Null);
@@ -79,7 +99,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
     a.json("toshiba")?;
     unites.sort_by(|x, y| texte(x, "id").cmp(texte(y, "id")));
     Some(json!({
-        "exterieur_c": synthese::dehors(a, &p)["temperature_c"], "unites": unites, "prevues": prevues(a, maintenant),
+        "exterieur_c": synthese::dehors(a, &p)["temperature_c"], "unites": unites, "prevues": prevues(a, maintenant), "chauffage": chauffage(a, maintenant),
         "budget": {
             "puissance_w": n(&s["power_w"]), "moyenne_w": n(&s["avg15_w"]), "budget_w": n(&regles["config"]["budget_w"]), "depart_sous_w": n(&regles["config"]["start_below_w"]),
             "attente_s": n(&s["settle_left_s"]), "decision": decision(&s["budget"]["decision"]), "saison": s["season"], "q": q,
@@ -137,7 +157,8 @@ mod tests {
         assert_eq!(p.as_array().unwrap().iter().map(|x| x["lieu"].as_str().unwrap()).collect::<Vec<_>>(), ["etage-3-chambre-1", "etage-3-chambre-2"]);
         let l = p[0]["points"].as_array().unwrap();
         assert!(l.len() == 24 && l[0][0].as_i64().unwrap() > t && p[0]["min"]["c"].as_f64() <= l[0][1].as_f64());
-        assert_eq!(construire(&a, &c, t + 6 * 3_600_000).unwrap()["prevues"], json!([]), "prévision trop vieille");
+        let vieux = construire(&a, &c, t + 6 * 3_600_000).unwrap();
+        assert_eq!((&vieux["prevues"], &vieux["chauffage"]), (&json!([]), &Value::Null), "prévision trop vieille");
     }
 
     #[test]
@@ -152,5 +173,17 @@ mod tests {
         assert_eq!(decision(&json!("créneau 00:00 on en relance (sous 16 °C, jusqu’à 18 °C) (shorai-31-programme)")).unwrap(), "créneau 00:00 on en relance (sous 16 °C, jusqu’à 18 °C)");
         assert_eq!(decision(&json!("arrêt (hors saison)")).unwrap(), "arrêt (hors saison)");
         assert_eq!((decision(&json!("")), decision(&Value::Null)), (None, None));
+    }
+    #[test]
+    fn plan_de_chauffage() {
+        let ((mut a, t), c) = (jeu("calme"), crate::config::essai());
+        let p = construire(&a, &c, t).unwrap()["chauffage"].clone();
+        assert_eq!(p["pieces"].as_array().unwrap().iter().map(|x| x["lieu"].as_str().unwrap()).collect::<Vec<_>>(), ["etage-3-chambre-1", "etage-3-chambre-2"]);
+        let h = p["pieces"][1]["heures"].as_array().unwrap();
+        assert!(h.len() == 24 && h[0][0].as_i64().unwrap() > t - 3_600_000 && h[0][2].is_boolean(), "{h:?}");
+        assert!(p["kwh"].as_f64() < p["actuel_kwh"].as_f64() && p["pieces"][0]["presence_jours"].is_null());
+        // Chauffage arrêté ou rien d'appris : pas de plan.
+        changer(&mut a, "prevision", "/chauffage", Value::Null);
+        assert_eq!(construire(&a, &c, t).unwrap()["chauffage"], Value::Null);
     }
 }

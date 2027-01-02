@@ -66,7 +66,7 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      est mesurée en refaisant des prévisions à 24 h sur les jours passés, sans les avoir vus : rien
      n'est annoncé avant cinq jours de mesures, ni quand le capteur se tait depuis trois heures.
      Le modèle suppose un chauffage comme les jours précédents : il n'en voit pas l'effet tant que
-     la puissance des Shorai reste constante.
+     la puissance des Shorai reste constante (effet mesuré à part, voir le plan de chauffage).
    - **Bandes.** Celle du PV vient du désaccord des modèles météo sur le rayonnement du jour :
      étroite quand ils s'accordent, large quand ils divergent. Elle vaut pour l'énergie du jour :
      un quart d'heure isolé peut en sortir quand des nuages passent. Sans au moins deux modèles,
@@ -131,7 +131,32 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
   et la consommation ;
 - compte rendu d'ombre ;
 - recalage des modèles et des profils ;
-- purge au-delà de la rétention.
+- purge au-delà de la rétention ;
+- surveillance de la veille (ci-dessous), reprise au cycle suivant, jusqu'à 6:00, si une source n'a pas répondu.
+
+**Surveillance** (`src/surveillance.rs`). Un nombre par jour et par appareil, gardé sans limite dans la table `jour`, puis
+comparé aux jours d'avant (`src/derives.rs`). L'écart compte s'il dépasse le seuil du genre et trois fois ce qui varie
+d'habitude. Rien n'est jugé avant huit à dix jours de mesures.
+
+| Suivi | Nombre du jour | Écart qui compte |
+|---|---|---|
+| Chaînes solaires d'un même toit (`groupe`) | production rapportée à celle des autres, jours ensoleillés, batterie non pleine | −8 % |
+| Autres champs solaires | watts par W/m² reçu (satellite, horizon appris), jours ensoleillés | −20 % |
+| Réfrigérateurs et congélateurs (`[surveillance] froids`) | kWh de leur prise Matter | +25 % ou −50 % |
+| Consommation de la nuit | médiane de 1:00 à 5:00, hors charges pilotées | +30 % |
+| Pièces chauffées (`clim`) | degrés que le dehors et le soleil n'expliquent pas | −1,5 °C |
+| Cellules des batteries | écart à la médiane du pack, sur le palier de tension | ±8 mV |
+| Capteurs des pièces | relevés reçus | −60 % |
+| Disques (`[surveillance] disques`) | taux d'occupation | plein dans moins de 45 jours |
+
+Un jour est ensoleillé s'il donne au moins 65 % du meilleur des 45 derniers : par temps couvert, une chaîne saine s'écarte
+de ses jumelles de 10 à 25 %.
+
+**Usure des batteries** (`src/usure.rs`). Ampères-heures entre une pleine charge et la marche de tension qui suit (3,303 V au
+repos), quand la décharge la franchit en cinq jours au plus. Cette distance diminue avec le lithium perdu. Mesurée en octobre
+et en décembre 2026, elle se répète à 1,5 point de la capacité près. L'usure se compte depuis ces premières mesures, celle
+de la batterie neuve n'étant pas connue ; elle est annoncée quand six mois séparent deux périodes, et la date de
+remplacement (30 % perdus) quand elle dépasse la marge.
 
 Le compte rendu d'ombre rejoue la journée écoulée avec le même modèle de batterie et compare
 trois coûts :
@@ -147,6 +172,21 @@ seuils).
 
 Le PV potentiel est le réel. Quand le SOC dépassait le seuil de bridage, c'est le modèle
 appliqué à la météo observée.
+
+**Plan de chauffage, en simulation** (`src/chauffage.rs`). Rien n'est commandé ni publié.
+
+- **Effet.** La température de chaque pièce chauffée est expliquée par le dehors, le soleil (lissés sur 12 h) et la
+  puissance de l'unité extérieure (lissée sur 24 h). Mesuré du 10/12/2026 au 2/1/2027 sur 506 h : 490 W tenus réchauffent
+  la chambre 1 de 3,0 °C ± 0,6 et la chambre 2 de 3,2 °C ± 0,8 (`effet`). Refait chaque nuit sur la base du service, il
+  remplace cette mesure quand il est plus sûr ; il lui faut quatorze jours où la puissance varie.
+- **Présence** (`presence`, objet de home-rules). Une heure est occupée si quelqu'un y a été vu au moins un jour sur deux.
+  Avant trois jours de relevés, la pièce compte comme occupée jour et nuit. Un détecteur de mouvement ne voit pas un
+  dormeur immobile.
+- **Plan.** Par pièce, les puissances des 24 heures à venir qui donnent la même température moyenne aux heures occupées avec
+  le moins d'énergie, le soleil en surplus d'abord. Paliers de l'unité extérieure : 0, 255, 490 et 850 W, sous son budget de
+  900 W, partagés également entre les pièces chauffées (leurs puissances ne sont pas mesurées à part).
+- **Gain.** Calculé pour une inertie de 24 h ; la fourchette va de 12 à 48 h. Un degré tenu toute la journée vaut environ
+  2 kWh par jour et par pièce.
 
 ## API (boucle locale, `127.0.0.1:8096`)
 
@@ -165,7 +205,7 @@ avec les outils `prevision` et `plan_energie`.
   - nombre de jours de prévision de la veille ;
   - dernière erreur.
 - `GET /api/v1/plan/prevision?passe_h=` : prévision à venir (bandes, séries, température) et,
-  sur `passe_h` heures (336 au plus), réel et prévision de la veille. `batteries` : charge recomptée et affichée de chaque pack et de l'ensemble. `pieces` : température de
+  sur `passe_h` heures (336 au plus), réel et prévision de la veille. `batteries` : charge recomptée et affichée de chaque pack et de l'ensemble, usure et cellule la plus basse. `derives` : résultat de la dernière surveillance. `chauffage` : plan de chauffage simulé. `pieces` : température de
   chaque pièce heure par heure sur 24 h, marge, plus froid, plus chaud, erreur à 24 h et erreur de
   « comme hier ».
 - `GET /api/v1/plan/energie` : plan en cours, quart d'heure par quart d'heure (PV,

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,7 @@ impl Stockage {
              CREATE TABLE IF NOT EXISTS observe (ts INTEGER PRIMARY KEY, ghi REAL NOT NULL, dni REAL NOT NULL, dhi REAL NOT NULL);
              CREATE TABLE IF NOT EXISTS veille (jour TEXT NOT NULL, serie TEXT NOT NULL, ts INTEGER NOT NULL, p10 REAL, p50 REAL, p90 REAL, PRIMARY KEY (jour, serie, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS qualite (jour TEXT NOT NULL, serie TEXT NOT NULL, mae_w REAL, biais_w REAL, quarts INTEGER, prevue_kwh REAL, reelle_kwh REAL, PRIMARY KEY (jour, serie)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS jour (serie TEXT NOT NULL, jour TEXT NOT NULL, valeur REAL NOT NULL, PRIMARY KEY (serie, jour)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS ombre (jour TEXT PRIMARY KEY, json TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS seuils (ts INTEGER PRIMARY KEY, soc_min_pct REAL NOT NULL, irradiance_min_wm2 REAL NOT NULL, source TEXT NOT NULL);",
@@ -78,6 +80,22 @@ impl Stockage {
         let mut st = self.c.prepare_cached("SELECT ts, valeur FROM reel WHERE serie = ?1 AND ts > ?2 AND ts <= ?3 ORDER BY ts")?;
         let r = st.query_map(params![serie, debut, fin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         Ok(r)
+    }
+
+    /// Une valeur par jour (`derives.rs`), gardée sans limite : une cinquantaine de nombres par jour.
+    pub fn ecrire_jours(&mut self, serie: &str, v: &BTreeMap<NaiveDate, f64>) -> anyhow::Result<()> {
+        let t = self.c.transaction()?;
+        for (j, x) in v.iter().filter(|(_, x)| x.is_finite()) {
+            t.prepare_cached("INSERT OR REPLACE INTO jour (serie, jour, valeur) VALUES (?1, ?2, ?3)")?.execute(params![serie, j.to_string(), x])?;
+        }
+        t.commit()?;
+        Ok(())
+    }
+
+    pub fn jours(&self, serie: &str) -> anyhow::Result<BTreeMap<NaiveDate, f64>> {
+        let mut st = self.c.prepare_cached("SELECT jour, valeur FROM jour WHERE serie = ?1")?;
+        let r = st.query_map([serie], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(r.into_iter().filter_map(|(j, x)| Some((j.parse().ok()?, x))).collect())
     }
 
     pub fn dernier_reel(&self, serie: &str) -> anyhow::Result<Option<i64>> {
@@ -316,6 +334,10 @@ mod tests {
         assert!(s.purger(900, "2026-12-25").unwrap() >= 2);
         assert!(s.etat("plan_veille:2026-12-01").unwrap().is_none() && s.etat("modeles").unwrap().is_some());
         assert_eq!(s.reels("pv:a", 0, 9999).unwrap().len(), 2);
+        let j = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        s.ecrire_jours("froid:8", &[(j(1), 0.36), (j(2), f64::NAN)].into()).unwrap();
+        s.ecrire_jours("froid:8", &[(j(1), 0.37)].into()).unwrap();
+        assert_eq!(s.jours("froid:8").unwrap(), [(j(1), 0.37)].into());
     }
 
     #[test]

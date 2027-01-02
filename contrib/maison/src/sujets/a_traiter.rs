@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::pieces::{nombre, vive, vrai, Points};
 use super::registre::{Objet, Registre};
-use super::{alarmes, automatismes, memoire, texte, Amonts};
+use super::{alarmes, automatismes, derives, memoire, texte, Amonts};
 use crate::amont::Source;
 use crate::config::Config;
 use crate::synthese::{entier, heure};
@@ -146,6 +146,14 @@ fn des_refus(a: &Amonts, maintenant: i64) -> impl Iterator<Item = Element> + '_ 
     })
 }
 
+/// Pannes lentes : un appareil qui s'écarte de son habitude.
+fn des_derives(a: &Amonts, maintenant: i64) -> impl Iterator<Item = Element> {
+    derives::appareils(a, maintenant).into_iter().filter(|x| x["etat"] == "derive").map(|x| Element {
+        depuis: x["depuis_ts"].as_i64(), lien: Some("/systeme".into()),
+        ..element(format!("derive:{}", texte(&x, "id")), "derive", if x["genre"] == "capteur" { "basse" } else { "moyenne" }, format!("{} : à vérifier", texte(&x, "nom")), derives::detail(&x))
+    })
+}
+
 fn des_alarmes<'a>(a: &'a Amonts, r: &'a Registre) -> impl Iterator<Item = Element> + 'a {
     a.liste("alertes", "/alarmes").iter().filter(|x| a_voir(x)).map(move |x| {
         let (regle, instance) = (texte(x, "regle"), texte(x, "instance"));
@@ -241,6 +249,7 @@ pub fn construire(a: &Amonts, c: &Config, r: &Registre, p: &Points, maintenant: 
     // Tout le reste passe par home-rules : muet, il n'apprend plus rien sur les appareils.
     if !a.muette(Source::HomeRules) {
         l.extend(des_automatismes(a, c));
+        l.extend(des_derives(a, maintenant));
         l.extend(des_appareils(a, r, p, maintenant));
     }
     l.sort_by_key(|e| (alarmes::rang(e.gravite), std::cmp::Reverse(e.depuis)));
@@ -279,11 +288,22 @@ mod tests {
         assert!(liste("calme", |_| ()).is_empty(), "une règle remplacée n'est pas en pause, une lampe intermittente n'est pas une anomalie");
         let vus = liste("degrade", |_| ());
         let titres: Vec<_> = vus.iter().map(|e| (e.0.as_str(), e.1)).collect();
-        assert_eq!(titres, [("Frigo 3 ne répond plus", "moyenne"), ("Chauffe-eau : automatisme en pause", "moyenne"), ("Présence Bain 3 : pile à 4 %", "moyenne"),
+        assert_eq!(titres, [("Frigo 3 ne répond plus", "moyenne"), ("MPPT 290 (150/35) : à vérifier", "moyenne"), ("Chauffe-eau : automatisme en pause", "moyenne"), ("Présence Bain 3 : pile à 4 %", "moyenne"),
             ("Capteur Chambre 1 ne répond plus", "basse"), ("Entrée ne répond plus", "basse")]);
         assert_eq!(vus[0].2, "Étage 3, Cuisine");
         let alarmes = liste("alarme", |_| ());
         assert_eq!((alarmes[0].0.as_str(), alarmes[0].2.as_str(), alarmes[1].2.as_str()), ("Batterie très basse", "18 %", "Batterie 360 Ah · 84 mV"));
+    }
+
+    #[test]
+    fn panne_lente() {
+        let avec = |etat: &str, age_s: i64| liste("calme", |a| {
+            let (mut json, ts) = (a.docs["prevision"].json.clone(), a.docs["prevision"].ts);
+            json["derives"] = json!({"ts": ts / 1000 - age_s, "appareils": [{"id": "froid:8", "genre": "froid", "nom": "Frigo 3", "etat": etat, "constat": "consomme 31 % de plus que d’habitude", "cause": "Porte mal fermée.", "action": "Vérifier la porte.", "depuis_ts": ts / 1000 - 86_400}]});
+            a.docs.insert("prevision", std::sync::Arc::new(super::super::Doc { json, ts }));
+        });
+        assert_eq!(avec("derive", 3600), [("Frigo 3 : à vérifier".to_string(), "moyenne", "Consomme 31 % de plus que d’habitude. Vérifier la porte.".to_string())]);
+        assert!(avec("normal", 3600).is_empty() && avec("derive", 4 * 86_400).is_empty());
     }
 
     #[test]

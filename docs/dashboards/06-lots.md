@@ -229,7 +229,7 @@ et ecrans/06-appareils.md § 6 (1, 2 et 5).
 cohérence ; 3. écran ; 4. conseil « aérer », ici et sur l'Accueil ; 5. banc, captures, recette,
 installation.
 
-**Fini quand** : les sept points de ecrans/04-confort.md § 7 ; un réglage changé ici apparaît dans la
+**Fini quand** : les sept points de ecrans/04-confort.md § 8 ; un réglage changé ici apparaît dans la
 page Automatismes et son journal (faux amont, puis un essai réel sans effet :
 remettre la même valeur).
 

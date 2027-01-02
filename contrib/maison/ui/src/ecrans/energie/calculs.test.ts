@@ -3,7 +3,7 @@ import { cleJour, jourDe, jourLong, periodeDe } from '../../dates';
 import { duree } from '../../format';
 import type { JourEnergie } from '../../lecture';
 import type { Batteries, Energie, Plan, Ruban } from '../../types';
-import { autonomie, ecartReel, autonomiePeriode, comparer, couverture, echelleCellules, faits, heuresDuPlan, moyenneMois, origines, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, reprise, somme, sommeOrigine } from './calculs';
+import { autonomie, direUsure, ecartReel, autonomiePeriode, comparer, couverture, echelleCellules, faits, heuresDuPlan, moyenneMois, origines, partages, phraseEnergie, plusBas, plusHaut, prochaines, ranger, reprise, somme, sommeOrigine } from './calculs';
 
 const H = (h: number) => new Date(2026, 11, 27).getTime() + h * 3600000, simple = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
 const E: Energie = { q: 'mesuree', soleil_w: 4820, maison_w: 1240, batterie_w: 3380, soc_pct: 94, soleil_jour_kwh: 10.6, soleil_prevu_kwh: 20, maison_jour_kwh: 11, charge_jour_kwh: 9, decharge_jour_kwh: 7, pleine_ts: H(14.5), bas: { soc_pct: 78, ts: H(33.75) }, niveau: 'abondante', niveau_detail: '', flux: { soleil_maison: 1240, soleil_batterie: 3380, batterie_maison: 0, pertes: 200 }, usages: [] };
@@ -131,4 +131,12 @@ test('charge recomptée : dite seulement quand elle s’écarte de l’affichage
   expect(ecartReel(67, r)?.replace(/\u00a0/g, ' ')).toBe('Charge recomptée : 50 %, à 6 points près. L’affichage est trop haut ; une pleine charge le recale.');
   expect(ecartReel(40, r)).toMatch(/trop bas/);
   expect([ecartReel(56, r), ecartReel(null, r), ecartReel(67, null)]).toEqual([null, null, null]);
+});
+
+test('usure d’une batterie : rien d’annoncé sans recul', () => {
+  const u = { depuis: '2026-11-21', derniere: '2026-12-08', mesures: 2, comparable_des: '2027-05-20', perte_pct: null, marge_pct: null, pas_avant: null, vers: null };
+  expect(direUsure(u)).toEqual({ usure: 'connue dès mai 2027', fin: null });
+  const d = { ...u, comparable_des: null, perte_pct: 0.6, marge_pct: 2, pas_avant: '2037-03-01' };
+  expect(direUsure(d)).toEqual({ usure: 'aucune, à 2 points près', fin: 'pas avant 2037' });
+  expect(direUsure({ ...d, perte_pct: 10, vers: '2041-11-01' })).toEqual({ usure: '10\u00a0% perdus, à 2 points près', fin: 'vers 2041, pas avant 2037' });
 });

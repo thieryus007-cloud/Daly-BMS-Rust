@@ -1,6 +1,6 @@
 /** Phrases de l'écran Confort et de l'eau chaude : fonctions pures (docs/dashboards/ecrans/04-confort.md). */
-import { heure, nombre, pourcent } from '../../format';
-import type { Clim, Creneau, Nombre, Objet, PiecePrevue, Registre, Synthese } from '../../types';
+import { energie, heure, nombre, pourcent } from '../../format';
+import type { Clim, Creneau, Nombre, Objet, PieceChauffee, PiecePrevue, Registre, Synthese } from '../../types';
 
 const PIECES = ['', 'Une pièce est', 'Deux pièces sont', 'Trois pièces sont'];
 const pieces = (n: number, quoi: string) => `${PIECES[n] ?? `${n} pièces sont`} ${quoi}${n > 1 ? 's' : ''}.`;
@@ -47,6 +47,26 @@ export function prevueEnMots(p: PiecePrevue, maintenant: number): [extremes: str
   const dire = (e: PiecePrevue['min'], mot: string) => `${nombre(e.c, 1)}° au plus ${mot}, ${heure(e.ts, maintenant)}`;
   const l = [[p.min.ts, dire(p.min, 'froid')], [p.max.ts, dire(p.max, 'chaud')]] as [number, string][];
   return [l.sort((a, b) => a[0] - b[0]).map((x) => x[1]), p.erreur_c === null ? null : `à ${nombre(p.erreur_c, 1)}° près`];
+}
+/** Plages d'heures occupées d'un jour : « de 10 h à 16 h », « de 22 h à 7 h et de 12 h à 13 h ». */
+export function plages(heures: readonly number[]): string {
+  const o = new Set(heures), l = [...o].filter((h) => !o.has((h + 23) % 24)).sort((a, b) => a - b).map((a) => { let f = a; while (o.has(f % 24)) f++; return `de ${a} h à ${f % 24} h`; });
+  return l.length < 2 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} et ${l[l.length - 1]}`;
+}
+export function direPresence(p: PieceChauffee): string {
+  const o = p.heures.filter((h) => h[2]).map((h) => new Date(h[0]).getHours());
+  if (p.presence_jours === null) return 'Présence pas encore relevée : comptée occupée jour et nuit.';
+  return `${o.length === 24 ? 'Occupée jour et nuit' : `Quelqu’un y passe ${plages(o)}`}, d’après ${p.presence_jours} jours de relevés.`;
+}
+/** Gain d'un jour, avec sa fourchette ; en dessous d'un dixième de kWh, il n'y en a pas. */
+export const direGain = (p: PieceChauffee) => (p.gain_kwh < 0.1 ? 'Pas d’économie' : `−${energie(p.gain_kwh)} par jour (${nombre(p.gain_bas_kwh, 1)} à ${nombre(p.gain_haut_kwh, 1)})`);
+/** Ce que la pièce y perd, et ce que vaut un degré. */
+export function direEffet(p: PieceChauffee): string[] {
+  const l: string[] = [];
+  if (p.ecart_vide_c !== null) l.push(`Aussi chaude à ces heures, ${nombre(Math.abs(p.ecart_vide_c), 1)}° de moins le reste du temps.`);
+  else if (p.ecart_bas_c !== null) l.push(`Aussi chaude en moyenne, ${nombre(Math.abs(p.ecart_bas_c), 1)}° de moins au plus froid.`);
+  if (p.degre_kwh !== null) l.push(`Un degré de moins toute la journée économiserait ${energie(p.degre_kwh)}.`);
+  return l;
 }
 /** « 75 % d’humidité », et en toutes lettres quand c'est trop ou trop peu. */
 export function humiditeEnMots(h: Nombre, dehors = false): [texte: string, avis: string | null] {

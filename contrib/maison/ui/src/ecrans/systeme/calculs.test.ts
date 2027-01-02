@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AccesReseau } from '../../types';
-import { direVie, effacees, etatReseau, niveau, perdants, place } from './calculs';
+import { apprentissage, direVie, effacees, etatReseau, niveau, perdants, place } from './calculs';
 
 test('seuils du Pi5', () => {
   expect([69, 70, 80, 81, null].map((v) => niveau('cpu_c', v))).toEqual(['', 'attention', 'attention', 'fort', '']);
@@ -28,4 +28,8 @@ test('accès par appareil connu', () => {
   expect(etatReseau({ ...r, ferme: true }, t)).toMatch(/^Réservé aux appareils connus/);
   expect(perdants(r, t)).toBe('Un appareil vu cette semaine perdrait l’accès : Télé.');
   expect(perdants({ ...r, appareils: [] }, t)).toMatch(/^Aucun appareil/);
+});
+test('apprentissage', () => {
+  expect(apprentissage([{ jours: 8, faut: 10 }, { jours: 1, faut: 8 }])).toBe('2 appareils en apprentissage : encore 2 jours de mesures au moins.');
+  expect(apprentissage([{ jours: 9, faut: 10 }])).toBe('1 appareil en apprentissage : encore 1 jour de mesures au moins.');
 });

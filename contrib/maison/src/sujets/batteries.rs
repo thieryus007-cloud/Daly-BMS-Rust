@@ -38,6 +38,7 @@ fn pack(id: u32, d: &Value, a: &Amonts, c: &Config, maintenant: i64) -> Value {
     let compte = recomptee(a, maintenant).and_then(|x| x["packs"].as_array()?.iter().find(|p| p["id"] == format!("bms-{id}")));
     json!({
         "reelle": compte.map_or(Value::Null, reelle),
+        "usure": compte.map_or(Value::Null, |x| x["usure"].clone()), "faible": compte.map_or(Value::Null, |x| x["faible"].clone()),
         "id": id, "nom": texte(d, "Name"), "court": c.maison.courts.get(&format!("bms:{id}")).cloned().unwrap_or_else(|| format!("Pack {id}")),
         "q": if perime || a.muette(Source::Daly) { "perimee" } else { "mesuree" }, "ts": ts,
         "capacite_ah": nombre("/InstalledCapacity", dixieme), "reste_ah": nombre("/Capacity", dixieme), "reste_bms_ah": nombre("/BmsCapacity", dixieme).filter(|x| *x > 0.1), "soc_pct": nombre("/Soc", dixieme), "soh_pct": nombre("/Soh", dixieme),

@@ -11,8 +11,10 @@
 //! d'ombre) et les modèles sont recalés. Le plan suit les seuils de la règle du chauffe-eau,
 //! lus sur le document retenu des curseurs de home-rules. Le service ne commande rien.
 
+mod chauffage;
 mod coeur;
 mod config;
+mod derives;
 mod et_si;
 mod http;
 mod jauge;
@@ -22,6 +24,8 @@ mod plan;
 mod soleil;
 mod sources;
 mod stockage;
+mod surveillance;
+mod usure;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -238,6 +242,31 @@ fn nuit(partage: &Partage) {
     }
 }
 
+/// Surveillance d'hier (pannes lentes, usure des batteries) ; recommencée au cycle suivant si une source n'a pas
+/// répondu, jusqu'à six heures.
+async fn surveiller(partage: &Partage, sources: &Sources) {
+    let (tz, t) = (Local, maintenant());
+    let (hier, demande) = {
+        let Ok(mut c) = partage.lock() else { return };
+        let Some(hier) = surveillance::due(&tz, &c, t) else { return };
+        match c.surveillance_a_lire(&tz, t) {
+            Ok(d) => (hier, d),
+            Err(e) => return c.erreur(t, format!("surveillance : {e}")),
+        }
+    };
+    let mut lus = surveillance::lire(&tz, sources, &demande).await;
+    let Ok(mut c) = partage.lock() else { return };
+    let complet = lus.erreurs.is_empty();
+    for e in std::mem::take(&mut lus.erreurs) {
+        c.erreur(t, format!("surveillance : {e}"));
+    }
+    let fait = c.surveiller(&tz, t, lus).and_then(|()| if complet || heure_locale(&tz, t) >= 6 { c.stockage.ecrire_etat("surveillance", &hier) } else { Ok(()) });
+    match fait {
+        Ok(()) => tracing::info!("surveillance du {hier} faite"),
+        Err(e) => c.erreur(t, format!("surveillance : {e}")),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let chemin = match arguments() {
@@ -320,6 +349,7 @@ async fn main() -> anyhow::Result<()> {
         if heure_locale(&tz, t) >= 1 && deja.as_deref() != Some(hier.as_str()) {
             nuit(&partage);
         }
+        surveiller(&partage, &sources).await;
         // Prochain cycle : DECALAGE_S après la fin du prochain quart d'heure.
         let prochain = fin_de_quart(t) + QUART + DECALAGE_S;
         let attente = Duration::from_secs((prochain - maintenant()).clamp(5, QUART + DECALAGE_S) as u64);

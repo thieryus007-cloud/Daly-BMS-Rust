@@ -31,6 +31,7 @@ plus. », « Le disque NVMe du Pi5 ne répond plus. », « Le disque du Pi5 est 
 | Appareils du réseau | 6 | § 4 |
 | Les services | 6 | un rang par service : nom en clair, « Répond, vu il y a 2 s », « Muet depuis 18:42 », « Ne répond pas » si la dernière nouvelle n'est pas connue, ou « Inconnu pour le moment » |
 | Réseaux radio | 6 | Matter (« 25 appareils sur 30 ») ; 4 routeurs Thread ; 4 relais Bluetooth : mêmes mots, lieu, signal des relais (« bon » ≥ −65 dBm, « moyen » ≥ −80, « faible ») ; un relais s'appelle « Relais 1 » |
+| Santé des appareils | 6 | § 5 |
 | Ces écrans | 6 | version, écrans ouverts, commandes activées ou non, 20 dernières commandes avec origine et résultat, liens de diagnostic |
 
 **Noms en clair** (`[maison.services]`) :
@@ -137,7 +138,19 @@ Sans appareil connu, rien ne ferme. Installation : `sudo sh contrib/pare-feu/ins
 
 ---
 
-## 5. À vérifier
+## 5. Santé des appareils
+
+Pannes lentes : chaque nuit, le planificateur résume chaque appareil par un nombre et le compare à son habitude
+(`contrib/planificateur/src/derives.rs`). La carte n'apparaît qu'avec ses résultats, et disparaît s'ils ont plus de trois jours.
+
+- **Ceux qui s'écartent** d'abord : ce qui a changé, la cause probable, quoi faire, la mesure et l'habitude, et depuis
+  quand. Ils sont aussi dans « À traiter » (02 § 5).
+- **Les autres** : un rang chacun, avec leur mesure ; « Plus de mesures » pour un appareil muet.
+- **En apprentissage** : repliés, « 9 jours sur 10 ».
+
+---
+
+## 6. À vérifier
 
 1. Aucun identifiant matériel dans le sujet (`aucun_identifiant_materiel`), notamment pour les routeurs
    Thread et les relais Bluetooth.

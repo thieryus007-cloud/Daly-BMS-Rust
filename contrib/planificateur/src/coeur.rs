@@ -148,6 +148,8 @@ pub struct Coeur {
     pub seuils: SeuilsChauffe,
     pub prevision: Option<Prevision>,
     pub plan: Option<PlanCourant>,
+    /// Plan de chauffage des pièces, en simulation (`chauffage.rs`).
+    chauffage: Value,
     pub demarrage_ts: i64,
     pub derniere_collecte_ts: Option<i64>,
     pub derniere_meteo_ts: Option<i64>,
@@ -288,7 +290,7 @@ pub fn pas_du_plan<Tz: TimeZone>(
         .collect()
 }
 
-fn arrondi(x: f64) -> Value {
+pub fn arrondi(x: f64) -> Value {
     if x.is_finite() {
         json!((x * 10.0).round() / 10.0)
     } else {
@@ -348,6 +350,7 @@ impl Coeur {
             seuils,
             prevision: None,
             plan: None,
+            chauffage: Value::Null,
             demarrage_ts: maintenant,
             derniere_collecte_ts: None,
             derniere_meteo_ts: None,
@@ -624,7 +627,7 @@ impl Coeur {
         Ok(somme.into_iter().filter(|(_, (_, k))| *k == n).map(|(t, (v, _))| (t, v)).collect())
     }
 
-    fn talon(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
+    pub fn talon(&self, debut: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
         let mut t = self.stockage.reels("conso", debut, fin)?;
         for p in &self.cfg.consommation.pilotees {
             let r = self.stockage.reels(&p.id, debut, fin)?;
@@ -835,6 +838,7 @@ impl Coeur {
         let shorai = self.prechauffages_shorai(tz, &parametres, &pas, soc0, faite, &resultat);
         let shorai = self.garder_prechauffage_commence(tz, maintenant, shorai)?;
         self.plan = Some(PlanCourant { emis_ts: maintenant, soc0, chauffe_faite_quarts: faite, parametres, resultat, lave_linge, shorai });
+        self.chauffage = self.json_chauffage(tz, maintenant)?;
         Ok(())
     }
 
@@ -1161,16 +1165,18 @@ impl Coeur {
             "futur": futur,
             "pieces": self.json_pieces(maintenant)?,
             "batteries": self.json_batteries(fin)?,
+            "derives": self.json_surveillance("derives")?,
+            "chauffage": self.chauffage,
             "passe": {"ts": ts, "pv_reel": val(&pv), "conso_reel": val(&conso), "soc": val(&soc), "pv_veille": ban(&vpv), "conso_veille": ban(&vco)},
             "noms": self.noms(),
         }))
     }
 
-    /// Pièces : dernière mesure, 24 h à venir heure par heure, et qualité des prévisions passées.
     /// Charge réelle des batteries, et ce qu'elles affichent au même quart d'heure.
     fn json_batteries(&self, fin: i64) -> anyhow::Result<Value> {
         let debut = fin - JOURS_JAUGE * 86_400;
         let (mut packs, mut charges) = (Vec::new(), Vec::new());
+        let usure = self.json_surveillance("usure")?;
         for p in &self.cfg.packs {
             let lire = |m: &str| self.stockage.reels(&format!("{}:{m}", p.id), debut, fin);
             let charge = jauge::compter(p, &lire("a")?, &lire("v")?).filter(|c| fin - c.ts <= 3600);
@@ -1180,6 +1186,7 @@ impl Coeur {
                 "charge_pct": sure.map(|c| arrondi(c.pct)), "marge_pct": sure.map(|c| arrondi(c.marge)),
                 "affichee_pct": lire("pct")?.pop_last().map(|x| arrondi(x.1)),
                 "pleine_ts": charge.and_then(|c| c.pleine_ts), "repere_ts": charge.and_then(|c| c.repere_ts),
+                "usure": usure[&p.id]["usure"], "faible": usure[&p.id]["faible"],
             }));
             charges.push((p.capacite_ah, sure));
         }
@@ -1191,6 +1198,7 @@ impl Coeur {
         }))
     }
 
+    /// Pièces : dernière mesure, 24 h à venir heure par heure, et qualité des prévisions passées.
     fn json_pieces(&self, maintenant: i64) -> anyhow::Result<Vec<Value>> {
         let fin = fin_de_quart(maintenant);
         let meteo = self.stockage.meteo_observee(fin - 4 * 86_400, fin + 2 * 86_400)?;
@@ -1571,6 +1579,34 @@ mod tests {
         assert!(ch["min"]["c"].as_f64() <= ch["max"]["c"].as_f64());
         assert!(autre["mesure"].is_null() && autre["ts"].as_array().unwrap().is_empty(), "pièce sans relevé : rien d'annoncé");
         assert_eq!(c.pieces_a_lire(maintenant)[0].2, 5);
+    }
+
+    #[test]
+    fn plan_de_chauffage_simule() {
+        let (tz, debut, jours) = (chrono::Utc, 1_790_000_000 / 86_400 * 86_400, 4);
+        let maintenant = debut + jours * 86_400 + 600;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), maintenant);
+        remplir(&mut c, debut, jours);
+        c.recaler(&tz, maintenant).unwrap();
+        c.prevoir(&tz, maintenant).unwrap();
+        c.planifier(&tz, maintenant, 50.0).unwrap();
+        // Rien de connu : pièces comptées occupées en permanence, aucune économie annoncée en degrés ni en énergie.
+        let p = c.json_prevision(1, maintenant).unwrap()["chauffage"].clone();
+        assert_eq!((p["simulation"].as_bool(), p["ts"].as_array().unwrap().len(), p["actuel_w"].as_f64()), (Some(true), 24, Some(400.0)), "{p}");
+        assert!(p["pieces"][0]["effet_c"].is_null() && p["pieces"][0]["degre_kwh"].is_null() && p["pieces"][0]["ecart_vide_c"].is_null(), "{p}");
+        assert!(p["pieces"][0]["gain_kwh"].as_f64().unwrap().abs() < 0.3, "{p}");
+        // Chambre 2 occupée de 10 h à 16 h : moins de kWh pour la même température à ces heures.
+        let heures: [bool; 24] = std::array::from_fn(|h| (10..16).contains(&h));
+        let connues = json!({"etage-3-chambre-2": {"effet": {"c": 3.0, "marge": 0.6}, "presence": [heures, 8]}});
+        c.stockage.ecrire_etat("chauffees", &connues.to_string()).unwrap();
+        let p = c.json_chauffage(&tz, maintenant).unwrap();
+        let ch = &p["pieces"][1];
+        let n = |k: &str| ch[k].as_f64().unwrap();
+        assert!(n("gain_bas_kwh") <= n("gain_kwh") && n("gain_kwh") <= n("gain_haut_kwh") && n("gain_kwh") > 0.3, "{ch}");
+        assert!(n("ecart_occupee_c") >= 0.0 && n("ecart_vide_c") < 0.0 && n("degre_kwh") == 2.0, "{ch}");
+        assert!(p["kwh"].as_f64() < p["actuel_kwh"].as_f64());
+        // Les deux pièces ensemble restent sous le budget de l'unité extérieure.
+        assert!((0..24).all(|h| (0..2).map(|i| p["pieces"][i]["w"][h].as_f64().unwrap()).sum::<f64>() <= 900.0));
     }
 
     #[test]

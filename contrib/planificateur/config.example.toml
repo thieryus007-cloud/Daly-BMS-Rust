@@ -57,6 +57,7 @@ puissance_max_w = 3780  # 70 A × 54 V
 id = "pv:mppt-290"
 nom = "MPPT 290 (150/35)"
 requete = 'venus_mppt_power_w{instance="290"}'
+groupe = "toit-plat"      # même toit, même orientation : comparés entre eux (src/derives.rs)
 inclinaison = 10.0
 azimut = 0.0
 puissance_max_w = 1890  # 35 A × 54 V
@@ -65,6 +66,7 @@ puissance_max_w = 1890  # 35 A × 54 V
 id = "pv:mppt-291"
 nom = "MPPT 291 (150/35)"
 requete = 'venus_mppt_power_w{instance="291"}'
+groupe = "toit-plat"      # même toit, même orientation : comparés entre eux (src/derives.rs)
 inclinaison = 10.0
 azimut = 0.0
 puissance_max_w = 1890  # 35 A × 54 V
@@ -73,6 +75,7 @@ puissance_max_w = 1890  # 35 A × 54 V
 id = "pv:mppt-292"
 nom = "MPPT 292 (150/35)"
 requete = 'venus_mppt_power_w{instance="292"}'
+groupe = "toit-plat"      # même toit, même orientation : comparés entre eux (src/derives.rs)
 inclinaison = 10.0
 azimut = 0.0
 puissance_max_w = 1890  # 35 A × 54 V
@@ -112,13 +115,16 @@ inclinaison = 28.0
 azimut = 0.0
 
 # Charge réelle de chaque pack, recomptée depuis ses courants (src/jauge.rs). `marche_pct` : charge où la tension de repos
-# passe de 3,29 à 3,32 V par cellule, mesurée sur sept mois d'historique.
+# passe de 3,29 à 3,32 V par cellule, mesurée sur sept mois d'historique. `mesures` : ampères-heures entre la pleine charge et
+# cette marche (src/usure.rs), relevés avant la mise en service du calcul ; il ajoute les siens chaque nuit.
 [[packs]]
 id = "bms-1"
 nom = "Batterie 1"
 courant = 'bms_current{bms_id="0x01"}'
 cellule = 'bms_max_cell_voltage{bms_id="0x01"}'
 affichee = 'bms_soc{bms_id="0x01"}'
+cellules = 'bms_cell_voltage{bms_id="0x01"}'
+mesures = [{ jour = "2026-10-24", ah = 107.0, marge = 10.8 }, { jour = "2026-12-08", ah = 101.0, marge = 5.4 }]
 capacite_ah = 360.0
 marche_pct = 68.0
 
@@ -128,6 +134,8 @@ nom = "Batterie 2"
 courant = 'bms_current{bms_id="0x02"}'
 cellule = 'bms_max_cell_voltage{bms_id="0x02"}'
 affichee = 'bms_soc{bms_id="0x02"}'
+cellules = 'bms_cell_voltage{bms_id="0x02"}'
+mesures = [{ jour = "2026-10-24", ah = 92.0, marge = 6.1 }, { jour = "2026-12-08", ah = 92.0, marge = 4.8 }]
 capacite_ah = 320.0
 marche_pct = 70.0
 
@@ -137,6 +145,8 @@ nom = "Batterie 3"
 courant = 'bms_current{bms_id="0x03"}'
 cellule = 'bms_max_cell_voltage{bms_id="0x03"}'
 affichee = 'bms_soc{bms_id="0x03"}'
+cellules = 'bms_cell_voltage{bms_id="0x03"}'
+mesures = [{ jour = "2026-10-24", ah = 231.0, marge = 9.3 }, { jour = "2026-12-08", ah = 228.0, marge = 9.3 }]
 capacite_ah = 620.0
 marche_pct = 63.0
 
@@ -181,16 +191,28 @@ shorai_cout_max_eur = 0.0
 id = "etage-3-chambre-1"
 nom = "Chambre 1"
 noeud = 31
+clim = "Shorai-31"
+presence = "radar:6001a-01"
+effet = { c = 3.0, marge = 0.6 }
 
 [[pieces]]
 id = "etage-3-chambre-2"
 nom = "Chambre 2"
 noeud = 30
+clim = "Shorai-32"
+presence = "matter:9"
+effet = { c = 3.2, marge = 0.8 }
 
 [[pieces]]
 id = "etage-2-cuisine"
 nom = "Cuisine 2"
 noeud = 35
+
+# Pannes lentes (src/derives.rs) : chaque appareil comparé à lui-même, chaque nuit. Suivis en plus : les champs, les pièces
+# chauffées, leurs capteurs, les cellules des batteries et la consommation de la nuit.
+[surveillance]
+froids = [{ nom = "Frigo 3", noeud = 8 }, { nom = "Congélateur", noeud = 25 }]
+disques = [{ nom = "Disque interne du Pi5", requete = "pi5_disk_percent" }]
 
 [valeur]
 eur_kwh = 0.40

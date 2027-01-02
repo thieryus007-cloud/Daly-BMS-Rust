@@ -380,6 +380,7 @@ si `connected`. Sinon la plus basse des sondes extérieures des Shorai
 | `pause` | automatisme en service mais `suspendu` ou en erreur ; automatisme `prioritaire` à l'arrêt ou en observation dont un objet n'est porté par aucun autre prioritaire en service ; unité Shorai avec `suspended = manual` | moyenne | « Chauffe-eau LG : automatisme en pause », « … en erreur » (nom coupé avant « : » ou « ( ») ; « Shorai-31 est en pause » | la raison amont ; « Il observe, sans commander. », « Il est à l’arrêt. », « Manuel, sans fin. » | `reprendre` pour une unité Shorai (`suspension` = `none`) et pour un automatisme de `[commandes] pausables` ; sinon aucune, le lien mène à la page de l'automatisme |
 | `injoignable` | objet déjà vu, tous ses points `disponible = false` depuis 15 min (2 h si l'appareil dort : `sleepy`, ou capteur Bluetooth) et moins de 7 jours ; ni intermittent, ni masqué | basse ; moyenne si protégé ou détecteur (dont l'élément reste après 7 jours) | « {appellation} ne répond plus » | « Étage 3, Salle de bain » (l'âge s'affiche à droite) | `normal` |
 | `pile` | `battery_pct` < 15 ou `battery_low` vrai | basse ; moyenne sous 5 % ou pour un détecteur | « {appellation} : pile à 14 % » | « À remplacer dans les prochains jours. » | — |
+| `derive` | appareil qui s'écarte de son habitude (`HR:/api/v1/plan/prevision?passe_h=48#/derives`, moins de trois jours) | moyenne ; basse pour un capteur | « MPPT 290 (150/35) : à vérifier » | ce qui a changé, puis quoi faire | — ; le lien mène à Système |
 
 - **Appellation** : nom court, précédé du genre s'il n'est que celui de la pièce (« Présence Bain 3 »).
 - **Automatisme remplacé** : l'ancien reste `prioritaire` et à l'arrêt (`chauffe-eau-observation`,
@@ -404,7 +405,7 @@ Confort met « aérer » d'abord. `lieu` : pièce concernée, sinon `null`.
 | Ordre | Conseil (`genre`) | Fonction | Lot |
 |---|---|---|---|
 | 1 | `lave_linge` : partez maintenant, ou attendez {heure} | `conseil_lave_linge` avec `HR:/api/v1/plan/energie#/lave_linge` et `P:matter:3/power_w` | 1 |
-| 2 | `aerer` : aérer assécherait {pièce} (ecrans/04-confort.md § 6) | humidité absolue dedans et dehors | 4 |
+| 2 | `aerer` : aérer assécherait {pièce} (ecrans/04-confort.md § 7) | humidité absolue dedans et dehors | 4 |
 
 `pourquoi` (3 phrases au plus, montrées par « Pourquoi ? ») :
 1. « Soleil prévu pendant la fenêtre : {moyenne de `pv_w`} en moyenne. »
@@ -671,6 +672,7 @@ rendre à l'identique pour acquitter.
 | `packs[].reste_bms_ah` | reste d'après le BMS ; montré quand il s'écarte du calcul |
 | `packs[].cellules_equilibrees` | numéros des cellules en équilibrage |
 | `reelle`, `packs[].reelle` | `HR:/api/v1/plan/prevision?passe_h=48#/batteries` : charge recomptée par le planificateur, `marge` en points ; `null` sans elle, si sa marge dépasse 15 points, ou après deux heures sans nouvelle |
+| `packs[].usure`, `packs[].faible` | `HR:/api/v1/plan/prevision?passe_h=48#/batteries` : usure depuis les premières mesures (`comparable_des` tant que le recul manque), cellule la plus basse et son écart (mV) |
 | `packs[].alertes` | `D:/api/v1/bms/1/status#/AlarmDetails`, `Level` ≥ 1 |
 | `packs[].ts` | `D:/api/v1/bms/1/status#/timestamp` ; `perimee` au-delà de 60 s |
 
@@ -727,6 +729,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 | `piece_c`, `piece_source` | capteur de climat de la même zone (« Temperature-31 ») ; sinon `D:/api/v1/toshiba/rules#/status/units/Shorai-31/room_temp_c` et `room_src` ; `piece_source` nul : la mesure vient de la sonde de l'unité |
 | `exterieur_c` | § 5, Dehors |
 | `prevues` | `pieces` de la prévision du planificateur, celles qui ont 24 h annoncées |
+| `chauffage` | `chauffage` de la prévision du planificateur : puissance de chaque pièce par heure, heures occupées, gains ; nul sans plan |
 | `regle.pilotage` | `D:/api/v1/toshiba/rules#/config/units/Shorai-31/mode` : `auto` → `auto`, `observe` → `observation`, `manual` → `manuel` |
 | `regle.texte`, `jusqua` | `D:/api/v1/toshiba/rules#/status/units/Shorai-31/decision`, `D:/api/v1/toshiba/rules#/status/units/Shorai-31/until` |
 | `regle.suspendue`, `delestee` | `D:/api/v1/toshiba/rules#/status/units/Shorai-31/suspended`, `D:/api/v1/toshiba/rules#/status/units/Shorai-31/shed` |
@@ -785,6 +788,7 @@ ou « fermée ». `commande` reste faux (05-cameras-portier.md § 6).
 | `radio[]`, Matter | `D:/api/v1/matter#/gateway/status` ; « 25 appareils sur 30 » : `D:/api/v1/matter#/gateway/stats/available`, `D:/api/v1/matter#/gateway/stats/nodes` |
 | `radio[]`, Thread | `D:/api/v1/matter#/otbr` : `name`, `location`, `online`, `last_ok` ; **jamais** `host` ni `ext_address` |
 | `radio[]`, Bluetooth | `D:/api/v1/ble#/gateway/status`, `D:/api/v1/ble#/relays` : `name`, `status`, `updated_at`, `wifi_rssi` ; **jamais** `ip` |
+| `appareils[]` | `HR:/api/v1/plan/prevision?passe_h=48#/derives` : appareils comparés à leur habitude, ceux qui s'écartent d'abord ; vide après trois jours sans nouvelle (ecrans/11-systeme.md § 5) |
 | `sauvegardes` | `null` si `[sauvegardes] copies` est vide ; `monte` ; `liste[]` : `copies[]` (`ts`, `octets`, la plus récente d'abord) d'après les noms des fichiers du NVMe, `garder` et `max`, `en_cours`, `echec` d'après `etat.json` du lanceur, `retard` ; `libre_octets` du NVMe (ecrans/11-systeme.md § 3) |
 | `phrase` | ecrans/11-systeme.md § 1 |
 

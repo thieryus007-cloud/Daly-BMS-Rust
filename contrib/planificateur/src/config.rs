@@ -35,13 +35,15 @@ pub struct Config {
     /// Batteries dont la charge réelle est recomptée (`jauge.rs`).
     #[serde(default)]
     pub packs: Vec<Pack>,
+    #[serde(default)]
+    pub surveillance: Surveillance,
     /// Calcul « et si » (`et_si.rs`) ; absent : pas de panneaux neufs.
     #[serde(default)]
     pub et_si: Option<EtSi>,
 }
 
 /// Un pack : ses mesures (PromQL), sa capacité, et la charge où sa tension de repos passe la marche.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pack {
     pub id: String,
@@ -54,6 +56,36 @@ pub struct Pack {
     pub affichee: String,
     pub capacite_ah: f64,
     pub marche_pct: f64,
+    /// Tension de chaque cellule (V), une série par cellule ; vide : cellules non suivies.
+    #[serde(default)]
+    pub cellules: String,
+    /// Mesures d'usure (`usure.rs`) plus anciennes que l'historique du service.
+    #[serde(default)]
+    pub mesures: Vec<crate::usure::Mesure>,
+}
+
+/// Pannes lentes (`derives.rs`) : appareils suivis en plus des champs, des pièces et des batteries.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Surveillance {
+    /// Réfrigérateurs et congélateurs, sur leur prise Matter.
+    #[serde(default)]
+    pub froids: Vec<Froid>,
+    /// Disques (taux d'occupation, %) : nom, expression PromQL.
+    #[serde(default)]
+    pub disques: Vec<Disque>,
+}
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Froid {
+    pub nom: String,
+    pub noeud: u32,
+}
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Disque {
+    pub nom: String,
+    pub requete: String,
 }
 
 /// Pièce suivie par un capteur de température Matter.
@@ -65,6 +97,15 @@ pub struct Piece {
     pub nom: String,
     /// Nœud Matter du capteur, lu dans l'historique de daly-bms-server.
     pub noeud: u32,
+    /// Climatiseur qui chauffe la pièce (`Shorai-31`) ; absent : pièce non chauffée.
+    #[serde(default)]
+    pub clim: Option<String>,
+    /// Objet de home-rules qui voit la présence (`matter:9`) ; absent : pièce comptée occupée en permanence.
+    #[serde(default)]
+    pub presence: Option<String>,
+    /// Effet du chauffage déjà mesuré sur la pièce (`chauffage.rs`).
+    #[serde(default)]
+    pub effet: Option<crate::chauffage::Effet>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -79,6 +120,8 @@ pub struct Lieu {
 pub struct Sources {
     /// API PromQL de daly-bms-server.
     pub historique: String,
+    /// API de home-rules, historique de la présence.
+    pub home_rules: String,
     /// API de prévision d'Open-Meteo.
     pub meteo: String,
     /// Modèles météo dont la moyenne fait la prévision ; leur désaccord donne la fourchette du PV.
@@ -93,6 +136,7 @@ impl Default for Sources {
     fn default() -> Self {
         Self {
             historique: "http://127.0.0.1:8080".into(),
+            home_rules: "http://127.0.0.1:8092".into(),
             meteo: "https://api.open-meteo.com/v1/forecast".into(),
             modeles: ["best_match", "meteofrance_arpege_europe", "ecmwf_ifs025", "italia_meteo_arpae_icon_2i"].map(String::from).into(),
             rayonnement: "https://satellite-api.open-meteo.com/v1/archive".into(),
@@ -158,6 +202,9 @@ pub struct Champ {
     /// Puissance maximale du chargeur (W) ; absente : pas d'écrêtage modélisé.
     #[serde(default)]
     pub puissance_max_w: Option<f64>,
+    /// Champs du même toit et de même orientation : ils se comparent entre eux (`derives.rs`).
+    #[serde(default)]
+    pub groupe: Option<String>,
 }
 
 impl Champ {

@@ -25,4 +25,6 @@
 {"point": "matter:20/on", "disponible": false, "qualite": "perimee", "ts": 1798364400000},
 {"point": "matter:20/pressure_hpa", "disponible": false, "qualite": "perimee", "ts": 1798364400000},
 {"point": "matter:20/reboot_count", "disponible": false, "qualite": "perimee", "ts": 1798364400000},
-{"point": "matter:20/temperature_c", "disponible": false, "qualite": "perimee", "ts": 1798364400000}]}
+{"point": "matter:20/temperature_c", "disponible": false, "qualite": "perimee", "ts": 1798364400000},
+    {"cle": "prevision", "chemin": "/derives/appareils/1", "valeur": {"id": "pv:mppt-290", "genre": "solaire", "nom": "MPPT 290 (150/35)", "etat": "derive", "mesure": "82 % des chaînes voisines", "habitude": "96 % des chaînes voisines", "constat": "produit 15 % de moins que d’habitude par rapport aux chaînes du même toit", "cause": "Panneaux sales, ombre nouvelle, ou un panneau ou connecteur défaillant.", "action": "Regarder les panneaux de cette chaîne, puis leurs connecteurs.", "depuis_ts": 1797944100}}
+  ]}

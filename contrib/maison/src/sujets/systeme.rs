@@ -164,7 +164,7 @@ pub fn construire(a: &Amonts, c: &Config, maintenant: i64) -> Option<Value> {
         sauvegardes["libre_octets"] = json!(nvme.and_then(|d| d["free_gb"].as_f64()).map(|g| (g * 1e9) as i64));
     }
     let dite = crate::sauvegardes::phrase(&sauvegardes, maintenant);
-    Some(json!({"phrase": phrase(&services, &radio, &pi5, nvme.is_some_and(|d| d["mounted"] == false), dite), "pi5": pi5, "services": services, "radio": radio, "sauvegardes": sauvegardes, "reseau": a.json("reseau")}))
+    Some(json!({"phrase": phrase(&services, &radio, &pi5, nvme.is_some_and(|d| d["mounted"] == false), dite), "pi5": pi5, "services": services, "radio": radio, "sauvegardes": sauvegardes, "reseau": a.json("reseau"), "appareils": super::derives::appareils(a, maintenant)}))
 }
 
 #[cfg(test)]

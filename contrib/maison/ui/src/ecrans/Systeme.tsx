@@ -11,6 +11,7 @@ import { useLecture } from '../lecture';
 import { pageExistante } from '../routes';
 import type { CommandeFaite, EtatService, EtatVie, Instant, Systeme as Document } from '../types';
 import { direVie, MESURES, niveau } from './systeme/calculs';
+import { Appareils } from './systeme/Appareils';
 import { Reseau } from './systeme/Reseau';
 import { Sauvegardes } from './systeme/Sauvegardes';
 
@@ -26,7 +27,7 @@ export default function Systeme() {
       <Entete titre="Système" phrase={s.phrase} />
       <div className="grille systeme">
         <div className="g-6 pile"><Pi5 p={s.pi5} />{s.sauvegardes && <Sauvegardes s={s.sauvegardes} />}<Carte titre="Réseaux radio" ordre={4}>{s.radio.length ? RADIOS.map(([genre, nom]) => { const l = s.radio.filter((r) => r.genre === genre); return l.length > 0 && <div key={genre} className="groupe-radio"><div className="petit att fort">{nom}</div><div className="liste">{l.map((r) => <Vie key={r.nom} {...r} nom={[r.nom, r.lieu].filter(Boolean).join(' · ')} />)}</div></div>; }) : <Vide icone="cloud-off" texte="Les réseaux radio n’ont pas encore répondu." />}</Carte></div>
-        <div className="g-6 pile"><Carte titre="Les services" ordre={3}><div className="liste">{s.services.map((x) => <Vie key={x.nom} {...x} detail="" />)}</div></Carte>{s.reseau && <Reseau r={s.reseau} />}<CesEcrans /></div>
+        <div className="g-6 pile"><Carte titre="Les services" ordre={3}><div className="liste">{s.services.map((x) => <Vie key={x.nom} {...x} detail="" />)}</div></Carte>{s.reseau && <Reseau r={s.reseau} />}{s.appareils.length > 0 && <Appareils liste={s.appareils} />}<CesEcrans /></div>
       </div>
     </>
   );

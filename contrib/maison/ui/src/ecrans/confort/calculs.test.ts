@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
-import type { Clim, Registre, Synthese, UniteClim } from '../../types';
-import { auPlus, creneauEau, decisionBudget, humiditeEnMots, mesurees, phraseConfort, prevueEnMots } from './calculs';
+import type { Clim, PieceChauffee, Registre, Synthese, UniteClim } from '../../types';
+import { auPlus, creneauEau, decisionBudget, direEffet, direGain, direPresence, humiditeEnMots, mesurees, phraseConfort, plages, prevueEnMots } from './calculs';
 
 const T = new Date(2026, 11, 27, 14).getTime(), H = 3600000;
 const unite = (id: string, plus: Partial<UniteClim> = {}, regle: Partial<UniteClim['regle']> = {}): UniteClim => ({
   id: `toshiba:Shorai-${id}`, lieu: `z${id}`, en_ligne: true, q: 'mesuree', marche: false, mode: 'off', consigne_c: 20, unite_c: 15, piece_c: 14.8, piece_source: 'Climat', preset: 'eco', niveau_pct: 50, ventilation: 'auto', balayage: 'off', autonettoyage: false, ...plus,
   regle: { pilotage: 'auto', texte: null, jusqua: '00:00', suspendue: null, delestee: false, relance_sous_c: 16, arret_a_c: 18, priorite: 1, ...regle },
 });
-const clim = (unites: UniteClim[], budget: Partial<Clim['budget']> = {}): Clim => ({ exterieur_c: 9, unites, prevues: [], budget: { puissance_w: 480, moyenne_w: 519, budget_w: 900, depart_sous_w: 750, attente_s: 0, decision: null, saison: true, q: 'mesuree', ...budget } });
+const clim = (unites: UniteClim[], budget: Partial<Clim['budget']> = {}): Clim => ({ exterieur_c: 9, unites, prevues: [], chauffage: null, budget: { puissance_w: 480, moyenne_w: 519, budget_w: 900, depart_sous_w: 750, attente_s: 0, decision: null, saison: true, q: 'mesuree', ...budget } });
 const chaud = { marche: true, mode: 'heat' } as const;
 
 test('phrase de l’écran : une ligne du tableau par cas', () => {
@@ -44,4 +44,17 @@ test('pièces mesurées : étage par étage, sonde signalée, dehors en dernier'
   expect(l.map((c) => [c.sur, c.nom, c.sonde])).toEqual([['Étage 3', 'Chambre 1', false], ['Étage 3', 'Cuisine', true], ['Étage 2', 'Séjour', false], ['Capteur mobile', 'Entrée', false], ['Dehors', 'Terrasse', false], ['Dehors', 'Terrain', false]]);
   expect(l.filter((c) => c.dehors).map((c) => humiditeEnMots(c.humidite, c.dehors)[1])).toEqual([null, null]);
   expect(l.map((c) => c.point)).toEqual(['matter:31/temperature_c', 'toshiba:Shorai-33/current_temp', 'matter:9/temperature_c', 'matter:20/temperature_c', 'matter:34/temperature_c', 'dehors/temperature_c']);
+});
+
+test('plan de chauffage : présence, gain et effet en mots', () => {
+  expect(plages([10, 11, 12])).toBe('de 10 h à 13 h');
+  expect(plages([22, 23, 0, 1, 7])).toBe('de 7 h à 8 h et de 22 h à 2 h');
+  const p: PieceChauffee = { lieu: 'z32', heures: Array.from({ length: 24 }, (_, i) => [T + i * H, 245, [10, 11, 12].includes((14 + i) % 24)]), presence_jours: 7, gain_kwh: 0.8, gain_bas_kwh: 0.3, gain_haut_kwh: 1.5, ecart_vide_c: -0.6, ecart_bas_c: -0.3, degre_kwh: 1.8 };
+  const clair = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
+  expect(direPresence(p)).toBe('Quelqu’un y passe de 10 h à 13 h, d’après 7 jours de relevés.');
+  expect(clair(direGain(p))).toBe('−0,8 kWh par jour (0,3 à 1,5)');
+  expect(direEffet(p).map(clair)).toEqual(['Aussi chaude à ces heures, 0,6° de moins le reste du temps.', 'Un degré de moins toute la journée économiserait 1,8 kWh.']);
+  const jour: PieceChauffee = { ...p, heures: p.heures.map(([t, w]) => [t, w, true]), gain_kwh: 0, ecart_vide_c: null, degre_kwh: null };
+  expect([direPresence(jour), direGain(jour), ...direEffet(jour)]).toEqual(['Occupée jour et nuit, d’après 7 jours de relevés.', 'Pas d’économie', 'Aussi chaude en moyenne, 0,3° de moins au plus froid.']);
+  expect(direPresence({ ...jour, presence_jours: null })).toContain('pas encore relevée');
 });

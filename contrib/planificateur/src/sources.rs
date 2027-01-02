@@ -40,6 +40,7 @@ pub struct Rayonnement {
 pub struct Sources {
     client: reqwest::Client,
     historique: String,
+    home_rules: String,
     meteo: String,
     modeles: Vec<String>,
     rayonnement: String,
@@ -75,6 +76,7 @@ impl Sources {
         Ok(Self {
             client,
             historique: c.historique.trim_end_matches('/').into(),
+            home_rules: c.home_rules.trim_end_matches('/').into(),
             meteo: c.meteo.clone(),
             modeles,
             rayonnement: c.rayonnement.clone(),
@@ -183,10 +185,19 @@ impl Sources {
     }
 
     async fn plage(&self, requete: &str, debut: i64, fin: i64) -> anyhow::Result<Vec<(i64, f64)>> {
+        let mut series = self.series(requete, debut, fin, QUART).await?;
+        if series.len() > 1 {
+            anyhow::bail!("PromQL {requete} : {} séries (une seule attendue)", series.len());
+        }
+        Ok(series.pop().map(|s| s.1).unwrap_or_default())
+    }
+
+    /// Séries d'une expression PromQL : étiquettes et points, au pas donné.
+    pub async fn series(&self, requete: &str, debut: i64, fin: i64, pas: i64) -> anyhow::Result<Vec<(serde_json::Value, Vec<(i64, f64)>)>> {
         let v: serde_json::Value = self
             .client
             .get(format!("{}/api/v1/query_range", self.historique))
-            .query(&[("query", requete.to_string()), ("start", debut.to_string()), ("end", fin.to_string()), ("step", QUART.to_string())])
+            .query(&[("query", requete.to_string()), ("start", debut.to_string()), ("end", fin.to_string()), ("step", pas.to_string())])
             .send()
             .await
             .map_err(sans_url)?
@@ -198,25 +209,22 @@ impl Sources {
         if v["status"] != "success" {
             anyhow::bail!("PromQL {requete} : {}", v["error"]);
         }
-        let series = v["data"]["result"].as_array().cloned().unwrap_or_default();
-        if series.len() > 1 {
-            anyhow::bail!("PromQL {requete} : {} séries (une seule attendue)", series.len());
-        }
-        Ok(series
-            .first()
-            .and_then(|s| s["values"].as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|p| {
-                let ts = p[0].as_f64()? as i64;
-                let x: f64 = p[1].as_str()?.parse().ok()?;
-                x.is_finite().then_some((ts - ts.rem_euclid(QUART), x))
-            })
-            .collect())
+        let point = |p: &serde_json::Value| {
+            let ts = p[0].as_f64()? as i64;
+            let x: f64 = p[1].as_str()?.parse().ok()?;
+            x.is_finite().then_some((ts - ts.rem_euclid(pas), x))
+        };
+        let series = v["data"]["result"].as_array().into_iter().flatten();
+        Ok(series.map(|s| (s["metric"].clone(), s["values"].as_array().into_iter().flatten().filter_map(point).collect())).collect())
     }
 
     /// Températures d'un capteur Matter, par quart d'heure, sur les `heures` passées.
     pub async fn temperatures(&self, noeud: u32, heures: i64, fin: i64) -> anyhow::Result<BTreeMap<i64, f64>> {
+        Ok(crate::pieces::par_quart(&self.releves(noeud, "temperature_c", heures).await?, fin))
+    }
+
+    /// Relevés bruts d'un appareil Matter, sur les `heures` passées.
+    pub async fn releves(&self, noeud: u32, cle: &str, heures: i64) -> anyhow::Result<Vec<(i64, f64)>> {
         let v: serde_json::Value = self
             .client
             .get(format!("{}/api/v1/matter/nodes/{noeud}/history", self.historique))
@@ -229,13 +237,28 @@ impl Sources {
             .json()
             .await
             .map_err(sans_url)?;
-        let releves: Vec<(i64, f64)> = v["series"]["temperature_c"]["points"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| Some((p[0].as_i64()? / 1000, p[1].as_f64().filter(|x| x.is_finite())?)))
-            .collect();
-        Ok(crate::pieces::par_quart(&releves, fin))
+        let points = v["series"][cle]["points"].as_array().into_iter().flatten();
+        Ok(points.filter_map(|p| Some((p[0].as_i64()? / 1000, p[1].as_f64().filter(|x| x.is_finite())?))).collect())
+    }
+
+    /// Présence vue par un objet de home-rules depuis `debut` : chaque changement, du plus ancien au plus récent.
+    pub async fn presence(&self, objet: &str, debut: i64, fin: i64) -> anyhow::Result<Vec<(i64, bool)>> {
+        let v: serde_json::Value = self
+            .client
+            .get(format!("{}/api/historique", self.home_rules))
+            .query(&[("objet", objet), ("cle", "occupied"), ("limite", "20000")])
+            .query(&[("debut", debut * 1000), ("fin", fin * 1000)])
+            .send()
+            .await
+            .map_err(sans_url)?
+            .error_for_status()
+            .map_err(sans_url)?
+            .json()
+            .await
+            .map_err(sans_url)?;
+        let mut l: Vec<(i64, bool)> = v["valeurs"].as_array().into_iter().flatten().filter_map(|x| Some((x["ts"].as_i64()? / 1000, x["valeur"].as_bool()?))).collect();
+        l.sort_by_key(|x| x.0);
+        Ok(l)
     }
 
     /// Valeur instantanée d'une expression PromQL.

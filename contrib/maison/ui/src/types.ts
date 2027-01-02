@@ -99,7 +99,7 @@ export interface Energie {
 
 export interface ATraiter {
   id: string;                 // stable : « alarme:<regle>:<instance> », « pile:matter:16 »…
-  genre: 'alarme' | 'danger' | 'injoignable' | 'pause' | 'pile' | 'reseau' | 'source'; // danger : un détecteur de fumée, de CO ou de fuite
+  genre: 'alarme' | 'danger' | 'injoignable' | 'pause' | 'pile' | 'reseau' | 'source' | 'derive'; // derive : panne lente ; danger : un détecteur de fumée, de CO ou de fuite
   gravite: 'critique' | 'haute' | 'moyenne' | 'basse';
   titre: string; detail: string; depuis: Instant;
   lien: string | null;        // route de l'interface
@@ -141,6 +141,8 @@ export interface Batteries {
 }
 /** Charge recomptée depuis les courants et la tension de repos ; `marge` en points. */
 export interface Reelle { pct: number; marge: number; pleine_ts: Instant }
+/** Capacité perdue depuis les premières mesures (jours AAAA-MM-JJ) ; `comparable_des` : pas encore de recul, rien à comparer avant. */
+export interface Usure { depuis: string; derniere: string; mesures: number; comparable_des: string | null; perte_pct: Nombre; marge_pct: Nombre; pas_avant: string | null; vers: string | null }
 export interface Pack {
   id: number; nom: string; court: string; q: Qualite; ts: Instant;
   capacite_ah: Nombre; reste_ah: Nombre; reste_bms_ah: Nombre; soc_pct: Nombre; soh_pct: Nombre;
@@ -149,6 +151,8 @@ export interface Pack {
   cellules_v: Nombre[]; cellule_min: Nombre; cellule_max: Nombre; ecart_mv: Nombre; // n° de cellule 1-16
   cellules_equilibrees: number[];
   reelle: Reelle | null;
+  usure: Usure | null;
+  faible: { cellule: number; ecart_mv: number } | null; // cellule la plus basse, d'après ses dix derniers jours
   equilibrage: boolean | null; charge_autorisee: boolean | null; decharge_autorisee: boolean | null;
   alertes: { libelle: string; niveau: number }[];  // signalées par le BMS lui-même
 }
@@ -191,9 +195,16 @@ export interface Clim {
   exterieur_c: Nombre;
   unites: UniteClim[];
   prevues: PiecePrevue[];     // pièces dont la température est prévue, heure par heure sur 24 h
+  chauffage: { actuel_kwh: number; kwh: number; batterie_actuelle_kwh: number; batterie_kwh: number; pieces: PieceChauffee[] } | null; // plan simulé, et ce qui est dépensé aujourd'hui
   budget: { puissance_w: Nombre; moyenne_w: Nombre; budget_w: Nombre; depart_sous_w: Nombre; attente_s: Nombre; decision: string | null; saison: boolean | null; q: Qualite };
 }
 export interface PiecePrevue { lieu: string; points: [ts: number, c: number][]; min: { ts: number; c: number }; max: { ts: number; c: number }; erreur_c: Nombre }
+export interface PieceChauffee {
+  lieu: string; heures: [ts: number, w: number, occupee: boolean][];
+  presence_jours: Nombre;     // jours de présence relevés ; nul : comptée occupée en permanence
+  gain_kwh: number; gain_bas_kwh: number; gain_haut_kwh: number;
+  ecart_vide_c: Nombre; ecart_bas_c: Nombre; degre_kwh: Nombre; // écart quand la pièce est vide, au plus froid des heures occupées ; kWh par jour d'un degré
+}
 export interface UniteClim {
   id: string; lieu: string | null; en_ligne: boolean; q: Qualite;
   marche: boolean | null; mode: 'off' | 'heat_cool' | 'cool' | 'heat' | 'dry' | 'fan_only' | null;
@@ -266,6 +277,12 @@ export interface Systeme {
   radio: { nom: string; genre: 'matter' | 'thread' | 'ble'; etat: EtatVie; lieu: string | null; detail: string; vu_ts: Instant }[];
   sauvegardes: { monte: boolean; liste: Sauvegarde[]; libre_octets: Nombre } | null; // monte : le NVMe répond ; null : pas de sauvegardes ici
   reseau: AccesReseau | null;
+  appareils: AppareilSuivi[]; // ceux qui s'écartent de leur habitude d'abord
+}
+/** Appareil comparé à lui-même chaque nuit ; `jours` sur `faut` : où en est l'apprentissage. */
+export interface AppareilSuivi {
+  id: string; genre: 'solaire' | 'froid' | 'talon' | 'chauffage' | 'batterie' | 'capteur' | 'disque'; nom: string; etat: 'normal' | 'derive' | 'apprend' | 'muet';
+  mesure: string | null; habitude: string | null; constat: string | null; cause: string | null; action: string | null; depuis_ts: Instant; jours: Nombre; faut: Nombre;
 }
 /** Accès au Pi5 par appareil connu (ecrans/11-systeme.md § 4) ; `attend` : un choix pas encore appliqué ; `jusqua_ts` : fin de l'essai. */
 export interface AccesReseau { marche: boolean; ferme: boolean; jusqua_ts: Instant; essai_expire: boolean; erreur: string | null; attend: boolean; appareils: AppareilReseau[] }

@@ -12,6 +12,7 @@ import { Etincelle } from '../dessins/Etincelle';
 import { ABSENT, nombre, pourcent, temperature } from '../format';
 import type { Clim, Nombre, PiecePrevue, Registre, Synthese } from '../types';
 import { etendue, humiditeEnMots, mesurees, nomUnite, phraseConfort, prevueEnMots, type Case } from './confort/calculs';
+import { PlanChauffage } from './confort/PlanChauffage';
 import { BudgetClim } from './pieces/Resumes';
 
 /** `/confort` : fait-il bon, et pourquoi la maison chauffe-t-elle ainsi (docs/dashboards/ecrans/04-confort.md). */
@@ -27,6 +28,7 @@ export default function Confort() {
         {unites.map((u, i) => <CarteClim key={u.id} classe="g-4" objet={u.id} titre={zone(u.lieu)?.nom ?? nomUnite(u.id)} sous={[etage(u.lieu)?.nom, nomUnite(u.id)].filter(Boolean).join(' · ')} ordre={1 + i} />)}
         {eau && <CarteEau classe="g-6" ordre={5} sous={etage(eau.lieu)?.nom} />}
         <BudgetClim classe="g-6" ordre={6} complet />
+        {clim.chauffage && <PlanChauffage plan={clim.chauffage} nom={(id) => zone(id)?.nom ?? id} ordre={7} />}
         <Mesures r={r} s={s} clim={clim} />
       </div>
     </>
@@ -38,7 +40,7 @@ function Mesures({ r, s, clim }: { r: Registre; s: Synthese; clim: Clim }) {
   const [vue, setVue] = useChoix('maison.mesures', VUES), ids = r.objets.filter((o) => o.genre === 'climat').flatMap((o) => [`${o.id}/temperature_c`, `${o.id}/humidity_pct`]), lire = useValeurs(ids), cases = mesurees(r, s, clim, lire);
   const prevu = vue === 'prevu', heures = prevu ? 0 : Number(vue), { donnees: d } = useHistorique(heures ? cases.map((c) => c.point).slice(0, 6) : [], heures || 24, 200), aerer = s.conseils.filter((c) => c.genre === 'aerer');
   return (
-    <Carte classe="g-12" titre="Toutes les pièces mesurées" ordre={7} plus={<Segments classe="pousse" libelle="Ce que montrent les cases" valeurs={VUES} actif={vue} surChoix={setVue} />}>
+    <Carte classe="g-12" titre="Toutes les pièces mesurées" ordre={8} plus={<Segments classe="pousse" libelle="Ce que montrent les cases" valeurs={VUES} actif={vue} surChoix={setVue} />}>
       {prevu ? <Prevues cases={cases} clim={clim} /> : <div className="mesures">{cases.map((c) => <UneCase key={c.cle} c={c} courbe={heures && d ? ((d.series.find((x) => x.point === c.point)?.valeurs ?? []) as [number, Nombre][]) : null} heures={heures} de={d?.debut} a={d?.fin} />)}</div>}
       {aerer.length > 0 && <div className="conseil-dedans"><Conseils liste={aerer} /></div>}
     </Carte>

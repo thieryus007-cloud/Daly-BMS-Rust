@@ -1,6 +1,6 @@
 /** Écran Système : seuils et phrases (docs/dashboards/ecrans/11-systeme.md, 02-donnees.md § 10). */
 import { age, heure, nombre } from '../../format';
-import type { AccesReseau, EtatVie, Instant, Nombre, Sauvegarde } from '../../types';
+import type { AccesReseau, AppareilSuivi, EtatVie, Instant, Nombre, Sauvegarde } from '../../types';
 
 export const MESURES = [
   { cle: 'cpu_pct', nom: 'Processeur', unite: '%' }, { cle: 'cpu_c', nom: 'Température', unite: '°C' },
@@ -42,4 +42,12 @@ export function perdants(r: AccesReseau, maintenant: number): string {
   if (!l.length) return 'Aucun appareil vu cette semaine ne perdrait l’accès.';
   const noms = l.slice(0, 4).map((a) => `${a.nom}${a.adresse ? ` (${a.adresse})` : ''}`).join(', ');
   return `${l.length === 1 ? 'Un appareil vu cette semaine perdrait' : `${nombre(l.length)} appareils vus cette semaine perdraient`} l’accès : ${noms}${l.length > 4 ? '…' : '.'}`;
+}
+
+export const majuscule = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+export const minuscule = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+/** « 5 appareils en apprentissage : les premiers jugés dans 2 jours. » */
+export function apprentissage(l: Pick<AppareilSuivi, 'jours' | 'faut'>[]): string {
+  const reste = Math.max(1, Math.min(...l.map((x) => (x.faut ?? 0) - (x.jours ?? 0))));
+  return `${l.length} ${l.length > 1 ? 'appareils' : 'appareil'} en apprentissage : encore ${reste} ${reste > 1 ? 'jours' : 'jour'} de mesures au moins.`;
 }

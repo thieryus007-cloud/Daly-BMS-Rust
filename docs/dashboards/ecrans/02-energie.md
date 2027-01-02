@@ -141,7 +141,7 @@ relevés » (« 9 sur 31 »).
 | Partage du courant | 12 | par pack : part de la capacité, part du courant, deux barres ; « Un pack qui prend beaucoup plus que sa part mérite un regard. » |
 
 **Carte d'un pack** : nom (`nom`), SOC et jauge ; « 353 Ah sur 360 » ; tension, courant, puissance ;
-santé (`soh_pct`), cycles ; températures (« 10 à 11 °C, électronique 12 °C ») ; `Cellules` et « Écart
+cycles, usure, cellule la plus basse ; températures (« 10 à 11 °C, électronique 12 °C ») ; `Cellules` et « Écart
 1 mV · C8 3,322 V · C16 3,321 V » ; les seize tensions en chiffres, la plus haute, la plus basse et les cellules
 en équilibrage repérées ; charge et décharge (« Permises », sinon laquelle est bloquée) ; « Reste d’après le BMS »
 s'il s'écarte d'1 Ah du calcul ; puce « Équilibrage » s'il est en cours.
@@ -158,6 +158,11 @@ s'il s'écarte d'1 Ah du calcul ; puce « Équilibrage » s'il est en cours.
 - **Charge recomptée** (`reelle`) : l'affichage d'un BMS ou du SmartShunt dérive entre deux pleines charges. Quand la charge
   recomptée s'en éloigne de plus de sa marge et trois points, la carte « La batterie » le dit en une phrase ; chaque pack porte
   toujours la sienne.
+- **Usure** (`usure`) : capacité perdue depuis les premières mesures. Elle se mesure entre une pleine charge et la marche de
+  tension qui suit : « connue dès mai 2027 » tant que six mois ne séparent pas deux mesures, puis « aucune, à 2 points près » ou
+  « 10 % perdus, à 2 points près », et « À remplacer : vers 2041, pas avant 2037 » (30 % de capacité perdus). Aucune date n'est
+  annoncée avant. La santé que donne le BMS (`soh_pct`, toujours 100 %) n'est pas affichée : il ne la calcule pas.
+- **Cellule la plus basse** (`faible`) : son numéro et son écart aux autres, sur ses dix derniers jours mesurés.
 
 ---
 

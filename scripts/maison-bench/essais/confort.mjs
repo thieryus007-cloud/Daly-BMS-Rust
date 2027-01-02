@@ -3,6 +3,7 @@ export const commandes = true;
 export default async ({ amont, ouvrir, texte, dire, assert, pause }) => {
   amont.obeir();
   const p = await ouvrir('/confort'), puts = () => amont.recu().filter(r => r.methode === 'PUT').map(r => [r.chemin.split('/')[3], Number(r.chemin.slice(-2)), JSON.parse(r.corps).valeur]), sans = t => t.replace(/[\u00a0\u202f]/g, ' ');
+  await texte(p, 'Chauffer moins, aussi chaud'); await texte(p, '−0,8.kWh par jour'); await texte(p, 'Quelqu’un y passe de 10 h à 16 h'); assert.equal(await p.$$eval('.chauffe-heures i', l => l.length), 48);
   await texte(p, 'Deux pièces sont chauffées|Une pièce est chauffée|Aucun climatiseur en marche'); await texte(p, 'Attend que la batterie atteigne 95 %'); await texte(p, 'Aérer assécherait la chambre 1'); await texte(p, 'Humide'); await texte(p, 'Sonde de l’unité');
   await texte(p, 'Au plus chaud cette semaine\\s+61 °C');
   // Une seule feuille à la fois ; la fermer rend l'adresse.

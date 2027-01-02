@@ -9,6 +9,7 @@ pub mod batteries;
 pub mod clim;
 #[cfg(test)]
 pub mod contrat;
+pub mod derives;
 pub mod eau;
 pub mod memoire;
 pub mod meteo;
