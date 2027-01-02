@@ -56,7 +56,9 @@ mkdir -p "$BACKUP_DIR"
 # verrou à créer ni à permissionner (le répertoire est ouvrable en lecture que
 # le script tourne en root — lancement manuel — ou en dalybms — service). Si
 # flock est indisponible, on continue sans (dégradé) plutôt que d'échouer.
-if exec 9<"$BACKUP_DIR" 2>/dev/null && command -v flock >/dev/null 2>&1; then
+# Les accolades comptent : `exec 9<… 2>/dev/null` couperait la sortie d'erreur de tout
+# le script, et un échec ne dirait plus pourquoi.
+if { exec 9<"$BACKUP_DIR"; } 2>/dev/null && command -v flock >/dev/null 2>&1; then
     if ! flock -n 9; then
         log "une sauvegarde est déjà en cours (verrou tenu) — abandon"
         exit 0
