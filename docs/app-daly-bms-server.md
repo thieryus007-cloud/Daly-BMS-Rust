@@ -526,7 +526,7 @@ Voir [./integration-materiel.md](./integration-materiel.md) pour les registres M
 
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
-| `GET` | `/api/v1/tasmota` | Liste des switches/capteurs Tasmota configurés (état, puissance) |
+| `GET` | `/api/v1/tasmota` | Liste des switches/capteurs Tasmota configurés (état, puissance) ; l'état est demandé à chaque prise à la connexion (`cmnd/<id>/STATE`), jamais supposé |
 | `GET` | `/api/v1/tasmota/:id/status` | État détaillé d'un appareil Tasmota (relais, mesures énergie) |
 | `GET` | `/api/v1/tasmota/:id/history` | Historique des mesures Tasmota |
 | `POST` | `/api/v1/tasmota/:id/control` | Commander un relais Tasmota : `{"state": "on"|"off"}`, tout autre mot est refusé (400) |

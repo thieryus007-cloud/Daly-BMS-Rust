@@ -2,7 +2,7 @@
 //!
 //! Tasmota publie nativement via MQTT :
 //!   tele/{device}/SENSOR  → mesures énergie (ENERGY block)
-//!   stat/{device}/POWER   → état relais (ON/OFF)
+//!   stat/{device}/POWER   → état relais (ON/OFF), aussi dans tele/{device}/STATE et stat/{device}/RESULT
 
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
