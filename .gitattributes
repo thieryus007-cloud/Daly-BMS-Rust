@@ -8,3 +8,6 @@ contrib/ble-gateway/* text eol=lf
 
 # Police Inter embarquée dans le crate socle (OFL) : binaire, octets conservés.
 crates/socle/interface/*.woff2 binary
+
+# Installés tels quels sur le Pi5.
+contrib/pare-feu/* text eol=lf
