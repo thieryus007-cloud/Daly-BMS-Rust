@@ -7,7 +7,8 @@
     "objets": {
       "s31": "toshiba:Shorai-31",
       "s32": "toshiba:Shorai-32",
-      "s33": "toshiba:Shorai-33"
+      "s33": "toshiba:Shorai-33",
+      "maison": "maison:mode"
     }
   },
   "programme": {
@@ -25,7 +26,7 @@
             "value": 1
           },
           "objets": {
-            "value": "s31, s32, s33"
+            "value": "s31, s32, s33, maison"
           },
           "entrees": {
             "value": "reglages.hiver_debut, reglages.hiver_fin, reglages.budget_w, reglages.demarrage_sous_w, reglages.stabilisation_min, reglages.arret_min_min, reglages.mode_31, reglages.priorite_31, reglages.mode_32, reglages.priorite_32, reglages.mode_33, reglages.priorite_33"

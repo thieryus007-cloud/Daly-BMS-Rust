@@ -23,6 +23,14 @@ Le chauffe-eau (`lg:chauffe-eau`) prend un mode pour une durée : actions `Turbo
 (valeur : heures) et `Auto` (retour à la logique), tenues par energy-manager (docs/app-energy-manager.md,
 « Mode manuel ») ; boutons dans `exemples/chauffe-eau-programme.json`.
 
+Le mode de la maison (`maison:mode` : `present`, `absent`, `nuit`, `vacances`) est tenu par ce service
+(`src/mode_maison.rs`) : document retenu `santuario/maison/mode` (`mode`, un booléen par mode, `depuis_ts`, `par`).
+Il se choisit par `POST /api/maison/mode {"mode","par"}` (écran Accueil), par un automatisme
+(`{"objet": "maison:mode", "action": "nuit"}`), ou par MQTT, `santuario/maison/mode/demande/<mode>` `ON`/`OFF` :
+c'est ce qu'écrivent les interrupteurs de la passerelle HomeKit, donc Siri et les automatisations de présence
+d'Apple. `OFF` n'agit que sur le mode en cours et rend « présent ». Ce que chaque mode entraîne est une table :
+`exemples/mode-maison.json` ; `exemples/modele-absence-mouvement.json` prévient d'un mouvement pendant une absence.
+
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)
 - Exemples avec leurs cas de test : `exemples/`

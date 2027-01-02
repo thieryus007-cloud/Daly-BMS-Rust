@@ -54,3 +54,26 @@ name           = "Prise séjour (Tongou)"
 type           = "switch"
 topic          = "stat/tongou_3ACC34/POWER"
 command_topic  = "cmnd/tongou_3ACC34/POWER"
+
+# Modes de la maison, tenus par home-rules : un interrupteur par mode, un seul allumé à la fois ; tout éteint =
+# « présent ». « Dis Siri, allume Absent », ou une automatisation Maison « quand la dernière personne s'en va ».
+[[sensors]]
+name           = "Absent"
+type           = "switch"
+topic          = "santuario/maison/mode"
+json_field     = "absent"
+command_topic  = "santuario/maison/mode/demande/absent"
+
+[[sensors]]
+name           = "Nuit"
+type           = "switch"
+topic          = "santuario/maison/mode"
+json_field     = "nuit"
+command_topic  = "santuario/maison/mode/demande/nuit"
+
+[[sensors]]
+name           = "Vacances"
+type           = "switch"
+topic          = "santuario/maison/mode"
+json_field     = "vacances"
+command_topic  = "santuario/maison/mode/demande/vacances"

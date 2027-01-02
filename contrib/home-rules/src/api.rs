@@ -161,6 +161,13 @@ struct CorpsConsigne {
 }
 
 #[derive(Deserialize)]
+struct CorpsMode {
+    mode: String,
+    /// Qui le demande, écrit dans le document (40 caractères au plus).
+    par: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CorpsVersion {
     version: i64,
 }
@@ -272,6 +279,12 @@ pub fn routeur(
                     Ok(v) => Json(v).into_response(),
                     Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"erreur": e}))).into_response(),
                 }
+            }),
+        )
+        .route(
+            "/api/maison/mode",
+            post(|State(e): State<Partage>, Json(c): Json<CorpsMode>| async move {
+                demander(&e, Requete::ModeMaison { mode: c.mode, par: c.par.unwrap_or_else(|| "API".into()) }).await
             }),
         )
         .route(

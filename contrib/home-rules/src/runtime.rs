@@ -19,6 +19,7 @@ use crate::executeur::Executeur;
 use crate::historique::{self, AppuiNote, Historique, Ligne};
 use crate::journal::{maintenant_ms, Journal};
 use crate::lieux::Lieux;
+use crate::mode_maison;
 use crate::moteur::{Evaluation, Moteur};
 use crate::objets::{self, Appui, Catalogue, Objet};
 use crate::programme::{self, MoteurLm};
@@ -170,6 +171,8 @@ pub enum Requete {
     Bilan { debut: Option<i64>, fin: Option<i64> },
     /// `qui` : origine de l'appel (page, adresse, navigateur), auteur du changement publié.
     EcrireLieux { lieux: Value, qui: String },
+    /// Mode de la maison (`mode_maison::MODES`) ; `par` : qui le demande.
+    ModeMaison { mode: String, par: String },
     Liste,
     Lire(String),
     Ecrire { contenu: Value, origine: &'static str, qui: String },
@@ -708,6 +711,24 @@ impl Runtime {
                     }
                 }
             }
+            ["santuario", "maison", "mode"] => {
+                let ancien = self.catalogue.get(mode_maison::OBJET).map(|o| o.vue(&self.lieux, maintenant_s));
+                if let Some(o) = mode_maison::objet(charge, maintenant_s) {
+                    let nouveau = o.vue(&self.lieux, maintenant_s);
+                    self.inserer(o);
+                    self.noter_historique(mode_maison::OBJET, &nouveau);
+                    if self.arme {
+                        self.etat_change(mode_maison::OBJET, ancien.as_ref(), &nouveau).await;
+                    }
+                }
+            }
+            ["santuario", "maison", "mode", "demande", mode] => {
+                if let Some(m) = mode_maison::demande(mode, charge, self.mode_maison()) {
+                    if let Err(e) = self.fixer_mode(m, "Maison (Apple)") {
+                        tracing::warn!("mode de la maison : {e}");
+                    }
+                }
+            }
             _ => {}
         }
         // Objets décrits dans la configuration (`[[objets_mqtt]]`, `[mppt]`) : tous les sujets,
@@ -723,6 +744,24 @@ impl Runtime {
                 self.etat_change(&oid, ancien.as_ref(), &nouveau).await;
             }
         }
+    }
+
+    /// Mode en cours ; `None` tant qu'aucun n'a été reçu.
+    fn mode_maison(&self) -> Option<&str> {
+        self.catalogue.get(mode_maison::OBJET)?.valeurs.get("mode")?.as_str()
+    }
+
+    /// Publie le mode demandé ; le catalogue le prend à son retour du broker.
+    fn fixer_mode(&self, mode: &str, par: &str) -> Result<(), String> {
+        let mode = mode_maison::connu(mode).ok_or_else(|| format!("mode « {mode} » inconnu ({})", mode_maison::MODES.join(", ")))?;
+        if self.mode_maison() == Some(mode) {
+            return Ok(());
+        }
+        let c = self.mqtt.as_ref().ok_or("MQTT absent")?;
+        let d = mode_maison::document(mode, par, maintenant_ms() / 1000);
+        c.try_publish(mode_maison::SUJET, rumqttc::QoS::AtLeastOnce, true, d.to_string()).map_err(|e| e.to_string())?;
+        tracing::info!("mode de la maison : {mode} ({par})");
+        Ok(())
     }
 
     /// État de l'enceinte (`None` : musique injoignable ; ses dernières valeurs sont gardées).
@@ -1136,6 +1175,12 @@ impl Runtime {
             self.arme = true;
             programme::armer();
             tracing::info!("déclencheurs armés ({} objets connus)", self.catalogue.len());
+            if self.mode_maison().is_none() {
+                // Aucun document retenu (première mise en service, broker vidé).
+                if let Err(e) = self.fixer_mode(mode_maison::PRESENT, "démarrage") {
+                    tracing::warn!("mode de la maison : {e}");
+                }
+            }
         }
         self.enregistrer_etats_blocs(false);
         if let Some(h) = &self.historique {
@@ -1479,13 +1524,14 @@ impl Runtime {
         let depart = crate::objets::est_depart(id);
         let clim = crate::objets::est_clim(id);
         let chauffe_eau = crate::objets::est_chauffe_eau(id);
-        if o.source != "matter" && !musique && !depart && !clim && !chauffe_eau {
+        let mode_maison = id == mode_maison::OBJET;
+        if o.source != "matter" && !musique && !depart && !clim && !chauffe_eau && !mode_maison {
             return refus("famille non pilotable : lecture seule");
         }
         if clim && action != "off" {
             return refus("climatiseur : un automatisme peut seulement l'arrêter (sa règle décide du reste)");
         }
-        if !clim && !chauffe_eau && !c.commandable(o) {
+        if !clim && !chauffe_eau && !mode_maison && !c.commandable(o) {
             return refus("objet non commandable (lampe ou prise : page Matter, « Autoriser les commandes »)");
         }
         if c.proteges.contains(&id.to_string()) && matches!(action, "off" | "toggle") {
@@ -1506,6 +1552,7 @@ impl Runtime {
                 Err(e) => return refus(&e),
             },
             "off" if clim => Value::Null,
+            _ if mode_maison && mode_maison::connu(action).is_some() => Value::Null,
             _ if chauffe_eau => match crate::executeur::Executeur::corps_chauffe_eau(action, valeur) {
                 Ok(_) => valeur.clone(),
                 Err(e) => return refus(&e),
@@ -1541,6 +1588,7 @@ impl Runtime {
             };
             let deja = match action {
                 _ if musique => crate::musique::deja(action, &valeur, &o.valeurs),
+                _ if mode_maison => self.mode_maison() == Some(action),
                 "on" => allume == Some(true),
                 "off" => allume == Some(false),
                 "brightness" => {
@@ -1575,6 +1623,11 @@ impl Runtime {
         let mut taches = tokio::task::JoinSet::new();
         for (i, r) in rapport.iter().enumerate() {
             if r.get("decision").and_then(Value::as_str) != Some("envoyee") {
+                continue;
+            }
+            if r["objet"] == mode_maison::OBJET {
+                let fait = self.fixer_mode(r["action"].as_str().unwrap_or(""), "un automatisme");
+                taches.spawn(async move { (i, fait) });
                 continue;
             }
             let ex = self.executeur.clone();
@@ -2219,6 +2272,13 @@ impl Runtime {
                     "jours_gardes": self.config.donnees.jours_historique,
                     "valeurs": h.lire(&objet, cle.as_deref(), debut, fin, limite.clamp(1, 10_000)),
                 }))
+            }
+            Requete::ModeMaison { mode, par } => {
+                if mode_maison::connu(&mode).is_none() || par.chars().count() > 40 {
+                    return Err(ErreurApi::new(422, format!("mode « {mode} » refusé ({})", mode_maison::MODES.join(", "))));
+                }
+                self.fixer_mode(&mode, &par).map_err(|e| ErreurApi::new(503, e))?;
+                Ok(json!({"mode": mode}))
             }
             Requete::EcrireLieux { lieux: v, qui } => {
                 let l: Lieux = serde_json::from_value(v).map_err(|e| ErreurApi::new(422, format!("lieux : {e}")))?;

@@ -20,7 +20,13 @@
       },
       "content": {
         "hitPolicy": "collect",
-        "inputs": [],
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Mode de la maison",
+            "field": "objets.maison.mode"
+          }
+        ],
         "outputs": [
           {
             "id": "o0",
@@ -81,6 +87,7 @@
         "rules": [
           {
             "_id": "c31-1",
+            "i0": "not in [\"absent\", \"vacances\"]",
             "o0": "\"00:00\"",
             "o1": "\"on\"",
             "o2": "\"heat\"",
@@ -91,6 +98,36 @@
             "o7": "\"eco\"",
             "o8": "16",
             "o9": "18",
+            "o10": "\"unit\""
+          },
+          {
+            "_id": "c31-absent",
+            "i0": "\"absent\"",
+            "o0": "\"00:00\"",
+            "o1": "\"on\"",
+            "o2": "\"heat\"",
+            "o3": "\"eco\"",
+            "o4": "50",
+            "o5": "17",
+            "o6": "",
+            "o7": "\"eco\"",
+            "o8": "12",
+            "o9": "14",
+            "o10": "\"unit\""
+          },
+          {
+            "_id": "c31-vacances",
+            "i0": "\"vacances\"",
+            "o0": "\"00:00\"",
+            "o1": "\"on\"",
+            "o2": "\"heat\"",
+            "o3": "\"eco\"",
+            "o4": "50",
+            "o5": "17",
+            "o6": "",
+            "o7": "\"eco\"",
+            "o8": "8",
+            "o9": "10",
             "o10": "\"unit\""
           }
         ],
@@ -110,7 +147,13 @@
       },
       "content": {
         "hitPolicy": "collect",
-        "inputs": [],
+        "inputs": [
+          {
+            "id": "i0",
+            "name": "Mode de la maison",
+            "field": "objets.maison.mode"
+          }
+        ],
         "outputs": [
           {
             "id": "o0",
@@ -171,6 +214,7 @@
         "rules": [
           {
             "_id": "c32-1",
+            "i0": "not in [\"absent\", \"vacances\"]",
             "o0": "\"00:00\"",
             "o1": "\"on\"",
             "o2": "\"heat\"",
@@ -181,6 +225,36 @@
             "o7": "\"eco\"",
             "o8": "16",
             "o9": "18",
+            "o10": "\"max\""
+          },
+          {
+            "_id": "c32-absent",
+            "i0": "\"absent\"",
+            "o0": "\"00:00\"",
+            "o1": "\"on\"",
+            "o2": "\"heat\"",
+            "o3": "\"eco\"",
+            "o4": "50",
+            "o5": "17",
+            "o6": "",
+            "o7": "\"eco\"",
+            "o8": "12",
+            "o9": "14",
+            "o10": "\"max\""
+          },
+          {
+            "_id": "c32-vacances",
+            "i0": "\"vacances\"",
+            "o0": "\"00:00\"",
+            "o1": "\"on\"",
+            "o2": "\"heat\"",
+            "o3": "\"eco\"",
+            "o4": "50",
+            "o5": "17",
+            "o6": "",
+            "o7": "\"eco\"",
+            "o8": "8",
+            "o9": "10",
             "o10": "\"max\""
           }
         ],
@@ -673,17 +747,18 @@
   "santuario": {
     "id": "toshiba-reglages",
     "nom": "Toshiba : réglages des règles (saison, budget, créneaux des trois unités)",
-    "description": "Table évaluée par le programme toshiba-reglages-programme, inactive seule. Créneaux : une table par unité, une ligne par créneau (heure HH:MM, action on, off ou free ; réglages d'un créneau on : mode, préréglage, puissance 50/75/100, consigne 5-30 °C, ventilation ; régulation : préréglage de relance, seuils bas et haut, capteur room = capteur de la pièce, unit = capteur de l'unité intérieure, max = le plus chaud des deux ; case vide = non imposé), rangés par heure croissante. Saison, budget, délais, pilotage et priorité viennent des curseurs et listes du programme (entrées « reglages.* »). Sortie « config » : la configuration des règles au schéma d'energy-manager ; « config_publiee » : la même si elle est conforme, sinon nulle, publiée retenue sur santuario/toshiba_rules/config par le bloc Publication du programme ; suspension d'une unité (posée depuis sa carte de la page Toshiba) reprise telle quelle. « valide » : mêmes contrôles qu'energy-manager (une configuration refusée n'est jamais publiée), « erreur » : le premier contrôle en échec, « resume » : texte court pour la page.",
+    "description": "Table évaluée par le programme toshiba-reglages-programme, inactive seule. Créneaux : une table par unité, une ligne par créneau (heure HH:MM, action on, off ou free ; réglages d'un créneau on : mode, préréglage, puissance 50/75/100, consigne 5-30 °C, ventilation ; régulation : préréglage de relance, seuils bas et haut, capteur room = capteur de la pièce, unit = capteur de l'unité intérieure, max = le plus chaud des deux ; case vide = non imposé), rangés par heure croissante. Colonne « Mode de la maison » : des lignes moins chaudes servent en mode absent (12 à 14 °C) et vacances (8 à 10 °C). Saison, budget, délais, pilotage et priorité viennent des curseurs et listes du programme (entrées « reglages.* »). Sortie « config » : la configuration des règles au schéma d'energy-manager ; « config_publiee » : la même si elle est conforme, sinon nulle, publiée retenue sur santuario/toshiba_rules/config par le bloc Publication du programme ; suspension d'une unité (posée depuis sa carte de la page Toshiba) reprise telle quelle. « valide » : mêmes contrôles qu'energy-manager (une configuration refusée n'est jamais publiée), « erreur » : le premier contrôle en échec, « resume » : texte court pour la page.",
     "etat": "inactif",
     "objets": {
       "s31": "toshiba:Shorai-31",
       "s32": "toshiba:Shorai-32",
-      "s33": "toshiba:Shorai-33"
+      "s33": "toshiba:Shorai-33",
+      "maison": "maison:mode"
     },
     "declencheurs": [],
     "tests": [
       {
-        "nom": "réglages et créneaux en service le 26/12/2026 : configuration identique, conforme",
+        "nom": "maison occupée : réglages habituels, configuration conforme",
         "entree": {
           "declencheur": {
             "type": "intervalle",
@@ -826,6 +901,522 @@
                     "preset_below": "eco",
                     "temp_low": 16,
                     "temp_high": 18,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "valide": true,
+          "erreur": "configuration conforme",
+          "resume": "hiver 11-01 → 04-30 · budget 900 W, démarrage sous 750 W · 31 auto p2, 32 auto p1, 33 auto p3"
+        }
+      },
+      {
+        "nom": "mode nuit : réglages habituels",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "reglages": {
+            "hiver_debut": "11-01",
+            "hiver_fin": "04-30",
+            "budget_w": 900,
+            "demarrage_sous_w": 750,
+            "stabilisation_min": 15,
+            "arret_min_min": 30,
+            "mode_31": "automatique",
+            "priorite_31": 2,
+            "mode_32": "automatique",
+            "priorite_32": 1,
+            "mode_33": "automatique",
+            "priorite_33": 3
+          },
+          "objets": {
+            "s31": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s32": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s33": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "maison": {
+              "disponible": true,
+              "mode": "nuit"
+            }
+          }
+        },
+        "attendu": {
+          "config": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "eco",
+                    "temp_low": 16,
+                    "temp_high": 18,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "eco",
+                    "temp_low": 16,
+                    "temp_high": 18,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "config_publiee": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "eco",
+                    "temp_low": 16,
+                    "temp_high": 18,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 20,
+                    "preset_below": "eco",
+                    "temp_low": 16,
+                    "temp_high": 18,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "valide": true,
+          "erreur": "configuration conforme",
+          "resume": "hiver 11-01 → 04-30 · budget 900 W, démarrage sous 750 W · 31 auto p2, 32 auto p1, 33 auto p3"
+        }
+      },
+      {
+        "nom": "absent : 12 à 14 °C, cuisine toujours arrêtée",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "reglages": {
+            "hiver_debut": "11-01",
+            "hiver_fin": "04-30",
+            "budget_w": 900,
+            "demarrage_sous_w": 750,
+            "stabilisation_min": 15,
+            "arret_min_min": 30,
+            "mode_31": "automatique",
+            "priorite_31": 2,
+            "mode_32": "automatique",
+            "priorite_32": 1,
+            "mode_33": "automatique",
+            "priorite_33": 3
+          },
+          "objets": {
+            "s31": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s32": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s33": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "maison": {
+              "disponible": true,
+              "mode": "absent"
+            }
+          }
+        },
+        "attendu": {
+          "config": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 12,
+                    "temp_high": 14,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 12,
+                    "temp_high": 14,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "config_publiee": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 12,
+                    "temp_high": 14,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 12,
+                    "temp_high": 14,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "valide": true,
+          "erreur": "configuration conforme",
+          "resume": "hiver 11-01 → 04-30 · budget 900 W, démarrage sous 750 W · 31 auto p2, 32 auto p1, 33 auto p3"
+        }
+      },
+      {
+        "nom": "vacances : 8 à 10 °C",
+        "entree": {
+          "declencheur": {
+            "type": "intervalle",
+            "secondes": 300
+          },
+          "reglages": {
+            "hiver_debut": "11-01",
+            "hiver_fin": "04-30",
+            "budget_w": 900,
+            "demarrage_sous_w": 750,
+            "stabilisation_min": 15,
+            "arret_min_min": 30,
+            "mode_31": "automatique",
+            "priorite_31": 2,
+            "mode_32": "automatique",
+            "priorite_32": 1,
+            "mode_33": "automatique",
+            "priorite_33": 3
+          },
+          "objets": {
+            "s31": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s32": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "s33": {
+              "disponible": true,
+              "reglage": {
+                "suspended": null
+              }
+            },
+            "maison": {
+              "disponible": true,
+              "mode": "vacances"
+            }
+          }
+        },
+        "attendu": {
+          "config": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 8,
+                    "temp_high": 10,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 8,
+                    "temp_high": 10,
+                    "reg_sensor": "max"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-33": {
+                "priority": 3,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "off"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              }
+            }
+          },
+          "config_publiee": {
+            "winter_start": "11-01",
+            "winter_end": "04-30",
+            "budget_w": 900,
+            "start_below_w": 750,
+            "settle_min": 15,
+            "shed_min_off_min": 30,
+            "dry_run": false,
+            "units": {
+              "Shorai-31": {
+                "priority": 2,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 8,
+                    "temp_high": 10,
+                    "reg_sensor": "unit"
+                  }
+                ],
+                "mode": "auto",
+                "suspended": null
+              },
+              "Shorai-32": {
+                "priority": 1,
+                "slots": [
+                  {
+                    "at": "00:00",
+                    "action": "on",
+                    "mode": "heat",
+                    "preset": "eco",
+                    "power_level": 50,
+                    "target_temp": 17,
+                    "preset_below": "eco",
+                    "temp_low": 8,
+                    "temp_high": 10,
                     "reg_sensor": "max"
                   }
                 ],

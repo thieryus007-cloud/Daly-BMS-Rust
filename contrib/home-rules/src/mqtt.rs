@@ -15,6 +15,9 @@ const SUJETS: &[&str] = &[
     "santuario/matter/node/+/event",
     "santuario/ble/+/state",
     "santuario/radar/+/state",
+    // Mode de la maison : document retenu de ce service, et demandes des interrupteurs HomeKit.
+    crate::mode_maison::SUJET,
+    "santuario/maison/mode/demande/+",
     // Plans d'appareil du planificateur (bloc `Plan`) ; `prevision` et `energie` ignorés.
     "santuario/plan/+",
 ];

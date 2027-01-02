@@ -67,6 +67,10 @@ fn modele(famille: &str, cle: &str) -> Option<Modele> {
     };
     match (famille, cle) {
         // Radars de présence (santuario-radars) ; `occupied` est décrit plus bas, pour tous.
+        ("maison", "mode") => m("Mode", T, None, &["cmd"]),
+        ("maison", "depuis_ts") => m("Depuis", N, None, &["sensor", "diag"]),
+        ("maison", "par") => m("Choisi par", T, None, &["sensor", "diag"]),
+        ("maison", "occupee") => m("Quelqu'un est attendu", B, None, &["sensor", "occupancy"]),
         ("radar", "people") => m("Personnes", N, None, &["sensor", "occupancy"]),
         ("radar", "rssi") => m("Signal", N, Some(Dbm), &["sensor", "signal", "diag"]),
         // Capteurs BLE (XIAO) : nombres 0/1 pour les états.
@@ -519,7 +523,7 @@ impl Contexte<'_> {
         let commandable = self.config.controle.commandable(o);
         let protege = self.config.controle.proteges.contains(&o.id);
         let (maj, fraicheur_s) = match o.source {
-            "matter" | "musique" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
+            "matter" | "musique" | "maison" => (ModeMaj::SurChangement, FRAICHEUR_MATTER_S),
             "ble" => (ModeMaj::Periodique, FRAICHEUR_BLE_S),
             "radar" => (ModeMaj::Periodique, FRAICHEUR_RADAR_S),
             _ => (ModeMaj::Periodique, FRAICHEUR_MQTT_S),
@@ -594,6 +598,14 @@ impl Contexte<'_> {
                             protege,
                             actions: actions.iter().map(|a| a.to_string()).collect(),
                         });
+                    }
+                }
+                "maison" => {
+                    source.sujet = Some(crate::mode_maison::SUJET.into());
+                    source.pointeur = Some(format!("/{cle}"));
+                    if cle == "mode" {
+                        let actions = crate::mode_maison::MODES.iter().map(|a| a.to_string()).collect();
+                        commande = Some(Commande { proprietaire: Service::HomeRules, protege, actions });
                     }
                 }
                 "ble" => {
@@ -954,6 +966,7 @@ instances = [273, 288]
             objet("matter:8", "matter", "prise", false, json!({"on": true, "power_w": 56.0})),
             objet("ble:abc", "ble", "capteur", true, json!({"temperature": 4.3, "name": "XIAO", "last_seen": 1000, "via": "x"})),
             objet("radar:6001a-01", "radar", "presence", true, json!({"occupied": true, "people": 2, "rssi": -60})),
+            objet("maison:mode", "maison", "mode", true, json!({"mode": "absent", "depuis_ts": 1_798_000_000, "par": "application", "occupee": false})),
             objet("bms:1", "mqtt", "batterie", true, json!({"soc_pct": 93.4, "cellule_max_v": 3.322, "alarmes": {"LowSoc": 0}})),
             objet("et112:8", "mqtt", "energie", true, json!({"power_w": 573.4, "energie_import_kwh": 6299.2})),
             objet("energie:bilan", "mqtt", "energie", true, json!({"maison_w": 615.2, "rendement_jour_kwh": 24.59})),
@@ -1044,6 +1057,8 @@ instances = [273, 288]
         assert_eq!(pv.nature, Nature::Calcul);
         assert_eq!(pv.source.serie.as_deref(), Some("sum(venus_mppt_power_w{instance=~\"273|288\"})"));
 
+        let mode = r.point("maison:mode/mode").expect("mode de la maison");
+        assert_eq!((mode.type_valeur, mode.commande.as_ref().map(|c| c.actions.len())), (TypeValeur::Texte, Some(4)));
         let radar = r.point("radar:6001a-01/people").expect("radar");
         assert_eq!((radar.source.sujet.as_deref(), radar.source.pointeur.as_deref(), radar.fraicheur_s), (Some("santuario/radar/6001a-01/state"), Some("/values/people"), FRAICHEUR_RADAR_S));
         assert_eq!(r.point("radar:6001a-01/occupied").map(|p| p.type_valeur), Some(TypeValeur::Booleen));

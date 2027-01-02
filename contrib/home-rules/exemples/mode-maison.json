@@ -1,0 +1,334 @@
+{
+  "nodes": [
+    {
+      "id": "entree",
+      "type": "inputNode",
+      "name": "Entrée",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "content": {}
+    },
+    {
+      "id": "table",
+      "type": "decisionTableNode",
+      "name": "Ce que change chaque mode",
+      "position": {
+        "x": 260,
+        "y": 160
+      },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          {
+            "id": "m",
+            "name": "Nouveau mode",
+            "field": "declencheur.valeur"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "l",
+            "name": "Éteindre les lampes",
+            "field": "eteindre"
+          },
+          {
+            "id": "p",
+            "name": "Mettre la musique en pause",
+            "field": "pause"
+          },
+          {
+            "id": "t",
+            "name": "Message",
+            "field": "message"
+          }
+        ],
+        "rules": [
+          {
+            "_id": "r1",
+            "m": "\"absent\"",
+            "l": "true",
+            "p": "true",
+            "t": "\"🏠 Maison en mode absent.\""
+          },
+          {
+            "_id": "r2",
+            "m": "\"vacances\"",
+            "l": "true",
+            "p": "true",
+            "t": "\"🧳 Maison en mode vacances.\""
+          },
+          {
+            "_id": "r3",
+            "m": "\"nuit\"",
+            "l": "true",
+            "p": "false",
+            "t": "\"\""
+          },
+          {
+            "_id": "r9",
+            "m": "",
+            "l": "false",
+            "p": "false",
+            "t": "\"\""
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "faire",
+      "type": "expressionNode",
+      "name": "Commandes et message",
+      "position": {
+        "x": 560,
+        "y": 160
+      },
+      "content": {
+        "expressions": [
+          {
+            "id": "faire-1",
+            "key": "actions",
+            "value": "flatten([eteindre == true ? map([\"cantina\", \"etage-1\", \"etage-2\", \"etage-3\", \"etage-4\", \"escalier-1\", \"escalier-2\", \"escalier-3\"], {zone: #, genre: \"lampe\", action: \"off\"}) : [], pause == true ? [{objet: \"enceinte\", action: \"pause\"}] : []])"
+          },
+          {
+            "id": "faire-2",
+            "key": "notifications",
+            "value": "message != \"\" ? [message + \" Choisi par : \" + (objets.maison.par ?? \"?\") + \".\"] : []"
+          },
+          {
+            "id": "faire-3",
+            "key": "note",
+            "value": "\"mode \" + string(declencheur.valeur)"
+          }
+        ],
+        "passThrough": true,
+        "inputField": null,
+        "outputPath": null,
+        "executionMode": "single"
+      }
+    },
+    {
+      "id": "sortie",
+      "type": "outputNode",
+      "name": "Sortie",
+      "position": {
+        "x": 860,
+        "y": 160
+      },
+      "content": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "edge",
+      "sourceId": "entree",
+      "targetId": "table"
+    },
+    {
+      "id": "e2",
+      "type": "edge",
+      "sourceId": "table",
+      "targetId": "faire"
+    },
+    {
+      "id": "e3",
+      "type": "edge",
+      "sourceId": "faire",
+      "targetId": "sortie"
+    }
+  ],
+  "santuario": {
+    "id": "mode-maison",
+    "nom": "Mode de la maison : lampes et musique",
+    "description": "Quand le mode de la maison change (application, Siri, automatisme) : la table dit s'il faut éteindre toutes les lampes, mettre la musique en pause et prévenir. Revenir à « présent » ne rallume rien.",
+    "etat": "observation",
+    "objets": {
+      "maison": "maison:mode",
+      "enceinte": "musique:enceinte"
+    },
+    "declencheurs": [
+      {
+        "type": "etat",
+        "objet": "maison",
+        "cle": "mode"
+      }
+    ],
+    "tests": [
+      {
+        "nom": "absent : tout éteindre, musique en pause, message",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "maison",
+            "cle": "mode",
+            "valeur": "absent",
+            "avant": "present"
+          },
+          "objets": {
+            "maison": {
+              "disponible": true,
+              "mode": "absent",
+              "par": "application"
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "zone": "cantina",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-1",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-2",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-3",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-4",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-1",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-2",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-3",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "objet": "enceinte",
+              "action": "pause"
+            }
+          ],
+          "notifications": [
+            "🏠 Maison en mode absent. Choisi par : application."
+          ]
+        }
+      },
+      {
+        "nom": "nuit : lampes seulement",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "maison",
+            "cle": "mode",
+            "valeur": "nuit",
+            "avant": "present"
+          },
+          "objets": {
+            "maison": {
+              "disponible": true,
+              "mode": "nuit",
+              "par": "application"
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": [
+            {
+              "zone": "cantina",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-1",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-2",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-3",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "etage-4",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-1",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-2",
+              "genre": "lampe",
+              "action": "off"
+            },
+            {
+              "zone": "escalier-3",
+              "genre": "lampe",
+              "action": "off"
+            }
+          ],
+          "notifications": []
+        }
+      },
+      {
+        "nom": "retour : rien",
+        "entree": {
+          "declencheur": {
+            "type": "etat",
+            "objet": "maison",
+            "cle": "mode",
+            "valeur": "present",
+            "avant": "present"
+          },
+          "objets": {
+            "maison": {
+              "disponible": true,
+              "mode": "present",
+              "par": "application"
+            },
+            "enceinte": {
+              "disponible": true,
+              "lecture": true
+            }
+          }
+        },
+        "attendu": {
+          "actions": [],
+          "notifications": []
+        }
+      }
+    ]
+  }
+}
