@@ -70,8 +70,12 @@ Le cycle tourne à chaque quart d'heure, 75 s après la fin du quart.
      la configuration. Un jour peut rester sans chauffe.
    - Il respecte la réserve et vise un SOC du soir.
    - Il valorise l'énergie à 0,40 €/kWh, une usure batterie à 0,03 €/kWh et l'écrêtage.
-   - Puissance et énergie quotidienne du chauffe-eau sont apprises sur l'historique, sauf si
-     elles sont saisies dans la configuration.
+   - Puissance et énergie d'une chauffe sont apprises sur l'historique, sauf si elles sont saisies
+     dans la configuration. L'énergie est la médiane des jours de vraie chauffe (2 kWh au moins) des
+     14 derniers jours ; sans aucun, celle apprise auparavant, sinon 3,5 kWh. Les jours sans chauffe
+     ne comptent pas : ils ne disent rien du besoin.
+   - La chauffe garantie d'energy-manager (jusqu'à 5 % de batterie, tous les deux jours au plus)
+     n'est pas dans le plan : le SOC prévu ne la compte pas à l'avance.
    - **Lave-linge** (cycle lancé à la main) : hors de l'optimisation. Le cycle de la
      configuration (`lave_linge_profil_w`, puissance de chaque quart d'heure depuis le départ)
      est rejoué sur le plan obtenu, chauffe-eau compris, à chaque départ possible de la

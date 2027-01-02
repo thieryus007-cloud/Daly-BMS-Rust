@@ -10,7 +10,7 @@
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
           },
           "sorties": {
-            "value": "seuils, raison_decision, ecart, reglages_em, seuils_texte, note, mode_voulu, donnees_ok, garantie_texte"
+            "value": "seuils, raison_decision, ecart, reglages_em, seuils_texte, note, mode_voulu, donnees_ok"
           },
           "table": {
             "value": "chauffe-eau-observation"
@@ -453,7 +453,7 @@
       "aa000000-0000-4000-8000-000000000024": {
         "name": "Label",
         "lib": "santuario",
-        "label": "Seuils d'energy-manager",
+        "label": "Seuils d'energy-manager et chauffe garantie",
         "editor": {
           "widget": {
             "kind": "Label",
@@ -547,21 +547,6 @@
         "position": {
           "x": -925,
           "y": 600
-        }
-      },
-      "aa000000-0000-4000-8000-000000000029": {
-        "name": "Label",
-        "lib": "santuario",
-        "label": "Chauffe garantie",
-        "editor": {
-          "widget": {
-            "kind": "Label",
-            "config": {}
-          }
-        },
-        "position": {
-          "x": 1450,
-          "y": 516
         }
       }
     },
@@ -782,13 +767,6 @@
         "sourceBlockPinName": "out",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
         "targetBlockPinName": "in13"
-      },
-      "aa000000-0000-4000-9000-000000000028": {
-        "id": "aa000000-0000-4000-9000-000000000028",
-        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
-        "sourceBlockPinName": "out8",
-        "targetBlockUuid": "aa000000-0000-4000-8000-000000000029",
-        "targetBlockPinName": "in"
       }
     },
     "version": 1

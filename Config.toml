@@ -781,6 +781,13 @@ vm_url                = "http://127.0.0.1:8080"  # daly-bms-server → metrics-s
 # seuils_pilote       = "energy-manager"  # défaut ; "automatismes" : soc_min_pct, irradiance_min_wm2, temp_max_c
 #                                         #     et turbo_soc_*_pct = ceux publiés par home-rules (phase 9.3) sur
 #                                         #     santuario/em/water_heater/seuils, retenus (rechargeable)
+# garantie_jours        = 2.0   # Chauffe garantie : une vraie chauffe au moins tous les N jours (0 : jamais)…
+# garantie_consigne_c   = 45.0  # °C — …jusqu'à cette consigne
+# garantie_batterie_pct = 5.0   # % — …avec au plus cette part de la batterie
+# garantie_soc_min_pct  = 50.0  # % — …arrêtée sous ce SOC (les quatre viennent aussi de home-rules)
+# garantie_debut_h      = 12    # h — …démarrée entre ces heures locales
+# garantie_fin_h        = 16
+# batterie_capacite_kwh = 66.56 # kWh — capacité pour garantie_batterie_pct
 
 # --- Production solaire ---
 [energy_manager.solar]

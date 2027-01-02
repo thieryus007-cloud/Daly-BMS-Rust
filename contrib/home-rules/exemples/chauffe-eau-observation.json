@@ -502,12 +502,7 @@
           {
             "id": "comparaison3",
             "key": "seuils_texte",
-            "value": "(reglages_em ? \"identiques\" : \"différents\") + \" (\" + reglages_texte + \")\" + (seuils_em == null ? \" ; seuils d'energy-manager non publiés\" : (seuils_em.source == \"automatismes\" ? \" ; energy-manager applique ceux du programme\" : \" ; energy-manager applique ceux de son fichier\"))"
-          },
-          {
-            "id": "comparaison4",
-            "key": "garantie_texte",
-            "value": "objets.chauffe_eau.regle.garantie ?? \"energy-manager ne publie pas la chauffe garantie\""
+            "value": "(reglages_em ? \"identiques\" : \"différents\") + \" (\" + reglages_texte + \")\" + (seuils_em == null ? \" ; seuils d'energy-manager non publiés\" : (seuils_em.source == \"automatismes\" ? \" ; energy-manager applique ceux du programme\" : \" ; energy-manager applique ceux de son fichier\")) + (objets.chauffe_eau.regle.garantie != null ? \" ; chauffe garantie \" + objets.chauffe_eau.regle.garantie : \"\")"
           }
         ],
         "passThrough": true,
@@ -580,7 +575,7 @@
   "santuario": {
     "id": "chauffe-eau-observation",
     "nom": "Chauffe-eau LG : décision en parallèle d'energy-manager",
-    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu (plafonné par le verrou d'energy-manager) comparé à ce que donneraient les règles d'energy-manager (objet chauffe_eau, clé regle : santuario/em/water_heater/regle, regle_mode et plafond), parité des seuils même quand energy-manager applique la décision publiée ; sans cette clé, voulu comparé au mode relu ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié. Réglages (entrée reglage : soc_min, irradiance_min, cuve_max, turbo_entree, turbo_maintien, suivre_plan, et garantie_jours, garantie_consigne, garantie_batterie, garantie_plancher pour la chauffe garantie, des curseurs du programme) ; absents : valeurs d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %, plan suivi ; garantie tous les 2 jours à 45 °C, 5 % de batterie au plus, plancher 50 %). Un réglage différent d'energy-manager est noté au journal (« réglages du programme (…) »). La chauffe garantie est décidée et bornée par energy-manager (module garantie) ; garantie_texte donne son état (clé regle.garantie).",
+    "description": "Table évaluée par le programme chauffe-eau-programme (bloc DecisionTable), inactive seule. Calcule le mode que la règle d'energy-manager choisit (voulu : VACATION, HEAT_PUMP, TURBO) avec les mêmes entrées et seuils, puis la décision publiée avec le plan du planificateur (entrée plan : valide, marche, texte, du bloc Plan) : plan valide et hors créneau, HEAT_PUMP devient VACATION (« hors créneau du plan ») ; TURBO batterie pleine et les autres cas restent ceux des seuils ; plan absent, trop vieux ou non relié : décision = seuils. Écart = voulu (plafonné par le verrou d'energy-manager) comparé à ce que donneraient les règles d'energy-manager (objet chauffe_eau, clé regle : santuario/em/water_heater/regle, regle_mode et plafond), parité des seuils même quand energy-manager applique la décision publiée ; sans cette clé, voulu comparé au mode relu ; mode_voulu = décision en texte pour le bloc Décision. Données manquantes : donnees_ok faux, rien n'est publié. Réglages (entrée reglage : soc_min, irradiance_min, cuve_max, turbo_entree, turbo_maintien, suivre_plan, et garantie_jours, garantie_consigne, garantie_batterie, garantie_plancher pour la chauffe garantie, des curseurs du programme) ; absents : valeurs d'energy-manager (90 %, 200 W/m², 60 °C, 95 / 92 %, plan suivi ; garantie tous les 2 jours à 45 °C, 5 % de batterie au plus, plancher 50 %). Un réglage différent d'energy-manager est noté au journal (« réglages du programme (…) »). La chauffe garantie est décidée et bornée par energy-manager (module garantie) ; seuils_texte se termine par son état (clé regle.garantie).",
     "etat": "observation",
     "execution": "file",
     "objets": {
@@ -1633,8 +1628,7 @@
           "ecart": false,
           "voulu": 0,
           "note": "identique : VACATION voulu (SOC bas), règle d'energy-manager VACATION (SOC bas), relu HEAT_PUMP ; appliqué depuis automatismes ; plan : plan non relié",
-          "seuils_texte": "identiques (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %, garantie 2 j à 45 °C (5 % de batterie, plancher 50 %)) ; energy-manager applique ceux du programme",
-          "garantie_texte": "demain à partir de 12 h sans chauffe solaire d'ici là"
+          "seuils_texte": "identiques (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %, garantie 2 j à 45 °C (5 % de batterie, plancher 50 %)) ; energy-manager applique ceux du programme ; chauffe garantie demain à partir de 12 h sans chauffe solaire d'ici là"
         }
       },
       {
@@ -1707,8 +1701,7 @@
         "attendu": {
           "actions": [],
           "reglages_em": false,
-          "seuils_texte": "différents (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %, garantie 2 j à 45 °C (5 % de batterie, plancher 50 %)) ; energy-manager applique ceux de son fichier",
-          "garantie_texte": "demain à partir de 12 h sans chauffe solaire d'ici là"
+          "seuils_texte": "différents (SOC 95 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %, garantie 2 j à 45 °C (5 % de batterie, plancher 50 %)) ; energy-manager applique ceux de son fichier ; chauffe garantie demain à partir de 12 h sans chauffe solaire d'ici là"
         }
       }
     ],
