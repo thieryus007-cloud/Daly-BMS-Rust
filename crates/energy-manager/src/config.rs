@@ -488,6 +488,28 @@ pub struct WaterHeaterConfig {
     /// Rechargeable à chaud.
     #[serde(default)]
     pub seuils_pilote: crate::logic::water_heater::decision::Pilote,
+    /// Chauffe garantie (`water_heater::garantie`) : une vraie chauffe au moins tous les N jours,
+    /// avec l'aide de la batterie si le soleil n'a pas suffi ; 0 : désactivée. Défaut : 2.
+    #[serde(default = "default_garantie_jours")]
+    pub garantie_jours: f64,
+    /// Consigne de la chauffe garantie (°C, 35 à 60 sur le LG). Défaut : 45.
+    #[serde(default = "default_garantie_consigne_c")]
+    pub garantie_consigne_c: f64,
+    /// Part de la batterie qu'une chauffe garantie peut prendre (% de sa capacité). Défaut : 5.
+    #[serde(default = "default_garantie_batterie_pct")]
+    pub garantie_batterie_pct: f64,
+    /// SOC sous lequel une chauffe garantie s'arrête ; elle démarre au plus bas à ce seuil plus la
+    /// part de batterie (%). Défaut : 50.
+    #[serde(default = "default_garantie_soc_min_pct")]
+    pub garantie_soc_min_pct: f64,
+    /// Heures locales entre lesquelles une chauffe garantie peut démarrer. Défaut : 12 à 16.
+    #[serde(default = "default_garantie_debut_h")]
+    pub garantie_debut_h: u32,
+    #[serde(default = "default_garantie_fin_h")]
+    pub garantie_fin_h: u32,
+    /// Capacité de la batterie (kWh), pour `garantie_batterie_pct`. Défaut : 66,56 (1300 Ah).
+    #[serde(default = "default_batterie_capacite_kwh")]
+    pub batterie_capacite_kwh: f64,
 }
 
 fn default_solar_min_w() -> f64 { 1000.0 }
@@ -512,6 +534,13 @@ fn default_full_battery_soc_pct() -> f64 { 98.0 }
 fn default_wh_vm_url() -> String { "http://127.0.0.1:8080".into() }
 fn default_wh_decision_topic() -> String { "santuario/home-rules/decision/lg:chauffe-eau".into() }
 fn default_wh_decision_max_age_secs() -> u64 { 180 }
+fn default_garantie_jours() -> f64 { 2.0 }
+fn default_garantie_consigne_c() -> f64 { 45.0 }
+fn default_garantie_batterie_pct() -> f64 { 5.0 }
+fn default_garantie_soc_min_pct() -> f64 { 50.0 }
+fn default_garantie_debut_h() -> u32 { 12 }
+fn default_garantie_fin_h() -> u32 { 16 }
+fn default_batterie_capacite_kwh() -> f64 { 66.56 }
 
 impl Default for WaterHeaterConfig {
     fn default() -> Self {
@@ -540,6 +569,13 @@ impl Default for WaterHeaterConfig {
             decision_topic: default_wh_decision_topic(),
             decision_max_age_secs: default_wh_decision_max_age_secs(),
             seuils_pilote: Default::default(),
+            garantie_jours: default_garantie_jours(),
+            garantie_consigne_c: default_garantie_consigne_c(),
+            garantie_batterie_pct: default_garantie_batterie_pct(),
+            garantie_soc_min_pct: default_garantie_soc_min_pct(),
+            garantie_debut_h: default_garantie_debut_h(),
+            garantie_fin_h: default_garantie_fin_h(),
+            batterie_capacite_kwh: default_batterie_capacite_kwh(),
         }
     }
 }
@@ -795,6 +831,14 @@ impl EnergyManagerConfig {
             self.water_heater.decision_max_age_secs >= 60,
             "config invalide : `water_heater.decision_max_age_secs` doit être ≥ 60 (une période de publication)"
         );
+        let wh = &self.water_heater;
+        anyhow::ensure!(
+            wh.garantie_debut_h < wh.garantie_fin_h && wh.garantie_fin_h <= 24 && wh.batterie_capacite_kwh > 0.0,
+            "config invalide : `water_heater.garantie_debut_h` < `garantie_fin_h` ≤ 24 et `batterie_capacite_kwh` > 0"
+        );
+        if let Err(e) = crate::logic::water_heater::seuils::Seuils::de(wh).verifier() {
+            anyhow::bail!("config invalide : `water_heater` : {e}");
+        }
         if self.toshiba_ac.enabled {
             anyhow::ensure!(
                 self.toshiba_ac.stale_after_secs > 0,

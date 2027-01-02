@@ -103,7 +103,7 @@ soc_bridage_pct = 95.0
 [plan]
 chauffe_eau = "conso:chauffe-eau"
 chauffe_puissance_w = 0.0     # 0 : apprise
-chauffe_energie_kwh = 0.0     # 0 : médiane des derniers jours
+chauffe_energie_kwh = 0.0     # 0 : médiane des derniers jours de vraie chauffe
 chauffe_debut_h = 8
 chauffe_echeance_h = 18
 # Règle du chauffe-eau d'energy-manager : une chauffe n'est placée que là où elle la

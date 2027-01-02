@@ -204,6 +204,7 @@ export interface Eau {
   raison: string | null; soc_min_pct: Nombre; irradiance_min_wm2: Nombre; plafond_c: Nombre;
   repli: boolean;             // energy-manager décide à la place des automatismes
   prochain: Creneau | null;
+  garantie: string | null;    // chauffe garantie, même sans assez de soleil : quand, ou ce qui la retient
 }
 
 // ── Alarmes, automatismes, musique, accès, caméras, système ─────────────────────────────

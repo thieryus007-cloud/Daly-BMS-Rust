@@ -177,6 +177,10 @@ jardin-2 = "etage-2"
 "Cuve chaude à partir de" = { nom = "L’eau est assez chaude à" }
 "TURBO au-dessus de (SOC)" = { nom = "Turbo quand la batterie dépasse", cle = "turbo_haut" }
 "TURBO tenu jusqu'à (SOC)" = { nom = "Turbo tenu tant qu’elle reste au-dessus de", cle = "turbo_bas" }
+"Chauffe garantie tous les (0 : jamais)" = { nom = "Chauffe garantie tous les (0 : jamais)" }
+"Chauffe garantie jusqu'à" = { nom = "Chauffe garantie jusqu’à" }
+"Chauffe garantie : part de batterie" = { nom = "Batterie qu’elle peut prendre, au plus" }
+"Chauffe garantie : batterie jamais sous" = { nom = "Batterie jamais en dessous de" }
 "Suivre le plan" = { nom = "Suivre les créneaux du plan d’énergie" }
 "Budget de l'unité extérieure (moyenne 15 min)" = { nom = "Budget de l’unité extérieure", cle = "budget" }
 "Démarrage d'une unité seulement sous" = { nom = "Une unité ne démarre que sous", cle = "depart" }

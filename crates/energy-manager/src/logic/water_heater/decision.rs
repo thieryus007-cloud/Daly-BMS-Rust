@@ -47,7 +47,8 @@ pub const ETAT_TOPIC: &str = "santuario/em/water_heater/regle";
 /// coupure pour décharge (null sans verrou) ; `retour` = raison du retour aux règles
 /// d'energy-manager quand le pilote est `automatismes` (null sinon) ; `seuils` = seuils de la règle
 /// en service et leur source (`automatismes` : publiés par home-rules, `energy-manager` : fichier,
-/// voir [`super::seuils`]). Aucun horodatage : le texte ne change qu'avec l'état, donc home-rules
+/// voir [`super::seuils`]) ; `garantie` = état de la chauffe garantie en une phrase (voir
+/// [`super::garantie::Suivi::texte`]). Aucun horodatage : le texte ne change qu'avec l'état, donc home-rules
 /// ne reçoit un message qu'à un vrai changement.
 pub fn etat_json(
     pilote: Pilote,
@@ -57,6 +58,7 @@ pub fn etat_json(
     plafond: Option<WaterHeaterMode>,
     retour: Option<&str>,
     seuils: (super::seuils::Seuils, &str),
+    garantie: &str,
 ) -> String {
     let mut s = serde_json::to_value(seuils.0).unwrap_or_default();
     if let Some(o) = s.as_object_mut() {
@@ -72,6 +74,7 @@ pub fn etat_json(
         "plafond": plafond.map(WaterHeaterMode::to_venus_state),
         "retour": retour,
         "seuils": s,
+        "garantie": garantie,
     })
     .to_string()
 }
@@ -193,6 +196,10 @@ mod tests {
         temp_max_c: 60.0,
         turbo_soc_enter_pct: 95.0,
         turbo_soc_exit_pct: 92.0,
+        garantie_jours: 2.0,
+        garantie_consigne_c: 45.0,
+        garantie_batterie_pct: 5.0,
+        garantie_soc_min_pct: 50.0,
     };
 
     #[test]
@@ -205,6 +212,7 @@ mod tests {
             Some(WaterHeaterMode::HeatPump),
             None,
             (SEUILS, "automatismes"),
+            "demain à partir de 12 h sans chauffe solaire d'ici là",
         ))
         .unwrap();
         assert_eq!(
@@ -215,8 +223,11 @@ mod tests {
                 "regle_raison": "verrou après coupure pour décharge", "plafond": 1, "retour": null,
                 "seuils": {
                     "soc_min_pct": 90.0, "irradiance_min_wm2": 200.0, "temp_max_c": 60.0,
-                    "turbo_soc_enter_pct": 95.0, "turbo_soc_exit_pct": 92.0, "source": "automatismes",
+                    "turbo_soc_enter_pct": 95.0, "turbo_soc_exit_pct": 92.0, "garantie_jours": 2.0,
+                    "garantie_consigne_c": 45.0, "garantie_batterie_pct": 5.0, "garantie_soc_min_pct": 50.0,
+                    "source": "automatismes",
                 },
+                "garantie": "demain à partir de 12 h sans chauffe solaire d'ici là",
             })
         );
         let retour = etat_json(
@@ -227,17 +238,18 @@ mod tests {
             None,
             Some("décision de home-rules absente"),
             (SEUILS, "energy-manager"),
+            "désactivée",
         );
         let v: serde_json::Value = serde_json::from_str(&retour).unwrap();
         assert_eq!((v["mode"].as_i64(), v["regle_mode"].as_i64(), v["plafond"].is_null()), (Some(2), Some(2), true));
         assert_eq!(v["retour"], "décision de home-rules absente");
         assert_eq!(retour, etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
             (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
-            (SEUILS, "energy-manager")),
+            (SEUILS, "energy-manager"), "désactivée"),
             "même état, même texte : aucune republication");
         let autres = etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
             (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
-            (Seuils { soc_min_pct: 85.0, ..SEUILS }, "automatismes"));
+            (Seuils { soc_min_pct: 85.0, ..SEUILS }, "automatismes"), "désactivée");
         assert_ne!(retour, autres, "seuils changés : état republié");
     }
 

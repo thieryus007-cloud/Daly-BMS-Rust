@@ -1,12 +1,14 @@
 //! Sujet `eau` : le chauffe-eau, la raison de la règle en phrase (02-donnees.md § 2) et son prochain créneau (§ 8).
 
+use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Value};
 
 use super::pieces::{nombre, vrai};
 use super::synthese::insecables;
 use super::{dixieme, frais, plan, points, vieux, Amonts};
 use crate::amont::Source;
-use crate::synthese::{capitale, entier, heure, quand};
+use crate::horloge;
+use crate::synthese::{capitale, entier, heure, quand, virgule};
 
 /// LG est relu toutes les 10 min.
 const AGE_MAX_MS: i64 = 25 * 60_000;
@@ -23,11 +25,33 @@ pub fn phrase(raison: &str, soc_min: Option<f64>, soleil_min: Option<f64>, autre
         "batterie pleine" => "La batterie est pleine : le soleil en trop chauffe l’eau.",
         "conditions OK" => "Le soleil suffit : l’eau chauffe.",
         "créneau du plan" => "C’est le moment choisi par le plan.",
+        "chauffe garantie" => "Chauffe garantie : le soleil n’a pas suffi ces derniers jours, la batterie aide.",
         "réseau connecté" => "Réseau électrique connecté : la chauffe attend.",
         "données manquantes : mode conservé" => "Une mesure manque : dernier mode gardé.",
         r => return format!("{}{}", capitale(r), if r.ends_with(['.', '!', '?']) { "" } else { "." }),
     };
     fixe.into()
+}
+
+const JOURS: [&str; 7] = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+
+/// Chauffe garantie d'energy-manager (`water_heater.rule.garantie`) en une phrase ; `None` : pas publiée.
+fn garantie(g: &Value, maintenant: i64) -> Option<String> {
+    let (kwh, n) = (|w: f64| virgule(dixieme(w / 1000.0)), |k: &str| g[k].as_f64());
+    Some(match g["etat"].as_str()? {
+        "desactivee" => "Désactivée".into(),
+        "en_cours" => format!("En cours, jusqu’à {} °C : {} kWh de batterie sur {} au plus", entier(n("consigne_c")?), kwh(g["en_cours"]["batterie_wh"].as_f64()?), kwh(n("budget_wh")?)),
+        "attend" => format!("Aujourd’hui, attend : {}", g["attente"].as_str()?),
+        _ => {
+            let jour = NaiveDate::parse_from_str(g["prochaine"].as_str()?, "%Y-%m-%d").ok()?;
+            let dans = match (jour - horloge::jour(maintenant)).num_days() {
+                0 => "Aujourd’hui",
+                1 => "Demain",
+                _ => JOURS[jour.weekday().num_days_from_monday() as usize],
+            };
+            format!("{dans} dès {} h, sauf chauffe solaire avant", entier(n("debut_h")?))
+        }
+    })
 }
 
 /// « demain 12:30 – 14:00 »
@@ -43,6 +67,8 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     let q = if w["current_temp_c"].is_null() { "absente" } else if vieille || a.muette(Source::EnergyManager) { "perimee" } else { "mesuree" };
     let prochain = a.json("plan").filter(|x| frais(&x["emis_ts"], maintenant)).and_then(|x| plan::chauffe(x).into_iter().find(|c| c.1 * 1000 > maintenant));
     let autre = prochain.filter(|(d, _)| d * 1000 > maintenant).map(|c| moment(c, maintenant));
+    let mut garantie: Value = garantie(&w["rule"]["garantie"], maintenant).into();
+    insecables(&mut garantie);
     let mut raison: Value = w["rule"]["reason"].as_str().filter(|r| !r.trim().is_empty()).map(|r| phrase(r, n("soc_min_pct"), n("irradiance_min_wm2"), autre)).into();
     insecables(&mut raison);
     Some(json!({
@@ -50,6 +76,7 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
         "puissance_w": nombre(&p, ID, "power_w"), "jour_kwh": nombre(&p, ID, "energie_jour_kwh"), "relais_ferme": vrai(&p, ID, "relais"),
         "raison": raison, "repli": !w["rule"]["fallback"].is_null(),
         "soc_min_pct": n("soc_min_pct"), "irradiance_min_wm2": n("irradiance_min_wm2"), "plafond_c": n("temp_max_c"),
+        "garantie": garantie,
         "prochain": prochain.map(|(d, f)| json!({"debut_ts": d * 1000, "fin_ts": f * 1000})),
     }))
 }
@@ -72,8 +99,22 @@ mod tests {
         let c = moment((t + 81_000, t + 86_400), t * 1000);
         assert_eq!((c.as_str(), moment((t + 3600, t + 7200), t * 1000).as_str()), ("demain 12:30 – 14:00", "15:00 – 16:00"));
         assert_eq!(phrase("hors créneau du plan", None, None, Some(c)), "Le plan a choisi un autre moment : demain 12:30 – 14:00.");
-        for r in ["cuve à température cible", "batterie en décharge", "batterie pleine", "conditions OK", "créneau du plan", "réseau connecté", "données manquantes : mode conservé"] {
+        for r in ["cuve à température cible", "batterie en décharge", "batterie pleine", "conditions OK", "créneau du plan", "réseau connecté", "chauffe garantie", "données manquantes : mode conservé"] {
             assert!(!f(r).to_lowercase().contains(r) && f(r).ends_with('.'), "{r} : {}", f(r));
+        }
+    }
+
+    #[test]
+    fn chauffe_garantie_en_phrase() {
+        let t = 1_798_887_600_000; // 2 janvier 2027, 12 h (Paris)
+        let g = |x: Value| garantie(&x, t);
+        assert_eq!(g(Value::Null), None, "energy-manager plus ancien");
+        assert_eq!(g(json!({"etat": "desactivee"})).unwrap(), "Désactivée");
+        assert_eq!(g(json!({"etat": "attend", "attente": "batterie sous 55 %"})).unwrap(), "Aujourd’hui, attend : batterie sous 55 %");
+        let en_cours = json!({"etat": "en_cours", "consigne_c": 45.0, "budget_wh": 3328.0, "en_cours": {"batterie_wh": 1240.0}});
+        assert_eq!(g(en_cours).unwrap(), "En cours, jusqu’à 45 °C : 1,2 kWh de batterie sur 3,3 au plus");
+        for (jour, attendu) in [("2027-01-02", "Aujourd’hui"), ("2027-01-03", "Demain"), ("2027-01-04", "Lundi"), ("2027-01-08", "Vendredi")] {
+            assert_eq!(g(json!({"etat": "prevue", "prochaine": jour, "debut_h": 12})).unwrap(), format!("{attendu} dès 12 h, sauf chauffe solaire avant"));
         }
     }
 

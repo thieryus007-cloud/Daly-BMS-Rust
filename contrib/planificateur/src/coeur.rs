@@ -29,6 +29,23 @@ pub struct Chauffe {
     pub apprise: bool,
 }
 
+/// Énergie (kWh) à partir de laquelle un jour compte comme un jour de vraie chauffe ; en dessous,
+/// la cuve n'a pas été chauffée (veille du LG, chauffe interrompue). Comme `CHAUFFE_VRAIE_WH`
+/// d'energy-manager.
+const CHAUFFE_VRAIE_KWH: f64 = 2.0;
+/// Besoin tant qu'aucune vraie chauffe n'a été mesurée (kWh) : 200 L de 15 à 40 °C environ.
+const CHAUFFE_DEFAUT_KWH: f64 = 3.5;
+
+/// Énergie d'une vraie chauffe (kWh) : médiane des jours où il y en a eu une, sinon celle apprise
+/// auparavant, sinon la valeur par défaut. Un jour sans chauffe ne dit rien du besoin : le compter
+/// apprendrait un besoin presque nul après quelques jours sombres, et le plan n'autoriserait plus
+/// de chauffe suffisante, même batterie pleine.
+fn besoin_chauffe(jours: impl Iterator<Item = f64>, avant_kwh: f64) -> f64 {
+    mediane(&mut jours.filter(|e| *e >= CHAUFFE_VRAIE_KWH).collect::<Vec<_>>())
+        .or((avant_kwh >= CHAUFFE_VRAIE_KWH).then_some(avant_kwh))
+        .unwrap_or(CHAUFFE_DEFAUT_KWH)
+}
+
 /// Ce que le recalage produit ; gardé dans l'état pour survivre à un redémarrage.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Apprentissage {
@@ -456,6 +473,7 @@ impl Coeur {
         Ok(())
     }
 
+    /// Puissance et besoin par jour du chauffe-eau, appris sur la période.
     fn apprendre_chauffe<Tz: TimeZone>(&self, tz: &Tz, debut: i64, fin: i64) -> anyhow::Result<Chauffe> {
         let p = &self.cfg.plan;
         if p.chauffe_eau.is_empty() {
@@ -473,12 +491,16 @@ impl Coeur {
             e.0 += v * 0.25 / 1000.0;
             e.1 += 1;
         }
-        let energie = if p.chauffe_energie_kwh > 0.0 {
-            Some(p.chauffe_energie_kwh)
-        } else {
-            mediane(&mut jours.values().filter(|(_, n)| *n >= 92).map(|(e, _)| *e).collect::<Vec<_>>())
+        let avant = &self.appris.chauffe;
+        // Aucune chauffe sur la période : puissance apprise auparavant.
+        let Some(puissance) = puissance.or((avant.puissance_w > 0.0).then_some(avant.puissance_w)) else {
+            return Ok(Chauffe::default());
         };
-        let (Some(puissance), Some(energie)) = (puissance, energie) else { return Ok(Chauffe::default()) };
+        let energie = if p.chauffe_energie_kwh > 0.0 {
+            p.chauffe_energie_kwh
+        } else {
+            besoin_chauffe(jours.values().filter(|(_, n)| *n >= 92).map(|(e, _)| *e), avant.energie_kwh)
+        };
         let quarts = (energie * 1000.0 / (puissance * 0.25)).round().clamp(0.0, 40.0) as usize;
         Ok(Chauffe {
             puissance_w: puissance,
@@ -1180,6 +1202,32 @@ mod tests {
             c.stocker_reels(id, v).unwrap();
         }
         c.stocker_meteo(&meteo, debut).unwrap();
+    }
+
+    #[test]
+    fn jours_sombres_sans_effet_sur_le_besoin_appris() {
+        // Relevé du 20/12 au 01/01 (kWh par jour) : la médiane de tous les jours valait 0,3 kWh, soit
+        // un seul quart d'heure de chauffe par jour dans le plan.
+        let jours = [0.2, 0.9, 3.6, 3.2, 2.3, 4.7, 0.1, 0.3, 0.1, 0.0, 0.3, 0.3, 0.0];
+        assert_eq!(besoin_chauffe(jours.into_iter(), 0.32), 3.6);
+        // Plus aucune vraie chauffe sur la période : besoin appris gardé, sinon celui par défaut.
+        assert_eq!(besoin_chauffe([0.1, 0.3].into_iter(), 3.4), 3.4);
+        assert_eq!(besoin_chauffe([0.1, 0.3].into_iter(), 0.32), CHAUFFE_DEFAUT_KWH);
+
+        // Chaîne complète : trois jours de chauffe de 4 kWh, puis dix-sept jours sans chauffe.
+        let tz = chrono::Utc;
+        let debut = 1_797_984_000 - 3 * 86_400;
+        let mut c = Coeur::new(config(), Stockage::memoire().unwrap(), debut);
+        remplir(&mut c, debut, 3);
+        c.recaler(&tz, debut + 3 * 86_400 + 60).unwrap();
+        let appris = c.appris.chauffe.clone();
+        assert_eq!((appris.quarts, appris.puissance_w), (8, 2000.0));
+        let veille: BTreeMap<i64, f64> = (1..=17 * 96).map(|i| (debut + 3 * 86_400 + i * QUART, 12.0)).collect();
+        c.stocker_reels("conso:chauffe-eau", &veille).unwrap();
+        for j in [7, 20] {
+            c.recaler(&tz, debut + j * 86_400 + 60).unwrap();
+            assert_eq!((c.appris.chauffe.quarts, c.appris.chauffe.puissance_w), (8, 2000.0), "{j} jours : {:?}", c.appris.chauffe);
+        }
     }
 
     #[test]

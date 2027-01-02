@@ -2,7 +2,9 @@
 //!
 //! Le programme `chauffe-eau-programme` (bloc `Publication`) publie, retenu et seulement quand ils
 //! changent, les curseurs de sa table sur [`SEUILS_TOPIC`] :
-//! `{soc_min_pct, irradiance_min_wm2, temp_max_c, turbo_soc_enter_pct, turbo_soc_exit_pct}`.
+//! `{soc_min_pct, irradiance_min_wm2, temp_max_c, turbo_soc_enter_pct, turbo_soc_exit_pct}`, et les
+//! réglages de la chauffe garantie ([`super::garantie`]) : `{garantie_jours, garantie_consigne_c,
+//! garantie_batterie_pct, garantie_soc_min_pct}`, facultatifs (absents : ceux du fichier).
 //!
 //! Interrupteur `water_heater.seuils_pilote` (rechargeable à chaud) : `energy-manager` (seuils du
 //! fichier de configuration, défaut) ou `automatismes` : les seuils reçus remplacent ceux du
@@ -26,7 +28,7 @@ use crate::types::MqttIncoming;
 /// Seuils publiés par home-rules, retenus.
 pub const SEUILS_TOPIC: &str = "santuario/em/water_heater/seuils";
 
-/// Les cinq seuils de la règle que le programme règle avec ses curseurs.
+/// Les seuils de la règle et de la chauffe garantie que le programme règle avec ses curseurs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Seuils {
     pub soc_min_pct: f64,
@@ -34,15 +36,27 @@ pub struct Seuils {
     pub temp_max_c: f64,
     pub turbo_soc_enter_pct: f64,
     pub turbo_soc_exit_pct: f64,
+    pub garantie_jours: f64,
+    pub garantie_consigne_c: f64,
+    pub garantie_batterie_pct: f64,
+    pub garantie_soc_min_pct: f64,
 }
 
+/// Les premières clés sont obligatoires, celles de la chauffe garantie facultatives.
+const OBLIGATOIRES: usize = 5;
+
 /// Clé du document et bornes acceptées (incluses).
-const BORNES: [(&str, f64, f64); 5] = [
+const BORNES: [(&str, f64, f64); 9] = [
     ("soc_min_pct", 0.0, 100.0),
     ("irradiance_min_wm2", 0.0, 1500.0),
     ("temp_max_c", 30.0, 80.0),
     ("turbo_soc_enter_pct", 0.0, 100.0),
     ("turbo_soc_exit_pct", 0.0, 100.0),
+    ("garantie_jours", 0.0, 30.0),
+    // Plage de consigne du LG.
+    ("garantie_consigne_c", 35.0, 60.0),
+    ("garantie_batterie_pct", 0.0, 20.0),
+    ("garantie_soc_min_pct", 20.0, 100.0),
 ];
 
 impl Seuils {
@@ -53,7 +67,41 @@ impl Seuils {
             temp_max_c: cfg.temp_max_c,
             turbo_soc_enter_pct: cfg.turbo_soc_enter_pct,
             turbo_soc_exit_pct: cfg.turbo_soc_exit_pct,
+            garantie_jours: cfg.garantie_jours,
+            garantie_consigne_c: cfg.garantie_consigne_c,
+            garantie_batterie_pct: cfg.garantie_batterie_pct,
+            garantie_soc_min_pct: cfg.garantie_soc_min_pct,
         }
+    }
+
+    fn valeurs(&self) -> [f64; 9] {
+        [
+            self.soc_min_pct,
+            self.irradiance_min_wm2,
+            self.temp_max_c,
+            self.turbo_soc_enter_pct,
+            self.turbo_soc_exit_pct,
+            self.garantie_jours,
+            self.garantie_consigne_c,
+            self.garantie_batterie_pct,
+            self.garantie_soc_min_pct,
+        ]
+    }
+
+    /// Chaque valeur dans ses bornes, et `turbo_soc_exit_pct` ≤ `turbo_soc_enter_pct`.
+    pub fn verifier(&self) -> Result<(), String> {
+        for ((k, min, max), n) in BORNES.iter().zip(self.valeurs()) {
+            if !(*min..=*max).contains(&n) {
+                return Err(format!("{k} = {n} hors bornes [{min}, {max}]"));
+            }
+        }
+        if self.turbo_soc_exit_pct > self.turbo_soc_enter_pct {
+            return Err(format!(
+                "turbo_soc_exit_pct ({}) doit être ≤ turbo_soc_enter_pct ({})",
+                self.turbo_soc_exit_pct, self.turbo_soc_enter_pct
+            ));
+        }
+        Ok(())
     }
 
     pub fn appliquer(&self, cfg: &mut WaterHeaterConfig) {
@@ -62,32 +110,45 @@ impl Seuils {
         cfg.temp_max_c = self.temp_max_c;
         cfg.turbo_soc_enter_pct = self.turbo_soc_enter_pct;
         cfg.turbo_soc_exit_pct = self.turbo_soc_exit_pct;
+        cfg.garantie_jours = self.garantie_jours;
+        cfg.garantie_consigne_c = self.garantie_consigne_c;
+        cfg.garantie_batterie_pct = self.garantie_batterie_pct;
+        cfg.garantie_soc_min_pct = self.garantie_soc_min_pct;
     }
 
-    /// Texte pour le journal : `SOC 90 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %`.
+    /// Texte pour le journal : `SOC 90 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %,
+    /// garantie 2 j à 45 °C (5 % de batterie, plancher 50 %)`.
     pub fn texte(&self) -> String {
         format!(
-            "SOC {} %, irradiance {} W/m², cuve {} °C, TURBO {} / {} %",
-            self.soc_min_pct, self.irradiance_min_wm2, self.temp_max_c, self.turbo_soc_enter_pct, self.turbo_soc_exit_pct
+            "SOC {} %, irradiance {} W/m², cuve {} °C, TURBO {} / {} %, garantie {} j à {} °C ({} % de batterie, plancher {} %)",
+            self.soc_min_pct,
+            self.irradiance_min_wm2,
+            self.temp_max_c,
+            self.turbo_soc_enter_pct,
+            self.turbo_soc_exit_pct,
+            self.garantie_jours,
+            self.garantie_consigne_c,
+            self.garantie_batterie_pct,
+            self.garantie_soc_min_pct
         )
     }
 }
 
-/// Seuils tirés d'un message. Strict : un objet avec exactement les cinq clés, chacune un nombre
-/// dans ses bornes, et `turbo_soc_exit_pct` ≤ `turbo_soc_enter_pct` (comme la configuration).
-pub fn parse(payload: &[u8]) -> Result<Seuils, String> {
+/// Seuils tirés d'un message. Strict : un objet avec les cinq clés de la règle, et au besoin celles
+/// de la chauffe garantie (absentes : valeurs de `fichier`), chacune un nombre dans ses bornes, et
+/// `turbo_soc_exit_pct` ≤ `turbo_soc_enter_pct` (comme la configuration).
+pub fn parse(payload: &[u8], fichier: &Seuils) -> Result<Seuils, String> {
     let v: serde_json::Value = serde_json::from_slice(payload).map_err(|e| format!("JSON illisible : {e}"))?;
     let o = v.as_object().ok_or("document attendu : un objet")?;
     if let Some(k) = o.keys().find(|k| !BORNES.iter().any(|(c, _, _)| c == k)) {
         return Err(format!("clé inattendue : {k}"));
     }
-    let mut x = [0.0; 5];
-    for (i, (k, min, max)) in BORNES.iter().enumerate() {
-        let n = o.get(*k).and_then(|n| n.as_f64()).ok_or_else(|| format!("{k} absent ou pas un nombre"))?;
-        if !(*min..=*max).contains(&n) {
-            return Err(format!("{k} = {n} hors bornes [{min}, {max}]"));
+    let mut x = fichier.valeurs();
+    for (i, (k, _, _)) in BORNES.iter().enumerate() {
+        if i >= OBLIGATOIRES && !o.contains_key(*k) {
+            continue;
         }
-        x[i] = n;
+        x[i] = o.get(*k).and_then(|n| n.as_f64()).ok_or_else(|| format!("{k} absent ou pas un nombre"))?;
     }
     let s = Seuils {
         soc_min_pct: x[0],
@@ -95,13 +156,12 @@ pub fn parse(payload: &[u8]) -> Result<Seuils, String> {
         temp_max_c: x[2],
         turbo_soc_enter_pct: x[3],
         turbo_soc_exit_pct: x[4],
+        garantie_jours: x[5],
+        garantie_consigne_c: x[6],
+        garantie_batterie_pct: x[7],
+        garantie_soc_min_pct: x[8],
     };
-    if s.turbo_soc_exit_pct > s.turbo_soc_enter_pct {
-        return Err(format!(
-            "turbo_soc_exit_pct ({}) doit être ≤ turbo_soc_enter_pct ({})",
-            s.turbo_soc_exit_pct, s.turbo_soc_enter_pct
-        ));
-    }
+    s.verifier()?;
     Ok(s)
 }
 
@@ -180,7 +240,7 @@ pub async fn task(
             e.refus = None;
             info!("Water heater: seuils de home-rules effacés");
         } else {
-            match parse(&msg.payload) {
+            match parse(&msg.payload, &e.fichier) {
                 Ok(s) => {
                     if e.recus.map(|(r, _)| r) != Some(s) {
                         info!("Water heater: seuils de home-rules reçus : {}", s.texte());
@@ -214,10 +274,19 @@ mod tests {
 
     #[test]
     fn document_strict() {
-        let s = parse(DOC.as_bytes()).unwrap();
-        assert_eq!(s, Seuils { soc_min_pct: 90.0, irradiance_min_wm2: 200.0, temp_max_c: 60.0, turbo_soc_enter_pct: 95.0, turbo_soc_exit_pct: 92.0 });
-        assert_eq!(s.texte(), "SOC 90 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %");
-        let refus = |t: &str| parse(t.as_bytes()).unwrap_err();
+        let fichier = Seuils { garantie_batterie_pct: 4.0, ..Seuils::de(&WaterHeaterConfig::default()) };
+        let s = parse(DOC.as_bytes(), &fichier).unwrap();
+        let cinq = Seuils { soc_min_pct: 90.0, irradiance_min_wm2: 200.0, temp_max_c: 60.0, turbo_soc_enter_pct: 95.0, turbo_soc_exit_pct: 92.0, ..fichier };
+        assert_eq!(s, cinq, "sans réglage de la garantie : ceux du fichier");
+        assert_eq!(s.texte(), "SOC 90 %, irradiance 200 W/m², cuve 60 °C, TURBO 95 / 92 %, garantie 2 j à 45 °C (4 % de batterie, plancher 50 %)");
+        let garantie = DOC.replace('}', r#","garantie_jours":3,"garantie_consigne_c":40,"garantie_batterie_pct":6,"garantie_soc_min_pct":55}"#);
+        assert_eq!(
+            parse(garantie.as_bytes(), &fichier).unwrap(),
+            Seuils { garantie_jours: 3.0, garantie_consigne_c: 40.0, garantie_batterie_pct: 6.0, garantie_soc_min_pct: 55.0, ..cinq }
+        );
+        let refus = |t: &str| parse(t.as_bytes(), &fichier).unwrap_err();
+        assert_eq!(refus(&garantie.replace(":40", ":70")), "garantie_consigne_c = 70 hors bornes [35, 60]");
+        assert_eq!(refus(&garantie.replace(":6,\"garantie_soc", ":\"x\",\"garantie_soc")), "garantie_batterie_pct absent ou pas un nombre");
         assert!(refus("pas du json").starts_with("JSON illisible"));
         assert_eq!(refus("[1]"), "document attendu : un objet");
         assert_eq!(refus(&DOC.replace("}", r#","automatisme":"x"}"#)), "clé inattendue : automatisme");
@@ -229,7 +298,7 @@ mod tests {
             refus(&DOC.replace(":92", ":96")),
             "turbo_soc_exit_pct (96) doit être ≤ turbo_soc_enter_pct (95)"
         );
-        assert!(parse(&DOC.replace("92", "95").into_bytes()).is_ok(), "sortie égale à l'entrée admise");
+        assert!(parse(&DOC.replace("92", "95").into_bytes(), &fichier).is_ok(), "sortie égale à l'entrée admise");
     }
 
     #[test]

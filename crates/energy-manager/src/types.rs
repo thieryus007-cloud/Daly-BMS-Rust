@@ -169,6 +169,8 @@ pub struct EnergyState {
     pub water_heater_temp_max_since: Option<DateTime<Utc>>,
     /// Dernière décision de la règle chauffe-eau (exposée par /api/rules-status).
     pub water_heater_rule: WaterHeaterRuleStatus,
+    /// Suivi de la chauffe garantie reçu du message retenu, repris par la tâche de contrôle.
+    pub water_heater_garantie_retenue: Option<crate::logic::water_heater::garantie::Suivi>,
 
     // --- DEYE relay (Shelly) ---
     pub deye_on: bool,
@@ -217,6 +219,8 @@ pub struct EnergyState {
     // --- Tasmota water heater relay ---
     pub tasmota_wh_on: bool,
     pub tasmota_wh_power_w: Option<f64>,
+    /// Heure de cette mesure de puissance.
+    pub tasmota_wh_last_ts: Option<DateTime<Utc>>,
     pub tasmota_wh_energy_today_kwh: Option<f64>,
 
     // --- ATS switch ---
@@ -355,6 +359,8 @@ pub struct WaterHeaterRuleStatus {
     pub rule_reason: Option<String>,
     /// Dernière décision de home-rules reçue : `mode`, `raison`, `automatisme`, `actif`, `ts`.
     pub hr_decision: Option<serde_json::Value>,
+    /// Chauffe garantie : état, prochaine, budget (`water_heater::garantie::Suivi::statut`).
+    pub garantie: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

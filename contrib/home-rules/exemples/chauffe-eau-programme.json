@@ -4,13 +4,13 @@
       "aa000000-0000-4000-8000-000000000001": {
         "inputs": {
           "entrees": {
-            "value": "objets.batterie.soc_pct, plan.valide, plan.marche, plan.texte, reglage.soc_min, reglage.irradiance_min, reglage.cuve_max, reglage.turbo_entree, reglage.turbo_maintien, reglage.suivre_plan"
+            "value": "objets.batterie.soc_pct, plan.valide, plan.marche, plan.texte, reglage.soc_min, reglage.irradiance_min, reglage.cuve_max, reglage.turbo_entree, reglage.turbo_maintien, reglage.suivre_plan, reglage.garantie_jours, reglage.garantie_consigne, reglage.garantie_batterie, reglage.garantie_plancher"
           },
           "objets": {
             "value": "batterie, multiplus, irradiance, chauffe_eau, mppt"
           },
           "sorties": {
-            "value": "seuils, raison_decision, ecart, reglages_em, seuils_texte, note, mode_voulu, donnees_ok"
+            "value": "seuils, raison_decision, ecart, reglages_em, seuils_texte, note, mode_voulu, donnees_ok, garantie_texte"
           },
           "table": {
             "value": "chauffe-eau-observation"
@@ -464,6 +464,105 @@
           "x": 1450,
           "y": 389
         }
+      },
+      "aa000000-0000-4000-8000-000000000025": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Chauffe garantie tous les (0 : jamais)",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 2,
+              "min": 0,
+              "max": 7,
+              "step": 1,
+              "unit": " jours"
+            }
+          }
+        },
+        "position": {
+          "x": -925,
+          "y": 476
+        }
+      },
+      "aa000000-0000-4000-8000-000000000026": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Chauffe garantie jusqu'à",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 45,
+              "min": 35,
+              "max": 60,
+              "step": 1,
+              "unit": " °C"
+            }
+          }
+        },
+        "position": {
+          "x": -580,
+          "y": 476
+        }
+      },
+      "aa000000-0000-4000-8000-000000000027": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Chauffe garantie : part de batterie",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 5,
+              "min": 0,
+              "max": 10,
+              "step": 1,
+              "unit": " %"
+            }
+          }
+        },
+        "position": {
+          "x": -1229,
+          "y": 600
+        }
+      },
+      "aa000000-0000-4000-8000-000000000028": {
+        "name": "Slider",
+        "lib": "santuario",
+        "label": "Chauffe garantie : batterie jamais sous",
+        "editor": {
+          "widget": {
+            "kind": "Slider",
+            "config": {
+              "value": 50,
+              "min": 20,
+              "max": 90,
+              "step": 5,
+              "unit": " %"
+            }
+          }
+        },
+        "position": {
+          "x": -925,
+          "y": 600
+        }
+      },
+      "aa000000-0000-4000-8000-000000000029": {
+        "name": "Label",
+        "lib": "santuario",
+        "label": "Chauffe garantie",
+        "editor": {
+          "widget": {
+            "kind": "Label",
+            "config": {}
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 516
+        }
       }
     },
     "links": {
@@ -655,6 +754,41 @@
         "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
         "targetBlockPinName": "in",
         "targetBlockUuid": "aa000000-0000-4000-8000-000000000024"
+      },
+      "aa000000-0000-4000-9000-000000000024": {
+        "id": "aa000000-0000-4000-9000-000000000024",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000025",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in10"
+      },
+      "aa000000-0000-4000-9000-000000000025": {
+        "id": "aa000000-0000-4000-9000-000000000025",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000026",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in11"
+      },
+      "aa000000-0000-4000-9000-000000000026": {
+        "id": "aa000000-0000-4000-9000-000000000026",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000027",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in12"
+      },
+      "aa000000-0000-4000-9000-000000000027": {
+        "id": "aa000000-0000-4000-9000-000000000027",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000028",
+        "sourceBlockPinName": "out",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "targetBlockPinName": "in13"
+      },
+      "aa000000-0000-4000-9000-000000000028": {
+        "id": "aa000000-0000-4000-9000-000000000028",
+        "sourceBlockUuid": "aa000000-0000-4000-8000-000000000001",
+        "sourceBlockPinName": "out8",
+        "targetBlockUuid": "aa000000-0000-4000-8000-000000000029",
+        "targetBlockPinName": "in"
       }
     },
     "version": 1
@@ -662,7 +796,7 @@
   "santuario": {
     "id": "chauffe-eau-programme",
     "nom": "Chauffe-eau LG : décision publiée (règle d'energy-manager + plan du planificateur)",
-    "description": "Règle du chauffe-eau d'energy-manager en programme, avec le plan du planificateur : le bloc Plan lit santuario/plan/chauffe-eau (créneau en cours, valide si le plan a moins d'une heure) ; le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager, puis plan : hors créneau, HEAT_PUMP devient VACATION ; TURBO batterie pleine gardé ; plan absent ou trop vieux : seuils seuls), journalise décision, raison, écart avec le mode relu (parité des seuils avec energy-manager) et texte du plan ; le bloc Décision publie la décision (VACATION, HEAT_PUMP, TURBO) et sa raison, retenues, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. energy-manager ne l'applique que si son interrupteur du chauffe-eau est sur « automatismes » et l'automatisme actif ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage, délai entre deux bascules) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance ; à mettre à jour si la table change. Réglages (curseurs et case, valeurs de départ = energy-manager) : SOC minimum, irradiance minimale, cuve chaude, TURBO au-dessus de et tenu jusqu'à, suivre le plan ; affichages : SOC, cuve, irradiance, courbe SOC et cuve, plan, mode publié, raison, écart, note.",
+    "description": "Règle du chauffe-eau d'energy-manager en programme, avec le plan du planificateur : le bloc Plan lit santuario/plan/chauffe-eau (créneau en cours, valide si le plan a moins d'une heure) ; le bloc DecisionTable évalue la table chauffe-eau-observation (mêmes entrées et seuils qu'energy-manager, puis plan : hors créneau, HEAT_PUMP devient VACATION ; TURBO batterie pleine gardé ; plan absent ou trop vieux : seuils seuls), journalise décision, raison, écart avec le mode relu (parité des seuils avec energy-manager) et texte du plan ; le bloc Décision publie la décision (VACATION, HEAT_PUMP, TURBO) et sa raison, retenues, sur <préfixe>/decision/lg:chauffe-eau à chaque changement et toutes les 60 s, avec l'état de l'automatisme. energy-manager ne l'applique que si son interrupteur du chauffe-eau est sur « automatismes » et l'automatisme actif ; garde-fous (coupure rapide, verrou de 30 min, grâce au démarrage, délai entre deux bascules) toujours chez energy-manager. « version » = identifiant de version de chauffe-eau-observation sur l'instance ; à mettre à jour si la table change. Réglages (curseurs et case, valeurs de départ = energy-manager) : SOC minimum, irradiance minimale, cuve chaude, TURBO au-dessus de et tenu jusqu'à, suivre le plan, chauffe garantie (tous les N jours, température, part de batterie, plancher de la batterie : publiés avec les seuils, appliqués par energy-manager) ; affichages : SOC, cuve, irradiance, courbe SOC et cuve, plan, mode publié, raison, écart, note.",
     "etat": "observation",
     "objets": {
       "batterie": "victron:smartshunt",

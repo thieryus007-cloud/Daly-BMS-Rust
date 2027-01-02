@@ -68,6 +68,7 @@ async fn run(
                 if let Some(e) = sensor.energy {
                     let mut s = state.write().await;
                     s.tasmota_wh_power_w         = e.power;
+                    s.tasmota_wh_last_ts         = Some(chrono::Utc::now());
                     s.tasmota_wh_energy_today_kwh = e.today;
                     bus.emit_live(LiveEvent::new("tasmota_wh_energy", serde_json::json!({
                         "power_w": e.power,

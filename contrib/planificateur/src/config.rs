@@ -182,7 +182,7 @@ pub struct Plan {
     pub chauffe_eau: String,
     /// Puissance de chauffe (W) ; 0 : apprise sur l'historique.
     pub chauffe_puissance_w: f64,
-    /// Énergie de chauffe par jour (kWh) ; 0 : médiane des derniers jours.
+    /// Énergie d'une chauffe (kWh) ; 0 : médiane des derniers jours de vraie chauffe.
     pub chauffe_energie_kwh: f64,
     /// Fenêtre de chauffe permise, heures locales [debut, echeance[.
     pub chauffe_debut_h: u32,

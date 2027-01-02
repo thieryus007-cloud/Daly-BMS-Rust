@@ -217,6 +217,9 @@ fn spawn_persist_watcher(
                 crate::mqtt::topics::publish::COMPTEURS_BATTERIE => {
                     persist::batterie::on_retained_compteurs(msg.payload_str(), &state).await;
                 }
+                logic::water_heater::garantie::SUIVI_TOPIC => {
+                    logic::water_heater::garantie::on_retained(msg.payload_str(), &state).await;
+                }
                 _ => {}
             }
         }

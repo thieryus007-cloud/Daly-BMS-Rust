@@ -1,6 +1,7 @@
 //crates/energy-manager/src/logic/water_heater/mod.rs
 
 pub mod decision;
+pub mod garantie;
 mod rules;
 pub mod seuils;
 use chrono::{DateTime, Utc};
@@ -134,6 +135,9 @@ pub(crate) const MAX_TARGET_RESENDS: u32 = 3;
 /// Le cycle de 5 min ne juge la consigne qu'à partir de ce délai après un envoi de mode
 /// (le temps de l'envoi différé de la consigne et de sa relecture).
 const TARGET_SETTLE_SECS: i64 = 60;
+/// Chauffe garantie : LG encore relu en veille passé ce délai après le démarrage, il a été arrêté à
+/// la main (le cloud ThinQ relit le nouveau mode en quelques secondes).
+const GARANTIE_RELUE_SECS: i64 = 240;
 
 /// Production solaire bridée batterie pleine, sur les MPPT aux mesures fraîches.
 fn production_curtailed_now(s: &EnergyState, now: DateTime<Utc>, full_soc_pct: f64) -> bool {
@@ -528,6 +532,66 @@ async fn fast_discharge_cut(
     }
 }
 
+/// Mesures du moment pour la chauffe garantie.
+fn contexte_garantie(s: &EnergyState, lock: DischargeLock) -> garantie::Contexte {
+    garantie::Contexte {
+        soc_pct: s.soc_pct,
+        reseau: s.ac_ignore == Some(0),
+        cuve_c: s.water_heater_temp_c,
+        verrou: lock.is_some(),
+    }
+}
+
+/// Suivi de la chauffe garantie (toutes les 30 s, avant la coupure rapide) : énergies comptées,
+/// chauffe arrêtée dès que la consigne, la part de batterie ou un plancher est atteint, suivi
+/// retenu publié. `true` : une chauffe garantie est en cours, ses limites remplacent la coupure
+/// rapide ([`garantie`]).
+async fn suivre_garantie(
+    wh_cfg: &Arc<RwLock<WaterHeaterConfig>>,
+    lg: &Arc<LgThinqClient>,
+    bus: &AppBus,
+    state: &Arc<RwLock<EnergyState>>,
+    window: &Arc<Mutex<PowerWindow>>,
+    g: &mut garantie::Garantie,
+    last_change: &mut Option<DateTime<Utc>>,
+    lock: DischargeLock,
+    retry_after: &mut Option<DateTime<Utc>>,
+) -> bool {
+    let now = Utc::now();
+    let cfg = wh_cfg.read().await.clone();
+    let r = garantie::Reglages::de(&cfg);
+    let (retenu, lg_w, batterie_w, ctx) = {
+        let s = state.read().await;
+        let retenu = (!g.pret()).then(|| s.water_heater_garantie_retenue.clone()).flatten();
+        (retenu, garantie::puissance_lg(&s, now), fresh_battery_power(&s, now), contexte_garantie(&s, lock))
+    };
+    g.relever(now, retenu, lg_w, batterie_w);
+    let fin = g.suivi.fin(now, &r, &ctx).filter(|_| retry_after.is_none_or(|t| now >= t));
+    if let Some((raison, vraie)) = fin {
+        if apply_mode(lg, bus, state, &cfg, window, WaterHeaterMode::Vacation, now).await {
+            *last_change = Some(now);
+            *retry_after = None;
+            if let Some(b) = g.suivi.terminer(now, &raison, vraie) {
+                info!(
+                    "Water heater: chauffe garantie finie — {raison} ; LG {:.2} kWh, dont batterie {:.2} kWh ; {}",
+                    b.lg_wh / 1000.0,
+                    b.batterie_wh / 1000.0,
+                    if vraie { "compte comme une vraie chauffe" } else { "reportée au lendemain" }
+                );
+            }
+            let mut s = state.write().await;
+            set_decision(&mut s, WaterHeaterMode::Vacation, &format!("{} finie : {raison}", garantie::RAISON), now);
+        } else {
+            *retry_after = Some(now + chrono::Duration::seconds(FAST_GUARD_RETRY_SECS));
+        }
+    }
+    if let Some(m) = g.a_publier(now) {
+        bus.publish(MqttOutgoing::raw(garantie::SUIVI_TOPIC, m, true)).await;
+    }
+    state.write().await.water_heater_rule.garantie = Some(g.suivi.statut(now, &r, g.attente.as_deref()));
+    g.suivi.en_cours.is_some()
+}
+
 async fn control_task(
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
     lg: Arc<LgThinqClient>,
@@ -549,6 +613,7 @@ async fn control_task(
     let mut lock: DischargeLock = None;
     let mut start_grace_until: Option<DateTime<Utc>> = None;
     let mut guard_retry_after: Option<DateTime<Utc>> = None;
+    let mut garantie_etat = garantie::Garantie::default();
 
     info!("Water heater control task started (5min interval, coupure rapide batterie toutes les {FAST_GUARD_SECS}s)");
 
@@ -556,6 +621,13 @@ async fn control_task(
         tokio::select! {
             _ = ticker.tick() => {}
             _ = guard.tick() => {
+                let en_garantie = suivre_garantie(
+                    &wh_cfg, &lg, &bus, &state, &window,
+                    &mut garantie_etat, &mut last_change, lock, &mut guard_retry_after,
+                ).await;
+                if en_garantie {
+                    continue;
+                }
                 fast_discharge_cut(
                     &wh_cfg, &lg, &bus, &state, &window,
                     &mut last_change, &mut lock, &mut start_grace_until, &mut guard_retry_after,
@@ -741,6 +813,29 @@ async fn control_task(
             Err(_) => (rule_target, rule_reason.to_string(), "energy-manager"),
         };
         let fallback = choix.as_ref().err().cloned().flatten();
+        // Chauffe garantie : seulement quand la règle laisse le LG en veille. Commencée, elle va
+        // jusqu'à sa propre fin (`suivre_garantie`) ; LG remis en veille à la main : elle s'arrête.
+        let reglages = garantie::Reglages::de(&cfg);
+        let arretee = lg_snapshot.as_ref().is_some_and(|s| s.mode == WaterHeaterMode::Vacation)
+            && garantie_etat.suivi.en_cours.as_ref().is_some_and(|c| (now - c.debut).num_seconds() >= GARANTIE_RELUE_SECS);
+        if arretee {
+            warn!("Water heater: chauffe garantie arrêtée à la main (LG relu en veille), reportée au lendemain");
+            garantie_etat.suivi.terminer(now, "arrêtée à la main", false);
+        }
+        let en_veille = target_mode == WaterHeaterMode::Vacation && actual_mode == WaterHeaterMode::Vacation;
+        let demarre = if en_veille && garantie_etat.pret() {
+            let ctx = contexte_garantie(&*state.read().await, lock);
+            garantie_etat.suivi.a_demarrer(now, &reglages, &ctx)
+        } else {
+            Err(None)
+        };
+        garantie_etat.attente = demarre.as_ref().err().cloned().flatten();
+        let garantie_active = garantie_etat.suivi.en_cours.is_some() || demarre.is_ok();
+        let (target_mode, reason) = if garantie_active {
+            (WaterHeaterMode::HeatPump, garantie::RAISON.to_string())
+        } else {
+            (target_mode, reason)
+        };
         if last_source != Some((cfg.pilote, source)) {
             match (&choix, &fallback) {
                 (Ok(d), _) => info!(
@@ -762,6 +857,7 @@ async fn control_task(
             lock.map(|(m, _)| m),
             fallback.as_deref(),
             (seuils::Seuils::de(&cfg), source_seuils),
+            &garantie_etat.suivi.texte(now, &reglages, garantie_etat.attente.as_deref()),
         );
         if last_etat.as_deref() != Some(etat.as_str()) {
             bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;
@@ -778,6 +874,7 @@ async fn control_task(
             s.water_heater_rule.hr_decision = recue;
             s.water_heater_rule.battery_cycle_avg_w = Some(battery_avg_w);
             s.water_heater_rule.production_curtailed = curtailed;
+            s.water_heater_rule.garantie = Some(garantie_etat.suivi.statut(now, &reglages, garantie_etat.attente.as_deref()));
             set_lock_status(&mut s, lock);
         }
         // Démoté info!→debug! (2026-06) : la décision est ré-évaluée à chaque tick
@@ -817,7 +914,12 @@ async fn control_task(
             target_mode, reason, source, actual_mode, soc, grid_connected, irradiance_low, battery_avg_w, curtailed, battery_full, lock
         );
 
-        if !apply_mode(&lg, &bus, &state, &cfg, &window, target_mode, now).await {
+        // Chauffe garantie : sa propre consigne, pas celle de la règle solaire.
+        let mut envoi = cfg.clone();
+        if garantie_active {
+            envoi.heat_pump_target_c = reglages.consigne_c;
+        }
+        if !apply_mode(&lg, &bus, &state, &envoi, &window, target_mode, now).await {
             consecutive_fails += 1;
             if consecutive_fails >= 3 {
                 warn!(
@@ -830,6 +932,17 @@ async fn control_task(
 
         consecutive_fails = 0;
         last_change = Some(now);
+        if garantie_active {
+            if garantie_etat.suivi.en_cours.is_none() {
+                garantie_etat.suivi.demarrer(now);
+                info!(
+                    "Water heater: chauffe garantie démarrée — dernière vraie chauffe {:?}, consigne {:.0} °C, \
+                     au plus {:.1} kWh de batterie, plancher {:.0} %",
+                    garantie_etat.suivi.derniere, reglages.consigne_c, reglages.budget_wh() / 1000.0, reglages.soc_min_pct
+                );
+            }
+            continue;
+        }
 
         // Démarrage (mode qui consomme plus) : tolérance de démarrage, bornée par
         // start_grace_max_wh (coupure rapide). Toute descente la referme.

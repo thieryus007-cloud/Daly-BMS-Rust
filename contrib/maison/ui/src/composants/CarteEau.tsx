@@ -30,7 +30,7 @@ export function EtatEau() {
         {vieille && <div className="petit att">Température lue {age(e.lu_ts, maintenant)}.</div>}
       </div>
       <div className="suite col" style={{ gap: 12 }}>
-        <Paires liste={[['Prochain créneau', creneauEau(e.prochain, maintenant)], ['Batterie minimum pour chauffer', pourcent(e.soc_min_pct)], ['Au plus chaud cette semaine', max ? `${consigne(max[1])}, ${heure(max[0], maintenant)}` : ABSENT]]} />
+        <Paires liste={[['Prochain créneau', creneauEau(e.prochain, maintenant)], ...(e.garantie ? [['Chauffe garantie', e.garantie] as [string, string]] : []), ['Batterie minimum pour chauffer', pourcent(e.soc_min_pct)], ['Au plus chaud cette semaine', max ? `${consigne(max[1])}, ${heure(max[0], maintenant)}` : ABSENT]]} />
         <div className="actions" style={{ marginTop: 0 }}><Lien className="btn" vers={vers('chauffe-eau-programme', 'reglages')}>Régler</Lien></div>
       </div>
     </div>
