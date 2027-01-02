@@ -19,6 +19,10 @@ energy-manager).
 L'enceinte (`musique:enceinte`, service `contrib/musique`) se commande comme un objet ; modèles
 `exemples/modele-musique-*.json`, sans déclencheur (docs/PLAN-musique.md § 13).
 
+Le chauffe-eau (`lg:chauffe-eau`) prend un mode pour une durée : actions `Turbo`, `Pompe à chaleur`, `Arrêt`
+(valeur : heures) et `Auto` (retour à la logique), tenues par energy-manager (docs/app-energy-manager.md,
+« Mode manuel ») ; boutons dans `exemples/chauffe-eau-programme.json`.
+
 - Plan : [docs/PLAN-moteur-regles-maison.md](../../docs/PLAN-moteur-regles-maison.md)
 - État, contrat des graphes, API, reprise : [docs/TRANSITION-home-rules.md](../../docs/TRANSITION-home-rules.md)
 - Exemples avec leurs cas de test : `exemples/`

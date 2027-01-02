@@ -171,6 +171,10 @@ pub struct EnergyState {
     pub water_heater_rule: WaterHeaterRuleStatus,
     /// Suivi de la chauffe garantie reçu du message retenu, repris par la tâche de contrôle.
     pub water_heater_garantie_retenue: Option<crate::logic::water_heater::garantie::Suivi>,
+    /// Mode manuel en cours (`water_heater::manuel`)…
+    pub water_heater_manuel: Option<crate::logic::water_heater::manuel::Manuel>,
+    /// …et message retenu déjà repris, ou remplacé par une demande.
+    pub water_heater_manuel_repris: bool,
 
     // --- DEYE relay (Shelly) ---
     pub deye_on: bool,
@@ -361,6 +365,8 @@ pub struct WaterHeaterRuleStatus {
     pub hr_decision: Option<serde_json::Value>,
     /// Chauffe garantie : état, prochaine, budget (`water_heater::garantie::Suivi::statut`).
     pub garantie: Option<serde_json::Value>,
+    /// Mode manuel en cours : `mode`, `depuis`, `jusqua`, `par` (`water_heater::manuel`).
+    pub manuel: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

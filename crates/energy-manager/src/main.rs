@@ -134,8 +134,9 @@ async fn main() -> anyhow::Result<()> {
     let srv_ta_cfg   = ta_cfg.clone();
     let srv_seuils   = seuils.clone();
     let srv_deye     = deye_reglages.clone();
+    let srv_bus      = bus.clone();
     supervise::spawn_critical(async move {
-        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg, srv_seuils, srv_deye).await;
+        live_ws::server::serve(&bind, live_tx, srv_state, srv_lg, srv_wh_cfg, srv_ta_cfg, srv_seuils, srv_deye, srv_bus).await;
     });
 
     // --- Module monitoring Pi5 (métriques système + tokio).
@@ -219,6 +220,9 @@ fn spawn_persist_watcher(
                 }
                 logic::water_heater::garantie::SUIVI_TOPIC => {
                     logic::water_heater::garantie::on_retained(msg.payload_str(), &state).await;
+                }
+                logic::water_heater::manuel::TOPIC => {
+                    logic::water_heater::manuel::on_retained(msg.payload_str(), &state).await;
                 }
                 _ => {}
             }

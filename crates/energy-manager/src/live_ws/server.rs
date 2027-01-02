@@ -4,6 +4,7 @@
 ///   GET  /live                       — WebSocket live event stream
 ///   GET  /health                     — health check
 ///   GET  /api/water-heater           — current water heater state (JSON)
+///   POST /api/v1/em/water_heater/manuel — mode manuel pour une durée {"mode":"TURBO","duree_min":120}, {"mode":"AUTO"} pour finir
 ///   POST /api/water-heater/mode      — set mode ("HEAT_PUMP" | "VACATION" | "TURBO")
 ///   GET  /api/rules-status           — aggregated decision status for monitor.html
 ///   POST /api/v1/em/rules/reload     — recharge à chaud les seuils {"name":"water_heater"}
@@ -28,7 +29,8 @@ use tracing::info;
 use crate::config::{DeyeConfig, ToshibaAcConfig, WaterHeaterConfig};
 use crate::logic::deye_command::reglages as deye_reglages;
 use crate::http_clients::lg_thinq::LgThinqClient;
-use crate::logic::water_heater::seuils;
+use crate::bus::AppBus;
+use crate::logic::water_heater::{manuel, seuils};
 use crate::types::{EnergyState, LiveEvent, WaterHeaterMode, WaterHeaterRuleStatus};
 use chrono::{DateTime, Utc};
 
@@ -43,6 +45,7 @@ struct ServerState {
     seuils:      seuils::Partage,
     /// Réglages de la coupure DEYE (phase 9.4).
     deye:        deye_reglages::Partage,
+    bus:         AppBus,
 }
 
 pub async fn serve(
@@ -54,8 +57,9 @@ pub async fn serve(
     ta_cfg: Arc<RwLock<ToshibaAcConfig>>,
     seuils: seuils::Partage,
     deye: deye_reglages::Partage,
+    bus: AppBus,
 ) {
-    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils, deye };
+    let srv = ServerState { tx: live_tx, state, lg, wh_cfg, ta_cfg, seuils, deye, bus };
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -67,6 +71,7 @@ pub async fn serve(
         .route("/health",                       get(health_handler))
         .route("/api/water-heater",             get(wh_status_handler))
         .route("/api/water-heater/mode",        post(wh_set_mode_handler))
+        .route("/api/v1/em/water_heater/manuel", post(wh_manuel_handler))
         .route("/api/rules-status",             get(rules_status_handler))
         .route("/api/v1/em/rules/reload",       post(rules_reload_handler))
         .with_state(srv)
@@ -131,6 +136,26 @@ async fn wh_set_mode_handler(
         s.water_heater_mode = mode;
     }
     (StatusCode::OK, "ok").into_response()
+}
+
+/// Mode manuel pour une durée, ou retour à la logique (`AUTO`) ; appliqué par la tâche de contrôle,
+/// réveillée aussitôt.
+async fn wh_manuel_handler(State(srv): State<ServerState>, Json(d): Json<manuel::Demande>) -> Response {
+    if srv.lg.is_none() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "LG ThinQ not configured").into_response();
+    }
+    let nouveau = match d.lire(Utc::now()) {
+        Ok(n) => n,
+        Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, e).into_response(),
+    };
+    let par = d.par.as_deref().unwrap_or("?");
+    match &nouveau {
+        Some(m) => info!("Water heater: mode manuel demandé ({par}) — {}", m.texte()),
+        None => info!("Water heater: retour à la logique demandé ({par})"),
+    }
+    let statut = nouveau.as_ref().map(manuel::Manuel::statut);
+    manuel::changer(nouveau, &srv.bus, &srv.state).await;
+    Json(serde_json::json!({ "manuel": statut })).into_response()
 }
 
 // ---------------------------------------------------------------------------

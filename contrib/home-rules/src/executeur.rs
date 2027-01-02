@@ -15,6 +15,7 @@ pub struct Executeur {
     passerelle: String,
     musique: String,
     daly: String,
+    energy_manager: String,
     telegram: Option<SecretTelegram>,
 }
 
@@ -40,6 +41,7 @@ impl Executeur {
             http: reqwest::Client::builder().timeout(Duration::from_secs(8)).build()?,
             passerelle: config.matter.passerelle.trim_end_matches('/').to_string(),
             musique: config.socle.musique.trim_end_matches('/').to_string(),
+            energy_manager: config.socle.energy_manager.trim_end_matches('/').to_string(),
             daly: config.socle.historique.trim_end_matches('/').to_string(),
             telegram,
         })
@@ -61,6 +63,22 @@ impl Executeur {
             }),
             _ => return Err(format!("action « {action} » inconnue")),
         })
+    }
+
+    /// Corps de `POST /api/v1/em/water_heater/manuel` : `action` = le mode, en clair ou en code ;
+    /// `valeur` = la durée en heures (un quart d'heure à 24 h), inutile pour le retour à la logique.
+    pub fn corps_chauffe_eau(action: &str, valeur: &Value) -> Result<Value, String> {
+        let mode = match action.trim().to_lowercase().as_str() {
+            "turbo" => "TURBO",
+            "heat_pump" | "pompe à chaleur" => "HEAT_PUMP",
+            "vacation" | "arrêt" => "VACATION",
+            "auto" => return Ok(json!({ "mode": "AUTO", "par": "Logic-Mesh" })),
+            _ => return Err(format!("chauffe-eau : mode « {action} » inconnu (Turbo, Pompe à chaleur, Arrêt ou Auto)")),
+        };
+        match valeur.as_f64() {
+            Some(h) if (0.25..=24.0).contains(&h) => Ok(json!({ "mode": mode, "duree_min": (h * 60.0).round(), "par": "Logic-Mesh" })),
+            _ => Err("chauffe-eau : durée en heures attendue (0,25 à 24)".into()),
+        }
     }
 
     /// Chemins de daly-bms-server pour un départ : le disjoncteur, ou les voies du Shelly
@@ -99,6 +117,12 @@ impl Executeur {
                 verifier_reponse("daly-bms-server", r).await?;
             }
             return Ok(());
+        }
+        if crate::objets::est_chauffe_eau(objet) {
+            let url = format!("{}/api/v1/em/water_heater/manuel", self.energy_manager);
+            let corps = Self::corps_chauffe_eau(action, valeur)?;
+            let r = self.http.post(url).json(&corps).send().await.map_err(|e| format!("energy-manager : {e}"))?;
+            return verifier_reponse("energy-manager", r).await;
         }
         if crate::objets::est_depart(objet) {
             for chemin in Self::chemins_depart(objet, valeur)? {
@@ -159,6 +183,18 @@ mod tests {
             json!({"action": "color", "hue": 120, "saturation": 80})
         );
         assert!(Executeur::corps_matter("ouvrir", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn mode_manuel_du_chauffe_eau() {
+        let c = |a: &str, v: Value| Executeur::corps_chauffe_eau(a, &v);
+        assert_eq!(c("Turbo", json!(2)).unwrap(), json!({"mode": "TURBO", "duree_min": 120.0, "par": "Logic-Mesh"}));
+        assert_eq!(c("Pompe à chaleur", json!(1.5)).unwrap()["duree_min"], json!(90.0));
+        assert_eq!(c("Arrêt", json!(12)).unwrap()["mode"], "VACATION");
+        assert_eq!(c("Auto", Value::Null).unwrap(), json!({"mode": "AUTO", "par": "Logic-Mesh"}));
+        for (a, v) in [("off", json!(1)), ("", json!(1)), ("Turbo", Value::Null), ("Turbo", json!(0)), ("Turbo", json!(25))] {
+            assert!(c(a, v).is_err(), "{a}");
+        }
     }
 
     #[test]

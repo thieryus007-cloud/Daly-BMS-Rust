@@ -102,6 +102,7 @@ pub fn all_subscriptions(
         "santuario/persist/deye_state".to_string(),
         publish::COMPTEURS_BATTERIE.to_string(),
         crate::logic::water_heater::garantie::SUIVI_TOPIC.to_string(),
+        crate::logic::water_heater::manuel::TOPIC.to_string(),
     ]);
 
     // --- Tasmota du chauffe-eau (`victron.tasmota_waterheater_id`, logic::tasmota) ---

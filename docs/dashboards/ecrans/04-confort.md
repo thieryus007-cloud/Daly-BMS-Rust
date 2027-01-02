@@ -104,11 +104,9 @@
 
 - `repli` vrai : puce « Règle de secours » et « energy-manager décide seul : le programme ne répond
   pas. »
-- **Pas de bouton « Chauffer maintenant »** : la règle reprendrait la main à l'évaluation suivante. Ce
-  bouton demande un changement dans energy-manager (`docs/PLAN-dashboards-maison.md` § 9).
-- **Mode choisi à la main**, dans la feuille seulement : « Pompe à chaleur », « Turbo », « Veille »
-  (`lg:chauffe-eau`, `mode`), avec la phrase « Un mode choisi ici tient jusqu’à la prochaine décision du
-  programme, cinq minutes au plus. »
+- **Mode manuel**, dans la feuille seulement : une durée (1 h à 12 h), puis « Pompe à chaleur », « Turbo » ou
+  « Arrêt » (`lg:chauffe-eau`, `manuel`). Il part aussitôt ; pendant qu'il dure, « Turbo jusqu’à 16:30 » et le
+  bouton « Revenir à l’automatique ».
 - Température relue toutes les 10 min : l'âge s'affiche dès 15 min.
 - Téléphone et feuille : la cuve et la raison côte à côte, la liste dessous sur toute la largeur.
 - La même carte sert à l'écran de la salle de bain de l'étage 4 et à la feuille du chauffe-eau, qui ajoute la

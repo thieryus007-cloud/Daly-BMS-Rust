@@ -26,6 +26,7 @@ pub fn phrase(raison: &str, soc_min: Option<f64>, soleil_min: Option<f64>, autre
         "conditions OK" => "Le soleil suffit : l’eau chauffe.",
         "créneau du plan" => "C’est le moment choisi par le plan.",
         "chauffe garantie" => "Le soleil n’a pas suffi ces derniers jours : la batterie aide à chauffer l’eau.",
+        "mode manuel" => "Mode choisi à la main : la logique attend.",
         "réseau connecté" => "Réseau électrique connecté : la chauffe attend.",
         "données manquantes : mode conservé" => "Une mesure manque : dernier mode gardé.",
         r => return format!("{}{}", capitale(r), if r.ends_with(['.', '!', '?']) { "" } else { "." }),
@@ -71,12 +72,14 @@ pub fn construire(a: &Amonts, maintenant: i64) -> Option<Value> {
     insecables(&mut garantie);
     let mut raison: Value = w["rule"]["reason"].as_str().filter(|r| !r.trim().is_empty()).map(|r| phrase(r, n("soc_min_pct"), n("irradiance_min_wm2"), autre)).into();
     insecables(&mut raison);
+    let m = &w["rule"]["manuel"];
+    let manuel = m["mode"].as_str().zip(vieux(&m["jusqua"], maintenant, 0).0).map(|(mode, t)| json!({"mode": mode, "jusqua_ts": t}));
     Some(json!({
         "q": q, "lu_ts": lu, "temperature_c": n("current_temp_c"), "cible_c": n("target_temp_c"), "mode": mode,
         "puissance_w": nombre(&p, ID, "power_w"), "jour_kwh": nombre(&p, ID, "energie_jour_kwh"), "relais_ferme": vrai(&p, ID, "relais"),
         "raison": raison, "repli": !w["rule"]["fallback"].is_null(),
         "soc_min_pct": n("soc_min_pct"), "irradiance_min_wm2": n("irradiance_min_wm2"), "plafond_c": n("temp_max_c"),
-        "garantie": garantie,
+        "garantie": garantie, "manuel": manuel,
         "prochain": prochain.map(|(d, f)| json!({"debut_ts": d * 1000, "fin_ts": f * 1000})),
     }))
 }
@@ -99,7 +102,7 @@ mod tests {
         let c = moment((t + 81_000, t + 86_400), t * 1000);
         assert_eq!((c.as_str(), moment((t + 3600, t + 7200), t * 1000).as_str()), ("demain 12:30 – 14:00", "15:00 – 16:00"));
         assert_eq!(phrase("hors créneau du plan", None, None, Some(c)), "Le plan a choisi un autre moment : demain 12:30 – 14:00.");
-        for r in ["cuve à température cible", "batterie en décharge", "batterie pleine", "conditions OK", "créneau du plan", "réseau connecté", "chauffe garantie", "données manquantes : mode conservé"] {
+        for r in ["cuve à température cible", "batterie en décharge", "batterie pleine", "conditions OK", "créneau du plan", "réseau connecté", "chauffe garantie", "mode manuel", "données manquantes : mode conservé"] {
             assert!(!f(r).to_lowercase().contains(r) && f(r).ends_with('.'), "{r} : {}", f(r));
         }
     }
@@ -124,6 +127,7 @@ mod tests {
         let d = construire(&a, t).unwrap();
         assert_eq!((&d["q"], &d["temperature_c"], &d["mode"], &d["raison"], &d["repli"]), (&json!("mesuree"), &json!(37.0), &json!("VACATION"), &json!("Attend que la batterie atteigne 95\u{a0}%."), &json!(false)));
         assert_eq!((&d["cible_c"], &d["soc_min_pct"], &d["irradiance_min_wm2"], &d["relais_ferme"]), (&json!(45.0), &json!(95.0), &json!(200.0), &json!(true)));
+        assert!(d["manuel"].is_null());
         let c = &d["prochain"];
         assert!(c["fin_ts"].as_i64().unwrap() > t && c["debut_ts"].as_i64() < c["fin_ts"].as_i64(), "{c}");
 
@@ -134,9 +138,11 @@ mod tests {
         let mut json = a.docs["regles"].json.clone();
         json["water_heater"]["rule"]["fallback"] = json!("décision de home-rules absente");
         json["water_heater"]["mode"] = json!("AUTRE");
+        json["water_heater"]["rule"]["manuel"] = json!({"mode": "TURBO", "depuis": "2027-01-02T13:30:00Z", "jusqua": "2027-01-02T15:30:00Z", "par": "Logic-Mesh"});
         a.docs.insert("regles", Arc::new(Doc { json, ts: t }));
         let d = construire(&a, t).unwrap();
         assert_eq!((&d["repli"], &d["mode"]), (&json!(true), &Value::Null));
+        assert_eq!(d["manuel"], json!({"mode": "TURBO", "jusqua_ts": 1_798_903_800_000_i64}));
         a.docs.insert("regles", Arc::new(Doc { json: json!({"deye": {}}), ts: t }));
         assert_eq!(construire(&a, t).unwrap()["q"], "absente");
     }

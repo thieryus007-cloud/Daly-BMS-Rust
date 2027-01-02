@@ -77,6 +77,12 @@ pub fn est_clim(id: &str) -> bool {
     id.strip_prefix("toshiba:").is_some_and(|u| u != "budget")
 }
 
+/// Chauffe-eau LG : un automatisme peut lui donner un mode pour une durée (mode manuel, tenu par
+/// energy-manager), et seulement nommé. Sa marche ordinaire passe par la décision publiée.
+pub fn est_chauffe_eau(id: &str) -> bool {
+    id == "lg:chauffe-eau"
+}
+
 /// Départ du tableau électrique (Tongou, voies du Shelly des DEYE), commandé par daly-bms-server.
 /// Il ne se coupe que nommé dans une action, jamais par une action de zone.
 pub fn est_depart(id: &str) -> bool {

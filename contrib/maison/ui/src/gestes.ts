@@ -26,6 +26,7 @@ export function geste(genre: Genre, cle: string, valeur: unknown): string {
   if (cle === 'ajouter') return 'Ajoutée à la file';
   if (cle === 'favori') return (valeur as { favori?: boolean })?.favori ? 'Mis dans les favoris' : 'Retiré des favoris';
   if (cle === 'position') return 'Position changée';
+  if (cle === 'manuel') return (valeur as { mode?: string })?.mode === 'AUTO' ? 'Retour à l’automatique' : 'Mode manuel lancé';
   if (cle === 'mode') return 'Ordre de lecture changé';
   if (cle === 'restaurer') return 'Lecture d’avant remise';
   if (cle === 'aller') return 'Titre choisi dans la file';

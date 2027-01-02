@@ -421,6 +421,7 @@
             "💧 FUITE D'EAU : Fuite chauffe-eau. Fermer l'arrivée d'eau."
           ],
           "variables": {
+            "alarme": true,
             "rappels": 2
           }
         }

@@ -633,6 +633,20 @@ continuer à chauffer). Le suivi est réarmé dès que la température redescend
   `santuario/em/water_heater/regle`, ligne « Chauffe garantie » de la carte Eau chaude.
 - `garantie_jours = 0` la désactive.
 
+**Mode manuel** (`water_heater/manuel.rs`) : un mode choisi pour une durée, devant toute la logique
+(seuils, soleil, plan, décision de home-rules, chauffe garantie, coupure pour décharge, délai entre deux bascules).
+- Demandé par `POST /api/v1/em/water_heater/manuel` : `{"mode": "TURBO", "duree_min": 120, "par": "…"}`
+  (`TURBO`, `HEAT_PUMP` ou `VACATION` ; 5 min à 24 h), `{"mode": "AUTO"}` pour finir avant l'heure. Deux
+  usages : boutons « Lancer » et « Revenir à la logique » de `chauffe-eau-programme` (Logic-Mesh), partie
+  « Mode manuel » de la fiche Eau chaude de l'application.
+- Appliqué aussitôt. `VACATION` tient le LG à l'arrêt, chauffe garantie comprise ; une chauffe garantie en
+  cours est interrompue et reportée au lendemain.
+- Finit à l'heure prévue, à la demande, ou, s'il chauffe, quand le SOC passe sous `garantie_soc_min_pct`
+  (50 %) : LG remis en veille. La logique décide de nouveau tout de suite après.
+- Mode changé sur le LG pendant ce temps : le mode manuel est renvoyé au cycle suivant.
+- Retenu sur `santuario/persist/chauffe_eau_manuel`, repris au démarrage ; `water_heater.rule.manuel` de
+  `/api/rules-status` ; phrase `manuel` de `santuario/em/water_heater/regle` (« aucun » sinon).
+
 **Flux du cycle** (toutes les 5 min) :
 1. `lg.get_state()` → mode actuel, température, consigne ; contrôle de la consigne (voir
    « Consigne : relecture et renvoi »)
@@ -1202,6 +1216,7 @@ websocat ws://192.168.1.141:8081/live
 | `/health` | GET | Retourne `"energy-manager ok"` |
 | `/api/water-heater` | GET | État PAC LG ThinQ (JSON) |
 | `/api/water-heater/mode` | POST | Set mode PAC — body: `{"mode": "HEAT_PUMP"|"VACATION"|"TURBO"}` |
+| `/api/v1/em/water_heater/manuel` | POST | Mode manuel du chauffe-eau pour une durée, ou retour à la logique (§ « Mode manuel ») |
 | `/api/rules-status` | GET | Snapshot agrégé des décisions (cartes du dashboard monitor, JSON) |
 | `/api/v1/em/rules/reload` | POST | Recharge à chaud la section chauffe-eau — body optionnel `{"name":"water_heater"}` (voir §4.4) ; `{"name":"toshiba_ac"}` : seulement `pilotes`, `budget_pilote` et `decision_max_age_secs` de `[energy_manager.toshiba_ac]` (interrupteurs des Shorai et du budget, toshiba-mise-en-service-shorai.md § 8.2) ; `{"name":"deye"}` : seulement `reglages_pilote` et les cinq réglages de la coupure de `[energy_manager.deye]` (§4.3) |
 

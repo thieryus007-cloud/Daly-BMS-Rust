@@ -48,7 +48,8 @@ pub const ETAT_TOPIC: &str = "santuario/em/water_heater/regle";
 /// d'energy-manager quand le pilote est `automatismes` (null sinon) ; `seuils` = seuils de la règle
 /// en service et leur source (`automatismes` : publiés par home-rules, `energy-manager` : fichier,
 /// voir [`super::seuils`]) ; `garantie` = état de la chauffe garantie en une phrase (voir
-/// [`super::garantie::Suivi::texte`]). Aucun horodatage : le texte ne change qu'avec l'état, donc home-rules
+/// [`super::garantie::Suivi::texte`]) ; `manuel` = mode manuel en cours en une phrase (« aucun » sinon,
+/// voir [`super::manuel`]). Aucun horodatage : le texte ne change qu'avec l'état, donc home-rules
 /// ne reçoit un message qu'à un vrai changement.
 pub fn etat_json(
     pilote: Pilote,
@@ -59,6 +60,7 @@ pub fn etat_json(
     retour: Option<&str>,
     seuils: (super::seuils::Seuils, &str),
     garantie: &str,
+    manuel: &str,
 ) -> String {
     let mut s = serde_json::to_value(seuils.0).unwrap_or_default();
     if let Some(o) = s.as_object_mut() {
@@ -75,8 +77,25 @@ pub fn etat_json(
         "retour": retour,
         "seuils": s,
         "garantie": garantie,
+        "manuel": manuel,
     })
     .to_string()
+}
+
+/// Dernier état publié, remis à jour pour un mode manuel qui commence ou finit entre deux cycles.
+/// `None` : rien ne change.
+pub fn etat_avec_manuel(etat: &str, manuel: Option<&super::manuel::Manuel>) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(etat).ok()?;
+    let texte = manuel.map_or_else(|| "aucun".to_string(), super::manuel::Manuel::texte);
+    if v["manuel"] == texte.as_str() {
+        return None;
+    }
+    v["manuel"] = texte.into();
+    if let Some(m) = manuel {
+        v["mode"] = m.mode.to_venus_state().into();
+        v["raison"] = super::manuel::RAISON.into();
+    }
+    Some(v.to_string())
 }
 
 impl Pilote {
@@ -213,6 +232,7 @@ mod tests {
             None,
             (SEUILS, "automatismes"),
             "demain à partir de 12 h sans chauffe solaire d'ici là",
+            "aucun",
         ))
         .unwrap();
         assert_eq!(
@@ -228,6 +248,7 @@ mod tests {
                     "source": "automatismes",
                 },
                 "garantie": "demain à partir de 12 h sans chauffe solaire d'ici là",
+                "manuel": "aucun",
             })
         );
         let retour = etat_json(
@@ -239,18 +260,28 @@ mod tests {
             Some("décision de home-rules absente"),
             (SEUILS, "energy-manager"),
             "désactivée",
+            "TURBO jusqu'à 16 h 30",
         );
         let v: serde_json::Value = serde_json::from_str(&retour).unwrap();
         assert_eq!((v["mode"].as_i64(), v["regle_mode"].as_i64(), v["plafond"].is_null()), (Some(2), Some(2), true));
         assert_eq!(v["retour"], "décision de home-rules absente");
+        assert_eq!(v["manuel"], "TURBO jusqu'à 16 h 30");
         assert_eq!(retour, etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
             (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
-            (SEUILS, "energy-manager"), "désactivée"),
+            (SEUILS, "energy-manager"), "désactivée", "TURBO jusqu'à 16 h 30"),
             "même état, même texte : aucune republication");
         let autres = etat_json(Pilote::Automatismes, "energy-manager", (WaterHeaterMode::Turbo, "batterie pleine"),
             (WaterHeaterMode::Turbo, "batterie pleine"), None, Some("décision de home-rules absente"),
-            (Seuils { soc_min_pct: 85.0, ..SEUILS }, "automatismes"), "désactivée");
+            (Seuils { soc_min_pct: 85.0, ..SEUILS }, "automatismes"), "désactivée", "TURBO jusqu'à 16 h 30");
         assert_ne!(retour, autres, "seuils changés : état republié");
+
+        let fin = etat_avec_manuel(&retour, None).expect("mode manuel fini entre deux cycles");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&fin).unwrap()["manuel"], "aucun");
+        assert_eq!(etat_avec_manuel(&fin, None), None);
+        let t = Utc.timestamp_opt(1_798_100_000, 0).unwrap();
+        let m = super::super::manuel::Manuel { mode: WaterHeaterMode::HeatPump, depuis: t, jusqua: t, par: String::new() };
+        let v: serde_json::Value = serde_json::from_str(&etat_avec_manuel(&fin, Some(&m)).unwrap()).unwrap();
+        assert_eq!((&v["mode"], &v["raison"], &v["regle_mode"]), (&serde_json::json!(1), &serde_json::json!("mode manuel"), &serde_json::json!(2)));
     }
 
     fn message(valeur: &str, etat: &str, ts: DateTime<Utc>) -> Vec<u8> {

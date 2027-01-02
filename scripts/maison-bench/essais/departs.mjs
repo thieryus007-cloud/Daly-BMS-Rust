@@ -46,11 +46,13 @@ export default async ({ amont, service, ouvrir, texte, dire, assert, pause }) =>
   await page.goto(`${service.base}/energie/usages?appareil=et112:8`); for (const t of ['Énergie importée', '6 369,9 kWh', 'Énergie exportée', '24,1 kWh', '50,0 Hz', 'Puissance apparente', 'Facteur de puissance']) await texte(page, t);
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /5,4\d?\s/, 'le cos φ brut des ET112 est faux : il ne se montre pas');
 
-  // Mode du chauffe-eau, choisi à la main : l'écran dit combien de temps il tient.
-  await page.goto(`${service.base}/confort?appareil=lg:chauffe-eau`); await texte(page, 'cinq minutes au plus'); await page.waitForSelector('.feuille .modes button:not([disabled])', { timeout: 5000 });
+  // Chauffe-eau : un mode pour une durée, puis retour à l'automatique avant l'heure.
+  await page.goto(`${service.base}/confort?appareil=lg:chauffe-eau`); await texte(page, 'l’automatique reprend seul'); await page.waitForSelector('.feuille .modes button:not([disabled])', { timeout: 5000 });
   if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/eau-mode.png` });
   await page.locator('::-p-xpath(//div[contains(@class,"modes")]//button[contains(.,"Turbo")])').click(); await page.waitForSelector('.feuille .modes button[aria-pressed="true"]::-p-text(Turbo)', { timeout: 9000 }); await amont.arrive(1);
-  assert.deepEqual(amont.recu().map(r => [r.source, r.chemin, r.corps]), [['em', '/api/water-heater/mode', '{"mode":"TURBO"}']]); oublier(); await pause(900);
+  const manuel = () => amont.recu().map(r => [r.source, r.chemin, JSON.parse(r.corps)]), route = '/api/v1/em/water_heater/manuel'; assert.deepEqual(manuel(), [['em', route, { mode: 'TURBO', duree_min: 60, par: 'application' }]]); oublier();
+  await texte(page, 'Turbo jusqu’à'); if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/eau-manuel.png` });
+  await page.waitForSelector('.feuille .modes button:not([disabled])', { timeout: 9000 }); await page.locator('::-p-xpath(//button[contains(.,"Revenir à l’automatique")])').click(); await amont.arrive(1); assert.deepEqual(manuel(), [['em', route, { mode: 'AUTO', par: 'application' }]]); oublier(); await pause(900);
 
   // Les deux voies des DEYE, chacune pour elle ; la seconde est le canal 1 du Shelly.
   await page.goto(`${service.base}/energie/usages?appareil=shelly:1`); await texte(page, 'DEYE-1 \\(voie 2\\)'); await texte(page, 'DEYE-1, depuis la pose'); await texte(page, '30,6 kWh'); await texte(page, '0 W · tension non mesurée · 0,00 A'); assert.doesNotMatch(await page.evaluate(() => document.querySelector('.feuille').innerText), /0,0 V/, 'une tension non mesurée n’est pas 0 V'); await page.waitForFunction(s => document.querySelectorAll(s).length === 2, { timeout: 5000 }, inter);

@@ -278,7 +278,7 @@ ici (le dépôt est public) ; l'écran, lui, montre leur vrai nom.
 
 | Objet | Appareil | Genre | Court | Commande | Écrans |
 |---|---|---|---|---|---|
-| `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | `mode` (jusqu'à la décision suivante) ; durable : les réglages du programme | P C É A |
+| `lg:chauffe-eau` | Chauffe-eau LG | eau | Eau chaude | `manuel` (`{mode, duree_h}` ou `{mode: "AUTO"}`) ; durable : les réglages du programme | P C É A |
 | `matter:24` | P4 | prise | P4 | `on` | P É |
 | `matter:22` | P1 (terrasse) | prise | P1 | `on` | P É |
 | `matter:34` | Temperature-ext, TIMMERFLOTTE | climat | Terrasse | | P C A |
@@ -739,6 +739,7 @@ Exemple pour Shorai-31, à répéter pour chaque unité.
 | `puissance_w`, `jour_kwh`, `relais_ferme` | `P:lg:chauffe-eau/power_w`, `P:lg:chauffe-eau/energie_jour_kwh`, `P:lg:chauffe-eau/relais` |
 | `raison` (phrase du § 2, prête à afficher ; `créneau du plan` : « C’est le moment choisi par le plan. »), `repli` | `EM:/api/rules-status#/water_heater/rule/reason` ; `EM:/api/rules-status#/water_heater/rule/fallback` non nul |
 | `soc_min_pct`, `irradiance_min_wm2`, `plafond_c` | `EM:/api/rules-status#/water_heater/soc_min_pct`, `EM:/api/rules-status#/water_heater/irradiance_min_wm2`, `EM:/api/rules-status#/water_heater/temp_max_c` |
+| `manuel` | `EM:/api/rules-status#/water_heater/rule/manuel` : `mode` et `jusqua` ; `null` sans mode manuel |
 | `prochain` | premier créneau de `plan.chauffe` qui n'est pas fini ; `null` si le plan a plus de 2 h |
 | `lu_ts` | `EM:/api/rules-status#/water_heater/last_read_ts` |
 | `q` | `perimee` si `EM:/api/rules-status#/water_heater/last_read_ts` a plus de 25 min (LG est relu toutes les 10 min) |
@@ -904,8 +905,8 @@ d'`alerts/etat`.
 - **Bande P10–P90 du soleil** : très large tant que le planificateur a peu de jours (exemple : 2 à 28 kWh
   autour de 24 attendus). La montrer telle quelle, avec le mot « fourchette probable » ; ne jamais
   annoncer P90 comme attendu.
-- **Mode du chauffe-eau choisi à la main** : il agit tout de suite, puis la règle décide de nouveau, cinq
-  minutes au plus. La feuille du chauffe-eau l'écrit sous les trois boutons.
+- **Mode manuel du chauffe-eau** : tenu par energy-manager pour la durée choisie, devant toute la logique ;
+  une chauffe s'arrête avant si la batterie passe sous le minimum de la chauffe garantie.
 - **Facteur de puissance des ET112** : l'application calcule le sien, W ÷ VA, 1 au plus ; l'API donne celui
   du compteur, du signe de la puissance. L'historique d'avant le 01/01/2027 (`et112_power_factor`) est faux.
   L'énergie est prise en valeur absolue.

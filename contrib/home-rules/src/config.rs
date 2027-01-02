@@ -77,11 +77,14 @@ pub struct Socle {
     /// Service de musique (santuario-musique), relayé sous `/musique/`.
     #[serde(default = "musique")]
     pub musique: String,
+    /// API d'energy-manager, qui tient le mode manuel du chauffe-eau.
+    #[serde(default = "energy_manager")]
+    pub energy_manager: String,
 }
 
 impl Default for Socle {
     fn default() -> Self {
-        Self { historique: historique(), collecteur: collecteur(), planificateur: planificateur(), musique: musique() }
+        Self { historique: historique(), collecteur: collecteur(), planificateur: planificateur(), musique: musique(), energy_manager: energy_manager() }
     }
 }
 
@@ -91,6 +94,10 @@ fn historique() -> String {
 
 fn collecteur() -> String {
     "http://127.0.0.1:8095".into()
+}
+
+fn energy_manager() -> String {
+    "http://127.0.0.1:8081".into()
 }
 
 fn musique() -> String {

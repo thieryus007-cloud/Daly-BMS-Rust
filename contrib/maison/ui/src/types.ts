@@ -205,6 +205,7 @@ export interface Eau {
   repli: boolean;             // energy-manager décide à la place des automatismes
   prochain: Creneau | null;
   garantie: string | null;    // chauffe garantie, même sans assez de soleil : quand, ou ce qui la retient
+  manuel: { mode: 'VACATION' | 'HEAT_PUMP' | 'TURBO'; jusqua_ts: number } | null; // mode choisi à la main, devant toute la logique
 }
 
 // ── Alarmes, automatismes, musique, accès, caméras, système ─────────────────────────────

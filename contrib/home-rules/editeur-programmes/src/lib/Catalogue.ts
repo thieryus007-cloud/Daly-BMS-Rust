@@ -332,11 +332,16 @@ export const NOMS_ACTIONS: Record<string, string> = {
   suivant: 'titre suivant',
   precedent: 'titre précédent',
   annoncer: 'annoncer à voix haute',
+  Turbo: 'turbo pendant (heures)',
+  'Pompe à chaleur': 'pompe à chaleur pendant (heures)',
+  Arrêt: 'à l’arrêt pendant (heures)',
+  Auto: 'retour à la logique',
 };
 
 /** Actions admises par le service pour un objet (garde-fous de runtime.rs) ; vide : lecture seule. */
 export function actionsPour(o: Objet | undefined): string[] {
   if (o?.source === 'musique') return ['jouer', 'arreter', 'volume', 'pause', 'reprendre', 'basculer', 'suivant', 'precedent', 'annoncer'];
+  if (o?.id === 'lg:chauffe-eau') return ['Turbo', 'Pompe à chaleur', 'Arrêt', 'Auto'];
   if (!o || o.source !== 'matter') return [];
   const g = [o.genre, ...(o.genres ?? [])];
   if (g.includes('lampe')) return ['on', 'off', 'toggle', 'brightness', 'color_temp', 'color'];

@@ -1478,13 +1478,14 @@ impl Runtime {
         let musique = o.source == "musique";
         let depart = crate::objets::est_depart(id);
         let clim = crate::objets::est_clim(id);
-        if o.source != "matter" && !musique && !depart && !clim {
+        let chauffe_eau = crate::objets::est_chauffe_eau(id);
+        if o.source != "matter" && !musique && !depart && !clim && !chauffe_eau {
             return refus("famille non pilotable : lecture seule");
         }
         if clim && action != "off" {
             return refus("climatiseur : un automatisme peut seulement l'arrêter (sa règle décide du reste)");
         }
-        if !clim && !c.commandable(o) {
+        if !clim && !chauffe_eau && !c.commandable(o) {
             return refus("objet non commandable (lampe ou prise : page Matter, « Autoriser les commandes »)");
         }
         if c.proteges.contains(&id.to_string()) && matches!(action, "off" | "toggle") {
@@ -1505,6 +1506,10 @@ impl Runtime {
                 Err(e) => return refus(&e),
             },
             "off" if clim => Value::Null,
+            _ if chauffe_eau => match crate::executeur::Executeur::corps_chauffe_eau(action, valeur) {
+                Ok(_) => valeur.clone(),
+                Err(e) => return refus(&e),
+            },
             "on" | "off" | "toggle" if !depart && (lampe || o.a_genre("prise")) => Value::Null,
             "brightness" if lampe => match valeur.as_f64() {
                 Some(v) => json!(v.round().clamp(1.0, 100.0)),

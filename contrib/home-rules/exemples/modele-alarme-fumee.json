@@ -609,6 +609,7 @@
             }
           ],
           "variables": {
+            "alarme": true,
             "rappels": 4
           }
         }

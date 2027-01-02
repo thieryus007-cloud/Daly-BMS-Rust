@@ -2,6 +2,7 @@
 
 pub mod decision;
 pub mod garantie;
+pub mod manuel;
 mod rules;
 pub mod seuils;
 use chrono::{DateTime, Utc};
@@ -556,6 +557,7 @@ async fn suivre_garantie(
     last_change: &mut Option<DateTime<Utc>>,
     lock: DischargeLock,
     retry_after: &mut Option<DateTime<Utc>>,
+    en_manuel: bool,
 ) -> bool {
     let now = Utc::now();
     let cfg = wh_cfg.read().await.clone();
@@ -566,6 +568,9 @@ async fn suivre_garantie(
         (retenu, garantie::puissance_lg(&s, now), fresh_battery_power(&s, now), contexte_garantie(&s, lock))
     };
     g.relever(now, retenu, lg_w, batterie_w);
+    if en_manuel && g.suivi.terminer(now, manuel::RAISON, false).is_some() {
+        info!("Water heater: chauffe garantie interrompue par le mode manuel");
+    }
     let fin = g.suivi.fin(now, &r, &ctx).filter(|_| retry_after.is_none_or(|t| now >= t));
     if let Some((raison, vraie)) = fin {
         if apply_mode(lg, bus, state, &cfg, window, WaterHeaterMode::Vacation, now).await {
@@ -592,6 +597,65 @@ async fn suivre_garantie(
     g.suivi.en_cours.is_some()
 }
 
+/// Mode manuel (réveil à chaque demande, puis toutes les 30 s) : envoyé au LG une fois, fini à
+/// l'heure prévue ou batterie sous le plancher. `applique` : début du mode déjà envoyé. `true` : il
+/// est en cours, toute la logique se tait.
+#[allow(clippy::too_many_arguments)]
+async fn suivre_manuel(
+    wh_cfg: &Arc<RwLock<WaterHeaterConfig>>,
+    lg: &Arc<LgThinqClient>,
+    bus: &AppBus,
+    state: &Arc<RwLock<EnergyState>>,
+    window: &Arc<Mutex<PowerWindow>>,
+    applique: &mut Option<DateTime<Utc>>,
+    last_change: &mut Option<DateTime<Utc>>,
+    retry_after: &mut Option<DateTime<Utc>>,
+) -> bool {
+    let now = Utc::now();
+    let (courant, soc) = {
+        let s = state.read().await;
+        (s.water_heater_manuel.clone(), s.soc_pct)
+    };
+    let Some(m) = courant else {
+        // Arrêté à la demande : la logique reprend tout de suite, sans attendre le délai entre bascules.
+        if applique.take().is_some() {
+            *last_change = None;
+        }
+        return false;
+    };
+    let cfg = wh_cfg.read().await.clone();
+    if let Some(fin) = m.fin(now, soc, cfg.garantie_soc_min_pct) {
+        if fin.couper {
+            if retry_after.is_some_and(|t| now < t) {
+                return true;
+            }
+            if !apply_mode(lg, bus, state, &cfg, window, WaterHeaterMode::Vacation, now).await {
+                *retry_after = Some(now + chrono::Duration::seconds(FAST_GUARD_RETRY_SECS));
+                return true;
+            }
+        }
+        info!("Water heater: mode manuel fini — {} ; la logique reprend", fin.raison);
+        *applique = None;
+        *retry_after = None;
+        *last_change = fin.couper.then_some(now);
+        set_decision(&mut *state.write().await, WaterHeaterMode::Vacation, &format!("{} fini : {}", manuel::RAISON, fin.raison), now);
+        manuel::changer(None, bus, state).await;
+        return false;
+    }
+    if *applique != Some(m.depuis) && retry_after.is_none_or(|t| now >= t) {
+        if apply_mode(lg, bus, state, &cfg, window, m.mode, now).await {
+            info!("Water heater: mode manuel envoyé — {}", m.texte());
+            *applique = Some(m.depuis);
+            *last_change = Some(now);
+            *retry_after = None;
+        } else {
+            *retry_after = Some(now + chrono::Duration::seconds(FAST_GUARD_RETRY_SECS));
+        }
+    }
+    set_decision(&mut *state.write().await, m.mode, manuel::RAISON, now);
+    true
+}
+
 async fn control_task(
     wh_cfg: Arc<RwLock<WaterHeaterConfig>>,
     lg: Arc<LgThinqClient>,
@@ -614,18 +678,43 @@ async fn control_task(
     let mut start_grace_until: Option<DateTime<Utc>> = None;
     let mut guard_retry_after: Option<DateTime<Utc>> = None;
     let mut garantie_etat = garantie::Garantie::default();
+    let mut manuel_applique: Option<DateTime<Utc>> = None;
 
     info!("Water heater control task started (5min interval, coupure rapide batterie toutes les {FAST_GUARD_SECS}s)");
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
+            _ = manuel::REVEIL.notified() => {
+                // Affiché tout de suite par home-rules, sans attendre le cycle.
+                let courant = state.read().await.water_heater_manuel.clone();
+                if let Some(etat) = last_etat.as_deref().and_then(|e| decision::etat_avec_manuel(e, courant.as_ref())) {
+                    bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;
+                    last_etat = Some(etat);
+                }
+                let en_manuel = suivre_manuel(
+                    &wh_cfg, &lg, &bus, &state, &window,
+                    &mut manuel_applique, &mut last_change, &mut guard_retry_after,
+                ).await;
+                if en_manuel {
+                    lock = None;
+                    start_grace_until = None;
+                } else {
+                    // Mode manuel fini : la logique décide tout de suite.
+                    ticker.reset_immediately();
+                }
+                continue;
+            }
             _ = guard.tick() => {
+                let en_manuel = suivre_manuel(
+                    &wh_cfg, &lg, &bus, &state, &window,
+                    &mut manuel_applique, &mut last_change, &mut guard_retry_after,
+                ).await;
                 let en_garantie = suivre_garantie(
                     &wh_cfg, &lg, &bus, &state, &window,
-                    &mut garantie_etat, &mut last_change, lock, &mut guard_retry_after,
+                    &mut garantie_etat, &mut last_change, lock, &mut guard_retry_after, en_manuel,
                 ).await;
-                if en_garantie {
+                if en_garantie || en_manuel {
                     continue;
                 }
                 fast_discharge_cut(
@@ -822,7 +911,9 @@ async fn control_task(
             warn!("Water heater: chauffe garantie arrêtée à la main (LG relu en veille), reportée au lendemain");
             garantie_etat.suivi.terminer(now, "arrêtée à la main", false);
         }
-        let en_veille = target_mode == WaterHeaterMode::Vacation && actual_mode == WaterHeaterMode::Vacation;
+        // Mode manuel : devant tout le reste (règle, plan, chauffe garantie).
+        let manuel = state.read().await.water_heater_manuel.clone();
+        let en_veille = manuel.is_none() && target_mode == WaterHeaterMode::Vacation && actual_mode == WaterHeaterMode::Vacation;
         let demarre = if en_veille && garantie_etat.pret() {
             let ctx = contexte_garantie(&*state.read().await, lock);
             garantie_etat.suivi.a_demarrer(now, &reglages, &ctx)
@@ -830,8 +921,10 @@ async fn control_task(
             Err(None)
         };
         garantie_etat.attente = demarre.as_ref().err().cloned().flatten();
-        let garantie_active = garantie_etat.suivi.en_cours.is_some() || demarre.is_ok();
-        let (target_mode, reason) = if garantie_active {
+        let garantie_active = manuel.is_none() && (garantie_etat.suivi.en_cours.is_some() || demarre.is_ok());
+        let (target_mode, reason) = if let Some(m) = &manuel {
+            (m.mode, manuel::RAISON.to_string())
+        } else if garantie_active {
             (WaterHeaterMode::HeatPump, garantie::RAISON.to_string())
         } else {
             (target_mode, reason)
@@ -858,6 +951,7 @@ async fn control_task(
             fallback.as_deref(),
             (seuils::Seuils::de(&cfg), source_seuils),
             &garantie_etat.suivi.texte(now, &reglages, garantie_etat.attente.as_deref()),
+            &manuel.as_ref().map_or_else(|| "aucun".to_string(), manuel::Manuel::texte),
         );
         if last_etat.as_deref() != Some(etat.as_str()) {
             bus.publish(MqttOutgoing::raw(decision::ETAT_TOPIC, etat.clone(), true)).await;
@@ -897,7 +991,7 @@ async fn control_task(
             continue;
         }
 
-        let can_change = last_change
+        let can_change = manuel.is_some() || last_change
             .map(|t| (now - t).num_seconds() as u64 >= cfg.mode_change_min_secs)
             .unwrap_or(true);
 
@@ -932,6 +1026,9 @@ async fn control_task(
 
         consecutive_fails = 0;
         last_change = Some(now);
+        if manuel.is_some() {
+            continue;
+        }
         if garantie_active {
             if garantie_etat.suivi.en_cours.is_none() {
                 garantie_etat.suivi.demarrer(now);

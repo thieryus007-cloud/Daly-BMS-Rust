@@ -164,10 +164,14 @@ pub fn preparer(d: &Demande, c: &Contexte) -> Result<Plan, Refus> {
             Ok(Plan { requetes: vec![requete], attendus, delai: s(8) })
         }
 
-        // ── Chauffe-eau : mode choisi à la main. La règle d'energy-manager reprend la main à sa prochaine évaluation. ──
-        ("lg", "mode") if id == "chauffe-eau" => {
-            let mode = texte(v, &["HEAT_PUMP", "TURBO", "VACATION"], "mode")?;
-            let requete = poster(Amont::EnergyManager, "/api/water-heater/mode".into(), json!({"mode": mode}));
+        // ── Chauffe-eau : un mode pour une durée, devant toute la logique ; `AUTO` la rend. Tenu par energy-manager. ──
+        ("lg", "manuel") if id == "chauffe-eau" => {
+            let mode = texte(&v["mode"], &["HEAT_PUMP", "TURBO", "VACATION", "AUTO"], "mode")?;
+            let mut corps = json!({"mode": mode, "par": "application"});
+            if mode != "AUTO" {
+                corps["duree_min"] = json!((nombre(&v["duree_h"], 0.25, 24.0, "durée (heures)")? * 60.0).round());
+            }
+            let requete = poster(Amont::EnergyManager, "/api/v1/em/water_heater/manuel".into(), corps);
             Ok(Plan { requetes: vec![requete], attendus: vec![], delai: s(20) })
         }
 
@@ -414,12 +418,14 @@ mod tests {
 
     #[test]
     fn mode_du_chauffe_eau() {
-        let p = demander("lg:chauffe-eau", "mode", json!("TURBO")).unwrap();
-        assert_eq!(p.requetes, vec![poster(Amont::EnergyManager, "/api/water-heater/mode".into(), json!({"mode": "TURBO"}))]);
-        for v in [json!("AUTO"), json!("turbo"), json!(true), Value::Null] {
-            assert!(demander("lg:chauffe-eau", "mode", v).is_err());
+        let corps = |v: Value| demander("lg:chauffe-eau", "manuel", v).map(|p| (p.requetes[0].chemin.clone(), p.requetes[0].corps.clone()));
+        let chemin = || "/api/v1/em/water_heater/manuel".to_string();
+        assert_eq!(corps(json!({"mode": "TURBO", "duree_h": 1.5})).unwrap(), (chemin(), json!({"mode": "TURBO", "duree_min": 90.0, "par": "application"})));
+        assert_eq!(corps(json!({"mode": "AUTO"})).unwrap(), (chemin(), json!({"mode": "AUTO", "par": "application"})));
+        for v in [json!("TURBO"), json!({"mode": "TURBO"}), json!({"mode": "turbo", "duree_h": 1}), json!({"mode": "TURBO", "duree_h": 25}), Value::Null] {
+            assert!(corps(v).is_err());
         }
-        assert!(demander("lg:autre", "mode", json!("TURBO")).is_err());
+        assert!(demander("lg:autre", "manuel", json!({"mode": "AUTO"})).is_err());
     }
 
     #[test]
